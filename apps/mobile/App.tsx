@@ -62,6 +62,7 @@ import {
   applySignupAttributionToPostHog,
   captureSignupAttributionFromUrl,
   mergePendingSignupAttribution,
+  readJoinCreatorHandle,
   trackFirstCreatorSelected,
 } from "./src/lib/growthAnalytics";
 import {
@@ -170,6 +171,15 @@ import {
   isPasswordResetUrl,
   parsePasswordResetToken,
 } from "./src/lib/passwordResetLink";
+import {
+  isClaimCodeRedeemUrl,
+  parseClaimCodeFromUrl,
+} from "./src/lib/claimCodeLink";
+import {
+  clearPendingClaimCode,
+  readPendingClaimCode,
+  storePendingClaimCode,
+} from "./src/lib/pendingClaimCode";
 import {
   ApiError,
   appleSignIn,
@@ -389,6 +399,9 @@ import {
   cancelRestCompleteCue,
   INGESTION_READY_NOTIFICATION_KIND,
   notifyWorkoutReady,
+  notifyCoachingPlansWelcome,
+  markCoachingPlansWelcomePending,
+  isCoachingPlansWelcomePending,
   reconcileScheduledNotifications,
   requestNotificationPermissionForOnboarding,
   scheduleNextWorkoutNudgeIfNeeded,
@@ -402,6 +415,7 @@ import {
   V2_LAUNCH_WINBACK_NOTIFICATION_KIND,
   V2_LAUNCH_BROADCAST_NOTIFICATION_KIND,
   ENGAGEMENT_NOTIFICATION_KIND,
+  COACHING_PLANS_WELCOME_NOTIFICATION_KIND,
   FRIEND_LIVE_NOTIFICATION_KIND,
   FRIEND_PASSED_NOTIFICATION_KIND,
   POST_WORKOUT_RECOVERY_NOTIFICATION_KIND,
@@ -2851,6 +2865,11 @@ export default function App() {
         handleEngagementFromNotification(screen);
         return;
       }
+      if (raw?.kind === COACHING_PLANS_WELCOME_NOTIFICATION_KIND) {
+        handledImportLaunchNotificationRef.current = true;
+        setActiveTab("coaching");
+        return;
+      }
       if (raw?.kind === COACHING_CHAT_NOTIFICATION_KIND) {
         handledImportLaunchNotificationRef.current = true;
         openCoachingChatFromNotification(raw);
@@ -2948,6 +2967,10 @@ export default function App() {
               ? ((data as { screen?: string }).screen as EngagementNotificationScreen)
               : null;
           handleEngagementFromNotification(screen);
+          return;
+        }
+        if (data?.kind === COACHING_PLANS_WELCOME_NOTIFICATION_KIND) {
+          setActiveTab("coaching");
           return;
         }
         if (data?.kind === COACHING_LIVE_NOTIFICATION_KIND) {
@@ -3175,11 +3198,11 @@ export default function App() {
 
   useEffect(() => {
     if (!pendingCoachProUnlock) return;
-    if (coachingMe?.client?.intake_completed_at) {
+    if (coachingMe?.linked || coachingMe?.client?.intake_completed_at) {
       setCoachProUnlock(pendingCoachProUnlock);
       setPendingCoachProUnlock(null);
     }
-  }, [coachingMe?.client?.intake_completed_at, pendingCoachProUnlock]);
+  }, [coachingMe?.linked, coachingMe?.client?.intake_completed_at, pendingCoachProUnlock]);
 
   const handleCompleteCoachingWorkout = useCallback(
     async (args: { week: number; day: number; name: string }) => {
@@ -3340,6 +3363,65 @@ export default function App() {
     },
     [accessToken, redeemCodeWithFallback, loadCoachingMe, refreshProfileAfterClaim],
   );
+
+  const redeemPendingClaimInFlightRef = useRef(false);
+
+  const redeemPendingClaimCode = useCallback(async () => {
+    if (!accessToken || redeemPendingClaimInFlightRef.current) {
+      return;
+    }
+    const code = await readPendingClaimCode();
+    if (!code) {
+      return;
+    }
+    redeemPendingClaimInFlightRef.current = true;
+    try {
+      const { coachName } = await redeemCodeWithFallback(code);
+      trackCommunityJoined({
+        user_id: currentUser?.id ?? null,
+        source: "deep_link_redeem",
+        coach_name: coachName,
+      });
+      if (currentUser?.id) {
+        trackFirstCreatorSelected(currentUser.id, {
+          handle: coachName,
+          source: "deep_link_redeem",
+        });
+        trackProgramJoined({
+          user_id: currentUser.id,
+          source: "deep_link_redeem",
+          coach_name: coachName,
+        });
+        await clearCommunityJoinPending(currentUser.id);
+      }
+      await clearPendingClaimCode();
+      await loadCoachingMe(accessToken);
+      await refetchCoachingHubAsync();
+      await refreshProfileAfterClaim();
+      setPendingCommunityJoin(false);
+      setIsCoachingConnectionVisible(false);
+      setIsCoachingDiscoveryVisible(false);
+      setCoachingSection("hub");
+      setActiveTab("coaching");
+      setPendingCoachProUnlock({ coachName });
+    } catch (error) {
+      const permanentFailure =
+        error instanceof ApiError && (error.status === 404 || error.status === 409);
+      if (permanentFailure) {
+        await clearPendingClaimCode();
+      }
+      console.warn("pending claim redeem failed", error);
+    } finally {
+      redeemPendingClaimInFlightRef.current = false;
+    }
+  }, [
+    accessToken,
+    currentUser?.id,
+    redeemCodeWithFallback,
+    loadCoachingMe,
+    refetchCoachingHubAsync,
+    refreshProfileAfterClaim,
+  ]);
 
   // Onboarding "Join your community" step: redeem the access code the coach DM'd
   // the user, link them to the community, then drop into the app.
@@ -3619,6 +3701,7 @@ export default function App() {
       if (isInitialOnboarding) {
         setPendingCommunityJoin(true);
         void markCommunityJoinPending(finalProfile.id);
+        void markCoachingPlansWelcomePending(finalProfile.id);
       }
 
       return finalProfile;
@@ -4023,6 +4106,48 @@ export default function App() {
     hasAppAccess,
     isActiveWorkoutVisible,
     isFirstWorkoutPromptVisible,
+    pendingCommunityJoin,
+    pendingInstagramOnboarding,
+    pendingOnboardingReview,
+  ]);
+
+  useEffect(() => {
+    if (
+      !hasAppAccess ||
+      !currentUser?.id ||
+      coachingMe?.linked ||
+      pendingOnboardingReview ||
+      pendingCommunityJoin ||
+      pendingInstagramOnboarding
+    ) {
+      return undefined;
+    }
+
+    let alive = true;
+    const timer = setTimeout(() => {
+      void (async () => {
+        if (!(await isCoachingPlansWelcomePending(currentUser.id))) {
+          return;
+        }
+        const creatorHandle = await readJoinCreatorHandle(currentUser.id);
+        if (!alive) {
+          return;
+        }
+        await notifyCoachingPlansWelcome({
+          userId: currentUser.id,
+          creatorHandle,
+        });
+      })();
+    }, 2500);
+
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [
+    coachingMe?.linked,
+    currentUser?.id,
+    hasAppAccess,
     pendingCommunityJoin,
     pendingInstagramOnboarding,
     pendingOnboardingReview,
@@ -7084,6 +7209,37 @@ export default function App() {
     });
     return () => subscription.remove();
   }, []);
+
+  useEffect(() => {
+    const captureClaimCodeFromUrl = async (url: string | null) => {
+      if (!url || !isClaimCodeRedeemUrl(url)) {
+        return;
+      }
+      const code = parseClaimCodeFromUrl(url);
+      if (!code) {
+        return;
+      }
+      await storePendingClaimCode(code);
+      if (accessToken) {
+        void redeemPendingClaimCode();
+      }
+    };
+
+    void Linking.getInitialURL().then((url) => {
+      void captureClaimCodeFromUrl(url);
+    });
+    const subscription = Linking.addEventListener("url", ({ url }) => {
+      void captureClaimCodeFromUrl(url);
+    });
+    return () => subscription.remove();
+  }, [accessToken, redeemPendingClaimCode]);
+
+  useEffect(() => {
+    if (!accessToken || !isAuthReady) {
+      return;
+    }
+    void redeemPendingClaimCode();
+  }, [accessToken, isAuthReady, redeemPendingClaimCode]);
 
   useEffect(() => {
     const captureAttribution = (url: string | null | undefined) => {

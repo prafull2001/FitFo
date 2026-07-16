@@ -50,6 +50,20 @@ describe("notificationInbox helpers", () => {
     });
   });
 
+  it("maps coaching-plans welcome pushes to coaching inbox items", () => {
+    const item = inboxItemFromPushPayload({
+      title: "Coaching plans are here 🔥",
+      body: "Yo — check out coaching plans from the fitness creators who brought you here.",
+      data: { kind: "coaching-plans-welcome" },
+    });
+
+    expect(item).toMatchObject({
+      category: "coach",
+      dedupeKey: "coaching-plans-welcome",
+      action: { type: "coaching" },
+    });
+  });
+
   it("counts unread notifications", () => {
     const rows: InboxNotification[] = [
       {

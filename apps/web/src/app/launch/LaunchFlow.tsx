@@ -19,7 +19,7 @@ import {
   startLaunchCheckout,
   type LaunchState,
 } from "@/lib/coachingApi";
-import { OPEN_APP_WEB_PATH, SITE_LOGO_SRC } from "@/lib/siteUrls";
+import { OPEN_APP_WEB_PATH, SITE_LOGO_SRC, buildRedeemAppUrl } from "@/lib/siteUrls";
 
 const DISPLAY_FONT = "var(--font-clash), var(--font-sans), sans-serif";
 
@@ -409,12 +409,12 @@ function AccessCodeView({
       }
       if (token) void launchClick(token, store).catch(() => {});
       if (store === "ios") {
-        window.location.href = OPEN_APP_WEB_PATH;
+        window.location.href = code ? buildRedeemAppUrl(code) : OPEN_APP_WEB_PATH;
       } else {
         setAndroidNoted(true);
       }
     },
-    [token],
+    [token, code],
   );
 
   return (
@@ -460,6 +460,12 @@ function AccessCodeView({
           >
             {code}
           </p>
+          <a
+            href={buildRedeemAppUrl(code)}
+            className="mt-4 inline-flex h-11 w-full items-center justify-center rounded-xl bg-primary px-4 text-[14px] font-semibold text-black transition hover:brightness-110"
+          >
+            Claim in the FitFo app
+          </a>
         </div>
       ) : (
         <div className="mx-auto mt-6 flex items-center justify-center gap-2 text-[#a1a1aa]">
@@ -477,7 +483,7 @@ function AccessCodeView({
             onClick={() => onStoreClick("ios")}
             className="flex h-12 items-center justify-center rounded-xl bg-white px-4 text-[14px] font-semibold text-black transition hover:opacity-90"
           >
-            Download on iOS
+            {code ? "Open on iOS" : "Download on iOS"}
           </button>
           <button
             type="button"

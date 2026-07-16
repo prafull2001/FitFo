@@ -20,6 +20,7 @@ const TRIAL_CONVERTED_NOTIFICATION_KIND = "trial-converted";
 const V2_LAUNCH_WINBACK_NOTIFICATION_KIND = "v2-launch-winback";
 const V2_LAUNCH_BROADCAST_NOTIFICATION_KIND = "v2-launch-broadcast";
 const COACHING_LOG_REMINDER_NOTIFICATION_KIND = "coaching-log-reminder";
+const COACHING_PLANS_WELCOME_NOTIFICATION_KIND = "coaching-plans-welcome";
 
 type EngagementNotificationScreen = "import" | "workouts" | "library" | "coach";
 
@@ -310,6 +311,19 @@ export function inboxItemFromPushPayload(args: {
       title: title || "Log today's workout",
       body: body || "Log your workout so your coach can see your progress.",
       action: { type: "tab", tab: "saved" },
+    };
+  }
+
+  if (kind === COACHING_PLANS_WELCOME_NOTIFICATION_KIND) {
+    return {
+      id: "coaching-plans-welcome",
+      dedupeKey: "coaching-plans-welcome",
+      category: "coach",
+      title: title || "Coaching plans are here 🔥",
+      body:
+        body ||
+        "Yo — check out coaching plans from the fitness creators who brought you here.",
+      action: { type: "coaching" },
     };
   }
 

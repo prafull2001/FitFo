@@ -3,6 +3,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { posthog } from "./posthog";
 
 const STORAGE_KEY = "@fitfo/signup-attribution:v1";
+const JOIN_CREATOR_HANDLE_KEY_PREFIX = "@fitfo:signup-creator-handle:";
 
 export type SignupAttribution = {
   referral_code?: string | null;
@@ -139,6 +140,37 @@ function personPropertiesFromAttribution(
   return props;
 }
 
+/** Keep the creator handle around for the post-join coaching-plans nudge. */
+export async function persistJoinCreatorHandle(
+  userId: string,
+  handle: string | null | undefined,
+): Promise<void> {
+  const trimmedUserId = userId.trim();
+  const trimmedHandle = clean(handle ?? undefined);
+  if (!trimmedUserId || !trimmedHandle) {
+    return;
+  }
+  await AsyncStorage.setItem(
+    `${JOIN_CREATOR_HANDLE_KEY_PREFIX}${trimmedUserId}`,
+    trimmedHandle,
+  );
+}
+
+export async function readJoinCreatorHandle(userId: string): Promise<string | null> {
+  const trimmedUserId = userId.trim();
+  if (!trimmedUserId) {
+    return null;
+  }
+  try {
+    const raw = await AsyncStorage.getItem(
+      `${JOIN_CREATOR_HANDLE_KEY_PREFIX}${trimmedUserId}`,
+    );
+    return clean(raw ?? undefined);
+  } catch {
+    return null;
+  }
+}
+
 /** Attach stored attribution to the PostHog person on signup. */
 export async function applySignupAttributionToPostHog(
   userId: string,
@@ -149,6 +181,9 @@ export async function applySignupAttributionToPostHog(
     referral_code: clean(options?.referralCode ?? undefined),
   });
   const personProps = personPropertiesFromAttribution(merged);
+  if (merged.creator_handle) {
+    await persistJoinCreatorHandle(userId, merged.creator_handle);
+  }
   if (Object.keys(personProps).length === 0) {
     return;
   }

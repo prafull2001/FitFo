@@ -11,6 +11,7 @@ from __future__ import annotations
 import html as _html
 import logging
 from typing import Any, Mapping, Optional
+from urllib.parse import quote
 
 from app.services import email_send, stripe_billing
 from app.services.coaching_db import get_coaching_supabase
@@ -549,7 +550,7 @@ def _build_html(
                       font-weight:700;letter-spacing:4px;color:{_BRAND_TEXT};background:{_BRAND_BG};
                       border:1px solid {_BRAND_CARD_BORDER};border-radius:12px;padding:16px;text-align:center;">{code}</div>
           <p style="margin:10px 0 0 0;font-size:13px;color:{_BRAND_TEXT_MUTED};">
-            Enter this code in the FitFo app to unlock your coaching.
+            Tap the button below to claim automatically in the FitFo app, or enter this code under Coaching.
           </p>
         </div>"""
 
@@ -584,7 +585,7 @@ def _build_html(
         title=f"You're in with {coach_label}",
         body_html=body_html,
         cta_href=claim_url,
-        cta_label="Open my coaching" if claim_url else None,
+        cta_label="Claim in the FitFo app" if claim_url else None,
         footer=f"FitFo · Coaching with {coach_label}",
     )
 
@@ -619,7 +620,9 @@ def send_payment_confirmation(
     claim_url: Optional[str] = None
     try:
         base = stripe_billing.public_web_url()
-        if handle and session_id:
+        if claim_code:
+            claim_url = f"{base}/app/redeem?code={quote(claim_code.strip())}"
+        elif handle and session_id:
             claim_url = f"{base}/{handle}/success?session_id={session_id}"
         elif handle:
             claim_url = f"{base}/{handle}"
