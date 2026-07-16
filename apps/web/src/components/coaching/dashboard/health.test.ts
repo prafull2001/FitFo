@@ -33,12 +33,30 @@ describe("clientHealth", () => {
     expect(clientHealth(stub({ status: "cancelled" })).key).toBe("other");
   });
 
-  it("marks at_risk when inactive / low adherence", () => {
+  it("marks at_risk when inactive 6d with no workouts this week (but hit yesterday)", () => {
     expect(
       clientHealth(
         stub({
+          hit_yesterday: true,
           workouts_this_week: 0,
           last_activity_at: new Date(Date.now() - 6 * 864e5).toISOString(),
+        }),
+      ).key,
+    ).toBe("at_risk");
+  });
+
+  it("marks at_risk when adherence drops below 70%, even with a workout logged this week", () => {
+    expect(
+      clientHealth(
+        stub({
+          hit_yesterday: true,
+          workouts_this_week: 1,
+          adherence: {
+            workout_adherence_pct: 55,
+            days_checked_in: 2,
+            cycle_number: 1,
+            end_date: null,
+          },
         }),
       ).key,
     ).toBe("at_risk");

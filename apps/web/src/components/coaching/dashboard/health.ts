@@ -1,20 +1,20 @@
 import type { CohortClient } from "@/lib/coachingApi";
-import { inactivityReasonsForClient } from "@/lib/coachClientActivity";
 
 import { DASHBOARD } from "./dashboardTheme";
 
 /**
  * Client health classification for Today/Clients.
  *
- * Rules are consolidated from two existing sources rather than invented:
- * - `CoachOverviewPanel.tsx`'s `ClientPulse` for status/paused/new/on-track
- *   ordering (the roster table's existing behavior).
- * - `coachClientActivity.ts`'s `inactivityReasonsForClient` for the
- *   at-risk vs. needs-attention split, since it already encodes the
- *   inactivity/adherence/check-in signals used elsewhere (retention radar)
- *   and — unlike `ClientPulse`, which never looks at `last_activity_at` —
- *   correctly separates "quiet & slipping" (at risk) from milder,
- *   still-active slips (needs attention).
+ * This mirrors `CoachOverviewPanel.tsx`'s `clientPulse` exactly (same
+ * ordering, same thresholds) so the roster table and the Today/Clients
+ * views never disagree on a client's status. Do not diverge from
+ * `clientPulse` here — if the rules need to change, change both, or
+ * extract a shared helper.
+ *
+ * Order: paused → other (non-active) → new (created <14d, no review
+ * flags, has workouts this week) → needs_attention (review flags, or no
+ * workout yesterday and no workouts this week) → at_risk (adherence
+ * <70%, or no workouts this week) → on_track.
  */
 export type HealthKey = "on_track" | "at_risk" | "needs_attention" | "new" | "paused" | "other";
 
@@ -27,7 +27,7 @@ export interface ClientHealth {
 
 const HEALTH_META: Record<HealthKey, ClientHealth> = {
   on_track: { key: "on_track", label: "On track", color: DASHBOARD.green, bg: DASHBOARD.greenBg },
-  new: { key: "new", label: "New", color: DASHBOARD.green, bg: DASHBOARD.greenBg },
+  new: { key: "new", label: "New", color: DASHBOARD.blue, bg: DASHBOARD.blueBg },
   needs_attention: {
     key: "needs_attention",
     label: "Needs attention",
@@ -42,28 +42,23 @@ const HEALTH_META: Record<HealthKey, ClientHealth> = {
 const NEW_CLIENT_WINDOW_DAYS = 14;
 const MS_DAY = 86_400_000;
 
-function daysSince(iso: string | null | undefined): number | null {
-  if (!iso) return null;
-  const then = new Date(iso).getTime();
-  if (!Number.isFinite(then)) return null;
-  return (Date.now() - then) / MS_DAY;
-}
-
 export function clientHealth(client: CohortClient): ClientHealth {
   if (client.status === "paused") return HEALTH_META.paused;
   if (client.status !== "active") return HEALTH_META.other;
 
-  const createdDays = daysSince(client.created_at);
-  const isNew =
-    createdDays != null &&
-    createdDays < NEW_CLIENT_WINDOW_DAYS &&
-    client.review_flags.length === 0 &&
-    client.workouts_this_week > 0;
-  if (isNew) return HEALTH_META.new;
+  const createdAt = client.created_at ? new Date(client.created_at).getTime() : 0;
+  const isNew = createdAt > 0 && Date.now() - createdAt < NEW_CLIENT_WINDOW_DAYS * MS_DAY;
+  if (isNew && client.review_flags.length === 0 && client.workouts_this_week > 0) {
+    return HEALTH_META.new;
+  }
 
-  const reasons = inactivityReasonsForClient(client);
-  if (reasons.includes("might_churn")) return HEALTH_META.at_risk;
-  if (reasons.length > 0) return HEALTH_META.needs_attention;
+  if (client.review_flags.length > 0 || (!client.hit_yesterday && client.workouts_this_week === 0)) {
+    return HEALTH_META.needs_attention;
+  }
+
+  const adherence = client.adherence?.workout_adherence_pct;
+  if (adherence != null && adherence < 70) return HEALTH_META.at_risk;
+  if (client.workouts_this_week === 0) return HEALTH_META.at_risk;
 
   return HEALTH_META.on_track;
 }

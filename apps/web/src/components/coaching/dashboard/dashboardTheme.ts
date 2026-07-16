@@ -19,6 +19,8 @@ export const DASHBOARD = {
   textFaint: "#52525b",
   green: "#34d399",
   greenBg: "rgba(34,197,94,0.14)",
+  blue: "#38bdf8",
+  blueBg: "rgba(56,189,248,0.14)",
   yellow: "#fbbf24",
   yellowBg: "rgba(234,179,8,0.14)",
   red: "#f87171",
