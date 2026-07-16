@@ -62,6 +62,7 @@ import {
   applySignupAttributionToPostHog,
   captureSignupAttributionFromUrl,
   mergePendingSignupAttribution,
+  readJoinCreatorHandle,
   trackFirstCreatorSelected,
 } from "./src/lib/growthAnalytics";
 import {
@@ -398,6 +399,9 @@ import {
   cancelRestCompleteCue,
   INGESTION_READY_NOTIFICATION_KIND,
   notifyWorkoutReady,
+  notifyCoachingPlansWelcome,
+  markCoachingPlansWelcomePending,
+  isCoachingPlansWelcomePending,
   reconcileScheduledNotifications,
   requestNotificationPermissionForOnboarding,
   scheduleNextWorkoutNudgeIfNeeded,
@@ -411,6 +415,7 @@ import {
   V2_LAUNCH_WINBACK_NOTIFICATION_KIND,
   V2_LAUNCH_BROADCAST_NOTIFICATION_KIND,
   ENGAGEMENT_NOTIFICATION_KIND,
+  COACHING_PLANS_WELCOME_NOTIFICATION_KIND,
   FRIEND_LIVE_NOTIFICATION_KIND,
   FRIEND_PASSED_NOTIFICATION_KIND,
   POST_WORKOUT_RECOVERY_NOTIFICATION_KIND,
@@ -2860,6 +2865,11 @@ export default function App() {
         handleEngagementFromNotification(screen);
         return;
       }
+      if (raw?.kind === COACHING_PLANS_WELCOME_NOTIFICATION_KIND) {
+        handledImportLaunchNotificationRef.current = true;
+        setActiveTab("coaching");
+        return;
+      }
       if (raw?.kind === COACHING_CHAT_NOTIFICATION_KIND) {
         handledImportLaunchNotificationRef.current = true;
         openCoachingChatFromNotification(raw);
@@ -2957,6 +2967,10 @@ export default function App() {
               ? ((data as { screen?: string }).screen as EngagementNotificationScreen)
               : null;
           handleEngagementFromNotification(screen);
+          return;
+        }
+        if (data?.kind === COACHING_PLANS_WELCOME_NOTIFICATION_KIND) {
+          setActiveTab("coaching");
           return;
         }
         if (data?.kind === COACHING_LIVE_NOTIFICATION_KIND) {
@@ -3687,6 +3701,7 @@ export default function App() {
       if (isInitialOnboarding) {
         setPendingCommunityJoin(true);
         void markCommunityJoinPending(finalProfile.id);
+        void markCoachingPlansWelcomePending(finalProfile.id);
       }
 
       return finalProfile;
@@ -4091,6 +4106,48 @@ export default function App() {
     hasAppAccess,
     isActiveWorkoutVisible,
     isFirstWorkoutPromptVisible,
+    pendingCommunityJoin,
+    pendingInstagramOnboarding,
+    pendingOnboardingReview,
+  ]);
+
+  useEffect(() => {
+    if (
+      !hasAppAccess ||
+      !currentUser?.id ||
+      coachingMe?.linked ||
+      pendingOnboardingReview ||
+      pendingCommunityJoin ||
+      pendingInstagramOnboarding
+    ) {
+      return undefined;
+    }
+
+    let alive = true;
+    const timer = setTimeout(() => {
+      void (async () => {
+        if (!(await isCoachingPlansWelcomePending(currentUser.id))) {
+          return;
+        }
+        const creatorHandle = await readJoinCreatorHandle(currentUser.id);
+        if (!alive) {
+          return;
+        }
+        await notifyCoachingPlansWelcome({
+          userId: currentUser.id,
+          creatorHandle,
+        });
+      })();
+    }, 2500);
+
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [
+    coachingMe?.linked,
+    currentUser?.id,
+    hasAppAccess,
     pendingCommunityJoin,
     pendingInstagramOnboarding,
     pendingOnboardingReview,

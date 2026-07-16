@@ -1169,6 +1169,12 @@ export const V2_LAUNCH_WINBACK_NOTIFICATION_KIND = "v2-launch-winback";
 export const V2_LAUNCH_BROADCAST_NOTIFICATION_KIND = "v2-launch-broadcast";
 /** Server-driven onboarding drip + idle re-engagement pushes. */
 export const ENGAGEMENT_NOTIFICATION_KIND = "engagement";
+/** One-time local nudge after first app unlock — coaching plans from creators. */
+export const COACHING_PLANS_WELCOME_NOTIFICATION_KIND = "coaching-plans-welcome";
+const COACHING_PLANS_WELCOME_SENT_KEY_PREFIX =
+  "@fitfo:coaching-plans-welcome-sent:";
+const COACHING_PLANS_WELCOME_PENDING_KEY_PREFIX =
+  "@fitfo:coaching-plans-welcome-pending:";
 /** A friend you added just started a workout — tap opens the leaderboard. */
 export const FRIEND_LIVE_NOTIFICATION_KIND = "friend-live";
 /** A friend you added just passed you on the streak board — tap opens the leaderboard. */
@@ -1192,6 +1198,118 @@ export interface NotifyWorkoutReadyArgs {
   title: string;
   creatorHandle: string | null;
   jobId: string;
+}
+
+export function buildCoachingPlansWelcomeCopy(creatorHandle?: string | null): {
+  title: string;
+  body: string;
+} {
+  const handle = creatorHandle?.trim().replace(/^@/, "");
+  if (handle) {
+    return {
+      title: "Coaching plans are here 🔥",
+      body: `Yo — @${handle} brought you here. Check out their coaching plan and more from top fitness creators.`,
+    };
+  }
+  return {
+    title: "Coaching plans are here 🔥",
+    body: "Yo — check out coaching plans from the fitness creators who brought you here.",
+  };
+}
+
+async function wasCoachingPlansWelcomeSent(userId: string): Promise<boolean> {
+  try {
+    const raw = await AsyncStorage.getItem(
+      `${COACHING_PLANS_WELCOME_SENT_KEY_PREFIX}${userId.trim()}`,
+    );
+    return raw === "1";
+  } catch {
+    return false;
+  }
+}
+
+async function markCoachingPlansWelcomeSent(userId: string): Promise<void> {
+  try {
+    await AsyncStorage.setItem(
+      `${COACHING_PLANS_WELCOME_SENT_KEY_PREFIX}${userId.trim()}`,
+      "1",
+    );
+    await AsyncStorage.removeItem(
+      `${COACHING_PLANS_WELCOME_PENDING_KEY_PREFIX}${userId.trim()}`,
+    );
+  } catch {
+    // best-effort
+  }
+}
+
+export async function markCoachingPlansWelcomePending(userId: string): Promise<void> {
+  const trimmed = userId.trim();
+  if (!trimmed || (await wasCoachingPlansWelcomeSent(trimmed))) {
+    return;
+  }
+  try {
+    await AsyncStorage.setItem(
+      `${COACHING_PLANS_WELCOME_PENDING_KEY_PREFIX}${trimmed}`,
+      "1",
+    );
+  } catch {
+    // best-effort
+  }
+}
+
+export async function isCoachingPlansWelcomePending(userId: string): Promise<boolean> {
+  const trimmed = userId.trim();
+  if (!trimmed) {
+    return false;
+  }
+  try {
+    const raw = await AsyncStorage.getItem(
+      `${COACHING_PLANS_WELCOME_PENDING_KEY_PREFIX}${trimmed}`,
+    );
+    return raw === "1";
+  } catch {
+    return false;
+  }
+}
+
+export async function notifyCoachingPlansWelcome(args: {
+  userId: string;
+  creatorHandle?: string | null;
+}): Promise<boolean> {
+  const userId = args.userId.trim();
+  if (
+    !userId ||
+    (await wasCoachingPlansWelcomeSent(userId)) ||
+    !(await isCoachingPlansWelcomePending(userId))
+  ) {
+    return false;
+  }
+
+  try {
+    const permissions = await Notifications.getPermissionsAsync();
+    if (!permissions.granted) {
+      return false;
+    }
+  } catch {
+    return false;
+  }
+
+  const copy = buildCoachingPlansWelcomeCopy(args.creatorHandle);
+  try {
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title: copy.title,
+        body: copy.body,
+        sound: "default",
+        data: { kind: COACHING_PLANS_WELCOME_NOTIFICATION_KIND },
+      },
+      trigger: null,
+    });
+    await markCoachingPlansWelcomeSent(userId);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function notifyWorkoutReady(
