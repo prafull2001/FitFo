@@ -83,32 +83,13 @@ class AiCoachSelectionTests(unittest.TestCase):
 
         self.assertIn("locked", str(exc.exception).lower())
 
-    def test_resolve_creator_for_chat_requires_selection(self) -> None:
-        with patch(
-            "app.services.ai_coach_selection.get_selection",
-            return_value=None,
-        ):
-            with self.assertRaises(ai_coach_selection.AiCoachSelectionError):
-                ai_coach_selection.resolve_creator_for_chat("profile-1")
-
-    def test_resolve_creator_for_chat_rejects_mismatched_request(self) -> None:
-        selection = {
-            "creator_id": "creator-1",
-            "coach_name": "Jacob",
-            "can_switch": False,
-            "locked_until": (datetime.now(timezone.utc) + timedelta(days=5)).isoformat(),
-        }
-        with patch(
-            "app.services.ai_coach_selection.get_selection",
-            return_value=selection,
-        ):
-            with self.assertRaises(ai_coach_selection.AiCoachSelectionError) as exc:
-                ai_coach_selection.resolve_creator_for_chat(
-                    "profile-1",
-                    requested_creator_id="creator-2",
-                )
-
-        self.assertIn("locked", str(exc.exception).lower())
+    def test_resolve_creator_for_chat_uses_regular_coach(self) -> None:
+        creator_id, selection = ai_coach_selection.resolve_creator_for_chat(
+            "profile-1",
+            requested_creator_id="creator-2",
+        )
+        self.assertIsNone(creator_id)
+        self.assertEqual(selection.get("coach_name"), "Coach")
 
 
 if __name__ == "__main__":

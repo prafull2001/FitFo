@@ -512,11 +512,55 @@ def _enrich_client_from_workbook_text(
     return out
 
 
+# Workbook layout fields the deterministic Apex parser is more reliable at
+# than the LLM (jammed PDF text often confuses the model).
+_WORKBOOK_TRUSTED_FIELDS = frozenset(
+    {
+        "name",
+        "sex",
+        "age",
+        "height_in",
+        "weight_lbs",
+        "calories",
+        "protein_g",
+        "carbs_g",
+        "fat_g",
+        "water_oz",
+        "steps",
+        "goal",
+        "goal_target_date",
+        "motivation",
+        "check_in_day",
+        "coach_notes",
+    }
+)
+
+
+def _merge_workbook_and_ai(
+    seed: Dict[str, Any], ai: Dict[str, Any]
+) -> Dict[str, Any]:
+    """Prefer deterministic workbook values for macros/stats; keep AI for contact."""
+    merged = dict(ai)
+    for key, value in seed.items():
+        if value is None or value == "":
+            continue
+        if key in _WORKBOOK_TRUSTED_FIELDS or not merged.get(key):
+            merged[key] = value
+    return merged
+
+
 def _ai_extract_clients_from_pdf_text(text: str) -> List[Dict[str, Any]]:
-    """One-shot LLM extraction: PDF text → canonical client dicts."""
+    """LLM extraction merged with deterministic Apex workbook parsing.
+
+    Workbook PDFs jam calories/macros into unreadable blobs — the regex
+    enricher usually recovers more than the model. We always run enrich first,
+    then let the LLM fill contact fields the template rarely has.
+    """
     import asyncio
 
     from app.services import llm_json
+
+    seed = _enrich_client_from_workbook_text({}, text)
 
     async def _run() -> Dict[str, Any]:
         return await llm_json.chat_json(
@@ -527,35 +571,37 @@ def _ai_extract_clients_from_pdf_text(text: str) -> List[Dict[str, Any]]:
             max_tokens=5000,
         )
 
+    ai_clients: List[Dict[str, Any]] = []
     try:
         result = asyncio.run(_run())
+        for item in (result.get("clients") or [])[:_PDF_MAX_CLIENTS]:
+            if not isinstance(item, dict):
+                continue
+            clean: Dict[str, Any] = {}
+            for field in FIELD_DEFS:
+                value = item.get(field)
+                if value is None or isinstance(value, (list, dict)):
+                    continue
+                text_value = str(value).strip()
+                if text_value:
+                    clean[field] = text_value[:2000]
+            if clean:
+                ai_clients.append(clean)
     except RuntimeError as exc:
-        # Already inside an event loop — endpoints call this from a threadpool.
         raise MigrationError("PDF import could not run right now. Try again.") from exc
-    except Exception as exc:  # noqa: BLE001
-        _LOG.exception("client migration PDF extraction failed")
-        raise MigrationError("Couldn't read client details from this PDF. Try again.") from exc
+    except Exception:  # noqa: BLE001
+        _LOG.exception("client migration PDF AI extraction failed; using workbook parse")
 
     clients: List[Dict[str, Any]] = []
-    for item in (result.get("clients") or [])[:_PDF_MAX_CLIENTS]:
-        if not isinstance(item, dict):
-            continue
-        clean: Dict[str, Any] = {}
-        for field in FIELD_DEFS:
-            value = item.get(field)
-            if value is None or isinstance(value, (list, dict)):
-                continue
-            text_value = str(value).strip()
-            if text_value:
-                clean[field] = text_value[:2000]
-        if clean:
-            clients.append(_enrich_client_from_workbook_text(clean, text))
+    if ai_clients:
+        for ai in ai_clients:
+            # Single-client workbooks: always overlay the page-1 seed.
+            base = seed if (seed.get("name") or seed.get("calories")) else {}
+            merged = _merge_workbook_and_ai(base, ai)
+            clients.append(_enrich_client_from_workbook_text(merged, text))
+    elif seed.get("name") or seed.get("calories"):
+        clients.append(seed)
 
-    # If the LLM returned nothing, still try a deterministic single-client parse.
-    if not clients:
-        seed = _enrich_client_from_workbook_text({}, text)
-        if seed.get("name") or seed.get("calories"):
-            clients.append(seed)
     return clients
 
 
@@ -836,7 +882,7 @@ def normalize_row(
             {"level": "warning", "message": "No email — client can't be invited automatically."}
         )
 
-    # Surface that diet will be filled when macros are present.
+    # Surface everything we'll write so the review UI isn't just macros.
     if any(data.get(k) is not None for k in ("calories", "protein_g", "carbs_g", "fat_g")):
         bits = []
         if data.get("calories") is not None:
@@ -848,13 +894,49 @@ def normalize_row(
         )
         if macros:
             bits.append(macros)
-        detail = ", ".join(bits)
+        extras = []
+        if data.get("water_oz") is not None:
+            extras.append(f"{data['water_oz']} oz water")
+        if data.get("steps") is not None:
+            extras.append(f"{data['steps']} steps")
+        detail = ", ".join(bits + extras)
         issues.append(
             {
                 "level": "warning",
                 "message": (
                     f"Diet targets found{f': {detail}' if detail else ''}"
                     " — will save to their Diet tab."
+                ),
+            }
+        )
+
+    profile_bits: List[str] = []
+    if data.get("weight_lbs") is not None:
+        profile_bits.append(f"{data['weight_lbs']} lb")
+    if data.get("height_in") is not None:
+        try:
+            inches = float(data["height_in"])
+            profile_bits.append(f"{int(inches // 12)}'{int(inches % 12)}\"")
+        except (TypeError, ValueError):
+            profile_bits.append(f"{data['height_in']} in")
+    if data.get("age") is not None:
+        profile_bits.append(f"age {data['age']}")
+    if data.get("sex"):
+        profile_bits.append(str(data["sex"]))
+    if data.get("check_in_day"):
+        profile_bits.append(f"check-in {data['check_in_day']}")
+    if data.get("goal"):
+        profile_bits.append("goals")
+    if data.get("motivation"):
+        profile_bits.append("motivation")
+    if profile_bits:
+        issues.append(
+            {
+                "level": "warning",
+                "message": (
+                    "Profile found: "
+                    + ", ".join(profile_bits)
+                    + " — will save to intake & client profile."
                 ),
             }
         )

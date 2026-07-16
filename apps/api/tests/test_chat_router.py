@@ -70,8 +70,15 @@ class ChatRouterTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(exc.exception.status_code, 403)
 
-    async def test_chat_requires_ai_coach_selection(self) -> None:
+    async def test_chat_allows_no_ai_coach_selection(self) -> None:
         body = chat.ChatRequest(message="hello coach")
+        result = corpus_chat.ChatResult(
+            answer="Keep moving.",
+            citations=[],
+            retrieval=[],
+            model="test-model",
+        )
+        answer_mock = AsyncMock(return_value=result)
 
         with (
             patch(
@@ -84,15 +91,23 @@ class ChatRouterTests(unittest.IsolatedAsyncioTestCase):
             ),
             patch(
                 "app.routers.chat.ai_coach_selection.resolve_creator_for_chat",
-                side_effect=ai_coach_selection.AiCoachSelectionError("Pick an AI coach first."),
+                return_value=(None, {"coach_name": "Coach", "creator_id": None}),
             ),
-            patch("app.routers.chat.corpus_chat.answer", new=AsyncMock()) as answer_mock,
+            patch("app.routers.chat.corpus_chat.answer", new=answer_mock),
+            patch(
+                "app.routers.chat.supabase_db.list_completed_workouts",
+                return_value=[],
+            ),
+            patch(
+                "app.routers.chat.recovery_map.build_prompt_context",
+                return_value=None,
+            ),
         ):
-            with self.assertRaises(HTTPException) as exc:
-                await chat.chat(body, profile_id="user-1")
+            resp = await chat.chat(body, profile_id="user-1")
 
-        self.assertEqual(exc.exception.status_code, 400)
-        answer_mock.assert_not_awaited()
+        self.assertEqual(resp.answer, "Keep moving.")
+        self.assertEqual(answer_mock.await_args.kwargs.get("creator_id"), None)
+        self.assertEqual(answer_mock.await_args.kwargs.get("coach_name"), "Coach")
 
     async def test_chat_uses_locked_creator_and_coach_name(self) -> None:
         body = chat.ChatRequest(message="hello coach", creator_id="other-creator")

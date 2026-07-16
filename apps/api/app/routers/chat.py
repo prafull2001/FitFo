@@ -367,7 +367,10 @@ async def chat(
     except ai_coach_selection.AiCoachSelectionError as exc:
         raise _selection_http_error(exc) from exc
 
-    coach_name = str(selection.get("coach_name") or "").strip() or None
+    # No selection → regular FitFo AI coach (unscoped corpus).
+    coach_name = str(selection.get("coach_name") or "").strip() or "Coach"
+    if not creator_id:
+        coach_name = "Coach"
 
     history = [
         corpus_chat.ChatTurn(role=turn.role, content=turn.content)

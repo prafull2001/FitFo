@@ -460,6 +460,14 @@ function ReviewStat({
   );
 }
 
+function formatHeightInches(raw: unknown): string | null {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  const feet = Math.floor(n / 12);
+  const inches = Math.round(n % 12);
+  return `${feet}'${inches}"`;
+}
+
 function ReviewRow({ row }: { row: MigrationRow }) {
   const normalized = (row.normalized ?? {}) as Record<string, unknown>;
   const name = String(normalized.name ?? "").trim() || `Row ${row.row_number}`;
@@ -485,10 +493,22 @@ function ReviewRow({ row }: { row: MigrationRow }) {
         ]
           .filter(Boolean)
           .join("/"),
+        normalized.water_oz != null ? `${normalized.water_oz} oz water` : null,
+        normalized.steps != null ? `${normalized.steps} steps` : null,
       ]
         .filter(Boolean)
         .join(" · ")
     : "";
+
+  const profileBits = [
+    normalized.weight_lbs != null ? `${normalized.weight_lbs} lb` : null,
+    formatHeightInches(normalized.height_in),
+    normalized.age != null ? `age ${normalized.age}` : null,
+    normalized.sex ? String(normalized.sex) : null,
+    normalized.check_in_day ? `check-in ${String(normalized.check_in_day)}` : null,
+  ].filter(Boolean);
+  const goal = String(normalized.goal ?? "").trim();
+  const motivation = String(normalized.motivation ?? "").trim();
 
   const badge = {
     ready: { label: "Ready", cls: "bg-primary/15 text-primary", icon: CheckCircle2 },
@@ -512,7 +532,22 @@ function ReviewRow({ row }: { row: MigrationRow }) {
         {dietSummary ? (
           <p className="mt-0.5 text-[12px] font-medium text-primary">{dietSummary}</p>
         ) : null}
-        {issueText ? <p className="mt-0.5 text-[12px] text-text-muted">{issueText}</p> : null}
+        {profileBits.length ? (
+          <p className="mt-0.5 text-[12px] text-text-secondary">{profileBits.join(" · ")}</p>
+        ) : null}
+        {goal ? (
+          <p className="mt-0.5 line-clamp-2 text-[12px] text-text-muted">
+            <span className="font-medium text-text-secondary">Goals: </span>
+            {goal}
+          </p>
+        ) : null}
+        {motivation ? (
+          <p className="mt-0.5 line-clamp-2 text-[12px] text-text-muted">
+            <span className="font-medium text-text-secondary">Why: </span>
+            {motivation}
+          </p>
+        ) : null}
+        {issueText ? <p className="mt-1 text-[11.5px] text-text-faint">{issueText}</p> : null}
       </td>
       <td className="hidden max-w-[220px] truncate px-4 py-2.5 text-text-muted sm:table-cell">
         {email && !email.includes("@import.fitfo") ? email : "—"}

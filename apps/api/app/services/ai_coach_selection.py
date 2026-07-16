@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 """
-FitFo Pro AI coach picker — one platform coach per user, 30-day switch lock.
+FitFo Pro AI coach selection helpers.
 
-Only coaches linked to ``coaching_coaches`` with approved corpus chunks are
-eligible. Chat always resolves ``creator_id`` from the stored selection.
+The mobile "pick whose brain" gate is retired — chat uses the regular FitFo
+AI coach. This module still lists eligible platform coaches / stores a
+selection for admin tooling, but ``resolve_creator_for_chat`` always returns
+an unscoped coach.
 """
 
 import logging
@@ -170,28 +172,15 @@ def set_selection(profile_id: str, *, creator_id: str) -> dict[str, Any]:
 def resolve_creator_for_chat(
     profile_id: str,
     requested_creator_id: Optional[str] = None,
-) -> tuple[str, dict[str, Any]]:
-    """
-    Return the creator_id and enriched selection for chat.
+) -> tuple[Optional[str], dict[str, Any]]:
+    """Resolve which corpus powers chat.
 
-    Ignores a client ``requested_creator_id`` unless it matches the stored
-    selection (prevents corpus hopping mid-lock).
+    The per-creator "pick a brain" flow is retired — FitFo chat always uses the
+    regular unscoped AI coach. ``profile_id`` / ``requested_creator_id`` are
+    accepted for call-site compatibility but ignored.
     """
-    selection = get_selection(profile_id)
-    if selection is None:
-        raise AiCoachSelectionError(
-            "Pick an AI coach first. Open Coach and choose whose brain you want."
-        )
-    stored_creator = str(selection.get("creator_id") or "").strip()
-    if not stored_creator:
-        raise AiCoachSelectionError("AI coach selection is invalid. Pick a coach again.")
-    requested = str(requested_creator_id or "").strip()
-    if requested and requested != stored_creator:
-        raise AiCoachSelectionError(
-            "Your AI coach is locked for this month. "
-            "You cannot switch brains mid-conversation."
-        )
-    return stored_creator, selection
+    _ = (profile_id, requested_creator_id)
+    return None, {"coach_name": "Coach", "creator_id": None}
 
 
 __all__ = [
