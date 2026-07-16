@@ -3621,6 +3621,22 @@ export function removeCoachClient(clientId: string): Promise<void> {
   });
 }
 
+/** Add a client by email: creates a draft roster row and emails a claim-code
+ * invite. Idempotent — re-inviting the same email resends the same code. */
+export function inviteClientByEmail(input: {
+  email: string;
+  name?: string;
+}): Promise<{ client_id: string; email: string; claim_code: string; email_sent: boolean }> {
+  return request<{ client_id: string; email: string; claim_code: string; email_sent: boolean }>(
+    `/clients/invite`,
+    {
+      auth: "coach",
+      method: "POST",
+      body: { email: input.email, name: input.name || undefined },
+    },
+  );
+}
+
 // ─── Spreadsheet client migrations (roster import wizard) ────────────────
 
 export type MigrationRowStatus =
@@ -3705,7 +3721,8 @@ export interface MigrationFieldOption {
   label: string;
 }
 
-/** Upload a CSV/XLSX roster; returns the job with proposed column mappings. */
+/** Upload a CSV/XLSX roster or client-workbook PDF; returns the job with
+ * proposed column mappings (PDF jobs come back already mapped + validated). */
 export async function createClientMigration(file: File): Promise<MigrationJob> {
   const token = getCoachToken();
   const form = new FormData();

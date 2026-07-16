@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Copy, ExternalLink, Link2 } from "lucide-react";
+import { Check, Copy, ExternalLink } from "lucide-react";
 
 import { SITE_URL } from "@/lib/siteUrls";
 
@@ -35,51 +35,53 @@ export function CoachShareLink({ handle }: { handle: string }) {
 
   if (!clean) {
     return (
-    <section className="rounded-xl border border-border-soft bg-surface p-5">
-      <div className="flex items-center gap-2 text-sm font-semibold text-text-primary">
-        <Link2 size={16} className="text-primary" />
-        Your coaching link
-      </div>
-      <p className="mt-2 text-sm text-text-muted">
-          Set a handle below and save to get your shareable link
-          (e.g. <span className="text-text-secondary">{prettyHost()}/your-handle</span>).
+      <section className="rounded-2xl border border-border-soft bg-surface px-6 py-5">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-text-muted">
+          Coaching link
+        </p>
+        <p className="mt-2 text-[13px] text-text-muted">
+          Set a handle and save to get your shareable link (e.g.{" "}
+          <span className="text-text-secondary">{prettyHost()}/your-handle</span>).
         </p>
       </section>
     );
   }
 
   return (
-    <section className="rounded-xl border border-border-soft bg-surface p-5">
-      <div className="flex items-center gap-2 text-sm font-semibold text-text-primary">
-        <Link2 size={16} className="text-primary" />
-        Your coaching link
-      </div>
-      <p className="mt-1 text-sm text-text-muted">
-        Put this in your bio. Followers buy here, then train with you in the FitFo app.
-      </p>
-
-      <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
-        <div className="flex min-w-0 flex-1 items-center rounded-xl border border-border-soft bg-surface-muted px-4 py-3">
-          <span className="truncate text-text-primary">{display}</span>
+    <section className="rounded-2xl border border-border-soft bg-surface px-6 py-5">
+      <div className="flex items-center gap-4">
+        <div className="min-w-0 flex-1">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-text-muted">
+            Coaching link
+          </p>
+          <p className="mt-1 truncate text-[15px] font-semibold text-text-primary">
+            {display}
+          </p>
+          <p className="mt-1 text-[12.5px] text-text-muted">
+            Put this in your bio — followers buy here, then train with you in the app.
+          </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
             onClick={copy}
-            className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-black transition hover:bg-primary-bright"
+            className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-[13px] font-semibold transition ${
+              copied
+                ? "bg-primary/15 text-primary"
+                : "bg-primary text-black hover:bg-primary-bright"
+            }`}
           >
-            {copied ? <Check size={16} /> : <Copy size={16} />}
-            {copied ? "Copied" : "Copy link"}
+            {copied ? <Check size={14} /> : <Copy size={14} />}
+            {copied ? "Copied" : "Copy"}
           </button>
           <a
             href={fullUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-border-soft px-4 text-sm font-medium text-text-secondary transition hover:text-text-primary"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-text-muted transition hover:bg-white/5 hover:text-text-primary"
             aria-label="Open your coaching page"
           >
-            <ExternalLink size={16} />
-            <span className="hidden sm:inline">Open</span>
+            <ExternalLink size={15} />
           </a>
         </div>
       </div>

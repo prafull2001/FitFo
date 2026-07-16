@@ -61,7 +61,8 @@ export function ImportClientsWizard({
         initial[header] = created.mappings[header] ?? SKIP;
       }
       setMappings(initial);
-      setStep("map");
+      // PDFs come back pre-mapped and validated — jump straight to review.
+      setStep(created.status === "ready_to_import" ? "review" : "map");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Upload failed.");
     } finally {
@@ -157,10 +158,11 @@ export function ImportClientsWizard({
           <div className="flex items-center justify-between gap-3">
             <div>
               <h2 id="import-clients-title" className="text-[18px] font-semibold text-text-primary">
-                Import clients from a spreadsheet
+                Import clients from a file
               </h2>
               <p className="mt-1 text-[13px] text-text-secondary">
-                Upload your roster, confirm the columns, review, and invite everyone in one go.
+                Upload a roster or client workbook, review what we found, and invite everyone in
+                one go.
               </p>
             </div>
             <div className="hidden items-center gap-1.5 sm:flex">
@@ -210,20 +212,22 @@ export function ImportClientsWizard({
                 <>
                   <Loader2 size={28} className="animate-spin text-primary" />
                   <p className="text-[14px] font-medium text-text-primary">
-                    Reading your spreadsheet…
+                    Reading your file…
                   </p>
                   <p className="text-[12.5px] text-text-muted">
-                    Matching columns to FitFo fields (a few seconds).
+                    Pulling out client details and matching them to FitFo fields (a few seconds —
+                    PDFs can take a little longer).
                   </p>
                 </>
               ) : (
                 <>
                   <FileSpreadsheet size={28} className="text-primary" />
                   <p className="text-[14px] font-medium text-text-primary">
-                    Drop a CSV or Excel file here
+                    Drop a CSV, Excel, or PDF file here
                   </p>
                   <p className="text-[12.5px] text-text-muted">
-                    Client name, email, phone, goal, weight — any columns work. Max 500 rows.
+                    Spreadsheet rosters or client workbook PDFs (intake docs, coaching templates) —
+                    we&apos;ll pull out names, goals, stats, and notes automatically.
                   </p>
                   <button
                     type="button"
@@ -236,7 +240,7 @@ export function ImportClientsWizard({
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                    accept=".csv,.xlsx,.pdf,text/csv,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                     className="hidden"
                     onChange={(e) => {
                       const file = e.target.files?.[0];

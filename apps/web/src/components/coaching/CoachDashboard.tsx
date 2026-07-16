@@ -867,13 +867,6 @@ export function CoachDashboard() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setShowImportClients(true)}
-                  className="hidden rounded-xl border border-border-soft bg-surface px-3.5 py-2 text-sm font-semibold text-text-primary transition hover:border-primary/40 sm:inline-flex"
-                >
-                  Import
-                </button>
-                <button
-                  type="button"
                   onClick={() => setShowAddClient(true)}
                   className="hidden rounded-xl bg-primary px-3.5 py-2 text-sm font-semibold text-black transition hover:bg-primary-bright sm:inline-flex"
                 >
@@ -1052,14 +1045,7 @@ export function CoachDashboard() {
                   clients={rosterForPrograms}
                   onSent={() => void load("refresh")}
                 />
-                <div className="flex justify-end gap-2 sm:hidden">
-                  <button
-                    type="button"
-                    onClick={() => setShowImportClients(true)}
-                    className="rounded-xl border border-border-soft bg-surface px-4 py-2.5 text-sm font-semibold text-text-primary"
-                  >
-                    Import
-                  </button>
+                <div className="flex justify-end sm:hidden">
                   <button
                     type="button"
                     onClick={() => setShowAddClient(true)}
@@ -1139,8 +1125,10 @@ export function CoachDashboard() {
       {showAddClient ? (
         <AddClientModal
           existingProfileIds={linkedProfileIds}
+          coachHandle={(overview?.coach?.handle as string) || null}
           onClose={() => setShowAddClient(false)}
           onAdded={() => void load()}
+          onOpenImport={() => setShowImportClients(true)}
         />
       ) : null}
 
@@ -4095,14 +4083,12 @@ function CoachSettingsPanel({
 
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_420px] xl:items-start">
-      <div className="space-y-4">
-        <CoachShareLink handle={coachField(coach.handle)} />
-
+      <div className="space-y-3">
         {!editing ? (
           <>
-            <section className="rounded-xl border border-border-soft bg-surface p-5">
-              <div className="flex flex-wrap items-start gap-5">
-                <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary-soft text-xl font-bold text-primary-soft-text">
+            <section className="rounded-2xl border border-border-soft bg-surface px-6 py-6">
+              <div className="flex items-start gap-5">
+                <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary-soft text-lg font-bold text-primary-soft-text">
                   {photoUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
@@ -4116,38 +4102,42 @@ function CoachSettingsPanel({
                   )}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <h2 className="text-lg font-semibold text-text-primary">
+                  <h2
+                    className="text-[22px] font-bold leading-tight tracking-[-0.02em] text-text-primary"
+                    style={{ fontFamily: "var(--font-display)" }}
+                  >
                     {name || brandName || "Coach"}
                   </h2>
-                  {handle ? (
-                    <p className="mt-0.5 text-sm text-text-muted">@{handle.replace(/^@/, "")}</p>
-                  ) : null}
+                  <p className="mt-1 truncate text-[13px] text-text-muted">
+                    {[handle ? `@${handle.replace(/^@/, "")}` : null, email || null]
+                      .filter(Boolean)
+                      .join("  ·  ")}
+                  </p>
                   {pitch ? (
-                    <p className="mt-2 text-sm leading-relaxed text-text-secondary">{pitch}</p>
-                  ) : (
-                    <p className="mt-2 text-sm text-text-muted">No pitch yet.</p>
-                  )}
-                  {email ? (
-                    <p className="mt-2 text-xs text-text-muted">{email}</p>
+                    <p className="mt-3 text-[14px] leading-relaxed text-text-secondary">
+                      {pitch}
+                    </p>
                   ) : null}
                 </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError(null);
+                    setSaved(false);
+                    setEditing(true);
+                  }}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-text-secondary transition hover:bg-white/5 hover:text-text-primary"
+                >
+                  <Pencil size={13} />
+                  Edit
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setError(null);
-                  setSaved(false);
-                  setEditing(true);
-                }}
-                className="mt-5 inline-flex items-center gap-2 rounded-xl border border-border-soft bg-surface-muted px-4 py-2.5 text-sm font-semibold text-text-primary transition hover:border-primary/40 hover:text-primary"
-              >
-                <Pencil size={15} />
-                Edit profile
-              </button>
             </section>
-            {saved ? <p className="text-sm text-primary">Saved.</p> : null}
+            {saved ? <p className="px-1 text-[13px] text-primary">Saved.</p> : null}
           </>
         ) : null}
+
+        {!editing ? <CoachShareLink handle={coachField(coach.handle)} /> : null}
 
         {communityCoach ? (
           <CoachCommunityDuoPanel coach={communityCoach} embedded />

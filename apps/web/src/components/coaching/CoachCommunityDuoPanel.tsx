@@ -90,6 +90,8 @@ export function CoachCommunityDuoPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  /** A duo config exists server-side — turning it off still needs a save. */
+  const [hadSavedDuo, setHadSavedDuo] = useState(false);
   const [partnerOf, setPartnerOf] = useState<CommunityMembership | null>(null);
   const [invites, setInvites] = useState<CommunityInvite[]>([]);
   const [inviteBusy, setInviteBusy] = useState<string | null>(null);
@@ -110,6 +112,7 @@ export function CoachCommunityDuoPanel({
       setInvites(myInvites.filter((i) => i.owner_id !== coach.id));
       setPartnerOf(mine.partnerOf ?? null);
       const duo = mine.duo;
+      setHadSavedDuo(Boolean(duo));
       if (duo) {
         setStartOwnPageAfterLeave(false);
         setEnabled(duo.enabled !== false);
@@ -251,6 +254,7 @@ export function CoachCommunityDuoPanel({
       setPartners(
         (savedDuo.coaches ?? []).filter((c) => c.coachId && c.coachId !== coach.id),
       );
+      setHadSavedDuo(true);
       setSaved(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not save.");
@@ -274,7 +278,7 @@ export function CoachCommunityDuoPanel({
       : `${previewNames.slice(0, -1).join(", ")} & ${previewNames[previewNames.length - 1]}`;
 
   const sectionCls = embedded
-    ? "rounded-xl border border-border-soft bg-surface p-5"
+    ? "rounded-2xl border border-border-soft bg-surface px-6 py-5"
     : "rounded-2xl border border-border-soft bg-surface p-6";
 
   const coachPicker = (
@@ -520,20 +524,26 @@ export function CoachCommunityDuoPanel({
     <div className={embedded ? "" : "space-y-4"}>
       {!embedded ? invitesBlock : null}
       <section className={sectionCls}>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className={`flex items-center gap-2 font-bold text-text-primary ${embedded ? "text-sm" : "text-lg"}`}>
-            <Users size={17} className="text-primary" />
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h2
+            className={`text-text-primary ${
+              embedded
+                ? "text-[11px] font-semibold uppercase tracking-[0.14em] text-text-muted"
+                : "flex items-center gap-2 text-lg font-bold"
+            }`}
+          >
+            {!embedded ? <Users size={17} className="text-primary" /> : null}
             Community / 2-on-1 page
           </h2>
-          <p className="mt-0.5 text-sm text-text-muted">
+          <p className={`text-text-muted ${embedded ? "mt-1.5 text-[12.5px] leading-relaxed" : "mt-0.5 text-sm"}`}>
             {enabled
               ? pendingPartners.length > 0
                 ? `Community page saved. Waiting for ${pendingPartners.length} coach${pendingPartners.length === 1 ? "" : "es"} to accept before "${previewName}" goes live.`
                 : acceptedPartners.length > 0
                   ? `Your page runs as a community: ${previewName}.`
                   : "Pick a coach and save — they'll get an invite to join your community page."
-              : "Run a joint community with another coach — shown together on one plan, with a shared community and pooled leads."}
+              : "Run a joint page with another coach — shared community, pooled leads."}
           </p>
         </div>
         <CommunityToggle
@@ -615,21 +625,24 @@ export function CoachCommunityDuoPanel({
 
       {error ? <p className="mt-3 text-sm text-red-300">{error}</p> : null}
 
-      <div className="mt-4 flex items-center gap-3">
-        <button
-          type="button"
-          onClick={() => void save()}
-          disabled={busy || loading || !canSave}
-          className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-black transition hover:bg-primary-bright disabled:opacity-50"
-        >
-          {busy ? "Saving…" : "Save community page"}
-        </button>
-        {saved ? (
-          <span className="inline-flex items-center gap-1.5 text-sm text-primary">
-            <Check size={14} /> Saved
-          </span>
-        ) : null}
-      </div>
+      {/* Nothing to save when the page is off and was never set up. */}
+      {enabled || hadSavedDuo ? (
+        <div className="mt-4 flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => void save()}
+            disabled={busy || loading || !canSave}
+            className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-black transition hover:bg-primary-bright disabled:opacity-50"
+          >
+            {busy ? "Saving…" : enabled ? "Save community page" : "Save"}
+          </button>
+          {saved ? (
+            <span className="inline-flex items-center gap-1.5 text-sm text-primary">
+              <Check size={14} /> Saved
+            </span>
+          ) : null}
+        </div>
+      ) : null}
       </section>
     </div>
   );

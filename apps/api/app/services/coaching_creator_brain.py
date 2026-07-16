@@ -18,15 +18,12 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Mapping, Optional, Set
 
-from app.services import apify_tiktok_profile, coaching_cohort, llm_json, transcribe_only
+from app.services import apify_tiktok_profile, llm_json, transcribe_only
 from app.services.coaching_db import get_coaching_supabase
 
 _LOG = logging.getLogger(__name__)
 
 _TABLE = "coaching_creator_brain"
-# Handles beyond Jacob/Nuno that can open Creator Brain in the coach dashboard.
-# Also extendable via CREATOR_BRAIN_HANDLES=comma,separated,handles
-_EXTRA_BRAIN_HANDLES = frozenset({"jesse"})
 _MAX_CAPTIONS = 100
 # Manual batch size — each Connect / Learn-more click processes this many videos.
 _VIDEO_BATCH = 10
@@ -123,44 +120,13 @@ class CreatorBrainError(RuntimeError):
     pass
 
 
-def _extra_brain_handles() -> frozenset[str]:
-    raw = (os.environ.get("CREATOR_BRAIN_HANDLES") or "").strip().lower()
-    from_env = {h.strip().lstrip("@") for h in raw.split(",") if h.strip()}
-    return frozenset(_EXTRA_BRAIN_HANDLES | from_env)
-
-
 def is_enabled_for(coach: Mapping[str, Any]) -> bool:
-    """Creator Brain for Jacob/Nuno plus an allowlisted set of coach handles."""
-    handle = str(coach.get("handle") or "").strip().lower().lstrip("@")
-    if handle and handle in _extra_brain_handles():
-        return True
-    if coaching_cohort._is_jacob_nuno_coach(dict(coach)):
-        return True
-    coach_id = str(coach.get("id") or "")
-    # Slim coach tokens sometimes omit email — refetch to check J&N email allowlist.
-    # If email is already present and they aren't J&N, they're out.
-    if not coach_id or coach.get("email"):
-        return False
-    try:
-        rows = (
-            get_coaching_supabase()
-            .table("coaching_coaches")
-            .select("id, handle, email")
-            .eq("id", coach_id)
-            .limit(1)
-            .execute()
-            .data
-            or []
-        )
-    except Exception:
-        return False
-    if not rows:
-        return False
-    row = rows[0]
-    row_handle = str(row.get("handle") or "").strip().lower().lstrip("@")
-    if row_handle and row_handle in _extra_brain_handles():
-        return True
-    return coaching_cohort._is_jacob_nuno_coach(row)
+    """Creator Brain is available to every coach.
+
+    Previously gated to Jacob/Nuno + a handle allowlist; the gate stays as a
+    function so callers keep a single switch point.
+    """
+    return True
 
 
 def default_handle(coach: Mapping[str, Any]) -> Optional[str]:

@@ -9,6 +9,11 @@ claim codes on ``coaching_entitlements`` and email them, so clients redeem
 through the existing in-app claim flow (``/coaching/client/claim``) which
 adopts the ghost roster row.
 
+PDF uploads (client workbooks / intake docs, e.g. a "Week 1-12" coaching
+template) take a different parse path: pypdf extracts the text, an LLM pulls
+out per-client profile fields, and the result feeds the same job pipeline as
+a pre-mapped table — so review, import, and invites are identical.
+
 Everything is synchronous: roster spreadsheets are small (hundreds of rows),
 matching the precedent set by ``csv_workout_import``.
 """
@@ -28,6 +33,8 @@ from app.services.coaching_db import get_coaching_supabase
 _LOG = logging.getLogger(__name__)
 
 MAX_FILE_BYTES = 5 * 1024 * 1024
+# Designed workbooks (embedded fonts/images) run bigger than spreadsheets.
+MAX_PDF_BYTES = 15 * 1024 * 1024
 MAX_ROWS = 2000
 
 _CLAIM_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
@@ -90,6 +97,8 @@ def _normalize_header(header: str) -> str:
 
 _ALIAS_LOOKUP: Dict[str, str] = {}
 for _field, (_label, _aliases) in FIELD_DEFS.items():
+    # The label itself always resolves (PDF extraction uses labels as headers).
+    _ALIAS_LOOKUP.setdefault(_normalize_header(_label), _field)
     for _alias in _aliases:
         _ALIAS_LOOKUP.setdefault(_normalize_header(_alias), _field)
 
@@ -180,14 +189,126 @@ def parse_spreadsheet(
     raw: bytes, *, filename: str
 ) -> Tuple[List[str], List[Dict[str, str]], str, str]:
     """Returns (headers, rows, sheet_name, source_type)."""
+    lower = (filename or "").lower()
+    if lower.endswith(".pdf"):
+        if len(raw) > MAX_PDF_BYTES:
+            raise MigrationError("PDF is too large (max 15 MB).")
+        headers, rows = _parse_pdf(raw)
+        return headers, rows, "PDF", "pdf"
     if len(raw) > MAX_FILE_BYTES:
         raise MigrationError("File is too large (max 5 MB). Split it and retry.")
-    lower = (filename or "").lower()
     if lower.endswith((".xlsx", ".xlsm")):
         headers, rows, sheet = _parse_xlsx(raw)
         return headers, rows, sheet, "xlsx"
     headers, rows, sheet = _parse_csv(raw)
     return headers, rows, sheet, "csv"
+
+
+# ── PDF parsing (client workbooks / intake docs) ────────────────────────
+
+# Coaching-template PDFs (e.g. an "Apex"-style Week 1-12 client workbook) are
+# usually one client's profile spread across many pages, not a roster table.
+# We extract the text with pypdf and let the LLM pull out one row per client.
+
+_PDF_MAX_CHARS = 60_000
+_PDF_MAX_CLIENTS = 100
+
+_PDF_EXTRACT_PROMPT = """You extract client profiles from a fitness coach's PDF document so they can be imported into FitFo (a coaching platform).
+
+The PDF is usually a coaching workbook or intake document: one client's profile, goals, nutrition targets, check-in trackers, and reference material spread across many pages. It may also cover several clients.
+
+Return JSON: {"clients": [{...}]} — one object per distinct client found. Allowed keys per client (omit keys you cannot support with the document):
+- name: full name
+- email: email address
+- phone: phone number
+- goal: their fitness goal(s), including any goal date, in their words where possible
+- injuries: injuries or physical limitations
+- experience_level: training experience (e.g. beginner / intermediate / advanced)
+- weight_lbs: current body weight in pounds (number)
+- height_in: height in inches (number)
+- age: age in years (number)
+- timezone: timezone if stated
+- instagram_handle: Instagram handle if stated
+- coach_notes: everything else useful for the coach — nutrition targets (calories/macros), supplement notes, check-in cadence, schedule, motivation notes. Keep it under 1500 characters.
+
+Rules:
+- Only extract what the document actually states. Never invent values, especially emails and phone numbers.
+- Ignore generic reference/education pages (vitamin tables, food lists) — they are template filler, not client data.
+- If the same client appears on many pages, merge into ONE object.
+- If no client can be identified at all, return {"clients": []}.
+"""
+
+
+def _ai_extract_clients_from_pdf_text(text: str) -> List[Dict[str, Any]]:
+    """One-shot LLM extraction: PDF text → canonical client dicts."""
+    import asyncio
+
+    from app.services import llm_json
+
+    async def _run() -> Dict[str, Any]:
+        return await llm_json.chat_json(
+            _PDF_EXTRACT_PROMPT,
+            {"document_text": text},
+            label="client_migration_pdf",
+            temperature=0.1,
+            max_tokens=4000,
+        )
+
+    try:
+        result = asyncio.run(_run())
+    except RuntimeError as exc:
+        # Already inside an event loop — endpoints call this from a threadpool.
+        raise MigrationError("PDF import could not run right now. Try again.") from exc
+    except Exception as exc:  # noqa: BLE001
+        _LOG.exception("client migration PDF extraction failed")
+        raise MigrationError("Couldn't read client details from this PDF. Try again.") from exc
+
+    clients: List[Dict[str, Any]] = []
+    for item in (result.get("clients") or [])[:_PDF_MAX_CLIENTS]:
+        if not isinstance(item, dict):
+            continue
+        clean: Dict[str, Any] = {}
+        for field in FIELD_DEFS:
+            value = item.get(field)
+            if value is None or isinstance(value, (list, dict)):
+                continue
+            text_value = str(value).strip()
+            if text_value:
+                clean[field] = text_value[:2000]
+        if clean:
+            clients.append(clean)
+    return clients
+
+
+def _parse_pdf(raw: bytes) -> Tuple[List[str], List[Dict[str, str]]]:
+    """PDF → (headers, rows) shaped like a spreadsheet, using field labels as
+    headers so the standard alias mapping resolves them automatically."""
+    from app.services.document_workout import DocumentWorkoutError, extract_text_from_pdf
+
+    try:
+        text = extract_text_from_pdf(raw)
+    except DocumentWorkoutError as exc:
+        raise MigrationError(str(exc)) from exc
+    if not text.strip():
+        raise MigrationError(
+            "This PDF has no selectable text (it may be a scan). "
+            "Export a text-based PDF or use a CSV instead."
+        )
+
+    clients = _ai_extract_clients_from_pdf_text(text[:_PDF_MAX_CHARS])
+    if not clients:
+        raise MigrationError(
+            "Couldn't find any client details in this PDF. "
+            "Make sure it contains the client's profile (name, goals, stats)."
+        )
+
+    present = [field for field in FIELD_DEFS if any(field in c for c in clients)]
+    headers = [FIELD_DEFS[field][0] for field in present]
+    rows = [
+        {FIELD_DEFS[field][0]: str(client.get(field) or "") for field in present}
+        for client in clients
+    ]
+    return headers, rows
 
 
 # ── Mapping (deterministic + AI fallback) ───────────────────────────────
@@ -498,6 +619,11 @@ def create_migration_job(
     for start in range(0, len(row_payloads), 500):
         supa.table("coaching_migration_rows").insert(row_payloads[start : start + 500]).execute()
 
+    if source_type == "pdf":
+        # PDF headers are canonical FitFo labels, so the mapping is already
+        # exact — validate immediately and let the wizard jump to review.
+        return save_mappings_and_validate(coach_id, str(job["id"]), job_payload["mappings"])
+
     return get_migration_job(coach_id, str(job["id"]))
 
 
@@ -702,6 +828,85 @@ def _unique_claim_code() -> str:
         if not hit:
             return code
     return _generate_claim_code(10)
+
+
+def invite_client_by_email(
+    coach_id: str, *, email: str, name: Optional[str] = None
+) -> Dict[str, Any]:
+    """Add one client by email: create a ghost roster row (if new), mint a
+    claim code, and email the invite. Idempotent — re-inviting the same email
+    reuses the ghost row and its existing claim code."""
+    from app.services import coaching_emails
+    from app.services.coaching_client import get_client_by_coach_email
+
+    clean_email = str(email or "").strip().lower()
+    if not _EMAIL_RE.match(clean_email):
+        raise MigrationError("Enter a valid email address.")
+    clean_name = str(name or "").strip()[:200]
+
+    supa = get_coaching_supabase()
+    client = get_client_by_coach_email(coach_id, clean_email)
+    if client and client.get("profile_id"):
+        raise MigrationError("This person is already on your roster with a FitFo account.")
+
+    if not client:
+        payload: Dict[str, Any] = {
+            "coach_id": coach_id,
+            "email": clean_email,
+            "name": clean_name or clean_email.split("@")[0],
+            "status": "active",
+            "source": "coach_invite",
+        }
+        created = supa.table("coaching_clients").insert(payload).execute().data or []
+        if not created:
+            raise MigrationError("Could not create the client. Try again.")
+        client = created[0]
+    elif clean_name and not str(client.get("name") or "").strip():
+        supa.table("coaching_clients").update({"name": clean_name}).eq(
+            "id", client["id"]
+        ).execute()
+
+    # Reuse an existing unclaimed code for this client, else mint one.
+    existing = (
+        supa.table("coaching_entitlements")
+        .select("id, claim_code, claimed_at")
+        .eq("coach_id", coach_id)
+        .eq("client_id", client["id"])
+        .not_.is_("claim_code", "null")
+        .is_("claimed_at", "null")
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    if existing:
+        code = existing[0]["claim_code"]
+    else:
+        code = _unique_claim_code()
+        supa.table("coaching_entitlements").insert(
+            {
+                "coach_id": coach_id,
+                "client_id": client["id"],
+                "email": clean_email,
+                "access_active": True,
+                "status": "active",
+                "claim_code": code,
+                "granted_at": "now()",
+            }
+        ).execute()
+
+    sent = coaching_emails.send_migration_invite_email(
+        to_email=clean_email,
+        client_name=clean_name or str(client.get("name") or ""),
+        coach_name=_coach_display(coach_id),
+        access_code=code,
+    )
+    return {
+        "client_id": str(client["id"]),
+        "email": clean_email,
+        "claim_code": code,
+        "email_sent": bool(sent),
+    }
 
 
 def send_invitations(

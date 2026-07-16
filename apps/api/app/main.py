@@ -20,6 +20,7 @@ from app.routers import (
     admin_library,
     admin_notifications,
     admin_pipeline,
+    admin_power_users,
     admin_referrals,
     admin_vc_outreach,
     coaching_admin,
@@ -177,6 +178,7 @@ app.include_router(admin_user_streak.router)
 app.include_router(admin_user_subscription.router)
 app.include_router(admin_users.router)
 app.include_router(admin_audience.router)
+app.include_router(admin_power_users.router)
 app.include_router(admin_codes.router)
 app.include_router(admin_business.router)
 app.include_router(admin_referrals.router)

@@ -132,7 +132,8 @@ export function formatCoachHandle(handle: string): string {
 export function splitMottoPromise(
   text: string,
 ): { prefix: string; word: string; suffix: string } | null {
-  const m = (text || "").match(/^(.*\bget you\s+)(\S+?)([.!?]*)$/i);
+  // `word` may be a multi-word phrase (e.g. "in control").
+  const m = (text || "").match(/^(.*\bget you\s+)(.+?)([.!?]*)$/i);
   if (!m) return null;
   return { prefix: m[1]!, word: m[2]!, suffix: m[3]! };
 }

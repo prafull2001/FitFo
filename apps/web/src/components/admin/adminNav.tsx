@@ -3,6 +3,7 @@ import {
   Briefcase,
   KeyRound,
   Mail,
+  Mic,
   Network,
   PieChart,
   UserMinus,
@@ -53,6 +54,13 @@ export const ADMIN_NAV: AdminNavItem[] = [
     href: "/admin/audience",
     icon: PieChart,
     description: "Demographics, engagement, and growth.",
+    category: "Users & insights",
+  },
+  {
+    label: "Power users",
+    href: "/admin/power-users",
+    icon: Mic,
+    description: "Most active users ranked for user-interview outreach.",
     category: "Users & insights",
   },
   {
