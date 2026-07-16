@@ -1,0 +1,263 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import {
+  cancelPrivateCall,
+  endCoachPrivateCall,
+  getCoachPrivateCall,
+  joinCoachPrivateCall,
+  startPrivateCall,
+  type PrivateCall,
+  type PrivateCallJoin,
+  type PrivateCallMediaMode,
+} from "@/lib/coachingApi";
+import {
+  joinPrivateCallAgora,
+  preloadPrivateCallAgora,
+  type PrivateCallAgoraSession,
+} from "@/lib/agoraPrivateCall";
+
+type Props = {
+  clientId: string;
+  peerLabel: string;
+  open: boolean;
+  mediaMode?: PrivateCallMediaMode;
+  onClose: () => void;
+};
+
+/**
+ * Coach web overlay: start ring → poll → join Agora Communication on answer.
+ */
+export function CoachPrivateCallOverlay({
+  clientId,
+  peerLabel,
+  open,
+  mediaMode = "video",
+  onClose,
+}: Props) {
+  const [call, setCall] = useState<PrivateCall | null>(null);
+  const [join, setJoin] = useState<PrivateCallJoin | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [muted, setMuted] = useState(false);
+  const [camOff, setCamOff] = useState(mediaMode === "audio");
+  const remoteRef = useRef<HTMLDivElement | null>(null);
+  const localRef = useRef<HTMLDivElement | null>(null);
+  const sessionRef = useRef<PrivateCallAgoraSession | null>(null);
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const stopPoll = useCallback(() => {
+    if (pollRef.current) {
+      clearInterval(pollRef.current);
+      pollRef.current = null;
+    }
+  }, []);
+
+  const leaveAgora = useCallback(async () => {
+    const s = sessionRef.current;
+    sessionRef.current = null;
+    if (s) await s.leave();
+  }, []);
+
+  const reset = useCallback(async () => {
+    stopPoll();
+    await leaveAgora();
+    setCall(null);
+    setJoin(null);
+    setError(null);
+    setBusy(false);
+  }, [leaveAgora, stopPoll]);
+
+  useEffect(() => {
+    if (!open) {
+      void reset();
+      return;
+    }
+    preloadPrivateCallAgora();
+    let cancelled = false;
+    (async () => {
+      setBusy(true);
+      setError(null);
+      try {
+        const started = await startPrivateCall(clientId, mediaMode);
+        if (cancelled) return;
+        setCall(started);
+        pollRef.current = setInterval(async () => {
+          try {
+            const next = await getCoachPrivateCall(started.id);
+            if (cancelled) return;
+            setCall(next);
+            if (next.status === "active") {
+              stopPoll();
+              const joined = await joinCoachPrivateCall(started.id);
+              if (cancelled) return;
+              setCall(joined);
+              setJoin(joined.join || null);
+            } else if (
+              next.status === "declined" ||
+              next.status === "missed" ||
+              next.status === "canceled" ||
+              next.status === "ended"
+            ) {
+              stopPoll();
+            }
+          } catch {
+            // keep polling
+          }
+        }, 1500);
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : "Couldn’t start the call.");
+        }
+      } finally {
+        if (!cancelled) setBusy(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+      stopPoll();
+    };
+  }, [open, clientId, mediaMode, stopPoll]);
+
+  useEffect(() => {
+    if (!join || !remoteRef.current) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        await leaveAgora();
+        if (cancelled || !remoteRef.current) return;
+        const session = await joinPrivateCallAgora({
+          appId: join.app_id,
+          channel: join.channel,
+          token: join.token,
+          uid: join.uid,
+          video: mediaMode !== "audio",
+          remoteContainer: remoteRef.current,
+          localContainer: localRef.current,
+        });
+        if (cancelled) {
+          await session.leave();
+          return;
+        }
+        sessionRef.current = session;
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : "Couldn’t join media.");
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [join, leaveAgora, mediaMode]);
+
+  const onCancel = async () => {
+    if (!call) {
+      onClose();
+      return;
+    }
+    setBusy(true);
+    try {
+      if (call.status === "ringing") await cancelPrivateCall(call.id);
+      else if (call.status === "active") await endCoachPrivateCall(call.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn’t hang up.");
+    } finally {
+      await reset();
+      onClose();
+    }
+  };
+
+  const toggleMute = async () => {
+    const s = sessionRef.current;
+    if (!s) return;
+    const next = !muted;
+    await s.audioTrack.setEnabled(!next);
+    setMuted(next);
+  };
+
+  const toggleCam = async () => {
+    const s = sessionRef.current;
+    if (!s?.videoTrack) return;
+    const next = !camOff;
+    await s.videoTrack.setEnabled(!next);
+    setCamOff(next);
+  };
+
+  if (!open) return null;
+
+  const status = call?.status || "ringing";
+  const active = status === "active" && join;
+
+  return (
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/80 p-4">
+      <div className="relative flex h-[min(720px,90vh)] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-zinc-950 text-white shadow-2xl">
+        {active ? (
+          <>
+            <div ref={remoteRef} className="relative min-h-0 flex-1 bg-black" />
+            <div
+              ref={localRef}
+              className="absolute right-4 top-4 h-36 w-28 overflow-hidden rounded-xl border border-white/20 bg-zinc-900"
+            />
+            <div className="absolute bottom-6 left-0 right-0 flex justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => void toggleMute()}
+                className="rounded-full bg-white/15 px-4 py-3 text-sm"
+              >
+                {muted ? "Unmute" : "Mute"}
+              </button>
+              {mediaMode !== "audio" ? (
+                <button
+                  type="button"
+                  onClick={() => void toggleCam()}
+                  className="rounded-full bg-white/15 px-4 py-3 text-sm"
+                >
+                  {camOff ? "Camera on" : "Camera off"}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void onCancel()}
+                className="rounded-full bg-rose-600 px-5 py-3 text-sm font-semibold"
+              >
+                End
+              </button>
+            </div>
+          </>
+        ) : (
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
+            <div className="flex h-20 w-20 items-center justify-center rounded-full bg-emerald-600 text-3xl font-bold">
+              {peerLabel.trim().charAt(0).toUpperCase() || "?"}
+            </div>
+            <div className="text-2xl font-semibold">{peerLabel}</div>
+            <div className="text-white/70">
+              {status === "ringing"
+                ? "Calling…"
+                : status === "declined"
+                  ? "Declined"
+                  : status === "missed"
+                    ? "No answer"
+                    : status === "canceled"
+                      ? "Canceled"
+                      : status === "ended"
+                        ? "Call ended"
+                        : status}
+            </div>
+            {error ? <div className="text-sm text-rose-300">{error}</div> : null}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void onCancel()}
+              className="mt-4 rounded-full bg-rose-600 px-6 py-3 text-sm font-semibold"
+            >
+              {status === "ringing" ? "Cancel" : "Done"}
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

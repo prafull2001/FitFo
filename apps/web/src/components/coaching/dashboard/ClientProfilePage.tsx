@@ -1,0 +1,1487 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Camera, Lock, MessageSquare, Trash2, X } from "lucide-react";
+
+import {
+  fetchClientDeepDive,
+  removeCoachClient,
+  updateClientSettings,
+  type ClientDeepDive,
+  type CohortClient,
+  type ProgramWeek,
+} from "@/lib/coachingApi";
+import {
+  buildClientWorkoutActivity,
+  resolveClientWorkoutDetail,
+  workoutsThisWeekCount,
+} from "@/lib/coachClientWorkouts";
+import { ClientDietPanel } from "../ClientDietPanel";
+import { ClientIntakePanel } from "../ClientIntakePanel";
+import { ClientWorkoutLogDetail, WorkoutListRow } from "../ClientWorkoutLogDetail";
+import { clientHealth } from "./health";
+import { billingLabel, goalLabel, nextAction, planWeekLabel } from "./clientCells";
+import {
+  checkinDateIso,
+  checkinPhotoEntries,
+  checkinPhotoUrls,
+  clientLabel,
+  fmtDate,
+  gnum,
+  gstr,
+  gv,
+  initialsFrom,
+  pctLabel,
+  prettify,
+  relativeTime,
+} from "./profileFormat";
+import type { ClientProfileTab } from "./viewKeys";
+
+const TABS: { key: ClientProfileTab; label: string }[] = [
+  { key: "overview", label: "Overview" },
+  { key: "checkins", label: "Check-ins" },
+  { key: "progress", label: "Progress" },
+  { key: "plan", label: "Plan" },
+  { key: "workouts", label: "Workouts" },
+  { key: "nutrition", label: "Nutrition" },
+  { key: "messages", label: "Messages" },
+  { key: "notes", label: "Notes" },
+  { key: "activity", label: "Activity" },
+];
+
+// ─── Shared presentational atoms ────────────────────────────────────────────
+
+function Card({
+  title,
+  action,
+  children,
+  className = "",
+}: {
+  title?: string;
+  action?: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <section className={`rounded-xl border border-border-soft bg-surface p-5 ${className}`}>
+      {title || action ? (
+        <div className="mb-3 flex items-center justify-between gap-3">
+          {title ? (
+            <h3 className="text-[11px] font-bold uppercase tracking-wide text-text-muted">{title}</h3>
+          ) : (
+            <span />
+          )}
+          {action}
+        </div>
+      ) : null}
+      {children}
+    </section>
+  );
+}
+
+function EmptyNote({ children }: { children: ReactNode }) {
+  return <p className="text-sm text-text-muted">{children}</p>;
+}
+
+// ─── Derived, real-data summaries ───────────────────────────────────────────
+
+type WeightTrend = { latest: number; delta: number | null };
+
+function weightTrend(series: ClientDeepDive["weight"] | undefined): WeightTrend | null {
+  const pts = (series ?? [])
+    .filter((p) => typeof p.weight_lbs === "number")
+    .map((p) => ({ t: new Date(p.date).getTime(), w: p.weight_lbs as number }))
+    .filter((p) => Number.isFinite(p.t))
+    .sort((a, b) => a.t - b.t);
+  if (!pts.length) return null;
+  const latest = pts[pts.length - 1]!;
+  const cutoff = latest.t - 30 * 86_400_000;
+  const prior = [...pts].reverse().find((p) => p.t <= cutoff);
+  return { latest: latest.w, delta: prior && prior.t !== latest.t ? latest.w - prior.w : null };
+}
+
+function deltaLabel(delta: number | null, unit: string): string {
+  if (delta == null) return "";
+  const arrow = delta > 0 ? "↑" : delta < 0 ? "↓" : "→";
+  return `${arrow} ${Math.abs(delta).toFixed(1)} ${unit} / 30d`;
+}
+
+function checkinFeeling(checkin: unknown): string | null {
+  const feeling = gstr(checkin, "overall_feeling") || gstr(checkin, "feeling");
+  return feeling ? prettify(feeling) : null;
+}
+
+// ─── Main page ──────────────────────────────────────────────────────────────
+
+export function ClientProfilePage({
+  client,
+  initialTab = "overview",
+  onBack,
+  onBuildProgram,
+  onOpenMessage,
+  onDeleted,
+}: {
+  client: CohortClient;
+  initialTab?: ClientProfileTab;
+  onBack: () => void;
+  onBuildProgram?: () => void;
+  onOpenMessage?: (clientId: string) => void;
+  onDeleted?: (clientId: string) => void;
+}) {
+  const [data, setData] = useState<ClientDeepDive | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<ClientProfileTab>(initialTab);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const deleteClient = async () => {
+    const label = clientLabel(client);
+    if (
+      !window.confirm(
+        `Delete ${label} from your roster? Their programs and coaching access will be removed. This can’t be undone.`,
+      )
+    ) {
+      return;
+    }
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await removeCoachClient(client.id);
+      onDeleted?.(client.id);
+      if (!onDeleted) onBack();
+    } catch (e) {
+      setDeleteError(e instanceof Error ? e.message : "Couldn't delete this client.");
+      setDeleting(false);
+    }
+  };
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [client.id, initialTab]);
+
+  // Keep the `tab` query param in sync with in-app tab navigation so a
+  // refreshed or shared URL lands back on the same profile tab.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("tab") === tab) return;
+    params.set("tab", tab);
+    const next = `${window.location.pathname}?${params.toString()}${window.location.hash}`;
+    window.history.replaceState(null, "", next);
+  }, [tab]);
+
+  const reload = useCallback(() => {
+    fetchClientDeepDive(client.id)
+      .then(setData)
+      .catch(() => undefined);
+  }, [client.id]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    fetchClientDeepDive(client.id)
+      .then((d) => {
+        if (!cancelled) setData(d);
+      })
+      .catch((e) => {
+        if (!cancelled) setError(e instanceof Error ? e.message : "Failed to load client.");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [client.id]);
+
+  const name = clientLabel(client);
+  const health = clientHealth(client);
+  const billing = billingLabel(client);
+  const goal = goalLabel(client);
+  const plan = planWeekLabel(client);
+  const action = nextAction(client);
+
+  const summary = useMemo(() => {
+    const trend = weightTrend(data?.weight);
+    const workoutPct = gnum(data?.adherence?.[0], "workout_adherence_pct");
+    const nutritionPct = gnum(data?.adherence?.[0], "nutrition_adherence_pct");
+    const thisWeek = data
+      ? workoutsThisWeekCount(
+          buildClientWorkoutActivity({
+            workouts: data.workouts,
+            workout_logs: data.workout_logs,
+            mobile: data.mobile,
+          }),
+        )
+      : 0;
+    const latestCheckin = data?.weekly_check_ins?.[0] ?? null;
+    const latestCheckinIso = checkinDateIso(latestCheckin);
+    return [
+      {
+        label: "Workout adherence",
+        big: workoutPct != null ? pctLabel(workoutPct) : String(thisWeek),
+        sub: `${thisWeek} this week`,
+      },
+      {
+        label: "Weight trend",
+        big: trend ? `${trend.latest.toFixed(1)} lb` : "—",
+        sub: trend ? deltaLabel(trend.delta, "lb") || "No 30d change" : "No weigh-ins",
+      },
+      {
+        label: "Nutrition adherence",
+        big: nutritionPct != null ? pctLabel(nutritionPct) : "—",
+        sub: nutritionPct != null ? "last cycle" : "No data yet",
+      },
+      {
+        label: "Latest check-in",
+        big: latestCheckinIso ? relativeTime(latestCheckinIso) : "—",
+        sub: latestCheckin ? checkinFeeling(latestCheckin) ?? "Submitted" : "None yet",
+      },
+      {
+        label: "Next action",
+        big: action.label,
+        sub: action.active ? "Needs you" : "All clear",
+      },
+    ];
+  }, [data, action]);
+
+  return (
+    <div>
+      {/* breadcrumb */}
+      <div className="mb-4 flex items-center gap-2 text-xs">
+        <button
+          type="button"
+          onClick={onBack}
+          className="text-text-muted transition hover:text-text-secondary"
+        >
+          Clients
+        </button>
+        <span className="text-text-faint">/</span>
+        <span className="text-text-secondary">{name}</span>
+      </div>
+
+      {/* header */}
+      <div className="flex flex-wrap items-start gap-4">
+        <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-primary-soft text-lg font-bold text-primary-soft-text">
+          {initialsFrom(name)}
+        </span>
+        <div className="min-w-[260px] flex-1">
+          <div className="flex flex-wrap items-center gap-3">
+            <h1
+              className="text-2xl font-bold text-text-primary"
+              style={{ fontFamily: "var(--font-display)" }}
+            >
+              {name}
+            </h1>
+            <span
+              className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-bold"
+              style={{ background: health.bg, color: health.color }}
+            >
+              <span className="h-1.5 w-1.5 rounded-full" style={{ background: health.color }} />
+              {health.label}
+            </span>
+          </div>
+          <p className="mt-1.5 text-sm text-text-secondary">
+            {goal} · {plan}
+            {client.created_at ? ` · Coaching since ${fmtDate(client.created_at)}` : ""}
+            {client.last_activity_at ? (
+              <span className="text-text-muted"> · Active {relativeTime(client.last_activity_at)}</span>
+            ) : null}
+          </p>
+          <p className="mt-0.5 text-xs text-text-faint">
+            {client.email || "No email"} · {billing.label}
+          </p>
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onOpenMessage?.(client.id)}
+            className="inline-flex items-center gap-1.5 rounded-[10px] bg-primary px-3.5 py-2 text-sm font-bold text-black transition hover:bg-primary-bright"
+          >
+            <MessageSquare size={15} /> Message
+          </button>
+          {onBuildProgram ? (
+            <button
+              type="button"
+              onClick={onBuildProgram}
+              className="rounded-[10px] border border-border-soft bg-surface-muted px-3.5 py-2 text-sm font-bold text-text-primary transition hover:border-primary/40"
+            >
+              Edit plan
+            </button>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => setTab("notes")}
+            className="rounded-[10px] border border-border-soft bg-surface-muted px-3.5 py-2 text-sm font-bold text-text-primary transition hover:border-primary/40"
+          >
+            Add note
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("checkins")}
+            className="rounded-[10px] border border-border-soft bg-surface-muted px-3.5 py-2 text-sm font-bold text-text-primary transition hover:border-primary/40"
+          >
+            Check-ins
+          </button>
+          <button
+            type="button"
+            disabled={deleting}
+            onClick={() => void deleteClient()}
+            className="inline-flex items-center gap-1.5 rounded-[10px] border border-border-soft bg-surface-muted px-3.5 py-2 text-sm font-bold text-text-muted transition hover:border-red-400/40 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Trash2 size={14} />
+            {deleting ? "Deleting…" : "Delete"}
+          </button>
+        </div>
+      </div>
+
+      {deleteError ? (
+        <p className="mt-3 text-sm text-red-400">{deleteError}</p>
+      ) : null}
+
+      {/* status summary */}
+      <div className="mt-5 grid grid-cols-2 overflow-hidden rounded-xl border border-border-soft bg-surface-muted sm:grid-cols-3 lg:grid-cols-5">
+        {summary.map((cell, i) => (
+          <div
+            key={cell.label}
+            className={`px-4 py-3.5 ${i > 0 ? "border-l border-border-soft" : ""}`}
+          >
+            <p className="text-[11px] font-bold uppercase tracking-wide text-text-faint">
+              {cell.label}
+            </p>
+            <p className="mt-1.5 text-[17px] font-bold text-text-primary">{cell.big}</p>
+            <p className="mt-0.5 text-xs text-text-muted">{cell.sub}</p>
+          </div>
+        ))}
+      </div>
+
+      {/* sticky tab nav */}
+      <nav className="sticky top-0 z-[5] mt-5 flex gap-1 overflow-x-auto border-b border-border-soft bg-black/80 backdrop-blur">
+        {TABS.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            onClick={() => setTab(t.key)}
+            className={`shrink-0 border-b-2 px-3.5 py-2.5 text-sm font-medium transition ${
+              tab === t.key
+                ? "border-primary text-text-primary"
+                : "border-transparent text-text-muted hover:text-text-secondary"
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </nav>
+
+      {/* body */}
+      <div className="mt-6">
+        {loading ? (
+          <p className="text-text-muted">Loading client…</p>
+        ) : error ? (
+          <p className="text-red-400">{error}</p>
+        ) : data ? (
+          <TabBody
+            tab={tab}
+            client={client}
+            data={data}
+            onBuildProgram={onBuildProgram}
+            onOpenMessage={onOpenMessage}
+            onGoToTab={setTab}
+            onReload={reload}
+          />
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function TabBody({
+  tab,
+  client,
+  data,
+  onBuildProgram,
+  onOpenMessage,
+  onGoToTab,
+  onReload,
+}: {
+  tab: ClientProfileTab;
+  client: CohortClient;
+  data: ClientDeepDive;
+  onBuildProgram?: () => void;
+  onOpenMessage?: (clientId: string) => void;
+  onGoToTab: (tab: ClientProfileTab) => void;
+  onReload: () => void;
+}) {
+  switch (tab) {
+    case "overview":
+      return (
+        <OverviewTab
+          client={client}
+          data={data}
+          onGoToTab={onGoToTab}
+          onBuildProgram={onBuildProgram}
+        />
+      );
+    case "checkins":
+      return <CheckinsTab data={data} onUpdated={onReload} />;
+    case "progress":
+      return <ProgressTab data={data} />;
+    case "plan":
+      return <PlanTab data={data} onBuildProgram={onBuildProgram} />;
+    case "workouts":
+      return <WorkoutsTab data={data} />;
+    case "nutrition":
+      return <ClientDietPanel clientId={client.id} />;
+    case "messages":
+      return <MessagesTab client={client} onOpenMessage={onOpenMessage} />;
+    case "notes":
+      return <NotesTab data={data} />;
+    case "activity":
+      return <ActivityTab client={client} data={data} />;
+    default:
+      return null;
+  }
+}
+
+// ─── Overview ────────────────────────────────────────────────────────────────
+
+function OverviewTab({
+  client,
+  data,
+  onGoToTab,
+  onBuildProgram,
+}: {
+  client: CohortClient;
+  data: ClientDeepDive;
+  onGoToTab: (tab: ClientProfileTab) => void;
+  onBuildProgram?: () => void;
+}) {
+  const activities = useMemo(
+    () =>
+      buildClientWorkoutActivity({
+        workouts: data.workouts,
+        workout_logs: data.workout_logs,
+        mobile: data.mobile,
+        limit: 5,
+      }),
+    [data],
+  );
+
+  const attention = useMemo(() => {
+    const items: { tag: string; title: string; meta: string }[] = [];
+    if ((client.unread_message_count ?? 0) > 0) {
+      items.push({
+        tag: "MESSAGE",
+        title: `${client.unread_message_count} unread message${client.unread_message_count === 1 ? "" : "s"}`,
+        meta: client.pending_message_preview?.trim() || "Open the thread to reply",
+      });
+    }
+    for (const flag of client.review_flags ?? []) {
+      items.push({
+        tag: (flag.flag_kind || "FLAG").toUpperCase().slice(0, 12),
+        title: flag.flag_reason?.trim() || prettify(flag.flag_kind) || "Needs review",
+        meta: "Flagged for coach review",
+      });
+    }
+    const latest = data.weekly_check_ins?.[0];
+    if (latest) {
+      const iso = checkinDateIso(latest);
+      items.push({
+        tag: "CHECK-IN",
+        title: "Latest check-in",
+        meta: iso ? `Submitted ${relativeTime(iso)}` : "Submitted recently",
+      });
+    }
+    return items;
+  }, [client, data]);
+
+  const goal = goalLabel(client);
+  const motivation = data.intake?.motivation?.trim() || null;
+  const latestCheckin = data.weekly_check_ins?.[0] ?? null;
+  const program = data.program;
+
+  return (
+    <div className="grid gap-5 lg:grid-cols-[1fr_300px]">
+      <div className="flex min-w-0 flex-col gap-5">
+        <div>
+          <h3 className="mb-2.5 text-[13px] font-bold text-text-primary">Needs your attention</h3>
+          {attention.length ? (
+            <div className="overflow-hidden rounded-xl border border-border-soft bg-surface-muted">
+              {attention.map((a, i) => (
+                <div
+                  key={`${a.tag}-${i}`}
+                  className="flex items-center gap-3 border-b border-border-soft/60 px-4 py-3 last:border-0"
+                >
+                  <span className="inline-flex h-5 shrink-0 items-center rounded-md bg-primary-soft px-2 text-[10.5px] font-bold text-primary-soft-text">
+                    {a.tag}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold text-text-primary">{a.title}</p>
+                    <p className="truncate text-xs text-text-muted">{a.meta}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <Card>
+              <EmptyNote>Nothing needs your attention right now.</EmptyNote>
+            </Card>
+          )}
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Card title="Current goal">
+            <p className="text-sm font-bold text-text-primary">{goal === "—" ? "No goal set" : goal}</p>
+            {motivation ? (
+              <p className="mt-2 text-xs leading-relaxed text-text-muted">
+                <span className="text-text-faint">Why it matters — </span>
+                {motivation}
+              </p>
+            ) : (
+              <p className="mt-2 text-xs text-text-muted">
+                No goal notes yet. Add context from the client&apos;s brief.
+              </p>
+            )}
+          </Card>
+          <Card title="Latest check-in">
+            {latestCheckin ? (
+              <CheckinVitals checkin={latestCheckin} />
+            ) : (
+              <EmptyNote>No check-ins submitted yet.</EmptyNote>
+            )}
+          </Card>
+        </div>
+
+        <Card
+          title="Current plan"
+          action={
+            <button
+              type="button"
+              onClick={() => onGoToTab("plan")}
+              className="text-xs font-semibold text-primary transition hover:text-primary-bright"
+            >
+              Open full plan →
+            </button>
+          }
+        >
+          {program ? (
+            <div>
+              <p className="text-sm font-bold text-text-primary">
+                {gstr(program, "name") || "Untitled program"}
+              </p>
+              <p className="mt-1 text-xs text-text-muted">
+                {[
+                  Array.isArray(program.weeks) ? `${program.weeks.length} weeks` : null,
+                  gnum(program, "sessions_per_week") != null
+                    ? `${gstr(program, "sessions_per_week")} days / week`
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ") || "Program assigned"}
+              </p>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <EmptyNote>No program assigned yet.</EmptyNote>
+              {onBuildProgram ? (
+                <button
+                  type="button"
+                  onClick={onBuildProgram}
+                  className="rounded-[10px] bg-primary px-3.5 py-2 text-sm font-bold text-black transition hover:bg-primary-bright"
+                >
+                  Build program
+                </button>
+              ) : null}
+            </div>
+          )}
+        </Card>
+
+        <div>
+          <h3 className="mb-2.5 text-[13px] font-bold text-text-primary">Intake &amp; questionnaire</h3>
+          <Card>
+            <ClientIntakePanel
+              intake={data.intake ?? null}
+              mobile={data.mobile ?? null}
+              weight={data.weight}
+              weeklyCheckIns={data.weekly_check_ins}
+              progressPhotos={data.progress_photos}
+            />
+          </Card>
+        </div>
+
+        <div>
+          <h3 className="mb-2.5 text-[13px] font-bold text-text-primary">Recent workouts</h3>
+          {activities.length ? (
+            <div className="space-y-2">
+              {activities.map((item) => (
+                <WorkoutListRow
+                  key={item.id}
+                  title={item.title}
+                  subtitle={[
+                    relativeTime(item.completedAt),
+                    item.durationMin ? `${item.durationMin} min` : null,
+                    item.setCount ? `${item.setCount} sets` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  source={item.source}
+                  onClick={() => onGoToTab("workouts")}
+                />
+              ))}
+            </div>
+          ) : (
+            <Card>
+              <EmptyNote>No workouts logged yet.</EmptyNote>
+            </Card>
+          )}
+        </div>
+      </div>
+
+      <aside className="flex flex-col gap-3.5">
+        <Card title="Quick context">
+          <div className="flex flex-col gap-3">
+            <ContextRow label="Health status" value={clientHealth(client).label} />
+            <div className="h-px bg-border-soft" />
+            <ContextRow
+              label="Last active"
+              value={client.last_activity_at ? relativeTime(client.last_activity_at) : "—"}
+            />
+            <ContextRow label="Next action" value={nextAction(client).label} />
+          </div>
+        </Card>
+        {client.pending_message_preview ? (
+          <Card title="Latest message">
+            <p className="text-[13px] leading-relaxed text-text-secondary">
+              “{client.pending_message_preview}”
+            </p>
+          </Card>
+        ) : null}
+      </aside>
+    </div>
+  );
+}
+
+function ContextRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <p className="text-[11px] text-text-muted">{label}</p>
+      <p className="text-[13px] font-semibold text-text-primary">{value}</p>
+    </div>
+  );
+}
+
+function CheckinVitals({ checkin }: { checkin: Record<string, unknown> }) {
+  const feeling = checkinFeeling(checkin);
+  const scales = [
+    { label: "Energy", value: gnum(checkin, "energy_level") },
+    { label: "Stress", value: gnum(checkin, "stress_level") },
+    { label: "Sleep", value: gnum(checkin, "sleep_quality") },
+  ].filter((s) => s.value != null);
+  const notes = gstr(checkin, "notes") || gstr(checkin, "what_worked");
+
+  return (
+    <div>
+      {feeling ? (
+        <p className="mb-2 text-lg font-bold text-text-primary">{feeling}</p>
+      ) : null}
+      {scales.length ? (
+        <div className="flex flex-col gap-2">
+          {scales.map((s) => (
+            <div key={s.label} className="flex items-center gap-2.5">
+              <span className="w-16 text-xs text-text-muted">{s.label}</span>
+              <span className="h-1.5 flex-1 overflow-hidden rounded bg-surface-muted">
+                <span
+                  className="block h-full rounded bg-primary"
+                  style={{ width: `${Math.min(100, (s.value! / 5) * 100)}%` }}
+                />
+              </span>
+              <span className="w-8 text-right text-xs text-text-secondary">{s.value}/5</span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {notes ? (
+        <p className="mt-3 text-xs italic leading-relaxed text-text-secondary">“{notes}”</p>
+      ) : !feeling && !scales.length ? (
+        <EmptyNote>No detail recorded for this check-in.</EmptyNote>
+      ) : null}
+    </div>
+  );
+}
+
+// ─── Check-ins ────────────────────────────────────────────────────────────────
+
+function CheckinsTab({ data, onUpdated }: { data: ClientDeepDive; onUpdated: () => void }) {
+  const [selectedCheckin, setSelectedCheckin] = useState<Record<string, unknown> | null>(null);
+  const [savingCadence, setSavingCadence] = useState(false);
+  const [cadenceError, setCadenceError] = useState<string | null>(null);
+
+  const clientId = data.client.id;
+  const currentDays = gnum(data.client, "check_in_interval_days") ?? 7;
+
+  const saveCadence = async (days: number) => {
+    if (days === currentDays) return;
+    setSavingCadence(true);
+    setCadenceError(null);
+    try {
+      await updateClientSettings(clientId, { check_in_interval_days: days });
+      onUpdated();
+    } catch (e) {
+      setCadenceError(e instanceof Error ? e.message : "Could not save check-in frequency.");
+    } finally {
+      setSavingCadence(false);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      {selectedCheckin ? (
+        <WeeklyCheckInDetailModal checkin={selectedCheckin} onClose={() => setSelectedCheckin(null)} />
+      ) : null}
+
+      <Card title="Check-in frequency">
+        <p className="mb-3 text-sm text-text-secondary">
+          How often this client submits progress photos, weight, and notes. Defaults to weekly.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {[
+            { days: 7, label: "Weekly" },
+            { days: 3, label: "Every 3 days" },
+            { days: 2, label: "Every 2 days" },
+            { days: 1, label: "Daily" },
+          ].map((opt) => {
+            const active = currentDays === opt.days;
+            return (
+              <button
+                key={opt.days}
+                type="button"
+                disabled={savingCadence}
+                onClick={() => void saveCadence(opt.days)}
+                className={`rounded-full border px-3.5 py-1.5 text-sm font-medium transition ${
+                  active
+                    ? "border-primary bg-primary-soft text-primary-soft-text"
+                    : "border-border-soft bg-surface-muted text-text-secondary hover:border-primary/40"
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+        {cadenceError ? <p className="mt-2 text-sm text-red-400">{cadenceError}</p> : null}
+      </Card>
+
+      <Card title={`Check-in history (${data.weekly_check_ins.length})`}>
+        {data.weekly_check_ins.length ? (
+          <div className="space-y-2">
+            {data.weekly_check_ins.map((w, i) => {
+              const photos = checkinPhotoUrls(w);
+              const weightLabel =
+                gnum(w, "weight_lbs") != null ? `${Math.round(gnum(w, "weight_lbs")!)} lb` : null;
+              const workoutLabel =
+                gnum(w, "adherence_workout_pct") != null
+                  ? `workout ${pctLabel(gnum(w, "adherence_workout_pct"))}`
+                  : "workout —";
+              const nutritionLabel =
+                gnum(w, "adherence_nutrition_pct") != null
+                  ? `nutrition ${pctLabel(gnum(w, "adherence_nutrition_pct"))}`
+                  : "nutrition —";
+
+              return (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => setSelectedCheckin(w as Record<string, unknown>)}
+                  className="flex w-full items-center gap-3 rounded-lg border border-border-soft bg-surface-muted px-3 py-2.5 text-left transition hover:border-primary/40 hover:bg-surface"
+                >
+                  {photos[0] ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={photos[0]} alt="" className="h-11 w-11 shrink-0 rounded-lg object-cover" />
+                  ) : (
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-surface text-text-muted">
+                      <Camera size={18} />
+                    </span>
+                  )}
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-semibold text-text-primary">
+                      {fmtDate(gv(w, "week_start") ?? gv(w, "week_start_date"))}
+                    </span>
+                    {gv(w, "notes") ? (
+                      <span className="mt-0.5 block truncate text-xs text-text-muted">
+                        {gstr(w, "notes")}
+                      </span>
+                    ) : photos.length ? (
+                      <span className="mt-0.5 block text-xs text-text-muted">
+                        {photos.length === 1 ? "1 photo" : `${photos.length} photos`} · Tap to view
+                      </span>
+                    ) : null}
+                  </span>
+                  <span className="shrink-0 text-right text-xs text-text-muted">
+                    <span className="block">{workoutLabel}</span>
+                    <span className="block">{nutritionLabel}</span>
+                    {weightLabel ? (
+                      <span className="block text-text-secondary">{weightLabel}</span>
+                    ) : null}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <EmptyNote>No check-ins yet.</EmptyNote>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+function WeeklyCheckInDetailModal({
+  checkin,
+  onClose,
+}: {
+  checkin: Record<string, unknown>;
+  onClose: () => void;
+}) {
+  const photos = checkinPhotoEntries(checkin);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      onClick={onClose}
+      role="presentation"
+    >
+      <div
+        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-border-soft bg-surface shadow-2xl shadow-black/40"
+        onClick={(event) => event.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="weekly-checkin-detail-title"
+      >
+        <div className="flex items-center justify-between border-b border-border-soft px-4 py-3">
+          <h3 id="weekly-checkin-detail-title" className="text-sm font-semibold text-text-primary">
+            Check-in · {fmtDate(gv(checkin, "week_start") ?? gv(checkin, "week_start_date"))}
+          </h3>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1.5 text-text-muted transition hover:bg-surface-muted hover:text-text-primary"
+            aria-label="Close"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="space-y-4 p-4">
+          {photos.length ? (
+            <div className="space-y-3">
+              {photos.map((photo) => (
+                <div key={`${photo.url}-${photo.label}`} className="space-y-1.5">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">
+                    {photo.label}
+                  </p>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={photo.url}
+                    alt={`${photo.label} progress photo`}
+                    className="max-h-[min(70vh,520px)] w-full rounded-xl bg-surface-muted object-contain"
+                  />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <EmptyNote>No progress photos for this check-in.</EmptyNote>
+          )}
+
+          <div className="space-y-2 text-sm text-text-secondary">
+            {gnum(checkin, "weight_lbs") != null ? (
+              <p>
+                <span className="text-text-muted">Weight:</span>{" "}
+                <span className="text-text-primary">{Math.round(gnum(checkin, "weight_lbs")!)} lb</span>
+              </p>
+            ) : null}
+            {gv(checkin, "notes") ? (
+              <p>
+                <span className="text-text-muted">Notes:</span> {gstr(checkin, "notes")}
+              </p>
+            ) : null}
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-text-secondary">
+              {gnum(checkin, "energy_level") != null ? (
+                <span>Energy {gstr(checkin, "energy_level")}/5</span>
+              ) : null}
+              {gnum(checkin, "sleep_quality") != null ? (
+                <span>Sleep {gstr(checkin, "sleep_quality")}/5</span>
+              ) : null}
+              {gnum(checkin, "stress_level") != null ? (
+                <span>Stress {gstr(checkin, "stress_level")}/5</span>
+              ) : null}
+            </div>
+            {gv(checkin, "what_worked") ? (
+              <p>
+                <span className="text-text-muted">Worked:</span> {gstr(checkin, "what_worked")}
+              </p>
+            ) : null}
+            {gv(checkin, "what_did_not") ? (
+              <p>
+                <span className="text-text-muted">Struggled:</span> {gstr(checkin, "what_did_not")}
+              </p>
+            ) : null}
+            {gv(checkin, "next_week_focus") ? (
+              <p>
+                <span className="text-text-muted">Next week:</span> {gstr(checkin, "next_week_focus")}
+              </p>
+            ) : null}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── Progress ────────────────────────────────────────────────────────────────
+
+function ProgressTab({ data }: { data: ClientDeepDive }) {
+  const trend = weightTrend(data.weight);
+  const photos = useMemo(() => {
+    const out: { url: string; label: string; date: string }[] = [];
+    for (const c of data.weekly_check_ins ?? []) {
+      const iso = checkinDateIso(c);
+      for (const p of checkinPhotoEntries(c)) {
+        out.push({ url: p.url, label: p.label, date: iso ? fmtDate(iso) : "" });
+      }
+    }
+    for (const p of data.progress_photos ?? []) {
+      if (p.url) out.push({ url: p.url, label: prettify(p.angle ?? "Photo"), date: fmtDate(p.taken_at) });
+    }
+    return out;
+  }, [data]);
+
+  const measurements = data.measurements ?? [];
+  const prs = data.prs ?? [];
+
+  return (
+    <div className="space-y-5">
+      <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
+        <Card title="Weight trend">
+          {trend ? (
+            <>
+              <p className="text-lg font-bold text-text-primary">
+                {trend.latest.toFixed(1)} lb{" "}
+                <span className="text-sm font-medium text-text-muted">
+                  {deltaLabel(trend.delta, "lb")}
+                </span>
+              </p>
+              <WeightSparkline series={data.weight} />
+            </>
+          ) : (
+            <EmptyNote>No weigh-ins recorded yet.</EmptyNote>
+          )}
+        </Card>
+        <Card title="Measurements">
+          {measurements.length ? (
+            <div className="flex flex-col gap-2.5">
+              {measurements.slice(0, 8).map((m, i) => (
+                <div key={i} className="flex items-center justify-between text-sm">
+                  <span className="text-text-secondary">{prettify(gstr(m, "name") || gstr(m, "kind") || "Measurement")}</span>
+                  <span className="font-semibold text-text-primary">
+                    {gnum(m, "value") != null ? `${gnum(m, "value")} ${gstr(m, "unit") || ""}`.trim() : "—"}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <EmptyNote>No measurements logged.</EmptyNote>
+          )}
+        </Card>
+      </div>
+
+      <Card
+        title="Progress photos"
+        action={
+          <span className="inline-flex items-center gap-1.5 text-xs text-text-muted">
+            <Lock size={12} /> Private · coach only
+          </span>
+        }
+      >
+        {photos.length ? (
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            {photos.slice(0, 12).map((p, i) => (
+              <div key={`${p.url}-${i}`} className="overflow-hidden rounded-xl border border-border-soft bg-surface-muted">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={p.url} alt={p.label} className="aspect-[3/4] w-full object-cover" />
+                <div className="flex items-center justify-between px-3 py-2">
+                  <span className="text-xs font-semibold text-text-primary">{p.label}</span>
+                  <span className="text-xs text-text-muted">{p.date}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <EmptyNote>No progress photos shared yet.</EmptyNote>
+        )}
+      </Card>
+
+      <Card title="Recent PRs">
+        {prs.length ? (
+          <div className="flex flex-col gap-2.5">
+            {prs.slice(0, 8).map((pr, i) => (
+              <div key={i} className="flex items-center justify-between text-sm">
+                <span className="font-semibold text-text-primary">
+                  {gstr(pr, "exercise") || gstr(pr, "lift") || gstr(pr, "name") || "Lift"}
+                </span>
+                <span className="flex items-baseline gap-2">
+                  <span className="font-bold text-primary">
+                    {[
+                      gnum(pr, "weight_lbs") != null ? `${gnum(pr, "weight_lbs")} lb` : gstr(pr, "value"),
+                      gnum(pr, "reps") != null ? `× ${gnum(pr, "reps")}` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" ") || "—"}
+                  </span>
+                  <span className="text-xs text-text-muted">
+                    {fmtDate(gv(pr, "achieved_at") ?? gv(pr, "date") ?? gv(pr, "created_at"))}
+                  </span>
+                </span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <EmptyNote>No personal records logged yet.</EmptyNote>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+function WeightSparkline({ series }: { series: ClientDeepDive["weight"] }) {
+  const pts = (series ?? [])
+    .filter((p) => typeof p.weight_lbs === "number")
+    .map((p) => ({ t: new Date(p.date).getTime(), w: p.weight_lbs as number }))
+    .filter((p) => Number.isFinite(p.t))
+    .sort((a, b) => a.t - b.t);
+  if (pts.length < 2) return null;
+  const min = Math.min(...pts.map((p) => p.w));
+  const max = Math.max(...pts.map((p) => p.w));
+  const span = max - min || 1;
+  const coords = pts.map((p, i) => {
+    const x = (i / (pts.length - 1)) * 600;
+    const y = 150 - ((p.w - min) / span) * 130 - 10;
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  });
+  return (
+    <svg viewBox="0 0 600 160" preserveAspectRatio="none" className="mt-4 h-[140px] w-full">
+      <polyline
+        points={coords.join(" ")}
+        fill="none"
+        stroke="#f5f5f4"
+        strokeWidth={2.5}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+// ─── Plan ────────────────────────────────────────────────────────────────────
+
+function PlanTab({ data, onBuildProgram }: { data: ClientDeepDive; onBuildProgram?: () => void }) {
+  const program = data.program;
+  const cycle = data.cycles?.[0];
+  const [activeWeek, setActiveWeek] = useState(0);
+  const [expandedDays, setExpandedDays] = useState<Set<string>>(new Set());
+
+  const weeks = useMemo(() => {
+    const raw = program?.weeks;
+    return Array.isArray(raw) ? (raw as unknown as ProgramWeek[]) : [];
+  }, [program]);
+
+  const toggleDay = (key: string) =>
+    setExpandedDays((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+
+  if (!program) {
+    return (
+      <Card>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <EmptyNote>No program assigned yet.</EmptyNote>
+          {onBuildProgram ? (
+            <button
+              type="button"
+              onClick={onBuildProgram}
+              className="rounded-[10px] bg-primary px-4 py-2.5 text-sm font-bold text-black transition hover:bg-primary-bright"
+            >
+              Build program
+            </button>
+          ) : null}
+        </div>
+      </Card>
+    );
+  }
+
+  const weekIndex = Math.min(activeWeek, Math.max(0, weeks.length - 1));
+  const week = weeks[weekIndex];
+
+  return (
+    <div className="space-y-5">
+      <Card>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 className="text-base font-semibold text-text-primary">
+              {gstr(program, "name") || "Untitled program"}
+            </h3>
+            {gv(program, "description") ? (
+              <p className="mt-1 text-sm text-text-secondary">{gstr(program, "description")}</p>
+            ) : null}
+            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-text-muted">
+              {weeks.length ? <span>{weeks.length} weeks</span> : null}
+              {gnum(program, "sessions_per_week") != null ? (
+                <span>{gstr(program, "sessions_per_week")} sessions / week</span>
+              ) : null}
+              {gv(program, "status") ? (
+                <span className="capitalize">{prettify(gstr(program, "status"))}</span>
+              ) : null}
+            </div>
+          </div>
+          {onBuildProgram ? (
+            <button
+              type="button"
+              onClick={onBuildProgram}
+              className="shrink-0 rounded-[10px] bg-primary px-3.5 py-2 text-sm font-bold text-black transition hover:bg-primary-bright"
+            >
+              Edit plan
+            </button>
+          ) : null}
+        </div>
+        {cycle ? (
+          <p className="mt-3 text-xs text-text-muted">
+            Cycle {gstr(cycle, "cycle_number") || "—"} · {fmtDate(gv(cycle, "start_date"))} →{" "}
+            {fmtDate(gv(cycle, "end_date"))}
+          </p>
+        ) : null}
+      </Card>
+
+      {weeks.length ? (
+        <Card title="Program structure">
+          <div className="mb-4 flex flex-wrap gap-1.5">
+            {weeks.map((w, index) => (
+              <button
+                key={index}
+                type="button"
+                onClick={() => setActiveWeek(index)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                  index === weekIndex
+                    ? "bg-primary text-black"
+                    : "bg-surface-muted text-text-secondary hover:text-text-primary"
+                }`}
+              >
+                {w.label?.trim() || `Week ${w.week ?? index + 1}`}
+              </button>
+            ))}
+          </div>
+
+          {week ? (
+            <div className="space-y-2">
+              {week.status === "locked" || !week.workouts?.length ? (
+                <EmptyNote>
+                  Week {week.week ?? weekIndex + 1} unlocks after the client completes their check-in.
+                </EmptyNote>
+              ) : null}
+              {(week.workouts ?? []).map((day, dayIndex) => {
+                const dayKey = `${weekIndex}-${dayIndex}`;
+                const isOpen = expandedDays.has(dayKey);
+                const exerciseCount = day.exercises?.length ?? 0;
+                return (
+                  <div key={dayKey} className="rounded-lg border border-border-soft bg-surface-muted">
+                    <button
+                      type="button"
+                      onClick={() => toggleDay(dayKey)}
+                      className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left"
+                    >
+                      <div>
+                        <p className="text-sm font-semibold text-text-primary">
+                          {day.name?.trim() || `Day ${day.day ?? dayIndex + 1}`}
+                        </p>
+                        <p className="text-xs text-text-muted">
+                          {exerciseCount} exercise{exerciseCount === 1 ? "" : "s"}
+                        </p>
+                      </div>
+                      <span className="shrink-0 text-xs text-text-muted">{isOpen ? "Hide" : "View"}</span>
+                    </button>
+                    {isOpen && exerciseCount ? (
+                      <div className="border-t border-border-soft px-3 py-2">
+                        <table className="w-full text-left text-sm">
+                          <thead>
+                            <tr className="text-[11px] uppercase tracking-wide text-text-muted">
+                              <th className="py-1 pr-3 font-semibold">Exercise</th>
+                              <th className="py-1 pr-3 font-semibold">Sets</th>
+                              <th className="py-1 font-semibold">Reps</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {(day.exercises ?? []).map((exercise, exerciseIndex) => (
+                              <tr key={exerciseIndex} className="border-t border-border-soft/60">
+                                <td className="py-1.5 pr-3 text-text-primary">{exercise.name || "—"}</td>
+                                <td className="py-1.5 pr-3 text-text-secondary">{exercise.sets || "—"}</td>
+                                <td className="py-1.5 text-text-secondary">{exercise.reps || "—"}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+        </Card>
+      ) : (
+        <Card>
+          <EmptyNote>This program has no weeks defined yet.</EmptyNote>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+// ─── Workouts ─────────────────────────────────────────────────────────────────
+
+function WorkoutsTab({ data }: { data: ClientDeepDive }) {
+  const [selectedWorkoutId, setSelectedWorkoutId] = useState<string | null>(null);
+
+  const activities = useMemo(
+    () =>
+      buildClientWorkoutActivity({
+        workouts: data.workouts,
+        workout_logs: data.workout_logs,
+        mobile: data.mobile,
+        limit: 50,
+      }),
+    [data],
+  );
+
+  const selectedWorkout = useMemo(
+    () => (selectedWorkoutId ? resolveClientWorkoutDetail(data, selectedWorkoutId) : null),
+    [data, selectedWorkoutId],
+  );
+
+  if (selectedWorkout) {
+    return (
+      <div>
+        <button
+          type="button"
+          onClick={() => setSelectedWorkoutId(null)}
+          className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-text-secondary transition hover:text-text-primary"
+        >
+          ← Back
+        </button>
+        <ClientWorkoutLogDetail detail={selectedWorkout} />
+      </div>
+    );
+  }
+
+  if (!activities.length) {
+    return (
+      <Card>
+        <EmptyNote>No workout sessions logged yet.</EmptyNote>
+      </Card>
+    );
+  }
+
+  return (
+    <div className="space-y-2.5">
+      {activities.map((item) => (
+        <WorkoutListRow
+          key={item.id}
+          title={item.title}
+          subtitle={[
+            fmtDate(item.completedAt),
+            item.durationMin ? `${item.durationMin} min` : null,
+            item.setCount ? `${item.setCount} sets` : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+          source={item.source}
+          selected={selectedWorkoutId === item.id}
+          onClick={() => setSelectedWorkoutId((cur) => (cur === item.id ? null : item.id))}
+        />
+      ))}
+    </div>
+  );
+}
+
+// ─── Messages ─────────────────────────────────────────────────────────────────
+
+function MessagesTab({
+  client,
+  onOpenMessage,
+}: {
+  client: CohortClient;
+  onOpenMessage?: (clientId: string) => void;
+}) {
+  return (
+    <Card>
+      <div className="flex flex-col items-start gap-3">
+        <div className="flex h-11 w-11 items-center justify-center rounded-full bg-primary-soft text-primary-soft-text">
+          <MessageSquare size={20} />
+        </div>
+        <div>
+          <p className="text-sm font-semibold text-text-primary">Direct messages</p>
+          <p className="mt-1 text-sm text-text-secondary">
+            {client.pending_message_preview
+              ? `Latest: “${client.pending_message_preview}”`
+              : "Open the shared inbox thread to message this client."}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => onOpenMessage?.(client.id)}
+          className="rounded-[10px] bg-primary px-4 py-2.5 text-sm font-bold text-black transition hover:bg-primary-bright"
+        >
+          Open conversation
+        </button>
+      </div>
+    </Card>
+  );
+}
+
+// ─── Notes ────────────────────────────────────────────────────────────────────
+
+function NotesTab({ data }: { data: ClientDeepDive }) {
+  const intake = data.intake;
+  const context = [
+    { label: "Injuries / limitations", value: intake?.injuries?.trim() || null },
+    { label: "What success looks like", value: intake?.motivation?.trim() || null },
+  ].filter((c) => c.value);
+
+  return (
+    <div className="max-w-[820px] space-y-4">
+      <div className="flex items-center gap-3 rounded-xl border border-border-soft bg-surface p-3">
+        <input
+          disabled
+          placeholder="Private coach notes are coming soon…"
+          className="flex-1 bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted"
+        />
+        <span className="inline-flex items-center gap-1.5 text-xs text-text-faint">
+          <Lock size={12} /> Coach only
+        </span>
+      </div>
+      <p className="text-xs text-text-muted">
+        Freeform coach notes aren&apos;t stored yet. Context below is pulled from the client&apos;s
+        intake brief.
+      </p>
+
+      {context.length ? (
+        context.map((c) => (
+          <div key={c.label} className="rounded-xl border border-border-soft bg-surface p-4">
+            <p className="text-[10.5px] font-bold uppercase tracking-wide text-text-muted">
+              {c.label}
+            </p>
+            <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-text-secondary">
+              {c.value}
+            </p>
+          </div>
+        ))
+      ) : (
+        <Card>
+          <EmptyNote>No intake context recorded for this client yet.</EmptyNote>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+// ─── Activity ─────────────────────────────────────────────────────────────────
+
+type ActivityEntry = { text: string; iso: string; cat: string };
+
+const ACTIVITY_FILTERS = ["All", "Workouts", "Check-ins", "Billing", "Coaching"] as const;
+type ActivityFilter = (typeof ACTIVITY_FILTERS)[number];
+
+function ActivityTab({ client, data }: { client: CohortClient; data: ClientDeepDive }) {
+  const [filter, setFilter] = useState<ActivityFilter>("All");
+
+  const entries = useMemo(() => {
+    const out: ActivityEntry[] = [];
+    for (const a of buildClientWorkoutActivity({
+      workouts: data.workouts,
+      workout_logs: data.workout_logs,
+      mobile: data.mobile,
+      limit: 25,
+    })) {
+      out.push({ text: `Completed ${a.title}`, iso: a.completedAt, cat: "Workouts" });
+    }
+    for (const c of data.weekly_check_ins ?? []) {
+      const iso = checkinDateIso(c);
+      if (iso) out.push({ text: "Submitted a check-in", iso, cat: "Check-ins" });
+    }
+    const paidAt = client.launch_billing?.launch_paid_at;
+    if (paidAt) out.push({ text: "Payment succeeded", iso: paidAt, cat: "Billing" });
+    if (client.created_at) out.push({ text: "Joined coaching", iso: client.created_at, cat: "Coaching" });
+    return out
+      .filter((e) => Number.isFinite(new Date(e.iso).getTime()))
+      .sort((a, b) => new Date(b.iso).getTime() - new Date(a.iso).getTime());
+  }, [client, data]);
+
+  const filtered = filter === "All" ? entries : entries.filter((e) => e.cat === filter);
+
+  return (
+    <div className="max-w-[760px]">
+      <div className="mb-5 flex flex-wrap items-center gap-2">
+        {ACTIVITY_FILTERS.map((f) => (
+          <button
+            key={f}
+            type="button"
+            onClick={() => setFilter(f)}
+            className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+              filter === f
+                ? "bg-primary text-black"
+                : "bg-surface-muted text-text-secondary hover:text-text-primary"
+            }`}
+          >
+            {f}
+          </button>
+        ))}
+      </div>
+
+      {filtered.length ? (
+        <div>
+          {filtered.map((e, i) => (
+            <div key={`${e.iso}-${i}`} className="flex gap-3.5">
+              <div className="flex shrink-0 flex-col items-center">
+                <span className="mt-1 h-2.5 w-2.5 rounded-full bg-primary" />
+                {i < filtered.length - 1 ? <span className="w-px flex-1 bg-border-soft" /> : null}
+              </div>
+              <div className="flex-1 pb-5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-sm text-text-secondary">{e.text}</p>
+                  <span className="text-[10px] font-bold uppercase tracking-wide text-text-faint">
+                    {e.cat}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-xs text-text-faint">{fmtDate(e.iso)}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <Card>
+          <EmptyNote>No activity in this category yet.</EmptyNote>
+        </Card>
+      )}
+    </div>
+  );
+}

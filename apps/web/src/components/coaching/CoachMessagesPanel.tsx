@@ -16,6 +16,7 @@ import {
   VolumeX,
   Bell,
   Paperclip,
+  Video,
   X,
 } from "lucide-react";
 import {
@@ -48,6 +49,8 @@ import {
   type CohortClient,
 } from "@/lib/coachingApi";
 import { ClientRosterPicker } from "./ClientRosterPicker";
+import { CoachPrivateCallOverlay } from "@/components/calls/CoachPrivateCallOverlay";
+import { preloadPrivateCallAgora } from "@/lib/agoraPrivateCall";
 import { DirectMessageClientContext } from "./DirectMessageClientContext";
 import { FitfoChatEmptyState } from "./FitfoChatEmptyState";
 import {
@@ -170,6 +173,7 @@ export function CoachMessagesPanel({
   onOpenClientProgram,
   onOpenClientProfile,
   onOpenClientCheckIns,
+  containerClassName = "flex h-[calc(100vh-9rem)] gap-1.5",
 }: {
   clients: CohortClient[];
   onAddClient?: () => void;
@@ -182,6 +186,8 @@ export function CoachMessagesPanel({
   onOpenClientProgram?: (clientId: string) => void;
   onOpenClientProfile?: (clientId: string) => void;
   onOpenClientCheckIns?: (clientId: string) => void;
+  /** Override the root layout classes — lets host shells size this to their own chrome. */
+  containerClassName?: string;
 }) {
   const [elements, setElements] = useState<WhopElementsHandle | null>(null);
   const [config, setConfig] = useState<CoachChatConfig | null>(null);
@@ -443,7 +449,7 @@ export function CoachMessagesPanel({
   }
 
   return (
-    <div className="flex h-[calc(100vh-9rem)] gap-1.5">
+    <div className={containerClassName}>
       {/* Rooms rail */}
       <aside className="flex w-60 shrink-0 flex-col rounded-xl border border-border-soft bg-surface">
         <div className="flex items-center justify-between border-b border-border-soft px-4 py-3">
@@ -754,6 +760,7 @@ function DirectClientChat({
   const draftRef = useRef<HTMLTextAreaElement | null>(null);
   const [flashMessageId, setFlashMessageId] = useState<string | null>(null);
   const handledHighlightRef = useRef<string | null>(null);
+  const [callOpen, setCallOpen] = useState(false);
 
   // The thread is "awaiting the coach" when its newest message is from the
   // client; that message id keys the auto-drafted suggestion.
@@ -880,6 +887,12 @@ function DirectClientChat({
 
   return (
     <div className="flex min-h-0 flex-1">
+      <CoachPrivateCallOverlay
+        clientId={clientId}
+        open={callOpen}
+        peerLabel={clientName}
+        onClose={() => setCallOpen(false)}
+      />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="border-b border-border-soft px-4 py-2.5">
         <div className="flex items-start justify-between gap-3">
@@ -900,6 +913,18 @@ function DirectClientChat({
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                preloadPrivateCallAgora();
+                setCallOpen(true);
+              }}
+              title="Start video call"
+              className="inline-flex items-center gap-1.5 rounded-full border border-border-soft px-3 py-1.5 text-[12px] font-semibold text-text-secondary transition hover:border-primary/40 hover:text-primary"
+            >
+              <Video size={13} />
+              Call
+            </button>
             <button
               type="button"
               onClick={onToggleReminder}

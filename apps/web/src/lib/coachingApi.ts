@@ -2679,6 +2679,93 @@ export function endCoachLive(sessionId: string): Promise<CoachLiveSession> {
   });
 }
 
+// ─── Private 1:1 calls ───────────────────────────────────────────────────
+
+export type PrivateCallStatus =
+  | "none"
+  | "ringing"
+  | "active"
+  | "ended"
+  | "declined"
+  | "missed"
+  | "canceled";
+
+export type PrivateCallMediaMode = "video" | "audio";
+
+export interface PrivateCallJoin {
+  call_id: string;
+  provider: string;
+  app_id: string;
+  channel: string;
+  token: string;
+  uid: number;
+  role: string;
+  status: string;
+  media_mode: PrivateCallMediaMode | string;
+  token_expires_at?: string | null;
+  coach_id?: string;
+  client_id?: string;
+  client_profile_id?: string;
+}
+
+export interface PrivateCall {
+  id: string;
+  coach_id: string;
+  client_id: string;
+  client_profile_id: string;
+  status: PrivateCallStatus | string;
+  media_mode: PrivateCallMediaMode | string;
+  ringing_started_at?: string | null;
+  answered_at?: string | null;
+  ended_at?: string | null;
+  ended_by?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  join?: PrivateCallJoin | null;
+}
+
+export function startPrivateCall(
+  clientId: string,
+  mediaMode: PrivateCallMediaMode = "video",
+): Promise<PrivateCall> {
+  return request<PrivateCall>("/private-calls", {
+    auth: "coach",
+    method: "POST",
+    body: { client_id: clientId, media_mode: mediaMode },
+  });
+}
+
+export function getCoachPrivateCall(callId: string): Promise<PrivateCall> {
+  return request<PrivateCall>(`/private-calls/${encodeURIComponent(callId)}`, {
+    auth: "coach",
+  });
+}
+
+export function getCoachActivePrivateCall(): Promise<PrivateCall> {
+  return request<PrivateCall>("/private-calls/active", { auth: "coach" });
+}
+
+export function cancelPrivateCall(callId: string): Promise<PrivateCall> {
+  return request<PrivateCall>(`/private-calls/${encodeURIComponent(callId)}/cancel`, {
+    auth: "coach",
+    method: "POST",
+  });
+}
+
+export function endCoachPrivateCall(callId: string): Promise<PrivateCall> {
+  return request<PrivateCall>(`/private-calls/${encodeURIComponent(callId)}/end`, {
+    auth: "coach",
+    method: "POST",
+  });
+}
+
+export function joinCoachPrivateCall(callId: string): Promise<PrivateCall> {
+  return request<PrivateCall>(`/private-calls/${encodeURIComponent(callId)}/join`, {
+    auth: "coach",
+    method: "POST",
+  });
+}
+
 export function fetchCoachLiveChat(sessionId: string): Promise<{ messages: CoachLiveChatMessage[] }> {
   return request<{ messages: CoachLiveChatMessage[] }>(
     `/live-sessions/${encodeURIComponent(sessionId)}/chat`,

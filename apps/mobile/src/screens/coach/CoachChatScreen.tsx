@@ -18,12 +18,21 @@ import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
 import {
   CoachApiError,
+  cancelPrivateCall,
+  endCoachPrivateCall,
+  getCoachPrivateCall,
   getClientThread,
+  joinCoachPrivateCall,
   sendClientMessage,
+  startPrivateCall,
   type CoachChatMessage,
   type CohortClient,
   type CoachSession,
 } from "../../lib/coachApi";
+import {
+  PrivateCallOverlay,
+  useCoachPrivateCall,
+} from "../../components/calls/PrivateCallOverlay";
 
 type Theme = ReturnType<typeof getTheme>;
 
@@ -62,6 +71,17 @@ export function CoachChatScreen({ session, client, onBack, themeMode = "dark" }:
   const [sending, setSending] = useState(false);
 
   const name = client.preferred_name || client.name || "Client";
+
+  const privateCall = useCoachPrivateCall({
+    token: session.token,
+    clientId: client.id,
+    peerLabel: name,
+    startPrivateCall,
+    getCall: getCoachPrivateCall,
+    cancelCall: cancelPrivateCall,
+    endCall: endCoachPrivateCall,
+    joinCall: joinCoachPrivateCall,
+  });
 
   const load = useCallback(
     async (initial: boolean) => {
@@ -125,7 +145,27 @@ export function CoachChatScreen({ session, client, onBack, themeMode = "dark" }:
         <Text numberOfLines={1} style={styles.headerName}>
           {name}
         </Text>
+        <Pressable
+          hitSlop={8}
+          onPress={() => void privateCall.start("video")}
+          style={styles.callBtn}
+        >
+          <Ionicons color={theme.colors.primary} name="videocam-outline" size={22} />
+        </Pressable>
       </View>
+
+      <PrivateCallOverlay
+        busy={privateCall.busy}
+        call={privateCall.call}
+        error={privateCall.error}
+        join={privateCall.join}
+        peerLabel={name}
+        role="coach"
+        themeMode={themeMode}
+        onCancel={() => void privateCall.cancel()}
+        onDismissTerminal={privateCall.clear}
+        onEnd={() => void privateCall.end()}
+      />
 
       {loading ? (
         <View style={styles.centered}>
@@ -231,6 +271,7 @@ function createStyles(theme: Theme) {
     },
     avatarText: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 14 },
     headerName: { color: colors.textPrimary, flex: 1, fontFamily: F.bold, fontSize: 17 },
+    callBtn: { padding: 4 },
     centered: { alignItems: "center", flex: 1, gap: 14, justifyContent: "center" },
     thread: { gap: 8, padding: 14, paddingBottom: 20 },
     emptyText: { color: colors.textMuted, fontFamily: F.medium, fontSize: 14, textAlign: "center", marginTop: 40 },

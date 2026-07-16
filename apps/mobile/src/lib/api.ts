@@ -106,6 +106,7 @@ import Constants from "expo-constants";
 
 import { normalizeWeightUnit } from "./measurementUnits";
 import type { RevenueCatSyncSubscriptionSnapshot } from "./revenueCat";
+import type { PrivateCall } from "./privateCallTypes";
 
 export function logRevenueCatSyncError(
   context: string,
@@ -4060,4 +4061,67 @@ export async function sendCoachingChatMessageWithMedia(
   }
 
   return (await response.json()) as { message: CoachingChatMessage };
+}
+
+// ─── Private 1:1 calls (member) ──────────────────────────────────────────
+
+export type {
+  PrivateCall,
+  PrivateCallJoin,
+  PrivateCallMediaMode,
+  PrivateCallStatus,
+} from "./privateCallTypes";
+
+export async function getActivePrivateCall(accessToken: string): Promise<PrivateCall> {
+  return request<PrivateCall>("/coaching/client/private-calls/active", {
+    method: "GET",
+    accessToken,
+  });
+}
+
+export async function getPrivateCall(
+  accessToken: string,
+  callId: string,
+): Promise<PrivateCall> {
+  return request<PrivateCall>(`/coaching/client/private-calls/${encodeURIComponent(callId)}`, {
+    method: "GET",
+    accessToken,
+  });
+}
+
+export async function answerPrivateCall(
+  accessToken: string,
+  callId: string,
+): Promise<PrivateCall> {
+  return request<PrivateCall>(
+    `/coaching/client/private-calls/${encodeURIComponent(callId)}/answer`,
+    { method: "POST", accessToken },
+  );
+}
+
+export async function declinePrivateCall(
+  accessToken: string,
+  callId: string,
+): Promise<PrivateCall> {
+  return request<PrivateCall>(
+    `/coaching/client/private-calls/${encodeURIComponent(callId)}/decline`,
+    { method: "POST", accessToken },
+  );
+}
+
+export async function endPrivateCall(accessToken: string, callId: string): Promise<PrivateCall> {
+  return request<PrivateCall>(
+    `/coaching/client/private-calls/${encodeURIComponent(callId)}/end`,
+    { method: "POST", accessToken },
+  );
+}
+
+export async function joinPrivateCall(
+  accessToken: string,
+  callId: string,
+): Promise<PrivateCall> {
+  return request<PrivateCall>(
+    `/coaching/client/private-calls/${encodeURIComponent(callId)}/join`,
+    { method: "POST", accessToken },
+  );
 }
