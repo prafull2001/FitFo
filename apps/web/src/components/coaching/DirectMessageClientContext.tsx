@@ -6,6 +6,7 @@ import { Loader2 } from "lucide-react";
 import {
   CoachingApiError,
   fetchClientDeepDive,
+  type ClientDeepDive,
   type CoachRoomChatMessage,
   type CohortClient,
 } from "@/lib/coachingApi";

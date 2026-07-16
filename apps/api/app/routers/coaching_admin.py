@@ -31,6 +31,14 @@ _SELECT = (
     "id, name, email, handle, brand_name, active, listed_in_discover, "
     "created_at, passcode_hash, password_hash"
 )
+_SELECT_LEGACY = (
+    "id, name, email, handle, brand_name, active, "
+    "created_at, passcode_hash, password_hash"
+)
+
+_LISTED_IN_DISCOVER_HINT = (
+    "Apply sql/154_coaching_coach_listed_in_discover.sql, then retry."
+)
 
 _DETAIL_SELECT = (
     "id, name, email, handle, brand_name, bio, pitch, photo_url, timezone, "
@@ -208,13 +216,22 @@ def _fetch_onboarding_row(supa: Any, coach_id: str) -> Optional[Dict[str, Any]]:
 @router.get("/coaches")
 def list_coaches() -> List[Dict[str, Any]]:
     try:
-        res = (
-            get_coaching_supabase()
-            .table("coaching_coaches")
-            .select(_SELECT)
-            .order("created_at", desc=True)
-            .execute()
-        )
+        supa = get_coaching_supabase()
+        try:
+            res = (
+                supa.table("coaching_coaches")
+                .select(_SELECT)
+                .order("created_at", desc=True)
+                .execute()
+            )
+        except Exception:
+            # Pre-migration 154 tenants.
+            res = (
+                supa.table("coaching_coaches")
+                .select(_SELECT_LEGACY)
+                .order("created_at", desc=True)
+                .execute()
+            )
         return [_coach_out(r) for r in (res.data or [])]
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -256,6 +273,13 @@ def get_coach(coach_id: str) -> Dict[str, Any]:
         raise HTTPException(status_code=500, detail=f"Failed to load coach: {exc}") from exc
 
 
+def _is_missing_listed_column(exc: BaseException) -> bool:
+    text = str(exc).lower()
+    return "listed_in_discover" in text and (
+        "column" in text or "schema cache" in text or "does not exist" in text
+    )
+
+
 @router.post("/coaches", status_code=status.HTTP_201_CREATED)
 def create_coach(body: CoachCreateRequest) -> Dict[str, Any]:
     payload: Dict[str, Any] = {
@@ -281,13 +305,23 @@ def create_coach(body: CoachCreateRequest) -> Dict[str, Any]:
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
+        if _is_missing_listed_column(exc):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Test coach flag needs DB migration. {_LISTED_IN_DISCOVER_HINT}",
+            ) from exc
         # Most likely a unique-violation on email/handle.
         raise HTTPException(status_code=400, detail=f"Could not create coach: {exc}") from exc
 
 
 @router.patch("/coaches/{coach_id}")
 def update_coach(coach_id: str, body: CoachUpdateRequest) -> Dict[str, Any]:
-    patch = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None}
+    # Keep falsey booleans (listed_in_discover=False marks a test coach).
+    raw = body.model_dump(exclude_unset=True)
+    patch: Dict[str, Any] = {}
+    for key, value in raw.items():
+        if key == "listed_in_discover" or value is not None:
+            patch[key] = value
     if "email" in patch:
         patch["email"] = str(patch["email"]).strip().lower()
     if "handle" in patch:
@@ -310,6 +344,11 @@ def update_coach(coach_id: str, body: CoachUpdateRequest) -> Dict[str, Any]:
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
+        if _is_missing_listed_column(exc):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Test coach flag needs DB migration. {_LISTED_IN_DISCOVER_HINT}",
+            ) from exc
         raise HTTPException(status_code=400, detail=f"Could not update coach: {exc}") from exc
 
 

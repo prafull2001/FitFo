@@ -136,6 +136,28 @@ class CoachingAdminTests(unittest.TestCase):
         self.assertFalse(resp.json()["listed_in_discover"])
         self.assertFalse(self.store["last_insert"]["listed_in_discover"])
 
+    def test_mark_existing_coach_as_test(self):
+        self.store["rows"] = [
+            {
+                "id": "c1",
+                "name": "Jacob",
+                "email": "j@x.com",
+                "handle": "jacob",
+                "active": True,
+                "listed_in_discover": True,
+                "created_at": "2026-01-01T00:00:00Z",
+                "password_hash": "pbkdf2:x",
+                "passcode_hash": None,
+            }
+        ]
+        resp = self.client.patch(
+            "/admin/coaching/coaches/c1",
+            json={"listed_in_discover": False},
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(self.store["last_update"]["listed_in_discover"])
+        self.assertFalse(resp.json()["listed_in_discover"])
+
     def test_set_password(self):
         resp = self.client.post(
             "/admin/coaching/coaches/c1/password", json={"password": "newpass99"}
