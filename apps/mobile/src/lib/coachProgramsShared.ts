@@ -1,5 +1,6 @@
 import type { ClientDeepDive, CohortClient } from "./coachApi";
 import type { GeneratedProgram, ProgramWeek } from "./coachApi";
+import { formatIntakeGoal } from "./coachIntakeDisplay";
 
 export type ProgramTarget = "community" | "client";
 export type ProgramsStep = "start" | "build" | "review" | "done";
@@ -161,7 +162,12 @@ function mapSessionLength(minutes?: number | null): string {
 export function buildAudienceFromDeepDive(d: ClientDeepDive, c: CohortClient): string {
   const intake = d.intake as Record<string, unknown> | null | undefined;
   const parts: string[] = [clientDisplayName(c)];
-  if (intake?.primary_goal) parts.push(`Primary goal: ${String(intake.primary_goal).replace(/_/g, " ")}`);
+  if (intake?.primary_goal) {
+    const goal =
+      formatIntakeGoal(String(intake.primary_goal)) ??
+      String(intake.primary_goal).replace(/[_-]+/g, " ");
+    parts.push(`Primary goal: ${goal}`);
+  }
   if (intake?.motivation) parts.push(String(intake.motivation));
   const extra = intake?.extra as { goal_detail?: string } | undefined;
   if (extra?.goal_detail) parts.push(String(extra.goal_detail));

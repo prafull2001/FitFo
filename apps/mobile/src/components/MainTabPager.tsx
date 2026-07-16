@@ -28,8 +28,8 @@ interface MainTabPagerProps {
 /**
  * Horizontal pager for the two primary bottom-nav tabs. Uses a native
  * paging ScrollView so swipes track the finger and settle with momentum.
- * Programmatic tab sync is instant (no scroll animation) so back navigation
- * from sub-screens does not flash a cross-tab slide.
+ * Programmatic tab changes (bottom nav, Workouts back control) animate so
+ * they feel like a swipe; resize / first layout snaps without a slide.
  *
  * Only the active tab is mounted — adjacent tabs mount on first visit so
  * background preloads cannot take down the shell via RootErrorBoundary.
@@ -43,6 +43,8 @@ export function MainTabPager({
   const { width } = useWindowDimensions();
   const scrollRef = useRef<RNScrollView | GHScrollView>(null);
   const suppressScrollEventRef = useRef(false);
+  const prevIndexRef = useRef<number | null>(null);
+  const prevWidthRef = useRef(0);
   const activeIndex = Math.max(0, MAIN_SWIPE_TABS.indexOf(activeTab));
   const [mountedTabs, setMountedTabs] = useState<Set<AppTab>>(() => new Set([activeTab]));
 
@@ -61,12 +63,24 @@ export function MainTabPager({
     if (width <= 0) {
       return;
     }
+    const targetTab = MAIN_SWIPE_TABS[activeIndex];
+    // Wait until the destination page is mounted so we don't animate onto blank.
+    if (!targetTab || !mountedTabs.has(targetTab)) {
+      return;
+    }
+
+    const isFirstLayout = prevIndexRef.current === null;
+    const indexChanged = prevIndexRef.current !== activeIndex;
+    const widthChanged = prevWidthRef.current > 0 && prevWidthRef.current !== width;
+    prevIndexRef.current = activeIndex;
+    prevWidthRef.current = width;
+
     suppressScrollEventRef.current = true;
     scrollRef.current?.scrollTo({
       x: activeIndex * width,
-      animated: false,
+      animated: !isFirstLayout && indexChanged && !widthChanged,
     });
-  }, [activeIndex, width]);
+  }, [activeIndex, width, mountedTabs]);
 
   const commitPageFromOffset = useCallback(
     (offsetX: number) => {

@@ -5,13 +5,16 @@ import { getTheme, type ThemeMode } from "../../theme";
 
 export const COACHING_PAGE = {
   padH: 16,
-  padTop: 6,
-  /** Uniform spacing between coaching hub sections. */
-  gap: 8,
+  /** Space below the shared ← Workouts chip to first page content. */
+  padTop: 4,
+  /** Uniform spacing between major sections/cards on coaching tabs. */
+  gap: 12,
   /** Space between the Hub/Plan/Discover nav and page content. */
   navBottom: 8,
   /** Space between page headers and the first card. */
-  headerBottom: 8,
+  headerBottom: 10,
+  /** Scroll end clearance above the in-flow CoachingBottomNav. */
+  scrollBottom: 24,
   cardRadius: 14,
   cardPad: 12,
   iconSize: 40,

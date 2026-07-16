@@ -8,7 +8,6 @@ import Svg, { Circle } from "react-native-svg";
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
-import { useTabBarScrollPadding } from "../../lib/tabBarLayout";
 import type {
   ClientDailyDashboard,
   CoachingHubCoach,
@@ -18,6 +17,8 @@ import { fetchClientDailyDashboard } from "../../lib/api";
 import type { CoachingProgram } from "../../types";
 import { resolveCoachingWorkoutToStart } from "../../lib/coachingProgramPlan";
 import { HubCoachHeader } from "./HubCoachHeader";
+import { formatIntakeGoal } from "../../lib/coachIntakeDisplay";
+import { COACHING_PAGE } from "../coaching/coachingTabStyles";
 
 interface TodayScreenProps {
   themeMode: ThemeMode;
@@ -40,7 +41,6 @@ interface TodayScreenProps {
   onOpenPlan: () => void;
   /** Check-in card + coach header route into the Coach tab. */
   onOpenCoach: () => void;
-  onBackToWorkouts?: () => void;
 }
 
 function greetingForNow(): string {
@@ -106,11 +106,9 @@ export function TodayScreen({
   onStartCoachingWorkout,
   onOpenPlan,
   onOpenCoach,
-  onBackToWorkouts,
 }: TodayScreenProps) {
   const theme = getTheme(themeMode);
   const s = useMemo(() => createStyles(theme), [theme]);
-  const tabBarScrollPad = useTabBarScrollPadding();
 
   const [dashboard, setDashboard] = useState<ClientDailyDashboard | null>(null);
   const [loading, setLoading] = useState(true);
@@ -180,7 +178,9 @@ export function TodayScreen({
       );
     }
     if (header.program_name) parts.push(header.program_name);
-    else if (header.primary_goal) parts.push(header.primary_goal);
+    else if (header.primary_goal) {
+      parts.push(formatIntakeGoal(header.primary_goal) ?? header.primary_goal);
+    }
     return parts.length ? parts.join(" · ") : null;
   }, [header]);
 
@@ -209,22 +209,9 @@ export function TodayScreen({
   return (
     <ScrollView
       style={s.container}
-      contentContainerStyle={[s.content, { paddingBottom: tabBarScrollPad }]}
+      contentContainerStyle={s.content}
       showsVerticalScrollIndicator={false}
     >
-      {onBackToWorkouts ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Back to Workouts"
-          onPress={onBackToWorkouts}
-          hitSlop={6}
-          style={({ pressed }) => [s.backToWorkouts, pressed ? s.pressed : null]}
-        >
-          <Ionicons name="chevron-back" size={16} color={theme.colors.primary} />
-          <Text style={s.backToWorkoutsText}>Workouts</Text>
-        </Pressable>
-      ) : null}
-
       {/* Greeting */}
       <View style={s.greetingRow}>
         <View style={s.greetingCopy}>
@@ -294,8 +281,9 @@ export function TodayScreen({
             value={
               weekly?.workouts?.available
                 ? `${weekly.workouts.completed ?? 0} / ${weekly.workouts.planned ?? 0}`
-                : "—"
+                : "None yet"
             }
+            empty={!weekly?.workouts?.available}
           />
           <WeekStat
             theme={theme}
@@ -303,8 +291,9 @@ export function TodayScreen({
             value={
               weekly?.nutrition_adherence_pct != null
                 ? `${weekly.nutrition_adherence_pct}%`
-                : "—"
+                : "No logs"
             }
+            empty={weekly?.nutrition_adherence_pct == null}
             valueColor={
               weekly?.nutrition_adherence_pct != null
                 ? theme.colors.success
@@ -317,8 +306,9 @@ export function TodayScreen({
             value={
               weekly?.latest_weight_lbs != null
                 ? `${weekly.latest_weight_lbs}`
-                : "—"
+                : "Not logged"
             }
+            empty={weekly?.latest_weight_lbs == null}
             trend={
               weekly?.weight_trend?.delta_lbs != null
                 ? weekly.weight_trend.delta_lbs
@@ -487,23 +477,29 @@ function WeekStat({
   value,
   valueColor,
   trend,
+  empty = false,
 }: {
   theme: ReturnType<typeof getTheme>;
   label: string;
   value: string;
   valueColor?: string;
   trend?: number | null;
+  empty?: boolean;
 }) {
   const s = createStyles(theme);
   return (
     <View style={s.weekStat}>
       <Text style={s.weekStatLabel}>{label}</Text>
       <Text
-        style={[s.weekStatValue, valueColor ? { color: valueColor } : null]}
+        style={[
+          s.weekStatValue,
+          empty ? s.weekStatValueEmpty : null,
+          valueColor ? { color: valueColor } : null,
+        ]}
         numberOfLines={1}
       >
         {value}
-        {trend != null && trend !== 0 ? (
+        {!empty && trend != null && trend !== 0 ? (
           <Text
             style={{
               color: trend < 0 ? theme.colors.success : theme.colors.textSecondary,
@@ -524,9 +520,10 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: c.background },
     content: {
-      paddingHorizontal: 16,
-      paddingTop: 8,
-      gap: 11,
+      paddingHorizontal: COACHING_PAGE.padH,
+      paddingTop: COACHING_PAGE.padTop,
+      paddingBottom: COACHING_PAGE.scrollBottom,
+      gap: COACHING_PAGE.gap,
     },
     greetingRow: {
       flexDirection: "row",
@@ -545,24 +542,6 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       fontSize: 13,
       color: c.textMuted,
       marginTop: 2,
-    },
-    backToWorkouts: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 4,
-      alignSelf: "flex-start",
-      paddingVertical: 8,
-      paddingHorizontal: 12,
-      borderRadius: 12,
-      borderWidth: 1.5,
-      borderColor: c.primary,
-      backgroundColor: `${c.primary}1F`,
-    },
-    backToWorkoutsText: {
-      fontFamily: F.bold,
-      fontSize: 14,
-      color: c.primary,
-      letterSpacing: -0.2,
     },
     // Hero
     hero: {
@@ -598,7 +577,7 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       fontFamily: F.medium,
       fontSize: 13,
       color: "rgba(255,255,255,0.9)",
-      marginBottom: 15,
+      marginBottom: 12,
     },
     heroActions: { flexDirection: "row", alignItems: "center", gap: 10 },
     heroPrimary: {
@@ -702,6 +681,11 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       fontFamily: F.bold,
       fontSize: 13,
       color: c.textPrimary,
+    },
+    weekStatValueEmpty: {
+      fontFamily: F.medium,
+      fontSize: 12,
+      color: c.textMuted,
     },
     checkinCard: {
       flex: 1,

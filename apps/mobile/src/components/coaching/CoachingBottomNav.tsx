@@ -2,8 +2,6 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { Text } from "../LocalizedText";
-import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
 
 /**
@@ -23,12 +21,11 @@ const TABS: {
   key: CoachingSection;
   label: string;
   icon: keyof typeof Ionicons.glyphMap;
-  activeIcon: keyof typeof Ionicons.glyphMap;
 }[] = [
-  { key: "today", label: "Today", icon: "sunny-outline", activeIcon: "sunny" },
-  { key: "plan", label: "Plan", icon: "calendar-outline", activeIcon: "calendar" },
-  { key: "fuel", label: "Fuel", icon: "flame-outline", activeIcon: "flame" },
-  { key: "coach", label: "Coach", icon: "people-outline", activeIcon: "people" },
+  { key: "today", label: "Today", icon: "sunny-outline" },
+  { key: "plan", label: "Plan", icon: "calendar-outline" },
+  { key: "fuel", label: "Fuel", icon: "flame-outline" },
+  { key: "coach", label: "Coach", icon: "people-outline" },
 ];
 
 export function CoachingBottomNav({
@@ -38,16 +35,21 @@ export function CoachingBottomNav({
 }: CoachingBottomNavProps) {
   const theme = getTheme(themeMode);
   const insets = useSafeAreaInsets();
-  const s = createStyles(theme);
+  const isDark = theme.mode === "dark";
+  const s = createStyles(theme, isDark);
 
   return (
     <View
       accessibilityRole="tablist"
-      style={[s.shell, { paddingBottom: Math.max(insets.bottom, 12) + 8 }]}
+      style={[s.shell, { paddingBottom: Math.max(insets.bottom, 8) }]}
     >
       {TABS.map((tab) => {
         const active = tab.key === section;
-        const color = active ? theme.colors.primary : theme.colors.textMuted;
+        const color = active
+          ? theme.colors.primary
+          : isDark
+            ? "rgba(255,255,255,0.38)"
+            : theme.colors.textMuted;
         return (
           <Pressable
             key={tab.key}
@@ -56,16 +58,11 @@ export function CoachingBottomNav({
             accessibilityState={{ selected: active }}
             onPress={() => onSectionChange(tab.key)}
             style={({ pressed }) => [s.item, pressed ? s.itemPressed : null]}
-            hitSlop={6}
+            hitSlop={4}
           >
-            <Ionicons
-              color={color}
-              name={active ? tab.activeIcon : tab.icon}
-              size={23}
-            />
-            <Text style={[s.label, { color }]} translate={false}>
-              {tab.label}
-            </Text>
+            <View style={[s.iconWrap, active ? s.iconWrapActive : null]}>
+              <Ionicons color={color} name={tab.icon} size={22} />
+            </View>
           </Pressable>
         );
       })}
@@ -73,29 +70,36 @@ export function CoachingBottomNav({
   );
 }
 
-const createStyles = (theme: ReturnType<typeof getTheme>) =>
+const createStyles = (theme: ReturnType<typeof getTheme>, isDark: boolean) =>
   StyleSheet.create({
     shell: {
       flexDirection: "row",
-      alignItems: "center",
-      paddingTop: 10,
-      paddingHorizontal: 14,
-      backgroundColor: theme.colors.navShell,
+      alignItems: "flex-start",
+      paddingTop: 6,
+      paddingHorizontal: 8,
+      backgroundColor: isDark ? "rgba(12,12,12,0.98)" : theme.colors.navShell,
       borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: theme.colors.borderSoft,
+      borderTopColor: isDark ? "rgba(255,255,255,0.08)" : theme.colors.borderSoft,
     },
     item: {
       flex: 1,
       alignItems: "center",
       justifyContent: "center",
-      gap: 4,
+      paddingVertical: 4,
     },
     itemPressed: {
-      opacity: 0.7,
+      opacity: 0.65,
     },
-    label: {
-      fontFamily: F.bold,
-      fontSize: 10.5,
-      letterSpacing: -0.1,
+    iconWrap: {
+      width: 48,
+      height: 36,
+      borderRadius: 12,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    iconWrapActive: {
+      backgroundColor: isDark
+        ? "rgba(255, 111, 34, 0.14)"
+        : `${theme.colors.primary}14`,
     },
   });

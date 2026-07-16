@@ -65,6 +65,7 @@ import {
 import { NutritionAgentPanel, type NutritionAgentStateChange } from "./NutritionAgentPanel";
 import { NutritionPlanDocumentView } from "./NutritionPlanDocumentView";
 import { resolveNutritionDocument, type NutritionDocument } from "@/lib/nutritionDocument";
+import { formatIntakeGoal } from "@/lib/clientIntakeDisplay";
 
 // ── Draft model ─────────────────────────────────────────────────────────
 interface DraftExercise {
@@ -322,7 +323,12 @@ function mapSessionLength(minutes?: number | null): string {
 function buildAudienceFromDeepDive(d: ClientDeepDive, c: CohortClient): string {
   const intake = d.intake;
   const parts: string[] = [clientDisplayName(c)];
-  if (intake?.primary_goal) parts.push(`Primary goal: ${intake.primary_goal.replace(/_/g, " ")}`);
+  if (intake?.primary_goal) {
+    const goal =
+      formatIntakeGoal(String(intake.primary_goal)) ??
+      String(intake.primary_goal).replace(/[_-]+/g, " ");
+    parts.push(`Primary goal: ${goal}`);
+  }
   if (intake?.motivation) parts.push(intake.motivation);
   if (intake?.extra?.goal_detail) parts.push(String(intake.extra.goal_detail));
   if (intake?.injuries) parts.push(`Limitations: ${intake.injuries}`);

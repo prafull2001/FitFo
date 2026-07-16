@@ -87,12 +87,9 @@ interface CoachHubProps {
   /**
    * "full" (default) keeps the legacy single-scroll hub (daily command center +
    * community). "coachTab" is the redesigned Coach destination: the daily block
-   * lives on the separate Today tab, chats become a 3-across tile row, and the
-   * relocated Discover appears as "Browse library".
+   * lives on the separate Today tab, chats become a 3-across tile row.
    */
   variant?: "full" | "coachTab";
-  /** Opens the coach's workout library (relocated Discover) — coachTab only. */
-  onBrowseLibrary?: () => void;
 }
 
 type SubView =
@@ -131,7 +128,6 @@ export function CoachHub({
   pendingChat = null,
   onPendingChatHandled,
   variant = "full",
-  onBrowseLibrary,
 }: CoachHubProps) {
   const isCoachTab = variant === "coachTab";
   const theme = getTheme(themeMode);
@@ -414,7 +410,14 @@ export function CoachHub({
     <>
       <ScrollView
         style={s.container}
-        contentContainerStyle={[s.content, { paddingBottom: tabBarScrollPad }]}
+        contentContainerStyle={[
+          s.content,
+          {
+            paddingBottom: isCoachTab
+              ? COACHING_PAGE.scrollBottom
+              : tabBarScrollPad,
+          },
+        ]}
         showsVerticalScrollIndicator={false}
       >
         <HubCoachHeader
@@ -588,18 +591,6 @@ export function CoachHub({
             themeMode={themeMode}
             userId={userId}
           />
-        ) : null}
-
-        {isCoachTab && onBrowseLibrary ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={onBrowseLibrary}
-            style={({ pressed }) => [s.membershipLink, pressed ? s.pressed : null]}
-          >
-            <Ionicons name="compass-outline" size={16} color={theme.colors.textSecondary} />
-            <Text style={s.membershipText}>Browse library</Text>
-            <Ionicons name="chevron-forward" size={14} color={theme.colors.textMuted} />
-          </Pressable>
         ) : null}
 
         <Pressable
@@ -819,7 +810,7 @@ function createStyles(mode: ThemeMode) {
     container: { flex: 1, backgroundColor: c.background },
     content: {
       paddingHorizontal: COACHING_PAGE.padH,
-      paddingTop: 0,
+      paddingTop: COACHING_PAGE.padTop,
       gap: COACHING_PAGE.gap,
     },
     coachChips: { gap: COACHING_PAGE.gap, paddingVertical: 0 },

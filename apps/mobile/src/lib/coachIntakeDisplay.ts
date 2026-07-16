@@ -80,7 +80,16 @@ function prettify(value: string): string {
 
 function labelFrom(map: Record<string, string>, value: string | null): string | null {
   if (!value) return null;
-  return map[value] ?? prettify(value);
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const lower = trimmed.toLowerCase();
+  return map[lower] ?? map[trimmed] ?? prettify(trimmed);
+}
+
+/** Human-readable primary goal for athlete-facing UI. */
+export function formatIntakeGoal(value: string | null | undefined): string | null {
+  if (!value) return null;
+  return labelFrom(INTAKE_GOAL_LABELS, value);
 }
 
 function listValues(value: unknown): string[] {

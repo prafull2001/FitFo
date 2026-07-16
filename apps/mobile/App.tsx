@@ -9327,15 +9327,11 @@ export default function App() {
             onSubmitIntake={handleSubmitCoachingIntake}
             onOpenCoachProfile={(coach) => setSelectedCreator(coach)}
             onCoachingImmersiveChange={setCoachingHubImmersive}
-            onOpenWorkout={handleOpenSavedRoutine}
-            onStartSession={handleStartSessionWithPreview}
             themeMode={themeMode}
             userId={currentUser.id}
             userEmail={currentUser.email ?? null}
             onProfileEmailSaved={handleProfileEmailSaved}
-            userAvatarUrl={currentUser.avatar_url ?? null}
             userDisplayName={currentUser.full_name ?? null}
-            availableEquipment={currentUser.onboarding?.available_equipment ?? null}
             onboarding={currentUser.onboarding ?? null}
             pendingCoachingChat={pendingCoachingChat}
             onPendingCoachingChatHandled={() => setPendingCoachingChat(null)}
@@ -9344,7 +9340,7 @@ export default function App() {
             hubLoading={coachingHubLoading}
             onRefetchHub={refetchCoachingHub}
             tabActive={tab === "coaching" && !isPagerSidePage}
-            onBackToWorkouts={() => setActiveTab("saved")}
+            onBackToWorkouts={() => handleSelectMainTab("saved")}
           />
         );
       }

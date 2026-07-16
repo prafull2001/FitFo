@@ -13,6 +13,7 @@ import {
   type CoachingSection,
 } from "../components/coaching/CoachingBottomNav";
 import { CoachingIntakeCard } from "../components/coaching/CoachingIntakeCard";
+import { BackToWorkoutsChip } from "../components/coaching/BackToWorkoutsChip";
 import { CoachingPageHeader } from "../components/coaching/CoachingPageHeader";
 import { COACHING_PAGE } from "../components/coaching/coachingTabStyles";
 import { F } from "../lib/fonts";
@@ -25,16 +26,14 @@ import {
   type CreatorWorkoutCatalog,
 } from "../lib/creatorWorkouts";
 import { resolveHubEntitlements, resolvePresalePreview } from "../lib/coachHub";
-import { formatCoachDisplayName, formatCoachingCommunityName } from "../lib/coachingCommunityDisplay";
+import { formatCoachDisplayName } from "../lib/coachingCommunityDisplay";
 import { PresaleLaunchCountdown } from "../components/coaching/PresaleLaunchCountdown";
 import { getTheme, type ThemeMode } from "../theme";
 import type {
   CoachingClientMe,
   CoachingIntakeSubmission,
-  SavedRoutinePreview,
   UserOnboarding,
 } from "../types";
-import { CreatorWorkoutsScreen } from "./CreatorWorkoutsScreen";
 
 interface CoachingTabScreenProps {
   section: CoachingSection;
@@ -55,15 +54,11 @@ interface CoachingTabScreenProps {
   onViewWorkoutLogs?: (sessionId: string) => void;
   onOpenCoachProfile: (coach: CreatorWorkoutCatalog) => void;
   onCoachingImmersiveChange?: (immersive: boolean) => void;
-  onOpenWorkout: (routine: SavedRoutinePreview) => void;
-  onStartSession: (routine: SavedRoutinePreview) => void;
   themeMode?: ThemeMode;
   userId: string;
   userEmail?: string | null;
   onProfileEmailSaved?: (email: string) => void;
-  userAvatarUrl?: string | null;
   userDisplayName?: string | null;
-  availableEquipment?: string[] | null;
   onboarding?: UserOnboarding | null;
   pendingCoachingChat?: { coachId: string; kind: CoachingChatKind } | null;
   onPendingCoachingChatHandled?: () => void;
@@ -93,15 +88,11 @@ export function CoachingTabScreen({
   onViewWorkoutLogs,
   onOpenCoachProfile,
   onCoachingImmersiveChange,
-  onOpenWorkout,
-  onStartSession,
   themeMode = "dark",
   userId,
   userEmail = null,
   onProfileEmailSaved,
-  userAvatarUrl = null,
   userDisplayName = null,
-  availableEquipment = null,
   onboarding = null,
   pendingCoachingChat = null,
   onPendingCoachingChatHandled,
@@ -119,9 +110,6 @@ export function CoachingTabScreen({
   const hubHeaderLayout = useHubHeaderLayout();
   const { catalog: coachingCoaches } = useCoachingCoaches();
   const [hubImmersive, setHubImmersive] = useState(false);
-  // "Browse library" (relocated Discover) opens as a full overlay from the
-  // Coach tab; hides the bottom bar while open.
-  const [libraryOpen, setLibraryOpen] = useState(false);
 
   const openPublicLives = useCallback(() => {
     onOpenPublicLives?.();
@@ -263,7 +251,6 @@ export function CoachingTabScreen({
         onStartCoachingWorkout={onStartCoachingWorkout}
         onOpenPlan={() => onSectionChange("plan")}
         onOpenCoach={() => onSectionChange("coach")}
-        onBackToWorkouts={onBackToWorkouts}
       />
     );
   };
@@ -330,7 +317,6 @@ export function CoachingTabScreen({
         onLoadIntake={loadSavedIntake}
         onDownloadNutrition={() => void downloadNutritionPlan()}
         onRefresh={refreshAll}
-        onBrowseLibrary={() => setLibraryOpen(true)}
         onOpenNutrition={() => onSectionChange("fuel")}
         onViewCoachProfile={hubCoachProfileHandler}
         userId={userId}
@@ -349,7 +335,7 @@ export function CoachingTabScreen({
     if (needsIntake) {
       return (
         <ScrollView
-          contentContainerStyle={[styles.planContent, { paddingBottom: tabBarScrollPad }]}
+          contentContainerStyle={styles.planContent}
           showsVerticalScrollIndicator={false}
         >
           <CoachingPageHeader eyebrow="Your coaching" title="Training plan" themeMode={themeMode} />
@@ -407,37 +393,6 @@ export function CoachingTabScreen({
     );
   };
 
-  const renderLibrary = () => {
-    const memberCommunityName = formatCoachingCommunityName({
-      communityName: hub?.communities?.[0]?.name,
-      coachName: hubEntitlements[0]?.coach?.name ?? me.coach?.name,
-      brandName: me.coach?.brand_name,
-      handle: me.coach?.handle,
-    });
-
-    return (
-      <CreatorWorkoutsScreen
-        onBack={() => setLibraryOpen(false)}
-        onOpenCreator={onOpenCoachProfile}
-        onOpenWorkout={onOpenWorkout}
-        onStartSession={onStartSession}
-        themeMode={themeMode}
-        userId={userId}
-        userAvatarUrl={userAvatarUrl}
-        userDisplayName={userDisplayName}
-        availableEquipment={availableEquipment}
-        variant="coaching"
-        embeddedInCoachingTab
-        isCommunityMember={hasHub}
-        memberCommunityName={memberCommunityName}
-        onOpenCommunity={() => {
-          setLibraryOpen(false);
-          onSectionChange("coach");
-        }}
-      />
-    );
-  };
-
   if (needsIntakeGate) {
     return (
       <View style={[styles.container, { paddingTop: hubHeaderLayout.headerPaddingTop }]}>
@@ -457,16 +412,19 @@ export function CoachingTabScreen({
     );
   }
 
-  if (libraryOpen) {
-    return (
-      <View style={[styles.container, { paddingTop: hubHeaderLayout.headerPaddingTop }]}>
-        <View style={styles.body}>{renderLibrary()}</View>
-      </View>
-    );
-  }
-
   return (
-    <View style={[styles.container, { paddingTop: hubHeaderLayout.headerPaddingTop }]}>
+    <View
+      style={[
+        styles.container,
+        // Tighter top than the Workouts hub — Today’s back + greeting need less air.
+        { paddingTop: Math.max(hubHeaderLayout.headerPaddingTop - 6, 0) },
+      ]}
+    >
+      {onBackToWorkouts && !hubImmersive ? (
+        <View style={styles.backToWorkoutsWrap}>
+          <BackToWorkoutsChip onPress={onBackToWorkouts} themeMode={themeMode} />
+        </View>
+      ) : null}
       {section === "coach" && !hubImmersive ? (
         <View style={styles.publicLiveBannerWrap}>
           <PublicLiveBanner
@@ -525,13 +483,17 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     sectionPane: {
       flex: 1,
     },
+    backToWorkoutsWrap: {
+      paddingHorizontal: COACHING_PAGE.padH,
+      paddingBottom: COACHING_PAGE.gap,
+    },
     publicLiveBannerWrap: {
-      paddingHorizontal: 16,
-      marginBottom: 4,
+      paddingHorizontal: COACHING_PAGE.padH,
+      marginBottom: COACHING_PAGE.gap,
     },
     presaleCountdownWrap: {
-      paddingHorizontal: 16,
-      marginBottom: 8,
+      paddingHorizontal: COACHING_PAGE.padH,
+      marginBottom: COACHING_PAGE.gap,
     },
     center: {
       flex: 1,
@@ -584,7 +546,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     planContent: {
       paddingHorizontal: COACHING_PAGE.padH,
-      paddingTop: 4,
+      paddingTop: COACHING_PAGE.padTop,
       gap: COACHING_PAGE.gap,
+      paddingBottom: COACHING_PAGE.scrollBottom,
     },
   });

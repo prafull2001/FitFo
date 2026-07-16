@@ -16,8 +16,8 @@ import Svg, { Circle } from "react-native-svg";
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
-import { useCoachTabBarFooterInset } from "../../lib/tabBarLayout";
 import { useAppleHealth } from "../../hooks/useAppleHealth";
+import { useCoachingBottomNavHeight } from "../../lib/tabBarLayout";
 import {
   deleteClientNutritionLog,
   getClientNutrition,
@@ -54,6 +54,10 @@ import {
   NutritionFabMenu,
   type NutritionFabAction,
 } from "./NutritionFabMenu";
+
+/** Clearance above the in-flow CoachingBottomNav for the log FAB. */
+const FAB_BOTTOM = 18;
+const FAB_SIZE = 60;
 
 interface HubNutritionScreenProps {
   accessToken: string;
@@ -228,8 +232,10 @@ export function HubNutritionScreen({
   const c = theme.colors;
   const isDark = themeMode === "dark";
   const s = useMemo(() => createStyles(themeMode), [themeMode]);
-  const coachFooterInset = useCoachTabBarFooterInset();
   const appleHealth = useAppleHealth();
+  // Modal is window-absolute; lift it by the in-flow coaching tab bar so the
+  // speed-dial lines up with the in-screen + FAB (which sits above that bar).
+  const modalFabBottom = useCoachingBottomNavHeight() + FAB_BOTTOM;
 
   const [data, setData] = useState<ClientNutrition | null>(null);
   const [loading, setLoading] = useState(true);
@@ -284,10 +290,17 @@ export function HubNutritionScreen({
   }, [active, load, refreshRecent, viewDate]);
 
   useEffect(() => {
-    if (!active || !isViewingToday || appleHealth.status !== "connected" || !appleHealth.todaySummary?.steps) {
+    const healthSteps = appleHealth.todaySummary?.steps;
+    if (
+      !active ||
+      !isViewingToday ||
+      appleHealth.status !== "connected" ||
+      healthSteps == null ||
+      !Number.isFinite(healthSteps)
+    ) {
       return;
     }
-    void syncNutritionSteps(accessToken, appleHealth.todaySummary.steps, "apple_health", { date: today })
+    void syncNutritionSteps(accessToken, healthSteps, "apple_health", { date: today })
       .then(() => load(today))
       .catch(() => undefined);
   }, [accessToken, active, appleHealth.status, appleHealth.todaySummary?.steps, isViewingToday, load, today]);
@@ -384,6 +397,12 @@ export function HubNutritionScreen({
     setFabMenuOpen(true);
   };
 
+  useEffect(() => {
+    if (!active && fabMenuOpen) {
+      setFabMenuOpen(false);
+    }
+  }, [active, fabMenuOpen]);
+
   const handleFabAction = (action: NutritionFabAction) => {
     setFabMenuOpen(false);
     openLogModal(action);
@@ -458,8 +477,8 @@ export function HubNutritionScreen({
 
   const todayPlanDay: NutritionMealPlanDay | null =
     planDays.find((d) => d.day === weekdayKeyFromIso(today)) ?? null;
-  const stickyLogBarHeight = 56;
-  const scrollBottomPad = coachFooterInset + stickyLogBarHeight + 16;
+  // Leave room for the bottom FAB so meal rows aren't covered.
+  const scrollBottomPad = FAB_BOTTOM + FAB_SIZE + 24;
 
   if (loading) {
     return (
@@ -476,7 +495,7 @@ export function HubNutritionScreen({
         contentContainerStyle={[
           s.content,
           embedded ? s.contentEmbedded : null,
-          { paddingBottom: coachFooterInset + 24 },
+          { paddingBottom: scrollBottomPad },
         ]}
         showsVerticalScrollIndicator={false}
         style={s.scroll}
@@ -679,7 +698,7 @@ export function HubNutritionScreen({
       </ScrollView>
 
       {undoLog ? (
-        <View style={[s.undoBar, { bottom: coachFooterInset + 56 }]}>
+        <View style={[s.undoBar, { bottom: FAB_BOTTOM + FAB_SIZE + 12 }]}>
           <Text style={s.undoText}>Meal removed</Text>
           <Pressable accessibilityRole="button" onPress={() => void undoDelete()}>
             <Text style={s.undoAction}>Undo</Text>
@@ -694,7 +713,7 @@ export function HubNutritionScreen({
           onPress={openFabMenu}
           style={({ pressed }) => [
             s.fab,
-            { bottom: coachFooterInset + 18 },
+            { bottom: FAB_BOTTOM },
             fabMenuOpen ? s.fabHidden : null,
             pressed ? s.fabPressed : null,
           ]}
@@ -704,7 +723,7 @@ export function HubNutritionScreen({
       ) : null}
 
       <NutritionFabMenu
-        bottom={coachFooterInset + 18}
+        bottom={modalFabBottom}
         onClose={() => setFabMenuOpen(false)}
         onSelect={handleFabAction}
         themeMode={themeMode}
@@ -1040,16 +1059,20 @@ const createStyles = (mode: ThemeMode) => {
   return StyleSheet.create({
     screen: { flex: 1 },
     scroll: { flex: 1 },
-    content: { paddingHorizontal: COACHING_PAGE.padH, paddingTop: COACHING_PAGE.padTop, gap: COACHING_PAGE.gap },
-    contentEmbedded: { paddingTop: 18 },
+    content: {
+      paddingHorizontal: COACHING_PAGE.padH,
+      paddingTop: COACHING_PAGE.padTop,
+      gap: COACHING_PAGE.gap,
+    },
+    contentEmbedded: { paddingTop: 0 },
     pageHeader: {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
       gap: 10,
       paddingHorizontal: 2,
-      paddingTop: 4,
-      marginBottom: 4,
+      paddingTop: 0,
+      marginBottom: 0,
     },
     pageHeaderText: { flex: 1, minWidth: 0 },
     pageTitle: { fontFamily: F.black, fontSize: 26, letterSpacing: -0.6, color: c.textPrimary },
@@ -1082,7 +1105,7 @@ const createStyles = (mode: ThemeMode) => {
     summaryCard: {
       borderRadius: 24,
       padding: 20,
-      gap: 14,
+      gap: COACHING_PAGE.gap,
       alignItems: "center",
       borderWidth: 1,
       borderColor: c.borderSoft,

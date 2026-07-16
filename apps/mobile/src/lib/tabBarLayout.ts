@@ -45,6 +45,16 @@ export function useCoachTabBarFooterInset(): number {
 }
 
 /**
+ * Height of the in-flow `CoachingBottomNav` (icon row + home-indicator pad).
+ * Keep in sync with `CoachingBottomNav` styles.
+ */
+export function useCoachingBottomNavHeight(): number {
+  const insets = useSafeAreaInsets();
+  // paddingTop 6 + item (paddingVertical 4*2 + iconWrap 36) + paddingBottom
+  return 6 + 44 + Math.max(insets.bottom, 8);
+}
+
+/**
  * Scroll content bottom inset so lists clear the floating `BottomNav` pill on
  * all phone sizes (SE through Pro Max) and common Android aspect ratios.
  */

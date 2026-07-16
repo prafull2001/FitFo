@@ -8,6 +8,7 @@ import {
   type ClientDiet,
   type DietGoalTier,
 } from "@/lib/coachingApi";
+import { formatIntakeGoal } from "@/lib/clientIntakeDisplay";
 
 const TIERS: { key: DietGoalTier; label: string; hint: string }[] = [
   { key: "cut", label: "Cut", hint: "−500 kcal" },
@@ -411,7 +412,10 @@ export function ClientDietPanel({ clientId }: { clientId: string }) {
         </div>
 
         <div className="mt-4 space-y-4">
-          <ConstraintText label="Primary goal" value={c.primary_goal} />
+          <ConstraintText
+            label="Primary goal"
+            value={formatIntakeGoal(c.primary_goal) ?? c.primary_goal}
+          />
           <ConstraintGroup label="Allergies" items={c.allergies} notes={c.allergy_notes} tone="warn" />
           <ConstraintGroup
             label="Dietary restrictions"

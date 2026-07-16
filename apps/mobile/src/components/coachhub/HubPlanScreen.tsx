@@ -239,8 +239,9 @@ export function HubPlanScreen({
         contentContainerStyle={[
           s.content,
           embedded ? s.contentEmbedded : null,
-          { paddingBottom: tabBarScrollPad },
-        ]}
+          // In-flow coaching nav needs a short pad; floating shell keeps the old inset.
+          { paddingBottom: embedded ? COACHING_PAGE.scrollBottom : tabBarScrollPad },
+        ]
         showsVerticalScrollIndicator={false}
       >
         {presalePreview && presaleLaunchAt ? (
@@ -578,8 +579,8 @@ function createStyles(mode: ThemeMode) {
       alignItems: "center",
       gap: 12,
       paddingHorizontal: COACHING_PAGE.padH,
-      paddingTop: 18,
-      paddingBottom: 8,
+      paddingTop: COACHING_PAGE.padTop,
+      paddingBottom: COACHING_PAGE.headerBottom,
     },
     refreshBox: {
       width: 38,
@@ -604,14 +605,18 @@ function createStyles(mode: ThemeMode) {
     iconBtn: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
     headerTitle: { flex: 1, textAlign: "center", fontFamily: F.bold, fontSize: 18, color: c.textPrimary },
     scroll: { flex: 1 },
-    content: { paddingHorizontal: COACHING_PAGE.padH, paddingTop: 12, gap: 20 },
-    contentEmbedded: { paddingTop: 4 },
+    content: {
+      paddingHorizontal: COACHING_PAGE.padH,
+      paddingTop: COACHING_PAGE.padTop,
+      gap: COACHING_PAGE.gap,
+    },
+    contentEmbedded: { paddingTop: 0 },
 
-    intakeSection: { gap: 12 },
+    intakeSection: { gap: COACHING_PAGE.gap },
 
     // ── week + days ──
-    planWrap: { gap: 22 },
-    weekBlock: { gap: 11 },
+    planWrap: { gap: COACHING_PAGE.gap },
+    weekBlock: { gap: COACHING_PAGE.gap },
     weekHeadRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
     weekLabel: {
       fontFamily: F.bold,
