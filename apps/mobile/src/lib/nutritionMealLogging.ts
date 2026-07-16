@@ -185,6 +185,27 @@ export function nudgeMealMacro(
   return { ...meal, items, totalMacros: sumMacros(items) };
 }
 
+/** Set a meal-level macro to an absolute value (review screen direct entry). */
+export function setMealMacro(
+  meal: ParsedMeal,
+  key: keyof MacroEstimate,
+  value: number,
+): ParsedMeal {
+  if (!meal.items.length) return meal;
+  const items = meal.items.map((item, index) => {
+    if (index !== 0) return item;
+    const next = Math.max(0, roundMacro(value));
+    const macros = { ...item.macros, [key]: next };
+    return {
+      ...item,
+      macros,
+      baseMacros: macros,
+      baseAmount: item.amount > 0 ? item.amount : 1,
+    };
+  });
+  return { ...meal, items, totalMacros: sumMacros(items) };
+}
+
 /** Manual macro edit becomes the new baseline at the current amount. */
 export function patchItemMacros(item: ParsedFoodItem, macros: MacroEstimate): Partial<ParsedFoodItem> {
   const next = normalizeMacros(macros);
