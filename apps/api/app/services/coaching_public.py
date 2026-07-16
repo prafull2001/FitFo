@@ -1869,7 +1869,6 @@ def fulfill_solo_presale_card_saved(session: Mapping[str, Any]) -> None:
         supa.table("coaching_presale_leads").upsert(
             payload, on_conflict="coach_id,phone"
         ).execute()
-        return
     except Exception as exc:  # noqa: BLE001
         _LOG.warning(
             "solo presale card stamp full upsert failed coach=%s phone=%s: %s",
@@ -1877,29 +1876,42 @@ def fulfill_solo_presale_card_saved(session: Mapping[str, Any]) -> None:
             phone,
             exc,
         )
+        # Migration 142 may not be applied — drop card columns and still save the
+        # lead identity so email-based Card-down enrichment can work.
+        fallback = {
+            k: v
+            for k, v in payload.items()
+            if k not in {"card_saved_at", "stripe_customer_id"}
+        }
+        try:
+            supa.table("coaching_presale_leads").upsert(
+                fallback, on_conflict="coach_id,phone"
+            ).execute()
+            _LOG.error(
+                "solo presale card stamp wrote lead without card_saved_at — "
+                "run sql/142_coaching_presale_card_saved.sql coach=%s",
+                coach_id,
+            )
+            return
+        except Exception as exc2:  # noqa: BLE001
+            _LOG.info(
+                "solo presale card stamp skipped coach=%s phone=%s: %s",
+                coach_id,
+                phone,
+                exc2,
+            )
+            return
 
-    # Migration 142 may not be applied — drop card columns and still save the
-    # lead identity so email-based Card-down enrichment can work.
-    fallback = {
-        k: v
-        for k, v in payload.items()
-        if k not in {"card_saved_at", "stripe_customer_id"}
-    }
     try:
-        supa.table("coaching_presale_leads").upsert(
-            fallback, on_conflict="coach_id,phone"
-        ).execute()
-        _LOG.error(
-            "solo presale card stamp wrote lead without card_saved_at — "
-            "run sql/142_coaching_presale_card_saved.sql coach=%s",
-            coach_id,
-        )
-    except Exception as exc:  # noqa: BLE001
-        _LOG.info(
-            "solo presale card stamp skipped coach=%s phone=%s: %s",
+        from app.services.coaching_presale_access import issue_access_code_for_phone
+
+        issue_access_code_for_phone(phone, coach_id=coach_id)
+    except Exception:
+        _LOG.warning(
+            "solo presale card stamp: access code mint failed coach=%s phone=%s",
             coach_id,
             phone,
-            exc,
+            exc_info=True,
         )
 
 

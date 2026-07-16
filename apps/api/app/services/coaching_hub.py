@@ -204,6 +204,35 @@ def _is_launch_coach_id(coach_id: Optional[str]) -> bool:
         return False
 
 
+def _coach_launch_at(coach_id: Optional[str]) -> Optional[str]:
+    if not coach_id:
+        return None
+    try:
+        from app.services.coaching_presale_access import coach_row_launch_at
+
+        return coach_row_launch_at(str(coach_id))
+    except Exception:
+        return None
+
+
+def _presale_preview(ent: Dict[str, Any], *, launch_at: Optional[str]) -> bool:
+    if str(ent.get("status") or "") != "reserved":
+        return False
+    if not bool(ent.get("access_active")):
+        return False
+    if not launch_at:
+        return False
+    try:
+        from app.services.coaching_presale_access import _parse_launch_at
+
+        launch = _parse_launch_at(launch_at)
+        if not launch:
+            return False
+        return launch > datetime.now(timezone.utc)
+    except Exception:
+        return False
+
+
 def _subscription_block(profile_id: str, ent: Dict[str, Any]) -> Dict[str, Any]:
     """Billing state for hub manage-membership UI."""
     is_launch = _is_launch_coach_id(ent.get("coach_id"))
@@ -232,6 +261,11 @@ def _subscription_block(profile_id: str, ent: Dict[str, Any]) -> Dict[str, Any]:
         "status": ent.get("status"),
         "cancelAtPeriodEnd": bool(ent.get("cancel_at_period_end")),
         "currentPeriodEnd": ent.get("current_period_end"),
+        "presalePreview": _presale_preview(
+            ent,
+            launch_at=_coach_launch_at(str(ent.get("coach_id") or "")),
+        ),
+        "launchAt": _coach_launch_at(str(ent.get("coach_id") or "")),
     }
     return block
 
@@ -269,6 +303,7 @@ def _entitlement_from_community(
         return None
 
     community_room = coaching_client_chat.find_community_room(coach_id)
+    presale_room = coaching_client_chat.find_presale_room(coach_id)
     synthetic_ent = {"coach_id": coach_id, "client_id": None}
 
     return {
@@ -283,6 +318,7 @@ def _entitlement_from_community(
         "subscription": _community_subscription_block(),
         "checkIn": _checkin_block(None, today),
         "communityRoom": {"id": community_room["id"]} if community_room else {},
+        "presaleRoom": {"id": presale_room["id"]} if presale_room else {},
         "directRoom": {},
         "live": coaching_live.summary_for_coach(coach_id, now=now),
         "testimonial": coaching_client_testimonials.hub_block(synthetic_ent, now=now),
@@ -311,6 +347,7 @@ def get_hub(profile_id: str, *, now: Optional[datetime] = None) -> Dict[str, Any
         offer = ent.get("offer")
 
         community = coaching_client_chat.find_community_room(coach_id) if coach_id else None
+        presale_room = coaching_client_chat.find_presale_room(coach_id) if coach_id else None
         direct = (
             coaching_client_chat.find_direct_room(coach_id, client_id)
             if coach_id and client_id
@@ -332,6 +369,7 @@ def get_hub(profile_id: str, *, now: Optional[datetime] = None) -> Dict[str, Any
                 "subscription": _subscription_block(profile_id, ent),
                 "checkIn": _checkin_block(client_id, today),
                 "communityRoom": {"id": community["id"]} if community else {},
+                "presaleRoom": {"id": presale_room["id"]} if presale_room else {},
                 "directRoom": {"id": direct["id"]} if direct else {},
                 "live": coaching_live.summary_for_coach(coach_id, now=now) if coach_id else {"status": "none"},
                 "testimonial": coaching_client_testimonials.hub_block(

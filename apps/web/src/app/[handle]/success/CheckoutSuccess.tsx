@@ -13,7 +13,12 @@ type Status =
       launchAt?: string | null;
       depositCents?: number;
     }
-  | { kind: "reserved"; launchAt?: string | null; depositCents?: number }
+  | {
+      kind: "reserved";
+      launchAt?: string | null;
+      depositCents?: number;
+      code?: string;
+    }
   | { kind: "linked" }
   | { kind: "code"; code: string }
   | { kind: "timeout"; reserve?: boolean }
@@ -26,6 +31,7 @@ type PollResult = {
   launch_at?: string | null;
   deposit_cents?: number | null;
   claim_code?: string;
+  community_access_code?: string;
   linked?: boolean;
   paid?: boolean;
 };
@@ -82,6 +88,7 @@ export function CheckoutSuccess({
             kind: "reserved",
             launchAt: data.launch_at,
             depositCents: data.deposit_cents ?? 0,
+            code: data.community_access_code,
           });
         return true;
       }
@@ -107,6 +114,7 @@ export function CheckoutSuccess({
             kind: "reserved",
             launchAt: fallback.launch_at,
             depositCents: fallback.deposit_cents ?? 0,
+            code: fallback.community_access_code,
           });
           return true;
         }
@@ -170,6 +178,7 @@ export function CheckoutSuccess({
             kind: "reserved",
             launchAt: fallback.launch_at,
             depositCents: fallback.deposit_cents ?? 0,
+            code: fallback.community_access_code,
           });
           return;
         }
@@ -192,6 +201,7 @@ export function CheckoutSuccess({
             kind: "reserved",
             launchAt: fallback.launch_at,
             depositCents: fallback.deposit_cents ?? 0,
+            code: fallback.community_access_code,
           });
           return;
         }
@@ -222,6 +232,7 @@ export function CheckoutSuccess({
 
   if (status.kind === "reserved") {
     const depositCents = status.depositCents ?? 0;
+    const accessCode = status.code?.trim() || "";
     const depositLabel =
       depositCents > 0
         ? depositCents % 100 === 0
@@ -253,18 +264,40 @@ export function CheckoutSuccess({
             </>
           )}
         </p>
+        {accessCode ? (
+          <div className="mt-6 rounded-2xl border border-primary/30 bg-primary/5 p-5 text-left">
+            <p className="text-[12px] font-semibold uppercase tracking-[0.14em] text-text-muted">
+              Join the presale lounge
+            </p>
+            <p className="mt-2 text-[13px] leading-relaxed text-text-secondary">
+              Open FitFo now to meet other founding members. Your full coaching program
+              unlocks{launchWhen ? ` on ${launchWhen}` : " at launch"}.
+            </p>
+            <p className="mt-4 select-all font-mono text-[24px] font-bold tracking-[0.16em] text-text-primary">
+              {accessCode}
+            </p>
+            <a
+              href={buildRedeemAppUrl(accessCode)}
+              className="mt-4 inline-flex h-11 w-full items-center justify-center rounded-full bg-primary px-6 text-[14px] font-semibold text-black"
+            >
+              Claim in the FitFo app
+            </a>
+          </div>
+        ) : null}
         <div className="mt-6 rounded-2xl border border-primary/25 bg-primary/8 p-5 text-left">
           <p className="text-[12px] font-bold uppercase tracking-[0.14em] text-primary">
             What happens next
           </p>
           <ol className="mt-3 space-y-2.5 text-[13px] leading-relaxed text-text-secondary">
-            <li>1. We&apos;ll email you a confirmation shortly.</li>
+            <li>1. We&apos;ll email you a confirmation with your access code.</li>
             <li>
-              2. When coaching opens
-              {launchWhen ? ` on ${launchWhen}` : ""}, your card is charged and your
-              program unlocks in FitFo.
+              2. Join the presale lounge in FitFo and meet other founding members.
             </li>
-            <li>3. You&apos;ll get an access code in that email to open the app.</li>
+            <li>
+              3. When coaching opens
+              {launchWhen ? ` on ${launchWhen}` : ""}, your card is charged and your
+              program unlocks automatically.
+            </li>
           </ol>
         </div>
         <p className="mt-5 text-[12px] leading-relaxed text-text-muted">

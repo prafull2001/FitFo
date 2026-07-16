@@ -22,6 +22,7 @@ import { CoachingPageHeader } from "../coaching/CoachingPageHeader";
 import { COACHING_PAGE, createCoachingPageStyles } from "../coaching/coachingTabStyles";
 import { CoachingIntakeCard } from "../coaching/CoachingIntakeCard";
 import { CoachPlanWaitingGate } from "../coaching/CoachPlanWaitingGate";
+import { PresaleLaunchCountdown } from "../coaching/PresaleLaunchCountdown";
 import { PlanExerciseNotes } from "./PlanExerciseNotes";
 
 interface HubPlanScreenProps {
@@ -49,6 +50,8 @@ interface HubPlanScreenProps {
   onDownloadNutrition?: () => void;
   /** Opens the logged-set detail/self-edit screen for a completed session. */
   onViewWorkoutLogs?: (sessionId: string) => void;
+  presalePreview?: boolean;
+  presaleLaunchAt?: string | null;
 }
 
 /**
@@ -72,6 +75,8 @@ export function HubPlanScreen({
   onLoadIntake,
   onDownloadNutrition,
   onViewWorkoutLogs,
+  presalePreview = false,
+  presaleLaunchAt = null,
 }: HubPlanScreenProps) {
   const theme = getTheme(themeMode);
   const s = createStyles(themeMode);
@@ -185,7 +190,13 @@ export function HubPlanScreen({
         ]}
         showsVerticalScrollIndicator={false}
       >
-        {waitingForCoach ? (
+        {presalePreview && presaleLaunchAt ? (
+          <PresaleLaunchCountdown
+            launchAt={presaleLaunchAt}
+            coachName={coachName}
+            themeMode={themeMode}
+          />
+        ) : waitingForCoach ? (
           <CoachPlanWaitingGate
             clientId={clientId}
             coachName={coachName}
@@ -196,7 +207,7 @@ export function HubPlanScreen({
           />
         ) : null}
 
-        {thisWeek && !weekLocked && !waitingForCoach ? (
+        {thisWeek && !weekLocked && !waitingForCoach && !presalePreview ? (
           <View style={s.section}>
             <View style={s.sectionHead}>
               <Text style={s.eyebrow}>
@@ -329,7 +340,7 @@ export function HubPlanScreen({
 
         {onSubmitIntake && onLoadIntake ? (
           <View style={s.intakeSection}>
-            {changePending && !waitingForCoach ? (
+            {changePending && !waitingForCoach && !presalePreview ? (
               <View style={s.pendingNote}>
                 <Ionicons name="time-outline" size={16} color={c.primary} />
                 <Text style={s.pendingText}>Update in progress</Text>
@@ -348,7 +359,7 @@ export function HubPlanScreen({
           </View>
         ) : null}
 
-        {weekLocked && !waitingForCoach ? (
+        {weekLocked && !waitingForCoach && !presalePreview ? (
           <View style={s.section}>
             <View style={s.sectionHead}>
               <Text style={s.eyebrow}>Week {weekNumber}</Text>
@@ -366,7 +377,7 @@ export function HubPlanScreen({
           </View>
         ) : null}
 
-        {!thisWeek && !weekLocked && !waitingForCoach ? (
+        {!thisWeek && !weekLocked && !waitingForCoach && !presalePreview ? (
           <View style={s.empty}>
             <Text style={s.emptyText}>{coachName} is preparing your plan.</Text>
           </View>

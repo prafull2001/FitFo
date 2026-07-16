@@ -673,11 +673,12 @@ def send_reservation_confirmation(
     currency: str,
     launch_at: Optional[str],
     deposit_cents: Optional[int] = None,
+    access_code: Optional[str] = None,
 ) -> None:
-    """Email a presale reservation confirmation: card saved, charged at launch.
+    """Email a presale reservation confirmation: card saved, join the app now.
 
-    No access code yet — that goes out with the receipt once the launch-day charge
-    clears. Best-effort; never raises (the webhook must not fail on a mail error).
+    Includes the community access code + redeem link so founding members can
+    enter the presale lounge before launch. Best-effort; never raises.
     """
     if not buyer_email:
         return
@@ -699,12 +700,33 @@ def send_reservation_confirmation(
         charge_html = _fitfo_body_html(
             f"We charged a <strong style=\"color:{_BRAND_TEXT};\">{deposit_label}</strong> "
             f"reservation deposit today. We'll bill <strong style=\"color:{_BRAND_TEXT};\">{amount}</strong> "
-            f"{charge_line}, and your coaching unlocks the moment that payment goes through. No action needed."
+            f"{charge_line}, and your full coaching program unlocks the moment that payment goes through."
         )
     else:
         charge_html = _fitfo_body_html(
             f"You won't be charged today. We'll bill <strong style=\"color:{_BRAND_TEXT};\">{amount}</strong> "
-            f"{charge_line}, and your coaching unlocks the moment that payment goes through. No action needed."
+            f"{charge_line}, and your full coaching program unlocks the moment that payment goes through."
+        )
+
+    code_block = ""
+    cleaned_code = (access_code or "").strip()
+    if cleaned_code:
+        redeem_url = f"{_BRAND_SITE}/app/redeem?code={quote(cleaned_code)}"
+        code_esc = _html.escape(cleaned_code)
+        code_block = (
+            _fitfo_body_html(
+                "<strong style=\"color:"
+                + _BRAND_TEXT
+                + ';">Join the presale lounge now</strong> — meet other founding members '
+                "and get ready before coaching opens."
+            )
+            + _fitfo_body_html(
+                f'Your access code: <strong style="font-family:monospace;letter-spacing:0.12em;color:{_BRAND_TEXT};">{code_esc}</strong>'
+            )
+            + _fitfo_cta(redeem_url, "Open FitFo & join")
+            + _fitfo_body_html(
+                "Or open the FitFo app, go to <strong>Coaching</strong>, and enter your code."
+            )
         )
 
     html = _fitfo_email_shell(
@@ -712,10 +734,15 @@ def send_reservation_confirmation(
         title="You're on the list.",
         body_html=(
             _fitfo_body_paragraph(
-                f"Your spot in {coach_esc}'s coaching group is reserved. Next steps coming "
-                "soon — your FitFo account and onboarding instructions will be sent before launch."
+                f"Your spot in {coach_esc}'s coaching group is reserved."
+                + (
+                    f" Coaching officially opens {when}."
+                    if when
+                    else " Coaching opens soon."
+                )
             )
             + charge_html
+            + code_block
             + _fitfo_body_html(
                 "Need to cancel? You can cancel anytime before launch by emailing "
                 f'<a href="mailto:support@fitfo.app" style="color:{_BRAND_ORANGE_BRIGHT};text-decoration:none;">support@fitfo.app</a>.'

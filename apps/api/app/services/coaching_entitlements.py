@@ -343,11 +343,65 @@ def community_coach_ids_for_profile(profile_id: str) -> List[str]:
         return []
 
 
+def is_presale_preview_member(profile_id: str, coach_id: str) -> bool:
+    """True when the member redeemed early but coaching has not launched yet."""
+    pid = str(profile_id or "").strip()
+    cid = str(coach_id or "").strip()
+    if not pid or not cid:
+        return False
+    try:
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_entitlements")
+            .select("id")
+            .eq("profile_id", pid)
+            .eq("coach_id", cid)
+            .eq("status", "reserved")
+            .eq("access_active", True)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        return bool(rows)
+    except Exception:
+        return False
+
+
 def require_chat_access(profile_id: str, coach_id: str, *, kind: str) -> Dict[str, Any]:
     """Gate native chat: paid entitlement, or community membership for shared rooms."""
     normalized = (kind or "general").strip().lower()
     if normalized == "community":
         normalized = "general"
+
+    presale_preview = is_presale_preview_member(profile_id, coach_id)
+    if presale_preview and normalized not in {"presale"}:
+        raise PermissionError("presale_chat_only")
+
+    if normalized == "presale":
+        try:
+            ent = require_entitlement(profile_id, coach_id)
+            if not ent.get("client_id"):
+                from app.services.coaching_client import ensure_client_for_coach
+
+                client = ensure_client_for_coach(profile_id, coach_id)
+                if client:
+                    ent = {**ent, "client_id": client.get("id")}
+            return ent
+        except PermissionError:
+            if not is_community_member_for_coach(profile_id, coach_id):
+                raise PermissionError("no_entitlement") from None
+            from app.services.coaching_client import ensure_client_for_coach
+
+            client = ensure_client_for_coach(profile_id, coach_id)
+            if not client:
+                raise PermissionError("not_linked")
+            return {
+                "coach_id": coach_id,
+                "profile_id": profile_id,
+                "client_id": client.get("id"),
+                "access_active": True,
+            }
 
     try:
         ent = require_entitlement(profile_id, coach_id)

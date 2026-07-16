@@ -23,8 +23,9 @@ import {
   resolveCoachProfileFromHub,
   type CreatorWorkoutCatalog,
 } from "../lib/creatorWorkouts";
-import { resolveHubEntitlements } from "../lib/coachHub";
+import { resolveHubEntitlements, resolvePresalePreview } from "../lib/coachHub";
 import { formatCoachDisplayName, formatCoachingCommunityName } from "../lib/coachingCommunityDisplay";
+import { PresaleLaunchCountdown } from "../components/coaching/PresaleLaunchCountdown";
 import { getTheme, type ThemeMode } from "../theme";
 import type {
   CoachingClientMe,
@@ -120,6 +121,7 @@ export function CoachingTabScreen({
   }, [onOpenPublicLives]);
 
   const hubEntitlements = useMemo(() => resolveHubEntitlements(hub), [hub]);
+  const presalePreview = useMemo(() => resolvePresalePreview(hub), [hub]);
   const hasHub = hubEntitlements.length > 0;
   const planDelivery = me.plan_delivery ?? null;
   const coachName = formatCoachDisplayName({
@@ -342,6 +344,8 @@ export function CoachingTabScreen({
         onSubmitIntake={onSubmitIntake}
         onLoadIntake={loadSavedIntake}
         onDownloadNutrition={() => void downloadNutritionPlan()}
+        presalePreview={presalePreview.active}
+        presaleLaunchAt={presalePreview.launchAt}
       />
     );
   };
@@ -355,6 +359,9 @@ export function CoachingTabScreen({
         active={tabActive && section === "nutrition"}
         clientId={me.client?.id ?? null}
         planDelivery={planDelivery}
+        presalePreview={presalePreview.active}
+        presaleLaunchAt={presalePreview.launchAt}
+        coachName={coachName}
       />
     );
   };
@@ -423,6 +430,18 @@ export function CoachingTabScreen({
           />
         </View>
       ) : null}
+      {presalePreview.active &&
+      presalePreview.launchAt &&
+      section !== "discover" ? (
+        <View style={styles.presaleCountdownWrap}>
+          <PresaleLaunchCountdown
+            launchAt={presalePreview.launchAt}
+            coachName={coachName}
+            themeMode={themeMode}
+            variant="banner"
+          />
+        </View>
+      ) : null}
       <View style={styles.body}>
         {section === "hub" ? (
           <View style={styles.sectionPane}>{renderHub()}</View>
@@ -456,6 +475,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     publicLiveBannerWrap: {
       paddingHorizontal: 16,
       marginBottom: 4,
+    },
+    presaleCountdownWrap: {
+      paddingHorizontal: 16,
+      marginBottom: 8,
     },
     center: {
       flex: 1,

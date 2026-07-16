@@ -277,8 +277,18 @@ def _auto_link_purchase(
         if not resolved_id:
             _LOG.info("auto-link: no FitFo account for username=%s", username)
             return
+        ent_row = (
+            get_coaching_supabase()
+            .table("coaching_entitlements")
+            .select("id, coach_id, offer_id, profile_id, client_id, access_active, email, community_id, status")
+            .eq("id", entitlement_id)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
         coaching_client.attach_entitlement_to_profile(
-            {"id": entitlement_id, "coach_id": coach_id, "email": email},
+            ent_row[0] if ent_row else {"id": entitlement_id, "coach_id": coach_id, "email": email},
             resolved_id,
         )
     except Exception as exc:  # noqa: BLE001 - never fail the webhook on link errors
@@ -514,6 +524,24 @@ def _grant_from_session(session: Mapping[str, Any]) -> None:
                 stripe_subscription_id=subscription_id,
             )
         if payload["email"] and first_fulfillment:
+            access_code = None
+            if len(buyer_phone) >= 7:
+                try:
+                    from app.services.coaching_presale_access import (
+                        issue_access_code_for_phone,
+                    )
+
+                    issued = issue_access_code_for_phone(
+                        buyer_phone,
+                        coach_id=coach_id,
+                    )
+                    access_code = (issued or {}).get("access_code") or None
+                except Exception:
+                    _LOG.warning(
+                        "presale reserve: access code lookup failed session=%s",
+                        session_id,
+                        exc_info=True,
+                    )
             coaching_emails.send_reservation_confirmation(
                 buyer_email=payload["email"],
                 coach_id=coach_id,
@@ -525,6 +553,7 @@ def _grant_from_session(session: Mapping[str, Any]) -> None:
                 currency=str(metadata.get("reserve_currency") or session.get("currency") or "usd"),
                 launch_at=str(metadata.get("launch_at") or "") or None,
                 deposit_cents=deposit_cents if deposit_cents > 0 else None,
+                access_code=access_code,
             )
         return
 

@@ -23,6 +23,7 @@ import type {
 import { fetchClientDailyDashboard, getClientChatConfig } from "../../lib/api";
 import type { CoachingIntakeSubmission, CoachingPlanDelivery, CoachingProgram } from "../../types";
 import { formatCoachDisplayName } from "../../lib/coachingCommunityDisplay";
+import { PresaleLaunchCountdown } from "../coaching/PresaleLaunchCountdown";
 import { HubPlanScreen } from "./HubPlanScreen";
 import { WeeklyCheckInScreen } from "./WeeklyCheckInScreen";
 import { LiveSessionsScreen } from "./LiveSessionsScreen";
@@ -384,6 +385,10 @@ export function CoachHub({
     daysRemaining: 14,
     hasSubmitted: false,
   };
+  const presalePreview = Boolean(
+    active.subscription?.presalePreview && active.subscription?.launchAt,
+  );
+  const presaleLaunchAt = active.subscription?.launchAt ?? null;
 
   const checkInRingProgress = checkInSubmitted
     ? 100
@@ -442,88 +447,115 @@ export function CoachHub({
           </ScrollView>
         ) : null}
 
-        <HubDailyCommandCenter
-          themeMode={themeMode}
-          dashboard={dailyDashboard}
-          loading={dailyLoading}
-          error={dailyError}
-          onRetry={() => void loadDailyDashboard()}
-          onAction={handleDailyAction}
-          onOpenPlan={() => setView({ name: "plan" })}
-        />
-
-        <View style={s.gridRow}>
-          <HubGridCard
+        {presalePreview && presaleLaunchAt ? (
+          <PresaleLaunchCountdown
+            launchAt={presaleLaunchAt}
+            coachName={coachName}
             themeMode={themeMode}
-            title="Check-in"
-            subtitle={checkInSubtitle}
-            primaryLabel={checkInSubmitted ? "View" : "Open"}
-            onPrimaryPress={() => setView({ name: "checkin" })}
-            ringProgress={checkInRingProgress}
-            ringComplete={checkInSubmitted}
-            primaryVariant="primary"
           />
-          <HubGridCard
+        ) : (
+          <HubDailyCommandCenter
             themeMode={themeMode}
-            title="Calls"
-            subtitle={liveSubtitle}
-            primaryLabel={livePrimary.label}
-            onPrimaryPress={livePrimary.onPress}
-            icon="videocam-outline"
-            accent={isLiveNow ? "live" : undefined}
-            primaryVariant={isLiveNow ? "live" : "secondary"}
+            dashboard={dailyDashboard}
+            loading={dailyLoading}
+            error={dailyError}
+            onRetry={() => void loadDailyDashboard()}
+            onAction={handleDailyAction}
+            onOpenPlan={() => setView({ name: "plan" })}
           />
-        </View>
+        )}
 
-        <View style={s.linkList}>
-          {[
-            {
-              key: "general",
-              icon: "chatbubbles-outline" as const,
-              title: "General",
-              kind: "general" as const,
-              onPress: () => openChat("general"),
-              comingSoon: false,
-            },
-            {
-              key: "announcements",
-              icon: "megaphone-outline" as const,
-              title: "Announcements",
-              kind: "announcement" as const,
-              onPress: () => openChat("announcement"),
-              comingSoon: false,
-            },
-            {
-              key: "ask",
-              icon: "help-circle-outline" as const,
-              title: "Ask",
-              kind: "ask" as const,
-              onPress: () => openChat("ask"),
-              comingSoon: false,
-            },
-          ].map((row, index, rows) => (
+        {presalePreview ? (
+          <View style={s.linkList}>
             <HubLinkRow
-              key={row.key}
               themeMode={themeMode}
-              icon={row.icon}
-              title={row.title}
-              muted={!row.comingSoon && isChannelMutedInMap(mutedChats, coachId, row.kind)}
-              onPress={row.onPress}
-              isLast={index === rows.length - 1}
-              comingSoon={row.comingSoon}
+              icon="people-outline"
+              title="Presale lounge"
+              muted={isChannelMutedInMap(mutedChats, coachId, "presale")}
+              onPress={() => openChat("presale")}
+              isLast
             />
-          ))}
-        </View>
+          </View>
+        ) : (
+          <>
+            <View style={s.gridRow}>
+              <HubGridCard
+                themeMode={themeMode}
+                title="Check-in"
+                subtitle={checkInSubtitle}
+                primaryLabel={checkInSubmitted ? "View" : "Open"}
+                onPrimaryPress={() => setView({ name: "checkin" })}
+                ringProgress={checkInRingProgress}
+                ringComplete={checkInSubmitted}
+                primaryVariant="primary"
+              />
+              <HubGridCard
+                themeMode={themeMode}
+                title="Calls"
+                subtitle={liveSubtitle}
+                primaryLabel={livePrimary.label}
+                onPrimaryPress={livePrimary.onPress}
+                icon="videocam-outline"
+                accent={isLiveNow ? "live" : undefined}
+                primaryVariant={isLiveNow ? "live" : "secondary"}
+              />
+            </View>
 
-        {activeCommunity ? (
-          <HubCommunityLeaderboard
-            accessToken={accessToken}
-            communityId={activeCommunity.id}
-            communityName={activeCommunity.name}
-            initialData={activeCommunity.leaderboardPreview ?? undefined}
-            themeMode={themeMode}
-            userId={userId}
-          />
+            <View style={s.linkList}>
+              {[
+                {
+                  key: "general",
+                  icon: "chatbubbles-outline" as const,
+                  title: "General",
+                  kind: "general" as const,
+                  onPress: () => openChat("general"),
+                  comingSoon: false,
+                },
+                {
+                  key: "announcements",
+                  icon: "megaphone-outline" as const,
+                  title: "Announcements",
+                  kind: "announcement" as const,
+                  onPress: () => openChat("announcement"),
+                  comingSoon: false,
+                },
+                {
+                  key: "ask",
+                  icon: "help-circle-outline" as const,
+                  title: "Ask",
+                  kind: "ask" as const,
+                  onPress: () => openChat("ask"),
+                  comingSoon: false,
+                },
+              ].map((row, index, rows) => (
+                <HubLinkRow
+                  key={row.key}
+                  themeMode={themeMode}
+                  icon={row.icon}
+                  title={row.title}
+                  muted={!row.comingSoon && isChannelMutedInMap(mutedChats, coachId, row.kind)}
+                  onPress={row.onPress}
+                  isLast={index === rows.length - 1}
+                  comingSoon={row.comingSoon}
+                />
+              ))}
+            </View>
+          </>
+        )}
+
+        {!presalePreview ? (
+          <>
+            {activeCommunity ? (
+              <HubCommunityLeaderboard
+                accessToken={accessToken}
+                communityId={activeCommunity.id}
+                communityName={activeCommunity.name}
+                initialData={activeCommunity.leaderboardPreview ?? undefined}
+                themeMode={themeMode}
+                userId={userId}
+              />
+            ) : null}
+          </>
         ) : null}
 
         <Pressable

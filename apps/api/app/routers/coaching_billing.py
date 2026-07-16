@@ -478,6 +478,26 @@ def _entitlement_status_response(
         }
         if deposit_cents > 0:
             out["deposit_cents"] = deposit_cents
+        coach_id = str(ent.get("coach_id") or meta.get("coach_id") or "").strip()
+        phone = str(meta.get("phone") or ent.get("buyer_phone") or "").strip()
+        email = str(ent.get("email") or "").strip()
+        if coach_id:
+            try:
+                from app.services.coaching_presale_access import access_code_for_lead_identity
+
+                code = access_code_for_lead_identity(
+                    coach_id=coach_id,
+                    phone=phone or None,
+                    email=email or None,
+                )
+                if code:
+                    out["community_access_code"] = code
+            except Exception:
+                _LOG.warning(
+                    "checkout status: presale access code lookup failed coach=%s",
+                    coach_id,
+                    exc_info=True,
+                )
         return out
 
     if ent.get("claim_code"):

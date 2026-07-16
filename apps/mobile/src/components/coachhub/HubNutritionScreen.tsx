@@ -43,6 +43,7 @@ import type {
   NutritionTargets,
 } from "../../types";
 import { COACHING_PAGE } from "../coaching/coachingTabStyles";
+import { PresaleLaunchCountdown } from "../coaching/PresaleLaunchCountdown";
 import { NutritionGoalsSheet } from "./NutritionGoalsSheet";
 import type { CoachingPlanDelivery } from "../../types";
 import {
@@ -61,6 +62,9 @@ interface HubNutritionScreenProps {
   active?: boolean;
   clientId?: string | null;
   planDelivery?: CoachingPlanDelivery | null;
+  presalePreview?: boolean;
+  presaleLaunchAt?: string | null;
+  coachName?: string | null;
 }
 
 const SLOT_LABELS: Record<string, string> = {
@@ -216,6 +220,9 @@ export function HubNutritionScreen({
   active = true,
   clientId = null,
   planDelivery = null,
+  presalePreview = false,
+  presaleLaunchAt = null,
+  coachName = null,
 }: HubNutritionScreenProps) {
   const theme = getTheme(themeMode);
   const c = theme.colors;
@@ -460,6 +467,26 @@ export function HubNutritionScreen({
         <ActivityIndicator color={c.primary} />
         <Text style={s.loadingText}>Loading nutrition…</Text>
       </View>
+    );
+  }
+
+  if (presalePreview && presaleLaunchAt) {
+    return (
+      <ScrollView
+        contentContainerStyle={[
+          s.content,
+          embedded ? s.contentEmbedded : null,
+          { paddingBottom: coachFooterInset + 24 },
+        ]}
+        showsVerticalScrollIndicator={false}
+        style={s.scroll}
+      >
+        <PresaleLaunchCountdown
+          launchAt={presaleLaunchAt}
+          coachName={coachName}
+          themeMode={themeMode}
+        />
+      </ScrollView>
     );
   }
 
