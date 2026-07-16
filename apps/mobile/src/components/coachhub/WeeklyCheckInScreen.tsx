@@ -67,8 +67,7 @@ const WORKOUT_COMPLETION_OPTIONS = [
   { id: "skipped_most", label: "Skipped most of the week" },
 ] as const;
 
-const PAIN_OPTIONS = [
-  { id: "none", label: "No pain issues" },
+const BODY_PAIN_OPTIONS = [
   { id: "lower_back", label: "Lower back" },
   { id: "knee", label: "Knee" },
   { id: "shoulder", label: "Shoulder" },
@@ -76,9 +75,13 @@ const PAIN_OPTIONS = [
   { id: "elbow", label: "Elbow" },
 ] as const;
 
+const PAIN_OTHER_ID = "other";
+const PAIN_OTHER_PREFIX = "other: ";
+
 // One question per page. Stage 1 (photos + weight) uses Continue buttons; stage 2
 // is typeform-style — single-choice pages auto-advance on tap, and the text /
-// multi-select pages get a compact Next / Skip pill. Header chevron = back.
+// multi-select pages get a compact Next pill (disabled until answered).
+// Every question is required. Header chevron = back.
 type StepId =
   | "photos"
   | "weight"
@@ -116,31 +119,30 @@ const STEP_META: Record<StepId, { title: string; subtitle?: string }> = {
   },
   weight: {
     title: "What's your current weight?",
-    subtitle: "Optional — leave blank to skip.",
   },
   training: { title: "How did training go?" },
   pain: {
     title: "Any pain or discomfort?",
-    subtitle: "Select all that apply.",
+    subtitle: "Pick no pain, or select all that apply.",
   },
   fatigue: { title: "How's your fatigue?", subtitle: "1 = low, 5 = high." },
   soreness: { title: "How sore are you?", subtitle: "1 = low, 5 = high." },
   energy: { title: "How's your energy?", subtitle: "1 = low, 5 = high." },
   schedule: {
     title: "Any schedule changes?",
-    subtitle: "Optional — travel, missed days, or gym access.",
+    subtitle: "Travel, missed days, gym access — or say none.",
   },
   exercise: {
     title: "Favorite workout",
-    subtitle: "Optional. Which workout did you enjoy most this week?",
+    subtitle: "Which workout did you enjoy most this week?",
   },
   focus: {
     title: "Focus for next week",
-    subtitle: "Optional — what should your coach prioritize?",
+    subtitle: "What should your coach prioritize?",
   },
   notes: {
     title: "Anything else for your coach?",
-    subtitle: "Optional — notes or questions.",
+    subtitle: "Notes, questions, or how the week went.",
   },
 };
 
@@ -166,7 +168,7 @@ function RatingScale({
   themeMode,
   disabled,
 }: {
-  value: number;
+  value: number | null;
   onPick: (n: number) => void;
   themeMode: ThemeMode;
   disabled?: boolean;
@@ -249,11 +251,12 @@ export function WeeklyCheckInScreen({
   const [photos, setPhotos] = useState<
     Partial<Record<ProgressPhotoAngle, AngledPickedPhoto | null>>
   >({});
-  const [workoutCompletion, setWorkoutCompletion] = useState<string>("completed_all");
-  const [painFlags, setPainFlags] = useState<string[]>(["none"]);
-  const [fatigueLevel, setFatigueLevel] = useState(3);
-  const [sorenessLevel, setSorenessLevel] = useState(3);
-  const [energyLevel, setEnergyLevel] = useState(3);
+  const [workoutCompletion, setWorkoutCompletion] = useState("");
+  const [painFlags, setPainFlags] = useState<string[]>([]);
+  const [painOtherText, setPainOtherText] = useState("");
+  const [fatigueLevel, setFatigueLevel] = useState<number | null>(null);
+  const [sorenessLevel, setSorenessLevel] = useState<number | null>(null);
+  const [energyLevel, setEnergyLevel] = useState<number | null>(null);
   const [scheduleChanges, setScheduleChanges] = useState("");
   const [exerciseFeedback, setExerciseFeedback] = useState("");
   const [favoriteWorkout, setFavoriteWorkout] = useState<string | null>(null);
@@ -297,11 +300,12 @@ export function WeeklyCheckInScreen({
     setWeight("");
     setNotes("");
     setPhotos({});
-    setWorkoutCompletion("completed_all");
-    setPainFlags(["none"]);
-    setFatigueLevel(3);
-    setSorenessLevel(3);
-    setEnergyLevel(3);
+    setWorkoutCompletion("");
+    setPainFlags([]);
+    setPainOtherText("");
+    setFatigueLevel(null);
+    setSorenessLevel(null);
+    setEnergyLevel(null);
     setScheduleChanges("");
     setExerciseFeedback("");
     setFavoriteWorkout(null);
@@ -311,24 +315,43 @@ export function WeeklyCheckInScreen({
     setStepIndex(0);
   };
 
-  const buildQuestionnaire = (): WeeklyCheckInQuestionnaire => ({
-    workout_completion: workoutCompletion,
-    pain_this_week: painFlags.filter((p) => p !== "none"),
-    fatigue_level: fatigueLevel,
-    soreness_level: sorenessLevel,
-    energy_level: energyLevel,
-    schedule_changes: scheduleChanges.trim() || undefined,
-    exercise_feedback: favoriteWorkout
-      ? [{ exercise: favoriteWorkout, feedback: "Favorite workout" }]
-      : exerciseFeedback.trim()
-        ? [{ exercise: "General", feedback: exerciseFeedback.trim() }]
-        : undefined,
-    next_week_focus: nextWeekFocus.trim() || undefined,
-  });
+  const buildQuestionnaire = (): WeeklyCheckInQuestionnaire => {
+    const painParts = painFlags
+      .filter((p) => p !== "none" && p !== PAIN_OTHER_ID)
+      .map((p) => p);
+    if (painFlags.includes(PAIN_OTHER_ID) && painOtherText.trim()) {
+      painParts.push(`${PAIN_OTHER_PREFIX}${painOtherText.trim()}`);
+    }
+    return {
+      workout_completion: workoutCompletion,
+      pain_this_week: painParts,
+      fatigue_level: fatigueLevel ?? undefined,
+      soreness_level: sorenessLevel ?? undefined,
+      energy_level: energyLevel ?? undefined,
+      schedule_changes: scheduleChanges.trim() || undefined,
+      exercise_feedback: favoriteWorkout
+        ? [{ exercise: favoriteWorkout, feedback: "Favorite workout" }]
+        : exerciseFeedback.trim()
+          ? [{ exercise: "General", feedback: exerciseFeedback.trim() }]
+          : undefined,
+      next_week_focus: nextWeekFocus.trim() || undefined,
+    };
+  };
 
   const togglePain = (id: string) => {
     if (id === "none") {
       setPainFlags(["none"]);
+      setPainOtherText("");
+      return;
+    }
+    if (id === PAIN_OTHER_ID) {
+      const isOn = painFlags.includes(PAIN_OTHER_ID);
+      if (isOn) {
+        setPainFlags(painFlags.filter((p) => p !== PAIN_OTHER_ID));
+        setPainOtherText("");
+      } else {
+        setPainFlags([...painFlags.filter((p) => p !== "none"), PAIN_OTHER_ID]);
+      }
       return;
     }
     setPainFlags((prev) => {
@@ -339,17 +362,65 @@ export function WeeklyCheckInScreen({
     });
   };
 
+  const painStepComplete = (() => {
+    if (painFlags.includes("none")) return true;
+    const hasBody = painFlags.some((p) => p !== "none" && p !== PAIN_OTHER_ID);
+    const hasOther = painFlags.includes(PAIN_OTHER_ID) && painOtherText.trim().length > 0;
+    return hasBody || hasOther;
+  })();
+
   const photosComplete = allProgressPhotosFilled(photos);
-  // Weight/notes stay optional; front/side/back photos are required.
-  const canSubmit = !submitting && photosComplete;
+  const weightValid = (() => {
+    const parsed = Number(weight.trim());
+    return weight.trim().length > 0 && Number.isFinite(parsed) && parsed > 0;
+  })();
+  const notesValid = notes.trim().length > 0;
+
+  // Every step must be answered before advancing or submitting.
+  const stepComplete = (id: StepId): boolean => {
+    switch (id) {
+      case "photos":
+        return photosComplete;
+      case "weight":
+        return weightValid;
+      case "training":
+        return workoutCompletion.length > 0;
+      case "pain":
+        return painStepComplete;
+      case "fatigue":
+        return fatigueLevel != null;
+      case "soreness":
+        return sorenessLevel != null;
+      case "energy":
+        return energyLevel != null;
+      case "schedule":
+        return scheduleChanges.trim().length > 0;
+      case "exercise":
+        return Boolean(favoriteWorkout) || exerciseFeedback.trim().length > 0;
+      case "focus":
+        return nextWeekFocus.trim().length > 0;
+      case "notes":
+        return notesValid;
+      default:
+        return true;
+    }
+  };
+
+  const canSubmit = !submitting && STEP_IDS.every((id) => stepComplete(id));
 
   const stepId = STEP_IDS[stepIndex];
   const isLastStep = stepIndex === STEP_IDS.length - 1;
   const inStage1 = STAGE1_IDS.includes(stepId);
 
   const goNext = () => {
-    if (stepId === "photos" && !photosComplete) {
-      setError("Add front, side, and back photos to continue.");
+    if (!stepComplete(stepId)) {
+      if (stepId === "photos") {
+        setError("Add front, side, and back photos to continue.");
+      } else if (stepId === "weight") {
+        setError("Enter your current weight to continue.");
+      } else {
+        setError("Answer this question to continue.");
+      }
       return;
     }
     setError(null);
@@ -528,25 +599,62 @@ export function WeeklyCheckInScreen({
             ))}
           </View>
         );
-      case "pain":
+      case "pain": {
+        const noneSelected = painFlags.includes("none");
+        const otherSelected = painFlags.includes(PAIN_OTHER_ID);
         return (
-          <View style={s.chipGrid}>
-            {PAIN_OPTIONS.map((opt) => {
-              const active =
-                opt.id === "none" ? painFlags.includes("none") : painFlags.includes(opt.id);
-              return (
-                <Pressable
-                  key={opt.id}
-                  disabled={submitting}
-                  onPress={() => togglePain(opt.id)}
-                  style={[s.chip, active ? s.chipActive : null]}
-                >
-                  <Text style={[s.chipText, active ? s.chipTextActive : null]}>{opt.label}</Text>
-                </Pressable>
-              );
-            })}
+          <View style={s.painWrap}>
+            <Pressable
+              disabled={submitting}
+              onPress={() => togglePain("none")}
+              style={[s.painNoneBtn, noneSelected ? s.painNoneBtnActive : null]}
+            >
+              <Text style={[s.painNoneText, noneSelected ? s.painNoneTextActive : null]}>
+                No pain
+              </Text>
+              <Text style={[s.painNoneSub, noneSelected ? s.painNoneSubActive : null]}>
+                Feeling good this week
+              </Text>
+            </Pressable>
+
+            <Text style={s.painSectionLabel}>Where does it hurt?</Text>
+            <View style={s.chipGrid}>
+              {BODY_PAIN_OPTIONS.map((opt) => {
+                const active = painFlags.includes(opt.id);
+                return (
+                  <Pressable
+                    key={opt.id}
+                    disabled={submitting}
+                    onPress={() => togglePain(opt.id)}
+                    style={[s.chip, active ? s.chipActive : null]}
+                  >
+                    <Text style={[s.chipText, active ? s.chipTextActive : null]}>{opt.label}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <Pressable
+              disabled={submitting}
+              onPress={() => togglePain(PAIN_OTHER_ID)}
+              style={[s.painOtherBtn, otherSelected ? s.chipActive : null]}
+            >
+              <Text style={[s.chipText, otherSelected ? s.chipTextActive : null]}>Other</Text>
+            </Pressable>
+            {otherSelected ? (
+              <TextInput
+                value={painOtherText}
+                onChangeText={setPainOtherText}
+                placeholder="Describe the pain or area…"
+                placeholderTextColor={theme.colors.textMuted}
+                style={s.input}
+                editable={!submitting}
+                autoFocus
+              />
+            ) : null}
           </View>
         );
+      }
       case "fatigue":
         return (
           <RatingScale
@@ -576,15 +684,42 @@ export function WeeklyCheckInScreen({
         );
       case "schedule":
         return (
-          <TextInput
-            value={scheduleChanges}
-            onChangeText={setScheduleChanges}
-            placeholder="Travel, missed days, gym access changes…"
-            placeholderTextColor={theme.colors.textMuted}
-            style={s.input}
-            editable={!submitting}
-            autoFocus
-          />
+          <View style={{ gap: 12 }}>
+            <View style={s.suggestRow}>
+              <Pressable
+                disabled={submitting}
+                onPress={() =>
+                  setScheduleChanges((prev) =>
+                    prev.trim() === "No schedule changes" ? "" : "No schedule changes",
+                  )
+                }
+                style={[
+                  s.suggestChip,
+                  scheduleChanges.trim() === "No schedule changes" ? s.suggestChipActive : null,
+                ]}
+              >
+                <Text
+                  style={[
+                    s.suggestChipText,
+                    scheduleChanges.trim() === "No schedule changes"
+                      ? s.suggestChipTextActive
+                      : null,
+                  ]}
+                >
+                  No changes
+                </Text>
+              </Pressable>
+            </View>
+            <TextInput
+              value={scheduleChanges}
+              onChangeText={setScheduleChanges}
+              placeholder="Travel, missed days, gym access changes…"
+              placeholderTextColor={theme.colors.textMuted}
+              style={s.input}
+              editable={!submitting}
+              autoFocus
+            />
+          </View>
         );
       case "exercise":
         if (workouts.length === 0) {
@@ -680,24 +815,10 @@ export function WeeklyCheckInScreen({
     }
   };
 
-  // Whether an optional stage-2 page has anything entered yet (drives Next/Skip).
-  const stepHasContent = (id: StepId): boolean => {
-    switch (id) {
-      case "schedule":
-        return scheduleChanges.trim().length > 0;
-      case "exercise":
-        return Boolean(favoriteWorkout) || exerciseFeedback.trim().length > 0;
-      case "focus":
-        return nextWeekFocus.trim().length > 0;
-      default:
-        return true;
-    }
-  };
-
   const renderFooter = () => {
     // Stage 1 (photos, weight): full-width Continue.
     if (inStage1) {
-      const enabled = stepId === "photos" ? photosComplete : true;
+      const enabled = stepComplete(stepId);
       return (
         <View style={[s.footer, { paddingBottom: 16 + bottomInset }]}>
           <Pressable
@@ -734,11 +855,17 @@ export function WeeklyCheckInScreen({
     if (AUTO_ADVANCE_IDS.includes(stepId)) {
       return null;
     }
-    // Text / multi-select pages: compact Next (or Skip when still empty).
+    // Text / multi-select pages: Next only when answered.
+    const enabled = stepComplete(stepId);
     return (
       <View style={[s.pillFooter, { paddingBottom: 16 + bottomInset }]}>
-        <Pressable onPress={goNext} style={s.nextPill} accessibilityRole="button">
-          <Text style={s.nextPillText}>{stepHasContent(stepId) ? "Next" : "Skip"}</Text>
+        <Pressable
+          disabled={!enabled}
+          onPress={goNext}
+          style={[s.nextPill, !enabled ? s.nextPillDisabled : null]}
+          accessibilityRole="button"
+        >
+          <Text style={s.nextPillText}>Next</Text>
           <Ionicons
             name="arrow-forward"
             size={16}
@@ -1034,6 +1161,9 @@ function createStyles(mode: ThemeMode) {
       paddingHorizontal: 22,
       ...theme.shadows.primary,
     },
+    nextPillDisabled: {
+      opacity: 0.45,
+    },
     nextPillText: {
       fontFamily: F.bold,
       fontSize: 15,
@@ -1236,6 +1366,50 @@ function createStyles(mode: ThemeMode) {
       textAlign: "center",
     },
     chipTextActive: { color: c.primary, fontFamily: F.bold },
+    painWrap: { gap: 14 },
+    painNoneBtn: {
+      borderRadius: theme.radii.large,
+      borderWidth: 1.5,
+      borderColor: c.borderSoft,
+      backgroundColor: c.surfaceMuted,
+      paddingVertical: 22,
+      paddingHorizontal: 18,
+      alignItems: "center",
+      gap: 4,
+    },
+    painNoneBtnActive: {
+      borderColor: c.primary,
+      backgroundColor: mode === "dark" ? "rgba(255,111,34,0.18)" : "rgba(71,88,240,0.1)",
+    },
+    painNoneText: {
+      fontFamily: F.bold,
+      fontSize: 20,
+      color: c.textPrimary,
+    },
+    painNoneTextActive: { color: c.primary },
+    painNoneSub: {
+      fontFamily: F.medium,
+      fontSize: 13,
+      color: c.textMuted,
+    },
+    painNoneSubActive: {
+      color: mode === "dark" ? "rgba(255,111,34,0.85)" : c.primary,
+    },
+    painSectionLabel: {
+      fontFamily: F.semiBold,
+      fontSize: 13,
+      color: c.textSecondary,
+      marginTop: 2,
+    },
+    painOtherBtn: {
+      borderRadius: theme.radii.medium,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      paddingHorizontal: 12,
+      paddingVertical: 13,
+      backgroundColor: c.surfaceMuted,
+      alignItems: "center",
+    },
     suggestRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
     suggestChip: {
       borderRadius: 999,

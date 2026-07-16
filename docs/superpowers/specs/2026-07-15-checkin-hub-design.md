@@ -91,13 +91,15 @@ Stage 2 (tap-advance):     training, pain, fatigue, soreness, energy,
 
 Per-step footer control:
 - `photos`: full-width **Continue** (disabled until front/side/back filled).
-- `weight`: full-width **Continue**.
+- `weight`: full-width **Continue** (disabled until a valid weight is entered).
 - single-choice (`training`, `fatigue`, `soreness`, `energy`): **no footer button** —
   tapping an option sets the value and auto-advances.
 - text / multi-select (`pain`, `schedule`, `exercise`, `focus`): compact inline
-  **Next** pill, plus **Skip** when the field is optional (schedule, exercise,
-  focus). `pain` defaults to "No pain issues" so it is always answerable → Next.
-- last step (`notes`): full-width **Submit check-in** (notes optional).
+  **Next** pill, disabled until answered. `pain` defaults to "No pain issues";
+  `schedule` offers a "No changes" chip so it stays answerable when nothing changed.
+- last step (`notes`): full-width **Submit check-in** (disabled until notes are filled).
+
+Every question is required — there is no Skip.
 
 Navigation:
 - **Back** = header chevron; goes to previous step, or closes at step 0 (to the hub
