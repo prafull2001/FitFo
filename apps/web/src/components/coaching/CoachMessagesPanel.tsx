@@ -18,6 +18,8 @@ import {
   Paperclip,
   Video,
   X,
+  Dumbbell,
+  ListChecks,
 } from "lucide-react";
 import {
   ChatElement,
@@ -53,6 +55,15 @@ import { CoachPrivateCallOverlay } from "@/components/calls/CoachPrivateCallOver
 import { preloadPrivateCallAgora } from "@/lib/agoraPrivateCall";
 import { DirectMessageClientContext } from "./DirectMessageClientContext";
 import { FitfoChatEmptyState } from "./FitfoChatEmptyState";
+import {
+  clientDisplayName,
+  clientInitials,
+  goalLabel,
+  planWeekLabel,
+  relativeAgo,
+} from "./dashboard/clientCells";
+import { inboxStatusForClient, waitingOnYou } from "./dashboard/inboxStatus";
+import { DASHBOARD } from "./dashboard/dashboardTheme";
 import {
   ChatReplyComposeBar,
   CoachingChatMessageRow,
@@ -111,10 +122,6 @@ function dedupePrivateRooms(rooms: CoachChatRoom[]): CoachChatRoom[] {
     }
   }
   return sortRooms([...shared, ...byClient.values()]);
-}
-
-function clientDisplayName(client: CohortClient): string {
-  return client.preferred_name || client.name || "Client";
 }
 
 function directMessageRecency(
@@ -200,6 +207,7 @@ export function CoachMessagesPanel({
   const [showEmptyOverlay, setShowEmptyOverlay] = useState(true);
   const [openingDirectClientId, setOpeningDirectClientId] = useState<string | null>(null);
   const [localDmActivity, setLocalDmActivity] = useState<Map<string, string>>(() => new Map());
+  const [dmFilter, setDmFilter] = useState<"waiting" | "all">("waiting");
   const { hasReminder, toggleReminder } = useCoachingChatReminders();
   const initialized = useRef(false);
   const openingClientRef = useRef<string | null>(null);
@@ -318,6 +326,17 @@ export function CoachMessagesPanel({
     () => sortDirectClients(clients, roomUpdatedAtByClientId),
     [clients, roomUpdatedAtByClientId],
   );
+
+  const waitingCount = useMemo(
+    () => directClients.filter(waitingOnYou).length,
+    [directClients],
+  );
+
+  const visibleDirectClients = useMemo(() => {
+    if (dmFilter === "all") return directClients;
+    const waiting = directClients.filter(waitingOnYou);
+    return waiting.length > 0 ? waiting : directClients;
+  }, [directClients, dmFilter]);
 
   const clearClientUnread = useCallback(
     (clientId: string) => {
@@ -450,31 +469,68 @@ export function CoachMessagesPanel({
 
   return (
     <div className={containerClassName}>
-      {/* Rooms rail */}
-      <aside className="flex w-60 shrink-0 flex-col rounded-xl border border-border-soft bg-surface">
-        <div className="flex items-center justify-between border-b border-border-soft px-4 py-3">
-          <span className="text-[13px] font-semibold text-text-primary">Chats</span>
-          <button
-            type="button"
-            onClick={() => setShowCreate(true)}
-            disabled={!config?.can_create_rooms}
-            title={config?.can_create_rooms ? "Message a client" : "Set WHOP_CHAT_APP_ID to create chats"}
-            className="rounded-lg p-1.5 text-text-secondary transition hover:bg-surface-muted hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <MessageSquarePlus size={18} />
-          </button>
+      {/* Conversation list — design: 320px, Waiting on you / All */}
+      <aside
+        className="scrollarea flex w-[320px] shrink-0 flex-col overflow-y-auto border-r border-white/[0.08]"
+        style={{ background: DASHBOARD.sidebarBg }}
+      >
+        <div
+          className="sticky top-0 z-[1] border-b border-white/[0.06] px-4 py-3.5"
+          style={{ background: DASHBOARD.sidebarBg }}
+        >
+          <div className="flex gap-1.5">
+            <button
+              type="button"
+              onClick={() => setDmFilter("waiting")}
+              className="inline-flex h-[26px] items-center rounded-[7px] px-3 text-[12.5px] font-bold"
+              style={{
+                background: dmFilter === "waiting" ? DASHBOARD.elevated : "transparent",
+                color: dmFilter === "waiting" ? DASHBOARD.text : DASHBOARD.textMuted,
+              }}
+            >
+              Waiting on you{waitingCount > 0 ? ` · ${waitingCount}` : ""}
+            </button>
+            <button
+              type="button"
+              onClick={() => setDmFilter("all")}
+              className="inline-flex h-[26px] items-center rounded-[7px] px-3 text-[12.5px] font-semibold"
+              style={{
+                background: dmFilter === "all" ? DASHBOARD.elevated : "transparent",
+                color: dmFilter === "all" ? DASHBOARD.text : DASHBOARD.textMuted,
+              }}
+            >
+              All
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowCreate(true)}
+              disabled={!config?.can_create_rooms}
+              title={
+                config?.can_create_rooms
+                  ? "Message a client"
+                  : "Set WHOP_CHAT_APP_ID to create chats"
+              }
+              className="ml-auto rounded-lg p-1 transition disabled:opacity-40"
+              style={{ color: DASHBOARD.textMuted }}
+            >
+              <MessageSquarePlus size={18} />
+            </button>
+          </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-2">
-          {sharedRooms.length === 0 && directClients.length === 0 ? (
-            <p className="px-2 py-6 text-center text-[13px] text-text-muted">
+        <div className="flex-1">
+          {sharedRooms.length === 0 && visibleDirectClients.length === 0 ? (
+            <p className="px-4 py-8 text-center text-[13px]" style={{ color: DASHBOARD.textMuted }}>
               Setting up your coaching chats…
             </p>
           ) : (
             <>
-              {sharedRooms.length > 0 ? (
-                <div className="mb-3">
-                  <p className="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+              {dmFilter === "all" && sharedRooms.length > 0 ? (
+                <div className="border-b border-white/[0.05] py-2">
+                  <p
+                    className="px-4 pb-1.5 text-[11px] font-bold uppercase tracking-[0.08em]"
+                    style={{ color: DASHBOARD.textFaint }}
+                  >
                     Community
                   </p>
                   {sharedRooms.map((room) => {
@@ -486,14 +542,22 @@ export function CoachMessagesPanel({
                         key={room.id}
                         type="button"
                         onClick={() => setActiveRoomId(room.id)}
-                        className={`group flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-[14px] transition ${
-                          active
-                            ? "bg-primary-soft text-primary-soft-text"
-                            : "text-text-secondary hover:bg-surface-muted hover:text-text-primary"
-                        }`}
+                        className="group flex w-full items-center gap-3 border-l-2 px-4 py-3.5 text-left transition"
+                        style={{
+                          background: active ? DASHBOARD.card : "transparent",
+                          borderLeftColor: active ? DASHBOARD.accent : "transparent",
+                        }}
                       >
-                        <Icon size={15} className={active ? "text-primary" : "text-text-muted"} />
-                        <span className="flex-1 truncate">{room.name}</span>
+                        <Icon
+                          size={15}
+                          style={{ color: active ? DASHBOARD.accent : DASHBOARD.textMuted }}
+                        />
+                        <span
+                          className="flex-1 truncate text-[13.5px] font-semibold"
+                          style={{ color: DASHBOARD.text }}
+                        >
+                          {room.name}
+                        </span>
                         {!isStandard ? (
                           <span
                             role="button"
@@ -502,7 +566,8 @@ export function CoachMessagesPanel({
                               e.stopPropagation();
                               void handleArchive(room.id);
                             }}
-                            className="hidden text-[11px] text-text-muted hover:text-red-400 group-hover:inline"
+                            className="hidden text-[11px] group-hover:inline"
+                            style={{ color: DASHBOARD.textMuted }}
                           >
                             Archive
                           </span>
@@ -513,59 +578,102 @@ export function CoachMessagesPanel({
                 </div>
               ) : null}
 
-              {directClients.length > 0 ? (
-                <div>
-                  <p className="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wide text-text-muted">
-                    Direct messages
-                  </p>
-                  {directClients.map((client) => {
-                    const room = rooms.find(
-                      (item) => item.room_type === "private" && item.client_id === client.id,
-                    );
-                    const active =
-                      activeDirectClientId === client.id ||
-                      Boolean(room && room.id === activeRoomId);
-                    const opening = openingDirectClientId === client.id;
-                    const name = clientDisplayName(client);
-                    const reminded = hasReminder(client.id);
-                    return (
-                      <button
-                        key={client.id}
-                        type="button"
-                        disabled={opening}
-                        onClick={() => void openDirectClient(client.id)}
-                        className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-[14px] transition disabled:opacity-60 ${
-                          active
-                            ? "bg-primary-soft text-primary-soft-text"
-                            : "text-text-secondary hover:bg-surface-muted hover:text-text-primary"
-                        }`}
+              {visibleDirectClients.map((client) => {
+                const room = rooms.find(
+                  (item) => item.room_type === "private" && item.client_id === client.id,
+                );
+                const active =
+                  activeDirectClientId === client.id ||
+                  Boolean(room && room.id === activeRoomId);
+                const opening = openingDirectClientId === client.id;
+                const name = clientDisplayName(client);
+                const status = inboxStatusForClient(client);
+                const preview =
+                  client.pending_message_preview?.trim() ||
+                  (hasReminder(client.id) ? "Reminder set" : "No recent messages");
+                const timeRaw = relativeAgo(
+                  client.pending_message_at ||
+                    client.last_direct_message_at ||
+                    room?.updated_at ||
+                    null,
+                );
+                const time =
+                  !timeRaw || timeRaw === "—"
+                    ? ""
+                    : timeRaw.replace(/ ago$/, "").replace(/^just now$/, "now");
+                const unread = (client.unread_message_count ?? 0) > 0;
+                return (
+                  <button
+                    key={client.id}
+                    type="button"
+                    disabled={opening}
+                    onClick={() => void openDirectClient(client.id)}
+                    className="flex w-full gap-3 border-b border-white/[0.05] border-l-2 px-4 py-3.5 text-left transition disabled:opacity-60"
+                    style={{
+                      background: active ? DASHBOARD.card : "transparent",
+                      borderLeftColor: active ? DASHBOARD.accent : "transparent",
+                    }}
+                  >
+                    <span
+                      className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[13px] font-bold text-white"
+                      style={{ background: "#2a2a30" }}
+                    >
+                      {clientInitials(client)}
+                      {unread ? (
+                        <span
+                          className="absolute -right-0.5 -top-0.5 h-[11px] w-[11px] rounded-full border-2"
+                          style={{
+                            background: DASHBOARD.accent,
+                            borderColor: DASHBOARD.sidebarBg,
+                          }}
+                        />
+                      ) : null}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className="truncate text-[13.5px] font-bold"
+                          style={{ color: DASHBOARD.text }}
+                        >
+                          {name}
+                        </span>
+                        <span
+                          className="shrink-0 text-[11px]"
+                          style={{ color: DASHBOARD.textFaint }}
+                        >
+                          {time}
+                        </span>
+                      </div>
+                      <p
+                        className="mb-1.5 mt-0.5 truncate text-[12.5px]"
+                        style={{
+                          color: unread ? "#d4d4d8" : DASHBOARD.textMuted,
+                        }}
                       >
-                        <UserRound size={15} className={active ? "text-primary" : "text-text-muted"} />
-                        <span className="flex-1 truncate">{name}</span>
-                        {reminded ? (
-                          <Bell
-                            size={14}
-                            className={`shrink-0 ${active ? "text-primary" : "text-amber-400"}`}
-                            aria-label="Reminder set"
-                          />
-                        ) : null}
-                        {(client.unread_message_count ?? 0) > 0 ? (
-                          <span className="rounded-full bg-primary px-1.5 py-0.5 text-[11px] font-semibold text-black">
-                            {client.unread_message_count}
-                          </span>
-                        ) : null}
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : null}
+                        {preview}
+                      </p>
+                      {status ? (
+                        <span
+                          className="inline-flex h-[19px] items-center rounded-md px-2 text-[10.5px] font-bold tracking-wide"
+                          style={{ color: status.color, background: status.bg }}
+                        >
+                          {status.label}
+                        </span>
+                      ) : null}
+                    </div>
+                  </button>
+                );
+              })}
             </>
           )}
         </div>
       </aside>
 
       {/* Chat surface */}
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border-soft bg-surface">
+      <div
+        className="flex min-w-0 flex-1 flex-col overflow-hidden"
+        style={{ background: DASHBOARD.pageBg }}
+      >
         {error ? (
           <div className="border-b border-red-500/30 bg-red-500/10 px-4 py-2.5 text-[13px] text-red-300">
             {error}
@@ -622,18 +730,19 @@ export function CoachMessagesPanel({
           </div>
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
-            <MessageSquarePlus className="text-text-muted" size={28} />
-            <p className="mt-3 text-[15px] font-medium text-text-primary">
+            <MessageSquarePlus size={28} style={{ color: DASHBOARD.textMuted }} />
+            <p className="mt-3 text-[15px] font-medium" style={{ color: DASHBOARD.text }}>
               {rooms.length === 0 ? "Create your first chat" : "Select a chat"}
             </p>
-            <p className="mt-1 max-w-sm text-[13px] text-text-secondary">
-              Announcements, General, and Ask are shared with all clients. Start a private chat to message someone one-on-one.
+            <p className="mt-1 max-w-sm text-[13px]" style={{ color: DASHBOARD.textSecondary }}>
+              Pick a client from the inbox to open a private thread.
             </p>
             {rooms.length === 0 && config?.can_create_rooms ? (
               <button
                 type="button"
                 onClick={() => setShowCreate(true)}
-                className="mt-5 inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-[14px] font-semibold text-black transition hover:opacity-90"
+                className="mt-5 inline-flex items-center gap-2 rounded-lg px-5 py-2.5 text-[14px] font-bold text-black transition hover:opacity-90"
+                style={{ background: DASHBOARD.accent }}
               >
                 <MessageSquarePlus size={16} /> Message a client
               </button>
@@ -707,12 +816,13 @@ function ChatMessageAttachments({
 
 function ChatDateDivider({ label }: { label: string }) {
   return (
-    <div className="flex items-center gap-3 py-1">
-      <div className="h-px flex-1 bg-border-soft" />
-      <span className="shrink-0 text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+    <div className="flex justify-center py-1">
+      <span
+        className="rounded-full px-3 py-1 text-[11px]"
+        style={{ color: DASHBOARD.textFaint, background: DASHBOARD.card }}
+      >
         {label}
       </span>
-      <div className="h-px flex-1 bg-border-soft" />
     </div>
   );
 }
@@ -893,94 +1003,134 @@ function DirectClientChat({
         peerLabel={clientName}
         onClose={() => setCallOpen(false)}
       />
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="border-b border-border-soft px-4 py-2.5">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            {onOpenProgram ? (
-              <button
-                type="button"
-                onClick={onOpenProgram}
-                className="truncate text-left text-[14px] font-semibold text-text-primary transition hover:text-primary"
-              >
-                {clientName}
-              </button>
-            ) : (
-              <p className="truncate text-[14px] font-semibold text-text-primary">{clientName}</p>
-            )}
-            <p className="text-[12px] text-text-muted">
-              {onOpenProgram ? "Private thread · click name to edit program" : "Private direct thread"}
-            </p>
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                preloadPrivateCallAgora();
-                setCallOpen(true);
-              }}
-              title="Start video call"
-              className="inline-flex items-center gap-1.5 rounded-full border border-border-soft px-3 py-1.5 text-[12px] font-semibold text-text-secondary transition hover:border-primary/40 hover:text-primary"
-            >
-              <Video size={13} />
-              Call
-            </button>
-            <button
-              type="button"
-              onClick={onToggleReminder}
-              title={hasReminder ? "Clear reminder" : "Remind me to come back to this thread"}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12px] font-semibold transition ${
-                hasReminder
-                  ? "border-amber-400/50 bg-amber-400/10 text-amber-300"
-                  : "border-border-soft text-text-secondary hover:border-amber-400/40 hover:text-amber-300"
-              }`}
-            >
-              <Bell size={13} className={hasReminder ? "fill-current" : undefined} />
-              {hasReminder ? "Reminder on" : "Remind me"}
-            </button>
-            {onOpenProgram ? (
-              <button
-                type="button"
-                onClick={onOpenProgram}
-                className="rounded-full border border-border-soft px-3 py-1.5 text-[12px] font-semibold text-text-secondary transition hover:border-primary/40 hover:text-primary"
-              >
-                Edit program
-              </button>
-            ) : null}
-          </div>
-        </div>
-        {hasReminder ? (
-          <p className="mt-2 text-[12px] text-amber-300/90">
-            Reminder set — come back to this thread when you can.
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col" style={{ background: DASHBOARD.pageBg }}>
+      {/* Thread header */}
+      <div
+        className="flex shrink-0 items-center gap-3 border-b border-white/[0.08] px-[22px] py-3.5"
+      >
+        <span
+          className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-full text-[13px] font-bold text-white"
+          style={{ background: "#2a2a30" }}
+        >
+          {cohortClient
+            ? clientInitials(cohortClient)
+            : clientName
+                .split(/\s+/)
+                .filter(Boolean)
+                .slice(0, 2)
+                .map((p) => p[0])
+                .join("")
+                .toUpperCase() || "?"}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[14.5px] font-bold" style={{ color: DASHBOARD.text }}>
+            {clientName}
           </p>
-        ) : null}
+          <p className="mt-0.5 truncate text-[12px]" style={{ color: DASHBOARD.textMuted }}>
+            {!cohortClient ? (
+              "Private thread"
+            ) : (
+              <>
+                {goalLabel(cohortClient) !== "—" ? goalLabel(cohortClient) : "Client"}
+                {planWeekLabel(cohortClient) !== "—"
+                  ? ` · ${planWeekLabel(cohortClient)}`
+                  : null}
+                {(() => {
+                  const status = inboxStatusForClient(cohortClient);
+                  if (!status) return null;
+                  return (
+                    <>
+                      {" · "}
+                      <span style={{ color: DASHBOARD.accentSoft }}>
+                        {status.label
+                          .toLowerCase()
+                          .replace(/\b\w/g, (c) => c.toUpperCase())}
+                      </span>
+                    </>
+                  );
+                })()}
+              </>
+            )}
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              preloadPrivateCallAgora();
+              setCallOpen(true);
+            }}
+            title="Start video call"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-[#1f1f22] transition hover:text-white"
+            style={{ color: DASHBOARD.textMuted }}
+          >
+            <Video size={15} />
+          </button>
+          <button
+            type="button"
+            onClick={onToggleReminder}
+            title={hasReminder ? "Clear reminder" : "Remind me"}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-[#1f1f22] transition"
+            style={{
+              color: hasReminder ? DASHBOARD.yellow : DASHBOARD.textMuted,
+            }}
+          >
+            <Bell size={14} className={hasReminder ? "fill-current" : undefined} />
+          </button>
+          {onOpenProfile ? (
+            <button
+              type="button"
+              onClick={onOpenProfile}
+              className="rounded-lg border border-white/10 bg-[#1f1f22] px-3.5 py-[7px] text-[12.5px] font-semibold transition hover:border-white/20"
+              style={{ color: DASHBOARD.text }}
+            >
+              View profile
+            </button>
+          ) : onOpenProgram ? (
+            <button
+              type="button"
+              onClick={onOpenProgram}
+              className="rounded-lg border border-white/10 bg-[#1f1f22] px-3.5 py-[7px] text-[12.5px] font-semibold transition hover:border-white/20"
+              style={{ color: DASHBOARD.text }}
+            >
+              Edit program
+            </button>
+          ) : null}
+        </div>
       </div>
 
       {loading ? (
-        <div className="flex flex-1 items-center justify-center text-text-muted">
+        <div
+          className="flex flex-1 items-center justify-center"
+          style={{ color: DASHBOARD.textMuted }}
+        >
           <Loader2 className="mr-2 animate-spin" size={16} /> Loading messages…
         </div>
       ) : error && messages.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
-          <p className="text-[14px] text-text-secondary">{error}</p>
+          <p className="text-[14px]" style={{ color: DASHBOARD.textSecondary }}>
+            {error}
+          </p>
           <button
             type="button"
             onClick={() => void load(true)}
-            className="rounded-full border border-border-soft px-4 py-2 text-[13px] font-medium text-text-primary transition hover:bg-surface-muted"
+            className="rounded-lg border border-white/10 bg-[#1f1f22] px-4 py-2 text-[13px] font-medium"
+            style={{ color: DASHBOARD.text }}
           >
             Try again
           </button>
         </div>
       ) : (
-        <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+        <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-[22px] py-[22px]">
           {messages.length === 0 ? (
-            <p className="pt-16 text-center text-[13px] text-text-muted">
+            <p className="pt-16 text-center text-[13px]" style={{ color: DASHBOARD.textMuted }}>
               Send a private message — training updates, questions, and check-ins live here.
             </p>
           ) : (
             messages.map((m, index) => {
               const dayKey = messageDayKey(m.created_at);
-              const prevDayKey = index > 0 ? messageDayKey(messages[index - 1]?.created_at ?? null) : null;
+              const prevDayKey =
+                index > 0 ? messageDayKey(messages[index - 1]?.created_at ?? null) : null;
               const showDivider = dayKey && dayKey !== prevDayKey;
               const isGroupStart = chatMessageGroupStart(messages, index);
               return (
@@ -991,14 +1141,23 @@ function DirectClientChat({
                   <div
                     className={
                       flashMessageId === m.id
-                        ? "rounded-2xl bg-primary/10 ring-2 ring-primary/60 transition-all duration-500"
+                        ? "rounded-2xl ring-2 transition-all duration-500"
                         : "transition-all duration-500"
+                    }
+                    style={
+                      flashMessageId === m.id
+                        ? {
+                            background: "rgba(255,90,20,0.1)",
+                            boxShadow: `0 0 0 2px ${DASHBOARD.accent}99`,
+                          }
+                        : undefined
                     }
                   >
                     <CoachingChatMessageRow
                       message={m}
                       meId={meId}
                       isGroupStart={isGroupStart}
+                      layout="bubbles"
                       onReply={() => startReply(m)}
                       onLikeChange={(patch) => patchMessageLike(m.id, patch)}
                     />
@@ -1018,93 +1177,163 @@ function DirectClientChat({
         <ChatReplyComposeBar message={replyingTo} onClear={() => setReplyingTo(null)} />
       ) : null}
 
-      {awaitingReplyToId && suggestHiddenFor !== awaitingReplyToId ? (
-        <div className="border-t border-primary/20 bg-primary/5 px-4 py-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <p className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-primary">
-              <Sparkles size={12} />
-              Suggested reply
-            </p>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                title="Write a new suggestion"
-                disabled={suggestBusy}
-                onClick={() => void fetchSuggestion(awaitingReplyToId)}
-                className="rounded-full p-1 text-text-muted transition hover:text-primary disabled:opacity-40"
-              >
-                <RefreshCw size={13} className={suggestBusy ? "animate-spin" : undefined} />
-              </button>
-              <button
-                type="button"
-                title="Dismiss suggestion"
-                onClick={() => setSuggestHiddenFor(awaitingReplyToId)}
-                className="rounded-full p-1 text-text-muted transition hover:text-text-primary"
-              >
-                <X size={13} />
-              </button>
-            </div>
-          </div>
-          {suggestBusy ? (
-            <p className="mt-1.5 inline-flex items-center gap-2 text-[13px] text-text-muted">
-              <Loader2 className="animate-spin" size={13} />
-              Drafting a reply from the thread and client profile…
-            </p>
-          ) : suggestion?.forId === awaitingReplyToId ? (
-            <>
-              <p className="mt-1.5 whitespace-pre-wrap text-[13px] leading-snug text-text-primary">
-                {suggestion.text}
-              </p>
-              <div className="mt-2 flex items-center gap-2">
+      {/* Suggested reply + composer */}
+      <div
+        className="shrink-0 border-t border-white/[0.08] px-[22px] py-3.5"
+        style={{ background: DASHBOARD.sidebarBg }}
+      >
+        {awaitingReplyToId && suggestHiddenFor !== awaitingReplyToId ? (
+          <div
+            className="mb-3 flex items-start gap-2.5 rounded-[10px] border px-3.5 py-[11px]"
+            style={{
+              background: "rgba(255,90,20,0.06)",
+              borderColor: "rgba(255,90,20,0.16)",
+            }}
+          >
+            <Sparkles
+              size={15}
+              className="mt-0.5 shrink-0"
+              style={{ color: DASHBOARD.accentSoft }}
+            />
+            <div className="min-w-0 flex-1">
+              <div className="mb-0.5 flex items-center justify-between gap-2">
+                <p
+                  className="text-[11px] font-bold uppercase tracking-[0.03em]"
+                  style={{ color: DASHBOARD.accentSoft }}
+                >
+                  Suggested reply
+                </p>
+                <div className="flex items-center gap-0.5">
+                  <button
+                    type="button"
+                    title="Write a new suggestion"
+                    disabled={suggestBusy}
+                    onClick={() => void fetchSuggestion(awaitingReplyToId)}
+                    className="rounded p-1 transition disabled:opacity-40"
+                    style={{ color: DASHBOARD.textMuted }}
+                  >
+                    <RefreshCw size={13} className={suggestBusy ? "animate-spin" : undefined} />
+                  </button>
+                  <button
+                    type="button"
+                    title="Dismiss suggestion"
+                    onClick={() => setSuggestHiddenFor(awaitingReplyToId)}
+                    className="rounded p-1 transition"
+                    style={{ color: DASHBOARD.textMuted }}
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+              </div>
+              {suggestBusy ? (
+                <p
+                  className="inline-flex items-center gap-2 text-[13px]"
+                  style={{ color: DASHBOARD.textMuted }}
+                >
+                  <Loader2 className="animate-spin" size={13} />
+                  Drafting a reply…
+                </p>
+              ) : suggestion?.forId === awaitingReplyToId ? (
+                <p
+                  className="whitespace-pre-wrap text-[13px] leading-relaxed"
+                  style={{ color: "#d4d4d8" }}
+                >
+                  {suggestion.text}
+                </p>
+              ) : suggestError ? (
                 <button
                   type="button"
-                  onClick={() => {
-                    setDraft(suggestion.text);
-                    setSuggestHiddenFor(awaitingReplyToId);
-                    window.requestAnimationFrame(() => draftRef.current?.focus());
-                  }}
-                  className="rounded-full bg-primary px-3.5 py-1.5 text-[12px] font-semibold text-black transition hover:opacity-90"
+                  onClick={() => void fetchSuggestion(awaitingReplyToId)}
+                  className="text-[13px] font-medium underline-offset-2 hover:underline"
+                  style={{ color: DASHBOARD.textSecondary }}
                 >
-                  Use reply
+                  Couldn&apos;t draft a reply — try again
                 </button>
-                <p className="text-[11px] text-text-muted">Edit before sending — nothing sends automatically.</p>
-              </div>
-            </>
-          ) : suggestError ? (
+              ) : null}
+            </div>
+            {suggestion?.forId === awaitingReplyToId && !suggestBusy ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setDraft(suggestion.text);
+                  setSuggestHiddenFor(awaitingReplyToId);
+                  window.requestAnimationFrame(() => draftRef.current?.focus());
+                }}
+                className="shrink-0 rounded-[7px] px-3 py-1.5 text-[12px] font-bold"
+                style={{
+                  background: "rgba(255,90,20,0.14)",
+                  color: DASHBOARD.accentSoft,
+                }}
+              >
+                Use
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+
+        <div
+          className="flex items-center gap-2.5 rounded-[11px] border border-white/10 px-3 py-2"
+          style={{ background: DASHBOARD.card }}
+        >
+          <div className="flex gap-1">
+            {onOpenProgram ? (
+              <button
+                type="button"
+                title="Open program"
+                onClick={onOpenProgram}
+                className="flex h-8 w-8 items-center justify-center rounded-lg transition hover:bg-[#1f1f22]"
+                style={{ color: DASHBOARD.textMuted }}
+              >
+                <Dumbbell size={17} />
+              </button>
+            ) : null}
+            {onOpenCheckIns ? (
+              <button
+                type="button"
+                title="View check-ins"
+                onClick={onOpenCheckIns}
+                className="flex h-8 w-8 items-center justify-center rounded-lg transition hover:bg-[#1f1f22]"
+                style={{ color: DASHBOARD.textMuted }}
+              >
+                <ListChecks size={17} />
+              </button>
+            ) : null}
             <button
               type="button"
-              onClick={() => void fetchSuggestion(awaitingReplyToId)}
-              className="mt-1.5 text-[13px] font-medium text-text-secondary underline-offset-2 transition hover:text-primary hover:underline"
+              title="Attach (coming soon)"
+              disabled
+              className="flex h-8 w-8 items-center justify-center rounded-lg opacity-40"
+              style={{ color: DASHBOARD.textMuted }}
             >
-              Couldn&apos;t draft a reply — try again
+              <Paperclip size={17} />
             </button>
-          ) : null}
+          </div>
+          <textarea
+            ref={draftRef}
+            rows={1}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                void send();
+              }
+            }}
+            placeholder={`Message ${clientName.split(" ")[0] || clientName}…`}
+            className="max-h-28 min-h-[32px] flex-1 resize-none bg-transparent py-1.5 text-[13.5px] outline-none"
+            style={{ color: DASHBOARD.text }}
+          />
+          <button
+            type="button"
+            disabled={!draft.trim() || sending}
+            onClick={() => void send()}
+            className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-[13px] font-bold text-black transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+            style={{ background: DASHBOARD.accent }}
+          >
+            {sending ? <Loader2 className="animate-spin" size={14} /> : null}
+            Send
+          </button>
         </div>
-      ) : null}
-
-      <div className="flex items-end gap-2 border-t border-border-soft px-4 py-3">
-        <textarea
-          ref={draftRef}
-          rows={1}
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault();
-              void send();
-            }
-          }}
-          placeholder={`Message ${clientName}…`}
-          className="max-h-32 min-h-[42px] flex-1 resize-none rounded-xl border border-border-soft bg-surface-muted px-3.5 py-2.5 text-[14px] text-text-primary outline-none focus:border-primary"
-        />
-        <button
-          type="button"
-          disabled={!draft.trim() || sending}
-          onClick={() => void send()}
-          className="inline-flex h-[42px] w-[42px] items-center justify-center rounded-xl bg-primary text-black transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          {sending ? <Loader2 className="animate-spin" size={16} /> : <SendHorizontal size={16} />}
-        </button>
       </div>
       </div>
 
