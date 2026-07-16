@@ -82,6 +82,93 @@ def _count_errors_since(since: datetime) -> int:
     return len(rows)
 
 
+def _count_rows_since(table: str, timestamp_column: str, since: datetime) -> int:
+    rows = (
+        get_supabase()
+        .table(table)
+        .select("id")
+        .gte(timestamp_column, since.isoformat())
+        .limit(10000)
+        .execute()
+        .data
+        or []
+    )
+    return len(rows)
+
+
+def _get_health_activity(*, hours: int = 24) -> Dict[str, Any]:
+    """Best-effort activity signals; old deployments remain safely optimistic."""
+    since = _utc_now() - timedelta(hours=hours)
+    metrics: Dict[str, Any] = {
+        "api_requests": None,
+        "api_server_errors": None,
+        "successful_logins": None,
+        "workouts_logged": None,
+        "nutrition_logged": None,
+    }
+    try:
+        rows = (
+            get_supabase()
+            .table("system_health_hourly")
+            .select("api_requests,api_server_errors,successful_logins")
+            .gte("hour_start", since.isoformat())
+            .limit(1000)
+            .execute()
+            .data
+            or []
+        )
+        for key in ("api_requests", "api_server_errors", "successful_logins"):
+            metrics[key] = sum(int(row.get(key) or 0) for row in rows)
+    except Exception:
+        _LOG.info("System health request metrics are not available yet", exc_info=True)
+
+    try:
+        metrics["workouts_logged"] = _count_rows_since(
+            "completed_workouts", "completed_at", since
+        )
+    except Exception:
+        _LOG.info("Workout health metric unavailable", exc_info=True)
+
+    try:
+        metrics["nutrition_logged"] = _count_rows_since(
+            "coaching_nutrition_logs", "logged_at", since
+        )
+    except Exception:
+        _LOG.info("Nutrition health metric unavailable", exc_info=True)
+    return metrics
+
+
+def calculate_health_score(
+    *, overall_status: str, activity: Mapping[str, Any], app_errors: int
+) -> float:
+    """Return an optimistic but evidence-based 0–10 platform health score."""
+    api_requests = int(activity.get("api_requests") or 0)
+    api_server_errors = int(activity.get("api_server_errors") or 0)
+    if api_requests > 0:
+        api_health = max(0.0, 1.0 - (api_server_errors / api_requests))
+    else:
+        api_health = 0.995
+
+    successful_actions = sum(
+        int(activity.get(key) or 0)
+        for key in ("successful_logins", "workouts_logged", "nutrition_logged")
+    )
+    if app_errors <= 0:
+        experience_health = 0.98
+    else:
+        error_share = app_errors / max(25, successful_actions + app_errors)
+        experience_health = max(0.1, 1.0 - (error_share * 3.0))
+
+    score = 10.0 * ((api_health * 0.72) + (experience_health * 0.28))
+    if overall_status == "maintenance":
+        score = min(score, 8.8)
+    elif overall_status == "degraded":
+        score = min(score, 7.9)
+    elif overall_status == "outage":
+        score = min(score, 3.0)
+    return round(max(0.0, min(10.0, score)), 1)
+
+
 def _mobile_app_live_status() -> str:
     last_hour = _count_errors_since(_utc_now() - timedelta(hours=1))
     if last_hour >= _OUTAGE_ERRORS_PER_HOUR:
@@ -157,6 +244,12 @@ def get_public_status(*, bucket_hours: int = 168) -> Dict[str, Any]:
     last_hour = _count_errors_since(now - timedelta(hours=1))
     last_24h = _count_errors_since(now - timedelta(hours=24))
     last_7d = _count_errors_since(now - timedelta(days=7))
+    activity = _get_health_activity(hours=24)
+    health_score = calculate_health_score(
+        overall_status=overall,
+        activity=activity,
+        app_errors=last_24h,
+    )
 
     return {
         "overall_status": overall,
@@ -170,6 +263,11 @@ def get_public_status(*, bucket_hours: int = 168) -> Dict[str, Any]:
             "last_hour": last_hour,
             "last_24h": last_24h,
             "last_7d": last_7d,
+        },
+        "health_score": {
+            "score": health_score,
+            "window_hours": 24,
+            "signals": {**activity, "app_errors": last_24h},
         },
         "checked_at": now.isoformat(),
     }

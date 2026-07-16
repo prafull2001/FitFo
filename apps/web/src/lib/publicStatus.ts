@@ -15,6 +15,18 @@ export interface PublicStatusPayload {
     last_24h: number;
     last_7d: number;
   };
+  health_score?: {
+    score: number;
+    window_hours: number;
+    signals: {
+      api_requests: number | null;
+      api_server_errors: number | null;
+      successful_logins: number | null;
+      workouts_logged: number | null;
+      nutrition_logged: number | null;
+      app_errors: number;
+    };
+  };
   checked_at: string;
 }
 

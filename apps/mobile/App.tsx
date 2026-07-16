@@ -8958,7 +8958,6 @@ export default function App() {
               setHubTourCoachRect(null);
             }
           }}
-          onTrainWithFriends={() => openWorkoutTogetherSheet(routine)}
           onBegin={(nextRoutine) => {
             setWorkoutPreviewRoutine(null);
             setWorkoutPreviewReplayRecord(null);
