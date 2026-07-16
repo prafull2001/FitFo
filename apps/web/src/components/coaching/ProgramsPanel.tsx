@@ -3125,9 +3125,12 @@ function BuildStep(props: {
   const exerciseDragRef = useRef<{ wi: number; di: number; ei: number } | null>(null);
   const workoutScrollRef = useRef<HTMLDivElement>(null);
   const [activeDay, setActiveDay] = useState(0);
+  /** Ignore scroll-driven activeDay updates while a tab/arrow scroll is in flight. */
+  const programmaticDayScrollRef = useRef<number | null>(null);
 
   useEffect(() => {
     setActiveDay(0);
+    programmaticDayScrollRef.current = null;
     workoutScrollRef.current?.scrollTo({ left: 0 });
   }, [wi]);
 
@@ -3135,25 +3138,49 @@ function BuildStep(props: {
     setActiveDay((d) => Math.min(d, Math.max(0, (week?.workouts.length ?? 1) - 1)));
   }, [week?.workouts.length]);
 
+  const scrollLeftForDay = (el: HTMLDivElement, di: number) => {
+    const card = el.children[di] as HTMLElement | undefined;
+    if (!card) return null;
+    // getBoundingClientRect accounts for padding/gap; offsetLeft alone overshoots
+    // and snap-mandatory then jumps to the next day.
+    return card.getBoundingClientRect().left - el.getBoundingClientRect().left + el.scrollLeft;
+  };
+
   const scrollToWorkoutDay = (di: number) => {
     const el = workoutScrollRef.current;
     if (!el) return;
-    const card = el.children[di] as HTMLElement | undefined;
-    if (card) {
-      el.scrollTo({ left: card.offsetLeft, behavior: "smooth" });
-    }
+    const left = scrollLeftForDay(el, di);
+    if (left == null) return;
+    programmaticDayScrollRef.current = di;
     setActiveDay(di);
+    el.scrollTo({ left, behavior: "smooth" });
+    window.setTimeout(() => {
+      if (programmaticDayScrollRef.current === di) {
+        programmaticDayScrollRef.current = null;
+      }
+    }, 450);
   };
 
   const onWorkoutDayScroll = () => {
     const el = workoutScrollRef.current;
     if (!el?.children.length) return;
-    const first = el.children[0] as HTMLElement;
-    const gap = 12;
-    const step = first.offsetWidth + gap;
-    if (step <= 0) return;
-    const idx = Math.round(el.scrollLeft / step);
-    setActiveDay(Math.max(0, Math.min((week?.workouts.length ?? 1) - 1, idx)));
+    if (programmaticDayScrollRef.current != null) {
+      setActiveDay(programmaticDayScrollRef.current);
+      return;
+    }
+    // Pick the card whose left edge is closest to the scroller's left edge.
+    let best = 0;
+    let bestDist = Infinity;
+    const origin = el.getBoundingClientRect().left;
+    for (let i = 0; i < el.children.length; i++) {
+      const card = el.children[i] as HTMLElement;
+      const dist = Math.abs(card.getBoundingClientRect().left - origin);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = i;
+      }
+    }
+    setActiveDay(Math.max(0, Math.min((week?.workouts.length ?? 1) - 1, best)));
   };
 
   const mealPlanReady = Boolean(mealPlan?.days?.length) && !mealPlanDirty;
@@ -3478,7 +3505,7 @@ function BuildStep(props: {
                     <span>Notes</span>
                     <span />
                   </div>
-                  <div className="max-h-[280px] space-y-2 overflow-y-auto px-4 py-3">
+                  <div className="space-y-2 px-4 py-3">
                     {day.exercises.map((ex, ei) => {
                       const conflict = getExerciseConflictWarning(ex.name, exerciseConflictCtx);
                       return (

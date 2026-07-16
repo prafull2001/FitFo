@@ -71,10 +71,11 @@ describe("directMessageClientContext", () => {
     expect(formatHeightInches(0)).toBeNull();
   });
 
-  it("builds age/height/weight stats from intake body data", () => {
+  it("builds age/height/weight/gender stats from intake body data", () => {
     const deep = {
       client: { id: "client-1" },
       intake: {
+        sex: "female",
         extra: {
           body_data: { age: 24, height_inches: 70, weight_lbs: 181 },
         },
@@ -85,6 +86,7 @@ describe("directMessageClientContext", () => {
     expect(profile.age).toBe("24");
     expect(profile.height).toBe(`5'10"`);
     expect(profile.weight).toBe("181 lb");
+    expect(profile.gender).toBe("Female");
   });
 
   it("falls back to mobile onboarding for stats and prefers today's weight", () => {
@@ -92,7 +94,7 @@ describe("directMessageClientContext", () => {
       client: { id: "client-1" },
       mobile: {
         profile: {},
-        onboarding: { age: 31, height_inches: 66, weight_lbs: 150 },
+        onboarding: { age: 31, height_inches: 66, weight_lbs: 150, sex: "male" },
         body_weight: [],
         completed_workouts: [],
         lifts: [],
@@ -107,6 +109,7 @@ describe("directMessageClientContext", () => {
     expect(profile.age).toBe("31");
     expect(profile.height).toBe(`5'6"`);
     expect(profile.weight).toBe("149 lb");
+    expect(profile.gender).toBe("Male");
   });
 
   it("returns null stats when nothing is known", () => {
@@ -114,6 +117,7 @@ describe("directMessageClientContext", () => {
     expect(profile.age).toBeNull();
     expect(profile.height).toBeNull();
     expect(profile.weight).toBeNull();
+    expect(profile.gender).toBeNull();
   });
 
   describe("nutrition targets", () => {
@@ -279,11 +283,11 @@ describe("calorie target modes", () => {
   });
 
   it("renders the dynamic card heading per mode", () => {
-    expect(CALORIE_MODE_HEADINGS.hard_cut).toBe("HARD CUT");
+    expect(CALORIE_MODE_HEADINGS.hard_cut).toBe("CUT");
     expect(CALORIE_MODE_HEADINGS.light_cut).toBe("LIGHT CUT");
-    expect(CALORIE_MODE_HEADINGS.maintain).toBe("MAINTENANCE");
-    expect(CALORIE_MODE_HEADINGS.lean_bulk).toBe("LEAN BULK");
-    expect(CALORIE_MODE_HEADINGS.hard_bulk).toBe("HARD BULK");
+    expect(CALORIE_MODE_HEADINGS.maintain).toBe("MAINTAIN");
+    expect(CALORIE_MODE_HEADINGS.lean_bulk).toBe("LIGHT BULK");
+    expect(CALORIE_MODE_HEADINGS.hard_bulk).toBe("BULK");
   });
 
   it("labels the difference from maintenance", () => {

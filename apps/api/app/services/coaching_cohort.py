@@ -1602,7 +1602,7 @@ def get_client_deep_dive(coach: Dict[str, Any], client_id: str) -> Optional[Dict
         .select(
             "id, goals, primary_goal, equipment, time_per_session, "
             "sessions_per_week, experience_level, injuries, food_restrictions, "
-            "motivation, extra, completed_at"
+            "motivation, sex, extra, completed_at"
         )
         .in_("client_id", related_ids)
         .order("completed_at", desc=True)
