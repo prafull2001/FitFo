@@ -170,6 +170,7 @@ export function CoachMessagesPanel({
   onOpenClientProgram,
   onOpenClientProfile,
   onOpenClientCheckIns,
+  containerClassName = "flex h-[calc(100vh-9rem)] gap-1.5",
 }: {
   clients: CohortClient[];
   onAddClient?: () => void;
@@ -182,6 +183,8 @@ export function CoachMessagesPanel({
   onOpenClientProgram?: (clientId: string) => void;
   onOpenClientProfile?: (clientId: string) => void;
   onOpenClientCheckIns?: (clientId: string) => void;
+  /** Override the root layout classes — lets host shells size this to their own chrome. */
+  containerClassName?: string;
 }) {
   const [elements, setElements] = useState<WhopElementsHandle | null>(null);
   const [config, setConfig] = useState<CoachChatConfig | null>(null);
@@ -443,7 +446,7 @@ export function CoachMessagesPanel({
   }
 
   return (
-    <div className="flex h-[calc(100vh-9rem)] gap-1.5">
+    <div className={containerClassName}>
       {/* Rooms rail */}
       <aside className="flex w-60 shrink-0 flex-col rounded-xl border border-border-soft bg-surface">
         <div className="flex items-center justify-between border-b border-border-soft px-4 py-3">
