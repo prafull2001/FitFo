@@ -55,6 +55,7 @@ const DEFAULT_INCLUDES = [
   "Progression targets",
   "Form notes inside Fitfo",
   "Workout logging",
+  "Nutrition tracking",
   "Coach updates when the plan changes",
 ];
 
@@ -84,6 +85,7 @@ const JACOB_CONVERSION: Partial<CreatorConversionProfile> = {
     "Sets, reps, and rest times",
     "Progression targets",
     "Form notes",
+    "Nutrition tracking",
     "Optional check-ins",
     "Direct coach updates when the program changes",
   ],

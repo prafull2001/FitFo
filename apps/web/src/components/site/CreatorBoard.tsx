@@ -49,9 +49,18 @@ const CREATORS: Creator[] = [
     instagram: "https://www.instagram.com/nunoliftz/",
     tiktok: "https://www.tiktok.com/@nunoliftz",
   },
+  {
+    name: "Gabe",
+    role: "Physique Coach",
+    handle: "@gabeoreki",
+    followers: 200_000,
+    src: "/assets/team/gabe.jpg",
+    instagram: "https://www.instagram.com/gabeoreki/",
+    tiktok: "https://www.tiktok.com/@gabeoreki",
+  },
 ];
 
-const TEAM_COMBINED_FOLLOWERS = "2.6M+";
+const TEAM_COMBINED_FOLLOWERS = "2.9M+";
 
 function formatFollowers(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;

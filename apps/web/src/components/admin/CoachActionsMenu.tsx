@@ -5,20 +5,25 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 type CoachActionsMenuProps = {
   active: boolean | null;
+  /** When true, coach is a test coach (hidden from Discover). */
+  isTest?: boolean;
   deleting?: boolean;
   onDelete: () => void;
   onPassword: () => void;
   onToggleActive: () => void;
+  onToggleTest?: () => void;
   /** Compact icon trigger for table rows; default labeled "Actions" for headers. */
   variant?: "icon" | "label";
 };
 
 export function CoachActionsMenu({
   active,
+  isTest = false,
   deleting = false,
   onDelete,
   onPassword,
   onToggleActive,
+  onToggleTest,
   variant = "label",
 }: CoachActionsMenuProps) {
   const [open, setOpen] = useState(false);
@@ -72,6 +77,11 @@ export function CoachActionsMenu({
           <MenuItem onClick={() => closeAndRun(onToggleActive)}>
             {active ? "Deactivate" : "Activate"}
           </MenuItem>
+          {onToggleTest ? (
+            <MenuItem onClick={() => closeAndRun(onToggleTest)}>
+              {isTest ? "Show in Discover" : "Mark as test coach"}
+            </MenuItem>
+          ) : null}
           <div className="my-1 border-t border-border-soft" />
           <MenuItem danger disabled={deleting} onClick={() => closeAndRun(onDelete)}>
             {deleting ? "Deleting…" : "Delete"}

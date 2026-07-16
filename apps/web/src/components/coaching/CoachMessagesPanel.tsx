@@ -42,14 +42,17 @@ import {
   sendRoomMessage,
   sendRoomMessageWithMedia,
   setMemberMute,
+  suggestClientNudges,
   suggestClientReply,
   type CoachChatConfig,
   type CoachChatRoom,
   type CoachMemberMute,
   type CoachMuteDuration,
+  type CoachNudgeOption,
   type CoachRoomChatMessage,
   type CohortClient,
 } from "@/lib/coachingApi";
+import { getInactiveClients } from "@/lib/coachClientActivity";
 import { ClientRosterPicker } from "./ClientRosterPicker";
 import { CoachPrivateCallOverlay } from "@/components/calls/CoachPrivateCallOverlay";
 import { preloadPrivateCallAgora } from "@/lib/agoraPrivateCall";
@@ -77,6 +80,7 @@ import {
   messageDayKey,
 } from "@/lib/coachingChatFormat";
 import { useCoachingChatReminders } from "@/lib/coachingChatReminders";
+import { prepareChatContent } from "@/lib/chatContent";
 
 type WhopElementsHandle = ReturnType<typeof loadWhopElements>;
 
@@ -876,6 +880,11 @@ function DirectClientChat({
   const [suggestError, setSuggestError] = useState(false);
   const [suggestHiddenFor, setSuggestHiddenFor] = useState<string | null>(null);
   const suggestReqFor = useRef<string | null>(null);
+  const [nudgeOptions, setNudgeOptions] = useState<CoachNudgeOption[] | null>(null);
+  const [nudgeBusy, setNudgeBusy] = useState(false);
+  const [nudgeError, setNudgeError] = useState(false);
+  const [nudgesHidden, setNudgesHidden] = useState(false);
+  const nudgeReqFor = useRef<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const draftRef = useRef<HTMLTextAreaElement | null>(null);
   const [flashMessageId, setFlashMessageId] = useState<string | null>(null);
@@ -887,6 +896,22 @@ function DirectClientChat({
   const lastMessage = messages.length ? messages[messages.length - 1] : null;
   const awaitingReplyToId =
     lastMessage && !lastMessage.author.is_coach ? lastMessage.id : null;
+  // Coach already messaged (or empty thread) — surface proactive nudge picks.
+  const waitingOnClient = !loading && !awaitingReplyToId;
+
+  const nudgeReason = useMemo(() => {
+    if (cohortClient) {
+      const [snap] = getInactiveClients([cohortClient]);
+      if (snap?.primaryReason && snap.primaryReason !== "waiting_on_you") {
+        return snap.primaryReason;
+      }
+      if (cohortClient.created_at) {
+        const age = Date.now() - new Date(cohortClient.created_at).getTime();
+        if (Number.isFinite(age) && age < 14 * 86400000) return "onboarding";
+      }
+    }
+    return waitingOnClient ? "waiting_on_reply" : "no_workouts";
+  }, [cohortClient, waitingOnClient]);
 
   const fetchSuggestion = useCallback(
     async (forId: string) => {
@@ -910,6 +935,26 @@ function DirectClientChat({
     [clientId],
   );
 
+  const fetchNudges = useCallback(async () => {
+    const reqId = `${clientId}:${nudgeReason}`;
+    nudgeReqFor.current = reqId;
+    setNudgeBusy(true);
+    setNudgeError(false);
+    try {
+      const res = await suggestClientNudges(clientId, nudgeReason);
+      if (nudgeReqFor.current === reqId) {
+        setNudgeOptions(res.options ?? []);
+      }
+    } catch {
+      if (nudgeReqFor.current === reqId) {
+        setNudgeOptions([]);
+        setNudgeError(true);
+      }
+    } finally {
+      if (nudgeReqFor.current === reqId) setNudgeBusy(false);
+    }
+  }, [clientId, nudgeReason]);
+
   useEffect(() => {
     if (!awaitingReplyToId || loading) return;
     if (suggestHiddenFor === awaitingReplyToId) return;
@@ -917,6 +962,19 @@ function DirectClientChat({
     if (suggestReqFor.current === awaitingReplyToId) return;
     void fetchSuggestion(awaitingReplyToId);
   }, [awaitingReplyToId, fetchSuggestion, loading, suggestHiddenFor, suggestion?.forId]);
+
+  useEffect(() => {
+    setNudgesHidden(false);
+    setNudgeOptions(null);
+    setNudgeError(false);
+    nudgeReqFor.current = null;
+  }, [clientId]);
+
+  useEffect(() => {
+    if (!waitingOnClient || nudgesHidden || loading) return;
+    if (nudgeOptions != null || nudgeBusy) return;
+    void fetchNudges();
+  }, [waitingOnClient, nudgesHidden, loading, nudgeOptions, nudgeBusy, fetchNudges]);
 
   const patchMessageLike = useCallback(
     (messageId: string, patch: Pick<CoachRoomChatMessage, "like_count" | "liked_by_me">) => {
@@ -979,7 +1037,7 @@ function DirectClientChat({
   }, [highlightMessageId, loading, messages, onHighlightHandled]);
 
   const send = useCallback(async () => {
-    const text = draft.trim();
+    const text = prepareChatContent(draft);
     if (!text || sending) return;
     const replyToMessageId = replyingTo?.id;
     const savedReply = replyingTo;
@@ -990,6 +1048,7 @@ function DirectClientChat({
       const message = await sendClientDirectMessage(clientId, text, { replyToMessageId });
       setMessages((prev) => [...prev, message]);
       setError(null);
+      setNudgesHidden(true);
       onMessageActivity?.(clientId);
     } catch (e) {
       setDraft(text);
@@ -1187,11 +1246,111 @@ function DirectClientChat({
         <ChatReplyComposeBar message={replyingTo} onClear={() => setReplyingTo(null)} />
       ) : null}
 
-      {/* Suggested reply + composer */}
+      {/* Suggested reply / nudges + composer */}
       <div
         className="shrink-0 border-t border-white/[0.08] px-[22px] py-3.5"
         style={{ background: DASHBOARD.sidebarBg }}
       >
+        {waitingOnClient && !nudgesHidden ? (
+          <div
+            className="mb-3 rounded-[10px] border px-3.5 py-[11px]"
+            style={{
+              background: "rgba(255,90,20,0.06)",
+              borderColor: "rgba(255,90,20,0.16)",
+            }}
+          >
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <p
+                className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.03em]"
+                style={{ color: DASHBOARD.accentSoft }}
+              >
+                <Sparkles size={13} />
+                Recommended nudges
+              </p>
+              <div className="flex items-center gap-0.5">
+                <button
+                  type="button"
+                  title="Refresh nudges"
+                  disabled={nudgeBusy}
+                  onClick={() => void fetchNudges()}
+                  className="rounded p-1 transition disabled:opacity-40"
+                  style={{ color: DASHBOARD.textMuted }}
+                >
+                  <RefreshCw size={13} className={nudgeBusy ? "animate-spin" : undefined} />
+                </button>
+                <button
+                  type="button"
+                  title="Dismiss nudges"
+                  onClick={() => setNudgesHidden(true)}
+                  className="rounded p-1 transition"
+                  style={{ color: DASHBOARD.textMuted }}
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            </div>
+            {nudgeBusy && !nudgeOptions?.length ? (
+              <p
+                className="inline-flex items-center gap-2 text-[13px]"
+                style={{ color: DASHBOARD.textMuted }}
+              >
+                <Loader2 className="animate-spin" size={13} />
+                Drafting nudges…
+              </p>
+            ) : nudgeError && !nudgeOptions?.length ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setNudgeOptions(null);
+                  void fetchNudges();
+                }}
+                className="text-[13px] font-medium underline-offset-2 hover:underline"
+                style={{ color: DASHBOARD.textSecondary }}
+              >
+                Couldn&apos;t draft nudges — try again
+              </button>
+            ) : (
+              <ul className="space-y-2">
+                {(nudgeOptions ?? []).map((opt) => (
+                  <li
+                    key={`${opt.label}:${opt.body.slice(0, 24)}`}
+                    className="flex items-start gap-2 rounded-lg border border-white/10 bg-black/20 px-2.5 py-2"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p
+                        className="text-[10px] font-bold uppercase tracking-wide"
+                        style={{ color: DASHBOARD.textMuted }}
+                      >
+                        {opt.label}
+                      </p>
+                      <p
+                        className="mt-0.5 whitespace-pre-wrap text-[13px] leading-relaxed"
+                        style={{ color: "#d4d4d8" }}
+                      >
+                        {opt.body}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDraft(opt.body);
+                        window.requestAnimationFrame(() => draftRef.current?.focus());
+                      }}
+                      className="shrink-0 rounded-[7px] px-2.5 py-1.5 text-[12px] font-bold"
+                      style={{
+                        background: "rgba(255,90,20,0.14)",
+                        color: DASHBOARD.accentSoft,
+                      }}
+                    >
+                      Use
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        ) : null}
+
         {awaitingReplyToId && suggestHiddenFor !== awaitingReplyToId ? (
           <div
             className="mb-3 flex items-start gap-2.5 rounded-[10px] border px-3.5 py-[11px]"
@@ -1335,7 +1494,7 @@ function DirectClientChat({
           />
           <button
             type="button"
-            disabled={!draft.trim() || sending}
+            disabled={!prepareChatContent(draft) || sending}
             onClick={() => void send()}
             className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-[13px] font-bold text-black transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
             style={{ background: DASHBOARD.accent }}
@@ -1446,7 +1605,7 @@ function NativeRoomChat({ room }: { room: CoachChatRoom }) {
   }, []);
 
   const send = useCallback(async () => {
-    const text = draft.trim();
+    const text = prepareChatContent(draft);
     if ((!text && !pendingFile) || sending) return;
     const replyToMessageId = replyingTo?.id;
     const savedReply = replyingTo;
@@ -1776,7 +1935,7 @@ function NativeRoomChat({ room }: { room: CoachChatRoom }) {
         />
         <button
           type="button"
-          disabled={(!draft.trim() && !pendingFile) || sending}
+          disabled={(!prepareChatContent(draft) && !pendingFile) || sending}
           onClick={() => void send()}
           className="inline-flex h-[42px] w-[42px] items-center justify-center rounded-xl bg-primary text-black transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
         >

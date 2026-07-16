@@ -219,6 +219,29 @@ def guest_join_public_live(
         return JSONResponse({"error": f"Could not join live: {exc}"}, status_code=400)
 
 
+@router.post("/public/live-sessions/{session_id}/guest-leave")
+def guest_leave_public_live(
+    session_id: str,
+    body: PublicLiveGuestJoinRequest,
+) -> JSONResponse:
+    """Stamp left_at when a browser guest leaves a public webinar/live."""
+    from app.services import coaching_live
+
+    try:
+        payload = coaching_live.leave_public_session_as_guest(session_id, body.guest_id)
+        return JSONResponse(payload, status_code=200)
+    except PermissionError:
+        return JSONResponse({"error": "not_public"}, status_code=403)
+    except LookupError:
+        return JSONResponse({"error": "session_not_found"}, status_code=404)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    except SupabaseNotConfiguredError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=503)
+    except Exception as exc:
+        return JSONResponse({"error": f"Could not leave live: {exc}"}, status_code=400)
+
+
 class PresaleLeadRequest(BaseModel):
     handle: Optional[str] = Field(default=None, max_length=40)
     coach_id: Optional[str] = Field(default=None, max_length=64)

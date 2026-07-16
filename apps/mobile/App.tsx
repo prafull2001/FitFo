@@ -77,6 +77,7 @@ import {
 import { applyDefaultFont, SATOSHI_FONT_ASSETS } from "./src/lib/fonts";
 import { useHardwareBackHandler } from "./src/hooks/useHardwareBackHandler";
 import { AddWorkoutModal } from "./src/components/AddWorkoutModal";
+import { LogCardioModal } from "./src/components/LogCardioModal";
 import { CustomProgramBuilderModal } from "./src/components/CustomProgramBuilderModal";
 import {
   CancellationFeedbackModal,
@@ -519,6 +520,9 @@ import {
 import { SavedLibraryScreen } from "./src/screens/SavedLibraryScreen";
 import { SavedWorkoutsScreen } from "./src/screens/SavedWorkoutsScreen";
 import { LeaderboardScreen } from "./src/screens/LeaderboardScreen";
+import { CommunityScreen } from "./src/screens/CommunityScreen";
+import { CommunityFab } from "./src/components/CommunityFab";
+import { trackCommunity } from "./src/lib/community";
 import { refreshLeaderboardCaches, refreshStreakLeaderboard, getCachedLeaderboard } from "./src/hooks/useLeaderboard";
 import { resolveCurrentUserStreakDays } from "./src/lib/currentUserStreak";
 import { refetchCoachingCoaches } from "./src/hooks/useCoachingCoaches";
@@ -1202,6 +1206,7 @@ export default function App() {
   const activeSessionFirstSetLoggedRef = useRef(false);
   const activeSessionRef = useRef<ActiveSessionPreview | null>(null);
   const [isAddWorkoutVisible, setIsAddWorkoutVisible] = useState(false);
+  const [isLogCardioVisible, setIsLogCardioVisible] = useState(false);
   // When the create modal is opened from the Library, every add method saves
   // the workout to the library instead of starting a live session.
   const [addWorkoutSaveMode, setAddWorkoutSaveMode] = useState(false);
@@ -1266,6 +1271,11 @@ export default function App() {
   } | null>(null);
   const [isUnschedulingWorkout, setIsUnschedulingWorkout] = useState(false);
   const [isUpgradePaywallVisible, setIsUpgradePaywallVisible] = useState(false);
+  // Free community (home FAB → community feed overlay).
+  const [isCommunityVisible, setIsCommunityVisible] = useState(false);
+  const [communityFabExpanded, setCommunityFabExpanded] = useState(false);
+  const [communityHasUnseen, setCommunityHasUnseen] = useState(false);
+  const communityImpressionRef = useRef(false);
   // Which soft gate opened the upgrade sheet, so the paywall can lead with
   // context ("You've hit your free limit") instead of a generic pitch.
   const [upgradePromptKey, setUpgradePromptKey] =
@@ -1984,6 +1994,42 @@ export default function App() {
       reason: upgradePromptKey,
     });
   }, [posthog, upgradePromptKey]);
+
+  // Community FAB shows an expanded "Community" label + a "new" dot until the
+  // user has opened the community once (persisted across launches).
+  useEffect(() => {
+    let alive = true;
+    void AsyncStorage.getItem("fitfo.communityFabSeen").then((seen) => {
+      if (!alive) return;
+      setCommunityFabExpanded(!seen);
+      setCommunityHasUnseen(!seen);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const handleOpenCommunity = useCallback(() => {
+    setIsCommunityVisible(true);
+    setCommunityHasUnseen(false);
+    if (communityFabExpanded) {
+      setCommunityFabExpanded(false);
+      void AsyncStorage.setItem("fitfo.communityFabSeen", "1").catch(() => undefined);
+    }
+  }, [communityFabExpanded]);
+
+  const handleOpenCommunityUpgrade = useCallback(() => {
+    setIsCommunityVisible(false);
+    setActiveTab("coaching");
+  }, []);
+
+  // Funnel: top-of-funnel FAB impression, once per session on the home tab.
+  useEffect(() => {
+    if (activeTab === "saved" && currentUser && !communityImpressionRef.current) {
+      communityImpressionRef.current = true;
+      trackCommunity(accessToken, "fab_impression", {});
+    }
+  }, [activeTab, currentUser, accessToken]);
 
   /** Purchase, restore, or creator-code unlock — exit paywall and enter the app. */
   const handlePaywallUnlocked = useCallback(() => {
@@ -10329,6 +10375,24 @@ export default function App() {
             <>
               <View style={styles.screenArea}>
                 {mainTabScreen}
+                {activeTab === "saved" && currentUser && !isCommunityVisible ? (
+                  <CommunityFab
+                    onPress={handleOpenCommunity}
+                    showDot={communityHasUnseen}
+                    showLabel={communityFabExpanded}
+                    themeMode={themeMode}
+                  />
+                ) : null}
+                {isCommunityVisible ? (
+                  <View style={styles.fullScreenOverlay}>
+                    <CommunityScreen
+                      accessToken={accessToken}
+                      themeMode={themeMode}
+                      onClose={() => setIsCommunityVisible(false)}
+                      onOpenPaywall={handleOpenCommunityUpgrade}
+                    />
+                  </View>
+                ) : null}
                 {isSettingsVisible && currentUser ? (
                   <View style={styles.fullScreenOverlay}>
                     <SettingsScreen
@@ -11093,6 +11157,10 @@ export default function App() {
         onVoiceWorkoutDraft={handleVoiceWorkoutDraft}
         onContinueInBackground={handleSendImportToBackground}
         onCreateManual={handleStartEmptyWorkout}
+        onLogCardio={() => {
+          setIsAddWorkoutVisible(false);
+          setIsLogCardioVisible(true);
+        }}
         onBuildForLater={handleBuildWorkoutForLater}
         onJoinCommunity={() => {
           handleCloseAddWorkout();
@@ -11117,6 +11185,15 @@ export default function App() {
         themeMode={themeMode}
         visible={hasAppAccess && isAddWorkoutVisible}
       />
+
+      {accessToken ? (
+        <LogCardioModal
+          accessToken={accessToken}
+          themeMode={themeMode}
+          visible={hasAppAccess && isLogCardioVisible}
+          onClose={() => setIsLogCardioVisible(false)}
+        />
+      ) : null}
 
       <ScheduleWorkoutModal
         error={scheduleAgainError}

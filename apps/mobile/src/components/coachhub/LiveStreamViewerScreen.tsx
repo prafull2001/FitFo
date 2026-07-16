@@ -20,6 +20,8 @@ import {
   getCoachLiveSessions,
   joinCoachLiveSession,
   joinPublicLiveSession,
+  leaveCoachLiveSession,
+  leavePublicLiveSession,
   getPublicLiveSessions,
   type CoachingLiveJoinResponse,
   type CoachingLiveSession,
@@ -176,6 +178,10 @@ export function LiveStreamViewerScreen({
     let cancelled = false;
 
     const cleanup = () => {
+      const leavePromise = usePublicEndpoints
+        ? leavePublicLiveSession(accessToken, session.id)
+        : leaveCoachLiveSession(accessToken, session.id);
+      void leavePromise;
       const engine = engineRef.current;
       const handler = handlerRef.current;
       if (!engine) return;

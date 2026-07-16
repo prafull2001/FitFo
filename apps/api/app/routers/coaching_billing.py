@@ -31,6 +31,7 @@ class CheckoutRequest(BaseModel):
     offer_id: str = Field(..., min_length=1)
     email: Optional[str] = Field(default=None, max_length=320)
     referral_code: Optional[str] = Field(default=None, max_length=24)
+    community_invite_code: Optional[str] = Field(default=None, max_length=24)
 
 
 class CoachingCheckoutRequest(BaseModel):
@@ -52,6 +53,7 @@ class CoachingCheckoutRequest(BaseModel):
     name: Optional[str] = Field(default=None, max_length=200)
     fitfo_username: Optional[str] = Field(default=None, max_length=40)
     referral_code: Optional[str] = Field(default=None, max_length=24)
+    community_invite_code: Optional[str] = Field(default=None, max_length=24)
     audience_quiz: Optional[Dict[str, str]] = None
 
 
@@ -282,6 +284,13 @@ def create_checkout(body: CheckoutRequest) -> Dict[str, str]:
                     if body.referral_code and body.referral_code.strip()
                     else {}
                 ),
+                **(
+                    {
+                        "community_invite_code": body.community_invite_code.strip().upper()
+                    }
+                    if body.community_invite_code and body.community_invite_code.strip()
+                    else {}
+                ),
             },
             embedded=True,
         )
@@ -357,6 +366,8 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
     }
     if body.referral_code and body.referral_code.strip():
         metadata["referral_code"] = body.referral_code.strip().upper()
+    if body.community_invite_code and body.community_invite_code.strip():
+        metadata["community_invite_code"] = body.community_invite_code.strip().upper()
 
     cleaned_phone = (body.phone or "").strip()
     cleaned_name = (body.name or "").strip()

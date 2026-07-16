@@ -29,6 +29,7 @@ import { AddClientModal } from "./AddClientModal";
 import { ImportClientsWizard } from "./ImportClientsWizard";
 import { CoachLoginScreen } from "./CoachLoginScreen";
 import { findRosterClientMatch, applyWelcomeSentToClients } from "@/lib/coachPersonalWelcome";
+import { ClientNurturePanel } from "./ClientNurturePanel";
 import { ClientOutreachPanel } from "./ClientOutreachPanel";
 
 import {
@@ -588,9 +589,13 @@ export function CoachDashboard() {
         case "resolve_billing":
           if (item.clientId) openClientMessage(item.clientId);
           return;
-        case "review_flag":
-        case "review_checkin":
         case "send_nudge": {
+          // Open the inbox thread with nudge recommendations — not the profile.
+          if (item.clientId) openClientMessage(item.clientId);
+          return;
+        }
+        case "review_flag":
+        case "review_checkin": {
           if (!item.clientId) return;
           const match = overview?.clients.find((c) => c.id === item.clientId);
           if (match) openClient(match);
@@ -929,6 +934,7 @@ export function CoachDashboard() {
                 }
               />
             ) : null}
+            <ClientNurturePanel onSent={() => void load("refresh")} />
             <TodayPanel
               overview={overview}
               firstName={coachFirstName}
@@ -944,6 +950,7 @@ export function CoachDashboard() {
           </div>
         ) : view === "clients" ? (
           <div className="space-y-4">
+            <ClientNurturePanel onSent={() => void load("refresh")} />
             <ClientOutreachPanel
               clients={rosterForPrograms}
               onSent={() => void load("refresh")}

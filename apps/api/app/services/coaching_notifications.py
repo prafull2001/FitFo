@@ -205,6 +205,32 @@ def create_notification(
         return None
 
 
+def _enqueue_reply_drafts(
+    *,
+    coach_id: str,
+    client_id: Optional[str],
+    kind: str,
+    event: Optional[Dict[str, Any]] = None,
+) -> None:
+    """Best-effort: draft personalized DMs the coach can send after this noti."""
+    if not coach_id or not client_id:
+        return
+    try:
+        from app.services import coaching_nurture_drafts
+
+        coaching_nurture_drafts.enqueue_event_drafts(
+            str(coach_id), str(client_id), kind=kind, event=event or {}
+        )
+    except Exception:  # noqa: BLE001
+        _LOG.debug(
+            "reply draft enqueue skipped kind=%s coach=%s client=%s",
+            kind,
+            coach_id,
+            client_id,
+            exc_info=True,
+        )
+
+
 def notify_coach_new_client(
     *,
     coach_id: str,
@@ -217,14 +243,14 @@ def notify_coach_new_client(
         return
     name = (client_name or "").strip() or (client_email or "").strip() or "A new client"
     title = "New client joined"
-    body = f"{name} just joined — welcome DM sent automatically. Check intake when you're ready."
+    body = f"{name} just joined — personalized welcome drafts are ready for you to send."
     create_notification(
         coach_id=coach_id,
         client_id=client_id,
         kind="new_client",
         title=title,
         body=body,
-        link_path="/coaching/dashboard?view=clients",
+        link_path="/coaching/dashboard",
     )
     profile_id = _coach_profile_id(coach_id)
     if profile_id:
@@ -251,22 +277,29 @@ def notify_coach_workout_completed(
     detail = workout_name
     if log_count:
         detail = f"{workout_name} · {log_count} sets logged"
+    body = f"{detail}. Reply draft ready — send a personal nudge."
     create_notification(
         coach_id=coach_id,
         client_id=client_id,
         kind="workout_completed",
         title=title,
-        body=detail,
-        link_path=f"/coaching/dashboard?client_id={client_id}&tab=logs",
+        body=body,
+        link_path="/coaching/dashboard",
     )
     profile_id = _coach_profile_id(coach_id)
     if profile_id:
         _push_to_profile(
             profile_id,
             title=title,
-            body=detail,
+            body=body,
             data={"type": "coaching_workout_completed", "client_id": client_id},
         )
+    _enqueue_reply_drafts(
+        coach_id=coach_id,
+        client_id=client_id,
+        kind="workout",
+        event={"workout_name": workout_name, "log_count": log_count},
+    )
 
 
 def notify_coach_weekly_checkin(
@@ -284,14 +317,15 @@ def notify_coach_weekly_checkin(
     parts: List[str] = []
     if weight is not None:
         parts.append(f"{weight:g} lb")
-    body = " · ".join(parts) if parts else "New check-in ready to review."
+    parts.append("Reply draft ready — send a personal message.")
+    body = " · ".join(parts)
     create_notification(
         coach_id=coach_id,
         client_id=client_id,
         kind="weekly_checkin",
         title=title,
         body=body,
-        link_path=f"/coaching/dashboard?client_id={client_id}&tab=checkins",
+        link_path="/coaching/dashboard",
     )
     profile_id = _coach_profile_id(coach_id)
     if profile_id:
@@ -301,6 +335,12 @@ def notify_coach_weekly_checkin(
             body=body,
             data={"type": "coaching_weekly_checkin", "client_id": client_id},
         )
+    _enqueue_reply_drafts(
+        coach_id=coach_id,
+        client_id=client_id,
+        kind="checkin",
+        event={"weight": weight, "client_name": name},
+    )
 
 
 def notify_coach_plan_needs_review(
@@ -314,7 +354,9 @@ def notify_coach_plan_needs_review(
         return
     name = (client_name or "").strip() or "A client"
     title = "New plan ready to review"
-    body = f"{name}'s plan was generated. Review and send it from Programs."
+    body = (
+        f"{name}'s plan was generated. Review in Programs — a send-ready DM draft is waiting too."
+    )
     create_notification(
         coach_id=coach_id,
         client_id=client_id,
@@ -331,6 +373,12 @@ def notify_coach_plan_needs_review(
             body=body,
             data={"type": "coaching_plan_needs_review", "client_id": client_id},
         )
+    _enqueue_reply_drafts(
+        coach_id=coach_id,
+        client_id=client_id,
+        kind="plan_review",
+        event={"client_name": name},
+    )
 
 
 def notify_private_call_ringing(

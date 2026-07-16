@@ -1535,7 +1535,12 @@ def preview_claim_code(profile_id: str, code: str) -> Dict[str, Any]:
     }
 
 
-def claim_entitlement(profile_id: str, code: str) -> Dict[str, Any]:
+def claim_entitlement(
+    profile_id: str,
+    code: str,
+    *,
+    invite_code: Optional[str] = None,
+) -> Dict[str, Any]:
     """Redeem a claim code: attach the entitlement to this FitFo profile and
     create/link the coach's roster row (coaching_clients). Idempotent for the
     same profile."""
@@ -1553,7 +1558,7 @@ def claim_entitlement(profile_id: str, code: str) -> Dict[str, Any]:
         supa.table("coaching_entitlements")
         .select(
             "id, coach_id, offer_id, profile_id, client_id, access_active, email, "
-            "community_id, status"
+            "community_id, status, community_invite_code"
         )
         .eq("claim_code", normalized)
         .limit(1)
@@ -1578,7 +1583,23 @@ def claim_entitlement(profile_id: str, code: str) -> Dict[str, Any]:
             raise PermissionError("code_already_claimed")
 
     coach_id = entitlement.get("coach_id")
-    attach_entitlement_to_profile(entitlement, profile_id)
+    if invite_code and not entitlement.get("community_invite_code"):
+        try:
+            from app.services import coaching_community_invites
+
+            coaching_community_invites.stamp_entitlement_invite(
+                entitlement_id=str(entitlement["id"]),
+                invite_code=invite_code,
+            )
+            entitlement["community_invite_code"] = (
+                coaching_community_invites.normalize_invite_code(invite_code)
+            )
+        except Exception:  # noqa: BLE001
+            pass
+
+    attach_entitlement_to_profile(
+        entitlement, profile_id, invite_code=invite_code
+    )
     coaching_dev_access.maybe_seed_after_dev_claim(profile_id, code, coach_id)
     return {"claimed": True, "coach": _coach_public(coach_id)}
 
@@ -1596,7 +1617,10 @@ def _profile_exists(profile_id: str) -> bool:
 
 
 def attach_entitlement_to_profile(
-    entitlement: Dict[str, Any], profile_id: str
+    entitlement: Dict[str, Any],
+    profile_id: str,
+    *,
+    invite_code: Optional[str] = None,
 ) -> Optional[str]:
     """Link an entitlement to a FitFo profile and ensure a coaching_clients row.
 
@@ -1724,10 +1748,25 @@ def attach_entitlement_to_profile(
             pass
 
         try:
-            from app.services import coaching_welcome
+            from app.services import coaching_nurture_drafts
 
             if client_id:
-                coaching_welcome.auto_welcome_client(str(coach_id), str(client_id))
+                # Personalized join DMs for the coach to approve — never auto-sent.
+                coaching_nurture_drafts.enqueue_join_drafts(
+                    str(coach_id), str(client_id)
+                )
+        except Exception:  # noqa: BLE001
+            pass
+
+        try:
+            from app.services import coaching_community_invites
+
+            # Friend joined via a member's ?invite= → referrer gets 50% next month.
+            coaching_community_invites.qualify_and_reward(
+                referred_profile_id=profile_id,
+                entitlement=entitlement,
+                invite_code=invite_code,
+            )
         except Exception:  # noqa: BLE001
             pass
 
@@ -1910,7 +1949,7 @@ def create_client_for_coach(
         pass
 
     try:
-        from app.services import coaching_notifications, coaching_welcome
+        from app.services import coaching_notifications, coaching_nurture_drafts
 
         coaching_notifications.notify_coach_new_client(
             coach_id=str(coach_id),
@@ -1918,7 +1957,7 @@ def create_client_for_coach(
             client_name=row.get("name"),
             client_email=row.get("email"),
         )
-        coaching_welcome.auto_welcome_client(str(coach_id), str(row["id"]))
+        coaching_nurture_drafts.enqueue_join_drafts(str(coach_id), str(row["id"]))
     except Exception:  # noqa: BLE001
         pass
 

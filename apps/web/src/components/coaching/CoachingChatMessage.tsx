@@ -8,6 +8,11 @@ import { formatMessageTime, messageDayKey } from "@/lib/coachingChatFormat";
 import { replyPreviewText, shouldStartMessageGroup } from "@/lib/coachingChatMessageLayout";
 import { toggleCoachChatMessageLike } from "@/lib/coachingApi";
 
+/** Strip U+FFFC placeholders (Genmoji/stickers → [OBJ] in some UIs). */
+function displayChatContent(content: string | null | undefined): string {
+  return (content || "").replace(/\uFFFC/g, "");
+}
+
 export function chatMessageGroupStart(
   messages: CoachRoomChatMessage[],
   index: number,
@@ -186,7 +191,7 @@ export function CoachingChatMessageRow({
                 : { background: "#1f1f22", color: "#e4e4e7" }
             }
           >
-            <p className="whitespace-pre-wrap">{message.content}</p>
+            <p className="whitespace-pre-wrap">{displayChatContent(message.content)}</p>
           </div>
         ) : null}
         <div
@@ -254,7 +259,7 @@ export function CoachingChatMessageRow({
             {attachments}
             {message.content ? (
               <p className="whitespace-pre-wrap text-[14px] leading-relaxed text-text-secondary">
-                {message.content}
+                {displayChatContent(message.content)}
               </p>
             ) : null}
           </div>

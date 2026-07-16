@@ -1,22 +1,27 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Linking,
   Pressable,
+  Share,
   StyleSheet,
   TextInput,
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import * as Clipboard from "expo-clipboard";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
 import {
+  acceptCoachingRetentionOffer,
   cancelCoachingSubscription,
+  fetchCommunityInvite,
   reactivateCoachingSubscription,
   type CoachingHubEntitlement,
+  type CommunityInviteSummary,
 } from "../../lib/api";
 import { COACHING_PAGE, createCoachingPageStyles } from "../coaching/coachingTabStyles";
 import { HubScreenHeader } from "./HubScreenHeader";
@@ -79,11 +84,54 @@ export function ManageSubscriptionScreen({
     }
   };
 
-  const [confirming, setConfirming] = useState(false);
+  const [step, setStep] = useState<"idle" | "retention" | "confirm">("idle");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<"cancelled" | "resumed" | null>(null);
+  const [done, setDone] = useState<"cancelled" | "resumed" | "retained" | null>(null);
+  const [invite, setInvite] = useState<CommunityInviteSummary | null>(null);
+  const [inviteLoading, setInviteLoading] = useState(false);
+  const [inviteCopied, setInviteCopied] = useState(false);
+
+  const discountedPriceLabel =
+    sub?.priceCents != null
+      ? `${formatMoney(Math.round(sub.priceCents / 2))} next month`
+      : "50% off next month";
+
+  const coachId = entitlement.coach?.id || "";
+
+  const loadInvite = useCallback(async () => {
+    if (!coachId || !accessToken) return;
+    setInviteLoading(true);
+    try {
+      setInvite(await fetchCommunityInvite(accessToken, String(coachId)));
+    } catch {
+      setInvite(null);
+    } finally {
+      setInviteLoading(false);
+    }
+  }, [accessToken, coachId]);
+
+  useEffect(() => {
+    void loadInvite();
+  }, [loadInvite]);
+
+  const shareInvite = useCallback(async () => {
+    if (!invite) return;
+    const message = `Join me in ${coachName}'s community on FitFo — use my link and I get 50% off next month. ${invite.link}`;
+    try {
+      await Share.share({ message, url: invite.link });
+    } catch {
+      /* dismissed */
+    }
+  }, [coachName, invite]);
+
+  const copyInvite = useCallback(async () => {
+    if (!invite) return;
+    await Clipboard.setStringAsync(invite.link);
+    setInviteCopied(true);
+    setTimeout(() => setInviteCopied(false), 1600);
+  }, [invite]);
 
   const doCancel = async () => {
     if (busy) return;
@@ -95,10 +143,28 @@ export function ManageSubscriptionScreen({
         reason: reason.trim() || undefined,
       });
       setDone("cancelled");
-      setConfirming(false);
+      setStep("idle");
       onChanged();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Couldn't cancel right now. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const doAcceptRetention = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await acceptCoachingRetentionOffer(accessToken, { entitlementId: entitlement.id });
+      setDone("retained");
+      setStep("idle");
+      onChanged();
+    } catch (e: unknown) {
+      setError(
+        e instanceof Error ? e.message : "Couldn't apply the offer right now. Please try again.",
+      );
     } finally {
       setBusy(false);
     }
@@ -148,6 +214,39 @@ export function ManageSubscriptionScreen({
             </Text>
           </View>
         </View>
+
+        {inviteLoading && !invite ? (
+          <View style={s.note}>
+            <ActivityIndicator color={c.textMuted} />
+            <Text style={s.noteText}>Loading your invite link…</Text>
+          </View>
+        ) : invite ? (
+          <View style={[shared.card, shared.cardMuted, s.confirmCard]}>
+            <Text style={s.confirmTitle}>Invite friends · 50% off</Text>
+            <Text style={shared.cardBody}>
+              When someone joins {coachName}&apos;s community with your link, you get{" "}
+              {invite.reward.label} on coaching.
+            </Text>
+            {(invite.stats.rewarded > 0 || invite.stats.pending > 0) && (
+              <Text style={s.reasonLabel}>
+                {invite.stats.rewarded} rewarded
+                {invite.stats.pending > 0 ? ` · ${invite.stats.pending} pending` : ""}
+              </Text>
+            )}
+            <Pressable
+              style={[shared.primaryBtn, s.fullWidthBtn]}
+              onPress={() => void shareInvite()}
+              accessibilityRole="button"
+            >
+              <Text style={[shared.primaryBtnText, s.fullWidthBtnText]}>Share invite link</Text>
+            </Pressable>
+            <Pressable style={s.ghostBtn} onPress={() => void copyInvite()}>
+              <Text style={s.ghostText}>
+                {inviteCopied ? "Link copied" : `Copy link · ${invite.code}`}
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
 
         {!isSubscription ? (
           <View style={s.note}>
@@ -199,7 +298,48 @@ export function ManageSubscriptionScreen({
               )}
             </Pressable>
           </>
-        ) : confirming ? (
+        ) : done === "retained" ? (
+          <View style={s.note}>
+            <Ionicons name="checkmark-circle-outline" size={18} color={c.textSecondary} />
+            <Text style={s.noteText}>
+              You&apos;re staying on coaching — next month is {discountedPriceLabel} (50% off). After
+              that, billing returns to {priceLabel}.
+            </Text>
+          </View>
+        ) : step === "retention" ? (
+          <View style={[shared.card, shared.cardMuted, s.confirmCard]}>
+            <Text style={s.confirmTitle}>Before you go — 50% off next month</Text>
+            <Text style={shared.cardBody}>
+              Stay with {coachName} and pay {discountedPriceLabel} instead of {priceLabel}. One month
+              only, applied automatically to your next invoice.
+            </Text>
+            <Pressable
+              style={[shared.primaryBtn, s.fullWidthBtn, busy ? s.btnDisabled : null]}
+              onPress={() => void doAcceptRetention()}
+              disabled={busy}
+              accessibilityRole="button"
+            >
+              {busy ? (
+                <ActivityIndicator color={theme.mode === "dark" ? "#1a1208" : "#fff"} />
+              ) : (
+                <Text style={[shared.primaryBtnText, s.fullWidthBtnText]}>
+                  Stay — get {discountedPriceLabel}
+                </Text>
+              )}
+            </Pressable>
+            <Pressable
+              style={s.ghostBtn}
+              onPress={() => setStep("confirm")}
+              disabled={busy}
+              accessibilityRole="button"
+            >
+              <Text style={s.ghostText}>Continue canceling</Text>
+            </Pressable>
+            <Pressable style={s.ghostBtn} onPress={() => setStep("idle")} disabled={busy}>
+              <Text style={s.ghostText}>Never mind</Text>
+            </Pressable>
+          </View>
+        ) : step === "confirm" ? (
           <View style={[shared.card, shared.cardMuted, s.confirmCard]}>
             <Text style={s.confirmTitle}>Cancel your membership?</Text>
             <Text style={shared.cardBody}>
@@ -218,7 +358,7 @@ export function ManageSubscriptionScreen({
             />
             <Pressable
               style={[s.dangerBtn, busy ? s.btnDisabled : null]}
-              onPress={doCancel}
+              onPress={() => void doCancel()}
               disabled={busy}
               accessibilityRole="button"
             >
@@ -228,14 +368,18 @@ export function ManageSubscriptionScreen({
                 <Text style={s.dangerBtnText}>Confirm cancellation</Text>
               )}
             </Pressable>
-            <Pressable style={s.ghostBtn} onPress={() => setConfirming(false)} disabled={busy}>
-              <Text style={s.ghostText}>Keep my membership</Text>
+            <Pressable
+              style={s.ghostBtn}
+              onPress={() => setStep("retention")}
+              disabled={busy}
+            >
+              <Text style={s.ghostText}>Back to offer</Text>
             </Pressable>
           </View>
         ) : (
           <Pressable
             style={({ pressed }) => [s.cancelLink, pressed ? s.cancelLinkPressed : null]}
-            onPress={() => setConfirming(true)}
+            onPress={() => setStep("retention")}
             accessibilityRole="button"
           >
             <Ionicons name="close-circle-outline" size={18} color={c.error} />

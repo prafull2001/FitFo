@@ -113,13 +113,26 @@ function presaleSteps(
   }
   if (cardReserve && launchWhen) {
     const todayLabel = formatDepositToday(depositCents);
+    if (depositCents > 0) {
+      return [
+        {
+          title: "Get early access",
+          body: `Pay ${formatDepositAmount(depositCents)} today. Lock in the founding rate and get your access code instantly.`,
+        },
+        {
+          title: "Get in now",
+          body: "Open FitFo, enter your code, and join the early access community today.",
+        },
+        {
+          title: "Get started",
+          body: `Train with founding members now. Full coaching unlocks ${launchWhen} when you're charged.`,
+        },
+      ];
+    }
     return [
       {
-        title: depositCents > 0 ? `Pay ${formatDepositAmount(depositCents)} today` : "Save your card",
-        body:
-          depositCents > 0
-            ? `${todayLabel}. Lock in the founding rate and reserve your spot.`
-            : "$0 today. Lock in the founding rate and reserve your spot.",
+        title: "Save your card",
+        body: `${todayLabel}. Lock in the founding rate and reserve your spot.`,
       },
       {
         title: `Charged ${launchWhen}`,
@@ -165,6 +178,7 @@ function presaleSteps(
 
 const PRICING_FEATURES = [
   "Custom training program",
+  "Nutrition tracking",
   "Weekly check-ins",
   "Form reviews on your lifts",
   "Direct message access",
@@ -298,7 +312,9 @@ export function PresaleLanding({
   const planSubtitle = isDuo
     ? coachingDuo?.headline ?? "Train with certainty, not guesswork."
     : "Full online coaching in the FitFo app";
-  const pricingFeatures = isDuo ? [...duoPricingOutcomes(coachingDuo)] : PRICING_FEATURES;
+  const pricingFeatures = isDuo
+    ? ["Nutrition tracking", ...duoPricingOutcomes(coachingDuo)]
+    : PRICING_FEATURES;
 
   async function onSubmit(
     e: FormEvent,
@@ -399,13 +415,25 @@ export function PresaleLanding({
                   className="mb-5"
                 />
                 <p className="text-[12px] font-bold uppercase tracking-[0.18em] text-primary">
-                  {chargeNow ? "Open now" : launchWhen ? `Opens ${launchWhen}` : "Coming soon"}
+                  {chargeNow
+                    ? "Open now"
+                    : cardReserve && depositCents > 0
+                      ? "Early access"
+                      : launchWhen
+                        ? `Opens ${launchWhen}`
+                        : "Coming soon"}
                 </p>
                 <h2
                   className="mt-2 text-[30px] font-bold leading-[1.05] tracking-[-0.02em] text-text-primary sm:text-[34px]"
                   style={{ fontFamily: "var(--font-display)" }}
                 >
-                  {chargeNow ? "Join now" : cardReserve ? "Reserve your spot" : "Get early access"}
+                  {chargeNow
+                    ? "Join now"
+                    : cardReserve && depositCents > 0
+                      ? "Get in now. Get started."
+                      : cardReserve
+                        ? "Reserve your spot"
+                        : "Get early access"}
                 </h2>
               </div>
             </div>
@@ -499,7 +527,13 @@ export function PresaleLanding({
                 className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-white/40"
               />
               <span className="relative z-1 flex items-center gap-2">
-                {chargeNow ? "Join now" : cardReserve ? "Reserve your spot" : "Get early access"}
+                {chargeNow
+                  ? "Join now"
+                  : cardReserve && depositCents > 0
+                    ? "Get early access"
+                    : cardReserve
+                      ? "Reserve your spot"
+                      : "Get early access"}
                 <ArrowRight size={18} />
               </span>
             </button>
@@ -508,6 +542,15 @@ export function PresaleLanding({
                 <>
                   <span className="font-semibold text-text-secondary">
                     {founding} charged today.
+                  </span>
+                </>
+              ) : cardReserve && depositCents > 0 && launchWhen ? (
+                <>
+                  {todayLabel}. Get your access code and get started now.{" "}
+                  <span className="font-semibold text-text-secondary">
+                    {founding
+                      ? `Full coaching ${launchWhen} · ${founding}.`
+                      : `Full coaching ${launchWhen}.`}
                   </span>
                 </>
               ) : cardReserve && launchWhen ? (
@@ -607,7 +650,13 @@ function PresaleReserveModal({
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label="Reserve your spot"
+      aria-label={
+        chargeNow
+          ? "Join now"
+          : depositCents > 0
+            ? "Get early access"
+            : "Reserve your spot"
+      }
     >
       <div
         className="fo-presale-rise relative flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-border-soft bg-surface shadow-2xl sm:max-h-[88dvh] sm:rounded-3xl"
@@ -628,17 +677,25 @@ function PresaleReserveModal({
             className="mt-2 text-[26px] font-bold leading-[1.1] tracking-[-0.02em] text-text-primary"
             style={{ fontFamily: "var(--font-display)" }}
           >
-            {chargeNow ? "Join now" : "Reserve your spot"}
+            {chargeNow
+              ? "Join now"
+              : depositCents > 0
+                ? "Get early access"
+                : "Reserve your spot"}
           </h2>
           <p className="mt-2 text-[14px] leading-relaxed text-text-secondary">
             {chargeNow
               ? `Pay${founding ? ` ${founding}` : ""} today to lock in the founding rate and start coaching right away.`
-              : launchWhen
-                ? depositCents > 0
-                  ? `Pay ${formatDepositAmount(depositCents)} today to lock in the founding rate${founding ? ` (${founding})` : ""}. You're charged ${launchWhen}.`
-                  : `Save your card to lock in the founding rate${founding ? ` (${founding})` : ""}. ${todayLabel}. You're charged ${launchWhen}.`
-                : depositCents > 0
-                  ? `Pay ${formatDepositAmount(depositCents)} today to lock in the founding rate.`
+              : depositCents > 0
+                ? `Pay ${formatDepositAmount(depositCents)} today. Get your access code instantly, get in now, and get started in FitFo${
+                    launchWhen
+                      ? `. Full coaching unlocks ${launchWhen}${founding ? ` at ${founding}` : ""}.`
+                      : founding
+                        ? ` at the founding rate (${founding}).`
+                        : "."
+                  }`
+                : launchWhen
+                  ? `Save your card to lock in the founding rate${founding ? ` (${founding})` : ""}. ${todayLabel}. You're charged ${launchWhen}.`
                   : "Save your card to lock in the founding rate. You won't be charged today."}
           </p>
         </div>

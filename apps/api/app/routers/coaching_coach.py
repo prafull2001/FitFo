@@ -20,6 +20,7 @@ from app.services import (
     coaching_creator_brain,
     coaching_nutrition_service,
     coaching_program_notes,
+    coaching_nurture_drafts,
     coaching_reply_suggest,
     coaching_live,
     coaching_plan_delivery,
@@ -90,6 +91,10 @@ class PlanReviewRegenerateRequest(BaseModel):
 
 class OutreachSuggestRequest(BaseModel):
     reason: str = Field(default="no_workouts", max_length=40)
+
+
+class NurtureDraftBodyRequest(BaseModel):
+    body: Optional[str] = Field(default=None, max_length=2000)
 
 
 class ProgramGenerateRequest(BaseModel):
@@ -1475,13 +1480,27 @@ def mark_my_notifications_read(
 
 @router.post("/me/auto-welcome")
 def coach_auto_welcome(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]:
-    """Send personal welcome DMs for any recent clients still missing one."""
-    from app.services import coaching_welcome
+    """Catch up join-nurture drafts for recent clients (never auto-sends)."""
+    from app.services import coaching_nurture_drafts
 
     try:
-        return coaching_welcome.send_pending_welcomes(str(coach["id"]))
+        result = coaching_nurture_drafts.ensure_pending_for_recent_clients(coach)
+        # Keep legacy response shape for older clients of this endpoint.
+        return {"sent": 0, "client_ids": [], "queued": result.get("queued", 0)}
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.get("/me/nurture-drafts")
+def list_nurture_drafts(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]:
+    """Pending personalized join messages for the coach to edit/send."""
+    from app.services import coaching_nurture_drafts
+
+    try:
+        drafts = coaching_nurture_drafts.list_pending_for_coach(str(coach["id"]))
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"drafts": drafts}
 
 
 @router.get("/me/launch-calendar")
@@ -2951,6 +2970,113 @@ async def suggest_client_outreach(
         raise HTTPException(status_code=503, detail="suggestion_unavailable") from exc
 
 
+@router.post("/clients/{client_id}/messages/suggest-nudges")
+async def suggest_client_nudges(
+    client_id: str,
+    body: OutreachSuggestRequest = Body(default=OutreachSuggestRequest()),
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Several personalized nudge drafts for the coach to pick from (never auto-sends)."""
+    if not coach_suggest_reply_limiter.check(
+        str(coach["id"]), limit=20, window_seconds=60.0
+    ):
+        raise HTTPException(status_code=429, detail="Too many suggestions — give it a moment.")
+    try:
+        return await coaching_reply_suggest.suggest_nudge_options(
+            coach, client_id, reason=body.reason
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=404, detail="client_not_found") from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=503, detail="suggestion_unavailable") from exc
+
+
+@router.post("/clients/{client_id}/nurture-drafts/regenerate")
+async def regenerate_nurture_drafts(
+    client_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Regenerate personalized join nurture drafts for a client (never auto-sends)."""
+    if not coach_suggest_reply_limiter.check(
+        str(coach["id"]), limit=10, window_seconds=60.0
+    ):
+        raise HTTPException(status_code=429, detail="Too many suggestions — give it a moment.")
+    try:
+        drafts = await coaching_nurture_drafts.generate_join_drafts(
+            coach, client_id, force=True
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=404, detail="client_not_found") from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=503, detail="suggestion_unavailable") from exc
+    return {"drafts": [coaching_nurture_drafts.format_draft(d) for d in drafts]}
+
+
+@router.post("/nurture-drafts/{draft_id}/send")
+def send_nurture_draft(
+    draft_id: str,
+    body: NurtureDraftBodyRequest = Body(default=NurtureDraftBodyRequest()),
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Send one pending nurture draft as a coach DM."""
+    try:
+        draft = coaching_nurture_drafts.send_draft(
+            str(coach["id"]), draft_id, body=body.body
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="draft_not_found") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc) or "invalid_draft") from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=404, detail="client_not_found") from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"Could not send message: {exc}") from exc
+    return {"draft": draft}
+
+
+@router.post("/nurture-drafts/{draft_id}/dismiss")
+def dismiss_nurture_draft(
+    draft_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Dismiss one pending nurture draft without sending."""
+    try:
+        draft = coaching_nurture_drafts.dismiss_draft(str(coach["id"]), draft_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="draft_not_found") from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"draft": draft}
+
+
+@router.patch("/nurture-drafts/{draft_id}")
+def patch_nurture_draft(
+    draft_id: str,
+    body: NurtureDraftBodyRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Edit the body of a pending nurture draft before sending."""
+    if body.body is None:
+        raise HTTPException(status_code=400, detail="empty_body")
+    try:
+        draft = coaching_nurture_drafts.update_draft_body(
+            str(coach["id"]), draft_id, body.body
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="draft_not_found") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc) or "invalid_draft") from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"draft": draft}
+
+
 @router.post("/clients/{client_id}/link")
 def link_client(
     client_id: str,
@@ -3171,6 +3297,26 @@ def live_session_stats(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Could not load live stats: {exc}") from exc
+
+
+@router.get("/live-sessions/{session_id}/attendees")
+def list_live_attendees(
+    session_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Who joined the webinar/live and when they left."""
+    try:
+        return coaching_live.list_live_attendees(str(coach["id"]), session_id)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="session_not_found")
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="not_co_host")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Could not load attendees: {exc}"
+        ) from exc
 
 
 @router.get("/live-sessions/{session_id}/chat")

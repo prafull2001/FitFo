@@ -1007,6 +1007,130 @@ def reactivate_subscription(subscription_id: str) -> Dict[str, Any]:
     )
 
 
+_COACHING_RETENTION_COUPON_ID = "fitfo_coaching_stay_50_once"
+_COACHING_COMMUNITY_INVITE_COUPON_ID = "fitfo_community_invite_50_once"
+
+
+def _ensure_once_percent_coupon(
+    *,
+    coupon_id: str,
+    percent_off: int,
+    name: str,
+    env_names: tuple[str, ...] = (),
+) -> str:
+    configured = _env(*env_names) if env_names else None
+    if configured:
+        return configured
+
+    stripe = _stripe()
+    try:
+        stripe.Coupon.retrieve(coupon_id)
+        return coupon_id
+    except Exception:
+        pass
+    try:
+        stripe.Coupon.create(
+            id=coupon_id,
+            percent_off=percent_off,
+            duration="once",
+            name=name,
+        )
+    except Exception:
+        stripe.Coupon.retrieve(coupon_id)
+    return coupon_id
+
+
+def coaching_retention_coupon_id() -> str:
+    """Coupon for cancel-retention: 50% off the next invoice only."""
+    return _ensure_once_percent_coupon(
+        coupon_id=_COACHING_RETENTION_COUPON_ID,
+        percent_off=50,
+        name="Stay — 50% off next month",
+        env_names=("COACHING_RETENTION_COUPON_ID",),
+    )
+
+
+def coaching_community_invite_coupon_id() -> str:
+    """Coupon for community invite reward: 50% off the next invoice only."""
+    return _ensure_once_percent_coupon(
+        coupon_id=_COACHING_COMMUNITY_INVITE_COUPON_ID,
+        percent_off=50,
+        name="Invite reward — 50% off next month",
+        env_names=("COACHING_COMMUNITY_INVITE_COUPON_ID",),
+    )
+
+
+def _discount_coupon_id(item: Any) -> Optional[str]:
+    """Best-effort coupon id from a Stripe Discount (legacy or Basil shape)."""
+    if isinstance(item, str):
+        return item
+    if item is None:
+        return None
+    coupon = getattr(item, "coupon", None)
+    if coupon is None and isinstance(item, dict):
+        coupon = item.get("coupon")
+    if coupon is None:
+        source = getattr(item, "source", None) or (
+            item.get("source") if isinstance(item, dict) else None
+        )
+        if source is not None:
+            coupon = getattr(source, "coupon", None) or (
+                source.get("coupon") if isinstance(source, dict) else None
+            )
+    if isinstance(coupon, str):
+        return coupon
+    if coupon is None:
+        return None
+    return getattr(coupon, "id", None) or (
+        coupon.get("id") if isinstance(coupon, dict) else None
+    )
+
+
+def apply_subscription_once_coupon(
+    subscription_id: str,
+    coupon_id: str,
+    *,
+    clear_pending_cancel: bool = False,
+) -> Dict[str, Any]:
+    """Attach a duration=once coupon. Idempotent if already on the subscription."""
+    stripe = _stripe()
+    sub = stripe.Subscription.retrieve(subscription_id)
+    existing = getattr(sub, "discounts", None) or []
+    for item in existing:
+        if _discount_coupon_id(item) == coupon_id:
+            if clear_pending_cancel and getattr(sub, "cancel_at_period_end", False):
+                return stripe.Subscription.modify(
+                    subscription_id,
+                    cancel_at_period_end=False,
+                    cancel_at="",
+                )
+            return sub
+
+    params: Dict[str, Any] = {"discounts": [{"coupon": coupon_id}]}
+    if clear_pending_cancel:
+        params["cancel_at_period_end"] = False
+        params["cancel_at"] = ""
+    return stripe.Subscription.modify(subscription_id, **params)
+
+
+def apply_subscription_retention_discount(subscription_id: str) -> Dict[str, Any]:
+    """Apply the one-time 50% coaching retention coupon and clear pending cancel."""
+    return apply_subscription_once_coupon(
+        subscription_id,
+        coaching_retention_coupon_id(),
+        clear_pending_cancel=True,
+    )
+
+
+def apply_subscription_community_invite_discount(subscription_id: str) -> Dict[str, Any]:
+    """Apply the one-time 50% community-invite reward coupon."""
+    return apply_subscription_once_coupon(
+        subscription_id,
+        coaching_community_invite_coupon_id(),
+        clear_pending_cancel=False,
+    )
+
+
 def end_subscription_trial_now(subscription_id: str) -> Dict[str, Any]:
     """End a trialing subscription immediately — Stripe invoices the first $100."""
     stripe = _stripe()

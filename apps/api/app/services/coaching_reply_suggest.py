@@ -196,6 +196,8 @@ _OUTREACH_REASON_LABELS = {
     "no_check_in": "missing a recent check-in",
     "gone_quiet": "low recent activity",
     "might_churn": "at risk of slipping off track",
+    "waiting_on_reply": "coach already messaged and is waiting on the client",
+    "onboarding": "new client still getting started (intake / first week)",
 }
 
 _OUTREACH_SYSTEM_PROMPT = """You draft a short proactive check-in message a fitness coach sends to a client who has been slipping on workouts.
@@ -208,8 +210,29 @@ Rules:
 - Under 70 words. No medical advice.
 - NEVER invent app features, links, or offers.
 - Do not mention AI.
+- When client_context has injuries or pain, acknowledge carefully without diagnosing; offer modifications, don't push through pain.
 
 Return JSON only: {"message": string, "focus": string[]}  // focus = up to 2 short labels.
+"""
+
+_NUDGE_OPTIONS_SYSTEM_PROMPT = """You draft SEVERAL short proactive coaching DMs a fitness coach can choose from for one client.
+
+Write AS the coach, first person, ready to send with light edits. Casual, direct voice.
+
+Produce 3 DISTINCT options with different angles (not rephrases of the same line):
+1. Soft check-in / how are you
+2. Concrete next action (book a session, finish intake, log one workout, reply with schedule)
+3. Personal hook from client_context when available (goal, injuries/pain mods, experience) — never invent facts
+
+Rules:
+- Under 55 words each. Supportive, not guilt-tripping.
+- No medical advice/diagnosis. If pain/injuries exist, suggest working around them.
+- NEVER invent app features, links, prices, or offers.
+- Do not mention AI.
+
+Return JSON only:
+{"options": [{"label": string, "body": string}]}
+label = 2-4 words (e.g. "Soft check-in", "First session", "Pain-aware plan").
 """
 
 
@@ -276,4 +299,135 @@ def _fallback_outreach_message(
         return f"Yo {name}, haven't seen your check-in yet. You good? Let's get you back on track."
     if reason == "might_churn":
         return f"Yo {name}, haven't heard from you in a bit — want to make sure you're alright. You good? Let's get you back on track."
+    if reason == "onboarding":
+        return (
+            f"Yo {name}, just making sure you're set — finish intake when you can and reply with "
+            "the days you can train this week."
+        )
+    if reason == "waiting_on_reply":
+        return f"Hey {name}, bumping this — whenever you're free, reply so I can lock your next steps."
     return f"Yo {name}, just checking in — haven't seen much activity lately. You good? Let's get you back on track."
+
+
+def _fallback_nudge_options(
+    client: Mapping[str, Any],
+    context: Mapping[str, Any],
+    reason: str,
+) -> List[Dict[str, str]]:
+    name = (
+        str(client.get("preferred_name") or client.get("name") or context.get("client_name") or "there")
+        .strip()
+        .split()
+        or ["there"]
+    )[0]
+    intake = context.get("intake") if isinstance(context.get("intake"), dict) else {}
+    goal = intake.get("goal") if intake else None
+    if isinstance(goal, list):
+        goal = ", ".join(str(g) for g in goal[:2] if g) or None
+    elif goal is not None:
+        goal = str(goal).strip() or None
+    injuries = str((intake or {}).get("injuries") or "").strip() or None
+
+    options: List[Dict[str, str]] = [
+        {
+            "label": "Soft check-in",
+            "body": _fallback_outreach_message(client, reason),
+        },
+        {
+            "label": "Concrete next step",
+            "body": (
+                f"Yo {name}, what's one session you can hit this week? Reply with a day/time and "
+                "I'll lock it in."
+            ),
+        },
+    ]
+    if injuries:
+        options.append(
+            {
+                "label": "Work around pain",
+                "body": (
+                    f"Hey {name}, saw the notes on {injuries[:80]}. We can train around that — "
+                    "reply with what flares up most and I'll adjust this week."
+                ),
+            }
+        )
+    elif goal:
+        options.append(
+            {
+                "label": "Goal push",
+                "body": (
+                    f"Yo {name}, locked on {goal} — let's get one solid session in this week so we "
+                    "don't lose momentum. When can you train?"
+                ),
+            }
+        )
+    elif not intake:
+        options.append(
+            {
+                "label": "Finish intake",
+                "body": (
+                    f"Hey {name}, fill out the intake when you can — once that's in I can build "
+                    "your first week properly."
+                ),
+            }
+        )
+    else:
+        options.append(
+            {
+                "label": "Schedule check",
+                "body": (
+                    f"Yo {name}, drop the days/times you can train this week and what gear you've "
+                    "got — I'll set the plan around that."
+                ),
+            }
+        )
+    return options[:3]
+
+
+async def suggest_nudge_options(
+    coach: Mapping[str, Any],
+    client_id: str,
+    *,
+    reason: str = "no_workouts",
+) -> Dict[str, Any]:
+    """Return multiple personalized nudge drafts. Never auto-sends."""
+    coach_id = str(coach["id"])
+    if not coaching_chat._coach_owns_client(coach_id, client_id):
+        raise PermissionError("client_not_found")
+
+    safe_reason = reason if reason in _OUTREACH_REASON_LABELS else "no_workouts"
+    context = build_client_context(client_id)
+    row = _client_row(client_id) or {}
+
+    payload = {
+        "outreach_reason": _OUTREACH_REASON_LABELS[safe_reason],
+        "client_context": context,
+        "coach_name": coach.get("name") or coach.get("display_name"),
+    }
+    try:
+        result = await llm_json.chat_json(
+            _NUDGE_OPTIONS_SYSTEM_PROMPT,
+            payload,
+            label="coach_suggest_nudge_options",
+            temperature=0.6,
+            max_tokens=900,
+        )
+        raw = result.get("options") if isinstance(result, dict) else None
+        options: List[Dict[str, str]] = []
+        if isinstance(raw, list):
+            for item in raw[:4]:
+                if not isinstance(item, dict):
+                    continue
+                body = str(item.get("body") or "").strip()
+                label = str(item.get("label") or "").strip()[:40] or "Nudge"
+                if body:
+                    options.append({"label": label, "body": body[:2000]})
+        if len(options) >= 2:
+            return {"options": options[:3], "reason": safe_reason}
+    except Exception as exc:  # noqa: BLE001
+        _LOG.info("nudge options fell back to templates: %s", exc)
+
+    return {
+        "options": _fallback_nudge_options(row, context, safe_reason),
+        "reason": safe_reason,
+    }

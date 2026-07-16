@@ -486,10 +486,16 @@ def _grant_from_session(session: Mapping[str, Any]) -> None:
             username=metadata.get("fitfo_username"),
         )
         from app.services.coaching_referral import stamp_entitlement_referral
+        from app.services import coaching_community_invites
 
         stamp_entitlement_referral(
             entitlement_id=str(entitlement_id),
             referral_code=metadata.get("referral_code"),
+        )
+        coaching_community_invites.stamp_entitlement_invite(
+            entitlement_id=str(entitlement_id),
+            invite_code=metadata.get("community_invite_code")
+            or metadata.get("invite_code"),
         )
 
     # A reservation has not unlocked coaching yet — skip the launch receipt.

@@ -67,6 +67,8 @@ interface AddWorkoutModalProps {
   /** Opens the saved-library schedule flow. Kept at the top of the create sheet. */
   onScheduleWorkout?: () => void;
   onCreateManual: () => void;
+  /** Opens the cardio / conditioning log sheet (runs, bike, etc.). */
+  onLogCardio?: () => void;
   /**
    * Build a workout plan ahead of time (no live timer). Saves a draft to the
    * library and opens the plan editor so users can author exercises + sets and
@@ -196,6 +198,7 @@ export function AddWorkoutModal({
   onSubmit,
   onScheduleWorkout,
   onCreateManual,
+  onLogCardio,
   onBuildForLater,
   onJoinCommunity,
   onStartGeneratedToday,
@@ -772,6 +775,34 @@ export function AddWorkoutModal({
                           </Pressable>
                         </View>
 
+                        {!saveToLibrary && onLogCardio ? (
+                          <>
+                            <View style={styles.importBentoDivider} />
+                            <Pressable
+                              accessibilityLabel="Log cardio"
+                              accessibilityRole="button"
+                              onPress={onLogCardio}
+                              style={({ pressed }) => [
+                                styles.importBentoFillRow,
+                                pressed ? styles.importBentoPressed : null,
+                              ]}
+                            >
+                              <Ionicons
+                                color={theme.colors.textMuted}
+                                name="bicycle-outline"
+                                size={20}
+                                style={styles.importBentoRowIcon}
+                              />
+                              <View style={styles.importBentoSplitCopy}>
+                                <Text style={styles.importBentoTitle}>Cardio</Text>
+                                <Text style={styles.importBentoSub}>
+                                  Run, bike, walk — log calories
+                                </Text>
+                              </View>
+                            </Pressable>
+                          </>
+                        ) : null}
+
                         {showVoiceOption && onVoiceWorkoutDraft ? (
                           <>
                             <View style={styles.importBentoDivider} />
@@ -962,6 +993,30 @@ export function AddWorkoutModal({
                         </View>
                         <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
                       </Pressable>
+
+                      {!saveToLibrary && onLogCardio ? (
+                        <Pressable
+                          accessibilityLabel="Log cardio"
+                          accessibilityRole="button"
+                          onPress={onLogCardio}
+                          style={({ pressed }) => [
+                            styles.optionRowCard,
+                            styles.optionRowPressable,
+                            pressed ? styles.optionRowPressed : null,
+                          ]}
+                        >
+                          <View style={styles.optionIconCircle}>
+                            <Ionicons color={accent} name="bicycle-outline" size={22} />
+                          </View>
+                          <View style={styles.optionRowCopy}>
+                            <Text style={styles.optionTitle}>Cardio</Text>
+                            <Text style={styles.optionSubtitle}>
+                              Run, bike, walk — log calories
+                            </Text>
+                          </View>
+                          <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
+                        </Pressable>
+                      ) : null}
                     </View>
 
                     {showVoiceOption && onVoiceWorkoutDraft ? (

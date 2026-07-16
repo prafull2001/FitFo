@@ -27,13 +27,16 @@ router = APIRouter(
     dependencies=[Depends(require_admin_users_access)],
 )
 
-_SELECT = "id, name, email, handle, brand_name, active, created_at, passcode_hash, password_hash"
+_SELECT = (
+    "id, name, email, handle, brand_name, active, listed_in_discover, "
+    "created_at, passcode_hash, password_hash"
+)
 
 _DETAIL_SELECT = (
     "id, name, email, handle, brand_name, bio, pitch, photo_url, timezone, "
     "instagram_url, tiktok_url, youtube_url, proof_line, years_training, "
     "years_coaching, clients_helped, ideal_client, "
-    "active, created_at, onboarded_at, password_set_at, "
+    "active, listed_in_discover, created_at, onboarded_at, password_set_at, "
     "founder_price_cents, steady_price_cents, cohort_cap, "
     "one_on_one_capacity, one_on_one_price_cents, is_accepting_one_on_one, "
     "passcode_hash, password_hash"
@@ -41,7 +44,7 @@ _DETAIL_SELECT = (
 
 _DETAIL_CORE_SELECT = (
     "id, name, email, handle, brand_name, bio, pitch, photo_url, timezone, "
-    "active, created_at, onboarded_at, password_set_at, "
+    "active, listed_in_discover, created_at, onboarded_at, password_set_at, "
     "passcode_hash, password_hash"
 )
 
@@ -68,6 +71,7 @@ class CoachCreateRequest(BaseModel):
     brand_name: Optional[str] = Field(default=None, max_length=200)
     password: Optional[str] = Field(default=None, min_length=6, max_length=128)
     active: bool = True
+    listed_in_discover: bool = True
 
 
 class PasswordRequest(BaseModel):
@@ -80,6 +84,7 @@ class CoachUpdateRequest(BaseModel):
     handle: Optional[str] = Field(default=None, max_length=40)
     brand_name: Optional[str] = Field(default=None, max_length=200)
     active: Optional[bool] = None
+    listed_in_discover: Optional[bool] = None
     presale_enabled: Optional[bool] = None
 
 
@@ -92,6 +97,7 @@ def _coach_out(row: Dict[str, Any]) -> Dict[str, Any]:
         "handle": row.get("handle"),
         "brand_name": row.get("brand_name"),
         "active": row.get("active"),
+        "listed_in_discover": row.get("listed_in_discover", True),
         "created_at": row.get("created_at"),
         "has_password": bool(row.get("password_hash")),
         "has_passcode": bool(row.get("passcode_hash")),
@@ -256,6 +262,7 @@ def create_coach(body: CoachCreateRequest) -> Dict[str, Any]:
         "name": body.name.strip(),
         "email": body.email.strip().lower(),
         "active": body.active,
+        "listed_in_discover": body.listed_in_discover,
     }
     if body.handle:
         payload["handle"] = body.handle.strip().lower()

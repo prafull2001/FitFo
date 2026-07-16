@@ -927,6 +927,7 @@ export interface CoachLiveSessionStats {
   session_id: string;
   status: string;
   audience_count: number;
+  watching_now?: number;
 }
 
 export type CoachLiveChatMessage = import("./api").CoachingLiveChatMessage;

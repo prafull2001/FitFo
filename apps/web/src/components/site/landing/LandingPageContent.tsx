@@ -25,6 +25,12 @@ const CREATORS = [
     followers: "500K",
     src: "/assets/team/nuno.png",
   },
+  {
+    name: "Gabe",
+    handle: "@gabeoreki",
+    followers: "200K",
+    src: "/assets/team/gabe.jpg",
+  },
 ] as const;
 
 const SHELL = "mx-auto w-full max-w-[1180px] px-4 sm:px-6 md:px-8";
@@ -131,7 +137,7 @@ function LandingCreatorBoard() {
         <span className="text-[#ff5a1f]">favorite fitness influencers</span>
       </h2>
       <p className="mx-auto mb-12 mt-3.5 max-w-[480px] text-[15.5px] text-[#a39b94]">
-        Backed by <strong className="text-[#ff5a1f]">2.7M+</strong> combined
+        Backed by <strong className="text-[#ff5a1f]">2.9M+</strong> combined
         followers across our creator network
       </p>
       <div className="flex flex-wrap justify-center gap-6">

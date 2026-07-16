@@ -15,6 +15,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { VideoView, useVideoPlayer } from "expo-video";
 
 import { Text, TextInput } from "../../components/LocalizedText";
+import { prepareChatContent, stripObjectReplacementChars } from "../../lib/chatContent";
 import { HiddenInputAccessory, hiddenInputAccessoryProps } from "../../components/HiddenInputAccessory";
 import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
@@ -185,7 +186,7 @@ export function CoachRoomChatScreen({
   }, [messages.length]);
 
   const send = async () => {
-    const text = draft.trim();
+    const text = prepareChatContent(draft);
     if ((!text && !pendingMedia) || sending) return;
     setSending(true);
     const savedDraft = draft;
@@ -219,7 +220,7 @@ export function CoachRoomChatScreen({
     });
   };
 
-  const canSend = Boolean(draft.trim() || pendingMedia);
+  const canSend = Boolean(prepareChatContent(draft) || pendingMedia);
 
   const removeMessage = useCallback(
     (message: CoachChatMessage) => {
@@ -418,7 +419,9 @@ export function CoachRoomChatScreen({
                       />
                     ))}
                     {m.content ? (
-                      <Text style={[styles.msgText, mine ? styles.msgTextMine : null]}>{m.content}</Text>
+                      <Text style={[styles.msgText, mine ? styles.msgTextMine : null]}>
+                        {stripObjectReplacementChars(m.content)}
+                      </Text>
                     ) : null}
                     <Text style={[styles.msgTime, mine ? styles.msgTimeMine : null]}>
                       {formatTime(m.created_at)}
@@ -470,6 +473,7 @@ export function CoachRoomChatScreen({
         ) : null}
         <TextInput
           {...hiddenInputAccessoryProps()}
+          systemFont
           keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
           multiline
           onChangeText={setDraft}
@@ -635,7 +639,7 @@ function createStyles(theme: Theme) {
       borderRadius: 20,
       color: colors.textPrimary,
       flex: 1,
-      fontFamily: F.medium,
+      // System font so emoji stay real Unicode (Satoshi breaks Genmoji → [OBJ]).
       fontSize: 15,
       maxHeight: 120,
       minHeight: 42,

@@ -31,6 +31,7 @@ export type PresaleReserveProps = {
 
 const RESERVE_FEATURES = [
   "Custom training program",
+  "Nutrition tracking",
   "Weekly check-ins",
   "Form reviews on your lifts",
   "Direct message access",

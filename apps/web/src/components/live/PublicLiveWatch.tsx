@@ -10,8 +10,8 @@ import {
   getFirstPublicCallAt,
   getOrCreateGuestId,
   guestJoinPublicLive,
+  guestLeavePublicLive,
   PUBLIC_LIVE_PAGE_COPY,
-  type PublicLiveGuestJoin,
   type PublicLiveSlug,
   type PublicLiveSlugStatus,
 } from "@/lib/publicLiveApi";
@@ -56,15 +56,23 @@ export function PublicLiveWatch({
     status.session?.title?.trim() ||
     `${status.coach_name || copy.title} is live`;
 
+  const reportGuestLeave = useCallback(() => {
+    const sessionId = sessionIdRef.current;
+    if (!sessionId) return;
+    guestLeavePublicLive(sessionId, getOrCreateGuestId());
+  }, []);
+
   const cleanupAgora = useCallback(async () => {
     const client = clientRef.current;
     clientRef.current = null;
-    if (!client) return;
-    try {
-      client.removeAllListeners();
-      await client.leave();
-    } catch {
-      /* ignore */
+    if (client) {
+      reportGuestLeave();
+      try {
+        client.removeAllListeners();
+        await client.leave();
+      } catch {
+        /* ignore */
+      }
     }
     if (videoCellRefs.current.size) {
       for (const cell of videoCellRefs.current.values()) {
@@ -74,7 +82,7 @@ export function PublicLiveWatch({
     videoCellRefs.current.clear();
     setRemoteVideoUids([]);
     setHasRemoteVideo(false);
-  }, []);
+  }, [reportGuestLeave]);
 
   const syncRemoteVideoLayout = useCallback(async (client: AgoraClient) => {
     const users = client.remoteUsers
@@ -236,10 +244,15 @@ export function PublicLiveWatch({
   }, [refreshStatus]);
 
   useEffect(() => {
+    const onPageHide = () => {
+      reportGuestLeave();
+    };
+    window.addEventListener("pagehide", onPageHide);
     return () => {
+      window.removeEventListener("pagehide", onPageHide);
       void cleanupAgora();
     };
-  }, [cleanupAgora]);
+  }, [cleanupAgora, reportGuestLeave]);
 
   useEffect(() => {
     const client = clientRef.current;

@@ -5,12 +5,12 @@ import {
   FlatList,
   Pressable,
   StyleSheet,
-  TextInput,
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
-import { Text } from "../../components/LocalizedText";
+import { Text, TextInput } from "../../components/LocalizedText";
+import { prepareChatContent, stripObjectReplacementChars } from "../../lib/chatContent";
 import { F } from "../../lib/fonts";
 import {
   CoachApiError,
@@ -91,7 +91,7 @@ export function CoachLiveChatPanel({ token, sessionId, themeMode }: CoachLiveCha
   }, [sessionId, token, loadMutes]);
 
   const send = async (message: string, messageType: "message" | "reaction" = "message") => {
-    const body = message.trim();
+    const body = prepareChatContent(message);
     if (!body || sending) return;
     setSending(true);
     try {
@@ -186,7 +186,7 @@ export function CoachLiveChatPanel({ token, sessionId, themeMode }: CoachLiveCha
           ) : null}
         </View>
         <LinkifiedText style={s.message} linkStyle={s.messageLink}>
-          {item.message}
+          {stripObjectReplacementChars(item.message)}
         </LinkifiedText>
       </Pressable>
     );
@@ -238,6 +238,7 @@ export function CoachLiveChatPanel({ token, sessionId, themeMode }: CoachLiveCha
 
       <View style={s.composer}>
         <TextInput
+          systemFont
           value={text}
           onChangeText={setText}
           placeholder="Message live chat"
@@ -248,9 +249,9 @@ export function CoachLiveChatPanel({ token, sessionId, themeMode }: CoachLiveCha
           editable={!sending}
         />
         <Pressable
-          disabled={sending || !text.trim()}
+          disabled={sending || !prepareChatContent(text)}
           onPress={() => void send(text)}
-          style={[s.send, sending || !text.trim() ? s.sendDisabled : null]}
+          style={[s.send, sending || !prepareChatContent(text) ? s.sendDisabled : null]}
         >
           {sending ? (
             <ActivityIndicator color="#fff" size="small" />
@@ -341,7 +342,6 @@ function createStyles(mode: ThemeMode) {
       borderRadius: 999,
       backgroundColor: c.surfaceMuted,
       paddingHorizontal: 15,
-      fontFamily: F.regular,
       fontSize: 14,
       color: c.textPrimary,
     },

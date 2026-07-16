@@ -5,8 +5,15 @@ export interface CoachSummary {
   handle: string | null;
   brand_name: string | null;
   active: boolean | null;
+  /** When false, coach is a test coach — hidden from mobile Discover. */
+  listed_in_discover?: boolean | null;
   created_at: string | null;
   has_password: boolean;
+}
+
+/** Test coaches stay active for Hub login but are omitted from Discover. */
+export function isTestCoach(c: Pick<CoachSummary, "listed_in_discover">): boolean {
+  return c.listed_in_discover === false;
 }
 
 export interface CoachDetailCoach extends CoachSummary {
@@ -175,6 +182,15 @@ export function CoachDetailPanel({ detail }: { detail: CoachDetail }) {
             badge={
               c.active
                 ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-400"
+                : "border-border-soft bg-surface-muted text-text-muted"
+            }
+          />
+          <DetailField
+            label="Test coach"
+            value={isTestCoach(c) ? "Yes — hidden from Discover" : "No — shown in Discover"}
+            badge={
+              isTestCoach(c)
+                ? "border-amber-500/30 bg-amber-500/15 text-amber-300"
                 : "border-border-soft bg-surface-muted text-text-muted"
             }
           />

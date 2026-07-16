@@ -1,9 +1,9 @@
-"""Client-initiated coaching subscription management (cancel / reactivate).
+"""Client-initiated coaching subscription management (cancel / reactivate / retention).
 
 Security model: every operation resolves the target subscription strictly from
-the caller's OWN ``profile_id``. A client can only ever cancel or reactivate a
-subscription attached to their own FitFo account — there is no path to act on
-another account's entitlement.
+the caller's OWN ``profile_id``. A client can only ever cancel, reactivate, or
+accept a retention discount on a subscription attached to their own FitFo
+account — there is no path to act on another account's entitlement.
 
 Source of truth: the Stripe webhook
 (``customer.subscription.updated`` / ``.deleted``) remains authoritative for
@@ -232,3 +232,42 @@ def reactivate_subscription(
 
     merged = {**ent, **patch}
     return _public_state(merged, with_labels=True)
+
+
+def apply_retention_discount(
+    profile_id: str,
+    *,
+    entitlement_id: Optional[str] = None,
+    coach_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Accept cancel-retention: 50% off the next month, stay subscribed.
+
+    Applies a one-invoice Stripe coupon and clears any pending cancel-at-period-end.
+    """
+    ent = _resolve_target(profile_id, entitlement_id=entitlement_id, coach_id=coach_id)
+    sub_id = ent["stripe_subscription_id"]
+
+    stripe_billing.apply_subscription_retention_discount(sub_id)
+
+    now = _now_iso()
+    patch: Dict[str, Any] = {
+        "cancel_at_period_end": False,
+        "cancel_requested_at": None,
+        "cancellation_reason": None,
+        "canceled_by": None,
+        "updated_at": now,
+    }
+    get_coaching_supabase().table("coaching_entitlements").update(patch).eq(
+        "id", ent["id"]
+    ).execute()
+    _LOG.info(
+        "coaching retention discount applied (entitlement=%s, sub=%s)",
+        ent["id"],
+        sub_id,
+    )
+
+    merged = {**ent, **patch}
+    state = _public_state(merged, with_labels=True)
+    state["retention_discount_percent"] = 50
+    state["retention_discount_duration"] = "once"
+    return state

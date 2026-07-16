@@ -114,6 +114,7 @@ class ScheduleProgramRequest(BaseModel):
 
 class ClaimRequest(BaseModel):
     code: str = Field(..., min_length=4, max_length=24)
+    invite_code: Optional[str] = Field(default=None, max_length=24)
 
 
 class CheckinRequest(BaseModel):
@@ -161,6 +162,11 @@ class CancelSubscriptionRequest(BaseModel):
 
 
 class ReactivateSubscriptionRequest(BaseModel):
+    entitlement_id: Optional[str] = None
+    coach_id: Optional[str] = None
+
+
+class RetentionOfferRequest(BaseModel):
     entitlement_id: Optional[str] = None
     coach_id: Optional[str] = None
 
@@ -265,7 +271,9 @@ def claim_coaching(
 ) -> Dict[str, Any]:
     """Redeem a coaching claim code to link this account to the coach + offer."""
     try:
-        return coaching_client.claim_entitlement(profile_id, body.code)
+        return coaching_client.claim_entitlement(
+            profile_id, body.code, invite_code=body.invite_code
+        )
     except ValueError:
         raise HTTPException(status_code=400, detail="code_required")
     except LookupError:
@@ -1325,6 +1333,60 @@ def reactivate_my_subscription(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Could not reactivate subscription: {exc}") from exc
+
+
+@router.post("/subscription/retention-offer")
+def accept_retention_offer(
+    body: RetentionOfferRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    """Stay subscribed with 50% off the next coaching invoice (cancel retention)."""
+    try:
+        return coaching_subscription.apply_retention_discount(
+            profile_id,
+            entitlement_id=body.entitlement_id,
+            coach_id=body.coach_id,
+        )
+    except AmbiguousSubscriptionError:
+        raise HTTPException(status_code=409, detail="multiple_subscriptions")
+    except LookupError:
+        raise HTTPException(status_code=409, detail="no_subscription")
+    except StripeNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502, detail=f"Could not apply retention offer: {exc}"
+        ) from exc
+
+
+@router.get("/community-invite")
+def get_community_invite(
+    coach_id: str = Query(..., min_length=1),
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    """Shareable community invite — friends join, you get 50% off next month."""
+    from app.services import coaching_community_invites
+
+    try:
+        # Retry any stuck rewards if this member now has a Stripe subscription.
+        coaching_community_invites.retry_pending_rewards_for_profile(profile_id)
+        invite = coaching_community_invites.get_or_create_invite(
+            profile_id, coach_id=coach_id
+        )
+        invite["referrals"] = coaching_community_invites.list_my_referrals(
+            profile_id, coach_id=coach_id
+        )
+        return invite
+    except coaching_community_invites.CommunityInviteError as exc:
+        raise HTTPException(status_code=400, detail=exc.code) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502, detail=f"Could not load community invite: {exc}"
+        ) from exc
 
 
 @router.post("/testimonials", status_code=201)

@@ -1177,9 +1177,10 @@ def list_public_coaches() -> list[Dict[str, Any]]:
                 "id, name, handle, brand_name, bio, pitch, proof_line, photo_url, "
                 "instagram_url, tiktok_url, youtube_url, website_url, "
                 "years_training, years_coaching, clients_helped, "
-                "onboarded_at, created_at, storefront_duo"
+                "onboarded_at, created_at, storefront_duo, listed_in_discover"
             )
             .eq("active", True)
+            .eq("listed_in_discover", True)
             .not_.is_("handle", "null")
             .neq("handle", "demo")
             .neq("handle", "coach")
@@ -1189,7 +1190,27 @@ def list_public_coaches() -> list[Dict[str, Any]]:
             or []
         )
     except Exception:
-        return []
+        # Pre-migration tenants may not have listed_in_discover yet.
+        try:
+            coaches = (
+                supa.table("coaching_coaches")
+                .select(
+                    "id, name, handle, brand_name, bio, pitch, proof_line, photo_url, "
+                    "instagram_url, tiktok_url, youtube_url, website_url, "
+                    "years_training, years_coaching, clients_helped, "
+                    "onboarded_at, created_at, storefront_duo"
+                )
+                .eq("active", True)
+                .not_.is_("handle", "null")
+                .neq("handle", "demo")
+                .neq("handle", "coach")
+                .order("created_at", desc=False)
+                .execute()
+                .data
+                or []
+            )
+        except Exception:
+            return []
     if not coaches:
         return []
 

@@ -5,8 +5,10 @@ import { Loader2, RefreshCw, Send, Sparkles, X } from "lucide-react";
 
 import {
   sendClientDirectMessage,
+  suggestClientNudges,
   suggestClientOutreach,
   type CohortClient,
+  type CoachNudgeOption,
 } from "@/lib/coachingApi";
 import {
   buildReengagementMessage,
@@ -49,6 +51,7 @@ export function ClientOutreachPanel({
   const outreachClients = useMemo(() => getWorkoutOutreachClients(clients), [clients]);
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const [drafts, setDrafts] = useState<DraftState>({});
+  const [altOptions, setAltOptions] = useState<Record<string, CoachNudgeOption[]>>({});
   const [sendingId, setSendingId] = useState<string | null>(null);
   const [regeneratingId, setRegeneratingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -84,10 +87,22 @@ export function ClientOutreachPanel({
     setRegeneratingId(row.client.id);
     setError(null);
     try {
-      const res = await suggestClientOutreach(row.client.id, row.primaryReason);
-      setDraft(row.client.id, row.primaryReason, res.suggestion);
+      const res = await suggestClientNudges(row.client.id, row.primaryReason);
+      const options = res.options ?? [];
+      if (options[0]?.body) {
+        setDraft(row.client.id, row.primaryReason, options[0].body);
+      } else {
+        const single = await suggestClientOutreach(row.client.id, row.primaryReason);
+        setDraft(row.client.id, row.primaryReason, single.suggestion);
+      }
+      setAltOptions((prev) => ({ ...prev, [row.client.id]: options.slice(1) }));
     } catch {
-      setError("Couldn't refresh that draft — try again.");
+      try {
+        const res = await suggestClientOutreach(row.client.id, row.primaryReason);
+        setDraft(row.client.id, row.primaryReason, res.suggestion);
+      } catch {
+        setError("Couldn't refresh that draft — try again.");
+      }
     } finally {
       setRegeneratingId(null);
     }
@@ -179,6 +194,22 @@ export function ClientOutreachPanel({
                     className="mt-2 w-full resize-none rounded-lg border border-border-soft bg-bg px-3 py-2 text-sm leading-snug text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary/40"
                     placeholder="Draft message…"
                   />
+
+                  {(altOptions[row.client.id] ?? []).length > 0 ? (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {(altOptions[row.client.id] ?? []).map((opt) => (
+                        <button
+                          key={`${row.client.id}:${opt.label}`}
+                          type="button"
+                          title={opt.body}
+                          onClick={() => setDraft(row.client.id, row.primaryReason, opt.body)}
+                          className="rounded-md border border-border-soft bg-bg px-2 py-1 text-[11px] font-medium text-text-secondary transition hover:border-primary/40 hover:text-text-primary"
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
 
                   <div className="mt-2 flex items-center justify-end gap-2">
                     <button

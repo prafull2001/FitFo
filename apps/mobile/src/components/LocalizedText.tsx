@@ -25,6 +25,11 @@ interface LocalizedTextProps extends TextProps {
 
 interface LocalizedTextInputProps extends TextInputProps {
   translatePlaceholder?: boolean;
+  /**
+   * Skip Satoshi so the system font can render emoji / Genmoji fallbacks.
+   * Use on chat composers — custom fonts often turn stickers into U+FFFC.
+   */
+  systemFont?: boolean;
 }
 
 function preserveOuterWhitespace(source: string, translated: string): string {
@@ -96,7 +101,7 @@ export type TextInput = NativeTextInputRef;
 
 export const TextInput = forwardRef<NativeTextInputRef, LocalizedTextInputProps>(
   function TextInput(
-    { placeholder, translatePlaceholder = true, style, ...props },
+    { placeholder, translatePlaceholder = true, systemFont = false, style, ...props },
     ref,
   ) {
     const { translateString } = useLocalization();
@@ -109,7 +114,7 @@ export const TextInput = forwardRef<NativeTextInputRef, LocalizedTextInputProps>
       <NativeTextInput
         {...props}
         ref={ref}
-        style={mergeSatoshiFontStyle(style)}
+        style={systemFont ? style : mergeSatoshiFontStyle(style)}
         placeholder={localizedPlaceholder}
       />
     );

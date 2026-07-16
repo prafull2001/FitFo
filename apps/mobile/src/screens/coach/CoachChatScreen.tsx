@@ -14,6 +14,7 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { Text, TextInput } from "../../components/LocalizedText";
 import { HiddenInputAccessory, hiddenInputAccessoryProps } from "../../components/HiddenInputAccessory";
+import { prepareChatContent, stripObjectReplacementChars } from "../../lib/chatContent";
 import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
 import {
@@ -114,7 +115,7 @@ export function CoachChatScreen({ session, client, onBack, themeMode = "dark" }:
   }, [messages.length]);
 
   const send = async () => {
-    const text = draft.trim();
+    const text = prepareChatContent(draft);
     if (!text || sending) return;
     setSending(true);
     setDraft("");
@@ -202,7 +203,9 @@ export function CoachChatScreen({ session, client, onBack, themeMode = "dark" }:
                       ),
                     )}
                     {m.content ? (
-                      <Text style={[styles.msgText, mine ? styles.msgTextMine : null]}>{m.content}</Text>
+                      <Text style={[styles.msgText, mine ? styles.msgTextMine : null]}>
+                        {stripObjectReplacementChars(m.content)}
+                      </Text>
                     ) : null}
                     <Text style={[styles.msgTime, mine ? styles.msgTimeMine : null]}>
                       {formatTime(m.created_at)}
@@ -218,6 +221,7 @@ export function CoachChatScreen({ session, client, onBack, themeMode = "dark" }:
       <View style={[styles.composer, { paddingBottom: Math.max(insets.bottom + 16, 28) }]}>
         <TextInput
           {...hiddenInputAccessoryProps()}
+          systemFont
           keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
           multiline
           onChangeText={setDraft}
@@ -227,11 +231,11 @@ export function CoachChatScreen({ session, client, onBack, themeMode = "dark" }:
           value={draft}
         />
         <Pressable
-          disabled={!draft.trim() || sending}
+          disabled={!prepareChatContent(draft) || sending}
           onPress={send}
           style={({ pressed }) => [
             styles.sendBtn,
-            !draft.trim() || sending ? styles.sendBtnDisabled : null,
+            !prepareChatContent(draft) || sending ? styles.sendBtnDisabled : null,
             pressed ? styles.pressed : null,
           ]}
         >
@@ -314,7 +318,6 @@ function createStyles(theme: Theme) {
       borderRadius: 20,
       color: colors.textPrimary,
       flex: 1,
-      fontFamily: F.medium,
       fontSize: 15,
       maxHeight: 120,
       minHeight: 42,
