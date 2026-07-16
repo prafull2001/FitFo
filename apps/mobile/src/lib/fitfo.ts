@@ -25,6 +25,11 @@ import {
   FITFO_SCORE_AI_TAG,
 } from "./workoutGrades";
 import type { FitFoWorkoutScore } from "./fitfoWorkoutScore";
+import {
+  formatMetricNumber,
+  lbsToKg,
+  type WeightUnit,
+} from "./measurementUnits";
 
 const LEGACY_IMPORT_DESCRIPTORS = [
   "Killer",
