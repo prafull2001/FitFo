@@ -133,9 +133,11 @@ function AtRiskCard({
           <span className="truncate text-sm font-bold" style={{ color: DASHBOARD.text }}>
             {clientDisplayName(client)}
           </span>
-          <span className="shrink-0 text-xs" style={{ color: DASHBOARD.textMuted }}>
-            {goalLabel(client)}
-          </span>
+          {goalLabel(client) !== "—" ? (
+            <span className="shrink-0 text-xs" style={{ color: DASHBOARD.textMuted }}>
+              {goalLabel(client)}
+            </span>
+          ) : null}
         </div>
         <div className="mt-1 flex items-center gap-2 text-xs" style={{ color: DASHBOARD.red }}>
           <span className="h-1.5 w-1.5 rounded-full" style={{ background: DASHBOARD.red }} />

@@ -96,18 +96,59 @@ def require_entitlement(profile_id: str, coach_id: str) -> Dict[str, Any]:
     return rows[0]
 
 
+def _duo_partner_coach_ids(coach_id: str) -> List[str]:
+    """Equal-duo partner coach ids for ``coach_id`` (excluding itself)."""
+    cid = str(coach_id or "").strip()
+    if not cid:
+        return []
+    try:
+        from app.services.coaching_public import community_member_coach_ids
+
+        return [
+            str(partner_id).strip()
+            for partner_id in community_member_coach_ids(cid)
+            if str(partner_id or "").strip() and str(partner_id).strip() != cid
+        ]
+    except Exception:
+        return []
+
+
+def require_entitlement_for_coach_group(profile_id: str, coach_id: str) -> Dict[str, Any]:
+    """Active entitlement for ``coach_id`` or any equal-duo partner (Jacob & Nuno).
+
+    Hub/chat surfaces often open under one partner's id while the paid entitlement
+    was written under the other. Shared rooms already pool duo coaches; DMs need
+    the same group lookup or members hit ``no_entitlement`` incorrectly.
+    """
+    try:
+        return require_entitlement(profile_id, coach_id)
+    except PermissionError:
+        pass
+    for partner_id in _duo_partner_coach_ids(coach_id):
+        try:
+            return require_entitlement(profile_id, partner_id)
+        except PermissionError:
+            continue
+    raise PermissionError("no_entitlement")
+
+
 def is_community_member_for_coach(profile_id: str, coach_id: str) -> bool:
-    """True when the profile belongs to an active community owned by ``coach_id``."""
+    """True when the profile belongs to an active community for ``coach_id``.
+
+    For equal duos (Jacob & Nuno), the shared community is owned by one partner.
+    Membership must still count when chat opens under the other partner's id.
+    """
     pid = str(profile_id or "").strip()
     cid = str(coach_id or "").strip()
     if not pid or not cid:
         return False
-    supa = get_coaching_supabase()
     try:
+        coach_ids = [cid, *_duo_partner_coach_ids(cid)]
         communities = (
-            supa.table("coaching_communities")
+            get_coaching_supabase()
+            .table("coaching_communities")
             .select("id")
-            .eq("coach_id", cid)
+            .in_("coach_id", coach_ids)
             .execute()
             .data
             or []
@@ -116,7 +157,8 @@ def is_community_member_for_coach(profile_id: str, coach_id: str) -> bool:
         if not community_ids:
             return False
         members = (
-            supa.table("coaching_community_members")
+            get_coaching_supabase()
+            .table("coaching_community_members")
             .select("id")
             .eq("profile_id", pid)
             .eq("status", "active")
@@ -368,26 +410,46 @@ def is_presale_preview_member(profile_id: str, coach_id: str) -> bool:
         return False
 
 
+def _ensure_chat_client(
+    profile_id: str, coach_id: str, ent: Dict[str, Any]
+) -> Dict[str, Any]:
+    """Attach a coaching_clients row for chat when the entitlement lacks client_id."""
+    if ent.get("client_id"):
+        return ent
+    from app.services.coaching_client import ensure_client_for_coach
+
+    client = ensure_client_for_coach(profile_id, coach_id)
+    if client:
+        return {**ent, "client_id": client.get("id")}
+    return ent
+
+
 def require_chat_access(profile_id: str, coach_id: str, *, kind: str) -> Dict[str, Any]:
-    """Gate native chat: paid entitlement, or community membership for shared rooms."""
+    """Gate native chat: paid entitlement (incl. duo partners), or community membership.
+
+    Direct DMs used to require an exact ``coach_id`` entitlement and skipped the
+    community-membership fallback. That broke Jacob & Nuno: members often have
+    access under one partner while the hub opens chat under the other, and
+    community-only members saw ``no_entitlement`` on private coach messaging.
+    """
     normalized = (kind or "general").strip().lower()
     if normalized == "community":
         normalized = "general"
 
     presale_preview = is_presale_preview_member(profile_id, coach_id)
+    if not presale_preview:
+        for partner_id in _duo_partner_coach_ids(coach_id):
+            if is_presale_preview_member(profile_id, partner_id):
+                presale_preview = True
+                break
     if presale_preview and normalized not in {"presale"}:
         raise PermissionError("presale_chat_only")
 
     if normalized == "presale":
         try:
-            ent = require_entitlement(profile_id, coach_id)
-            if not ent.get("client_id"):
-                from app.services.coaching_client import ensure_client_for_coach
-
-                client = ensure_client_for_coach(profile_id, coach_id)
-                if client:
-                    ent = {**ent, "client_id": client.get("id")}
-            return ent
+            return _ensure_chat_client(
+                profile_id, coach_id, require_entitlement_for_coach_group(profile_id, coach_id)
+            )
         except PermissionError:
             if not is_community_member_for_coach(profile_id, coach_id):
                 raise PermissionError("no_entitlement") from None
@@ -404,17 +466,10 @@ def require_chat_access(profile_id: str, coach_id: str, *, kind: str) -> Dict[st
             }
 
     try:
-        ent = require_entitlement(profile_id, coach_id)
-        if not ent.get("client_id"):
-            from app.services.coaching_client import ensure_client_for_coach
-
-            client = ensure_client_for_coach(profile_id, coach_id)
-            if client:
-                ent = {**ent, "client_id": client.get("id")}
-        return ent
+        return _ensure_chat_client(
+            profile_id, coach_id, require_entitlement_for_coach_group(profile_id, coach_id)
+        )
     except PermissionError:
-        if normalized == "direct":
-            raise
         if not is_community_member_for_coach(profile_id, coach_id):
             raise PermissionError("no_entitlement") from None
 

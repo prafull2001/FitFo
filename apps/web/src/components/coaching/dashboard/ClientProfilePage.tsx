@@ -203,6 +203,15 @@ export function ClientProfilePage({
   const goal = goalLabel(client);
   const plan = planWeekLabel(client);
   const action = nextAction(client);
+  // Omit empty goal/plan placeholders so we don't render "— · — · Coaching since…"
+  const headerMeta = [
+    goal !== "—" ? goal : null,
+    plan !== "—" ? plan : null,
+    client.created_at ? `Coaching since ${fmtDate(client.created_at)}` : null,
+    client.last_activity_at
+      ? `Active ${relativeTime(client.last_activity_at)}`
+      : null,
+  ].filter((part): part is string => Boolean(part));
 
   const summary = useMemo(() => {
     const trend = weightTrend(data?.weight);
@@ -284,13 +293,20 @@ export function ClientProfilePage({
               {health.label}
             </span>
           </div>
-          <p className="mt-1.5 text-sm text-text-secondary">
-            {goal} · {plan}
-            {client.created_at ? ` · Coaching since ${fmtDate(client.created_at)}` : ""}
-            {client.last_activity_at ? (
-              <span className="text-text-muted"> · Active {relativeTime(client.last_activity_at)}</span>
-            ) : null}
-          </p>
+          {headerMeta.length > 0 ? (
+            <p className="mt-1.5 text-sm text-text-secondary">
+              {headerMeta.map((part, i) => (
+                <span key={`${part}-${i}`}>
+                  {i > 0 ? " · " : null}
+                  {part.startsWith("Active ") ? (
+                    <span className="text-text-muted">{part}</span>
+                  ) : (
+                    part
+                  )}
+                </span>
+              ))}
+            </p>
+          ) : null}
           <p className="mt-0.5 text-xs text-text-faint">
             {client.email || "No email"} · {billing.label}
           </p>

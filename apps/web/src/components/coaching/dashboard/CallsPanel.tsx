@@ -8,14 +8,12 @@ import {
   endCoachLive,
   fetchCoachLiveChat,
   fetchCoachLiveChatMutes,
-  fetchCoachLiveSessions,
   fetchCurrentCoachLive,
   joinCoachLiveAsHost,
   muteCoachLiveChatParticipant,
   sendCoachLiveChat,
   startCoachLive,
   unmuteCoachLiveChatParticipant,
-  updateCoachLiveSession,
   type CoachLiveChatMessage,
   type CoachLiveJoin,
   type CoachLiveMuteDuration,
@@ -42,15 +40,13 @@ type AgoraCameraTrack = import("agora-rtc-sdk-ng").ICameraVideoTrack;
 type AgoraRemoteUser = import("agora-rtc-sdk-ng").IAgoraRTCRemoteUser;
 
 /**
- * Calls page — go-live studio, settings, live chat moderation, and the
- * recordings/video-library list. Restyled chrome around the existing
+ * Calls page — go-live studio, settings, and live chat moderation.
  * Agora go-live wiring (unchanged): camera acquisition, room create/join,
  * publish/subscribe, and live chat moderation all still flow through
  * `@/lib/agoraCoachLive` + `coachingApi` exactly as before.
  */
 export function CallsPanel({ coachId }: { coachId: string }) {
   const [current, setCurrent] = useState<CoachLiveSession | null>(null);
-  const [recent, setRecent] = useState<CoachLiveSession[]>([]);
   const [join, setJoin] = useState<CoachLiveJoin | null>(null);
   const [title, setTitle] = useState("Live coaching");
   const [isPublicLive, setIsPublicLive] = useState(true);
@@ -74,17 +70,13 @@ export function CallsPanel({ coachId }: { coachId: string }) {
 
   const loadLiveState = useCallback(async () => {
     try {
-      const [currentPayload, sessionsPayload] = await Promise.all([
-        fetchCurrentCoachLive(),
-        fetchCoachLiveSessions(),
-      ]);
+      const currentPayload = await fetchCurrentCoachLive();
       if ("id" in currentPayload && currentPayload.status === "live") {
         setCurrent(currentPayload);
         setTitle(currentPayload.title || "Live coaching");
       } else {
         setCurrent(null);
       }
-      setRecent(sessionsPayload.sessions ?? []);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load live status.");
     } finally {
@@ -672,266 +664,6 @@ export function CallsPanel({ coachId }: { coachId: string }) {
         </div>
       </div>
 
-      {!activeSessionId ? (
-        <div className="mt-8">
-          <CoachVideoLibraryPanel sessions={recent} onUpdated={() => void loadLiveState()} />
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-function formatLiveSessionWhen(iso?: string | null): string | null {
-  if (!iso) {
-    return null;
-  }
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) {
-    return null;
-  }
-  try {
-    return new Intl.DateTimeFormat(undefined, {
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
-    }).format(date);
-  } catch {
-    return date.toLocaleString();
-  }
-}
-
-function sessionReplayUrl(session: CoachLiveSession): string {
-  return (session.replay_url || session.recording_url || "").trim();
-}
-
-function sortPastLiveSessions(sessions: CoachLiveSession[]): CoachLiveSession[] {
-  const seen = new Set<string>();
-  return sessions
-    .filter((session) => {
-      const status = (session.status || "").toLowerCase();
-      if (status === "cancelled" || status === "scheduled") {
-        return false;
-      }
-      if (!(status === "ended" || status === "replay" || Boolean(session.ended_at))) {
-        return false;
-      }
-      if (!session.id || seen.has(session.id)) {
-        return false;
-      }
-      seen.add(session.id);
-      return true;
-    })
-    .sort((a, b) => {
-      const aTime = new Date(a.ended_at || a.started_at || a.scheduled_start_at || 0).getTime();
-      const bTime = new Date(b.ended_at || b.started_at || b.scheduled_start_at || 0).getTime();
-      return bTime - aTime;
-    });
-}
-
-function liveSessionRowTitle(session: CoachLiveSession): string {
-  const raw = (session.title || "").trim();
-  const when = formatLiveSessionWhen(
-    session.ended_at || session.started_at || session.scheduled_start_at,
-  );
-  const isGeneric = !raw || /^live coaching$/i.test(raw);
-  if (isGeneric) {
-    return when ? `Coaching call · ${when}` : "Coaching call";
-  }
-  return when ? `${raw} · ${when}` : raw;
-}
-
-function CoachVideoLibraryPanel({
-  sessions,
-  onUpdated,
-}: {
-  sessions: CoachLiveSession[];
-  onUpdated: () => void;
-}) {
-  const [showAllNeedsReplay, setShowAllNeedsReplay] = useState(false);
-  const [showInLibrary, setShowInLibrary] = useState(false);
-  const past = sortPastLiveSessions(sessions);
-  const needsReplay = past.filter((session) => !sessionReplayUrl(session));
-  const inLibrary = past.filter((session) => sessionReplayUrl(session));
-  const visibleNeedsReplay = showAllNeedsReplay ? needsReplay : needsReplay.slice(0, 5);
-
-  return (
-    <div>
-      <div className="mb-3 flex items-center justify-between">
-        <h3 className="text-[14px] font-bold" style={{ color: DASHBOARD.text }}>
-          Past calls &amp; recordings
-        </h3>
-      </div>
-
-      {past.length === 0 ? (
-        <div
-          className="rounded-xl border px-5 py-6 text-sm"
-          style={{ borderColor: DASHBOARD.border, background: DASHBOARD.cardDeep, color: DASHBOARD.textSecondary }}
-        >
-          After you end a live call, paste a replay link here so members can watch anything they
-          missed.
-        </div>
-      ) : (
-        <div
-          className="overflow-hidden rounded-xl border"
-          style={{ borderColor: DASHBOARD.border, background: DASHBOARD.cardDeep }}
-        >
-          {visibleNeedsReplay.map((session) => (
-            <CoachReplayRow key={session.id} session={session} onUpdated={onUpdated} />
-          ))}
-          {needsReplay.length > 5 ? (
-            <button
-              type="button"
-              onClick={() => setShowAllNeedsReplay((open) => !open)}
-              className="w-full border-t px-5 py-3 text-left text-xs font-semibold"
-              style={{ borderColor: DASHBOARD.borderSubtle, color: DASHBOARD.accentSoft }}
-            >
-              {showAllNeedsReplay
-                ? "Show fewer"
-                : `Show all ${needsReplay.length} calls needing a link`}
-            </button>
-          ) : null}
-          {needsReplay.length === 0 ? (
-            <p className="px-5 py-4 text-sm" style={{ color: DASHBOARD.textSecondary }}>
-              All recent calls are in the library. Members can watch them in the app.
-            </p>
-          ) : null}
-          {inLibrary.length > 0 ? (
-            <>
-              <button
-                type="button"
-                onClick={() => setShowInLibrary((open) => !open)}
-                className="w-full border-t px-5 py-3 text-left text-xs font-semibold"
-                style={{ borderColor: DASHBOARD.borderSubtle, color: DASHBOARD.textMuted }}
-              >
-                {showInLibrary ? "Hide" : "Show"} {inLibrary.length} call
-                {inLibrary.length === 1 ? "" : "s"} already in library
-              </button>
-              {showInLibrary
-                ? inLibrary.map((session) => (
-                    <CoachReplayRow key={session.id} session={session} onUpdated={onUpdated} />
-                  ))
-                : null}
-            </>
-          ) : null}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function CoachReplayRow({
-  session,
-  onUpdated,
-}: {
-  session: CoachLiveSession;
-  onUpdated: () => void;
-}) {
-  const existing = sessionReplayUrl(session);
-  const [url, setUrl] = useState(existing);
-  const [editing, setEditing] = useState(!existing);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
-
-  useEffect(() => {
-    const next = sessionReplayUrl(session);
-    setUrl(next);
-    setSaved(false);
-    setError(null);
-    setEditing(!next);
-  }, [session.id, session.replay_url, session.recording_url]);
-
-  const save = async () => {
-    const next = url.trim();
-    if (!next) {
-      setError("Paste a replay URL first.");
-      return;
-    }
-    setSaving(true);
-    setError(null);
-    setSaved(false);
-    try {
-      await updateCoachLiveSession(session.id, { replay_url: next });
-      setSaved(true);
-      setEditing(false);
-      onUpdated();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save replay link.");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <div
-      className="flex items-center gap-4 border-t px-5 py-3.5 first:border-t-0"
-      style={{ borderColor: DASHBOARD.borderSubtle }}
-    >
-      <span
-        className="flex h-[38px] w-[52px] shrink-0 items-center justify-center rounded-lg"
-        style={{ background: DASHBOARD.elevated }}
-      >
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={DASHBOARD.textMuted} strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-          <polygon points="6 3 20 12 6 21 6 3" />
-        </svg>
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-[13.5px] font-bold" style={{ color: DASHBOARD.text }}>
-          {liveSessionRowTitle(session)}
-        </p>
-        {editing || !existing ? (
-          <div className="mt-1.5 flex flex-col gap-2 sm:flex-row">
-            <input
-              type="url"
-              value={url}
-              onChange={(e) => {
-                setUrl(e.target.value);
-                setSaved(false);
-              }}
-              placeholder="https://… replay or recording link"
-              className="min-w-0 flex-1 rounded-lg border px-3 py-1.5 text-xs outline-none"
-              style={{ borderColor: DASHBOARD.border, background: DASHBOARD.card, color: DASHBOARD.text }}
-            />
-            <button
-              type="button"
-              onClick={() => void save()}
-              disabled={saving}
-              className="shrink-0 rounded-lg px-3 py-1.5 text-xs font-bold text-black disabled:opacity-60"
-              style={{ background: DASHBOARD.accent }}
-            >
-              {saving ? "Saving…" : existing ? "Update" : "Add to library"}
-            </button>
-          </div>
-        ) : (
-          <p className="mt-0.5 truncate text-xs" style={{ color: DASHBOARD.textSecondary }}>
-            {existing}
-          </p>
-        )}
-        {error ? <p className="mt-1.5 text-xs text-red-400">{error}</p> : null}
-        {saved ? <p className="mt-1.5 text-xs text-emerald-400">Saved — members can watch this now.</p> : null}
-      </div>
-      <span
-        className="shrink-0 rounded-md px-2.5 py-1 text-[11px] font-bold"
-        style={
-          existing
-            ? { background: DASHBOARD.greenBg, color: DASHBOARD.green }
-            : { background: DASHBOARD.yellowBg, color: DASHBOARD.yellow }
-        }
-      >
-        {existing ? "In library" : "Needs link"}
-      </span>
-      {existing && !editing ? (
-        <button
-          type="button"
-          onClick={() => setEditing(true)}
-          className="shrink-0 rounded-lg border px-3 py-1.5 text-xs font-semibold"
-          style={{ borderColor: DASHBOARD.borderStrong, color: DASHBOARD.text }}
-        >
-          Edit link
-        </button>
-      ) : null}
     </div>
   );
 }
