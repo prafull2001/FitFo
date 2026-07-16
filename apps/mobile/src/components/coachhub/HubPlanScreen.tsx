@@ -241,7 +241,7 @@ export function HubPlanScreen({
           embedded ? s.contentEmbedded : null,
           // In-flow coaching nav needs a short pad; floating shell keeps the old inset.
           { paddingBottom: embedded ? COACHING_PAGE.scrollBottom : tabBarScrollPad },
-        ]
+        ]}
         showsVerticalScrollIndicator={false}
       >
         {presalePreview && presaleLaunchAt ? (

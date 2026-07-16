@@ -7,6 +7,9 @@ import {
   StyleSheet,
   View,
 } from "react-native";
+import DateTimePicker, {
+  type DateTimePickerEvent,
+} from "@react-native-community/datetimepicker";
 import { Text } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -16,21 +19,38 @@ import { toIsoDate } from "../lib/workoutCalendarDates";
 import { F } from "../lib/fonts";
 import { getTheme, type ThemeMode } from "../theme";
 
+export interface WorkoutTimingResult {
+  completedAtIso: string;
+  /** Undefined when the original workout had no started_at to anchor a start time. */
+  startedAtIso?: string;
+}
+
 interface LogDateEditModalProps {
-  initialIso: string;
+  initialCompletedAtIso: string;
+  /** Null/undefined when the workout has no recorded start time. */
+  initialStartedAtIso?: string | null;
   isSaving?: boolean;
   onCancel: () => void;
-  onSave: (nextIso: string) => void | Promise<void>;
+  onSave: (result: WorkoutTimingResult) => void | Promise<void>;
   themeMode?: ThemeMode;
   visible: boolean;
   workoutTitle?: string | null;
+  /**
+   * "full" (default): edit day + start/end time, with a live duration preview.
+   * "dateOnly": just move the calendar day, preserving the existing
+   * time-of-day — for screens (e.g. CompletedWorkoutEditScreen) that already
+   * have their own dedicated start-time/duration fields.
+   */
+  mode?: "full" | "dateOnly";
 }
+
+type ActivePicker = "start" | "end" | null;
 
 function isoFromDate(date: Date): string {
   return toIsoDate(date);
 }
 
-function parseIsoToDate(iso: string): Date {
+function parseIsoToDay(iso: string): Date {
   const parsed = new Date(iso);
   if (Number.isNaN(parsed.getTime())) {
     return new Date();
@@ -39,58 +59,143 @@ function parseIsoToDate(iso: string): Date {
   return parsed;
 }
 
-function mergeDateWithExistingTime(sourceIso: string, selectedIso: string) {
-  const source = new Date(sourceIso);
-  const [year, month, day] = selectedIso.split("-").map(Number);
-  const next = new Date(year, month - 1, day);
-  if (Number.isNaN(next.getTime())) {
-    return null;
+function parseIsoToTime(iso: string | null | undefined, fallback: Date): Date {
+  if (iso?.trim()) {
+    const parsed = new Date(iso);
+    if (!Number.isNaN(parsed.getTime())) {
+      return parsed;
+    }
   }
-  next.setHours(
-    Number.isNaN(source.getTime()) ? 12 : source.getHours(),
-    Number.isNaN(source.getTime()) ? 0 : source.getMinutes(),
-    Number.isNaN(source.getTime()) ? 0 : source.getSeconds(),
-    Number.isNaN(source.getTime()) ? 0 : source.getMilliseconds(),
-  );
-  if (next.getTime() > Date.now()) {
-    return null;
+  return fallback;
+}
+
+/** Combine a calendar day with a time-of-day into one Date. */
+function combine(day: Date, time: Date): Date {
+  const next = new Date(day);
+  next.setHours(time.getHours(), time.getMinutes(), 0, 0);
+  return next;
+}
+
+function formatTime(date: Date): string {
+  return date.toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+function formatDuration(seconds: number): string {
+  if (seconds <= 0) {
+    return "0m";
   }
-  return next.toISOString();
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.round((seconds % 3600) / 60);
+  if (hours <= 0) {
+    return `${minutes}m`;
+  }
+  if (minutes <= 0) {
+    return `${hours}h`;
+  }
+  return `${hours}h ${minutes}m`;
 }
 
 export function LogDateEditModal({
-  initialIso,
+  initialCompletedAtIso,
+  initialStartedAtIso,
   isSaving = false,
   onCancel,
   onSave,
   themeMode = "dark",
   visible,
   workoutTitle,
+  mode = "full",
 }: LogDateEditModalProps) {
   const insets = useDeviceInsets();
   const theme = getTheme(themeMode);
   const styles = useMemo(() => createStyles(theme), [theme]);
-  const initialSelectedIso = useMemo(() => isoFromDate(parseIsoToDate(initialIso)), [initialIso]);
-  const [selectedIso, setSelectedIso] = useState(initialSelectedIso);
+  const isDateOnly = mode === "dateOnly";
+
+  const [selectedIso, setSelectedIso] = useState(() =>
+    isoFromDate(parseIsoToDay(initialCompletedAtIso)),
+  );
+  const [startTime, setStartTime] = useState(() =>
+    parseIsoToTime(initialStartedAtIso, new Date(initialCompletedAtIso)),
+  );
+  const [endTime, setEndTime] = useState(() => new Date(initialCompletedAtIso));
+  const [activePicker, setActivePicker] = useState<ActivePicker>(null);
   const [error, setError] = useState<string | null>(null);
+  const hasStartTime = !isDateOnly && Boolean(initialStartedAtIso?.trim());
 
   useEffect(() => {
     if (!visible) {
+      setActivePicker(null);
       return;
     }
-    setSelectedIso(isoFromDate(parseIsoToDate(initialIso)));
+    setSelectedIso(isoFromDate(parseIsoToDay(initialCompletedAtIso)));
+    setStartTime(parseIsoToTime(initialStartedAtIso, new Date(initialCompletedAtIso)));
+    setEndTime(new Date(initialCompletedAtIso));
     setError(null);
-  }, [initialIso, visible]);
+  }, [initialCompletedAtIso, initialStartedAtIso, visible]);
+
+  const durationSeconds = useMemo(() => {
+    const day = parseIsoToDay(selectedIso);
+    const start = combine(day, startTime);
+    const end = combine(day, endTime);
+    return Math.round((end.getTime() - start.getTime()) / 1000);
+  }, [selectedIso, startTime, endTime]);
+
+  const handleTimeChange = (
+    which: "start" | "end",
+    event: DateTimePickerEvent,
+    picked: Date | undefined,
+  ) => {
+    // Android's imperative dialog fires "dismissed" with no date on cancel;
+    // iOS's inline spinner never dismisses on its own.
+    if (Platform.OS === "android") {
+      setActivePicker(null);
+    }
+    if (event.type === "dismissed" || !picked) {
+      return;
+    }
+    if (which === "start") {
+      setStartTime(picked);
+    } else {
+      setEndTime(picked);
+    }
+  };
 
   const handleSave = async () => {
-    const nextIso = mergeDateWithExistingTime(initialIso, selectedIso);
-    if (!nextIso) {
-      setError("Pick a valid date that is not in the future.");
+    const day = parseIsoToDay(selectedIso);
+
+    if (isDateOnly) {
+      // Just relocate the day; keep the original time-of-day untouched — the
+      // caller (e.g. CompletedWorkoutEditScreen) edits time separately.
+      const completed = combine(day, new Date(initialCompletedAtIso));
+      if (completed.getTime() > Date.now()) {
+        setError("Pick a date that is not in the future.");
+        return;
+      }
+      setError(null);
+      await onSave({ completedAtIso: completed.toISOString() });
+      return;
+    }
+
+    const completed = combine(day, endTime);
+    const started = hasStartTime ? combine(day, startTime) : null;
+
+    if (completed.getTime() > Date.now()) {
+      setError("End time can't be in the future.");
+      return;
+    }
+    if (started && started.getTime() >= completed.getTime()) {
+      setError("Start time must be before the end time.");
       return;
     }
 
     setError(null);
-    await onSave(nextIso);
+    await onSave({
+      completedAtIso: completed.toISOString(),
+      startedAtIso: started ? started.toISOString() : undefined,
+    });
   };
 
   return (
@@ -120,7 +225,9 @@ export function LogDateEditModal({
           >
             <Ionicons color={theme.colors.textPrimary} name="close" size={22} />
           </Pressable>
-          <Text style={styles.headerTitle}>Change workout date</Text>
+          <Text style={styles.headerTitle}>
+            {isDateOnly ? "Change workout date" : "Edit workout log"}
+          </Text>
           <View style={styles.headerSpacer} />
         </View>
 
@@ -131,7 +238,9 @@ export function LogDateEditModal({
             </Text>
           ) : null}
           <Text style={styles.lead}>
-            Move this session to another day. Time of day stays the same.
+            {isDateOnly
+              ? "Move this session to another day. Time of day stays the same."
+              : "Fix the date, start time, or end time — handy if you forgot to end a session and it logged a bogus duration."}
           </Text>
 
           <MonthCalendarPicker
@@ -139,6 +248,69 @@ export function LogDateEditModal({
             selectedIso={selectedIso}
             themeMode={themeMode}
           />
+
+          {!isDateOnly ? (
+            <>
+              <View style={styles.timeRow}>
+                {hasStartTime ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setActivePicker(activePicker === "start" ? null : "start")}
+                    style={({ pressed }) => [
+                      styles.timeButton,
+                      activePicker === "start" && styles.timeButtonActive,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Text style={styles.timeLabel}>Start</Text>
+                    <Text style={styles.timeValue}>{formatTime(startTime)}</Text>
+                  </Pressable>
+                ) : null}
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setActivePicker(activePicker === "end" ? null : "end")}
+                  style={({ pressed }) => [
+                    styles.timeButton,
+                    activePicker === "end" && styles.timeButtonActive,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Text style={styles.timeLabel}>End</Text>
+                  <Text style={styles.timeValue}>{formatTime(endTime)}</Text>
+                </Pressable>
+              </View>
+
+              {hasStartTime ? (
+                <Text
+                  style={[
+                    styles.durationText,
+                    durationSeconds <= 0 ? styles.errorText : null,
+                  ]}
+                >
+                  Duration: {durationSeconds > 0 ? formatDuration(durationSeconds) : "—"}
+                </Text>
+              ) : null}
+
+              {activePicker === "start" ? (
+                <DateTimePicker
+                  display={Platform.OS === "ios" ? "spinner" : "default"}
+                  mode="time"
+                  onChange={(event, picked) => handleTimeChange("start", event, picked)}
+                  themeVariant={themeMode}
+                  value={startTime}
+                />
+              ) : null}
+              {activePicker === "end" ? (
+                <DateTimePicker
+                  display={Platform.OS === "ios" ? "spinner" : "default"}
+                  mode="time"
+                  onChange={(event, picked) => handleTimeChange("end", event, picked)}
+                  themeVariant={themeMode}
+                  value={endTime}
+                />
+              ) : null}
+            </>
+          ) : null}
 
           {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
@@ -155,7 +327,9 @@ export function LogDateEditModal({
             {isSaving ? (
               <ActivityIndicator color={theme.colors.surface} size="small" />
             ) : (
-              <Text style={styles.saveButtonText}>Save date</Text>
+              <Text style={styles.saveButtonText}>
+                {isDateOnly ? "Save date" : "Save"}
+              </Text>
             )}
           </Pressable>
         </View>
@@ -214,6 +388,41 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: F.medium,
       fontSize: 14,
       lineHeight: 21,
+      textAlign: "center",
+    },
+    timeRow: {
+      flexDirection: "row",
+      gap: 10,
+    },
+    timeButton: {
+      alignItems: "center",
+      backgroundColor: theme.colors.surfaceMuted,
+      borderColor: theme.colors.borderSoft,
+      borderRadius: 14,
+      borderWidth: 1,
+      flex: 1,
+      gap: 4,
+      paddingVertical: 12,
+    },
+    timeButtonActive: {
+      borderColor: theme.colors.primary,
+    },
+    timeLabel: {
+      color: theme.colors.textSecondary,
+      fontFamily: F.medium,
+      fontSize: 12,
+      textTransform: "uppercase",
+      letterSpacing: 0.4,
+    },
+    timeValue: {
+      color: theme.colors.textPrimary,
+      fontFamily: F.bold,
+      fontSize: 18,
+    },
+    durationText: {
+      color: theme.colors.textSecondary,
+      fontFamily: F.medium,
+      fontSize: 13,
       textAlign: "center",
     },
     errorText: {

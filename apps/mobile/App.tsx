@@ -10690,6 +10690,13 @@ export default function App() {
       ) : null}
 
       <HubFullScreenPage
+        onSwipeBack={() => {
+          setIsSavedLibraryVisible(false);
+          if (hubTourStep === "library_demo") {
+            setHubTourStep("saved_card");
+            setHubTourCoachRect(null);
+          }
+        }}
         themeMode={themeMode}
         visible={hubQuickAccessBaseVisible && isSavedLibraryVisible}
       >
@@ -10746,6 +10753,7 @@ export default function App() {
 
       {storedCustomProgram ? (
         <HubFullScreenPage
+          onSwipeBack={() => setIsCustomProgramVisible(false)}
           themeMode={themeMode}
           visible={hubQuickAccessBaseVisible && isCustomProgramVisible}
         >
@@ -10767,6 +10775,7 @@ export default function App() {
       ) : null}
 
       <HubFullScreenPage
+        onSwipeBack={() => setHubSubpage(null)}
         themeMode={themeMode}
         visible={hubQuickAccessBaseVisible && hubSubpage === "progress"}
       >
@@ -10824,6 +10833,7 @@ export default function App() {
       </HubFullScreenPage>
 
       <HubFullScreenPage
+        onSwipeBack={() => setHubSubpage("progress")}
         themeMode={themeMode}
         visible={hubQuickAccessBaseVisible && hubSubpage === "workout-history"}
       >
@@ -10837,6 +10847,7 @@ export default function App() {
 
       {currentUser ? (
         <HubFullScreenPage
+          onSwipeBack={() => setHubSubpage(null)}
           themeMode={themeMode}
           visible={hubQuickAccessBaseVisible && hubSubpage === "recovery"}
         >

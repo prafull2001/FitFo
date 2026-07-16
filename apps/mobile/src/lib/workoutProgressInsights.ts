@@ -331,6 +331,148 @@ export function findSessionWeightPr(
   return detail;
 }
 
+function buildPriorMaxWeightByExercise(
+  priorWorkouts: readonly CompletedWorkoutRecord[],
+): Map<string, number> {
+  const maxWeightByExercise = new Map<string, number>();
+
+  for (const workout of priorWorkouts) {
+    for (const exercise of workout.exercises ?? []) {
+      const exerciseKey = normalizeExerciseKeyForLiftHistory(exercise.name);
+      if (!exerciseKey) {
+        continue;
+      }
+
+      for (const set of exercise.sets ?? []) {
+        if (!set.completed || set.skipped) {
+          continue;
+        }
+
+        const weight = parseLoggedNumber(set.loggedWeight);
+        if (weight == null || weight <= 0) {
+          continue;
+        }
+
+        const weightLbs = toWeightLbs(weight, set.weightUnit);
+        maxWeightByExercise.set(
+          exerciseKey,
+          Math.max(maxWeightByExercise.get(exerciseKey) ?? 0, weightLbs),
+        );
+      }
+    }
+  }
+
+  return maxWeightByExercise;
+}
+
+export function findSessionWeightPrFromPriorWorkouts(
+  exercises: ActiveExercisePreview[],
+  priorWorkouts: readonly CompletedWorkoutRecord[],
+): SessionWeightPrDetail | null {
+  const priorMaxWeightByExercise = buildPriorMaxWeightByExercise(priorWorkouts);
+  let best: (SessionWeightPrDetail & { weightDelta: number }) | null = null;
+
+  for (const exercise of exercises ?? []) {
+    const exerciseKey = normalizeExerciseKeyForLiftHistory(exercise.name);
+    if (!exerciseKey) {
+      continue;
+    }
+
+    for (const set of exercise.sets ?? []) {
+      if (!set.completed || set.skipped) {
+        continue;
+      }
+
+      const weight = parseLoggedNumber(set.loggedWeight);
+      const reps = parseLoggedNumber(set.loggedReps);
+      if (weight == null || weight <= 0) {
+        continue;
+      }
+
+      const weightLbs = toWeightLbs(weight, set.weightUnit);
+      const priorMaxWeightLbs = priorMaxWeightByExercise.get(exerciseKey) ?? 0;
+      if (weightLbs <= priorMaxWeightLbs) {
+        continue;
+      }
+
+      const roundedReps = reps != null && reps > 0 ? Math.round(reps) : set.targetReps ?? 0;
+      const candidate: SessionWeightPrDetail & { weightDelta: number } = {
+        exerciseName: exercise.name,
+        displayWeight: weight,
+        weightUnit: set.weightUnit ?? "lb",
+        reps: Math.max(0, roundedReps),
+        priorMaxWeightLbs,
+        weightDelta: weightLbs - priorMaxWeightLbs,
+      };
+
+      if (!best || candidate.weightDelta > best.weightDelta) {
+        best = candidate;
+      }
+    }
+  }
+
+  if (!best) {
+    return null;
+  }
+
+  const { weightDelta: _weightDelta, ...detail } = best;
+  return detail;
+}
+
+export function buildSessionProgressInsights(args: {
+  workout: CompletedWorkoutRecord;
+  priorWorkouts: readonly CompletedWorkoutRecord[];
+}): WorkoutProgressInsight[] {
+  const { workout, priorWorkouts } = args;
+  const insights: WorkoutProgressInsight[] = [];
+
+  const setCount = countLoggedSets(workout.exercises ?? []);
+  if (setCount > 0) {
+    insights.push({
+      kind: "sets_completed",
+      message: `You completed ${setCount} ${setCount === 1 ? "set" : "sets"} in this session.`,
+    });
+  }
+
+  const priorComparable = findPriorComparableWorkout(workout, priorWorkouts);
+  if (priorComparable) {
+    const currentVolume = getCompletedWorkoutVolume(workout.exercises ?? []);
+    const priorVolume = getCompletedWorkoutVolume(priorComparable.exercises ?? []);
+    if (currentVolume > 0 && priorVolume > 0) {
+      const deltaPct = Math.round(
+        ((currentVolume - priorVolume) / priorVolume) * 100,
+      );
+      if (deltaPct >= 3) {
+        insights.push({
+          kind: "volume_vs_previous",
+          message: `You did ${deltaPct}% more volume than ${getComparisonDayLabel(workout)}.`,
+        });
+      }
+    }
+  }
+
+  const repPr = findSessionRepPr(workout.exercises ?? [], priorWorkouts, []);
+  const weightPr = findSessionWeightPrFromPriorWorkouts(
+    workout.exercises ?? [],
+    priorWorkouts,
+  );
+
+  if (repPr) {
+    insights.push({
+      kind: "rep_pr",
+      message: formatRepPrMessage(repPr),
+    });
+  }
+  if (weightPr) {
+    insights.push({
+      kind: "weight_pr",
+      message: formatWeightPrMessage(weightPr),
+    });
+  }
+
+  return insights;
+}
+
 export function formatRepPrMessage(detail: SessionRepPrDetail): string {
   const weightLabel =
     detail.displayWeight > 0

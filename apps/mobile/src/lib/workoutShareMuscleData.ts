@@ -102,6 +102,54 @@ export interface ShareExerciseLine {
   setCount: number;
 }
 
+export interface WorkoutMuscleSplitRow {
+  group: ShareRadarGroup;
+  percent: number;
+}
+
+export function buildWorkoutMuscleSplitRows(
+  exercises: readonly ActiveExercisePreview[],
+): WorkoutMuscleSplitRow[] {
+  const counts: Record<ShareRadarGroup, number> = {
+    Back: 0,
+    Legs: 0,
+    Chest: 0,
+    Arms: 0,
+    Core: 0,
+    Shoulders: 0,
+  };
+
+  for (const exercise of exercises) {
+    let completedSets = 0;
+    for (const set of exercise.sets) {
+      if (set.completed && !set.skipped) {
+        completedSets += 1;
+      }
+    }
+    if (completedSets <= 0) {
+      continue;
+    }
+
+    const { primaryMuscleGroup } = normalizeExerciseForAnalytics(exercise.name);
+    const mapped = mapAnalyticsGroup(primaryMuscleGroup);
+    if (mapped) {
+      counts[mapped] += completedSets;
+    }
+  }
+
+  const totalSets = SHARE_RADAR_GROUPS.reduce((sum, group) => sum + counts[group], 0);
+  if (totalSets <= 0) {
+    return [];
+  }
+
+  return SHARE_RADAR_GROUPS.map((group) => ({
+    group,
+    percent: Math.round((counts[group] / totalSets) * 100),
+  }))
+    .filter((row) => row.percent > 0)
+    .sort((left, right) => right.percent - left.percent);
+}
+
 export function buildShareExerciseLines(
   exercises: readonly ActiveExercisePreview[],
 ): ShareExerciseLine[] {

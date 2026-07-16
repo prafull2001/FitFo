@@ -60,9 +60,9 @@ function formatCompactDuration(totalSeconds: number): string {
   const hours = Math.floor(safeSeconds / 3600);
   const minutes = Math.floor((safeSeconds % 3600) / 60);
   if (hours > 0) {
-    return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
+    return minutes > 0 ? `${hours}h ${minutes}min` : `${hours}h`;
   }
-  return `${Math.max(1, minutes)}m`;
+  return `${Math.max(1, minutes)}min`;
 }
 
 function buildSnapshotLookup(
@@ -231,6 +231,81 @@ export function sessionPersonalRecordCount(
   return count;
 }
 
+function buildPriorMaxWeightByExercise(
+  priorWorkouts: readonly CompletedWorkoutRecord[],
+): Map<string, number> {
+  const maxWeightByExercise = new Map<string, number>();
+
+  for (const workout of priorWorkouts) {
+    for (const exercise of workout.exercises ?? []) {
+      const exerciseKey = normalizeExerciseKeyForLiftHistory(exercise.name);
+      if (!exerciseKey) {
+        continue;
+      }
+
+      for (const set of exercise.sets ?? []) {
+        if (!set.completed || set.skipped) {
+          continue;
+        }
+
+        const weight = parseLoggedNumber(set.loggedWeight);
+        if (weight == null || weight <= 0) {
+          continue;
+        }
+
+        const weightLbs = toWeightLbs(weight, set.weightUnit);
+        maxWeightByExercise.set(
+          exerciseKey,
+          Math.max(maxWeightByExercise.get(exerciseKey) ?? 0, weightLbs),
+        );
+      }
+    }
+  }
+
+  return maxWeightByExercise;
+}
+
+/** Count weight PRs using only workouts completed before the session being viewed. */
+export function sessionPersonalRecordCountFromPriorWorkouts(
+  exercises: ActiveExercisePreview[],
+  priorWorkouts: readonly CompletedWorkoutRecord[],
+): number {
+  const priorMaxWeightByExercise = buildPriorMaxWeightByExercise(priorWorkouts);
+  let count = 0;
+
+  for (const exercise of exercises) {
+    const exerciseKey = normalizeExerciseKeyForLiftHistory(exercise.name);
+    if (!exerciseKey) {
+      continue;
+    }
+
+    let exerciseHasPR = false;
+    for (const set of exercise.sets) {
+      if (!set.completed || set.skipped) {
+        continue;
+      }
+
+      const weight = parseLoggedNumber(set.loggedWeight);
+      if (weight == null || weight <= 0) {
+        continue;
+      }
+
+      const weightLbs = toWeightLbs(weight, set.weightUnit);
+      const priorMax = priorMaxWeightByExercise.get(exerciseKey) ?? 0;
+      if (weightLbs > priorMax) {
+        exerciseHasPR = true;
+        break;
+      }
+    }
+
+    if (exerciseHasPR) {
+      count += 1;
+    }
+  }
+
+  return count;
+}
+
 export function buildWorkoutShareStats(
   workout: CompletedWorkoutRecord,
   durationSec: number,
@@ -246,7 +321,7 @@ export function buildWorkoutShareStats(
     title: workout.title?.trim() || "Workout complete",
     durationLabel: formatCompactDuration(durationSec),
     volumeLabel:
-      volume > 0 ? `${Math.round(volume).toLocaleString()} lb` : null,
+      volume > 0 ? `${volume.toLocaleString(undefined, { maximumFractionDigits: 1 })} lbs` : null,
     setsLabel: `${setCount} ${setCount === 1 ? "set" : "sets"}`,
     topLift,
     highlightSets,

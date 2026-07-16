@@ -17,6 +17,7 @@ import {
   getCompletedWorkoutSetCount,
   getRoutineDisplayTitle,
 } from "../lib/fitfo";
+import { useScreenTopInset } from "../lib/appInsets";
 import { FREE_HISTORY_SESSIONS } from "../lib/freemium";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { F } from "../lib/fonts";
@@ -85,6 +86,7 @@ export function WorkoutHistoryTimelineScreen({
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const tabBarScrollPad = useTabBarScrollPadding();
+  const topInset = useScreenTopInset(8);
   const { isPro, promptUpgrade } = useEntitlements();
 
   const groups = useMemo(() => groupWorkoutsByMonth(workouts), [workouts]);
@@ -96,7 +98,7 @@ export function WorkoutHistoryTimelineScreen({
     <ScrollView
       contentContainerStyle={[
         styles.content,
-        { paddingBottom: tabBarScrollPad, paddingTop: 8 },
+        { paddingBottom: tabBarScrollPad, paddingTop: topInset },
       ]}
       showsVerticalScrollIndicator={false}
       style={styles.container}

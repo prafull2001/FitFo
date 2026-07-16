@@ -118,6 +118,7 @@ export default {
       ],
       "./plugins/withHostInfoPlistVersion.js",
       "./plugins/withIosShareExtensionManualInfoPlist.js",
+      "@react-native-community/datetimepicker",
       [
         "expo-build-properties",
         {

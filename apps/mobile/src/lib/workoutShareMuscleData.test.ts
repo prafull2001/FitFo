@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildShareExerciseLines,
   buildWorkoutMuscleShareData,
+  buildWorkoutMuscleSplitRows,
 } from "./workoutShareMuscleData";
 import type { ActiveExercisePreview } from "../types";
 
@@ -62,5 +63,14 @@ describe("buildWorkoutMuscleShareData", () => {
     expect(data.radarValues.Back).toBeGreaterThan(0);
     expect(data.radarValues.Legs).toBeGreaterThan(0);
     expect(data.bodySlugs.length).toBeGreaterThan(0);
+  });
+});
+
+describe("buildWorkoutMuscleSplitRows", () => {
+  it("returns percentage rows sorted by share of completed sets", () => {
+    const rows = buildWorkoutMuscleSplitRows(sampleExercises);
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows[0]?.percent).toBeGreaterThan(0);
+    expect(rows.reduce((sum, row) => sum + row.percent, 0)).toBe(100);
   });
 });

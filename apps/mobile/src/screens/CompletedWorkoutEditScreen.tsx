@@ -436,11 +436,12 @@ export function CompletedWorkoutEditScreen({
       </ScrollView>
 
       <LogDateEditModal
-        initialIso={completedAt}
+        initialCompletedAtIso={completedAt}
         isSaving={isSaving}
+        mode="dateOnly"
         onCancel={() => setIsDateEditorVisible(false)}
-        onSave={async (nextIso) => {
-          setCompletedAt(nextIso);
+        onSave={async (result) => {
+          setCompletedAt(result.completedAtIso);
           setIsDateEditorVisible(false);
         }}
         themeMode={themeMode}

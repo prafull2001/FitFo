@@ -13,18 +13,29 @@ import { usePostHog } from "posthog-react-native";
 
 import { DeleteHistoryWorkoutConfirmModal } from "../components/DeleteHistoryWorkoutConfirmModal";
 import { FitFoScoreBreakdownSheet } from "../components/workout/FitFoScoreBreakdownSheet";
+import { WorkoutMuscleSplitCard } from "../components/workout/WorkoutMuscleSplitCard";
+import { WorkoutSessionProgressCard } from "../components/workout/WorkoutSessionProgressCard";
+import { WorkoutSessionStatsCard } from "../components/workout/WorkoutSessionStatsCard";
 import { WorkoutStatsCarousel } from "../components/workout/WorkoutStatsCarousel";
 import { PersonalizedRecoveryTipsSheet } from "../components/workout/PersonalizedRecoveryTipsSheet";
 import { InlineEditableText } from "../components/InlineEditableText";
-import { LogDateEditModal } from "../components/LogDateEditModal";
+import {
+  LogDateEditModal,
+  type WorkoutTimingResult,
+} from "../components/LogDateEditModal";
 import { WorkoutExercisesModal } from "../components/workout/WorkoutExercisesModal";
 import {
   formatCompletedWorkoutDate,
   getCompletedWorkoutDurationSeconds,
-  getCompletedWorkoutMeta,
   getCreatorDisplayLabel,
   getRoutineDisplayTitle,
 } from "../lib/fitfo";
+import { buildSessionProgressInsights } from "../lib/workoutProgressInsights";
+import {
+  buildWorkoutShareStats,
+  sessionPersonalRecordCountFromPriorWorkouts,
+} from "../lib/workoutShareStats";
+import { buildWorkoutMuscleSplitRows } from "../lib/workoutShareMuscleData";
 import { resolveFitFoWorkoutScoreFromRecord } from "../lib/fitfoWorkoutScore";
 import { buildPostWorkoutRecoveryPlan, buildPersonalizedRecoveryPlan } from "../lib/workoutRecoveryTips";
 import { energySummaryFromStoredCalories } from "../lib/workoutEnergyEstimate";
@@ -79,26 +90,22 @@ function formatSourceUrl(sourceUrl: string) {
   }
 }
 
-function shiftStartedAtForCompletedDate(
-  startedAt: string | null | undefined,
-  nextCompletedAt: string,
-): string | undefined {
-  if (!startedAt?.trim()) {
-    return undefined;
+function getPriorWorkoutsBefore(
+  workout: CompletedWorkoutRecord,
+  priorWorkouts: readonly CompletedWorkoutRecord[],
+): CompletedWorkoutRecord[] {
+  const currentTime = new Date(workout.completed_at).getTime();
+  if (!Number.isFinite(currentTime)) {
+    return [...priorWorkouts];
   }
-  const started = new Date(startedAt);
-  const nextCompleted = new Date(nextCompletedAt);
-  if (Number.isNaN(started.getTime()) || Number.isNaN(nextCompleted.getTime())) {
-    return startedAt;
-  }
-  const shifted = new Date(nextCompleted);
-  shifted.setHours(
-    started.getHours(),
-    started.getMinutes(),
-    started.getSeconds(),
-    started.getMilliseconds(),
-  );
-  return shifted.toISOString();
+
+  return priorWorkouts.filter((record) => {
+    if (record.id === workout.id) {
+      return false;
+    }
+    const time = new Date(record.completed_at).getTime();
+    return Number.isFinite(time) && time < currentTime;
+  });
 }
 
 export function WorkoutSummaryScreen({
@@ -126,7 +133,35 @@ export function WorkoutSummaryScreen({
   const tabBarScrollPad = useTabBarScrollPadding();
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
-  const meta = getCompletedWorkoutMeta(workout);
+  const durationSec = getCompletedWorkoutDurationSeconds(workout) ?? 0;
+  const priorWorkoutsBefore = useMemo(
+    () => getPriorWorkoutsBefore(workout, priorWorkouts),
+    [priorWorkouts, workout],
+  );
+  const sessionStats = useMemo(() => {
+    const stats = buildWorkoutShareStats(workout, durationSec, liftSnapshots);
+    const prCount = sessionPersonalRecordCountFromPriorWorkouts(
+      workout.exercises,
+      priorWorkoutsBefore,
+    );
+    return {
+      ...stats,
+      hasPersonalRecord: prCount > 0,
+      prCount,
+    };
+  }, [durationSec, liftSnapshots, priorWorkoutsBefore, workout]);
+  const muscleSplitRows = useMemo(
+    () => buildWorkoutMuscleSplitRows(workout.exercises),
+    [workout.exercises],
+  );
+  const sessionProgressInsights = useMemo(
+    () =>
+      buildSessionProgressInsights({
+        workout,
+        priorWorkouts: priorWorkoutsBefore,
+      }),
+    [priorWorkoutsBefore, workout],
+  );
   const displayTitle = getRoutineDisplayTitle({
     sourceUrl: workout.source_url,
     title: workout.title,
@@ -190,15 +225,22 @@ export function WorkoutSummaryScreen({
     }
   };
 
-  const handleSaveCompletedDate = async (nextCompletedAt: string) => {
-    if (!onUpdateWorkout || nextCompletedAt === workout.completed_at) {
+  const handleSaveWorkoutTiming = async (result: WorkoutTimingResult) => {
+    if (!onUpdateWorkout) {
+      setIsDateEditorVisible(false);
+      return;
+    }
+    const completedChanged = result.completedAtIso !== workout.completed_at;
+    const startedChanged =
+      Boolean(result.startedAtIso) && result.startedAtIso !== workout.started_at;
+    if (!completedChanged && !startedChanged) {
       setIsDateEditorVisible(false);
       return;
     }
     try {
       await onUpdateWorkout({
-        completed_at: nextCompletedAt,
-        started_at: shiftStartedAtForCompletedDate(workout.started_at, nextCompletedAt),
+        completed_at: result.completedAtIso,
+        ...(result.startedAtIso ? { started_at: result.startedAtIso } : {}),
       });
       posthog.capture("completed_workout_date_changed", { workout_id: workout.id });
       setIsDateEditorVisible(false);
@@ -298,20 +340,16 @@ export function WorkoutSummaryScreen({
         </View>
 
         <View style={styles.heroStatsRow}>
-          <View style={styles.heroStatBox}>
-            <Text style={styles.heroStatLabel}>{meta.heroStatLeftLabel}</Text>
-            <Text numberOfLines={1} style={styles.heroStatValue}>
-              {meta.metaLeft}
-            </Text>
-          </View>
-          <View style={styles.heroStatBox}>
-            <Text style={styles.heroStatLabel}>{meta.heroStatRightLabel}</Text>
-            <Text numberOfLines={1} style={styles.heroStatValue}>
-              {meta.metaRight}
-            </Text>
-          </View>
+          <WorkoutSessionStatsCard stats={sessionStats} themeMode={themeMode} />
         </View>
       </View>
+
+      <WorkoutMuscleSplitCard rows={muscleSplitRows} themeMode={themeMode} />
+
+      <WorkoutSessionProgressCard
+        insights={sessionProgressInsights}
+        themeMode={themeMode}
+      />
 
       {onScheduleAgain ? (
           <Pressable
@@ -388,10 +426,11 @@ export function WorkoutSummaryScreen({
     </ScrollView>
 
     <LogDateEditModal
-      initialIso={workout.completed_at}
+      initialCompletedAtIso={workout.completed_at}
+      initialStartedAtIso={workout.started_at}
       isSaving={isUpdating}
       onCancel={() => setIsDateEditorVisible(false)}
-      onSave={handleSaveCompletedDate}
+      onSave={handleSaveWorkoutTiming}
       themeMode={themeMode}
       visible={isDateEditorVisible}
       workoutTitle={workout.title}
@@ -529,37 +568,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontWeight: "600",
     },
     heroStatsRow: {
-      flexDirection: "row",
-      gap: 8,
-    },
-    heroStatBox: {
-      flex: 1,
-      minWidth: 0,
-      alignItems: "flex-start",
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 255, 255, 0.04)"
-          : theme.colors.surfaceMuted,
-      borderColor: theme.colors.borderSoft,
-      borderRadius: 14,
-      borderWidth: StyleSheet.hairlineWidth,
-      gap: 4,
-      paddingHorizontal: 12,
-      paddingVertical: 12,
-    },
-    heroStatLabel: {
-      color: theme.colors.textMuted,
-      fontSize: 10,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
-      letterSpacing: 0.4,
-      textTransform: "uppercase",
-    },
-    heroStatValue: {
-      color: theme.colors.textPrimary,
-      fontSize: 14,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
+      alignSelf: "stretch",
     },
     manageCard: {
       borderRadius: 12,
