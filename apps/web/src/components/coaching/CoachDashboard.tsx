@@ -34,9 +34,7 @@ import { CoachingClientPreview, buildCoachSettingsPreviewInput, type SalesPagePr
 import { AddClientModal } from "./AddClientModal";
 import { CoachCommunityDuoPanel, type DuoPanelCoach } from "./CoachCommunityDuoPanel";
 import { CoachLoginScreen } from "./CoachLoginScreen";
-import { PersonalWelcomeCard } from "./PersonalWelcomeCard";
 import { findRosterClientMatch, applyWelcomeSentToClients } from "@/lib/coachPersonalWelcome";
-import { inactivityReasonLabel, inactivityReasonsForClient } from "@/lib/coachClientActivity";
 import {
   buildClientWorkoutActivity,
   resolveClientWorkoutDetail,
@@ -110,13 +108,17 @@ import {
 } from "@/lib/agoraCoachLive";
 import { CoachMessagesPanel } from "./CoachMessagesPanel";
 import { CoachOnboarding } from "./CoachOnboarding";
-import { CoachOverviewPanel } from "./CoachOverviewPanel";
 import { LaunchCalendarPanel } from "./LaunchCalendarPanel";
 import { CreatorBrainPanel } from "./CreatorBrainPanel";
 import { ProgramsPanel } from "./ProgramsPanel";
 import { CoachDashboardShell } from "./dashboard/CoachDashboardShell";
 import { GrowthPlaceholder } from "./dashboard/GrowthPlaceholder";
+import { TodayPanel } from "./dashboard/TodayPanel";
+import { ClientsPanel } from "./dashboard/ClientsPanel";
+import { ClientDrawer } from "./dashboard/ClientDrawer";
 import { clientHealth } from "./dashboard/health";
+import { nextAction } from "./dashboard/clientCells";
+import type { AttentionItem } from "./dashboard/attention";
 import { buildNavSections } from "./dashboard/navConfig";
 import { normalizeViewParam, viewToSearchParam, type DashboardView } from "./dashboard/viewKeys";
 import { CoachShareLink } from "./CoachShareLink";
@@ -193,6 +195,7 @@ export function CoachDashboard() {
   const [signingIn, setSigningIn] = useState(false);
   const [selected, setSelected] = useState<CohortClient | null>(null);
   const [selectedLead, setSelectedLead] = useState<CohortLead | null>(null);
+  const [drawerClient, setDrawerClient] = useState<CohortClient | null>(null);
   const [fullRosterClients, setFullRosterClients] = useState<CohortClient[] | null>(null);
   const [view, setView] = useState<DashboardView>("today");
   const [search, setSearch] = useState("");
@@ -523,12 +526,6 @@ export function CoachDashboard() {
     setSelected(client);
   }, []);
 
-  const openLead = useCallback((lead: CohortLead) => {
-    setSelected(null);
-    setProfileInitialTab("intake");
-    setSelectedLead(lead);
-  }, []);
-
   const markClientMessageRead = useCallback((clientId: string) => {
     setOverview((prev) => {
       if (!prev) return prev;
@@ -597,6 +594,53 @@ export function CoachDashboard() {
     setSelectedLead(null);
     setView("plans");
   }, []);
+
+  // Route a client's suggested "next action" to the right surface, mirroring
+  // the attention-queue priority (message/nudge → inbox, everything else →
+  // the full profile).
+  const runClientPrimaryAction = useCallback(
+    (client: CohortClient) => {
+      setDrawerClient(null);
+      const action = nextAction(client);
+      if (action.kind === "message" || action.kind === "nudge") {
+        openClientMessage(client.id);
+      } else {
+        openClient(client);
+      }
+    },
+    [openClient, openClientMessage],
+  );
+
+  // Route a Today "needs your attention" row to the relevant surface.
+  const runAttentionAction = useCallback(
+    (item: AttentionItem) => {
+      switch (item.actionKind) {
+        case "review_plan":
+          setSelected(null);
+          setSelectedLead(null);
+          setView("plans");
+          return;
+        case "reply_message":
+        case "resolve_billing":
+          if (item.clientId) openClientMessage(item.clientId);
+          return;
+        case "review_flag":
+        case "review_checkin":
+        case "send_nudge": {
+          if (!item.clientId) return;
+          const match = overview?.clients.find((c) => c.id === item.clientId);
+          if (match) openClient(match);
+          return;
+        }
+        case "view_client":
+          setView("growth");
+          return;
+        default:
+          return;
+      }
+    },
+    [openClient, openClientMessage, overview?.clients],
+  );
 
   useEffect(() => {
     if (!profileMenuOpen) return;
@@ -710,6 +754,8 @@ export function CoachDashboard() {
 
   const coach = overview?.coach;
   const coachName = (coach?.brand_name as string) || (coach?.name as string) || "Coach";
+  const coachFirstName =
+    ((coach?.name as string) || coachName).trim().split(/\s+/)[0] || "there";
   const stats = overview?.stats;
   const programsAttentionCount =
     (stats?.pending_programs ?? 0) + (stats?.nutrition_plans_needed ?? 0);
@@ -811,6 +857,18 @@ export function CoachDashboard() {
       notifications={notificationsNode}
       profileMenu={profileMenuNode}
       onOpenProfileMenu={() => setProfileMenuOpen(true)}
+      drawer={
+        <ClientDrawer
+          open={drawerClient != null}
+          client={drawerClient}
+          onClose={() => setDrawerClient(null)}
+          onOpenProfile={(client) => {
+            setDrawerClient(null);
+            openClient(client);
+          }}
+          onPrimaryAction={runClientPrimaryAction}
+        />
+      }
     >
       <div className={`mx-auto w-full ${view === "plans" || view === "brain" ? "max-w-none px-2 py-5 sm:px-4" : "max-w-6xl px-4 py-5 sm:px-6"}`}>
         {selected ? (
@@ -858,7 +916,6 @@ export function CoachDashboard() {
           <p className="text-red-400">{error}</p>
         ) : !overview ? null : view === "today" ? (
           <div className="space-y-4">
-            <PersonalWelcomeCard clients={overview.clients} />
             {overview.launch_calendar ? (
               <LaunchCalendarPanel
                 calendar={overview.launch_calendar}
@@ -869,17 +926,23 @@ export function CoachDashboard() {
                 }
               />
             ) : null}
-            <CoachOverviewPanel
+            <TodayPanel
               overview={overview}
-              stats={stats}
-              onPick={openClient}
-              onPickLead={openLead}
-              onViewAllClients={() => setView("clients")}
+              firstName={coachFirstName}
+              pendingPlanReviews={stats?.pending_programs ?? 0}
+              onOpenClient={(clientId) => {
+                const match = overview.clients.find((c) => c.id === clientId);
+                if (match) openClient(match);
+              }}
+              onOpenDrawer={(client) => setDrawerClient(client)}
+              onAttentionAction={runAttentionAction}
+              onGoPlans={() => setView("plans")}
+              onGoInbox={() => setView("inbox")}
+              onGoCalls={() => setView("calls")}
             />
           </div>
         ) : view === "clients" ? (
           <div className="space-y-4">
-            <PersonalWelcomeCard clients={overview.clients} />
             <ClientOutreachPanel
               clients={rosterForPrograms}
               onSent={() => void load("refresh")}
@@ -893,14 +956,14 @@ export function CoachDashboard() {
                 Add client
               </button>
             </div>
-            <ClientsTable
+            <ClientsPanel
               clients={filteredClients}
               totalClients={clientCount}
-              onPick={openClient}
-              onOpenMessage={openClientMessage}
               hasMoreClients={overview.clients_pagination?.has_more ?? false}
               loadingMoreClients={loadingMoreClients}
               onLoadMoreClients={() => void loadMoreClients()}
+              onOpenProfile={openClient}
+              onOpenDrawer={(client) => setDrawerClient(client)}
             />
           </div>
         ) : view === "plans" ? (
@@ -1106,143 +1169,6 @@ function NotificationsBell({
         </div>
       ) : null}
     </div>
-  );
-}
-
-function ClientsTable({
-  clients,
-  totalClients,
-  onPick,
-  onOpenMessage,
-  hasMoreClients = false,
-  loadingMoreClients = false,
-  onLoadMoreClients,
-}: {
-  clients: CohortClient[];
-  totalClients: number;
-  onPick: (c: CohortClient) => void;
-  onOpenMessage: (clientId: string) => void;
-  hasMoreClients?: boolean;
-  loadingMoreClients?: boolean;
-  onLoadMoreClients?: () => void;
-}) {
-  const clientSummary =
-    clients.length > 0
-      ? hasMoreClients
-        ? `Showing ${clients.length} of ${totalClients}`
-        : // Prefer the loaded roster length when pagination says "complete" —
-          // avoids "3 total" with only 2 rows if totals drift.
-          `${clients.length} total`
-      : null;
-
-  return (
-    <section className="overflow-hidden rounded-xl border border-border-soft bg-surface">
-      {clientSummary ? (
-        <div className="border-b border-border-soft px-5 py-2.5 text-xs text-text-muted">
-          {clientSummary}
-        </div>
-      ) : null}
-      <div className="max-h-[calc(100vh-8rem)] overflow-auto">
-        <table className="w-full text-left text-sm">
-          <thead className="sticky top-0 z-10 bg-surface text-text-muted">
-            <tr className="border-b border-border-soft">
-              <th className="bg-surface px-5 py-4 font-medium">Client</th>
-              <th className="bg-surface px-5 py-4 font-medium">Last active</th>
-              <th className="bg-surface px-5 py-4 font-medium">Workouts/wk</th>
-              <th className="bg-surface px-5 py-4 font-medium">Messages</th>
-            </tr>
-          </thead>
-          <tbody>
-            {clients.map((c) => {
-              const unread = c.unread_message_count ?? 0;
-              const subtitle = c.phone || c.email;
-              const slipReasons = inactivityReasonsForClient(c).filter(
-                (r) => r !== "waiting_on_you",
-              );
-              const needsNudge = slipReasons.length > 0;
-              return (
-                <tr
-                  key={c.id}
-                  onClick={() => onPick(c)}
-                  className="cursor-pointer border-b border-border-soft/60 transition last:border-0 hover:bg-surface-muted"
-                >
-                  <td className="px-5 py-5">
-                    <span className="font-medium text-text-primary">{clientLabel(c)}</span>
-                    {subtitle ? (
-                      <span className="mt-0.5 block text-xs text-text-muted">{subtitle}</span>
-                    ) : null}
-                    {c.hit_yesterday ? (
-                      <span className="mt-1 block text-xs text-primary">● active yesterday</span>
-                    ) : needsNudge ? (
-                      <span className="mt-1 block text-xs font-medium text-amber-300/90">
-                        ● {inactivityReasonLabel(slipReasons[0]!)}
-                      </span>
-                    ) : null}
-                  </td>
-                  <td className="px-5 py-5 text-text-secondary">
-                    {relativeTime(c.last_activity_at)}
-                  </td>
-                  <td className="px-5 py-5 text-text-secondary">
-                    {c.workouts_this_week != null && c.workouts_this_week > 0
-                      ? c.workouts_this_week
-                      : "—"}
-                  </td>
-                  <td className="px-5 py-5">
-                    {unread > 0 ? (
-                      <div className="flex max-w-xs items-center gap-2">
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-xs font-semibold text-primary">
-                            {unread === 1 ? "New message" : `${unread} new messages`}
-                          </span>
-                          {c.pending_message_preview ? (
-                            <span className="mt-0.5 block truncate text-xs text-text-muted">
-                              {c.pending_message_preview}
-                            </span>
-                          ) : null}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onOpenMessage(c.id);
-                          }}
-                          className="shrink-0 rounded-full bg-primary px-3 py-1 text-xs font-semibold text-black transition hover:bg-primary-bright"
-                        >
-                          Reply
-                        </button>
-                      </div>
-                    ) : (
-                      <span className="text-text-muted">—</span>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-            {clients.length === 0 ? (
-              <tr>
-                <td colSpan={4} className="px-5 py-12 text-center text-text-muted">
-                  No clients found.
-                </td>
-              </tr>
-            ) : null}
-          </tbody>
-        </table>
-      </div>
-      {hasMoreClients ? (
-        <div className="border-t border-border-soft px-5 py-4">
-          <button
-            type="button"
-            onClick={onLoadMoreClients}
-            disabled={loadingMoreClients}
-            className="w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-2.5 text-sm font-semibold text-text-primary transition hover:bg-surface disabled:opacity-60"
-          >
-            {loadingMoreClients
-              ? "Loading…"
-              : `Load more clients (${clients.length} of ${totalClients})`}
-          </button>
-        </div>
-      ) : null}
-    </section>
   );
 }
 
