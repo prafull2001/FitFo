@@ -727,7 +727,11 @@ def assemble_program(
                             **({"exercise_id": entry.id} if entry is not None else {}),
                         }
                     )
-                workouts.append({"day": di + 1, "name": day_name, "exercises": exercises})
+                workout: dict[str, Any] = {"day": di + 1, "name": day_name, "exercises": exercises}
+                day_note = _clean_str(raw_day.get("note"), limit=600)
+                if day_note:
+                    workout["note"] = day_note
+                workouts.append(workout)
         out_weeks.append({"week": wi + 1, "label": label, "workouts": workouts})
 
     if not out_weeks:
@@ -865,6 +869,7 @@ Return ONLY a JSON object with this exact shape (no markdown, no prose):
         {
           "day": number,        // 1-based day number within the week
           "name": string,       // day name (e.g. "Lower A"); keep unless the edit changes focus
+          "note": string | null,// coach's motivational/context note for the whole workout; copy through verbatim unless the instruction changes it
           "exercises": [
             {
               "exerciseId": string,   // MUST be an id from the EXERCISE LIBRARY
@@ -1012,13 +1017,15 @@ def _normalize_input_weeks(weeks: Any) -> list[dict]:
                 if raw_ex.get("poster_url"):
                     ex["poster_url"] = raw_ex.get("poster_url")
                 exercises.append(ex)
-            workouts.append(
-                {
-                    "day": raw_day.get("day") if isinstance(raw_day.get("day"), int) else di + 1,
-                    "name": _clean_str(raw_day.get("name"), limit=120) or f"Day {di + 1}",
-                    "exercises": exercises,
-                }
-            )
+            workout: dict[str, Any] = {
+                "day": raw_day.get("day") if isinstance(raw_day.get("day"), int) else di + 1,
+                "name": _clean_str(raw_day.get("name"), limit=120) or f"Day {di + 1}",
+                "exercises": exercises,
+            }
+            day_note = _clean_str(raw_day.get("note"), limit=600)
+            if day_note:
+                workout["note"] = day_note
+            workouts.append(workout)
         out.append(
             {
                 "week": raw_week.get("week") if isinstance(raw_week.get("week"), int) else wi + 1,
@@ -1038,6 +1045,7 @@ def _weeks_for_prompt(weeks: Sequence[Mapping[str, Any]]) -> str:
             "workouts": [
                 {
                     "name": d.get("name"),
+                    "note": d.get("note") or None,
                     "exercises": [
                         {
                             "exerciseId": e.get("exercise_id"),
@@ -1218,7 +1226,11 @@ def assemble_edited_weeks(
                         **({"exercise_id": entry.id} if entry is not None else {}),
                     }
                 )
-            workouts.append({"day": di + 1, "name": day_name, "exercises": exercises})
+            workout: dict[str, Any] = {"day": di + 1, "name": day_name, "exercises": exercises}
+            day_note = _clean_str(raw_day.get("note"), limit=600)
+            if day_note:
+                workout["note"] = day_note
+            workouts.append(workout)
         out_weeks.append({"week": week_no, "label": label, "workouts": workouts})
     if not out_weeks:
         raise ProgramGenerationError("No valid weeks could be assembled from the edit")
@@ -1506,6 +1518,7 @@ Return ONLY a JSON object with this exact shape (no markdown, no prose):
         {
           "day": number,        // 1-based day number within the week
           "name": string,       // the day's name from the source (e.g. "Anterior", "Push", "Lower A")
+          "note": string | null,// any workout-level note/intro written in the source, verbatim; else null
           "exercises": [
             {
               "exerciseId": string | null,  // an id from the EXERCISE LIBRARY when confident, else null

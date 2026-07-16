@@ -79,6 +79,8 @@ interface DraftExercise {
 }
 interface DraftWorkout {
   name: string;
+  /** Coach's custom note for the whole workout, shown in-app before it starts. */
+  note?: string;
   exercises: DraftExercise[];
 }
 interface DraftWeek {
@@ -118,6 +120,7 @@ function programToWeeks(p: CoachProgram | { weeks: ProgramWeek[] }): DraftWeek[]
     label: stripEmDash(w.label || `Week ${w.week ?? wi + 1}`),
     workouts: (w.workouts ?? []).map((d, di) => ({
       name: d.name || `Day ${d.day ?? di + 1}`,
+      note: d.note ?? "",
       exercises: (d.exercises ?? []).map((e) => ({
         name: e.name ?? "",
         sets: e.sets ?? "",
@@ -137,6 +140,7 @@ function draftToWeeks(d: Draft): ProgramWeek[] {
     workouts: w.workouts.map((day, di) => ({
       day: di + 1,
       name: day.name.trim() || `Day ${di + 1}`,
+      ...(day.note?.trim() ? { note: day.note.trim() } : {}),
       exercises: day.exercises
         .filter((e) => e.name.trim())
         .map((e) => ({
@@ -3259,32 +3263,7 @@ function BuildStep(props: {
                 showNutritionTab ? () => onEditorTabChange("nutrition") : undefined
               }
             />
-          </div>
-
-          {hasSideInfo ? (
-            <aside className="space-y-3 lg:sticky lg:top-20">
-              {hasClientContext ? (
-                <ClientContextPanel
-                  deep={clientDeep}
-                  review={reviewClientContext}
-                  loading={clientDeepLoading}
-                />
-              ) : null}
-              {reviewProgramLogic ? <ProgramLogicPanel logic={reviewProgramLogic} /> : null}
-              {hasProgramNotes ? (
-                <ProgramMessageNotes
-                  notes={programNotes}
-                  loading={programNotesLoading}
-                  onOpenMessage={onOpenMessage}
-                />
-              ) : null}
-            </aside>
-          ) : null}
-        </div>
-      ) : null}
-
-      {!isNutritionEditor ? (
-      <div className="space-y-2">
+            <div className="space-y-2">
         {!(reviewingJobId && draft.weeks.length <= 1) ? (
         <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
           {draft.weeks.map((w, i) => (
@@ -3375,6 +3354,24 @@ function BuildStep(props: {
                       <Trash2 size={16} />
                     </button>
                   ) : null}
+                </div>
+
+                <div className="border-b border-border-soft/60 px-5 py-3">
+                  <label className="block text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+                    Workout note
+                    <span className="ml-1.5 font-normal normal-case tracking-normal text-text-muted/70">
+                      shows in the app before they start this workout
+                    </span>
+                  </label>
+                  <textarea
+                    value={day.note ?? ""}
+                    onChange={(e) =>
+                      mutate((d) => void (d.weeks[wi].workouts[di].note = e.target.value))
+                    }
+                    placeholder="e.g. Let's go — hit every rep with intent today. Beat last week's top set on incline press. 💪"
+                    rows={2}
+                    className={`${fieldInput} mt-1.5 w-full resize-none text-text-secondary`}
+                  />
                 </div>
 
                 <div className="px-5 py-4">
@@ -3540,7 +3537,29 @@ function BuildStep(props: {
           </div>
         </>
       ) : null}
-      </div>
+            </div>
+          </div>
+
+          {hasSideInfo ? (
+            <aside className="space-y-3 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto lg:pr-1">
+              {hasClientContext ? (
+                <ClientContextPanel
+                  deep={clientDeep}
+                  review={reviewClientContext}
+                  loading={clientDeepLoading}
+                />
+              ) : null}
+              {reviewProgramLogic ? <ProgramLogicPanel logic={reviewProgramLogic} /> : null}
+              {hasProgramNotes ? (
+                <ProgramMessageNotes
+                  notes={programNotes}
+                  loading={programNotesLoading}
+                  onOpenMessage={onOpenMessage}
+                />
+              ) : null}
+            </aside>
+          ) : null}
+        </div>
       ) : null}
 
       <div className="flex items-center justify-between gap-3 pt-2">

@@ -3017,6 +3017,8 @@ export interface ProgramExercise {
 export interface ProgramWorkout {
   day?: number;
   name: string;
+  /** Coach's custom note for the whole workout, shown in-app before it starts. */
+  note?: string;
   exercises: ProgramExercise[];
 }
 

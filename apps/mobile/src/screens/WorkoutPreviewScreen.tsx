@@ -267,6 +267,7 @@ export function WorkoutPreviewScreen({
 
   const previewSubtitle = coachingRoutinePreviewSubtitle(routine, coachName);
   const showDescription = shouldShowDescription(previewSubtitle ?? "");
+  const coachNote = plan?.coach_note?.trim() || "";
 
   const existingExerciseNames = useMemo(
     () => exercises.map(({ exercise }) => exercise.name),
@@ -363,6 +364,15 @@ export function WorkoutPreviewScreen({
             <Text style={styles.description}>{previewSubtitle}</Text>
           ) : null}
         </View>
+
+        {coachNote ? (
+          <View style={styles.coachNoteCard}>
+            <Text style={styles.coachNoteLabel}>
+              {coachName ? `${coachName.split(" ")[0]}'s note` : "Coach's note"}
+            </Text>
+            <Text style={styles.coachNoteText}>{coachNote}</Text>
+          </View>
+        ) : null}
 
         {targetedMuscles.length > 0 ? (
           <WorkoutMuscleFocusCard
@@ -731,6 +741,32 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       color: theme.colors.textPrimary,
       fontSize: 16,
       lineHeight: 22,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+    },
+    coachNoteCard: {
+      borderRadius: 18,
+      paddingHorizontal: 16,
+      paddingVertical: 14,
+      gap: 6,
+      marginBottom: 28,
+      backgroundColor: theme.colors.coachAccentSoft,
+      borderWidth: 1,
+      borderColor: theme.colors.coachAccent,
+      ...theme.shadows.softCard,
+    },
+    coachNoteLabel: {
+      color: theme.colors.coachAccent,
+      fontSize: 11,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
+      letterSpacing: 1.2,
+      textTransform: "uppercase",
+    },
+    coachNoteText: {
+      color: theme.colors.textPrimary,
+      fontSize: 16,
+      lineHeight: 23,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
     },

@@ -3,6 +3,13 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import {
+  CreditCard,
+  Flame,
+  KeyRound,
+  LayoutGrid,
+  type LucideIcon,
+} from "lucide-react";
 
 import { AdminPageHeader, ADMIN_PAGE_MAIN_CLASS } from "@/components/admin/AdminPageHeader";
 import {
@@ -1219,6 +1226,15 @@ function UserRow({
 
 // ── Detail panel ─────────────────────────────────────────────────────────
 
+type DetailTab = "overview" | "account" | "billing" | "streak";
+
+const DETAIL_TABS: { id: DetailTab; label: string; icon: LucideIcon }[] = [
+  { id: "overview", label: "Overview", icon: LayoutGrid },
+  { id: "account", label: "Login & merge", icon: KeyRound },
+  { id: "billing", label: "Pro & billing", icon: CreditCard },
+  { id: "streak", label: "Streak", icon: Flame },
+];
+
 function UserDetail({
   detail,
   onInstagramDmClick,
@@ -1233,25 +1249,125 @@ function UserDetail({
   onRecoveryUpdated: () => void;
 }) {
   const p = detail.profile;
+  const status = resolveSubStatus(detail);
+  const [tab, setTab] = useState<DetailTab>("overview");
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-base font-semibold text-text-primary">
+              {displayName(p)}
+            </span>
+            <span
+              className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${subStatusColor(status)}`}
+            >
+              {status.replace(/_/g, " ")}
+            </span>
+          </div>
+          {p.username ? (
+            <p className="text-xs text-text-muted">@{p.username}</p>
+          ) : null}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {detail.outreach.instagram_dm_url ? (
+            <ExternalPill
+              href={detail.outreach.instagram_dm_url}
+              label="DM"
+              onClick={(event) =>
+                onInstagramDmClick(event, detail.outreach.instagram_dm_url!)
+              }
+              title="Copy message and open Instagram DM"
+            />
+          ) : null}
+          {detail.outreach.instagram_profile_url ? (
+            <ExternalPill
+              href={detail.outreach.instagram_profile_url}
+              label="Instagram"
+            />
+          ) : null}
+          {detail.outreach.posthog_person_url ? (
+            <ExternalPill href={detail.outreach.posthog_person_url} label="PostHog" />
+          ) : null}
+          {detail.outreach.revenuecat_customer_url ? (
+            <ExternalPill
+              href={detail.outreach.revenuecat_customer_url}
+              label="RevenueCat"
+            />
+          ) : null}
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1 rounded-xl border border-border-soft bg-surface-muted/40 p-1">
+        {DETAIL_TABS.map((t) => {
+          const active = tab === t.id;
+          const Icon = t.icon;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id)}
+              className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold transition ${
+                active
+                  ? "bg-primary/15 text-primary"
+                  : "text-text-secondary hover:bg-surface-muted hover:text-text-primary"
+              }`}
+            >
+              <Icon size={15} />
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {tab === "overview" ? <UserOverviewTab detail={detail} /> : null}
+
+      {tab === "account" ? (
+        <div className="space-y-4">
+          <section className="rounded-lg border border-border bg-surface p-5">
+            <h3 className="text-xs font-bold uppercase tracking-[0.2em] text-primary">
+              Login recovery
+            </h3>
+            <p className="mt-1 text-sm text-text-muted">
+              Generate a temp login, email a reset link, or set a password directly.
+            </p>
+            <div className="mt-4">
+              <AccountRecoveryPanel
+                userId={p.id}
+                profile={p}
+                onUpdated={onRecoveryUpdated}
+              />
+            </div>
+          </section>
+          <MergeAccountsPanel
+            keepUserId={p.id}
+            keepUsername={p.username}
+            onMerged={onRecoveryUpdated}
+          />
+        </div>
+      ) : null}
+
+      {tab === "billing" ? (
+        <SubscriptionAccessPanel userId={p.id} onUpdated={onRecoveryUpdated} />
+      ) : null}
+
+      {tab === "streak" ? (
+        <StreakRestorePanel userId={p.id} onUpdated={onRecoveryUpdated} />
+      ) : null}
+    </div>
+  );
+}
+
+function UserOverviewTab({ detail }: { detail: DetailUser }) {
+  const p = detail.profile;
   const sub = detail.subscription;
   const rc = detail.revenuecat;
   const ob = detail.onboarding;
   const intel = detail.engagement_intel;
 
   return (
-    <div className="space-y-3">
-      <AccountRecoveryPanel
-        userId={p.id}
-        profile={p}
-        onUpdated={onRecoveryUpdated}
-      />
-      <MergeAccountsPanel
-        keepUserId={p.id}
-        keepUsername={p.username}
-        onMerged={onRecoveryUpdated}
-      />
-      <SubscriptionAccessPanel userId={p.id} onUpdated={onRecoveryUpdated} />
-      <StreakRestorePanel userId={p.id} onUpdated={onRecoveryUpdated} />
+    <div className="space-y-4">
       {intel ? <EngagementIntelPanel intel={intel} /> : null}
       <div className="grid gap-5 lg:grid-cols-4">
       <section className="rounded-lg border border-border bg-surface p-5">
@@ -1288,34 +1404,6 @@ function UserDetail({
             <Field label="Free access" value={formatDate(p.free_access_started_at)} />
           ) : null}
         </dl>
-
-        <div className="mt-5 flex flex-wrap gap-2">
-          {detail.outreach.instagram_dm_url ? (
-            <ExternalPill
-              href={detail.outreach.instagram_dm_url}
-              label="DM"
-              onClick={(event) =>
-                onInstagramDmClick(event, detail.outreach.instagram_dm_url!)
-              }
-              title="Copy message and open Instagram DM"
-            />
-          ) : null}
-          {detail.outreach.instagram_profile_url ? (
-            <ExternalPill
-              href={detail.outreach.instagram_profile_url}
-              label="Instagram"
-            />
-          ) : null}
-          {detail.outreach.posthog_person_url ? (
-            <ExternalPill href={detail.outreach.posthog_person_url} label="PostHog" />
-          ) : null}
-          {detail.outreach.revenuecat_customer_url ? (
-            <ExternalPill
-              href={detail.outreach.revenuecat_customer_url}
-              label="RevenueCat"
-            />
-          ) : null}
-        </div>
       </section>
 
       <section className="rounded-lg border border-border bg-surface p-5">

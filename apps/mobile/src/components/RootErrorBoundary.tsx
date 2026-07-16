@@ -14,6 +14,8 @@ const STATUS_PAGE_URL = "https://fitfo.app/status";
 interface RootErrorBoundaryProps {
   children: ReactNode;
   userId?: string | null;
+  userEmail?: string | null;
+  userName?: string | null;
 }
 
 interface RootErrorBoundaryState {
@@ -64,6 +66,8 @@ export class RootErrorBoundary extends Component<
       errorMessage: error.message,
       errorStack: error.stack ?? null,
       userId: this.props.userId ?? null,
+      userEmail: this.props.userEmail ?? null,
+      userName: this.props.userName ?? null,
       notifySupport: true,
     });
     this.setState({ notifying: false, notified: true, error: null });

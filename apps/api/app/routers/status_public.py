@@ -23,6 +23,8 @@ class AppErrorReportRequest(BaseModel):
     device_os_version: Optional[str] = Field(None, max_length=80)
     approximate_area: Optional[str] = Field(None, max_length=160)
     user_id: Optional[str] = Field(None, max_length=64)
+    user_email: Optional[str] = Field(None, max_length=254)
+    user_name: Optional[str] = Field(None, max_length=160)
     notify_support: bool = False
 
 
@@ -47,6 +49,8 @@ def submit_app_error(body: AppErrorReportRequest, request: Request) -> Dict[str,
             device_os_version=body.device_os_version,
             approximate_area=body.approximate_area,
             user_id=body.user_id,
+            user_email=body.user_email,
+            user_name=body.user_name,
             user_agent=(request.headers.get("user-agent") or "")[:500] or None,
             notify_support=body.notify_support,
         )

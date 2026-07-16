@@ -12,6 +12,8 @@ export interface AppErrorReportInput {
   errorMessage?: string | null;
   errorStack?: string | null;
   userId?: string | null;
+  userEmail?: string | null;
+  userName?: string | null;
   notifySupport?: boolean;
 }
 
@@ -80,6 +82,8 @@ export async function submitAppErrorReport(
         device_os_version: device.os,
         approximate_area: getApproximateArea(),
         user_id: input.userId ?? null,
+        user_email: input.userEmail ?? null,
+        user_name: input.userName ?? null,
         notify_support: Boolean(input.notifySupport),
       }),
       signal: controller.signal,

@@ -16,19 +16,26 @@ import {
   Brain,
   Camera,
   Check,
+  Clock,
+  Copy,
   Dumbbell,
+  Info,
   LayoutDashboard,
   LogOut,
+  Mail,
   Menu,
   MessageSquare,
   Pencil,
+  Phone,
   Search,
+  Tag,
   Trash2,
   UserRound,
   Users,
   Video,
   TrendingUp,
   X,
+  type LucideIcon,
 } from "lucide-react";
 
 import { CoachingClientPreview, buildCoachSettingsPreviewInput, type SalesPagePreviewDraft } from "./CoachingClientPreview";
@@ -1497,6 +1504,10 @@ function LeadProfileScreen({
         ? "Pipeline lead"
         : "Presale waitlist";
   const canDelete = lead.kind !== "2on1_presale" && lead.kind !== "pipeline";
+  const phone = lead.phone?.trim();
+  const email = lead.email?.trim();
+  const signedUp = formatWhen(lead.created_at);
+  const lastActive = formatWhen(lead.last_inbound_at || lead.texted_in_at || lead.created_at);
   const [deleting, setDeleting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -1574,31 +1585,66 @@ function LeadProfileScreen({
         </p>
       ) : null}
 
-      <div className="flex items-center gap-4">
-        <div className="flex h-14 w-14 items-center justify-center rounded-full bg-sky-500/15 text-lg font-bold text-sky-300">
-          {initialsFrom(name)}
+      <div className="overflow-hidden rounded-2xl border border-border-soft bg-surface">
+        <div className="flex flex-col gap-5 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+          <div className="flex min-w-0 items-center gap-4">
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-sky-500/25 to-sky-500/5 text-xl font-bold text-sky-200 ring-1 ring-inset ring-sky-500/20">
+              {initialsFrom(name)}
+            </div>
+            <div className="min-w-0">
+              <h1
+                className="truncate text-2xl font-bold text-text-primary"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
+                {name}
+              </h1>
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                <LeadBadge className={leadKindBadgeClass(lead.kind)}>{kindLabel}</LeadBadge>
+                {pipelineMeta ? (
+                  <LeadBadge className="border-border-soft bg-surface-muted text-text-secondary">
+                    {pipelineMeta.label}
+                  </LeadBadge>
+                ) : null}
+              </div>
+            </div>
+          </div>
+
+          {phone || email ? (
+            <div className="flex flex-wrap gap-2">
+              {phone ? <LeadQuickAction href={`tel:${phone}`} icon={Phone} label="Call" /> : null}
+              {phone ? <LeadQuickAction href={`sms:${phone}`} icon={MessageSquare} label="Text" /> : null}
+              {email ? <LeadQuickAction href={`mailto:${email}`} icon={Mail} label="Email" /> : null}
+            </div>
+          ) : null}
         </div>
-        <div>
-          <h1
-            className="text-2xl font-bold text-text-primary"
-            style={{ fontFamily: "var(--font-display)" }}
-          >
-            {name}
-          </h1>
-          <p className="text-sm text-text-secondary">
-            {kindLabel}
-            {pipelineMeta ? ` · ${pipelineMeta.label}` : ""}
-          </p>
+
+        <div className="flex flex-wrap gap-x-6 gap-y-1.5 border-t border-border-soft/60 bg-surface-muted/30 px-5 py-3 text-xs text-text-muted sm:px-6">
+          <span>
+            Signed up <span className="font-medium text-text-secondary">{signedUp ?? "—"}</span>
+          </span>
+          <span>
+            Last active <span className="font-medium text-text-secondary">{lastActive ?? "—"}</span>
+          </span>
+          {typeof lead.outreach_count === "number" ? (
+            <span>
+              Touches <span className="font-medium text-text-secondary">{lead.outreach_count}</span>
+            </span>
+          ) : null}
+          {typeof lead.inbound_count === "number" ? (
+            <span>
+              Replies <span className="font-medium text-text-secondary">{lead.inbound_count}</span>
+            </span>
+          ) : null}
         </div>
       </div>
 
-      <div className="mt-6 grid gap-4 lg:grid-cols-2">
+      <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <ProfileCard title="Contact">
-          <dl className="space-y-3 text-sm">
-            <DetailRow label="Phone" value={lead.phone} />
-            <DetailRow label="Email" value={lead.email} />
-            <DetailRow label="Source" value={lead.source} />
-            <DetailRow label="Signed up" value={formatWhen(lead.created_at)} />
+          <dl className="space-y-0.5 text-sm">
+            <LeadContactRow icon={Phone} label="Phone" value={lead.phone} copyable />
+            <LeadContactRow icon={Mail} label="Email" value={lead.email} copyable />
+            <LeadContactRow icon={Tag} label="Source" value={lead.source} />
+            <LeadContactRow icon={Clock} label="Signed up" value={signedUp} />
           </dl>
         </ProfileCard>
 
@@ -1606,24 +1652,26 @@ function LeadProfileScreen({
           <dl className="space-y-3 text-sm">
             <DetailRow label="Kind" value={kindLabel} />
             <DetailRow label="Pipeline" value={pipelineMeta?.label ?? lead.pipeline_status} />
-            <DetailRow label="Last active" value={formatWhen(lead.last_inbound_at || lead.texted_in_at || lead.created_at)} />
-            <DetailRow label="Paid" value={lead.launch_paid_at ? formatWhen(lead.launch_paid_at) : null} />
-            <DetailRow label="Code redeemed" value={lead.code_redeemed_at ? formatWhen(lead.code_redeemed_at) : null} />
+            <DetailRow label="Last active" value={lastActive} />
+            <LeadStatusRow label="Paid" when={lead.launch_paid_at} />
+            <LeadStatusRow label="Code redeemed" when={lead.code_redeemed_at} />
           </dl>
         </ProfileCard>
 
         {lead.last_inbound_text ? (
           <ProfileCard title="Latest message">
-            <p className="whitespace-pre-wrap text-sm leading-relaxed text-text-secondary">
-              {lead.last_inbound_text}
-            </p>
+            <div className="rounded-xl border border-border-soft/60 bg-surface-muted/30 p-4">
+              <p className="whitespace-pre-wrap text-sm leading-relaxed text-text-secondary">
+                “{lead.last_inbound_text}”
+              </p>
+            </div>
             {lead.last_inbound_intent ? (
               <p className="mt-2 text-xs text-text-muted">Intent: {lead.last_inbound_intent}</p>
             ) : null}
           </ProfileCard>
         ) : null}
 
-        {(lead.ios_clicked_at || lead.android_clicked_at || lead.launch_opened_at || lead.card_saved_at) ? (
+        {lead.ios_clicked_at || lead.android_clicked_at || lead.launch_opened_at || lead.card_saved_at ? (
           <ProfileCard title="Launch activity">
             <dl className="space-y-3 text-sm">
               <DetailRow label="Opened launch" value={formatWhen(lead.launch_opened_at)} />
@@ -1635,10 +1683,110 @@ function LeadProfileScreen({
         ) : null}
       </div>
 
-      <p className="mt-6 text-sm text-text-muted">
-        This person is on your waitlist or presale list — they are not a full coaching client yet.
-        Once they join and complete intake, their full profile will appear here.
-      </p>
+      <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-border-soft bg-surface-muted/30 px-4 py-3 text-sm text-text-muted">
+        <Info size={16} className="mt-0.5 shrink-0 text-text-muted/80" />
+        <p>
+          This person is on your waitlist or presale list — they are not a full coaching client yet.
+          Once they join and complete intake, their full profile will appear here.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function leadKindBadgeClass(kind?: string): string {
+  if (kind === "2on1_presale") return "border-violet-500/30 bg-violet-500/10 text-violet-200";
+  if (kind === "pipeline") return "border-amber-500/30 bg-amber-500/10 text-amber-200";
+  return "border-sky-500/30 bg-sky-500/10 text-sky-300";
+}
+
+function LeadBadge({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <span
+      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${className ?? ""}`}
+    >
+      {children}
+    </span>
+  );
+}
+
+function LeadQuickAction({ href, icon: Icon, label }: { href: string; icon: LucideIcon; label: string }) {
+  return (
+    <a
+      href={href}
+      className="inline-flex items-center gap-1.5 rounded-lg border border-border-soft bg-surface-muted px-3 py-2 text-sm font-medium text-text-secondary transition hover:border-primary/40 hover:text-text-primary"
+    >
+      <Icon size={15} />
+      {label}
+    </a>
+  );
+}
+
+function LeadContactRow({
+  icon: Icon,
+  label,
+  value,
+  copyable = false,
+}: {
+  icon: LucideIcon;
+  label: string;
+  value: string | null | undefined;
+  copyable?: boolean;
+}) {
+  const display = value?.trim();
+  const [copied, setCopied] = useState(false);
+
+  const copy = async () => {
+    if (!display) return;
+    try {
+      await navigator.clipboard.writeText(display);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      /* clipboard unavailable */
+    }
+  };
+
+  return (
+    <div className="group -mx-2 flex items-center justify-between gap-4 rounded-lg px-2 py-2 transition hover:bg-surface-muted/40">
+      <dt className="flex items-center gap-2 text-text-muted">
+        <Icon size={14} className="text-text-muted/70" />
+        {label}
+      </dt>
+      <dd className="flex min-w-0 items-center gap-2 text-right font-medium text-text-primary">
+        <span className="truncate">{display || "—"}</span>
+        {copyable && display ? (
+          <button
+            type="button"
+            onClick={() => void copy()}
+            aria-label={`Copy ${label.toLowerCase()}`}
+            className="shrink-0 text-text-muted opacity-0 transition hover:text-primary group-hover:opacity-100"
+          >
+            {copied ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
+          </button>
+        ) : null}
+      </dd>
+    </div>
+  );
+}
+
+function LeadStatusRow({ label, when }: { label: string; when?: string | null }) {
+  const done = Boolean(when);
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <dt className="text-text-muted">{label}</dt>
+      <dd>
+        {done ? (
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-300">
+            <Check size={12} />
+            {formatWhen(when)}
+          </span>
+        ) : (
+          <span className="rounded-full border border-border-soft px-2.5 py-0.5 text-xs text-text-muted">
+            Not yet
+          </span>
+        )}
+      </dd>
     </div>
   );
 }

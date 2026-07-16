@@ -9842,7 +9842,11 @@ export default function App() {
   );
 
   return (
-    <RootErrorBoundary>
+    <RootErrorBoundary
+      userId={currentUser?.id ?? null}
+      userEmail={currentUser?.email ?? null}
+      userName={currentUser?.full_name ?? null}
+    >
     <LocalizationProvider>
     <PostHogProvider
       autocapture={{

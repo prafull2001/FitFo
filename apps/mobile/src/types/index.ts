@@ -73,6 +73,8 @@ export interface WorkoutPlan {
   equipment: string[];
   blocks: WorkoutBlock[];
   notes: string | null;
+  /** Coach's custom note for the whole workout, shown before the workout starts. */
+  coach_note?: string | null;
 }
 
 export interface WorkoutRow {

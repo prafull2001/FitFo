@@ -77,6 +77,7 @@ def coaching_workout_to_plan(
             }
         )
     title = str(workout.get("name") or f"Week {week_number} session").strip()
+    coach_note = str(workout.get("note")).strip() if workout.get("note") else None
     return {
         "title": title,
         "workout_type": "hypertrophy",
@@ -85,6 +86,7 @@ def coaching_workout_to_plan(
         "equipment": [],
         "blocks": [{"name": title, "exercises": exercises}],
         "notes": f"{program_name} · Week {week_number}",
+        "coach_note": coach_note,
     }
 
 

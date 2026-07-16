@@ -7,6 +7,7 @@ import os
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Mapping, Optional
+from urllib.parse import quote
 
 from app.services.email_send import EmailNotConfiguredError, email_configured, send_email
 from app.services.supabase_db import get_supabase
@@ -195,6 +196,12 @@ def _notify_support_email(row: Mapping[str, Any]) -> bool:
     ]
     if row.get("user_id"):
         lines.append(f"User ID: {row.get('user_id')}")
+    if row.get("user_name"):
+        lines.append(f"User name: {row.get('user_name')}")
+    if row.get("user_email"):
+        lines.append(f"User email: {row.get('user_email')}")
+    if not row.get("user_id") and not row.get("user_email"):
+        lines.append("User: anonymous (crashed before sign-in loaded)")
     if row.get("error_message"):
         lines.append("")
         lines.append(f"Message: {row.get('error_message')}")
@@ -205,13 +212,28 @@ def _notify_support_email(row: Mapping[str, Any]) -> bool:
 
     body = "\n".join(lines)
     html = "<br>".join(lines)
+
+    contact_email = str(row.get("user_email") or "").strip()
+    if contact_email:
+        mail_subject = quote(f"FitFo — about the error you ran into ({error_type})")
+        mailto = f"mailto:{contact_email}?subject={mail_subject}"
+        body += f"\n\nEmail this user: {mailto}"
+        html += (
+            '<br><br>'
+            f'<a href="{mailto}" '
+            'style="display:inline-block;padding:10px 16px;background:#FF6F22;'
+            'color:#151515;font-weight:bold;text-decoration:none;border-radius:8px">'
+            f'Email {contact_email}</a>'
+        )
+
+    reply_to = contact_email or SUPPORT_EMAIL
     try:
         send_email(
             to=SUPPORT_EMAIL,
             subject=subject,
             html=html,
             text=body,
-            reply_to=SUPPORT_EMAIL,
+            reply_to=reply_to,
         )
         return True
     except Exception:
@@ -230,6 +252,8 @@ def submit_app_error_report(
     device_os_version: Optional[str] = None,
     approximate_area: Optional[str] = None,
     user_id: Optional[str] = None,
+    user_email: Optional[str] = None,
+    user_name: Optional[str] = None,
     user_agent: Optional[str] = None,
     notify_support: bool = False,
 ) -> Dict[str, Any]:
@@ -243,6 +267,8 @@ def submit_app_error_report(
         "device_os_version": _truncate(device_os_version, 80),
         "approximate_area": _truncate(approximate_area, 160),
         "user_id": user_id or None,
+        "user_email": _truncate(user_email, 254),
+        "user_name": _truncate(user_name, 160),
         "user_agent": _truncate(user_agent, 500),
         "support_notified": False,
     }
