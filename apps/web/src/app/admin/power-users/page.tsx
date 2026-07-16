@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  AtSign,
   Check,
   Copy,
-  Instagram,
   Loader2,
   Mail,
   MessageSquareText,
@@ -358,7 +358,7 @@ export default function AdminPowerUsersPage() {
                             className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-text-secondary transition hover:text-text-primary"
                             title={`DM @${user.instagram_handle}`}
                           >
-                            <Instagram size={12} />
+                            <AtSign size={12} />
                           </a>
                         ) : null}
                         {user.phone ? (
