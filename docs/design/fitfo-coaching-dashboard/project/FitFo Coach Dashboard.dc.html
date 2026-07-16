@@ -1,0 +1,1545 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+@font-face { font-family:'Satoshi'; src:url('assets/Satoshi-Regular.ttf') format('truetype'); font-weight:400; font-style:normal; font-display:swap; }
+@font-face { font-family:'Satoshi'; src:url('assets/Satoshi-Medium.ttf') format('truetype'); font-weight:500; font-style:normal; font-display:swap; }
+@font-face { font-family:'Satoshi'; src:url('assets/Satoshi-Bold.ttf') format('truetype'); font-weight:700; font-style:normal; font-display:swap; }
+@font-face { font-family:'Satoshi'; src:url('assets/Satoshi-Black.ttf') format('truetype'); font-weight:900; font-style:normal; font-display:swap; }
+* { box-sizing:border-box; }
+html,body { margin:0; padding:0; background:#000; }
+body { font-family:'Satoshi',ui-sans-serif,system-ui,-apple-system,sans-serif; -webkit-font-smoothing:antialiased; color:#f5f5f4; }
+a { color:#ff8a4c; text-decoration:none; }
+a:hover { color:#ff6a2c; }
+::-webkit-scrollbar { width:9px; height:9px; }
+::-webkit-scrollbar-thumb { background:#2a2a2e; border-radius:8px; }
+::-webkit-scrollbar-track { background:transparent; }
+.scrollarea { scrollbar-width:thin; scrollbar-color:#2a2a2e transparent; }
+</style>
+</helmet>
+
+<div style="--accent:{{ accent }};display:flex;height:100vh;width:100%;background:#000;color:#f5f5f4;overflow:hidden;font-size:14px;">
+
+  <!-- ===================== SIDEBAR ===================== -->
+  <aside style="width:224px;flex-shrink:0;display:flex;flex-direction:column;border-right:1px solid rgba(255,255,255,0.08);background:#0a0a0b;">
+    <div style="display:flex;align-items:center;gap:10px;padding:20px 18px 18px;">
+      <img src="assets/vector-no-bg.png" alt="" style="height:24px;width:24px;object-fit:contain;opacity:0.95;" />
+      <span style="font-weight:700;font-size:15px;color:#f5f5f4;letter-spacing:-0.01em;">Jacob Oestreicher</span>
+    </div>
+
+    <nav class="scrollarea" style="flex:1;display:flex;flex-direction:column;gap:20px;overflow-y:auto;padding:4px 12px 20px;">
+      <div style="display:flex;flex-direction:column;gap:2px;">
+        <button onClick="{{ goToday }}" style="{{ nav.today.box }}">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" style="color:{{ nav.today.icon }};flex-shrink:0;"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.9 4.9 1.4 1.4"/><path d="m17.7 17.7 1.4 1.4"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.3 17.7-1.4 1.4"/><path d="m19.1 4.9-1.4 1.4"/></svg>
+          <span style="flex:1;text-align:left;">Today</span>
+        </button>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:2px;">
+        <p style="margin:0 0 4px;padding:0 10px;font-size:11px;font-weight:700;letter-spacing:0.14em;text-transform:uppercase;color:#52525b;">Coaching</p>
+        <button onClick="{{ goInbox }}" style="{{ nav.inbox.box }}">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" style="color:{{ nav.inbox.icon }};flex-shrink:0;"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>
+          <span style="flex:1;text-align:left;">Inbox</span>
+          <span style="display:inline-flex;align-items:center;justify-content:center;min-width:19px;height:19px;padding:0 6px;border-radius:9px;background:var(--accent);color:#000;font-size:11px;font-weight:700;">4</span>
+        </button>
+        <button onClick="{{ goClients }}" style="{{ nav.clients.box }}">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" style="color:{{ nav.clients.icon }};flex-shrink:0;"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span style="flex:1;text-align:left;">Clients</span>
+          <span style="display:inline-flex;align-items:center;justify-content:center;min-width:19px;height:19px;padding:0 6px;border-radius:9px;background:rgba(239,68,68,0.16);color:#f87171;font-size:11px;font-weight:700;">6</span>
+        </button>
+        <button onClick="{{ goPlans }}" style="{{ nav.plans.box }}">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" style="color:{{ nav.plans.icon }};flex-shrink:0;"><path d="m6.5 6.5 11 11"/><path d="m21 21-1-1"/><path d="m3 3 1 1"/><path d="m18 22 4-4"/><path d="m2 6 4-4"/><path d="m3 10 7-7"/><path d="m14 21 7-7"/></svg>
+          <span style="flex:1;text-align:left;">Plans</span>
+          <span style="display:inline-flex;align-items:center;justify-content:center;min-width:19px;height:19px;padding:0 6px;border-radius:9px;background:var(--accent);color:#000;font-size:11px;font-weight:700;">3</span>
+        </button>
+        <button onClick="{{ goCalls }}" style="{{ nav.calls.box }}">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" style="color:{{ nav.calls.icon }};flex-shrink:0;"><path d="m22 8-6 4 6 4V8Z"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg>
+          <span style="flex:1;text-align:left;">Calls</span>
+        </button>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:2px;">
+        <p style="margin:0 0 4px;padding:0 10px;font-size:11px;font-weight:700;letter-spacing:0.14em;text-transform:uppercase;color:#52525b;">Tools</p>
+        <button onClick="{{ goBrain }}" style="{{ nav.brain.box }}">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" style="color:{{ nav.brain.icon }};flex-shrink:0;"><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/></svg>
+          <span style="flex:1;text-align:left;">Brain</span>
+        </button>
+        <button onClick="{{ goGrowth }}" style="{{ nav.growth.box }}">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" style="color:{{ nav.growth.icon }};flex-shrink:0;"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>
+          <span style="flex:1;text-align:left;">Growth</span>
+        </button>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:2px;margin-top:auto;">
+        <p style="margin:0 0 4px;padding:0 10px;font-size:11px;font-weight:700;letter-spacing:0.14em;text-transform:uppercase;color:#52525b;">Account</p>
+        <button onClick="{{ goProfile }}" style="{{ nav.profile.box }}">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" style="color:{{ nav.profile.icon }};flex-shrink:0;"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+          <span style="flex:1;text-align:left;">Profile</span>
+        </button>
+      </div>
+    </nav>
+  </aside>
+
+  <!-- ===================== MAIN COLUMN ===================== -->
+  <div style="flex:1;min-width:0;display:flex;flex-direction:column;">
+    <!-- top bar -->
+    <header style="flex-shrink:0;display:flex;align-items:center;gap:12px;height:60px;padding:0 28px;border-bottom:1px solid rgba(255,255,255,0.08);background:rgba(0,0,0,0.7);backdrop-filter:blur(8px);">
+      <h1 style="margin:0;font-size:16px;font-weight:700;letter-spacing:-0.01em;color:#f5f5f4;">{{ viewTitle }}</h1>
+      <div style="margin-left:auto;display:flex;align-items:center;gap:12px;">
+        <sc-if value="{{ isClients }}" hint-placeholder-val="{{ true }}">
+          <div style="display:flex;align-items:center;gap:8px;height:34px;padding:0 12px;border-radius:9px;border:1px solid rgba(255,255,255,0.08);background:#151517;">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#71717a" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input placeholder="Search clients" style="width:190px;background:transparent;border:none;outline:none;color:#f5f5f4;font-size:13px;font-family:inherit;" />
+          </div>
+          <button style="height:34px;padding:0 14px;border-radius:9px;border:none;background:var(--accent);color:#000;font-weight:700;font-size:13px;cursor:pointer;font-family:inherit;">Add client</button>
+        </sc-if>
+        <button style="position:relative;display:flex;align-items:center;justify-content:center;height:34px;width:34px;border-radius:50%;border:1px solid rgba(255,255,255,0.08);background:#151517;cursor:pointer;">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#a1a1aa" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg>
+          <span style="position:absolute;top:6px;right:7px;height:7px;width:7px;border-radius:50%;background:var(--accent);border:1.5px solid #151517;"></span>
+        </button>
+        <div style="display:flex;align-items:center;gap:9px;height:34px;padding:0 12px 0 4px;border-radius:20px;border:1px solid rgba(255,255,255,0.08);background:#151517;cursor:pointer;">
+          <span style="display:flex;align-items:center;justify-content:center;height:26px;width:26px;border-radius:50%;background:var(--accent);color:#000;font-size:11px;font-weight:700;">JO</span>
+          <span style="font-size:13px;font-weight:500;color:#f5f5f4;">Jacob Oestreicher</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- scroll body -->
+    <div class="scrollarea" style="flex:1;overflow-y:auto;">
+
+      <!-- ============ CLIENT PROFILE ============ -->
+      <sc-if value="{{ isClientProfile }}" hint-placeholder-val="{{ false }}">
+      <div>
+        <!-- header -->
+        <div style="max-width:1360px;margin:0 auto;padding:20px 32px 0;">
+          <div style="display:flex;align-items:center;gap:7px;font-size:12.5px;margin-bottom:18px;">
+            <button onClick="{{ backToClients }}" style="background:none;border:none;color:#71717a;font-family:inherit;font-size:12.5px;cursor:pointer;padding:0;">Clients</button>
+            <span style="color:#3f3f46;">/</span>
+            <span style="color:#a1a1aa;">{{ ac.name }}</span>
+          </div>
+          <div style="display:flex;align-items:flex-start;gap:16px;flex-wrap:wrap;">
+            <span style="flex-shrink:0;display:flex;align-items:center;justify-content:center;height:60px;width:60px;border-radius:50%;background:#2a2a30;color:#f5f5f4;font-size:20px;font-weight:800;">{{ ac.initials }}</span>
+            <div style="flex:1;min-width:280px;">
+              <div style="display:flex;align-items:center;gap:11px;flex-wrap:wrap;">
+                <h2 style="margin:0;font-size:23px;font-weight:900;letter-spacing:-0.02em;color:#f5f5f4;">{{ ac.name }}</h2>
+                <span style="display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:7px;font-size:12px;font-weight:700;background:{{ ac.healthBg }};color:{{ ac.healthColor }};"><span style="width:6px;height:6px;border-radius:50%;background:{{ ac.healthColor }};"></span>{{ ac.health }}</span>
+              </div>
+              <p style="margin:7px 0 0;font-size:13.5px;color:#a1a1aa;">{{ ac.goal }} · {{ ac.week }} · Coaching since Jul 1 · <span style="color:#71717a;">Active 2 hours ago</span></p>
+              <p style="margin:3px 0 0;font-size:12.5px;color:#52525b;">{{ ac.email }} · {{ ac.billing }}</p>
+            </div>
+            <div style="flex-shrink:0;display:flex;align-items:center;gap:8px;">
+              <button style="display:flex;align-items:center;gap:6px;padding:9px 15px;border-radius:9px;border:none;background:var(--accent);color:#000;font-weight:700;font-size:13px;cursor:pointer;font-family:inherit;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>Message</button>
+              <button style="padding:9px 15px;border-radius:9px;border:1px solid rgba(255,255,255,0.1);background:#1f1f22;color:#f5f5f4;font-weight:700;font-size:13px;cursor:pointer;font-family:inherit;">Edit plan</button>
+              <button style="padding:9px 15px;border-radius:9px;border:1px solid rgba(255,255,255,0.1);background:#1f1f22;color:#f5f5f4;font-weight:700;font-size:13px;cursor:pointer;font-family:inherit;">Add note</button>
+              <button style="padding:9px 15px;border-radius:9px;border:1px solid rgba(255,255,255,0.1);background:#1f1f22;color:#f5f5f4;font-weight:700;font-size:13px;cursor:pointer;font-family:inherit;">Schedule check-in</button>
+              <button aria-label="More" style="display:flex;align-items:center;justify-content:center;height:36px;width:36px;border-radius:9px;border:1px solid rgba(255,255,255,0.1);background:#1f1f22;color:#a1a1aa;cursor:pointer;"><svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/></svg></button>
+            </div>
+          </div>
+
+          <!-- status summary -->
+          <div style="display:grid;grid-template-columns:repeat(5,1fr);border:1px solid rgba(255,255,255,0.08);border-radius:12px;overflow:hidden;background:#0d0d0e;margin-top:22px;">
+            <sc-for list="{{ statusSummary }}" as="s" hint-placeholder-count="5">
+              <div style="padding:14px 18px;border-left:1px solid rgba(255,255,255,0.06);">
+                <p style="margin:0 0 6px;font-size:11px;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;color:#52525b;">{{ s.label }}</p>
+                <p style="margin:0;font-size:17px;font-weight:800;letter-spacing:-0.01em;color:{{ s.color }};">{{ s.big }}</p>
+                <p style="margin:3px 0 0;font-size:12px;color:#71717a;">{{ s.sub }}</p>
+              </div>
+            </sc-for>
+          </div>
+        </div>
+
+        <!-- sticky tab nav -->
+        <div style="position:sticky;top:0;z-index:5;background:#000;border-bottom:1px solid rgba(255,255,255,0.08);margin-top:22px;">
+          <div class="scrollarea" style="max-width:1360px;margin:0 auto;padding:0 32px;display:flex;overflow-x:auto;">
+            <sc-for list="{{ profileTabs }}" as="t" hint-placeholder-count="9">
+              <button onClick="{{ t.onClick }}" style="{{ t.style }}">{{ t.label }}</button>
+            </sc-for>
+          </div>
+        </div>
+
+        <!-- tab content -->
+        <div style="max-width:1360px;margin:0 auto;padding:24px 32px 72px;">
+
+          <!-- OVERVIEW -->
+          <sc-if value="{{ ptOverview }}" hint-placeholder-val="{{ true }}">
+          <div style="display:grid;grid-template-columns:1fr 300px;gap:22px;align-items:start;">
+            <div style="display:flex;flex-direction:column;gap:20px;min-width:0;">
+              <!-- coach attention -->
+              <div>
+                <h3 style="margin:0 0 11px;font-size:13px;font-weight:700;color:#f5f5f4;">Needs your attention</h3>
+                <div style="border:1px solid rgba(255,255,255,0.08);border-radius:12px;overflow:hidden;background:#101012;">
+                  <sc-for list="{{ profileAttention }}" as="a" hint-placeholder-count="3">
+                    <div style="display:flex;align-items:center;gap:14px;padding:13px 16px;border-bottom:1px solid rgba(255,255,255,0.05);">
+                      <span style="flex-shrink:0;width:7px;height:7px;border-radius:50%;background:{{ a.dot }};"></span>
+                      <span style="flex-shrink:0;display:inline-flex;align-items:center;height:21px;padding:0 8px;border-radius:6px;font-size:10.5px;font-weight:700;background:{{ a.tagBg }};color:{{ a.tagColor }};">{{ a.tag }}</span>
+                      <div style="flex:1;min-width:0;">
+                        <p style="margin:0;font-size:13.5px;font-weight:600;color:#f5f5f4;">{{ a.title }}</p>
+                        <p style="margin:2px 0 0;font-size:12px;color:#71717a;">{{ a.meta }}</p>
+                      </div>
+                      <button style="flex-shrink:0;padding:7px 13px;border-radius:8px;border:none;background:rgba(255,90,20,0.12);color:#ff8a4c;font-weight:700;font-size:12px;cursor:pointer;font-family:inherit;">{{ a.action }}</button>
+                    </div>
+                  </sc-for>
+                </div>
+              </div>
+
+              <!-- goal + latest check-in -->
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
+                <div style="border:1px solid rgba(255,255,255,0.08);border-radius:12px;background:#151517;padding:17px;">
+                  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;"><span style="font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#52525b;">Current goal</span><a href="#" style="font-size:12px;font-weight:600;">Edit</a></div>
+                  <p style="margin:0 0 3px;font-size:15px;font-weight:800;color:#f5f5f4;">Body recomposition</p>
+                  <p style="margin:0 0 14px;font-size:12.5px;color:#a1a1aa;">Lose 10 lb while improving strength</p>
+                  <div style="display:flex;justify-content:space-between;margin-bottom:8px;"><span style="font-size:12px;color:#71717a;">Target date</span><span style="font-size:12px;color:#f5f5f4;font-weight:600;">Sep 30</span></div>
+                  <div style="display:flex;justify-content:space-between;font-size:11px;color:#52525b;margin-bottom:6px;"><span>Progress</span><span style="color:#34d399;font-weight:600;">28%</span></div>
+                  <div style="height:7px;border-radius:4px;background:#1f1f22;overflow:hidden;"><div style="height:100%;width:28%;background:var(--accent);border-radius:4px;"></div></div>
+                  <p style="margin:13px 0 0;font-size:12px;color:#71717a;line-height:1.5;"><span style="color:#52525b;">Why it matters —</span> wants to feel confident and build a consistent routine.</p>
+                </div>
+                <div style="border:1px solid rgba(255,255,255,0.08);border-radius:12px;background:#151517;padding:17px;">
+                  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;"><span style="font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#52525b;">Latest check-in</span><span style="font-size:11.5px;color:#71717a;">Yesterday</span></div>
+                  <div style="display:flex;align-items:baseline;gap:9px;margin-bottom:14px;"><span style="font-size:22px;font-weight:900;color:#34d399;">Good</span><span style="font-size:12px;color:#71717a;">overall feeling</span></div>
+                  <div style="display:flex;flex-direction:column;gap:9px;margin-bottom:14px;">
+                    <div style="display:flex;align-items:center;gap:10px;"><span style="width:76px;font-size:12px;color:#71717a;">Energy</span><span style="flex:1;height:5px;border-radius:3px;background:#1f1f22;overflow:hidden;"><span style="display:block;height:100%;width:70%;background:#34d399;border-radius:3px;"></span></span><span style="width:32px;text-align:right;font-size:12px;color:#d4d4d8;">7/10</span></div>
+                    <div style="display:flex;align-items:center;gap:10px;"><span style="width:76px;font-size:12px;color:#71717a;">Stress</span><span style="flex:1;height:5px;border-radius:3px;background:#1f1f22;overflow:hidden;"><span style="display:block;height:100%;width:40%;background:#fbbf24;border-radius:3px;"></span></span><span style="width:32px;text-align:right;font-size:12px;color:#d4d4d8;">4/10</span></div>
+                    <div style="display:flex;align-items:center;gap:10px;"><span style="width:76px;font-size:12px;color:#71717a;">Sleep</span><span style="flex:1;height:5px;border-radius:3px;background:#1f1f22;overflow:hidden;"><span style="display:block;height:100%;width:75%;background:#34d399;border-radius:3px;"></span></span><span style="width:32px;text-align:right;font-size:12px;color:#d4d4d8;">7.5h</span></div>
+                  </div>
+                  <p style="margin:0;font-size:12.5px;color:#d4d4d8;line-height:1.55;font-style:italic;">“I felt much stronger this week, but my sleep was worse because of work.”</p>
+                </div>
+              </div>
+
+              <!-- current plan -->
+              <div style="border:1px solid rgba(255,255,255,0.08);border-radius:12px;background:#151517;padding:17px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+                  <div><p style="margin:0;font-size:14px;font-weight:800;color:#f5f5f4;">Recomposition · Upper / Lower</p><p style="margin:2px 0 0;font-size:12px;color:#71717a;">Week 3 of 8 · 4 training days · 3 of 4 done this week</p></div>
+                  <button style="padding:8px 14px;border-radius:8px;border:1px solid rgba(255,255,255,0.1);background:#1f1f22;color:#f5f5f4;font-weight:700;font-size:12.5px;cursor:pointer;font-family:inherit;">Open full plan</button>
+                </div>
+                <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;">
+                  <sc-for list="{{ planDays }}" as="d" hint-placeholder-count="4">
+                    <div style="border:1px solid rgba(255,255,255,0.06);border-radius:9px;background:#0d0d0e;padding:11px;">
+                      <p style="margin:0 0 6px;font-size:10.5px;font-weight:700;letter-spacing:0.06em;color:#52525b;">{{ d.day }}</p>
+                      <p style="margin:0 0 8px;font-size:12.5px;font-weight:600;color:#f5f5f4;">{{ d.name }}</p>
+                      <span style="display:inline-flex;align-items:center;height:19px;padding:0 8px;border-radius:6px;font-size:10.5px;font-weight:700;background:{{ d.bg }};color:{{ d.color }};">{{ d.status }}</span>
+                    </div>
+                  </sc-for>
+                </div>
+                <p style="margin:13px 0 0;font-size:12px;color:#71717a;"><span style="color:#52525b;">Recent adjustment —</span> reduced squat volume after reported knee discomfort.</p>
+              </div>
+
+              <!-- recent workouts -->
+              <div>
+                <h3 style="margin:0 0 11px;font-size:13px;font-weight:700;color:#f5f5f4;">Recent workouts</h3>
+                <div style="border:1px solid rgba(255,255,255,0.08);border-radius:12px;overflow:hidden;background:#101012;">
+                  <sc-for list="{{ recentWorkouts }}" as="w" hint-placeholder-count="4">
+                    <div style="display:flex;align-items:center;gap:14px;padding:13px 16px;border-bottom:1px solid rgba(255,255,255,0.05);">
+                      <div style="flex:1;min-width:0;"><div style="display:flex;align-items:center;gap:9px;"><span style="font-size:13.5px;font-weight:700;color:#f5f5f4;">{{ w.name }}</span><span style="display:inline-flex;align-items:center;height:19px;padding:0 8px;border-radius:6px;font-size:10.5px;font-weight:700;background:{{ w.statusBg }};color:{{ w.statusColor }};">{{ w.status }}</span><span style="font-size:11.5px;color:#52525b;">{{ w.when }}</span></div><p style="margin:3px 0 0;font-size:12px;color:#71717a;">{{ w.detail }}</p></div>
+                      <button style="flex-shrink:0;padding:7px 12px;border-radius:8px;border:1px solid rgba(255,255,255,0.08);background:#151517;color:#a1a1aa;font-weight:600;font-size:12px;cursor:pointer;font-family:inherit;">View</button>
+                    </div>
+                  </sc-for>
+                </div>
+              </div>
+
+              <!-- nutrition + notes -->
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
+                <div style="border:1px solid rgba(255,255,255,0.08);border-radius:12px;background:#151517;padding:17px;">
+                  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;"><span style="font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#52525b;">Nutrition</span><span style="font-size:11.5px;color:#34d399;font-weight:600;">82% adherence</span></div>
+                  <div style="display:flex;flex-direction:column;gap:11px;">
+                    <sc-for list="{{ macros }}" as="m" hint-placeholder-count="4">
+                      <div><div style="display:flex;justify-content:space-between;margin-bottom:5px;"><span style="font-size:12px;color:#a1a1aa;">{{ m.label }}</span><span style="font-size:11.5px;color:#71717a;">{{ m.avg }} / {{ m.target }} {{ m.unit }}</span></div><div style="height:5px;border-radius:3px;background:#1f1f22;overflow:hidden;"><div style="height:100%;width:{{ m.width }};background:{{ m.color }};border-radius:3px;"></div></div></div>
+                    </sc-for>
+                  </div>
+                </div>
+                <div style="border:1px solid rgba(255,255,255,0.08);border-radius:12px;background:#151517;padding:17px;">
+                  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:13px;"><span style="font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#52525b;">Pinned notes</span><a href="#" style="font-size:12px;font-weight:600;">Add</a></div>
+                  <div style="display:flex;flex-direction:column;gap:10px;">
+                    <div style="display:flex;gap:9px;"><span style="flex-shrink:0;width:3px;border-radius:2px;background:#f87171;"></span><div><p style="margin:0;font-size:10px;font-weight:700;letter-spacing:0.05em;color:#f87171;">INJURY</p><p style="margin:2px 0 0;font-size:12.5px;color:#d4d4d8;line-height:1.4;">Previous lower-back discomfort — avoid heavy spinal loading.</p></div></div>
+                    <div style="display:flex;gap:9px;"><span style="flex-shrink:0;width:3px;border-radius:2px;background:#ff8a4c;"></span><div><p style="margin:0;font-size:10px;font-weight:700;letter-spacing:0.05em;color:#ff8a4c;">SCHEDULE</p><p style="margin:2px 0 0;font-size:12.5px;color:#d4d4d8;line-height:1.4;">Trains after work · Pilates on Wednesdays.</p></div></div>
+                    <div style="display:flex;gap:9px;"><span style="flex-shrink:0;width:3px;border-radius:2px;background:#3f3f46;"></span><div><p style="margin:0;font-size:10px;font-weight:700;letter-spacing:0.05em;color:#71717a;">NUTRITION</p><p style="margin:2px 0 0;font-size:12.5px;color:#d4d4d8;line-height:1.4;">Avoids dairy · high-protein breakfasts.</p></div></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- right quick-context -->
+            <aside style="position:sticky;top:70px;display:flex;flex-direction:column;gap:14px;">
+              <div style="border:1px solid rgba(255,255,255,0.08);border-radius:12px;background:#151517;padding:16px;">
+                <p style="margin:0 0 12px;font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#52525b;">Quick context</p>
+                <div style="display:flex;flex-direction:column;gap:11px;">
+                  <div><p style="margin:0 0 2px;font-size:11px;color:#71717a;">Health status</p><p style="margin:0;font-size:13px;color:#34d399;font-weight:700;">On track</p></div>
+                  <div style="height:1px;background:rgba(255,255,255,0.06);"></div>
+                  <div><p style="margin:0 0 2px;font-size:11px;color:#71717a;">Next workout</p><p style="margin:0;font-size:13px;color:#f5f5f4;font-weight:600;">Lower Body B · Tomorrow</p></div>
+                  <div><p style="margin:0 0 2px;font-size:11px;color:#71717a;">Next check-in</p><p style="margin:0;font-size:13px;color:#f5f5f4;font-weight:600;">Friday, Jul 18</p></div>
+                  <div><p style="margin:0 0 2px;font-size:11px;color:#71717a;">Outstanding task</p><p style="margin:0;font-size:13px;color:#ff8a4c;font-weight:600;">Review progress photos</p></div>
+                </div>
+              </div>
+              <div style="border:1px solid rgba(255,255,255,0.08);border-radius:12px;background:#151517;padding:16px;">
+                <p style="margin:0 0 10px;font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#52525b;">Latest message</p>
+                <p style="margin:0 0 12px;font-size:12.5px;color:#d4d4d8;line-height:1.5;">“Can we do 5 lifting days instead of 4?”</p>
+                <button style="width:100%;padding:8px;border-radius:8px;border:none;background:var(--accent);color:#000;font-weight:700;font-size:12.5px;cursor:pointer;font-family:inherit;">Reply</button>
+              </div>
+            </aside>
+          </div>
+          </sc-if>
+
+          <!-- CHECK-INS -->
+          <sc-if value="{{ ptCheckins }}" hint-placeholder-val="{{ false }}">
+          <div style="display:flex;flex-direction:column;gap:20px;">
+            <div style="border:1px solid rgba(255,255,255,0.08);border-radius:12px;background:#151517;padding:18px;">
+              <p style="margin:0 0 14px;font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#52525b;">8-week trends</p>
+              <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:16px;">
+                <sc-for list="{{ checkinScales }}" as="s" hint-placeholder-count="6">
+                  <div><div style="display:flex;justify-content:space-between;margin-bottom:6px;"><span style="font-size:12px;color:#a1a1aa;">{{ s.label }}</span><span style="font-size:12px;font-weight:700;color:{{ s.color }};">{{ s.val }}/10</span></div><div style="height:6px;border-radius:3px;background:#1f1f22;overflow:hidden;"><div style="height:100%;width:{{ s.width }};background:{{ s.color }};border-radius:3px;"></div></div></div>
+                </sc-for>
+              </div>
+            </div>
+
+            <div style="display:flex;align-items:center;justify-content:space-between;">
+              <h3 style="margin:0;font-size:14px;font-weight:700;color:#f5f5f4;">Check-in history</h3>
+              <button style="padding:8px 14px;border-radius:8px;border:1px solid rgba(255,255,255,0.1);background:#1f1f22;color:#f5f5f4;font-weight:600;font-size:12.5px;cursor:pointer;font-family:inherit;">Compare weeks</button>
+            </div>
+
+            <!-- review card -->
+            <div style="border:1px solid rgba(255,90,20,0.25);border-radius:12px;background:#151517;padding:20px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
+                <div style="display:flex;align-items:center;gap:10px;"><span style="font-size:14px;font-weight:800;color:#f5f5f4;">Week 3 check-in</span><span style="display:inline-flex;align-items:center;height:21px;padding:0 9px;border-radius:6px;font-size:11px;font-weight:700;background:rgba(255,90,20,0.14);color:#ff8a4c;">AWAITING REVIEW</span></div>
+                <span style="font-size:12px;color:#71717a;">Submitted yesterday, 6:40 PM</span>
+              </div>
+              <div style="display:grid;grid-template-columns:1.3fr 1fr;gap:20px;">
+                <div>
+                  <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:16px;">
+                    <div style="border:1px solid rgba(255,255,255,0.06);border-radius:9px;background:#0d0d0e;padding:12px;"><p style="margin:0 0 4px;font-size:11px;color:#71717a;">Feeling</p><p style="margin:0;font-size:14px;font-weight:800;color:#34d399;">Good</p></div>
+                    <div style="border:1px solid rgba(255,255,255,0.06);border-radius:9px;background:#0d0d0e;padding:12px;"><p style="margin:0 0 4px;font-size:11px;color:#71717a;">Sleep</p><p style="margin:0;font-size:14px;font-weight:800;color:#f5f5f4;">7.5h</p></div>
+                    <div style="border:1px solid rgba(255,255,255,0.06);border-radius:9px;background:#0d0d0e;padding:12px;"><p style="margin:0 0 4px;font-size:11px;color:#71717a;">Soreness</p><p style="margin:0;font-size:14px;font-weight:800;color:#fbbf24;">Legs</p></div>
+                  </div>
+                  <p style="margin:0 0 6px;font-size:11px;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;color:#52525b;">Client reflection</p>
+                  <p style="margin:0 0 16px;font-size:13px;color:#d4d4d8;line-height:1.6;">“I felt much stronger this week, especially on upper days. Sleep was worse because of a big work deadline. Knee felt a little off during squats — nothing sharp.”</p>
+                  <div style="display:flex;gap:9px;">
+                    <button style="padding:9px 16px;border-radius:8px;border:none;background:var(--accent);color:#000;font-weight:700;font-size:13px;cursor:pointer;font-family:inherit;">Write response</button>
+                    <button style="padding:9px 16px;border-radius:8px;border:1px solid rgba(255,255,255,0.1);background:#1f1f22;color:#f5f5f4;font-weight:700;font-size:13px;cursor:pointer;font-family:inherit;">Adjust plan</button>
+                    <button style="padding:9px 16px;border-radius:8px;border:1px solid rgba(255,255,255,0.1);background:transparent;color:#a1a1aa;font-weight:600;font-size:13px;cursor:pointer;font-family:inherit;">Compare last week</button>
+                  </div>
+                </div>
+                <div>
+                  <p style="margin:0 0 8px;font-size:11px;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;color:#52525b;">Photos & weight</p>
+                  <div style="display:flex;gap:8px;margin-bottom:12px;">
+                    <div style="flex:1;aspect-ratio:3/4;border:1px solid rgba(255,255,255,0.08);border-radius:9px;background:linear-gradient(180deg,#1a1a1e,#131315);display:flex;align-items:center;justify-content:center;position:relative;"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#3f3f46" stroke-width="1.4"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/></svg><span style="position:absolute;top:7px;right:7px;color:#52525b;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span></div>
+                    <div style="flex:1;aspect-ratio:3/4;border:1px solid rgba(255,255,255,0.08);border-radius:9px;background:linear-gradient(180deg,#1a1a1e,#131315);display:flex;align-items:center;justify-content:center;position:relative;"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#3f3f46" stroke-width="1.4"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/></svg></div>
+                  </div>
+                  <div style="display:flex;justify-content:space-between;padding:11px 13px;border:1px solid rgba(255,255,255,0.06);border-radius:9px;background:#0d0d0e;"><span style="font-size:12.5px;color:#71717a;">Weight</span><span style="font-size:12.5px;color:#34d399;font-weight:700;">154.2 lb · ↓ 1.1 lb</span></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- past check-in -->
+            <div style="border:1px solid rgba(255,255,255,0.08);border-radius:12px;background:#151517;padding:18px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;">
+                <div style="display:flex;align-items:center;gap:10px;"><span style="font-size:13.5px;font-weight:700;color:#f5f5f4;">Week 2 check-in</span><span style="display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:6px;font-size:10.5px;font-weight:700;background:rgba(34,197,94,0.14);color:#34d399;">RESPONDED</span></div>
+                <span style="font-size:12px;color:#71717a;">Jul 8 · plan adjusted after</span>
+              </div>
+              <p style="margin:11px 0 0;font-size:12.5px;color:#a1a1aa;line-height:1.55;">Feeling: Good · Energy 6/10 · adjusted row variation for lower-back comfort.</p>
+            </div>
+          </div>
+          </sc-if>
+
+          <!-- PROGRESS -->
+          <sc-if value="{{ ptProgress }}" hint-placeholder-val="{{ false }}">
+          <div style="display:flex;flex-direction:column;gap:20px;">
+            <div style="display:flex;align-items:center;gap:8px;">
+              <sc-for list="{{ dateRanges }}" as="r" hint-placeholder-count="4">
+                <span style="display:inline-flex;align-items:center;height:30px;padding:0 13px;border-radius:8px;font-size:12.5px;font-weight:600;background:#1f1f22;color:#a1a1aa;cursor:pointer;">{{ r }}</span>
+              </sc-for>
+            </div>
+
+            <div style="display:grid;grid-template-columns:2fr 1fr;gap:16px;align-items:start;">
+              <div style="border:1px solid rgba(255,255,255,0.08);border-radius:12px;background:#151517;padding:18px;">
+                <div style="display:flex;align-items:baseline;justify-content:space-between;margin-bottom:16px;"><span style="font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#52525b;">Weight trend</span><span style="font-size:13px;color:#34d399;font-weight:700;">154.2 lb · ↓ 2.8 lb / 30d</span></div>
+                <svg viewBox="0 0 600 160" preserveAspectRatio="none" style="width:100%;height:150px;">
+                  <line x1="0" y1="40" x2="600" y2="40" stroke="rgba(255,255,255,0.04)" stroke-width="1"/>
+                  <line x1="0" y1="80" x2="600" y2="80" stroke="rgba(255,255,255,0.04)" stroke-width="1"/>
+                  <line x1="0" y1="120" x2="600" y2="120" stroke="rgba(255,255,255,0.04)" stroke-width="1"/>
+                  <polyline points="0,45 100,52 200,60 300,74 400,92 500,104 600,118" fill="none" stroke="#f5f5f4" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+                  <circle cx="600" cy="118" r="4.5" fill="#34d399"/>
+                </svg>
+              </div>
+              <div style="border:1px solid rgba(255,255,255,0.08);border-radius:12px;background:#151517;padding:18px;">
+                <p style="margin:0 0 14px;font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#52525b;">Measurements</p>
+                <div style="display:flex;flex-direction:column;gap:11px;">
+                  <sc-for list="{{ measurements }}" as="m" hint-placeholder-count="4">
+                    <div style="display:flex;align-items:center;justify-content:space-between;"><span style="font-size:12.5px;color:#a1a1aa;">{{ m.label }}</span><span style="display:flex;align-items:baseline;gap:8px;"><span style="font-size:13px;font-weight:700;color:#f5f5f4;">{{ m.val }}</span><span style="font-size:11.5px;color:{{ m.color }};">{{ m.delta }}</span></span></div>
+                  </sc-for>
+                </div>
+              </div>
+            </div>
+
+            <!-- photo comparison -->
+            <div style="border:1px solid rgba(255,255,255,0.08);border-radius:12px;background:#151517;padding:18px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+                <div style="display:flex;align-items:center;gap:9px;"><span style="font-size:13px;font-weight:700;color:#f5f5f4;">Progress photos</span><span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;color:#71717a;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>Private · coach only</span></div>
+                <div style="display:flex;gap:6px;">
+                  <sc-for list="{{ photoViews }}" as="pv" hint-placeholder-count="3">
+                    <span style="display:inline-flex;align-items:center;height:26px;padding:0 11px;border-radius:7px;font-size:12px;font-weight:600;background:#1f1f22;color:#a1a1aa;cursor:pointer;">{{ pv }}</span>
+                  </sc-for>
+                </div>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:14px;">
+                <sc-for list="{{ photos }}" as="p" hint-placeholder-count="3">
+                  <div style="border:1px solid rgba(255,255,255,0.06);border-radius:11px;overflow:hidden;background:#0d0d0e;">
+                    <div style="aspect-ratio:3/4;background:linear-gradient(180deg,#1a1a1e,#111113);display:flex;align-items:center;justify-content:center;"><svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="#3a3a40" stroke-width="1.3"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/></svg></div>
+                    <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 12px;"><span style="font-size:12.5px;font-weight:700;color:#f5f5f4;">{{ p.label }}</span><span style="font-size:11.5px;color:#71717a;">{{ p.date }}</span></div>
+                  </div>
+                </sc-for>
+              </div>
+            </div>
+
+            <!-- PRs + consistency -->
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
+              <div style="border:1px solid rgba(255,255,255,0.08);border-radius:12px;background:#151517;padding:18px;">
+                <p style="margin:0 0 14px;font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#52525b;">Recent PRs</p>
+                <div style="display:flex;flex-direction:column;gap:11px;">
+                  <sc-for list="{{ prs }}" as="pr" hint-placeholder-count="3">
+                    <div style="display:flex;align-items:center;justify-content:space-between;"><span style="font-size:13px;color:#f5f5f4;font-weight:600;">{{ pr.lift }}</span><span style="display:flex;align-items:baseline;gap:9px;"><span style="font-size:13px;font-weight:700;color:#34d399;">{{ pr.val }}</span><span style="font-size:11px;color:#52525b;">{{ pr.when }}</span></span></div>
+                  </sc-for>
+                </div>
+              </div>
+              <div style="border:1px solid rgba(255,255,255,0.08);border-radius:12px;background:#151517;padding:18px;">
+                <p style="margin:0 0 14px;font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#52525b;">Workout consistency</p>
+                <div style="display:flex;align-items:flex-end;gap:6px;height:70px;">
+                  <div style="flex:1;height:100%;background:#34d399;border-radius:3px;opacity:0.85;"></div>
+                  <div style="flex:1;height:80%;background:#34d399;border-radius:3px;opacity:0.85;"></div>
+                  <div style="flex:1;height:100%;background:#34d399;border-radius:3px;opacity:0.85;"></div>
+                  <div style="flex:1;height:60%;background:#3f3f46;border-radius:3px;"></div>
+                </div>
+                <p style="margin:11px 0 0;font-size:12px;color:#71717a;">Weeks 1–4 · avg 83% adherence</p>
+              </div>
+            </div>
+          </div>
+          </sc-if>
+
+          <!-- PLAN -->
+          <sc-if value="{{ ptPlan }}" hint-placeholder-val="{{ false }}">
+          <div style="display:grid;grid-template-columns:1fr 300px;gap:22px;align-items:start;">
+            <div style="display:flex;flex-direction:column;gap:16px;">
+              <div style="border:1px solid rgba(255,255,255,0.08);border-radius:12px;background:#151517;padding:18px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;">
+                  <div><p style="margin:0;font-size:16px;font-weight:800;color:#f5f5f4;">Recomposition · Upper / Lower</p><p style="margin:3px 0 0;font-size:12.5px;color:#71717a;">Recomposition goal · 8-week block · Week 3 · 4 days/week</p></div>
+                  <button style="padding:9px 15px;border-radius:9px;border:none;background:var(--accent);color:#000;font-weight:700;font-size:13px;cursor:pointer;font-family:inherit;">Edit plan</button>
+                </div>
+              </div>
+
+              <!-- week 3 (current) -->
+              <div style="border:1px solid rgba(255,90,20,0.2);border-radius:12px;background:#151517;overflow:hidden;">
+                <div style="display:flex;align-items:center;justify-content:space-between;padding:13px 18px;border-bottom:1px solid rgba(255,255,255,0.06);background:rgba(255,90,20,0.04);"><span style="font-size:13px;font-weight:700;color:#f5f5f4;">Week 3 <span style="color:#ff8a4c;font-weight:600;">· Current</span></span><span style="font-size:12px;color:#71717a;">3 of 4 completed</span></div>
+                <sc-for list="{{ planDays }}" as="d" hint-placeholder-count="4">
+                  <div style="display:flex;align-items:center;gap:14px;padding:13px 18px;border-bottom:1px solid rgba(255,255,255,0.05);">
+                    <span style="width:42px;font-size:11px;font-weight:700;letter-spacing:0.05em;color:#52525b;">{{ d.day }}</span>
+                    <span style="flex:1;font-size:13.5px;font-weight:600;color:#f5f5f4;">{{ d.name }}</span>
+                    <span style="display:inline-flex;align-items:center;height:21px;padding:0 9px;border-radius:6px;font-size:11px;font-weight:700;background:{{ d.bg }};color:{{ d.color }};">{{ d.status }}</span>
+                    <button style="padding:6px 11px;border-radius:7px;border:1px solid rgba(255,255,255,0.08);background:#1f1f22;color:#a1a1aa;font-weight:600;font-size:11.5px;cursor:pointer;font-family:inherit;">Edit</button>
+                  </div>
+                </sc-for>
+              </div>
+
+              <!-- future locked -->
+              <div style="border:1px solid rgba(255,255,255,0.08);border-radius:12px;background:#101012;padding:15px 18px;display:flex;align-items:center;gap:12px;">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#52525b" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                <span style="flex:1;font-size:13px;color:#71717a;">Weeks 4–8 unlock after each check-in</span>
+                <button style="padding:6px 12px;border-radius:7px;border:1px solid rgba(255,255,255,0.08);background:#1f1f22;color:#a1a1aa;font-weight:600;font-size:11.5px;cursor:pointer;font-family:inherit;">Edit future weeks</button>
+              </div>
+            </div>
+
+            <aside style="display:flex;flex-direction:column;gap:14px;">
+              <div style="border:1px solid rgba(255,255,255,0.08);border-radius:12px;background:#151517;padding:16px;">
+                <p style="margin:0 0 12px;font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#52525b;">Change history</p>
+                <div style="display:flex;flex-direction:column;gap:12px;">
+                  <sc-for list="{{ planChanges }}" as="c" hint-placeholder-count="2">
+                    <div><p style="margin:0;font-size:12.5px;color:#e4e4e7;line-height:1.45;">{{ c.text }}</p><p style="margin:3px 0 0;font-size:11.5px;color:#71717a;">{{ c.reason }} · {{ c.when }}</p></div>
+                  </sc-for>
+                </div>
+              </div>
+              <div style="border:1px solid rgba(255,255,255,0.08);border-radius:12px;background:#151517;padding:16px;display:flex;flex-direction:column;gap:7px;">
+                <button style="padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.08);background:#1f1f22;color:#a1a1aa;font-size:12.5px;font-weight:600;cursor:pointer;font-family:inherit;">Replace a workout</button>
+                <button style="padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.08);background:#1f1f22;color:#a1a1aa;font-size:12.5px;font-weight:600;cursor:pointer;font-family:inherit;">Regenerate week</button>
+                <button style="padding:8px;border-radius:8px;border:1px solid rgba(239,68,68,0.2);background:transparent;color:#f87171;font-size:12.5px;font-weight:600;cursor:pointer;font-family:inherit;">Pause plan</button>
+              </div>
+            </aside>
+          </div>
+          </sc-if>
+
+          <!-- WORKOUTS -->
+          <sc-if value="{{ ptWorkouts }}" hint-placeholder-val="{{ false }}">
+          <div style="display:flex;flex-direction:column;gap:16px;">
+            <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+              <span style="display:inline-flex;align-items:center;height:29px;padding:0 13px;border-radius:8px;font-size:12.5px;font-weight:700;background:#1f1f22;color:#f5f5f4;cursor:pointer;">All</span>
+              <span style="display:inline-flex;align-items:center;height:29px;padding:0 13px;border-radius:8px;font-size:12.5px;font-weight:600;background:transparent;color:#71717a;cursor:pointer;">Completed</span>
+              <span style="display:inline-flex;align-items:center;height:29px;padding:0 13px;border-radius:8px;font-size:12.5px;font-weight:600;background:transparent;color:#71717a;cursor:pointer;">Missed</span>
+              <span style="display:inline-flex;align-items:center;height:29px;padding:0 13px;border-radius:8px;font-size:12.5px;font-weight:600;background:transparent;color:#71717a;cursor:pointer;">Personal records</span>
+              <span style="display:inline-flex;align-items:center;height:29px;padding:0 13px;border-radius:8px;font-size:12.5px;font-weight:600;background:transparent;color:#71717a;cursor:pointer;">Pain reported</span>
+            </div>
+            <div style="border:1px solid rgba(255,255,255,0.08);border-radius:12px;overflow:hidden;background:#0d0d0e;">
+              <div style="display:grid;grid-template-columns:0.8fr 1.6fr 1fr 0.9fr 1fr 0.6fr 0.6fr 0.7fr;gap:12px;padding:11px 18px;border-bottom:1px solid rgba(255,255,255,0.08);background:#101012;">
+                <span style="font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#52525b;">Date</span>
+                <span style="font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#52525b;">Workout</span>
+                <span style="font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#52525b;">Status</span>
+                <span style="font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#52525b;">Duration</span>
+                <span style="font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#52525b;">Volume</span>
+                <span style="font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#52525b;">RPE</span>
+                <span style="font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#52525b;">PRs</span>
+                <span style="font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#52525b;text-align:right;">View</span>
+              </div>
+              <sc-for list="{{ workoutHistory }}" as="w" hint-placeholder-count="5">
+                <div style="display:grid;grid-template-columns:0.8fr 1.6fr 1fr 0.9fr 1fr 0.6fr 0.6fr 0.7fr;gap:12px;align-items:center;padding:13px 18px;border-bottom:1px solid rgba(255,255,255,0.05);">
+                  <span style="font-size:12.5px;color:#a1a1aa;">{{ w.date }}</span>
+                  <span style="font-size:13px;font-weight:600;color:#f5f5f4;">{{ w.name }}</span>
+                  <span style="justify-self:start;display:inline-flex;align-items:center;height:21px;padding:0 9px;border-radius:6px;font-size:11px;font-weight:700;background:{{ w.statusBg }};color:{{ w.statusColor }};">{{ w.status }}</span>
+                  <span style="font-size:12.5px;color:#a1a1aa;">{{ w.dur }}</span>
+                  <span style="font-size:12.5px;color:#a1a1aa;">{{ w.vol }}</span>
+                  <span style="font-size:12.5px;color:#a1a1aa;">{{ w.rpe }}</span>
+                  <span style="font-size:12.5px;font-weight:700;color:#34d399;">{{ w.pr }}</span>
+                  <button style="justify-self:end;padding:6px 11px;border-radius:7px;border:1px solid rgba(255,255,255,0.08);background:#1f1f22;color:#a1a1aa;font-weight:600;font-size:11.5px;cursor:pointer;font-family:inherit;">Open</button>
+                </div>
+              </sc-for>
+            </div>
+
+            <!-- expanded session -->
+            <div style="border:1px solid rgba(255,255,255,0.08);border-radius:12px;background:#151517;padding:18px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:15px;"><span style="font-size:14px;font-weight:800;color:#f5f5f4;">Upper Body A · Jul 14</span><span style="font-size:12px;color:#71717a;">52 min · RPE 8 · 12,480 lb total</span></div>
+              <div style="display:flex;flex-direction:column;gap:0;">
+                <div style="display:grid;grid-template-columns:2fr 1fr 1fr 1.2fr;gap:12px;padding:9px 0;border-bottom:1px solid rgba(255,255,255,0.06);"><span style="font-size:11px;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;color:#52525b;">Exercise</span><span style="font-size:11px;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;color:#52525b;">Sets × reps</span><span style="font-size:11px;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;color:#52525b;">Load</span><span style="font-size:11px;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;color:#52525b;">vs last</span></div>
+                <div style="display:grid;grid-template-columns:2fr 1fr 1fr 1.2fr;gap:12px;padding:11px 0;border-bottom:1px solid rgba(255,255,255,0.05);"><span style="font-size:13px;color:#f5f5f4;">Bench Press</span><span style="font-size:12.5px;color:#a1a1aa;">4 × 5</span><span style="font-size:12.5px;color:#a1a1aa;">95 lb</span><span style="font-size:12.5px;color:#34d399;font-weight:600;">+5 lb · PR</span></div>
+                <div style="display:grid;grid-template-columns:2fr 1fr 1fr 1.2fr;gap:12px;padding:11px 0;border-bottom:1px solid rgba(255,255,255,0.05);"><span style="font-size:13px;color:#f5f5f4;">Incline DB Press</span><span style="font-size:12.5px;color:#a1a1aa;">3 × 10</span><span style="font-size:12.5px;color:#a1a1aa;">30 lb</span><span style="font-size:12.5px;color:#71717a;">same</span></div>
+                <div style="display:grid;grid-template-columns:2fr 1fr 1fr 1.2fr;gap:12px;padding:11px 0;"><span style="font-size:13px;color:#f5f5f4;">Lat Pulldown</span><span style="font-size:12.5px;color:#a1a1aa;">3 × 12</span><span style="font-size:12.5px;color:#a1a1aa;">85 lb</span><span style="font-size:12.5px;color:#34d399;font-weight:600;">+5 lb</span></div>
+              </div>
+              <div style="margin-top:14px;padding:12px;border-radius:9px;background:#0d0d0e;border:1px solid rgba(255,255,255,0.06);"><p style="margin:0 0 3px;font-size:11px;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;color:#52525b;">Client note</p><p style="margin:0;font-size:12.5px;color:#d4d4d8;">“Felt strong today, bench moved well.”</p></div>
+            </div>
+          </div>
+          </sc-if>
+
+          <!-- NUTRITION -->
+          <sc-if value="{{ ptNutrition }}" hint-placeholder-val="{{ false }}">
+          <div style="display:grid;grid-template-columns:1fr 300px;gap:22px;align-items:start;">
+            <div style="display:flex;flex-direction:column;gap:16px;">
+              <div style="border:1px solid rgba(255,255,255,0.08);border-radius:12px;background:#151517;padding:18px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;"><div><span style="font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#52525b;">Daily targets</span><span style="margin-left:10px;display:inline-flex;align-items:center;height:20px;padding:0 9px;border-radius:6px;font-size:11px;font-weight:700;background:rgba(255,90,20,0.14);color:#ff8a4c;">CUTTING PHASE</span></div><button style="padding:8px 14px;border-radius:8px;border:1px solid rgba(255,255,255,0.1);background:#1f1f22;color:#f5f5f4;font-weight:700;font-size:12.5px;cursor:pointer;font-family:inherit;">Adjust targets</button></div>
+                <div style="display:flex;align-items:baseline;gap:8px;margin-bottom:16px;"><span style="font-size:28px;font-weight:900;letter-spacing:-0.02em;color:#f5f5f4;">1,775</span><span style="font-size:13px;color:#71717a;">kcal target · 1,820 avg</span></div>
+                <div style="display:flex;flex-direction:column;gap:13px;">
+                  <sc-for list="{{ macros }}" as="m" hint-placeholder-count="4">
+                    <div><div style="display:flex;justify-content:space-between;margin-bottom:5px;"><span style="font-size:12.5px;color:#e4e4e7;font-weight:600;">{{ m.label }}</span><span style="display:flex;align-items:baseline;gap:9px;"><span style="font-size:12px;color:#71717a;">{{ m.avg }} / {{ m.target }} {{ m.unit }}</span><span style="font-size:11px;font-weight:700;color:{{ m.color }};">{{ m.status }}</span></span></div><div style="height:6px;border-radius:3px;background:#1f1f22;overflow:hidden;"><div style="height:100%;width:{{ m.width }};background:{{ m.color }};border-radius:3px;"></div></div></div>
+                  </sc-for>
+                </div>
+              </div>
+
+              <div style="border:1px solid rgba(255,255,255,0.08);border-radius:12px;background:#151517;padding:18px;">
+                <p style="margin:0 0 14px;font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#52525b;">7-day intake vs target</p>
+                <div style="display:flex;align-items:flex-end;gap:10px;height:90px;">
+                  <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;"><div style="width:100%;height:70px;background:#1f1f22;border-radius:4px;position:relative;overflow:hidden;"><div style="position:absolute;bottom:0;width:100%;height:88%;background:#34d399;opacity:0.8;border-radius:4px;"></div></div><span style="font-size:10px;color:#52525b;">M</span></div>
+                  <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;"><div style="width:100%;height:70px;background:#1f1f22;border-radius:4px;position:relative;overflow:hidden;"><div style="position:absolute;bottom:0;width:100%;height:100%;background:#34d399;opacity:0.8;border-radius:4px;"></div></div><span style="font-size:10px;color:#52525b;">T</span></div>
+                  <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;"><div style="width:100%;height:70px;background:#1f1f22;border-radius:4px;position:relative;overflow:hidden;"><div style="position:absolute;bottom:0;width:100%;height:112%;background:#fbbf24;opacity:0.85;border-radius:4px;"></div></div><span style="font-size:10px;color:#52525b;">W</span></div>
+                  <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;"><div style="width:100%;height:70px;background:#1f1f22;border-radius:4px;position:relative;overflow:hidden;"><div style="position:absolute;bottom:0;width:100%;height:92%;background:#34d399;opacity:0.8;border-radius:4px;"></div></div><span style="font-size:10px;color:#52525b;">T</span></div>
+                  <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;"><div style="width:100%;height:70px;background:#1f1f22;border-radius:4px;position:relative;overflow:hidden;"><div style="position:absolute;bottom:0;width:100%;height:80%;background:#34d399;opacity:0.8;border-radius:4px;"></div></div><span style="font-size:10px;color:#52525b;">F</span></div>
+                  <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;"><div style="width:100%;height:70px;background:#1f1f22;border-radius:4px;position:relative;overflow:hidden;"><div style="position:absolute;bottom:0;width:100%;height:60%;background:#3f3f46;border-radius:4px;"></div></div><span style="font-size:10px;color:#52525b;">S</span></div>
+                  <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;"><div style="width:100%;height:70px;background:#1f1f22;border-radius:4px;position:relative;overflow:hidden;"><div style="position:absolute;bottom:0;width:100%;height:96%;background:#34d399;opacity:0.8;border-radius:4px;"></div></div><span style="font-size:10px;color:#52525b;">S</span></div>
+                </div>
+              </div>
+            </div>
+
+            <aside style="display:flex;flex-direction:column;gap:14px;">
+              <div style="border:1px solid rgba(255,255,255,0.08);border-radius:12px;background:#151517;padding:16px;">
+                <p style="margin:0 0 12px;font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#52525b;">Dietary profile</p>
+                <div style="display:flex;flex-direction:column;gap:9px;">
+                  <div style="display:flex;justify-content:space-between;"><span style="font-size:12px;color:#71717a;">Water target</span><span style="font-size:12px;color:#f5f5f4;font-weight:600;">3.0 L</span></div>
+                  <div style="display:flex;justify-content:space-between;"><span style="font-size:12px;color:#71717a;">Meal plan</span><span style="font-size:12px;color:#34d399;font-weight:600;">Active · 7d</span></div>
+                  <div style="height:1px;background:rgba(255,255,255,0.06);margin:3px 0;"></div>
+                  <div><p style="margin:0 0 6px;font-size:11px;color:#71717a;">Restrictions</p><div style="display:flex;flex-wrap:wrap;gap:6px;"><span style="font-size:11px;color:#f87171;background:rgba(239,68,68,0.1);padding:4px 8px;border-radius:6px;">Avoids dairy</span><span style="font-size:11px;color:#a1a1aa;background:#1f1f22;padding:4px 8px;border-radius:6px;">High protein</span></div></div>
+                </div>
+              </div>
+              <div style="border:1px solid rgba(255,255,255,0.08);border-radius:12px;background:#151517;padding:16px;display:flex;flex-direction:column;gap:7px;">
+                <button style="padding:8px;border-radius:8px;border:none;background:var(--accent);color:#000;font-size:12.5px;font-weight:700;cursor:pointer;font-family:inherit;">Adjust macros</button>
+                <button style="padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.08);background:#1f1f22;color:#a1a1aa;font-size:12.5px;font-weight:600;cursor:pointer;font-family:inherit;">Review food logs</button>
+                <button style="padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.08);background:#1f1f22;color:#a1a1aa;font-size:12.5px;font-weight:600;cursor:pointer;font-family:inherit;">Message about nutrition</button>
+              </div>
+            </aside>
+          </div>
+          </sc-if>
+
+          <!-- MESSAGES -->
+          <sc-if value="{{ ptMessages }}" hint-placeholder-val="{{ false }}">
+          <div style="display:grid;grid-template-columns:1fr 260px;gap:22px;align-items:start;">
+            <div style="border:1px solid rgba(255,255,255,0.08);border-radius:12px;background:#0d0d0e;overflow:hidden;display:flex;flex-direction:column;height:560px;">
+              <div class="scrollarea" style="flex:1;overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:14px;">
+                <div style="text-align:center;"><span style="font-size:11px;color:#52525b;background:#151517;padding:4px 12px;border-radius:20px;">Today</span></div>
+                <sc-for list="{{ messages }}" as="m" hint-placeholder-count="4">
+                  <div style="{{ m.wrap }}"><div style="{{ m.bubble }}">{{ m.text }}</div><span style="font-size:10.5px;color:#52525b;margin-top:4px;{{ m.timeAlign }}">{{ m.time }}</span></div>
+                </sc-for>
+              </div>
+              <div style="flex-shrink:0;border-top:1px solid rgba(255,255,255,0.08);padding:12px 16px;display:flex;align-items:center;gap:10px;">
+                <input placeholder="Message Anastasia…" style="flex:1;background:#151517;border:1px solid rgba(255,255,255,0.08);border-radius:9px;padding:10px 13px;color:#f5f5f4;font-size:13.5px;font-family:inherit;outline:none;" />
+                <button style="padding:10px 16px;border-radius:8px;border:none;background:var(--accent);color:#000;font-weight:700;font-size:13px;cursor:pointer;font-family:inherit;">Send</button>
+              </div>
+            </div>
+            <aside style="border:1px solid rgba(255,255,255,0.08);border-radius:12px;background:#151517;padding:16px;">
+              <p style="margin:0 0 12px;font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#52525b;">Shared in thread</p>
+              <div style="display:flex;flex-direction:column;gap:9px;">
+                <sc-for list="{{ sharedItems }}" as="s" hint-placeholder-count="3">
+                  <div style="display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:9px;background:#0d0d0e;border:1px solid rgba(255,255,255,0.06);"><span style="width:7px;height:7px;border-radius:2px;background:var(--accent);"></span><span style="font-size:12.5px;color:#d4d4d8;">{{ s.label }}</span></div>
+                </sc-for>
+              </div>
+            </aside>
+          </div>
+          </sc-if>
+
+          <!-- NOTES -->
+          <sc-if value="{{ ptNotes }}" hint-placeholder-val="{{ false }}">
+          <div style="display:flex;flex-direction:column;gap:16px;max-width:820px;">
+            <div style="display:flex;align-items:center;gap:10px;padding:12px 14px;border:1px solid rgba(255,255,255,0.08);border-radius:11px;background:#151517;">
+              <input placeholder="Add a private coach note…" style="flex:1;background:transparent;border:none;outline:none;color:#f5f5f4;font-size:13.5px;font-family:inherit;" />
+              <span style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:#52525b;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>Coach only</span>
+              <button style="padding:8px 15px;border-radius:8px;border:none;background:var(--accent);color:#000;font-weight:700;font-size:12.5px;cursor:pointer;font-family:inherit;">Add note</button>
+            </div>
+            <sc-for list="{{ profileNotes }}" as="n" hint-placeholder-count="5">
+              <div style="display:flex;gap:13px;padding:15px 16px;border:1px solid rgba(255,255,255,0.08);border-radius:11px;background:#151517;">
+                <span style="flex-shrink:0;width:3px;border-radius:2px;background:{{ n.color }};"></span>
+                <div style="flex:1;">
+                  <div style="display:flex;align-items:center;gap:9px;margin-bottom:5px;"><span style="font-size:10.5px;font-weight:700;letter-spacing:0.05em;color:{{ n.color }};">{{ n.cat }}</span><span style="font-size:11px;color:#52525b;">{{ n.date }}</span></div>
+                  <p style="margin:0;font-size:13px;color:#e4e4e7;line-height:1.5;">{{ n.text }}</p>
+                </div>
+                <button aria-label="More" style="flex-shrink:0;display:flex;align-items:center;justify-content:center;height:28px;width:28px;border-radius:7px;border:none;background:transparent;color:#52525b;cursor:pointer;"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg></button>
+              </div>
+            </sc-for>
+          </div>
+          </sc-if>
+
+          <!-- ACTIVITY -->
+          <sc-if value="{{ ptActivity }}" hint-placeholder-val="{{ false }}">
+          <div style="max-width:760px;">
+            <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:20px;">
+              <sc-for list="{{ activityFilters }}" as="f" hint-placeholder-count="6">
+                <span style="display:inline-flex;align-items:center;height:29px;padding:0 13px;border-radius:8px;font-size:12.5px;font-weight:600;background:#1f1f22;color:#a1a1aa;cursor:pointer;">{{ f }}</span>
+              </sc-for>
+            </div>
+            <div>
+              <sc-for list="{{ activityLog }}" as="e" hint-placeholder-count="8">
+                <div style="display:flex;gap:14px;">
+                  <div style="display:flex;flex-direction:column;align-items:center;flex-shrink:0;"><span style="width:10px;height:10px;border-radius:50%;background:{{ e.color }};margin-top:4px;"></span><span style="flex:1;width:1.5px;background:rgba(255,255,255,0.08);"></span></div>
+                  <div style="padding-bottom:20px;flex:1;"><div style="display:flex;align-items:center;gap:9px;"><p style="margin:0;font-size:13.5px;color:#e4e4e7;">{{ e.text }}</p><span style="font-size:10px;font-weight:700;letter-spacing:0.04em;color:#52525b;">{{ e.cat }}</span></div><p style="margin:3px 0 0;font-size:11.5px;color:#52525b;">{{ e.time }}</p></div>
+                </div>
+              </sc-for>
+            </div>
+          </div>
+          </sc-if>
+
+        </div>
+      </div>
+      </sc-if>
+
+      <!-- ============ TODAY ============ -->
+      <sc-if value="{{ isToday }}" hint-placeholder-val="{{ true }}">
+      <div style="max-width:1180px;margin:0 auto;padding:32px 32px 64px;">
+        <div style="margin-bottom:28px;">
+          <h2 style="margin:0 0 6px;font-size:26px;font-weight:900;letter-spacing:-0.02em;color:#f5f5f4;">Good afternoon, Jacob</h2>
+          <p style="margin:0;font-size:15px;color:#a1a1aa;">You have <span style="color:#f5f5f4;font-weight:700;">7 things</span> that need your attention.</p>
+        </div>
+
+        <!-- Needs your attention -->
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+          <div style="display:flex;align-items:center;gap:9px;">
+            <h3 style="margin:0;font-size:14px;font-weight:700;color:#f5f5f4;">Needs your attention</h3>
+            <span style="display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 7px;border-radius:10px;background:var(--accent);color:#000;font-size:12px;font-weight:700;">7</span>
+          </div>
+          <button style="background:none;border:none;color:#71717a;font-size:12.5px;font-weight:600;cursor:pointer;font-family:inherit;">Snooze all</button>
+        </div>
+        <div style="border:1px solid rgba(255,255,255,0.08);border-radius:12px;overflow:hidden;background:#101012;margin-bottom:36px;">
+          <sc-for list="{{ queue }}" as="item" hint-placeholder-count="7">
+            <div style="display:flex;align-items:center;gap:16px;padding:14px 18px;border-bottom:1px solid rgba(255,255,255,0.05);">
+              <span style="flex-shrink:0;width:8px;height:8px;border-radius:50%;background:{{ item.dot }};"></span>
+              <span style="flex-shrink:0;display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:6px;font-size:11px;font-weight:700;letter-spacing:0.02em;background:{{ item.tagBg }};color:{{ item.tagColor }};">{{ item.tag }}</span>
+              <div style="flex:1;min-width:0;">
+                <div style="display:flex;align-items:baseline;gap:8px;">
+                  <span style="font-size:14px;font-weight:700;color:#f5f5f4;">{{ item.name }}</span>
+                  <span style="font-size:13px;color:#d4d4d8;">{{ item.reason }}</span>
+                </div>
+                <p style="margin:2px 0 0;font-size:12.5px;color:#71717a;">{{ item.context }}</p>
+              </div>
+              <span style="flex-shrink:0;font-size:12px;color:#52525b;width:44px;text-align:right;">{{ item.time }}</span>
+              <button style="flex-shrink:0;padding:8px 14px;border-radius:8px;border:none;background:rgba(255,90,20,0.12);color:#ff8a4c;font-weight:700;font-size:12.5px;cursor:pointer;font-family:inherit;white-space:nowrap;">{{ item.action }}</button>
+            </div>
+          </sc-for>
+        </div>
+
+        <!-- two column: clients at risk + upcoming call -->
+        <div style="display:grid;grid-template-columns:2fr 1fr;gap:24px;align-items:start;">
+          <div>
+            <div style="display:flex;align-items:center;gap:9px;margin-bottom:12px;">
+              <h3 style="margin:0;font-size:14px;font-weight:700;color:#f5f5f4;">Clients at risk</h3>
+              <span style="display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 7px;border-radius:10px;background:rgba(239,68,68,0.16);color:#f87171;font-size:12px;font-weight:700;">6</span>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:10px;">
+              <sc-for list="{{ atRisk }}" as="c" hint-placeholder-count="4">
+                <div style="display:flex;align-items:center;gap:14px;padding:14px 16px;border:1px solid rgba(255,255,255,0.08);border-radius:12px;background:#151517;">
+                  <span style="flex-shrink:0;display:flex;align-items:center;justify-content:center;height:38px;width:38px;border-radius:50%;background:{{ c.avatarBg }};color:#fff;font-size:13px;font-weight:700;">{{ c.initials }}</span>
+                  <div style="flex:1;min-width:0;">
+                    <div style="display:flex;align-items:center;gap:8px;">
+                      <span style="font-size:14px;font-weight:700;color:#f5f5f4;">{{ c.name }}</span>
+                      <span style="font-size:12px;color:#71717a;">{{ c.goal }} · {{ c.week }}</span>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:10px;margin-top:4px;">
+                      <span style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:{{ c.riskColor }};font-weight:600;"><span style="width:6px;height:6px;border-radius:50%;background:{{ c.riskColor }};"></span>{{ c.risk }}</span>
+                      <span style="font-size:12px;color:#52525b;">·</span>
+                      <span style="font-size:12px;color:#71717a;">{{ c.workouts }}</span>
+                    </div>
+                  </div>
+                  <button style="flex-shrink:0;padding:8px 14px;border-radius:8px;border:1px solid rgba(255,255,255,0.1);background:#1f1f22;color:#f5f5f4;font-weight:700;font-size:12.5px;cursor:pointer;font-family:inherit;white-space:nowrap;">{{ c.action }}</button>
+                </div>
+              </sc-for>
+            </div>
+          </div>
+
+          <!-- upcoming call -->
+          <div>
+            <h3 style="margin:0 0 12px;font-size:14px;font-weight:700;color:#f5f5f4;">Upcoming call</h3>
+            <div style="border:1px solid rgba(255,255,255,0.08);border-radius:12px;background:linear-gradient(160deg,#1a1210,#151517);padding:18px;">
+              <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px;">
+                <span style="display:inline-flex;align-items:center;justify-content:center;height:34px;width:34px;border-radius:9px;background:rgba(255,90,20,0.14);"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#ff8a4c" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m22 8-6 4 6 4V8Z"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg></span>
+                <div>
+                  <p style="margin:0;font-size:14px;font-weight:700;color:#f5f5f4;">Weekly coaching call</p>
+                  <p style="margin:1px 0 0;font-size:12px;color:#71717a;">Members only</p>
+                </div>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:9px;padding:14px 0;border-top:1px solid rgba(255,255,255,0.06);border-bottom:1px solid rgba(255,255,255,0.06);margin-bottom:14px;">
+                <div style="display:flex;justify-content:space-between;"><span style="font-size:12.5px;color:#71717a;">When</span><span style="font-size:12.5px;color:#f5f5f4;font-weight:600;">Tomorrow · 8:00 PM ET</span></div>
+                <div style="display:flex;justify-content:space-between;"><span style="font-size:12.5px;color:#71717a;">Invited</span><span style="font-size:12.5px;color:#f5f5f4;font-weight:600;">54 clients</span></div>
+                <div style="display:flex;justify-content:space-between;"><span style="font-size:12.5px;color:#71717a;">Questions</span><span style="font-size:12.5px;color:#f5f5f4;font-weight:600;">12 submitted</span></div>
+              </div>
+              <div style="display:flex;gap:8px;">
+                <button style="flex:1;padding:9px;border-radius:9px;border:none;background:var(--accent);color:#000;font-weight:700;font-size:13px;cursor:pointer;font-family:inherit;">Prepare call</button>
+                <button style="flex:1;padding:9px;border-radius:9px;border:1px solid rgba(255,255,255,0.1);background:#1f1f22;color:#f5f5f4;font-weight:700;font-size:13px;cursor:pointer;font-family:inherit;">Open studio</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- business snapshot -->
+        <div style="margin-top:36px;">
+          <h3 style="margin:0 0 12px;font-size:12px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:#52525b;">Business snapshot</h3>
+          <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:1px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.08);border-radius:12px;overflow:hidden;">
+            <sc-for list="{{ snapshot }}" as="s" hint-placeholder-count="5">
+              <div style="background:#0d0d0e;padding:16px 18px;">
+                <p style="margin:0;font-size:22px;font-weight:900;letter-spacing:-0.02em;color:#f5f5f4;">{{ s.value }}</p>
+                <p style="margin:4px 0 0;font-size:12px;color:#71717a;">{{ s.label }}</p>
+              </div>
+            </sc-for>
+          </div>
+        </div>
+      </div>
+      </sc-if>
+
+      <!-- ============ CLIENTS ============ -->
+      <sc-if value="{{ isClients }}" hint-placeholder-val="{{ true }}">
+      <div style="max-width:1360px;margin:0 auto;padding:24px 32px 64px;">
+        <p style="margin:0 0 16px;font-size:13.5px;color:#71717a;">Who's doing well, who's struggling, and what to do next — sorted by urgency.</p>
+        <!-- tabs -->
+        <div style="display:flex;gap:4px;margin-bottom:18px;border-bottom:1px solid rgba(255,255,255,0.08);">
+          <sc-for list="{{ clientTabs }}" as="t" hint-placeholder-count="6">
+            <button style="{{ t.style }}">
+              <span>{{ t.label }}</span>
+              <span style="font-size:11.5px;color:{{ t.countColor }};font-weight:700;">{{ t.count }}</span>
+            </button>
+          </sc-for>
+        </div>
+
+        <!-- table -->
+        <div style="border:1px solid rgba(255,255,255,0.08);border-radius:12px;overflow:hidden;background:#0d0d0e;">
+          <div style="display:grid;grid-template-columns:2.2fr 1.3fr 1.1fr 1fr 0.9fr 1fr 1fr 0.7fr 1.1fr;gap:12px;padding:11px 20px;border-bottom:1px solid rgba(255,255,255,0.08);background:#101012;">
+            <span style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#52525b;">Client</span>
+            <span style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#52525b;">Goal</span>
+            <span style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#52525b;">Health</span>
+            <span style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#52525b;">Plan · week</span>
+            <span style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#52525b;">Wkts</span>
+            <span style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#52525b;">Last</span>
+            <span style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#52525b;">Check-in</span>
+            <span style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#52525b;">Msg</span>
+            <span style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#52525b;text-align:right;">Next action</span>
+          </div>
+          <sc-for list="{{ clientRows }}" as="r" hint-placeholder-count="11">
+            <div onClick="{{ r.open }}" style="display:grid;grid-template-columns:2.2fr 1.3fr 1.1fr 1fr 0.9fr 1fr 1fr 0.7fr 1.1fr;gap:12px;align-items:center;padding:13px 20px;border-bottom:1px solid rgba(255,255,255,0.05);cursor:pointer;" style-hover="background:#151517;">
+              <div style="display:flex;align-items:center;gap:11px;min-width:0;">
+                <span style="flex-shrink:0;display:flex;align-items:center;justify-content:center;height:34px;width:34px;border-radius:50%;background:{{ r.avatarBg }};color:#fff;font-size:12px;font-weight:700;">{{ r.initials }}</span>
+                <span style="font-size:13.5px;font-weight:600;color:#f5f5f4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{ r.name }}</span>
+              </div>
+              <span style="font-size:13px;color:#a1a1aa;">{{ r.goal }}</span>
+              <span style="justify-self:start;display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:7px;font-size:12px;font-weight:700;background:{{ r.healthBg }};color:{{ r.healthColor }};"><span style="width:6px;height:6px;border-radius:50%;background:{{ r.healthColor }};"></span>{{ r.health }}</span>
+              <span style="font-size:13px;color:#a1a1aa;">{{ r.week }}</span>
+              <span style="font-size:13px;color:{{ r.wktColor }};font-weight:600;">{{ r.workouts }}</span>
+              <span style="font-size:13px;color:#a1a1aa;">{{ r.last }}</span>
+              <span style="font-size:13px;color:{{ r.checkColor }};">{{ r.checkin }}</span>
+              <span style="font-size:13px;font-weight:700;color:{{ r.msgColor }};">{{ r.unread }}</span>
+              <span style="justify-self:end;font-size:12.5px;font-weight:700;color:{{ r.actionColor }};">{{ r.action }}</span>
+            </div>
+          </sc-for>
+        </div>
+        <p style="margin:14px 2px 0;font-size:12.5px;color:#52525b;">Showing 11 of 54 · sorted by urgency</p>
+      </div>
+      </sc-if>
+
+      <!-- ============ PLANS ============ -->
+      <sc-if value="{{ isPlans }}" hint-placeholder-val="{{ true }}">
+      <div style="max-width:1180px;margin:0 auto;padding:24px 32px 64px;">
+        <div style="display:flex;gap:4px;margin-bottom:22px;border-bottom:1px solid rgba(255,255,255,0.08);">
+          <sc-for list="{{ planTabs }}" as="t" hint-placeholder-count="5">
+            <button style="{{ t.style }}"><span>{{ t.label }}</span><span style="font-size:11.5px;color:{{ t.countColor }};font-weight:700;">{{ t.count }}</span></button>
+          </sc-for>
+        </div>
+
+        <div style="display:flex;align-items:baseline;gap:9px;margin-bottom:6px;">
+          <h3 style="margin:0;font-size:15px;font-weight:700;color:#f5f5f4;">Needs review</h3>
+          <span style="font-size:12.5px;color:#71717a;">AI-drafted from client intake — approve to send</span>
+        </div>
+
+        <!-- primary review card (Anastasia) -->
+        <div style="border:1px solid rgba(255,90,20,0.25);border-radius:14px;background:#151517;padding:22px;margin:14px 0 18px;">
+          <div style="display:flex;align-items:flex-start;gap:16px;">
+            <span style="flex-shrink:0;display:flex;align-items:center;justify-content:center;height:44px;width:44px;border-radius:50%;background:#2a2a30;color:#fff;font-size:15px;font-weight:700;">AD</span>
+            <div style="flex:1;min-width:0;">
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <h4 style="margin:0;font-size:17px;font-weight:800;color:#f5f5f4;">Anastasia Dell</h4>
+                <span style="display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:6px;font-size:11px;font-weight:700;background:rgba(255,90,20,0.14);color:#ff8a4c;">RECOMPOSITION</span>
+                <span style="display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:6px;font-size:11px;font-weight:700;background:rgba(255,255,255,0.06);color:#a1a1aa;">BEGINNER</span>
+              </div>
+              <p style="margin:8px 0 0;font-size:13px;color:#a1a1aa;line-height:1.55;">Available <span style="color:#f5f5f4;">Mon, Tue, Thu, Fri</span> · Requested <span style="color:#f5f5f4;">5 lifting days + 1 cardio day</span> · Full gym access</p>
+            </div>
+            <span style="flex-shrink:0;font-size:12px;color:#f87171;font-weight:600;">Waiting 4h</span>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1.5fr 1fr;gap:16px;margin-top:18px;">
+            <div style="border:1px solid rgba(255,255,255,0.07);border-radius:11px;background:#0d0d0e;padding:15px;">
+              <div style="display:flex;align-items:center;gap:7px;margin-bottom:10px;">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#ff8a4c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>
+                <span style="font-size:12px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:#a1a1aa;">AI plan summary</span>
+              </div>
+              <ul style="margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:7px;">
+                <li style="font-size:13px;color:#d4d4d8;">Upper / lower split · 5 lifting sessions</li>
+                <li style="font-size:13px;color:#d4d4d8;">Friday cardio (Zone 2, 30 min)</li>
+                <li style="font-size:13px;color:#d4d4d8;">Pilates treated as optional recovery</li>
+                <li style="font-size:13px;color:#d4d4d8;">8-week progressive block</li>
+              </ul>
+            </div>
+            <div style="border:1px solid rgba(234,179,8,0.2);border-radius:11px;background:rgba(234,179,8,0.05);padding:15px;">
+              <div style="display:flex;align-items:center;gap:7px;margin-bottom:10px;">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+                <span style="font-size:12px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:#fbbf24;">Flags</span>
+              </div>
+              <ul style="margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:7px;">
+                <li style="font-size:12.5px;color:#e4e4e7;line-height:1.4;">High frequency for stated experience</li>
+                <li style="font-size:12.5px;color:#e4e4e7;line-height:1.4;">Client explicitly requested 5 lifting days</li>
+                <li style="font-size:12.5px;color:#71717a;line-height:1.4;">No current injuries reported</li>
+              </ul>
+            </div>
+          </div>
+
+          <div style="display:flex;align-items:center;gap:10px;margin-top:18px;">
+            <button style="padding:10px 18px;border-radius:9px;border:none;background:var(--accent);color:#000;font-weight:700;font-size:13.5px;cursor:pointer;font-family:inherit;">Approve &amp; send</button>
+            <button style="padding:10px 16px;border-radius:9px;border:1px solid rgba(255,255,255,0.1);background:#1f1f22;color:#f5f5f4;font-weight:700;font-size:13.5px;cursor:pointer;font-family:inherit;">Edit plan</button>
+            <button style="padding:10px 16px;border-radius:9px;border:1px solid rgba(255,255,255,0.1);background:transparent;color:#a1a1aa;font-weight:600;font-size:13.5px;cursor:pointer;font-family:inherit;">Regenerate</button>
+            <button style="margin-left:auto;padding:10px 16px;border-radius:9px;border:none;background:transparent;color:#71717a;font-weight:600;font-size:13.5px;cursor:pointer;font-family:inherit;">Message client</button>
+          </div>
+        </div>
+
+        <!-- secondary review rows -->
+        <div style="display:flex;flex-direction:column;gap:10px;">
+          <sc-for list="{{ reviewRows }}" as="p" hint-placeholder-count="2">
+            <div style="display:flex;align-items:center;gap:14px;padding:15px 18px;border:1px solid rgba(255,255,255,0.08);border-radius:12px;background:#151517;">
+              <span style="flex-shrink:0;display:flex;align-items:center;justify-content:center;height:38px;width:38px;border-radius:50%;background:{{ p.avatarBg }};color:#fff;font-size:13px;font-weight:700;">{{ p.initials }}</span>
+              <div style="flex:1;min-width:0;">
+                <div style="display:flex;align-items:center;gap:9px;">
+                  <span style="font-size:14px;font-weight:700;color:#f5f5f4;">{{ p.name }}</span>
+                  <span style="font-size:12px;color:#71717a;">{{ p.meta }}</span>
+                </div>
+                <p style="margin:3px 0 0;font-size:12.5px;color:#a1a1aa;">{{ p.summary }}</p>
+              </div>
+              <span style="flex-shrink:0;font-size:12px;color:#71717a;">{{ p.waiting }}</span>
+              <button style="flex-shrink:0;padding:8px 16px;border-radius:8px;border:none;background:rgba(255,90,20,0.12);color:#ff8a4c;font-weight:700;font-size:12.5px;cursor:pointer;font-family:inherit;">Review &amp; send</button>
+            </div>
+          </sc-for>
+        </div>
+      </div>
+      </sc-if>
+
+      <!-- ============ INBOX ============ -->
+      <sc-if value="{{ isInbox }}" hint-placeholder-val="{{ true }}">
+      <div style="display:flex;height:100%;">
+        <!-- conversation list -->
+        <div class="scrollarea" style="width:320px;flex-shrink:0;border-right:1px solid rgba(255,255,255,0.08);overflow-y:auto;background:#0a0a0b;">
+          <div style="position:sticky;top:0;background:#0a0a0b;padding:14px 16px;border-bottom:1px solid rgba(255,255,255,0.06);z-index:1;">
+            <div style="display:flex;gap:6px;">
+              <span style="display:inline-flex;align-items:center;height:26px;padding:0 12px;border-radius:7px;background:#1f1f22;color:#f5f5f4;font-size:12.5px;font-weight:700;">Waiting on you · 4</span>
+              <span style="display:inline-flex;align-items:center;height:26px;padding:0 12px;border-radius:7px;background:transparent;color:#71717a;font-size:12.5px;font-weight:600;">All</span>
+            </div>
+          </div>
+          <sc-for list="{{ conversations }}" as="conv" hint-placeholder-count="8">
+            <div onClick="{{ conv.open }}" style="{{ conv.rowStyle }}">
+              <span style="flex-shrink:0;display:flex;align-items:center;justify-content:center;height:40px;width:40px;border-radius:50%;background:{{ conv.avatarBg }};color:#fff;font-size:13px;font-weight:700;position:relative;">{{ conv.initials }}<span style="{{ conv.dotStyle }}"></span></span>
+              <div style="flex:1;min-width:0;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                  <span style="font-size:13.5px;font-weight:700;color:#f5f5f4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{ conv.name }}</span>
+                  <span style="flex-shrink:0;font-size:11px;color:#52525b;">{{ conv.time }}</span>
+                </div>
+                <p style="margin:2px 0 5px;font-size:12.5px;color:{{ conv.previewColor }};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{ conv.preview }}</p>
+                <span style="display:inline-flex;align-items:center;height:19px;padding:0 8px;border-radius:6px;font-size:10.5px;font-weight:700;letter-spacing:0.02em;background:{{ conv.statusBg }};color:{{ conv.statusColor }};">{{ conv.status }}</span>
+              </div>
+            </div>
+          </sc-for>
+        </div>
+
+        <!-- active conversation -->
+        <div style="flex:1;min-width:0;display:flex;flex-direction:column;background:#000;">
+          <div style="flex-shrink:0;display:flex;align-items:center;gap:12px;padding:14px 22px;border-bottom:1px solid rgba(255,255,255,0.08);">
+            <span style="display:flex;align-items:center;justify-content:center;height:38px;width:38px;border-radius:50%;background:#2a2a30;color:#fff;font-size:13px;font-weight:700;">AD</span>
+            <div style="flex:1;">
+              <p style="margin:0;font-size:14.5px;font-weight:700;color:#f5f5f4;">Anastasia Dell</p>
+              <p style="margin:1px 0 0;font-size:12px;color:#71717a;">Recomposition · Week 1 of 8 · <span style="color:#ff8a4c;">Program requested</span></p>
+            </div>
+            <button style="padding:7px 13px;border-radius:8px;border:1px solid rgba(255,255,255,0.1);background:#1f1f22;color:#f5f5f4;font-weight:600;font-size:12.5px;cursor:pointer;font-family:inherit;" onClick="{{ openAnastasia }}">View profile</button>
+          </div>
+
+          <div class="scrollarea" style="flex:1;overflow-y:auto;padding:22px;display:flex;flex-direction:column;gap:14px;">
+            <div style="text-align:center;"><span style="font-size:11px;color:#52525b;background:#151517;padding:4px 12px;border-radius:20px;">Today</span></div>
+            <sc-for list="{{ messages }}" as="m" hint-placeholder-count="5">
+              <div style="{{ m.wrap }}">
+                <div style="{{ m.bubble }}">{{ m.text }}</div>
+                <span style="font-size:10.5px;color:#52525b;margin-top:4px;{{ m.timeAlign }}">{{ m.time }}</span>
+              </div>
+            </sc-for>
+          </div>
+
+          <!-- AI suggested + composer -->
+          <div style="flex-shrink:0;border-top:1px solid rgba(255,255,255,0.08);background:#0a0a0b;padding:14px 22px;">
+            <div style="display:flex;align-items:flex-start;gap:10px;padding:11px 13px;border-radius:10px;background:rgba(255,90,20,0.06);border:1px solid rgba(255,90,20,0.16);margin-bottom:12px;">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#ff8a4c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;margin-top:2px;"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>
+              <div style="flex:1;">
+                <p style="margin:0 0 2px;font-size:11px;font-weight:700;letter-spacing:0.03em;text-transform:uppercase;color:#ff8a4c;">Suggested reply</p>
+                <p style="margin:0;font-size:13px;color:#d4d4d8;line-height:1.5;">Love the enthusiasm! 5 lifting days is a lot for week 1 — let's start with 4 and add the 5th once you've nailed recovery. I'll send the updated plan today. 💪</p>
+              </div>
+              <button style="flex-shrink:0;padding:6px 12px;border-radius:7px;border:none;background:rgba(255,90,20,0.14);color:#ff8a4c;font-weight:700;font-size:12px;cursor:pointer;font-family:inherit;">Use</button>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:11px;border:1px solid rgba(255,255,255,0.1);background:#151517;">
+              <div style="display:flex;gap:4px;">
+                <button title="Attach program" style="display:flex;align-items:center;justify-content:center;height:32px;width:32px;border-radius:8px;border:none;background:transparent;color:#71717a;cursor:pointer;" style-hover="background:#1f1f22;color:#f5f5f4;"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6.5 6.5 11 11"/><path d="m21 21-1-1"/><path d="m3 3 1 1"/><path d="m18 22 4-4"/><path d="m2 6 4-4"/><path d="m3 10 7-7"/><path d="m14 21 7-7"/></svg></button>
+                <button title="Attach check-in" style="display:flex;align-items:center;justify-content:center;height:32px;width:32px;border-radius:8px;border:none;background:transparent;color:#71717a;cursor:pointer;" style-hover="background:#1f1f22;color:#f5f5f4;"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 12H3"/><path d="M16 6H3"/><path d="M16 18H3"/><path d="m19 10 2 2-4 4"/></svg></button>
+                <button title="Attach resource" style="display:flex;align-items:center;justify-content:center;height:32px;width:32px;border-radius:8px;border:none;background:transparent;color:#71717a;cursor:pointer;" style-hover="background:#1f1f22;color:#f5f5f4;"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></button>
+              </div>
+              <input placeholder="Message Anastasia…" style="flex:1;background:transparent;border:none;outline:none;color:#f5f5f4;font-size:13.5px;font-family:inherit;" />
+              <button style="display:flex;align-items:center;gap:6px;padding:8px 16px;border-radius:8px;border:none;background:var(--accent);color:#000;font-weight:700;font-size:13px;cursor:pointer;font-family:inherit;">Send</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- client context -->
+        <div class="scrollarea" style="width:312px;flex-shrink:0;border-left:1px solid rgba(255,255,255,0.08);overflow-y:auto;background:#0a0a0b;padding:18px;">
+          <!-- open request -->
+          <div style="border:1px solid rgba(255,90,20,0.25);border-radius:11px;background:rgba(255,90,20,0.05);padding:14px;margin-bottom:16px;">
+            <p style="margin:0 0 6px;font-size:11px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:#ff8a4c;">Open request</p>
+            <p style="margin:0 0 12px;font-size:13px;color:#e4e4e7;line-height:1.5;">Client is asking for <span style="color:#fff;font-weight:600;">5 lifting days, 1 cardio day, and Pilates on rest days.</span></p>
+            <div style="display:flex;gap:8px;">
+              <button style="flex:1;padding:8px;border-radius:8px;border:none;background:var(--accent);color:#000;font-weight:700;font-size:12.5px;cursor:pointer;font-family:inherit;">Update program</button>
+              <button style="flex:1;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.1);background:#1f1f22;color:#f5f5f4;font-weight:600;font-size:12.5px;cursor:pointer;font-family:inherit;">Mark resolved</button>
+            </div>
+          </div>
+
+          <p style="margin:0 0 8px;font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#52525b;">Current objective</p>
+          <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:18px;">
+            <div style="display:flex;justify-content:space-between;"><span style="font-size:12.5px;color:#71717a;">Goal</span><span style="font-size:12.5px;color:#f5f5f4;font-weight:600;">Recomposition</span></div>
+            <div style="display:flex;justify-content:space-between;"><span style="font-size:12.5px;color:#71717a;">Phase · week</span><span style="font-size:12.5px;color:#f5f5f4;font-weight:600;">Foundation · Wk 1 of 8</span></div>
+            <div style="display:flex;justify-content:space-between;"><span style="font-size:12.5px;color:#71717a;">Nutrition target</span><span style="font-size:12.5px;color:#f5f5f4;font-weight:600;">1,850 kcal · 140g P</span></div>
+          </div>
+
+          <p style="margin:0 0 8px;font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#52525b;">Current status</p>
+          <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:18px;">
+            <div style="display:flex;justify-content:space-between;"><span style="font-size:12.5px;color:#71717a;">Workouts this week</span><span style="font-size:12.5px;color:#fbbf24;font-weight:600;">0 of 5</span></div>
+            <div style="display:flex;justify-content:space-between;"><span style="font-size:12.5px;color:#71717a;">Last workout</span><span style="font-size:12.5px;color:#f5f5f4;font-weight:600;">2 days ago</span></div>
+            <div style="display:flex;justify-content:space-between;"><span style="font-size:12.5px;color:#71717a;">Adherence</span><span style="font-size:12.5px;color:#f5f5f4;font-weight:600;">— (new)</span></div>
+          </div>
+
+          <p style="margin:0 0 8px;font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#52525b;">Constraints</p>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:18px;">
+            <span style="font-size:11.5px;color:#a1a1aa;background:#1f1f22;padding:4px 9px;border-radius:6px;">Beginner</span>
+            <span style="font-size:11.5px;color:#a1a1aa;background:#1f1f22;padding:4px 9px;border-radius:6px;">Mon/Tue/Thu/Fri</span>
+            <span style="font-size:11.5px;color:#a1a1aa;background:#1f1f22;padding:4px 9px;border-radius:6px;">Full gym</span>
+            <span style="font-size:11.5px;color:#f87171;background:rgba(239,68,68,0.1);padding:4px 9px;border-radius:6px;">Avoids dairy</span>
+          </div>
+
+          <p style="margin:0 0 8px;font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#52525b;">Coach notes</p>
+          <div style="display:flex;flex-direction:column;gap:7px;margin-bottom:18px;">
+            <div style="display:flex;gap:8px;font-size:12.5px;color:#d4d4d8;"><span style="color:#ff8a4c;">📌</span>Prefers shorter workouts</div>
+            <div style="display:flex;gap:8px;font-size:12.5px;color:#d4d4d8;"><span style="color:#ff8a4c;">📌</span>Traveling Jul 20–27</div>
+            <div style="display:flex;gap:8px;font-size:12.5px;color:#d4d4d8;"><span style="color:#ff8a4c;">📌</span>Responds better to direct communication</div>
+          </div>
+
+          <p style="margin:0 0 8px;font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#52525b;">Coach to-do</p>
+          <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:18px;">
+            <label style="display:flex;align-items:center;gap:9px;font-size:12.5px;color:#d4d4d8;cursor:pointer;"><span style="width:15px;height:15px;border-radius:4px;border:1.5px solid #3f3f46;"></span>Send updated plan by end of day</label>
+            <label style="display:flex;align-items:center;gap:9px;font-size:12.5px;color:#d4d4d8;cursor:pointer;"><span style="width:15px;height:15px;border-radius:4px;border:1.5px solid #3f3f46;"></span>Review check-in Friday</label>
+            <label style="display:flex;align-items:center;gap:9px;font-size:12.5px;color:#71717a;cursor:pointer;"><span style="width:15px;height:15px;border-radius:4px;background:#22c55e;display:flex;align-items:center;justify-content:center;"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span><span style="text-decoration:line-through;">Confirm no dairy allergy</span></label>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;">
+            <button style="padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.08);background:#151517;color:#a1a1aa;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;">View check-ins</button>
+            <button style="padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.08);background:#151517;color:#a1a1aa;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;">Open program</button>
+            <button style="padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.08);background:#151517;color:#a1a1aa;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;">Add note</button>
+            <button style="padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.08);background:#151517;color:#a1a1aa;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;">Create task</button>
+          </div>
+        </div>
+      </div>
+      </sc-if>
+
+      <!-- ============ CALLS ============ -->
+      <sc-if value="{{ isCalls }}" hint-placeholder-val="{{ true }}">
+      <div style="max-width:1180px;margin:0 auto;padding:24px 32px 64px;">
+        <div style="display:grid;grid-template-columns:2fr 1fr;gap:22px;align-items:start;margin-bottom:32px;">
+          <!-- next call -->
+          <div>
+            <h3 style="margin:0 0 12px;font-size:12px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:#52525b;">Next call</h3>
+            <div style="border:1px solid rgba(255,255,255,0.08);border-radius:14px;background:linear-gradient(160deg,#1a1210,#141416);padding:24px;">
+              <div style="display:flex;align-items:center;gap:8px;margin-bottom:16px;">
+                <span style="width:8px;height:8px;border-radius:50%;background:#22c55e;"></span>
+                <span style="font-size:12px;font-weight:700;color:#22c55e;letter-spacing:0.02em;">SCHEDULED</span>
+              </div>
+              <h2 style="margin:0 0 4px;font-size:24px;font-weight:900;letter-spacing:-0.02em;color:#f5f5f4;">Weekly coaching call</h2>
+              <p style="margin:0 0 20px;font-size:15px;color:#a1a1aa;">Thursday, July 16 · 8:00 PM ET</p>
+              <div style="display:flex;gap:22px;padding:16px 0;border-top:1px solid rgba(255,255,255,0.07);border-bottom:1px solid rgba(255,255,255,0.07);margin-bottom:20px;">
+                <div><p style="margin:0;font-size:19px;font-weight:800;color:#f5f5f4;">54</p><p style="margin:2px 0 0;font-size:11.5px;color:#71717a;">Invited</p></div>
+                <div><p style="margin:0;font-size:19px;font-weight:800;color:#f5f5f4;">12</p><p style="margin:2px 0 0;font-size:11.5px;color:#71717a;">Questions</p></div>
+                <div><p style="margin:0;font-size:19px;font-weight:800;color:#f5f5f4;">Members</p><p style="margin:2px 0 0;font-size:11.5px;color:#71717a;">Audience</p></div>
+              </div>
+              <div style="display:flex;align-items:center;gap:10px;">
+                <button style="display:flex;align-items:center;gap:7px;padding:11px 20px;border-radius:9px;border:none;background:var(--accent);color:#000;font-weight:700;font-size:14px;cursor:pointer;font-family:inherit;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 8-6 4 6 4V8Z"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg>Open studio</button>
+                <button style="padding:11px 18px;border-radius:9px;border:1px solid rgba(255,255,255,0.1);background:#1f1f22;color:#f5f5f4;font-weight:700;font-size:14px;cursor:pointer;font-family:inherit;">Notify clients</button>
+                <div style="margin-left:auto;display:flex;gap:4px;">
+                  <button style="padding:9px 12px;border-radius:8px;border:none;background:transparent;color:#71717a;font-weight:600;font-size:12.5px;cursor:pointer;font-family:inherit;">Edit</button>
+                  <button style="padding:9px 12px;border-radius:8px;border:none;background:transparent;color:#71717a;font-weight:600;font-size:12.5px;cursor:pointer;font-family:inherit;">Copy link</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- compact settings -->
+            <div style="display:flex;align-items:center;gap:18px;margin-top:14px;padding:14px 18px;border:1px solid rgba(255,255,255,0.08);border-radius:12px;background:#0d0d0e;flex-wrap:wrap;">
+              <span style="font-size:12px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#52525b;">Settings</span>
+              <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:#d4d4d8;cursor:pointer;"><span style="width:34px;height:19px;border-radius:12px;background:var(--accent);position:relative;"><span style="position:absolute;top:2px;right:2px;width:15px;height:15px;border-radius:50%;background:#fff;"></span></span>Members only</label>
+              <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:#d4d4d8;cursor:pointer;"><span style="width:34px;height:19px;border-radius:12px;background:#3f3f46;position:relative;"><span style="position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:#fff;"></span></span>HD mode</label>
+              <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:#d4d4d8;cursor:pointer;"><span style="width:34px;height:19px;border-radius:12px;background:var(--accent);position:relative;"><span style="position:absolute;top:2px;right:2px;width:15px;height:15px;border-radius:50%;background:#fff;"></span></span>Recording</label>
+              <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:#d4d4d8;cursor:pointer;"><span style="width:34px;height:19px;border-radius:12px;background:var(--accent);position:relative;"><span style="position:absolute;top:2px;right:2px;width:15px;height:15px;border-radius:50%;background:#fff;"></span></span>Chat</label>
+            </div>
+          </div>
+
+          <!-- prep panel -->
+          <div>
+            <h3 style="margin:0 0 12px;font-size:12px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:#52525b;">Call prep</h3>
+            <div style="border:1px solid rgba(255,255,255,0.08);border-radius:14px;background:#151517;padding:18px;">
+              <p style="margin:0 0 8px;font-size:12px;font-weight:700;color:#f5f5f4;">Most upvoted questions</p>
+              <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:16px;">
+                <div style="display:flex;align-items:center;gap:10px;"><span style="display:inline-flex;align-items:center;gap:3px;font-size:11.5px;font-weight:700;color:#ff8a4c;min-width:30px;">▲ 24</span><span style="font-size:12.5px;color:#d4d4d8;">How do I break a fat-loss plateau?</span></div>
+                <div style="display:flex;align-items:center;gap:10px;"><span style="display:inline-flex;align-items:center;gap:3px;font-size:11.5px;font-weight:700;color:#ff8a4c;min-width:30px;">▲ 18</span><span style="font-size:12.5px;color:#d4d4d8;">Best way to track protein while traveling?</span></div>
+                <div style="display:flex;align-items:center;gap:10px;"><span style="display:inline-flex;align-items:center;gap:3px;font-size:11.5px;font-weight:700;color:#ff8a4c;min-width:30px;">▲ 11</span><span style="font-size:12.5px;color:#d4d4d8;">Should I deload every 4 or 6 weeks?</span></div>
+              </div>
+              <div style="height:1px;background:rgba(255,255,255,0.06);margin-bottom:14px;"></div>
+              <div style="display:flex;justify-content:space-between;margin-bottom:8px;"><span style="font-size:12.5px;color:#71717a;">Check-ins submitted</span><span style="font-size:12.5px;color:#f5f5f4;font-weight:700;">31 of 54</span></div>
+              <div style="display:flex;justify-content:space-between;margin-bottom:8px;"><span style="font-size:12.5px;color:#71717a;">Common problem this week</span><span style="font-size:12.5px;color:#f5f5f4;font-weight:700;">Sleep / recovery</span></div>
+              <div style="margin-top:14px;padding:12px;border-radius:9px;background:#0d0d0e;border:1px solid rgba(255,255,255,0.06);">
+                <p style="margin:0 0 4px;font-size:11px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:#52525b;">Announcements to cover</p>
+                <p style="margin:0;font-size:12.5px;color:#a1a1aa;line-height:1.5;">New Q3 program templates dropping Monday · Referral bonus doubled this month</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- past recordings -->
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+          <h3 style="margin:0;font-size:14px;font-weight:700;color:#f5f5f4;">Past calls &amp; recordings</h3>
+          <span style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#22c55e;font-weight:600;"><span style="width:6px;height:6px;border-radius:50%;background:#22c55e;"></span>Auto-published from studio</span>
+        </div>
+        <div style="border:1px solid rgba(255,255,255,0.08);border-radius:12px;overflow:hidden;background:#0d0d0e;">
+          <sc-for list="{{ recordings }}" as="rec" hint-placeholder-count="4">
+            <div style="display:flex;align-items:center;gap:16px;padding:14px 18px;border-bottom:1px solid rgba(255,255,255,0.05);">
+              <span style="flex-shrink:0;display:flex;align-items:center;justify-content:center;height:38px;width:52px;border-radius:8px;background:#1f1f22;"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#71717a" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 3 20 12 6 21 6 3"/></svg></span>
+              <div style="flex:1;min-width:0;">
+                <p style="margin:0;font-size:13.5px;font-weight:700;color:#f5f5f4;">{{ rec.title }}</p>
+                <p style="margin:2px 0 0;font-size:12px;color:#71717a;">{{ rec.date }} · {{ rec.duration }} · {{ rec.viewers }}</p>
+              </div>
+              <span style="flex-shrink:0;display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:7px;font-size:11.5px;font-weight:700;background:{{ rec.statusBg }};color:{{ rec.statusColor }};">{{ rec.status }}</span>
+              <button style="flex-shrink:0;padding:8px 14px;border-radius:8px;border:1px solid rgba(255,255,255,0.1);background:#1f1f22;color:#f5f5f4;font-weight:600;font-size:12.5px;cursor:pointer;font-family:inherit;">{{ rec.action }}</button>
+            </div>
+          </sc-for>
+        </div>
+      </div>
+      </sc-if>
+
+      <!-- ============ GROWTH ============ -->
+      <sc-if value="{{ isGrowth }}" hint-placeholder-val="{{ true }}">
+      <div style="max-width:1180px;margin:0 auto;padding:24px 32px 64px;">
+        <div style="margin-bottom:22px;">
+          <h2 style="margin:0 0 4px;font-size:20px;font-weight:800;letter-spacing:-0.01em;color:#f5f5f4;">Launch &amp; leads</h2>
+          <p style="margin:0;font-size:13.5px;color:#71717a;">Jacob &amp; Nuno 2:1 signups · shared between both coaches</p>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.08);border-radius:12px;overflow:hidden;margin-bottom:14px;">
+          <div style="background:#151517;padding:18px;"><p style="margin:0 0 6px;font-size:12px;color:#71717a;">Projected MRR</p><p style="margin:0;font-size:26px;font-weight:900;letter-spacing:-0.02em;color:#f5f5f4;">$43,500</p><p style="margin:5px 0 0;font-size:11.5px;color:#52525b;">$100 / mo · 435 signups</p></div>
+          <div style="background:#0d0d0e;padding:18px;"><p style="margin:0 0 6px;font-size:12px;color:#71717a;">Paid</p><p style="margin:0;font-size:26px;font-weight:900;letter-spacing:-0.02em;color:#f5f5f4;">63</p><p style="margin:5px 0 0;font-size:11.5px;color:#52525b;">$6,300 collected</p></div>
+          <div style="background:#0d0d0e;padding:18px;"><p style="margin:0 0 6px;font-size:12px;color:#71717a;">Joined</p><p style="margin:0;font-size:26px;font-weight:900;letter-spacing:-0.02em;color:#f5f5f4;">38</p><p style="margin:5px 0 0;font-size:11.5px;color:#52525b;">Redeemed code</p></div>
+          <div style="background:#0d0d0e;padding:18px;"><p style="margin:0 0 6px;font-size:12px;color:#71717a;">Never reached</p><p style="margin:0;font-size:26px;font-weight:900;letter-spacing:-0.02em;color:#f5f5f4;">195</p><p style="margin:5px 0 0;font-size:11.5px;color:#52525b;">No outreach yet</p></div>
+        </div>
+        <div style="border:1px solid rgba(255,255,255,0.08);border-radius:12px;overflow:hidden;background:#0d0d0e;">
+          <div style="display:grid;grid-template-columns:2fr 1fr 1.4fr 1fr 1fr;gap:12px;padding:11px 20px;border-bottom:1px solid rgba(255,255,255,0.08);background:#101012;">
+            <span style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#52525b;">Lead</span>
+            <span style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#52525b;">Billing</span>
+            <span style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#52525b;">Last message</span>
+            <span style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#52525b;">Status</span>
+            <span style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#52525b;text-align:right;">Action</span>
+          </div>
+          <sc-for list="{{ leads }}" as="l" hint-placeholder-count="5">
+            <div style="display:grid;grid-template-columns:2fr 1fr 1.4fr 1fr 1fr;gap:12px;align-items:center;padding:13px 20px;border-bottom:1px solid rgba(255,255,255,0.05);">
+              <div style="display:flex;align-items:center;gap:11px;"><span style="display:flex;align-items:center;justify-content:center;height:32px;width:32px;border-radius:50%;background:{{ l.avatarBg }};color:#fff;font-size:11px;font-weight:700;">{{ l.initials }}</span><div><p style="margin:0;font-size:13px;font-weight:600;color:#f5f5f4;">{{ l.name }}</p><p style="margin:0;font-size:11.5px;color:#52525b;">{{ l.phone }}</p></div></div>
+              <span style="justify-self:start;display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:6px;font-size:11px;font-weight:600;background:#1f1f22;color:#a1a1aa;">{{ l.billing }}</span>
+              <span style="font-size:12.5px;color:#71717a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{ l.message }}</span>
+              <span style="justify-self:start;display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:6px;font-size:11px;font-weight:700;background:{{ l.statusBg }};color:{{ l.statusColor }};">{{ l.status }}</span>
+              <button style="justify-self:end;padding:7px 14px;border-radius:8px;border:none;background:rgba(255,90,20,0.12);color:#ff8a4c;font-weight:700;font-size:12px;cursor:pointer;font-family:inherit;">Text</button>
+            </div>
+          </sc-for>
+        </div>
+      </div>
+      </sc-if>
+
+      <!-- ============ BRAIN ============ -->
+      <sc-if value="{{ isBrain }}" hint-placeholder-val="{{ true }}">
+      <div style="max-width:820px;margin:0 auto;padding:48px 32px;text-align:center;">
+        <span style="display:inline-flex;align-items:center;justify-content:center;height:56px;width:56px;border-radius:15px;background:rgba(255,90,20,0.12);margin-bottom:18px;"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#ff8a4c" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/></svg></span>
+        <h2 style="margin:0 0 8px;font-size:22px;font-weight:800;color:#f5f5f4;">Coach Brain</h2>
+        <p style="margin:0 auto;max-width:440px;font-size:14px;color:#a1a1aa;line-height:1.6;">Train FitFo on your coaching style, philosophy, and canned answers so drafted replies and nudges sound exactly like you.</p>
+      </div>
+      </sc-if>
+
+      <!-- ============ PROFILE ============ -->
+      <sc-if value="{{ isProfile }}" hint-placeholder-val="{{ true }}">
+      <div style="max-width:640px;margin:0 auto;padding:36px 32px;">
+        <div style="display:flex;align-items:center;gap:16px;margin-bottom:26px;">
+          <span style="display:flex;align-items:center;justify-content:center;height:64px;width:64px;border-radius:50%;background:var(--accent);color:#000;font-size:22px;font-weight:800;">JO</span>
+          <div><h2 style="margin:0 0 2px;font-size:20px;font-weight:800;color:#f5f5f4;">Jacob Oestreicher</h2><p style="margin:0;font-size:13.5px;color:#71717a;">jacob@fitfo.app · fitfo.app/jacoboestreichercoaching</p></div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:10px;">
+          <sc-for list="{{ profileRows }}" as="pr" hint-placeholder-count="4">
+            <div style="display:flex;align-items:center;justify-content:space-between;padding:15px 18px;border:1px solid rgba(255,255,255,0.08);border-radius:12px;background:#151517;">
+              <div><p style="margin:0;font-size:13.5px;font-weight:600;color:#f5f5f4;">{{ pr.label }}</p><p style="margin:2px 0 0;font-size:12.5px;color:#71717a;">{{ pr.value }}</p></div>
+              <button style="padding:7px 14px;border-radius:8px;border:1px solid rgba(255,255,255,0.1);background:#1f1f22;color:#a1a1aa;font-weight:600;font-size:12.5px;cursor:pointer;font-family:inherit;">Edit</button>
+            </div>
+          </sc-for>
+        </div>
+      </div>
+      </sc-if>
+
+    </div>
+  </div>
+
+  <!-- ===================== CLIENT DRAWER ===================== -->
+  <sc-if value="{{ drawerOpen }}" hint-placeholder-val="{{ false }}">
+  <div style="position:fixed;inset:0;z-index:60;">
+    <div onClick="{{ closeDrawer }}" style="position:absolute;inset:0;background:rgba(0,0,0,0.6);backdrop-filter:blur(2px);"></div>
+    <div class="scrollarea" style="position:absolute;top:0;right:0;bottom:0;width:460px;background:#0a0a0b;border-left:1px solid rgba(255,255,255,0.1);overflow-y:auto;box-shadow:-24px 0 60px rgba(0,0,0,0.5);">
+      <!-- header -->
+      <div style="position:sticky;top:0;background:#0a0a0b;padding:20px 24px 16px;border-bottom:1px solid rgba(255,255,255,0.08);z-index:1;">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+          <button onClick="{{ closeDrawer }}" style="display:flex;align-items:center;gap:6px;background:none;border:none;color:#71717a;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 6-12 12"/><path d="m6 6 12 12"/></svg>Close</button>
+          <button style="padding:7px 14px;border-radius:8px;border:none;background:var(--accent);color:#000;font-weight:700;font-size:12.5px;cursor:pointer;font-family:inherit;">{{ drawer.action }}</button>
+        </div>
+        <div style="display:flex;align-items:center;gap:14px;">
+          <span style="display:flex;align-items:center;justify-content:center;height:52px;width:52px;border-radius:50%;background:{{ drawer.avatarBg }};color:#fff;font-size:17px;font-weight:800;">{{ drawer.initials }}</span>
+          <div style="flex:1;">
+            <div style="display:flex;align-items:center;gap:9px;">
+              <h2 style="margin:0;font-size:19px;font-weight:800;color:#f5f5f4;">{{ drawer.name }}</h2>
+              <span style="display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 9px;border-radius:7px;font-size:11.5px;font-weight:700;background:{{ drawer.healthBg }};color:{{ drawer.healthColor }};"><span style="width:6px;height:6px;border-radius:50%;background:{{ drawer.healthColor }};"></span>{{ drawer.health }}</span>
+            </div>
+            <p style="margin:4px 0 0;font-size:13px;color:#71717a;">{{ drawer.goal }} · {{ drawer.week }} · {{ drawer.email }}</p>
+          </div>
+        </div>
+      </div>
+
+      <div style="padding:20px 24px;">
+        <!-- current program + progress -->
+        <div style="border:1px solid rgba(255,255,255,0.08);border-radius:12px;background:#151517;padding:16px;margin-bottom:14px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;"><span style="font-size:12px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:#52525b;">Current program</span><a href="#" style="font-size:12px;font-weight:600;">Open plan</a></div>
+          <p style="margin:0 0 12px;font-size:14px;font-weight:700;color:#f5f5f4;">{{ drawer.program }}</p>
+          <div style="display:flex;justify-content:space-between;font-size:11.5px;color:#71717a;margin-bottom:6px;"><span>Program progress</span><span style="color:#f5f5f4;font-weight:600;">{{ drawer.week }}</span></div>
+          <div style="height:7px;border-radius:4px;background:#1f1f22;overflow:hidden;"><div style="height:100%;width:{{ drawer.progress }};background:var(--accent);border-radius:4px;"></div></div>
+        </div>
+
+        <!-- adherence + weight -->
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px;">
+          <div style="border:1px solid rgba(255,255,255,0.08);border-radius:12px;background:#151517;padding:16px;">
+            <p style="margin:0 0 10px;font-size:12px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:#52525b;">Workout adherence</p>
+            <div style="display:flex;align-items:flex-end;gap:5px;height:52px;">
+              <div style="flex:1;height:80%;background:var(--accent);border-radius:3px;opacity:0.9;"></div>
+              <div style="flex:1;height:100%;background:var(--accent);border-radius:3px;opacity:0.9;"></div>
+              <div style="flex:1;height:60%;background:#3f3f46;border-radius:3px;"></div>
+              <div style="flex:1;height:40%;background:#3f3f46;border-radius:3px;"></div>
+              <div style="flex:1;height:25%;background:#ef4444;border-radius:3px;"></div>
+            </div>
+            <p style="margin:10px 0 0;font-size:18px;font-weight:800;color:{{ drawer.healthColor }};">{{ drawer.adherence }}</p>
+          </div>
+          <div style="border:1px solid rgba(255,255,255,0.08);border-radius:12px;background:#151517;padding:16px;">
+            <p style="margin:0 0 10px;font-size:12px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:#52525b;">Weight trend</p>
+            <div style="display:flex;align-items:flex-end;gap:3px;height:52px;">
+              <div style="flex:1;height:90%;background:#3f3f46;border-radius:2px;"></div>
+              <div style="flex:1;height:82%;background:#3f3f46;border-radius:2px;"></div>
+              <div style="flex:1;height:85%;background:#3f3f46;border-radius:2px;"></div>
+              <div style="flex:1;height:74%;background:#3f3f46;border-radius:2px;"></div>
+              <div style="flex:1;height:70%;background:#22c55e;border-radius:2px;"></div>
+              <div style="flex:1;height:66%;background:#22c55e;border-radius:2px;"></div>
+            </div>
+            <p style="margin:10px 0 0;font-size:18px;font-weight:800;color:#f5f5f4;">{{ drawer.weight }}</p>
+          </div>
+        </div>
+
+        <!-- rows -->
+        <div style="border:1px solid rgba(255,255,255,0.08);border-radius:12px;background:#151517;padding:6px 16px;margin-bottom:14px;">
+          <div style="display:flex;justify-content:space-between;padding:11px 0;border-bottom:1px solid rgba(255,255,255,0.05);"><span style="font-size:12.5px;color:#71717a;">Nutrition target</span><span style="font-size:12.5px;color:#f5f5f4;font-weight:600;">{{ drawer.nutrition }}</span></div>
+          <div style="display:flex;justify-content:space-between;padding:11px 0;border-bottom:1px solid rgba(255,255,255,0.05);"><span style="font-size:12.5px;color:#71717a;">Last check-in</span><span style="font-size:12.5px;color:#f5f5f4;font-weight:600;">{{ drawer.checkin }}</span></div>
+          <div style="display:flex;justify-content:space-between;padding:11px 0;border-bottom:1px solid rgba(255,255,255,0.05);"><span style="font-size:12.5px;color:#71717a;">Injuries / restrictions</span><span style="font-size:12.5px;color:#f87171;font-weight:600;">{{ drawer.injuries }}</span></div>
+          <div style="display:flex;justify-content:space-between;padding:11px 0;"><span style="font-size:12.5px;color:#71717a;">Billing</span><span style="font-size:12.5px;color:#22c55e;font-weight:600;">{{ drawer.billing }}</span></div>
+        </div>
+
+        <!-- coach notes -->
+        <div style="border:1px solid rgba(255,255,255,0.08);border-radius:12px;background:#151517;padding:16px;margin-bottom:14px;">
+          <p style="margin:0 0 10px;font-size:12px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:#52525b;">Coach notes</p>
+          <p style="margin:0;font-size:13px;color:#d4d4d8;line-height:1.6;">{{ drawer.notes }}</p>
+        </div>
+
+        <!-- timeline -->
+        <p style="margin:0 0 12px;font-size:12px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:#52525b;">Recent activity</p>
+        <div style="display:flex;flex-direction:column;gap:0;">
+          <sc-for list="{{ drawer.timeline }}" as="ev" hint-placeholder-count="4">
+            <div style="display:flex;gap:12px;">
+              <div style="display:flex;flex-direction:column;align-items:center;flex-shrink:0;"><span style="width:9px;height:9px;border-radius:50%;background:{{ ev.color }};margin-top:4px;"></span><span style="flex:1;width:1.5px;background:rgba(255,255,255,0.08);"></span></div>
+              <div style="padding-bottom:16px;"><p style="margin:0;font-size:13px;color:#e4e4e7;">{{ ev.text }}</p><p style="margin:2px 0 0;font-size:11.5px;color:#52525b;">{{ ev.time }}</p></div>
+            </div>
+          </sc-for>
+        </div>
+      </div>
+    </div>
+  </div>
+  </sc-if>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;$preview&quot;:{&quot;width&quot;:1440,&quot;height&quot;:940},&quot;accent&quot;:{&quot;editor&quot;:&quot;color&quot;,&quot;default&quot;:&quot;#ff5a14&quot;,&quot;options&quot;:[&quot;#ff5a14&quot;,&quot;#ff6a2c&quot;,&quot;#f43f5e&quot;,&quot;#3b82f6&quot;],&quot;tsType&quot;:&quot;string&quot;,&quot;section&quot;:&quot;Theme&quot;},&quot;startView&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;default&quot;:&quot;today&quot;,&quot;options&quot;:[&quot;today&quot;,&quot;clients&quot;,&quot;plans&quot;,&quot;inbox&quot;,&quot;calls&quot;,&quot;growth&quot;],&quot;tsType&quot;:&quot;string&quot;,&quot;section&quot;:&quot;Theme&quot;}}">
+class Component extends DCLogic {
+  state = { view: this.props.startView || 'today', drawerOpen: false, drawer: null, activeConvo: 0, profileTab: 'overview', activeClient: null };
+
+  navBox(key) {
+    const active = this.state.view === key;
+    return `display:flex;align-items:center;gap:12px;width:100%;padding:9px 10px;border-radius:10px;border:none;cursor:pointer;font-family:inherit;font-size:14px;font-weight:${active ? 700 : 500};text-align:left;background:${active ? '#1f1f22' : 'transparent'};color:${active ? '#f5f5f4' : '#8a8a93'};transition:background .12s;`;
+  }
+  navIcon(key) { return this.state.view === key ? 'var(--accent)' : '#71717a'; }
+
+  tab(kind, label, count, active) {
+    const style = `display:flex;align-items:center;gap:7px;padding:10px 4px;margin-right:18px;background:none;border:none;border-bottom:2px solid ${active ? 'var(--accent)' : 'transparent'};color:${active ? '#f5f5f4' : '#71717a'};font-family:inherit;font-size:13.5px;font-weight:${active ? 700 : 500};cursor:pointer;margin-bottom:-1px;`;
+    return { label, count, style, countColor: active ? '#ff8a4c' : '#52525b' };
+  }
+
+  openDrawer(d) { this.setState({ drawerOpen: true, drawer: d }); }
+  openProfile(o) { this.setState({ view: 'clientProfile', activeClient: o, profileTab: 'overview' }); }
+
+  renderVals() {
+    const v = this.state.view;
+    const green = '#34d399', greenBg = 'rgba(34,197,94,0.14)';
+    const yellow = '#fbbf24', yellowBg = 'rgba(234,179,8,0.14)';
+    const red = '#f87171', redBg = 'rgba(239,68,68,0.14)';
+    const gray = '#a1a1aa', grayBg = 'rgba(255,255,255,0.07)';
+    const orange = '#ff8a4c', orangeBg = 'rgba(255,90,20,0.14)';
+    const blue = '#a1a1aa', blueBg = 'rgba(255,255,255,0.07)';
+
+    const titles = { today:'', clients:'Clients', plans:'Plans', inbox:'Inbox', calls:'Calls', brain:'Brain', growth:'Growth', profile:'Profile', clientProfile:'' };
+
+    const nav = {};
+    ['today','inbox','clients','plans','calls','brain','growth','profile'].forEach(k => {
+      nav[k] = { box: this.navBox(k), icon: this.navIcon(k) };
+    });
+
+    // ---- drawer data per client ----
+    const drawerFor = (r) => ({
+      name: r.name, initials: r.initials, avatarBg: r.avatarBg, goal: r.goal,
+      week: r.week, email: r.email || (r.name.toLowerCase().replace(/[^a-z]/g,'') + '@gmail.com'),
+      health: r.health, healthColor: r.healthColor, healthBg: r.healthBg,
+      action: r.drawerAction || 'Message', program: r.program || (r.goal + ' · Upper / Lower split'),
+      progress: r.progress || '25%', adherence: r.adherencePct || '—', weight: r.weightTrend || '—',
+      nutrition: r.nutrition || '2,100 kcal · 165g P', checkin: r.checkinFull || 'Not submitted',
+      injuries: r.injuriesFull || 'None reported', billing: r.billingFull || 'Active · paid',
+      notes: r.notesFull || 'No notes yet.',
+      timeline: r.timeline || [
+        { text: 'Logged Upper A workout', time: 'Today, 7:12 AM', color: green },
+        { text: 'Submitted week check-in', time: 'Yesterday', color: green },
+        { text: 'Plan sent by coach', time: '3 days ago', color: orange },
+        { text: 'Joined coaching', time: '2 weeks ago', color: gray },
+      ],
+    });
+
+    // ---- TODAY ----
+    const queue = [
+      { dot: red, tag: 'AT RISK', tagBg: redBg, tagColor: red, name: 'Hermann Halvorsen', reason: 'Inactive for 6 days', context: 'Build muscle · 1 of 4 workouts done this week', time: '6d', action: 'Send nudge' },
+      { dot: orange, tag: 'PLAN', tagBg: orangeBg, tagColor: orange, name: 'Anastasia Dell', reason: 'Requested a program change', context: 'Wants 5 lifting days + 1 cardio · Recomposition', time: '4h', action: 'Review request' },
+      { dot: red, tag: 'BILLING', tagBg: redBg, tagColor: red, name: 'Marcus Chen', reason: 'Payment failed — $100', context: 'Card declined · Fat loss · Week 5 of 8', time: '2h', action: 'Fix billing' },
+      { dot: yellow, tag: 'CHECK-IN', tagBg: yellowBg, tagColor: yellow, name: 'Priya Raman', reason: 'Check-in overdue 2 days', context: 'Recomposition · Week 3 of 8', time: '2d', action: 'View check-in' },
+      { dot: orange, tag: 'MESSAGE', tagBg: orangeBg, tagColor: orange, name: 'Diego Alvarez', reason: '“Should I swap deadlifts this week?”', context: 'Unread · Fat loss · Week 6 of 8', time: '25m', action: 'Reply' },
+      { dot: orange, tag: 'APPROVALS', tagBg: orangeBg, tagColor: orange, name: '3 programs awaiting approval', reason: 'AI-drafted, ready to review', context: 'Anastasia Dell, Liam O’Connor, Sofia Marin', time: '—', action: 'Review all' },
+      { dot: orange, tag: 'CALL', tagBg: orangeBg, tagColor: orange, name: 'Weekly coaching call', reason: 'Tomorrow at 8:00 PM ET', context: '54 clients invited · 12 questions submitted', time: '1d', action: 'Prepare call' },
+    ];
+    const atRisk = [
+      { initials:'HH', avatarBg:'#2a2a30', name:'Hermann Halvorsen', goal:'Build muscle', week:'Wk 2 of 8', risk:'Inactive 6 days', riskColor:red, workouts:'1 of 4 workouts', action:'Send nudge' },
+      { initials:'AD', avatarBg:'#2a2a30', name:'Anastasia Dell', goal:'Recomposition', week:'Wk 1 of 8', risk:'Plan change requested', riskColor:orange, workouts:'0 of 5 workouts', action:'Review request' },
+      { initials:'MC', avatarBg:'#2a2a30', name:'Marcus Chen', goal:'Fat loss', week:'Wk 5 of 8', risk:'Failed payment', riskColor:red, workouts:'0 of 5 workouts', action:'Fix billing' },
+      { initials:'PR', avatarBg:'#2a2a30', name:'Priya Raman', goal:'Recomposition', week:'Wk 3 of 8', risk:'Check-in overdue', riskColor:yellow, workouts:'2 of 4 workouts', action:'View check-in' },
+    ];
+    const snapshot = [
+      { value:'54', label:'Active clients' },
+      { value:'82%', label:'Weekly adherence' },
+      { value:'6', label:'Clients at risk' },
+      { value:'$6,300', label:'Collected this month' },
+      { value:'3', label:'New this week' },
+    ];
+
+    // ---- CLIENTS ----
+    const clientTabs = [
+      this.tab('attention','Needs attention',3,true),
+      this.tab('risk','At risk',2,false),
+      this.tab('onboarding','Onboarding',2,false),
+      this.tab('track','On track',3,false),
+      this.tab('paused','Paused',1,false),
+      this.tab('all','All clients',54,false),
+    ];
+    const mk = (o) => ({ ...o, open: () => this.openProfile(o) });
+    const clientRows = [
+      mk({ initials:'AD', avatarBg:'#2a2a30', name:'Anastasia Dell', goal:'Recomposition', health:'Needs attention', healthColor:yellow, healthBg:yellowBg, week:'Wk 1 of 8', workouts:'0/5', wktColor:yellow, last:'2d ago', checkin:'—', checkColor:'#71717a', unread:'1', msgColor:orange, action:'Review request', actionColor:orange, program:'Recomposition · U / L / U / L', progress:'12%', adherencePct:'—', weightTrend:'—', nutrition:'1,850 kcal · 140g P', checkinFull:'Not submitted', injuriesFull:'None reported', billingFull:'Active · paid', notesFull:'Prefers shorter workouts. Traveling Jul 20–27. Avoids dairy. Responds better to direct communication.', drawerAction:'Review plan' }),
+      mk({ initials:'HH', avatarBg:'#2a2a30', name:'Hermann Halvorsen', goal:'Build muscle', health:'At risk', healthColor:red, healthBg:redBg, week:'Wk 2 of 8', workouts:'1/4', wktColor:red, last:'6d ago', checkin:'Overdue', checkColor:red, unread:'0', msgColor:'#52525b', action:'Send nudge', actionColor:orange, program:'Build muscle · P / P / L', progress:'25%', adherencePct:'34%', weightTrend:'+0.4 kg', nutrition:'2,600 kcal · 190g P', checkinFull:'Overdue 3 days', injuriesFull:'Left shoulder — press caution', billingFull:'Active · paid', notesFull:'Went quiet after week 1. Motivated by strength PRs. Try a direct, encouraging nudge.', drawerAction:'Send nudge' }),
+      mk({ initials:'MC', avatarBg:'#2a2a30', name:'Marcus Chen', goal:'Fat loss', health:'At risk', healthColor:red, healthBg:redBg, week:'Wk 5 of 8', workouts:'0/5', wktColor:red, last:'4d ago', checkin:'Overdue', checkColor:red, unread:'1', msgColor:orange, action:'Fix billing', actionColor:orange, program:'Fat loss · P / P / L / U / L', progress:'62%', adherencePct:'48%', weightTrend:'-3.1 kg', nutrition:'2,000 kcal · 175g P', checkinFull:'Overdue 5 days', injuriesFull:'None reported', billingFull:'Failed — card declined', notesFull:'Great early progress then stalled. Payment issue may be blocking app access — resolve billing first.', drawerAction:'Fix billing' }),
+      mk({ initials:'PR', avatarBg:'#2a2a30', name:'Priya Raman', goal:'Recomposition', health:'Needs attention', healthColor:yellow, healthBg:yellowBg, week:'Wk 3 of 8', workouts:'2/4', wktColor:yellow, last:'2d ago', checkin:'Overdue', checkColor:yellow, unread:'0', msgColor:'#52525b', action:'View check-in', actionColor:orange, progress:'37%', adherencePct:'71%', weightTrend:'-1.2 kg', nutrition:'1,900 kcal · 150g P' }),
+      mk({ initials:'DA', avatarBg:'#2a2a30', name:'Diego Alvarez', goal:'Fat loss', health:'Needs attention', healthColor:yellow, healthBg:yellowBg, week:'Wk 6 of 8', workouts:'2/4', wktColor:yellow, last:'1d ago', checkin:'Due Fri', checkColor:'#a1a1aa', unread:'1', msgColor:orange, action:'Reply', actionColor:orange, progress:'75%', adherencePct:'76%', weightTrend:'-2.4 kg', nutrition:'2,100 kcal · 165g P' }),
+      mk({ initials:'LO', avatarBg:'#2a2a30', name:'Liam O’Connor', goal:'Muscle building', health:'Onboarding', healthColor:blue, healthBg:blueBg, week:'Wk 0 of 8', workouts:'—', wktColor:'#71717a', last:'—', checkin:'—', checkColor:'#71717a', unread:'0', msgColor:'#52525b', action:'Finish intake', actionColor:orange, progress:'0%' }),
+      mk({ initials:'SM', avatarBg:'#2a2a30', name:'Sofia Marin', goal:'Recomposition', health:'Onboarding', healthColor:blue, healthBg:blueBg, week:'Wk 0 of 8', workouts:'—', wktColor:'#71717a', last:'—', checkin:'—', checkColor:'#71717a', unread:'1', msgColor:orange, action:'Review intake', actionColor:orange, progress:'0%' }),
+      mk({ initials:'AR', avatarBg:'#2a2a30', name:'Ashley Rivera', goal:'Recomposition', health:'On track', healthColor:green, healthBg:greenBg, week:'Wk 3 of 8', workouts:'4/5', wktColor:green, last:'Today', checkin:'Due Fri', checkColor:'#a1a1aa', unread:'0', msgColor:'#52525b', action:'—', actionColor:'#52525b', progress:'37%', adherencePct:'92%', weightTrend:'-1.8 kg', nutrition:'1,950 kcal · 155g P', notesFull:'Model client — consistent and communicative. Consider for testimonial.', billingFull:'Active · paid', drawerAction:'Message' }),
+      mk({ initials:'EK', avatarBg:'#2a2a30', name:'Einar Kristoffersen', goal:'Muscle building', health:'On track', healthColor:green, healthBg:greenBg, week:'Wk 4 of 8', workouts:'5/5', wktColor:green, last:'13h ago', checkin:'Done', checkColor:green, unread:'0', msgColor:'#52525b', action:'—', actionColor:'#52525b', progress:'50%', adherencePct:'98%', weightTrend:'+1.1 kg', nutrition:'3,000 kcal · 210g P' }),
+      mk({ initials:'CV', avatarBg:'#2a2a30', name:'Chris Vaughan', goal:'Fat loss', health:'On track', healthColor:green, healthBg:greenBg, week:'Wk 2 of 8', workouts:'4/4', wktColor:green, last:'1d ago', checkin:'Done', checkColor:green, unread:'0', msgColor:'#52525b', action:'—', actionColor:'#52525b', progress:'25%', adherencePct:'88%', weightTrend:'-1.5 kg' }),
+      mk({ initials:'MM', avatarBg:'#2a2a30', name:'Mateo Maldonado', goal:'Recomposition', health:'Paused', healthColor:gray, healthBg:grayBg, week:'—', workouts:'—', wktColor:'#71717a', last:'22d ago', checkin:'—', checkColor:'#71717a', unread:'0', msgColor:'#52525b', action:'Resume', actionColor:'#a1a1aa', progress:'0%', billingFull:'Paused', drawerAction:'Resume plan' }),
+    ];
+
+    // ---- PLANS ----
+    const planTabs = [
+      this.tab('review','Needs review',3,true),
+      this.tab('waiting','Waiting for client info',2,false),
+      this.tab('scheduled','Scheduled',1,false),
+      this.tab('active','Active plans',46,false),
+      this.tab('templates','Templates',8,false),
+    ];
+    const reviewRows = [
+      { initials:'LO', avatarBg:'#2a2a30', name:'Liam O’Connor', meta:'Muscle building · Intermediate', summary:'Push / Pull / Legs · 6 days · 8-week block · high protein meal plan attached', waiting:'Waiting 1d' },
+      { initials:'SM', avatarBg:'#2a2a30', name:'Sofia Marin', meta:'Recomposition · Beginner', summary:'Full-body 3x · 8-week block · flagged: requested home-equipment only', waiting:'Waiting 2d' },
+    ];
+
+    // ---- INBOX ----
+    const convData = [
+      { initials:'AD', avatarBg:'#2a2a30', name:'Anastasia Dell', preview:'Can we do 5 lifting days instead of 4?', time:'4h', status:'PROGRAM REQUESTED', statusColor:orange, statusBg:orangeBg, unread:true },
+      { initials:'DA', avatarBg:'#2a2a30', name:'Diego Alvarez', preview:'Should I swap deadlifts this week?', time:'25m', status:'WAITING ON YOU', statusColor:orange, statusBg:orangeBg, unread:true },
+      { initials:'MC', avatarBg:'#2a2a30', name:'Marcus Chen', preview:'My card got declined — help?', time:'2h', status:'BILLING ISSUE', statusColor:red, statusBg:redBg, unread:true },
+      { initials:'PR', avatarBg:'#2a2a30', name:'Priya Raman', preview:'Submitted my week 3 check-in ✅', time:'2d', status:'CHECK-IN', statusColor:green, statusBg:greenBg, unread:true },
+      { initials:'HH', avatarBg:'#2a2a30', name:'Hermann Halvorsen', preview:'You: Let’s get you back on track 💪', time:'6d', status:'AT RISK', statusColor:red, statusBg:redBg, unread:false },
+      { initials:'AR', avatarBg:'#2a2a30', name:'Ashley Rivera', preview:'Thanks coach! Feeling strong 💪', time:'1d', status:'WAITING ON CLIENT', statusColor:gray, statusBg:grayBg, unread:false },
+      { initials:'EK', avatarBg:'#2a2a30', name:'Einar Kristoffersen', preview:'See you on the call Thursday', time:'1d', status:'WAITING ON CLIENT', statusColor:gray, statusBg:grayBg, unread:false },
+      { initials:'SM', avatarBg:'#2a2a30', name:'Sofia Marin', preview:'Just finished onboarding!', time:'3d', status:'ONBOARDING', statusColor:blue, statusBg:blueBg, unread:false },
+    ];
+    const conversations = convData.map((c, i) => {
+      const active = i === 0;
+      return {
+        ...c,
+        open: () => this.setState({ activeConvo: i }),
+        rowStyle: `display:flex;gap:12px;padding:14px 16px;border-bottom:1px solid rgba(255,255,255,0.05);cursor:pointer;background:${active ? '#151517' : 'transparent'};border-left:2px solid ${active ? 'var(--accent)' : 'transparent'};`,
+        previewColor: c.unread ? '#d4d4d8' : '#71717a',
+        dotStyle: c.unread ? 'position:absolute;top:-1px;right:-1px;width:11px;height:11px;border-radius:50%;background:var(--accent);border:2px solid #0a0a0b;' : 'display:none;',
+      };
+    });
+    const clientBubble = 'max-width:76%;padding:11px 14px;border-radius:14px 14px 14px 4px;background:#1f1f22;color:#f5f5f4;font-size:13.5px;line-height:1.5;';
+    const coachBubble = 'max-width:76%;padding:11px 14px;border-radius:14px 14px 4px 14px;background:var(--accent);color:#000;font-size:13.5px;line-height:1.5;font-weight:500;';
+    const msg = (from, text, time) => ({
+      from, text, time,
+      wrap: `display:flex;flex-direction:column;align-items:${from === 'coach' ? 'flex-end' : 'flex-start'};`,
+      bubble: from === 'coach' ? coachBubble : clientBubble,
+      timeAlign: from === 'coach' ? 'align-self:flex-end;' : 'align-self:flex-start;',
+    });
+    const messages = [
+      msg('client', 'Hey Jacob! Loving the program so far 🙌', '2:04 PM'),
+      msg('client', 'Quick q — can we do 5 lifting days instead of 4? I have more time now and want to push harder.', '2:05 PM'),
+      msg('coach', 'Love the energy! Let me look at your recovery data and I’ll get you an updated plan today.', '2:18 PM'),
+      msg('client', 'Amazing, thank you! Also happy to add Pilates on rest days.', '2:22 PM'),
+    ];
+
+    // ---- CALLS ----
+    const recordings = [
+      { title:'Coaching call — form check + Q&A', date:'Fri, Jul 10', duration:'52 min', viewers:'38 viewers', status:'Published', statusBg:greenBg, statusColor:green, action:'View' },
+      { title:'Weekly coaching call', date:'Thu, Jul 2', duration:'47 min', viewers:'41 viewers', status:'Published', statusBg:greenBg, statusColor:green, action:'View' },
+      { title:'Nutrition deep-dive', date:'Thu, Jul 2', duration:'38 min', viewers:'29 viewers', status:'Processing', statusBg:yellowBg, statusColor:yellow, action:'Preview' },
+      { title:'Mindset & consistency', date:'Wed, Jun 25', duration:'44 min', viewers:'33 viewers', status:'Published', statusBg:greenBg, statusColor:green, action:'View' },
+    ];
+
+    // ---- GROWTH ----
+    const leads = [
+      { initials:'BR', avatarBg:'#2a2a30', name:'Bruno', phone:'+46 706 224 815', billing:'On hold', message:'Hi, please cancel my subscription…', status:'NEEDS HELP', statusBg:yellowBg, statusColor:yellow },
+      { initials:'AK', avatarBg:'#2a2a30', name:'Arjun Kulkarni', phone:'+1 914 719 2129', billing:'No card', message:'Give me another access code', status:'NEEDS HELP', statusBg:yellowBg, statusColor:yellow },
+      { initials:'RG', avatarBg:'#2a2a30', name:'Ronney Gil', phone:'+1 929 301 3012', billing:'No card', message:'—', status:'IN CONVO', statusBg:blueBg, statusColor:blue },
+      { initials:'HS', avatarBg:'#2a2a30', name:'Henrique Santos', phone:'+55 289 991 5644', billing:'No card', message:'—', status:'NEW', statusBg:grayBg, statusColor:gray },
+      { initials:'MB', avatarBg:'#2a2a30', name:'Marko Bosnjak', phone:'+387 631 811 79', billing:'No card', message:'—', status:'NEW', statusBg:grayBg, statusColor:gray },
+    ];
+
+    // ---- PROFILE ----
+    const profileRows = [
+      { label:'Coaching page', value:'fitfo.app/jacoboestreichercoaching' },
+      { label:'Pricing', value:'$100 / month · 54 active subscribers' },
+      { label:'Community (2-on-1)', value:'Jacob & Nuno · shared roster' },
+      { label:'Password & security', value:'Last changed 3 months ago' },
+    ];
+
+    // ===== CLIENT PROFILE =====
+    const pt = this.state.profileTab || 'overview';
+    const ptab = (key, label) => ({ key, label, onClick: () => this.setState({ profileTab: key }),
+      style: `padding:13px 2px;margin-right:24px;background:none;border:none;border-bottom:2px solid ${pt===key?'var(--accent)':'transparent'};color:${pt===key?'#f5f5f4':'#71717a'};font-family:inherit;font-size:13.5px;font-weight:${pt===key?700:500};cursor:pointer;margin-bottom:-1px;white-space:nowrap;` });
+    const profileTabs = ['overview:Overview','checkins:Check-ins','progress:Progress','plan:Plan','workouts:Workouts','nutrition:Nutrition','messages:Messages','notes:Notes','activity:Activity'].map(s=>{ const [k,l]=s.split(':'); return ptab(k,l); });
+    const acRaw = this.state.activeClient || {};
+    const ac = {
+      name: acRaw.name || 'Anastasia Dell', initials: acRaw.initials || 'AD',
+      goal: acRaw.goal || 'Recomposition', week: acRaw.week || 'Week 3 of 8',
+      health: acRaw.health || 'On track', healthColor: acRaw.healthColor || green, healthBg: acRaw.healthBg || greenBg,
+      email: acRaw.email || 'anastasiadell@gmail.com', billing: acRaw.billingFull || 'Active · $100/mo',
+      program: acRaw.program || 'Recomposition · Upper / Lower',
+    };
+    const statusSummary = [
+      { label:'Workout adherence', big:'4 of 5', sub:'80% this week', color:green },
+      { label:'Weight trend', big:'154.2 lb', sub:'\u2193 2.8 lb / 30d', color:green },
+      { label:'Nutrition adherence', big:'82%', sub:'~1,820 kcal avg', color:'#f5f5f4' },
+      { label:'Latest check-in', big:'Yesterday', sub:'Feeling good', color:'#f5f5f4' },
+      { label:'Next action', big:'Review photos', sub:'Due today', color:orange },
+    ];
+    const profileAttention = [
+      { tag:'CHECK-IN', tagBg:orangeBg, tagColor:orange, dot:orange, title:'Week 3 check-in awaiting review', meta:'Submitted yesterday \u00b7 photos + weight included', action:'Review' },
+      { tag:'PROGRAM', tagBg:orangeBg, tagColor:orange, dot:orange, title:'Requested 5 lifting days + 1 cardio', meta:'4 hours ago', action:'Update plan' },
+      { tag:'NOTE', tagBg:grayBg, tagColor:gray, dot:yellow, title:'Reported mild knee discomfort last session', meta:'Consider reducing squat volume', action:'View' },
+    ];
+    const checkinScales = [
+      { label:'Energy', val:'7', color:green, width:'70%' },
+      { label:'Stress', val:'4', color:yellow, width:'40%' },
+      { label:'Motivation', val:'8', color:green, width:'80%' },
+      { label:'Soreness', val:'5', color:yellow, width:'50%' },
+      { label:'Workout difficulty', val:'8', color:'#d4d4d8', width:'80%' },
+      { label:'Nutrition confidence', val:'7', color:green, width:'70%' },
+    ];
+    const macros = [
+      { label:'Calories', target:'1,775', avg:'1,820', unit:'kcal', status:'On target', color:green, width:'96%' },
+      { label:'Protein', target:'115', avg:'109', unit:'g', status:'Slightly under', color:yellow, width:'88%' },
+      { label:'Carbs', target:'250', avg:'231', unit:'g', status:'On target', color:green, width:'92%' },
+      { label:'Fat', target:'35', avg:'42', unit:'g', status:'Over target', color:yellow, width:'100%' },
+    ];
+    const recentWorkouts = [
+      { name:'Upper Body A', when:'Yesterday', status:'Completed', statusColor:green, statusBg:greenBg, detail:'52 min \u00b7 7 exercises \u00b7 12,480 lb \u00b7 2 PRs \u00b7 RPE 8' },
+      { name:'Lower Body A', when:'Tuesday', status:'Completed', statusColor:green, statusBg:greenBg, detail:'48 min \u00b7 6 exercises \u00b7 18,220 lb \u00b7 1 PR \u00b7 RPE 7' },
+      { name:'Upper Body B', when:'Sunday', status:'Completed', statusColor:green, statusBg:greenBg, detail:'55 min \u00b7 7 exercises \u00b7 11,900 lb \u00b7 RPE 8' },
+      { name:'Lower Body B', when:'Friday', status:'Missed', statusColor:gray, statusBg:grayBg, detail:'Rescheduled to Saturday \u2014 travel' },
+    ];
+    const planDays = [
+      { day:'MON', name:'Upper Body A', status:'Completed', color:green, bg:greenBg },
+      { day:'TUE', name:'Lower Body A', status:'Completed', color:green, bg:greenBg },
+      { day:'THU', name:'Upper Body B', status:'Scheduled', color:gray, bg:grayBg },
+      { day:'FRI', name:'Lower Body B', status:'Scheduled', color:gray, bg:grayBg },
+    ];
+    const planChanges = [
+      { text:'Reduced squat volume 5 \u2192 3 sets', reason:'Reported knee discomfort', when:'Week 3' },
+      { text:'Swapped barbell row \u2192 chest-supported row', reason:'Lower-back caution', when:'Week 2' },
+    ];
+    const workoutHistory = [
+      { date:'Jul 14', name:'Upper Body A', status:'Completed', statusColor:green, statusBg:greenBg, dur:'52 min', vol:'12,480 lb', rpe:'8', pr:'2' },
+      { date:'Jul 12', name:'Lower Body A', status:'Completed', statusColor:green, statusBg:greenBg, dur:'48 min', vol:'18,220 lb', rpe:'7', pr:'1' },
+      { date:'Jul 10', name:'Upper Body B', status:'Completed', statusColor:green, statusBg:greenBg, dur:'55 min', vol:'11,900 lb', rpe:'8', pr:'0' },
+      { date:'Jul 8', name:'Lower Body B', status:'Missed', statusColor:gray, statusBg:grayBg, dur:'\u2014', vol:'\u2014', rpe:'\u2014', pr:'0' },
+      { date:'Jul 7', name:'Upper Body A', status:'Completed', statusColor:green, statusBg:greenBg, dur:'50 min', vol:'12,100 lb', rpe:'7', pr:'1' },
+    ];
+    const profileNotes = [
+      { pinned:true, cat:'INJURY', color:red, text:'Previous lower-back discomfort \u2014 avoid heavy spinal loading.', date:'Jul 3' },
+      { pinned:true, cat:'SCHEDULE', color:orange, text:'Trains after work \u00b7 Pilates on Wednesdays.', date:'Jul 1' },
+      { pinned:false, cat:'TRAVEL', color:gray, text:'Traveling Jul 20\u201327 \u2014 lighter hotel-gym block.', date:'Jul 8' },
+      { pinned:false, cat:'NUTRITION', color:gray, text:'Avoids dairy \u00b7 prefers high-protein breakfasts.', date:'Jul 1' },
+      { pinned:false, cat:'COMMS', color:gray, text:'Responds better to direct communication.', date:'Jul 1' },
+    ];
+    const activityFilters = ['All','Coaching','Workouts','Check-ins','Nutrition','Billing'];
+    const activityLog = [
+      { text:'Personal record \u2014 Bench Press 95 lb \u00d7 5', time:'Today, 7:12 AM', color:green, cat:'Workout' },
+      { text:'Submitted week 3 check-in with photos', time:'Yesterday, 6:40 PM', color:orange, cat:'Check-in' },
+      { text:'Completed Upper Body A', time:'Yesterday, 7:00 AM', color:green, cat:'Workout' },
+      { text:'Missed Lower Body B', time:'Jul 8', color:gray, cat:'Workout' },
+      { text:'Nutrition target updated to 1,775 kcal', time:'Jul 6', color:'#d4d4d8', cat:'Nutrition' },
+      { text:'Payment succeeded \u2014 $100', time:'Jul 1', color:green, cat:'Billing' },
+      { text:'Program approved & sent', time:'Jul 1', color:orange, cat:'Coaching' },
+      { text:'Joined coaching', time:'Jul 1', color:gray, cat:'Coaching' },
+    ];
+    const photos = [
+      { label:'Start', date:'Jul 1' },
+      { label:'Week 2', date:'Jul 8' },
+      { label:'Latest', date:'Jul 14' },
+    ];
+    const photoViews = ['Front','Side','Back'];
+    const measurements = [
+      { label:'Waist', val:'31.5 in', delta:'\u2212 1.2 in', color:green },
+      { label:'Hips', val:'38.0 in', delta:'\u2212 0.8 in', color:green },
+      { label:'Arms', val:'12.8 in', delta:'+ 0.3 in', color:green },
+      { label:'Thighs', val:'22.1 in', delta:'\u2212 0.5 in', color:green },
+    ];
+    const prs = [
+      { lift:'Bench Press', val:'95 lb \u00d7 5', when:'Today' },
+      { lift:'Back Squat', val:'155 lb \u00d7 5', when:'Jul 12' },
+      { lift:'Deadlift', val:'205 lb \u00d7 3', when:'Jul 5' },
+    ];
+    const dateRanges = ['30 days','90 days','6 months','All time'];
+    const sharedItems = [
+      { icon:'plan', label:'Recomposition U/L plan' },
+      { icon:'check', label:'Week 2 check-in' },
+      { icon:'workout', label:'Lower Body A' },
+    ];
+
+    return {
+      accent: this.props.accent || '#ff5a14',
+      viewTitle: titles[v],
+      isToday: v==='today', isClients: v==='clients', isPlans: v==='plans', isInbox: v==='inbox',
+      isCalls: v==='calls', isBrain: v==='brain', isGrowth: v==='growth', isProfile: v==='profile',
+      nav,
+      goToday: () => this.setState({ view:'today' }),
+      goInbox: () => this.setState({ view:'inbox' }),
+      goClients: () => this.setState({ view:'clients' }),
+      goPlans: () => this.setState({ view:'plans' }),
+      goCalls: () => this.setState({ view:'calls' }),
+      goBrain: () => this.setState({ view:'brain' }),
+      goGrowth: () => this.setState({ view:'growth' }),
+      goProfile: () => this.setState({ view:'profile' }),
+      queue, atRisk, snapshot,
+      clientTabs, clientRows,
+      planTabs, reviewRows,
+      conversations, messages,
+      recordings, leads, profileRows,
+      drawerOpen: this.state.drawerOpen, drawer: this.state.drawer || {},
+      closeDrawer: () => this.setState({ drawerOpen:false }),
+      isClientProfile: v==='clientProfile',
+      backToClients: () => this.setState({ view:'clients' }),
+      openAnastasia: () => this.openProfile({}),
+      pt, profileTabs, ac, statusSummary, profileAttention, checkinScales, macros,
+      recentWorkouts, planDays, planChanges, workoutHistory, profileNotes,
+      activityFilters, activityLog, photos, photoViews, measurements, prs, dateRanges, sharedItems,
+      ptOverview: pt==='overview', ptCheckins: pt==='checkins', ptProgress: pt==='progress',
+      ptPlan: pt==='plan', ptWorkouts: pt==='workouts', ptNutrition: pt==='nutrition',
+      ptMessages: pt==='messages', ptNotes: pt==='notes', ptActivity: pt==='activity',
+    };
+  }
+}
+</script>
+</body>
+</html>
