@@ -38,11 +38,25 @@ import {
 import { buildExercisePrStats } from "../lib/strengthPrStats";
 import { StrengthPrHero } from "../components/strength/StrengthPrHero";
 import {
-  displayWeightFromLbs,
+  lbsToKg,
   weightUnitForSystem,
-  weightUnitLabel,
   type MeasurementUnitSystem,
+  type WeightUnit,
 } from "../lib/measurementUnits";
+
+function displayWeightFromLbs(lbs: number, unit: WeightUnit): number {
+  if (unit === "kg") {
+    return Number(lbsToKg(lbs).toFixed(1));
+  }
+  return Math.round(lbs * 10) / 10;
+}
+
+function weightUnitLabel(unit: WeightUnit, plural = false): string {
+  if (unit === "kg") {
+    return "kg";
+  }
+  return plural ? "lbs" : "lb";
+}
 
 type LiftKey = "bench" | "squat" | "deadlift" | "ohp";
 type ChartsTimeRange = "today" | "7d" | "30d" | "90d" | "all";

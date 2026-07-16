@@ -29,10 +29,10 @@ import {
   workoutsUntilNextCheckin,
 } from "../../lib/bodyProgress";
 import {
-  displayWeightFromLbs,
+  lbsToKg,
   weightUnitForSystem,
-  weightUnitLabel,
   type MeasurementUnitSystem,
+  type WeightUnit,
 } from "../../lib/measurementUnits";
 import { getTheme, type ThemeMode } from "../../theme";
 import { COACHING_PAGE } from "../coaching/coachingTabStyles";
@@ -48,6 +48,20 @@ interface BodyProgressSectionProps {
   onLogPress: () => void;
   themeMode?: ThemeMode;
   unitSystem?: MeasurementUnitSystem;
+}
+
+function displayWeightFromLbs(lbs: number, unit: WeightUnit): number {
+  if (unit === "kg") {
+    return Number(lbsToKg(lbs).toFixed(1));
+  }
+  return Math.round(lbs * 10) / 10;
+}
+
+function weightUnitLabel(unit: WeightUnit, plural = false): string {
+  if (unit === "kg") {
+    return "kg";
+  }
+  return plural ? "lbs" : "lb";
 }
 
 const METRIC_OPTIONS: Array<{

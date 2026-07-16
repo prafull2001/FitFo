@@ -6,10 +6,10 @@ import { Text } from "../LocalizedText";
 import { getTheme, type ThemeMode } from "../../theme";
 import type { ExercisePrStats } from "../../lib/strengthPrStats";
 import {
-  displayWeightFromLbs,
+  lbsToKg,
   weightUnitForSystem,
-  weightUnitLabel,
   type MeasurementUnitSystem,
+  type WeightUnit,
 } from "../../lib/measurementUnits";
 
 type StrengthPrHeroProps = {
@@ -21,6 +21,20 @@ type StrengthPrHeroProps = {
 
 function formatWeight(value: number): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(1);
+}
+
+function displayWeightFromLbs(lbs: number, unit: WeightUnit): number {
+  if (unit === "kg") {
+    return Number(lbsToKg(lbs).toFixed(1));
+  }
+  return Math.round(lbs * 10) / 10;
+}
+
+function weightUnitLabel(unit: WeightUnit, plural = false): string {
+  if (unit === "kg") {
+    return "kg";
+  }
+  return plural ? "lbs" : "lb";
 }
 
 export function StrengthPrHero({
