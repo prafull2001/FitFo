@@ -131,17 +131,21 @@ export function ToggleField({
   hint,
   checked,
   onChange,
+  className = "",
 }: {
   label: string;
   hint?: string;
   checked: boolean;
   onChange: (v: boolean) => void;
+  className?: string;
 }) {
   return (
-    <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-border-soft bg-surface-muted px-4 py-3.5">
-      <div>
+    <label
+      className={`flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl border border-border-soft bg-surface-muted px-4 py-3.5 ${className}`.trim()}
+    >
+      <div className="min-w-0 flex-1">
         <span className="text-[13px] font-semibold text-text-primary">{label}</span>
-        {hint ? <p className="mt-0.5 text-[12px] text-text-muted">{hint}</p> : null}
+        {hint ? <p className="mt-0.5 text-[12px] leading-snug text-text-muted">{hint}</p> : null}
       </div>
       <button
         type="button"

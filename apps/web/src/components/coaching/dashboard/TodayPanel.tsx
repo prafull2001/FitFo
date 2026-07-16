@@ -273,10 +273,10 @@ export function TodayPanel({
         )}
       </div>
 
-      {/* Clients at risk + upcoming call */}
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[2fr_1fr]">
-        <div>
-          <div className="mb-3 flex items-center gap-2.5">
+      {/* Clients at risk + upcoming call — equal width/height cards */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-stretch">
+        <div className="flex min-h-0 flex-col">
+          <div className="mb-3 flex h-5 items-center gap-2.5">
             <h3 className="text-sm font-bold" style={{ color: DASHBOARD.text }}>
               Clients at risk
             </h3>
@@ -290,7 +290,7 @@ export function TodayPanel({
             ) : null}
           </div>
           {atRiskClients.length > 0 ? (
-            <div className="flex flex-col gap-2.5">
+            <div className="flex min-h-[168px] flex-1 flex-col gap-2.5">
               {atRiskClients.map((client) => (
                 <AtRiskCard
                   key={client.id}
@@ -302,7 +302,7 @@ export function TodayPanel({
             </div>
           ) : (
             <div
-              className="rounded-xl border px-4 py-8 text-center text-sm"
+              className="flex min-h-[168px] flex-1 items-center justify-center rounded-xl border px-4 py-8 text-center text-sm"
               style={{ borderColor: DASHBOARD.border, background: DASHBOARD.card, color: DASHBOARD.textMuted }}
             >
               No clients are at risk right now.
@@ -315,13 +315,14 @@ export function TodayPanel({
           ) : null}
         </div>
 
-        {/* Upcoming call */}
-        <div>
-          <h3 className="mb-3 text-sm font-bold" style={{ color: DASHBOARD.text }}>
-            Upcoming call
-          </h3>
+        <div className="flex min-h-0 flex-col">
+          <div className="mb-3 flex h-5 items-center">
+            <h3 className="text-sm font-bold" style={{ color: DASHBOARD.text }}>
+              Upcoming call
+            </h3>
+          </div>
           <div
-            className="rounded-xl border p-[18px]"
+            className="flex min-h-[168px] flex-1 flex-col rounded-xl border p-[18px]"
             style={{ borderColor: DASHBOARD.border, background: DASHBOARD.card }}
           >
             {upcomingCall ? (
@@ -351,14 +352,14 @@ export function TodayPanel({
                 <button
                   type="button"
                   onClick={onGoCalls}
-                  className="w-full rounded-[9px] py-2.5 text-[13px] font-bold text-black"
+                  className="mt-auto w-full rounded-[9px] py-2.5 text-[13px] font-bold text-black"
                   style={{ background: DASHBOARD.accent }}
                 >
                   Prepare call
                 </button>
               </>
             ) : (
-              <div className="py-6 text-center">
+              <div className="flex flex-1 flex-col items-center justify-center text-center">
                 <p className="text-sm font-semibold" style={{ color: DASHBOARD.textSecondary }}>
                   No upcoming call
                 </p>
@@ -366,7 +367,11 @@ export function TodayPanel({
                   type="button"
                   onClick={onGoCalls}
                   className="mt-3 rounded-[9px] border px-3.5 py-2 text-[12.5px] font-bold"
-                  style={{ borderColor: DASHBOARD.borderStrong, background: DASHBOARD.elevated, color: DASHBOARD.text }}
+                  style={{
+                    borderColor: DASHBOARD.borderStrong,
+                    background: DASHBOARD.elevated,
+                    color: DASHBOARD.text,
+                  }}
                 >
                   Schedule a call
                 </button>

@@ -427,9 +427,9 @@ export function CallsPanel({ coachId }: { coachId: string }) {
 
   return (
     <div className="mx-auto w-full max-w-[1180px] pb-16">
-      <div className="grid gap-5 lg:grid-cols-[2fr_1fr] lg:items-start">
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] lg:items-stretch">
         {/* Studio card */}
-        <div>
+        <div className="flex min-h-0 flex-col">
           <p
             className="mb-2.5 text-[12px] font-bold uppercase tracking-[0.1em]"
             style={{ color: DASHBOARD.textFaint }}
@@ -437,7 +437,7 @@ export function CallsPanel({ coachId }: { coachId: string }) {
             Live studio
           </p>
           <div
-            className="rounded-2xl border p-6"
+            className="flex flex-1 flex-col rounded-2xl border p-6"
             style={{
               borderColor: DASHBOARD.border,
               background: hasServerLive
@@ -566,36 +566,40 @@ export function CallsPanel({ coachId }: { coachId: string }) {
                 Refresh
               </button>
             </div>
-          </div>
 
-          {/* Compact settings */}
-          <div
-            className="mt-3.5 flex flex-wrap items-center gap-5 rounded-xl border px-4 py-3.5"
-            style={{ borderColor: DASHBOARD.border, background: DASHBOARD.cardDeep }}
-          >
-            <span
-              className="text-[12px] font-bold uppercase tracking-[0.06em]"
-              style={{ color: DASHBOARD.textFaint }}
-            >
-              Settings
-            </span>
-            <ToggleField
-              label="Public live (free)"
-              hint="Anyone can watch from fitfo.app/live — great for Instagram story links."
-              checked={isPublicLive}
-              onChange={setIsPublicLive}
-            />
-            <ToggleField
-              label="HD mode"
-              hint="720p at 30 fps for sharper video on member phones. Wi-Fi recommended."
-              checked={hdMode}
-              onChange={(enabled) => void applyVideoQuality(enabled)}
-            />
+            {/* Settings — full-width equal rows */}
+            <div className="mt-auto">
+              <div
+                className="mt-6 border-t pt-5"
+                style={{ borderColor: DASHBOARD.borderSubtle }}
+              >
+                <p
+                  className="mb-3 text-[12px] font-bold uppercase tracking-[0.06em]"
+                  style={{ color: DASHBOARD.textFaint }}
+                >
+                  Settings
+                </p>
+                <div className="flex w-full flex-col gap-2.5">
+                  <ToggleField
+                    label="Public live (free)"
+                    hint="Anyone can watch from fitfo.app/live — great for Instagram story links."
+                    checked={isPublicLive}
+                    onChange={setIsPublicLive}
+                  />
+                  <ToggleField
+                    label="HD mode"
+                    hint="720p at 30 fps for sharper video on member phones. Wi-Fi recommended."
+                    checked={hdMode}
+                    onChange={(enabled) => void applyVideoQuality(enabled)}
+                  />
+                </div>
+              </div>
+            </div>
           </div>
         </div>
 
         {/* Preview + chat */}
-        <div>
+        <div className="flex min-h-0 flex-col">
           <p
             className="mb-2.5 text-[12px] font-bold uppercase tracking-[0.1em]"
             style={{ color: DASHBOARD.textFaint }}
@@ -603,7 +607,7 @@ export function CallsPanel({ coachId }: { coachId: string }) {
             Preview
           </p>
           <div
-            className="relative aspect-[9/12] overflow-hidden rounded-2xl border"
+            className="relative aspect-[9/12] min-h-[280px] flex-1 overflow-hidden rounded-2xl border lg:aspect-auto"
             style={{ borderColor: DASHBOARD.border, background: "#000" }}
           >
             <div ref={videoRef} className="absolute inset-0 h-full w-full" />

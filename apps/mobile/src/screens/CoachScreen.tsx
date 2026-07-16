@@ -27,7 +27,6 @@ import {
   normalizeConversationTitle,
 } from "../lib/coachConversationStorage";
 import { F } from "../lib/fonts";
-import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { getTheme, radii, type ThemeMode } from "../theme";
 import type { CoachChatMessage, CoachConversation } from "../types";
 import type { Dispatch, SetStateAction } from "react";
@@ -69,9 +68,11 @@ export function CoachScreen({
   const accent = theme.colors.primary;
   const insets = useSafeAreaInsets();
   const topInset = useScreenTopInset(0);
-  const tabBarScrollPad = useTabBarScrollPadding();
   const styles = useMemo(() => createStyles(theme), [theme]);
   const coachDisplayName = "Coach";
+  // Chat detail covers the tab bar — only clear the home indicator, not the
+  // ~120px list scroll pad (that was making the composer look huge).
+  const composerBottomInset = Math.max(insets.bottom, Platform.OS === "ios" ? 10 : 8);
 
   const openDetail = useCallback(
     (target: DetailTarget) => {
@@ -221,7 +222,7 @@ export function CoachScreen({
             accessToken={accessToken}
             coachName={coachDisplayName}
             onOpenSuggestFeatures={onOpenSuggestFeatures}
-            composerBottomInsetOverride={tabBarScrollPad}
+            composerBottomInsetOverride={composerBottomInset}
           />
         </KeyboardAvoidingView>
       </View>
