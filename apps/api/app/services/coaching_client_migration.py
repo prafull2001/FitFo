@@ -32,9 +32,11 @@ from app.services.coaching_db import get_coaching_supabase
 
 _LOG = logging.getLogger(__name__)
 
-MAX_FILE_BYTES = 5 * 1024 * 1024
+MAX_FILE_BYTES = 20 * 1024 * 1024
 # Designed workbooks (embedded fonts/images) run bigger than spreadsheets.
-MAX_PDF_BYTES = 15 * 1024 * 1024
+# Only extracted text feeds the LLM (truncated to _PDF_MAX_CHARS), so a big
+# cap costs little beyond the upload itself.
+MAX_PDF_BYTES = 50 * 1024 * 1024
 MAX_ROWS = 2000
 
 _CLAIM_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
@@ -192,11 +194,11 @@ def parse_spreadsheet(
     lower = (filename or "").lower()
     if lower.endswith(".pdf"):
         if len(raw) > MAX_PDF_BYTES:
-            raise MigrationError("PDF is too large (max 15 MB).")
+            raise MigrationError("PDF is too large (max 50 MB).")
         headers, rows = _parse_pdf(raw)
         return headers, rows, "PDF", "pdf"
     if len(raw) > MAX_FILE_BYTES:
-        raise MigrationError("File is too large (max 5 MB). Split it and retry.")
+        raise MigrationError("File is too large (max 20 MB). Split it and retry.")
     if lower.endswith((".xlsx", ".xlsm")):
         headers, rows, sheet = _parse_xlsx(raw)
         return headers, rows, sheet, "xlsx"
@@ -286,7 +288,7 @@ def _parse_pdf(raw: bytes) -> Tuple[List[str], List[Dict[str, str]]]:
     from app.services.document_workout import DocumentWorkoutError, extract_text_from_pdf
 
     try:
-        text = extract_text_from_pdf(raw)
+        text = extract_text_from_pdf(raw, max_chars=_PDF_MAX_CHARS)
     except DocumentWorkoutError as exc:
         raise MigrationError(str(exc)) from exc
     if not text.strip():

@@ -51,6 +51,17 @@ export function ImportClientsWizard({
   }, []);
 
   const upload = async (file: File) => {
+    // Mirror the backend caps so oversized files fail fast with a clear message.
+    const isPdf = file.name.toLowerCase().endsWith(".pdf");
+    const maxBytes = isPdf ? 50 * 1024 * 1024 : 20 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      setError(
+        isPdf
+          ? "This PDF is over the 50 MB limit. Compress it (e.g. export at lower quality) and try again."
+          : "This spreadsheet is over the 20 MB limit. Split it into smaller files and try again.",
+      );
+      return;
+    }
     setBusy(true);
     setError(null);
     try {

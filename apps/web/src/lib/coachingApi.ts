@@ -3722,32 +3722,60 @@ export interface MigrationFieldOption {
 }
 
 /** Upload a CSV/XLSX roster or client-workbook PDF; returns the job with
- * proposed column mappings (PDF jobs come back already mapped + validated). */
+ * proposed column mappings (PDF jobs come back already mapped + validated).
+ *
+ * Uploads go straight to the API origin when we hold a coach token: the
+ * same-origin gateway is a Vercel function with a hard ~4.5 MB body cap
+ * (FUNCTION_PAYLOAD_TOO_LARGE), which workbook PDFs regularly exceed. */
 export async function createClientMigration(file: File): Promise<MigrationJob> {
   const token = getCoachToken();
   const form = new FormData();
   form.append("file", file);
 
+  const urls = token
+    ? [`${API_BASE}/coaching/migrations`, coachingRequestUrl(`/migrations`)]
+    : [coachingRequestUrl(`/migrations`)];
+
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), AI_REQUEST_TIMEOUT_MS);
-  let res: Response;
+  let res: Response | null = null;
   try {
-    res = await fetch(coachingRequestUrl(`/migrations`), {
-      method: "POST",
-      credentials: "include",
-      headers: token ? { "X-Coach-Token": token } : {},
-      body: form,
-      signal: controller.signal,
-    });
-  } catch (err) {
-    clearTimeout(timer);
-    if (err instanceof DOMException && err.name === "AbortError") {
-      throw new CoachingApiError(504, "The upload timed out. Try a smaller file.");
+    for (const url of urls) {
+      try {
+        res = await fetch(url, {
+          method: "POST",
+          credentials: "include",
+          headers: token ? { "X-Coach-Token": token } : {},
+          body: form,
+          signal: controller.signal,
+        });
+        break;
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") {
+          throw new CoachingApiError(504, "The upload timed out. Try a smaller file.");
+        }
+        // Direct API call blocked (CORS/network)? Fall through to the gateway.
+        if (url === urls[urls.length - 1]) {
+          throw new CoachingApiError(
+            0,
+            "Network error. Check your connection and try again.",
+          );
+        }
+      }
     }
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!res) {
     throw new CoachingApiError(0, "Network error. Check your connection and try again.");
   }
-  clearTimeout(timer);
   if (!res.ok) {
+    if (res.status === 413) {
+      throw new CoachingApiError(
+        413,
+        "That file is too large to upload. PDFs up to 50 MB and spreadsheets up to 20 MB are supported — try compressing it or exporting a smaller version.",
+      );
+    }
     const text = await res.text().catch(() => "");
     let message = `HTTP ${res.status}`;
     try {

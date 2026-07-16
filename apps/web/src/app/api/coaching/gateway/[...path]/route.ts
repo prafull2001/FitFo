@@ -20,7 +20,9 @@ function gatewayTimeoutMs(pathname: string): number {
     path.includes("/programs/generate") ||
     path.includes("/nutrition/generate") ||
     path.includes("/plan-reviews/") && path.endsWith("/regenerate") ||
-    path.endsWith("/transcribe")
+    path.endsWith("/transcribe") ||
+    // PDF client imports run an LLM extraction pass server-side.
+    path.startsWith("migrations")
   ) {
     return AI_GATEWAY_TIMEOUT_MS;
   }

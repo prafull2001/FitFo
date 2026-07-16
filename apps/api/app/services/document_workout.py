@@ -55,7 +55,10 @@ def _vision_model() -> str:
     ).strip()
 
 
-def extract_text_from_pdf(pdf_bytes: bytes) -> str:
+def extract_text_from_pdf(pdf_bytes: bytes, *, max_chars: int | None = None) -> str:
+    """Extract text from a PDF. When ``max_chars`` is set, stop reading pages
+    once that much text is collected — large workbooks can run hundreds of
+    pages, and callers that truncate anyway shouldn't pay to parse them all."""
     if not pdf_bytes:
         return ""
     try:
@@ -68,11 +71,15 @@ def extract_text_from_pdf(pdf_bytes: bytes) -> str:
     try:
         reader = pypdf.PdfReader(io.BytesIO(pdf_bytes))
         parts: list[str] = []
+        total = 0
         for page in reader.pages:
             text = page.extract_text() or ""
             cleaned = text.strip()
             if cleaned:
                 parts.append(cleaned)
+                total += len(cleaned)
+            if max_chars is not None and total >= max_chars:
+                break
         return "\n\n".join(parts).strip()
     except Exception as exc:
         raise DocumentWorkoutError("Couldn't read that PDF. Try a clearer export.") from exc
