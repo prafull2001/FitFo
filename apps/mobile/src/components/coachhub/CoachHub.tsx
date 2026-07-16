@@ -23,6 +23,7 @@ import type {
 import { fetchClientDailyDashboard, getClientChatConfig } from "../../lib/api";
 import type { CoachingIntakeSubmission, CoachingPlanDelivery, CoachingProgram } from "../../types";
 import { formatCoachDisplayName } from "../../lib/coachingCommunityDisplay";
+import { resolveCoachingWorkoutToStart } from "../../lib/coachingProgramPlan";
 import { PresaleLaunchCountdown } from "../coaching/PresaleLaunchCountdown";
 import { HubPlanScreen } from "./HubPlanScreen";
 import { WeeklyCheckInScreen } from "./WeeklyCheckInScreen";
@@ -83,6 +84,15 @@ interface CoachHubProps {
   onProfileEmailSaved?: (email: string) => void;
   pendingChat?: { coachId: string; kind: CoachingChatKind } | null;
   onPendingChatHandled?: () => void;
+  /**
+   * "full" (default) keeps the legacy single-scroll hub (daily command center +
+   * community). "coachTab" is the redesigned Coach destination: the daily block
+   * lives on the separate Today tab, chats become a 3-across tile row, and the
+   * relocated Discover appears as "Browse library".
+   */
+  variant?: "full" | "coachTab";
+  /** Opens the coach's workout library (relocated Discover) — coachTab only. */
+  onBrowseLibrary?: () => void;
 }
 
 type SubView =
@@ -120,7 +130,10 @@ export function CoachHub({
   onProfileEmailSaved,
   pendingChat = null,
   onPendingChatHandled,
+  variant = "full",
+  onBrowseLibrary,
 }: CoachHubProps) {
+  const isCoachTab = variant === "coachTab";
   const theme = getTheme(themeMode);
   const s = createStyles(themeMode);
   const tabBarScrollPad = useTabBarScrollPadding();
@@ -186,7 +199,9 @@ export function CoachHub({
     entitlements[Math.min(selected, Math.max(entitlements.length - 1, 0))]?.coach.id ?? null;
 
   const loadDailyDashboard = useCallback(async () => {
-    if (!accessToken.trim() || !selectedCoachId) {
+    // The Coach tab (coachTab variant) doesn't render the daily command center —
+    // the Today tab owns it and fetches its own — so skip the redundant call.
+    if (isCoachTab || !accessToken.trim() || !selectedCoachId) {
       setDailyDashboard(null);
       setDailyLoading(false);
       setDailyError(null);
@@ -202,7 +217,7 @@ export function CoachHub({
     } finally {
       setDailyLoading(false);
     }
-  }, [accessToken, selectedCoachId]);
+  }, [accessToken, selectedCoachId, isCoachTab]);
 
   useEffect(() => {
     void loadDailyDashboard();
@@ -325,25 +340,18 @@ export function CoachHub({
       setView({ name: "plan" });
       return;
     }
-    const weekNumber =
-      dailyDashboard?.today_workout?.week_number ?? currentWeek ?? 1;
-    const day = dailyDashboard?.today_workout?.day;
-    const weeks = program.weeks ?? [];
-    const week = weeks[Math.max(0, Math.min(weeks.length, weekNumber) - 1)];
-    const workouts = week?.workouts ?? [];
-    const workout =
-      (day != null
-        ? workouts.find((w, idx) => (w.day ?? idx + 1) === day)
-        : null) ??
-      workouts.find((w) => (w.exercises?.length ?? 0) > 0) ??
-      null;
-    if (!workout || (workout.exercises?.length ?? 0) === 0) {
+    const resolved = resolveCoachingWorkoutToStart({
+      program,
+      weekNumber: dailyDashboard?.today_workout?.week_number ?? currentWeek ?? 1,
+      day: dailyDashboard?.today_workout?.day ?? null,
+    });
+    if (!resolved) {
       setView({ name: "plan" });
       return;
     }
     onStartCoachingWorkout({
-      workout,
-      weekNumber,
+      workout: resolved.workout,
+      weekNumber: resolved.weekNumber,
       program,
       clientId,
     });
@@ -453,7 +461,7 @@ export function CoachHub({
             coachName={coachName}
             themeMode={themeMode}
           />
-        ) : (
+        ) : isCoachTab ? null : (
           <HubDailyCommandCenter
             themeMode={themeMode}
             dashboard={dailyDashboard}
@@ -501,61 +509,97 @@ export function CoachHub({
               />
             </View>
 
-            <View style={s.linkList}>
-              {[
-                {
-                  key: "general",
-                  icon: "chatbubbles-outline" as const,
-                  title: "General",
-                  kind: "general" as const,
-                  onPress: () => openChat("general"),
-                  comingSoon: false,
-                },
-                {
-                  key: "announcements",
-                  icon: "megaphone-outline" as const,
-                  title: "Announcements",
-                  kind: "announcement" as const,
-                  onPress: () => openChat("announcement"),
-                  comingSoon: false,
-                },
-                {
-                  key: "ask",
-                  icon: "help-circle-outline" as const,
-                  title: "Ask",
-                  kind: "ask" as const,
-                  onPress: () => openChat("ask"),
-                  comingSoon: false,
-                },
-              ].map((row, index, rows) => (
-                <HubLinkRow
-                  key={row.key}
-                  themeMode={themeMode}
-                  icon={row.icon}
-                  title={row.title}
-                  muted={!row.comingSoon && isChannelMutedInMap(mutedChats, coachId, row.kind)}
-                  onPress={row.onPress}
-                  isLast={index === rows.length - 1}
-                  comingSoon={row.comingSoon}
-                />
-              ))}
-            </View>
+            {isCoachTab ? (
+              <View style={s.chatTileRow}>
+                {[
+                  { key: "general" as const, icon: "chatbubbles-outline" as const, title: "General" },
+                  { key: "announcement" as const, icon: "megaphone-outline" as const, title: "News" },
+                  { key: "ask" as const, icon: "help-circle-outline" as const, title: "Ask" },
+                ].map((row) => {
+                  const muted = isChannelMutedInMap(mutedChats, coachId, row.key);
+                  return (
+                    <Pressable
+                      key={row.key}
+                      accessibilityRole="button"
+                      accessibilityLabel={row.title}
+                      onPress={() => openChat(row.key)}
+                      style={({ pressed }) => [
+                        s.chatTile,
+                        muted ? s.chatTileMuted : null,
+                        pressed ? s.pressed : null,
+                      ]}
+                    >
+                      <Ionicons name={row.icon} size={20} color={theme.colors.textSecondary} />
+                      <Text style={s.chatTileLabel}>{row.title}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ) : (
+              <View style={s.linkList}>
+                {[
+                  {
+                    key: "general",
+                    icon: "chatbubbles-outline" as const,
+                    title: "General",
+                    kind: "general" as const,
+                    onPress: () => openChat("general"),
+                    comingSoon: false,
+                  },
+                  {
+                    key: "announcements",
+                    icon: "megaphone-outline" as const,
+                    title: "Announcements",
+                    kind: "announcement" as const,
+                    onPress: () => openChat("announcement"),
+                    comingSoon: false,
+                  },
+                  {
+                    key: "ask",
+                    icon: "help-circle-outline" as const,
+                    title: "Ask",
+                    kind: "ask" as const,
+                    onPress: () => openChat("ask"),
+                    comingSoon: false,
+                  },
+                ].map((row, index, rows) => (
+                  <HubLinkRow
+                    key={row.key}
+                    themeMode={themeMode}
+                    icon={row.icon}
+                    title={row.title}
+                    muted={!row.comingSoon && isChannelMutedInMap(mutedChats, coachId, row.kind)}
+                    onPress={row.onPress}
+                    isLast={index === rows.length - 1}
+                    comingSoon={row.comingSoon}
+                  />
+                ))}
+              </View>
+            )}
           </>
         )}
 
-        {!presalePreview ? (
-          <>
-            {activeCommunity ? (
-              <HubCommunityLeaderboard
-                accessToken={accessToken}
-                communityId={activeCommunity.id}
-                communityName={activeCommunity.name}
-                initialData={activeCommunity.leaderboardPreview ?? undefined}
-                themeMode={themeMode}
-                userId={userId}
-              />
-            ) : null}
-          </>
+        {!presalePreview && activeCommunity ? (
+          <HubCommunityLeaderboard
+            accessToken={accessToken}
+            communityId={activeCommunity.id}
+            communityName={activeCommunity.name}
+            initialData={activeCommunity.leaderboardPreview ?? undefined}
+            themeMode={themeMode}
+            userId={userId}
+          />
+        ) : null}
+
+        {isCoachTab && onBrowseLibrary ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={onBrowseLibrary}
+            style={({ pressed }) => [s.membershipLink, pressed ? s.pressed : null]}
+          >
+            <Ionicons name="compass-outline" size={16} color={theme.colors.textSecondary} />
+            <Text style={s.membershipText}>Browse library</Text>
+            <Ionicons name="chevron-forward" size={14} color={theme.colors.textMuted} />
+          </Pressable>
         ) : null}
 
         <Pressable
@@ -802,6 +846,30 @@ function createStyles(mode: ThemeMode) {
       borderColor: c.borderSoft,
       overflow: "hidden",
       ...theme.shadows.card,
+    },
+    chatTileRow: {
+      flexDirection: "row",
+      gap: COACHING_PAGE.gap,
+    },
+    chatTile: {
+      flex: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 7,
+      paddingVertical: 13,
+      paddingHorizontal: 8,
+      borderRadius: COACHING_PAGE.cardRadius,
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+    },
+    chatTileMuted: {
+      opacity: 0.5,
+    },
+    chatTileLabel: {
+      fontFamily: F.bold,
+      fontSize: 12,
+      color: c.textPrimary,
     },
     linkRow: {
       flexDirection: "row",

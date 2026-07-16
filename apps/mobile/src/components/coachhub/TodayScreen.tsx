@@ -1,0 +1,754 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
+import { Pressable, ScrollView } from "react-native-gesture-handler";
+import { Ionicons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
+import Svg, { Circle } from "react-native-svg";
+
+import { Text } from "../LocalizedText";
+import { ProfileAvatarCircle } from "../ProfileAvatarCircle";
+import { F } from "../../lib/fonts";
+import { getTheme, type ThemeMode } from "../../theme";
+import { useTabBarScrollPadding } from "../../lib/tabBarLayout";
+import { resolvePublicAvatarUrl } from "../../lib/avatarUrl";
+import type { ClientDailyDashboard, DailyDashboardTarget } from "../../lib/api";
+import { fetchClientDailyDashboard } from "../../lib/api";
+import type { CoachingProgram } from "../../types";
+import { resolveCoachingWorkoutToStart } from "../../lib/coachingProgramPlan";
+
+interface CoachAvatar {
+  id: string;
+  name: string | null;
+  avatarUrl: string | null;
+}
+
+interface TodayScreenProps {
+  themeMode: ThemeMode;
+  accessToken: string;
+  coachId: string | null;
+  /** Refresh the dashboard when the tab becomes visible. */
+  active: boolean;
+  greetingName?: string | null;
+  coachAvatars: CoachAvatar[];
+  program: CoachingProgram | null;
+  currentWeek: number | null;
+  clientId: string | null;
+  onStartCoachingWorkout?: (args: {
+    workout: import("../../types").CoachingProgramWorkout;
+    weekNumber: number;
+    program: CoachingProgram;
+    clientId: string;
+  }) => void;
+  onOpenPlan: () => void;
+  /** Check-in card + coach avatars route into the Coach tab. */
+  onOpenCoach: () => void;
+  onBackToWorkouts?: () => void;
+}
+
+function greetingForNow(): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return "Good morning";
+  if (hour < 18) return "Good afternoon";
+  return "Good evening";
+}
+
+const RING_R = 31;
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_R;
+
+const TARGET_ORDER: DailyDashboardTarget["key"][] = ["calories", "protein", "steps"];
+
+function ringColor(key: string, theme: ReturnType<typeof getTheme>): string {
+  switch (key) {
+    case "protein":
+      return theme.colors.success;
+    case "steps":
+      return theme.colors.primaryLight;
+    default:
+      return theme.colors.primary;
+  }
+}
+
+function targetLabel(key: string): string {
+  switch (key) {
+    case "calories":
+      return "Calories";
+    case "protein":
+      return "Protein";
+    case "steps":
+      return "Steps";
+    case "water":
+      return "Water";
+    case "cardio":
+      return "Cardio";
+    default:
+      return key;
+  }
+}
+
+function formatTargetValue(item: DailyDashboardTarget): string {
+  const fmt = (n: number) =>
+    item.key === "steps" && n >= 1000
+      ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k`
+      : `${Math.round(n)}`;
+  const unit = item.key === "steps" || item.key === "calories" ? "" : item.unit;
+  return `${fmt(item.current)}/${fmt(item.target)}${unit}`;
+}
+
+export function TodayScreen({
+  themeMode,
+  accessToken,
+  coachId,
+  active,
+  greetingName,
+  coachAvatars,
+  program,
+  currentWeek,
+  clientId,
+  onStartCoachingWorkout,
+  onOpenPlan,
+  onOpenCoach,
+  onBackToWorkouts,
+}: TodayScreenProps) {
+  const theme = getTheme(themeMode);
+  const s = useMemo(() => createStyles(theme), [theme]);
+  const tabBarScrollPad = useTabBarScrollPadding();
+
+  const [dashboard, setDashboard] = useState<ClientDailyDashboard | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    if (!accessToken.trim() || !coachId) {
+      setDashboard(null);
+      setLoading(false);
+      setError(null);
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const payload = await fetchClientDailyDashboard(accessToken, coachId);
+      setDashboard(payload);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn’t load today’s coaching.");
+    } finally {
+      setLoading(false);
+    }
+  }, [accessToken, coachId]);
+
+  const loadRef = useRef(load);
+  loadRef.current = load;
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // Refresh when the tab regains focus.
+  useEffect(() => {
+    if (active) void loadRef.current();
+  }, [active]);
+
+  const startWorkout = useCallback(() => {
+    const resolved = resolveCoachingWorkoutToStart({
+      program,
+      weekNumber: dashboard?.today_workout?.week_number ?? currentWeek ?? 1,
+      day: dashboard?.today_workout?.day ?? null,
+    });
+    if (!resolved || !program || !clientId || !onStartCoachingWorkout) {
+      onOpenPlan();
+      return;
+    }
+    onStartCoachingWorkout({
+      workout: resolved.workout,
+      weekNumber: resolved.weekNumber,
+      program,
+      clientId,
+    });
+  }, [program, dashboard, currentWeek, clientId, onStartCoachingWorkout, onOpenPlan]);
+
+  const header = dashboard?.header ?? null;
+  const today = dashboard?.today_workout ?? null;
+  const weekly = dashboard?.weekly_progress ?? null;
+
+  const subtitle = useMemo(() => {
+    if (!header) return null;
+    const parts: string[] = [];
+    if (header.current_week != null) {
+      parts.push(
+        header.total_weeks
+          ? `Week ${header.current_week} of ${header.total_weeks}`
+          : `Week ${header.current_week}`,
+      );
+    }
+    if (header.program_name) parts.push(header.program_name);
+    else if (header.primary_goal) parts.push(header.primary_goal);
+    return parts.length ? parts.join(" · ") : null;
+  }, [header]);
+
+  const rings = useMemo(() => {
+    const items = dashboard?.daily_targets?.available
+      ? dashboard.daily_targets.items
+      : [];
+    const byKey = new Map(items.map((item) => [item.key, item]));
+    const ordered = TARGET_ORDER.map((key) => byKey.get(key)).filter(
+      (item): item is DailyDashboardTarget => Boolean(item),
+    );
+    // Fall back to whatever targets exist if the preferred three aren't set.
+    const chosen = ordered.length ? ordered : items.slice(0, 3);
+    return chosen.slice(0, 3);
+  }, [dashboard]);
+
+  const checkin = weekly?.checkin ?? null;
+  const checkinLabel = checkin?.submitted
+    ? "Submitted"
+    : checkin?.days_left != null
+      ? `Due in ${checkin.days_left} day${checkin.days_left === 1 ? "" : "s"}`
+      : checkin?.due
+        ? "Due now"
+        : checkin?.label || "Up to date";
+
+  return (
+    <ScrollView
+      style={s.container}
+      contentContainerStyle={[s.content, { paddingBottom: tabBarScrollPad }]}
+      showsVerticalScrollIndicator={false}
+    >
+      {/* Greeting + coaches */}
+      <View style={s.greetingRow}>
+        <View style={s.greetingCopy}>
+          <Text style={s.greeting} numberOfLines={1}>
+            {greetingName ? `${greetingForNow()}, ${greetingName}` : greetingForNow()}
+          </Text>
+          {subtitle ? (
+            <Text style={s.greetingSub} numberOfLines={1}>
+              {subtitle}
+            </Text>
+          ) : onBackToWorkouts ? null : null}
+        </View>
+        {coachAvatars.length ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Your coaches"
+            onPress={onOpenCoach}
+            hitSlop={8}
+            style={s.avatarCluster}
+          >
+            {coachAvatars.slice(0, 2).map((coach, index) => (
+              <View
+                key={coach.id}
+                style={[s.avatarWrap, index > 0 ? s.avatarOverlap : null]}
+              >
+                <ProfileAvatarCircle
+                  diameter={36}
+                  fallbackInitials={(coach.name ?? "C").slice(0, 1).toUpperCase()}
+                  initialsBackgroundColor={theme.colors.surfaceStrong}
+                  initialsColor={theme.colors.textPrimary}
+                  uri={resolvePublicAvatarUrl(coach.avatarUrl)}
+                />
+              </View>
+            ))}
+          </Pressable>
+        ) : null}
+      </View>
+
+      {onBackToWorkouts ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={onBackToWorkouts}
+          hitSlop={6}
+          style={({ pressed }) => [s.backToWorkouts, pressed ? s.pressed : null]}
+        >
+          <Ionicons name="chevron-back" size={13} color={theme.colors.textMuted} />
+          <Text style={s.backToWorkoutsText}>Workouts</Text>
+        </Pressable>
+      ) : null}
+
+      {/* HERO — do this now */}
+      <HeroCard
+        theme={theme}
+        themeMode={themeMode}
+        today={today}
+        loading={loading && !dashboard}
+        onStart={startWorkout}
+        onOpenPlan={onOpenPlan}
+      />
+
+      {/* Macro rings */}
+      {loading && !dashboard ? (
+        <View style={[s.ringRow, s.ringRowLoading]}>
+          <ActivityIndicator color={theme.colors.primary} />
+        </View>
+      ) : rings.length ? (
+        <View style={s.ringRow}>
+          {rings.map((item) => (
+            <View key={item.key} style={s.ringCard}>
+              <Ring
+                progress={item.progress}
+                color={ringColor(item.key, theme)}
+                theme={theme}
+              />
+              <View style={s.ringCopy}>
+                <Text style={s.ringLabel}>{targetLabel(item.key)}</Text>
+                <Text style={s.ringValue} numberOfLines={1}>
+                  {formatTargetValue(item)}
+                </Text>
+              </View>
+            </View>
+          ))}
+        </View>
+      ) : null}
+
+      {/* Week snapshot + check-in */}
+      <View style={s.bottomRow}>
+        <View style={s.weekCard}>
+          <Text style={s.weekTitle}>This week</Text>
+          <WeekStat
+            theme={theme}
+            label="Workouts"
+            value={
+              weekly?.workouts?.available
+                ? `${weekly.workouts.completed ?? 0} / ${weekly.workouts.planned ?? 0}`
+                : "—"
+            }
+          />
+          <WeekStat
+            theme={theme}
+            label="Nutrition"
+            value={
+              weekly?.nutrition_adherence_pct != null
+                ? `${weekly.nutrition_adherence_pct}%`
+                : "—"
+            }
+            valueColor={
+              weekly?.nutrition_adherence_pct != null
+                ? theme.colors.success
+                : undefined
+            }
+          />
+          <WeekStat
+            theme={theme}
+            label="Weight"
+            value={
+              weekly?.latest_weight_lbs != null
+                ? `${weekly.latest_weight_lbs}`
+                : "—"
+            }
+            trend={
+              weekly?.weight_trend?.delta_lbs != null
+                ? weekly.weight_trend.delta_lbs
+                : null
+            }
+          />
+        </View>
+
+        <Pressable
+          accessibilityRole="button"
+          onPress={onOpenCoach}
+          style={({ pressed }) => [s.checkinCard, pressed ? s.pressed : null]}
+        >
+          <View style={s.checkinIcon}>
+            <Ionicons name="checkmark-done" size={18} color={theme.colors.primary} />
+          </View>
+          <View style={s.checkinCopy}>
+            <Text style={s.checkinTitle}>Check-in</Text>
+            <Text style={s.checkinMeta} numberOfLines={1}>
+              {checkinLabel}
+            </Text>
+          </View>
+        </Pressable>
+      </View>
+    </ScrollView>
+  );
+}
+
+function HeroCard({
+  theme,
+  themeMode,
+  today,
+  loading,
+  onStart,
+  onOpenPlan,
+}: {
+  theme: ReturnType<typeof getTheme>;
+  themeMode: ThemeMode;
+  today: ClientDailyDashboard["today_workout"];
+  loading: boolean;
+  onStart: () => void;
+  onOpenPlan: () => void;
+}) {
+  const s = createStyles(theme);
+  const gradient: [string, string, string] =
+    themeMode === "dark"
+      ? ["#FF8A42", "#FF6F22", "#DD5310"]
+      : ["#6B76F6", "#4758F0", "#3A48D6"];
+  const state = today?.state;
+  const name = today?.workout?.name?.trim();
+  const exerciseCount = today?.workout?.exercise_count ?? null;
+  const focus = today?.workout?.focus?.trim();
+
+  const subtitle = [
+    exerciseCount != null ? `${exerciseCount} exercises` : null,
+    focus || null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  const isRest = state === "rest";
+  const isDone = state === "completed";
+  const isUnavailable = state === "unavailable" || (!today && !loading);
+
+  return (
+    <LinearGradient
+      colors={gradient}
+      start={{ x: 0, y: 0 }}
+      end={{ x: 1, y: 1 }}
+      style={s.hero}
+    >
+      <View style={s.heroGlow} pointerEvents="none" />
+      <Text style={s.heroEyebrow}>
+        {isDone ? "Completed today" : isRest ? "Recovery" : "Do this now"}
+      </Text>
+      <Text style={s.heroTitle} numberOfLines={1}>
+        {loading
+          ? "Loading…"
+          : isUnavailable
+            ? "No plan yet"
+            : name || (isRest ? "Rest & recover" : "Your workout")}
+      </Text>
+      <Text style={s.heroSub} numberOfLines={1}>
+        {isUnavailable
+          ? "Your coach is preparing your plan"
+          : isRest
+            ? "Steps, food & sleep today"
+            : subtitle || "Tap to begin"}
+      </Text>
+      {isDone ? (
+        <View style={s.heroDoneRow}>
+          <Ionicons name="checkmark-circle" size={20} color="#FFFFFF" />
+          <Text style={s.heroDoneText}>Nice work — see you tomorrow</Text>
+        </View>
+      ) : (
+        <View style={s.heroActions}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={isUnavailable || isRest ? onOpenPlan : onStart}
+            style={({ pressed }) => [s.heroPrimary, pressed ? s.pressed : null]}
+          >
+            <Text style={s.heroPrimaryText}>
+              {isRest ? "View plan" : isUnavailable ? "Open plan" : "Start workout"}
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Open plan"
+            onPress={onOpenPlan}
+            style={({ pressed }) => [s.heroArrow, pressed ? s.pressed : null]}
+          >
+            <Ionicons name="arrow-forward" size={22} color="#FFFFFF" />
+          </Pressable>
+        </View>
+      )}
+    </LinearGradient>
+  );
+}
+
+function Ring({
+  progress,
+  color,
+  theme,
+}: {
+  progress: number;
+  color: string;
+  theme: ReturnType<typeof getTheme>;
+}) {
+  const s = createStyles(theme);
+  const clamped = Math.max(0, Math.min(1, progress));
+  const offset = RING_CIRCUMFERENCE * (1 - clamped);
+  return (
+    <View style={s.ring}>
+      <Svg width={74} height={74} viewBox="0 0 74 74">
+        <Circle
+          cx={37}
+          cy={37}
+          r={RING_R}
+          fill="none"
+          stroke={theme.colors.track}
+          strokeWidth={7}
+        />
+        <Circle
+          cx={37}
+          cy={37}
+          r={RING_R}
+          fill="none"
+          stroke={color}
+          strokeWidth={7}
+          strokeLinecap="round"
+          strokeDasharray={RING_CIRCUMFERENCE}
+          strokeDashoffset={offset}
+          transform="rotate(-90 37 37)"
+        />
+      </Svg>
+      <View style={s.ringCenter} pointerEvents="none">
+        <Text style={s.ringPct}>{Math.round(clamped * 100)}%</Text>
+      </View>
+    </View>
+  );
+}
+
+function WeekStat({
+  theme,
+  label,
+  value,
+  valueColor,
+  trend,
+}: {
+  theme: ReturnType<typeof getTheme>;
+  label: string;
+  value: string;
+  valueColor?: string;
+  trend?: number | null;
+}) {
+  const s = createStyles(theme);
+  return (
+    <View style={s.weekStat}>
+      <Text style={s.weekStatLabel}>{label}</Text>
+      <Text
+        style={[s.weekStatValue, valueColor ? { color: valueColor } : null]}
+        numberOfLines={1}
+      >
+        {value}
+        {trend != null && trend !== 0 ? (
+          <Text
+            style={{
+              color: trend < 0 ? theme.colors.success : theme.colors.textSecondary,
+            }}
+          >
+            {"  "}
+            {trend > 0 ? "+" : ""}
+            {trend}
+          </Text>
+        ) : null}
+      </Text>
+    </View>
+  );
+}
+
+function createStyles(theme: ReturnType<typeof getTheme>) {
+  const c = theme.colors;
+  return StyleSheet.create({
+    container: { flex: 1, backgroundColor: c.background },
+    content: {
+      paddingHorizontal: 16,
+      paddingTop: 8,
+      gap: 11,
+    },
+    greetingRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+    },
+    greetingCopy: { flex: 1, minWidth: 0 },
+    greeting: {
+      fontFamily: F.bold,
+      fontSize: 24,
+      letterSpacing: -0.6,
+      color: c.textPrimary,
+    },
+    greetingSub: {
+      fontFamily: F.medium,
+      fontSize: 13,
+      color: c.textMuted,
+      marginTop: 2,
+    },
+    avatarCluster: { flexDirection: "row", alignItems: "center" },
+    avatarWrap: {
+      borderRadius: 999,
+      borderWidth: 2,
+      borderColor: c.background,
+    },
+    avatarOverlap: { marginLeft: -14 },
+    backToWorkouts: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 2,
+      alignSelf: "flex-start",
+      marginTop: -4,
+    },
+    backToWorkoutsText: {
+      fontFamily: F.bold,
+      fontSize: 12,
+      color: c.textMuted,
+    },
+    // Hero
+    hero: {
+      borderRadius: 20,
+      padding: 18,
+      overflow: "hidden",
+    },
+    heroGlow: {
+      position: "absolute",
+      right: -30,
+      top: -30,
+      width: 150,
+      height: 150,
+      borderRadius: 75,
+      backgroundColor: "rgba(255,255,255,0.10)",
+    },
+    heroEyebrow: {
+      fontFamily: F.bold,
+      fontSize: 11,
+      letterSpacing: 1.4,
+      textTransform: "uppercase",
+      color: "rgba(255,255,255,0.85)",
+    },
+    heroTitle: {
+      fontFamily: F.black,
+      fontSize: 27,
+      letterSpacing: -0.6,
+      color: "#FFFFFF",
+      marginTop: 6,
+      marginBottom: 3,
+    },
+    heroSub: {
+      fontFamily: F.medium,
+      fontSize: 13,
+      color: "rgba(255,255,255,0.9)",
+      marginBottom: 15,
+    },
+    heroActions: { flexDirection: "row", alignItems: "center", gap: 10 },
+    heroPrimary: {
+      flex: 1,
+      backgroundColor: "#FFFFFF",
+      borderRadius: 12,
+      paddingVertical: 13,
+      alignItems: "center",
+    },
+    heroPrimaryText: {
+      fontFamily: F.bold,
+      fontSize: 15,
+      color: theme.mode === "dark" ? "#DD5310" : "#3A48D6",
+    },
+    heroArrow: {
+      width: 48,
+      height: 48,
+      borderRadius: 12,
+      backgroundColor: "rgba(255,255,255,0.2)",
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    heroDoneRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      marginTop: 2,
+    },
+    heroDoneText: {
+      fontFamily: F.bold,
+      fontSize: 14,
+      color: "#FFFFFF",
+    },
+    // Rings
+    ringRow: { flexDirection: "row", gap: 10 },
+    ringRowLoading: {
+      alignItems: "center",
+      justifyContent: "center",
+      paddingVertical: 24,
+    },
+    ringCard: {
+      flex: 1,
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      borderRadius: 16,
+      paddingVertical: 14,
+      paddingHorizontal: 8,
+      alignItems: "center",
+      gap: 8,
+    },
+    ring: { width: 74, height: 74 },
+    ringCenter: {
+      ...StyleSheet.absoluteFillObject,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    ringPct: {
+      fontFamily: F.bold,
+      fontSize: 16,
+      color: c.textPrimary,
+    },
+    ringCopy: { alignItems: "center" },
+    ringLabel: {
+      fontFamily: F.bold,
+      fontSize: 12,
+      color: c.textPrimary,
+    },
+    ringValue: {
+      fontFamily: F.medium,
+      fontSize: 11,
+      color: c.textMuted,
+    },
+    // Bottom row
+    bottomRow: { flexDirection: "row", gap: 10 },
+    weekCard: {
+      flex: 1.4,
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      borderRadius: 16,
+      padding: 14,
+      gap: 12,
+    },
+    weekTitle: {
+      fontFamily: F.bold,
+      fontSize: 13,
+      color: c.textPrimary,
+    },
+    weekStat: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "baseline",
+    },
+    weekStatLabel: {
+      fontFamily: F.medium,
+      fontSize: 12,
+      color: c.textMuted,
+    },
+    weekStatValue: {
+      fontFamily: F.bold,
+      fontSize: 13,
+      color: c.textPrimary,
+    },
+    checkinCard: {
+      flex: 1,
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(255,111,34,0.12)" : "rgba(71,88,240,0.08)",
+      borderWidth: 1,
+      borderColor:
+        theme.mode === "dark" ? "rgba(255,111,34,0.42)" : "rgba(71,88,240,0.28)",
+      borderRadius: 16,
+      padding: 14,
+      justifyContent: "space-between",
+    },
+    checkinIcon: {
+      width: 34,
+      height: 34,
+      borderRadius: 10,
+      backgroundColor:
+        theme.mode === "dark" ? "rgba(255,111,34,0.2)" : "rgba(71,88,240,0.14)",
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    checkinCopy: { gap: 2 },
+    checkinTitle: {
+      fontFamily: F.bold,
+      fontSize: 14,
+      color: c.textPrimary,
+    },
+    checkinMeta: {
+      fontFamily: F.bold,
+      fontSize: 12,
+      color: c.primaryBright,
+    },
+    pressed: { opacity: 0.85 },
+  });
+}
