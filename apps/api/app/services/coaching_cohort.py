@@ -1168,11 +1168,38 @@ def get_cohort_overview(
 
     _sort_clients_by_last_activity(all_clients, last_activity_by)
 
-    clients = (
-        all_clients[page_offset : page_offset + page_size]
-        if paginated
-        else all_clients
+    # Compute unread across the full roster before slicing the page so:
+    # 1) page-0 can pin clients with waiting DMs (parity with mobile inbox)
+    # 2) unread badges aren't limited to whoever happened to land on the page
+    pending_all = (
+        _pending_direct_messages(str(coach["id"]), [str(cid) for cid in all_ids])
+        if all_ids
+        else {}
     )
+
+    if paginated:
+        unread_ids = {str(cid) for cid in pending_all}
+        if page_offset == 0 and unread_ids:
+            unread_first = [
+                c for c in all_clients if str(c.get("id") or "") in unread_ids
+            ]
+            unread_first.sort(
+                key=lambda c: str(
+                    (pending_all.get(str(c.get("id") or "")) or {}).get("created_at")
+                    or ""
+                ),
+                reverse=True,
+            )
+            rest = [
+                c for c in all_clients if str(c.get("id") or "") not in unread_ids
+            ]
+            ordered = unread_first + rest
+            clients = ordered[page_offset : page_offset + page_size]
+        else:
+            clients = all_clients[page_offset : page_offset + page_size]
+    else:
+        clients = all_clients
+
     ids = [c["id"] for c in clients]
     detail_ids = ids
 
@@ -1242,9 +1269,13 @@ def get_cohort_overview(
             if cid and cid not in private_room_by:
                 private_room_by[cid] = room["id"]
 
-    native_unread_scope = detail_ids if paginated else (all_ids or detail_ids)
-    if native_unread_scope:
-        _apply_native_direct_unread(coach["id"], native_unread_scope, unread_message_by)
+    # Apply the full-roster unread map onto the clients we return.
+    for cid in detail_ids:
+        key = str(cid)
+        if key in pending_all:
+            unread_message_by[key] = pending_all[key]
+        else:
+            unread_message_by.pop(key, None)
 
     last_dm_by = _last_direct_message_at_by_coach(str(coach["id"]))
     if canonical_by_alias:

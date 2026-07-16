@@ -20,6 +20,7 @@ import {
   X,
   Dumbbell,
   ListChecks,
+  Search,
 } from "lucide-react";
 import {
   ChatElement,
@@ -212,6 +213,7 @@ export function CoachMessagesPanel({
   const [openingDirectClientId, setOpeningDirectClientId] = useState<string | null>(null);
   const [localDmActivity, setLocalDmActivity] = useState<Map<string, string>>(() => new Map());
   const [dmFilter, setDmFilter] = useState<"waiting" | "all">("all");
+  const [dmSearch, setDmSearch] = useState("");
   const dmFilterInitialized = useRef(false);
   const { hasReminder, toggleReminder } = useCoachingChatReminders();
   const initialized = useRef(false);
@@ -344,10 +346,31 @@ export function CoachMessagesPanel({
     if (waitingCount > 0) setDmFilter("waiting");
   }, [loading, waitingCount]);
 
+  const dmSearchQuery = dmSearch.trim().toLowerCase();
+
   const visibleDirectClients = useMemo(() => {
-    if (dmFilter === "all") return directClients;
-    return directClients.filter(waitingOnYou);
-  }, [directClients, dmFilter]);
+    // Searching looks across the full roster so Waiting-on-you doesn't hide matches.
+    const pool =
+      dmSearchQuery || dmFilter === "all"
+        ? directClients
+        : directClients.filter(waitingOnYou);
+    if (!dmSearchQuery) return pool;
+    return pool.filter((client) => {
+      const name = clientDisplayName(client).toLowerCase();
+      const email = (client.email || "").toLowerCase();
+      const phone = (client.phone || "").toLowerCase();
+      return (
+        name.includes(dmSearchQuery) ||
+        email.includes(dmSearchQuery) ||
+        phone.includes(dmSearchQuery)
+      );
+    });
+  }, [directClients, dmFilter, dmSearchQuery]);
+
+  const visibleSharedRooms = useMemo(() => {
+    if (!dmSearchQuery) return sharedRooms;
+    return sharedRooms.filter((room) => room.name.toLowerCase().includes(dmSearchQuery));
+  }, [dmSearchQuery, sharedRooms]);
 
   const clearClientUnread = useCallback(
     (clientId: string) => {
@@ -527,19 +550,47 @@ export function CoachMessagesPanel({
               <MessageSquarePlus size={18} />
             </button>
           </div>
+          <label className="relative mt-3 block">
+            <Search
+              size={14}
+              className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2"
+              style={{ color: DASHBOARD.textFaint }}
+            />
+            <input
+              type="search"
+              value={dmSearch}
+              onChange={(e) => setDmSearch(e.target.value)}
+              placeholder="Search clients…"
+              className="h-9 w-full rounded-lg border border-white/[0.08] bg-[#151517] py-2 pl-8 pr-8 text-[13px] outline-none placeholder:text-[#52525b] focus:border-white/20"
+              style={{ color: DASHBOARD.text }}
+            />
+            {dmSearch.trim() ? (
+              <button
+                type="button"
+                onClick={() => setDmSearch("")}
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 transition hover:bg-white/10"
+                style={{ color: DASHBOARD.textMuted }}
+                aria-label="Clear search"
+              >
+                <X size={14} />
+              </button>
+            ) : null}
+          </label>
         </div>
 
         <div className="flex-1">
           {visibleDirectClients.length === 0 &&
-          (dmFilter === "waiting" || sharedRooms.length === 0) ? (
+          (dmFilter === "waiting" || visibleSharedRooms.length === 0) ? (
             <p className="px-4 py-8 text-center text-[13px]" style={{ color: DASHBOARD.textMuted }}>
-              {dmFilter === "waiting" && directClients.length > 0
-                ? "You're caught up — nothing waiting on you."
-                : "Setting up your coaching chats…"}
+              {dmSearchQuery
+                ? "No clients match that search."
+                : dmFilter === "waiting" && directClients.length > 0
+                  ? "You're caught up — nothing waiting on you."
+                  : "Setting up your coaching chats…"}
             </p>
           ) : (
             <>
-              {dmFilter === "all" && sharedRooms.length > 0 ? (
+              {(dmFilter === "all" || dmSearchQuery) && visibleSharedRooms.length > 0 ? (
                 <div className="border-b border-white/[0.05] py-2">
                   <p
                     className="px-4 pb-1.5 text-[11px] font-bold uppercase tracking-[0.08em]"
@@ -547,7 +598,7 @@ export function CoachMessagesPanel({
                   >
                     Community
                   </p>
-                  {sharedRooms.map((room) => {
+                  {visibleSharedRooms.map((room) => {
                     const active = room.id === activeRoomId;
                     const Icon = roomIcon(room.room_type);
                     const isStandard = STANDARD_SHARED_TYPES.has(room.room_type);
@@ -602,9 +653,12 @@ export function CoachMessagesPanel({
                 const opening = openingDirectClientId === client.id;
                 const name = clientDisplayName(client);
                 const status = inboxStatusForClient(client);
+                const unreadCount = client.unread_message_count ?? 0;
+                const unread = unreadCount > 0;
+                const reminderOn = hasReminder(client.id);
                 const preview =
                   client.pending_message_preview?.trim() ||
-                  (hasReminder(client.id) ? "Reminder set" : "No recent messages");
+                  (reminderOn ? "Reminder set" : "No recent messages");
                 const timeRaw = relativeAgo(
                   client.pending_message_at ||
                     client.last_direct_message_at ||
@@ -615,7 +669,6 @@ export function CoachMessagesPanel({
                   !timeRaw || timeRaw === "—"
                     ? ""
                     : timeRaw.replace(/ ago$/, "").replace(/^just now$/, "now");
-                const unread = (client.unread_message_count ?? 0) > 0;
                 return (
                   <button
                     key={client.id}
@@ -633,23 +686,36 @@ export function CoachMessagesPanel({
                       style={{ background: "#2a2a30" }}
                     >
                       {clientInitials(client)}
-                      {unread ? (
-                        <span
-                          className="absolute -right-0.5 -top-0.5 h-[11px] w-[11px] rounded-full border-2"
-                          style={{
-                            background: DASHBOARD.accent,
-                            borderColor: DASHBOARD.sidebarBg,
-                          }}
-                        />
-                      ) : null}
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
-                        <span
-                          className="truncate text-[13.5px] font-bold"
-                          style={{ color: DASHBOARD.text }}
-                        >
-                          {name}
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <span
+                            className="truncate text-[13.5px] font-bold"
+                            style={{ color: DASHBOARD.text }}
+                          >
+                            {name}
+                          </span>
+                          {unread ? (
+                            <span
+                              className="shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums"
+                              style={{
+                                background: DASHBOARD.accent,
+                                color: "#000",
+                              }}
+                              aria-label={`${unreadCount} unread`}
+                            >
+                              {unreadCount}
+                            </span>
+                          ) : null}
+                          {reminderOn ? (
+                            <Bell
+                              size={12}
+                              className="shrink-0 fill-current"
+                              style={{ color: DASHBOARD.yellow }}
+                              aria-label="Reminder set"
+                            />
+                          ) : null}
                         </span>
                         <span
                           className="shrink-0 text-[11px]"
