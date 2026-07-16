@@ -398,12 +398,34 @@ export function CoachDashboard() {
       return;
     }
     try {
-      const full = await fetchCohort({ q: search.trim() || undefined });
+      // Inbox/Plans need the full roster (same as mobile). Never scope by the
+      // Clients-page search — that hid DMs that phone still showed.
+      const full = await fetchCohort({ with_leads: false });
       setFullRosterClients(full.clients);
+      // Merge unread/previews onto the paginated overview so Waiting-on-you
+      // and badges stay correct even before the list swaps over.
+      setOverview((prev) => {
+        if (!prev) return prev;
+        const byId = new Map(full.clients.map((c) => [c.id, c]));
+        return {
+          ...prev,
+          clients: prev.clients.map((c) => {
+            const fresh = byId.get(c.id);
+            if (!fresh) return c;
+            return {
+              ...c,
+              unread_message_count: fresh.unread_message_count,
+              pending_message_preview: fresh.pending_message_preview,
+              pending_message_at: fresh.pending_message_at,
+              last_direct_message_at: fresh.last_direct_message_at,
+            };
+          }),
+        };
+      });
     } catch {
       /* programs/messages fall back to the paginated slice */
     }
-  }, [fullRosterClients, overview?.clients, overview?.clients_pagination?.has_more, search]);
+  }, [fullRosterClients, overview?.clients, overview?.clients_pagination?.has_more]);
 
   useEffect(() => {
     void restoreSession();

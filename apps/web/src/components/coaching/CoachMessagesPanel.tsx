@@ -602,9 +602,12 @@ export function CoachMessagesPanel({
                 const opening = openingDirectClientId === client.id;
                 const name = clientDisplayName(client);
                 const status = inboxStatusForClient(client);
+                const unreadCount = client.unread_message_count ?? 0;
+                const unread = unreadCount > 0;
+                const reminderOn = hasReminder(client.id);
                 const preview =
                   client.pending_message_preview?.trim() ||
-                  (hasReminder(client.id) ? "Reminder set" : "No recent messages");
+                  (reminderOn ? "Reminder set" : "No recent messages");
                 const timeRaw = relativeAgo(
                   client.pending_message_at ||
                     client.last_direct_message_at ||
@@ -615,7 +618,6 @@ export function CoachMessagesPanel({
                   !timeRaw || timeRaw === "—"
                     ? ""
                     : timeRaw.replace(/ ago$/, "").replace(/^just now$/, "now");
-                const unread = (client.unread_message_count ?? 0) > 0;
                 return (
                   <button
                     key={client.id}
@@ -633,23 +635,36 @@ export function CoachMessagesPanel({
                       style={{ background: "#2a2a30" }}
                     >
                       {clientInitials(client)}
-                      {unread ? (
-                        <span
-                          className="absolute -right-0.5 -top-0.5 h-[11px] w-[11px] rounded-full border-2"
-                          style={{
-                            background: DASHBOARD.accent,
-                            borderColor: DASHBOARD.sidebarBg,
-                          }}
-                        />
-                      ) : null}
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
-                        <span
-                          className="truncate text-[13.5px] font-bold"
-                          style={{ color: DASHBOARD.text }}
-                        >
-                          {name}
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <span
+                            className="truncate text-[13.5px] font-bold"
+                            style={{ color: DASHBOARD.text }}
+                          >
+                            {name}
+                          </span>
+                          {unread ? (
+                            <span
+                              className="shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums"
+                              style={{
+                                background: DASHBOARD.accent,
+                                color: "#000",
+                              }}
+                              aria-label={`${unreadCount} unread`}
+                            >
+                              {unreadCount}
+                            </span>
+                          ) : null}
+                          {reminderOn ? (
+                            <Bell
+                              size={12}
+                              className="shrink-0 fill-current"
+                              style={{ color: DASHBOARD.yellow }}
+                              aria-label="Reminder set"
+                            />
+                          ) : null}
                         </span>
                         <span
                           className="shrink-0 text-[11px]"
