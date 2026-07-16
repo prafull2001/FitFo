@@ -233,5 +233,69 @@ class RepShiftDeterministicTests(unittest.TestCase):
         self.assertEqual(obj["weeks"], [])
 
 
+class PlainProgramPasteTests(unittest.TestCase):
+    SAMPLE = """\
+Monday – Push
+Incline DB Press 2x8–10
+Machine Chest Press 3x8–10
+Pec Deck 2x12–15
+Shoulder Press Machine 2x8–10
+DB Lateral Raises 3x12–15
+V-Bar Pushdown 2x10–12
+Single Arm Tricep Pushdown 2x10–12
+
+Tuesday – Pull
+Lat Pulldown 2x8–10
+T-Bar Row 2x10–12
+Seated Row 2x10–12
+Rear Delt Fly 2x12–15
+Zottman Curls 2x10–12
+Reverse Cable Curls 2x10–12
+
+Wednesday – Legs & Abs
+Smith Squat 3x8–10
+Leg Press 2x10–12
+Leg Extension 2x10–12
+Leg Curl 2x10–12
+Calf Raises 3x12–15
+Hip Abduction 2x12–15
+Cable Crunches 2x12–15
+Hanging Leg Raises 2x10–15
+
+Thursday – Chest & Back
+Incline DB Press 2x8–10
+Machine Chest Press 3x8–10
+Pec Deck 2x12–15
+Lat Pulldown 2x8–10
+T-Bar Row 2x10–12
+Seated Row 2x10–12
+
+Friday – Shoulders & Arms
+Shoulder Press Machine 3x8–10
+DB Lateral Raises 2x12–15
+Rear Delt Fly 2x12–15
+Tricep Dip Machine 2x10–12
+Single Arm Tricep Pushdown 2x10–12
+Zottman Curls 2x10–12
+Reverse Cable Curls 2x10–12
+"""
+
+    def test_parses_five_day_paste(self):
+        workouts = ai.try_parse_plain_program_text(self.SAMPLE)
+        self.assertIsNotNone(workouts)
+        assert workouts is not None
+        self.assertEqual(len(workouts), 5)
+        self.assertEqual(workouts[0]["name"], "Push")
+        self.assertEqual(workouts[2]["name"], "Legs & Abs")
+        self.assertEqual(workouts[0]["exercises"][0]["name"], "Incline DB Press")
+        self.assertEqual(workouts[0]["exercises"][0]["sets"], "2")
+        self.assertEqual(workouts[0]["exercises"][0]["reps"], "8-10")
+        self.assertEqual(sum(len(w["exercises"]) for w in workouts), 34)
+
+    def test_looks_like_pasted_program(self):
+        self.assertTrue(ai.looks_like_pasted_program(self.SAMPLE))
+        self.assertFalse(ai.looks_like_pasted_program("lower the reps by 4"))
+
+
 if __name__ == "__main__":
     unittest.main()
