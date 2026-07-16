@@ -63,16 +63,21 @@ export function buildNavSections(opts: {
     { key: "growth", label: "Growth", icon: LineChart },
   ];
 
-  return [
-    { id: "home", items: [{ key: "today", label: "Today", icon: Sun }] },
+  const sections = [
+    {
+      id: "home",
+      items: [{ key: "today", label: "Today", icon: Sun } satisfies NavItem],
+    },
     { id: "coaching", label: "Coaching", items: coaching },
     { id: "tools", label: "Tools", items: tools },
     {
       id: "account",
       label: "Account",
-      items: [{ key: "profile", label: "Profile", icon: UserRound }],
+      items: [{ key: "profile", label: "Profile", icon: UserRound } satisfies NavItem],
     },
-  ].filter((s) => s.items.length > 0);
+  ] satisfies NavSection[];
+
+  return sections.filter((s) => s.items.length > 0);
 }
 
 export const VIEW_TITLES: Record<DashboardView, string> = {
