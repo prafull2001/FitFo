@@ -15,17 +15,11 @@ import {
   StyleSheet,
   View,
 } from "react-native";
-import { Text, TextInput } from "../components/LocalizedText";
+import { Text } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import { usePostHog } from "posthog-react-native";
 import type { PurchasesPackage } from "react-native-purchases";
 
-import { redeemCreatorCode } from "../lib/api";
-import {
-  isCreatorPassCode,
-  normalizeCreatorPassCode,
-  redeemCreatorPass,
-} from "../lib/creatorCodePass";
 import { PRIVACY_URL, TERMS_URL } from "../lib/legal";
 import {
   AUTO_RENEW_CLAUSE,
@@ -40,7 +34,6 @@ import {
   isRevenueCatNativePaywallSupported,
   isRevenueCatSdkAvailable,
   packageHasIntroTrial,
-  setRevenueCatAttributes,
 } from "../lib/revenueCat";
 import { FitfoProExplainer } from "../components/FitfoProExplainer";
 import {
@@ -60,24 +53,12 @@ import { getTheme, type ThemeMode } from "../theme";
 
 type PlanKey = "annual" | "monthly";
 
-type UnlockSuccessKind = "purchase" | "creator_trial" | "creator_pass";
-
-type CreatorCodeState =
-  | { kind: "idle" }
-  | { kind: "validating" }
-  | { kind: "code_trial"; code: string; trialExpiresAt: string }
-  | { kind: "free_pass"; code: string }
-  | { kind: "invalid"; code: string; message: string };
-
 interface PaywallScreenProps {
-  accessToken?: string | null;
   /** Surface RevenueCat fetch / purchase errors above the CTA. */
   error?: string | null;
   isLoading?: boolean;
   /** Optional: opens the native customer center for managing existing subs. */
   onManageSubscription?: () => Promise<boolean>;
-  /** Called after a hardcoded creator pass code unlocks free access. */
-  onCreatorPassRedeemed?: () => void | Promise<void>;
   /** Returns `true` when the user gains the `premium` entitlement after purchase. */
   onPurchasePackage: (packageToPurchase: PurchasesPackage) => Promise<boolean>;
   /** Returns `true` when restore promotes the current Apple ID to entitled. */
@@ -128,42 +109,10 @@ const DISPLAY_SAVINGS_PERCENT = Math.max(
   ),
 );
 
-function formatCampaignExpiry(expiresAt: string | null): string | null {
-  if (!expiresAt) {
-    return null;
-  }
-  const date = new Date(expiresAt);
-  if (Number.isNaN(date.getTime())) {
-    return null;
-  }
-  return date.toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    timeZone: "UTC",
-  });
-}
-
-function creatorCodeMessage(reason: string | null): string {
-  switch (reason) {
-    case "expired":
-      return "That creator code has expired.";
-    case "not_configured":
-      return "Creator code discounts are not active right now.";
-    case "already_used":
-      return "You've already used a creator code on this account.";
-    case "unknown":
-      return "That creator code was not found.";
-    default:
-      return "Could not apply that creator code. Try again.";
-  }
-}
-
 export function PaywallScreen({
-  accessToken = null,
   error,
   isLoading = false,
   onManageSubscription,
-  onCreatorPassRedeemed,
   onBack,
   onContinueFree,
   onBackToOnboarding,
@@ -200,24 +149,13 @@ export function PaywallScreen({
     DEFAULT_STICKY_FOOTER_HEIGHT,
   );
   const [purchasingId, setPurchasingId] = useState<string | null>(null);
-  const [unlockSuccessKind, setUnlockSuccessKind] =
-    useState<UnlockSuccessKind | null>(null);
   const [offeringLoading, setOfferingLoading] = useState(false);
   const [annualPackage, setAnnualPackage] = useState<PurchasesPackage | null>(null);
   const [monthlyPackage, setMonthlyPackage] = useState<PurchasesPackage | null>(null);
   const [currentOfferingId, setCurrentOfferingId] = useState<string | null>(null);
-  const [creatorCodeInput, setCreatorCodeInput] = useState("");
-  const [creatorCodeState, setCreatorCodeState] = useState<CreatorCodeState>({
-    kind: "idle",
-  });
 
   const sdkOk = isRevenueCatSdkAvailable();
   const nativeOk = isRevenueCatNativePaywallSupported();
-  const appliedFreePass =
-    creatorCodeState.kind === "free_pass" ? creatorCodeState : null;
-  const appliedCodeTrial =
-    creatorCodeState.kind === "code_trial" ? creatorCodeState : null;
-  const creatorCodeBusy = creatorCodeState.kind === "validating";
 
   useEffect(() => {
     if (tracked.current) {
@@ -229,7 +167,7 @@ export function PaywallScreen({
 
   // Fetch live App Store pricing via RevenueCat. Extracted so the "Retry"
   // button below can re-run it without remounting the screen.
-  const loadPackages = useCallback(async (offeringId?: string | null) => {
+  const loadPackages = useCallback(async () => {
     if (!sdkOk) {
       return;
     }
@@ -239,142 +177,23 @@ export function PaywallScreen({
         offering: nextOffering,
         annualPackage: nextAnnualPackage,
         monthlyPackage: nextMonthlyPackage,
-      } = await getPaywallPackages({ offeringId });
+      } = await getPaywallPackages();
 
       setAnnualPackage(nextAnnualPackage);
       setMonthlyPackage(nextMonthlyPackage);
-      setCurrentOfferingId(nextOffering?.identifier ?? offeringId ?? null);
+      setCurrentOfferingId(nextOffering?.identifier ?? null);
     } catch {
       setAnnualPackage(null);
       setMonthlyPackage(null);
-      setCurrentOfferingId(offeringId ?? null);
+      setCurrentOfferingId(null);
     } finally {
       setOfferingLoading(false);
     }
   }, [sdkOk]);
 
   useEffect(() => {
-    void loadPackages(null).catch(() => undefined);
+    void loadPackages().catch(() => undefined);
   }, [loadPackages]);
-
-  const handleCreatorCodeChange = useCallback(
-    (value: string) => {
-      setCreatorCodeInput(value);
-      if (creatorCodeState.kind === "code_trial") {
-        setCreatorCodeState({ kind: "idle" });
-      } else if (creatorCodeState.kind === "invalid") {
-        setCreatorCodeState({ kind: "idle" });
-      }
-    },
-    [creatorCodeState.kind, loadPackages],
-  );
-
-  const handleClearCreatorCode = useCallback(() => {
-    setCreatorCodeInput("");
-    setCreatorCodeState({ kind: "idle" });
-    void loadPackages(null).catch(() => undefined);
-  }, [loadPackages]);
-
-  const handleApplyCreatorCode = useCallback(async () => {
-    const code = creatorCodeInput.trim();
-    if (!code) {
-      handleClearCreatorCode();
-      return;
-    }
-
-    const normalizedCode = normalizeCreatorPassCode(code);
-    if (isCreatorPassCode(normalizedCode)) {
-      if (!accessToken?.trim()) {
-        setCreatorCodeState({
-          kind: "invalid",
-          code: normalizedCode,
-          message: "Sign in to redeem a creator pass.",
-        });
-        return;
-      }
-
-      setCreatorCodeState({ kind: "validating" });
-      try {
-        const result = await redeemCreatorPass(accessToken, normalizedCode);
-        if (!result.ok) {
-          setCreatorCodeState({
-            kind: "invalid",
-            code: result.code,
-            message:
-              result.reason === "not_configured"
-                ? "Creator passes are not active right now."
-                : "That creator pass was not found.",
-          });
-          return;
-        }
-        setCreatorCodeInput(result.code);
-        setCreatorCodeState({ kind: "free_pass", code: result.code });
-        posthog.capture("creator_pass_redeemed", {
-          creator_code: result.code,
-        });
-        await onCreatorPassRedeemed?.();
-        setUnlockSuccessKind("creator_pass");
-      } catch {
-        setCreatorCodeState({
-          kind: "invalid",
-          code: normalizedCode,
-          message: "Could not redeem your creator pass. Try again.",
-        });
-      }
-      return;
-    }
-
-    if (!accessToken?.trim()) {
-      setCreatorCodeState({
-        kind: "invalid",
-        code: normalizedCode,
-        message: "Sign in to apply a creator code.",
-      });
-      return;
-    }
-
-    setCreatorCodeState({ kind: "validating" });
-    try {
-      const result = await redeemCreatorCode(accessToken, { code });
-      if (result.ok && result.trial_expires_at) {
-        setCreatorCodeInput(result.code);
-        setCreatorCodeState({
-          kind: "code_trial",
-          code: result.code,
-          trialExpiresAt: result.trial_expires_at,
-        });
-        posthog.capture("creator_code_redeemed", {
-          creator_code: result.code,
-          trial_expires_at: result.trial_expires_at,
-        });
-        await onCreatorPassRedeemed?.();
-        setUnlockSuccessKind("creator_trial");
-        return;
-      }
-
-      setCreatorCodeState({
-        kind: "invalid",
-        code: result.code,
-        message: creatorCodeMessage(result.reason),
-      });
-      posthog.capture("creator_code_rejected", {
-        creator_code: result.code,
-        reason: result.reason,
-      });
-    } catch {
-      setCreatorCodeState({
-        kind: "invalid",
-        code: normalizedCode,
-        message: "Could not apply that creator code. Try again.",
-      });
-    }
-  }, [
-    accessToken,
-    creatorCodeInput,
-    handleClearCreatorCode,
-    onCreatorPassRedeemed,
-    posthog,
-  ]);
 
   const annualMonthlyEquiv = DISPLAY_ANNUAL_MONTHLY_EQUIV;
   const savingsPercent = DISPLAY_SAVINGS_PERCENT;
@@ -396,7 +215,7 @@ export function PaywallScreen({
   }, [pricingFailedToLoad, posthog]);
 
   const purchaseBusy = isLoading || Boolean(purchasingId);
-  const busy = purchaseBusy || creatorCodeBusy;
+  const busy = purchaseBusy;
 
   const selectedPackage =
     selectedPlan === "annual" ? annualPackage : monthlyPackage;
@@ -434,16 +253,6 @@ export function PaywallScreen({
 
     setPurchasingId(selectedPurchaseId);
     try {
-      try {
-        await setRevenueCatAttributes({
-          creator_code: "",
-          creator_code_expires_at: "",
-        });
-      } catch (attributeError) {
-        // eslint-disable-next-line no-console
-        console.log("[RC DEBUG] creator code attribution failed →", attributeError);
-      }
-
       const unlocked = await onPurchasePackage(selectedPackage);
       if (unlocked) {
         posthog.capture("subscription_started", {
@@ -451,7 +260,6 @@ export function PaywallScreen({
           package_id: selectedPackage.identifier,
           product_id: selectedPackage.product.identifier,
           offering_id: currentOfferingId,
-          creator_code: null,
         });
         onUnlocked();
       }
@@ -464,10 +272,6 @@ export function PaywallScreen({
       setPurchasingId(null);
     }
   };
-
-  const codeTrialExpiryLabel = formatCampaignExpiry(
-    appliedCodeTrial?.trialExpiresAt ?? null,
-  );
 
   const handleRestore = async () => {
     if (busy) {
@@ -545,51 +349,6 @@ export function PaywallScreen({
     return `${DISPLAY_MONTHLY_PRICE}/month · billed today`;
   })();
 
-  if (unlockSuccessKind) {
-    const successCopy =
-      unlockSuccessKind === "creator_pass"
-        ? `${appliedFreePass?.code ?? "Your code"} unlocked free Pro access. Enjoy Fitfo on us.`
-        : unlockSuccessKind === "creator_trial"
-          ? `${appliedCodeTrial?.code ?? "Your code"} unlocked Pro${
-              codeTrialExpiryLabel ? ` until ${codeTrialExpiryLabel}` : ""
-            }.`
-          : "Your subscription is active. Enjoy all Pro features.";
-
-    return (
-      <View style={styles.successRoot}>
-        <View style={styles.successIconWrap}>
-          <Ionicons
-            color={theme.colors.primary}
-            name="checkmark-circle"
-            size={88}
-          />
-        </View>
-        <Text style={styles.successEyebrow}>You&apos;re in</Text>
-        <Text style={styles.successTitle}>Welcome to Fitfo.</Text>
-        <Text style={styles.successBody}>{successCopy}</Text>
-
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Get started with Fitfo"
-          onPress={() => {
-            posthog.capture("paywall_welcome_continue", {
-              unlock_kind: unlockSuccessKind,
-            });
-            onUnlocked();
-          }}
-          style={({ pressed }) => [
-            styles.cta,
-            styles.successCta,
-            pressed ? styles.ctaPressed : null,
-          ]}
-        >
-          <Text style={styles.ctaText}>Get started</Text>
-          <Ionicons color={theme.colors.surface} name="arrow-forward" size={18} />
-        </Pressable>
-      </View>
-    );
-  }
-
   return (
     <View style={[styles.page, pageStyle]}>
       {handleBack ? (
@@ -652,80 +411,6 @@ export function PaywallScreen({
         ) : null}
       </View>
 
-      <View style={styles.creatorCodeBlock}>
-        <View style={styles.creatorCodeHeader}>
-          <Ionicons color={theme.colors.primary} name="pricetag" size={15} />
-          <Text style={styles.creatorCodeTitle}>Creator code</Text>
-        </View>
-        <View style={styles.creatorCodeRow}>
-          <TextInput
-            autoCapitalize="characters"
-            autoCorrect={false}
-            editable={!purchaseBusy && !creatorCodeBusy}
-            onChangeText={handleCreatorCodeChange}
-            onSubmitEditing={handleApplyCreatorCode}
-            placeholder="Enter code"
-            placeholderTextColor={theme.colors.textMuted}
-            returnKeyType="done"
-            style={styles.creatorCodeInput}
-            value={creatorCodeInput}
-          />
-          {appliedFreePass ? (
-            <Pressable
-              accessibilityLabel="Remove creator code"
-              accessibilityRole="button"
-              disabled={purchaseBusy || Boolean(appliedFreePass)}
-              onPress={handleClearCreatorCode}
-              style={({ pressed }) => [
-                styles.creatorCodeIconButton,
-                pressed ? styles.creatorCodeButtonPressed : null,
-              ]}
-            >
-              <Ionicons color={theme.colors.textPrimary} name="close" size={18} />
-            </Pressable>
-          ) : (
-            <Pressable
-              accessibilityLabel="Apply creator code"
-              accessibilityRole="button"
-              disabled={
-                purchaseBusy ||
-                creatorCodeBusy ||
-                creatorCodeInput.trim().length === 0
-              }
-              onPress={handleApplyCreatorCode}
-              style={({ pressed }) => [
-                styles.creatorCodeApplyButton,
-                (purchaseBusy ||
-                  creatorCodeBusy ||
-                  creatorCodeInput.trim().length === 0) &&
-                  styles.creatorCodeButtonDisabled,
-                pressed ? styles.creatorCodeButtonPressed : null,
-              ]}
-            >
-              {creatorCodeBusy ? (
-                <ActivityIndicator color={theme.colors.surface} size="small" />
-              ) : (
-                <Text style={styles.creatorCodeApplyText}>Apply</Text>
-              )}
-            </Pressable>
-          )}
-        </View>
-        {creatorCodeState.kind === "free_pass" ? (
-          <Text style={[styles.creatorCodeFeedback, styles.creatorCodeSuccess]}>
-            {creatorCodeState.code} unlocked free access. Enjoy Fitfo on us.
-          </Text>
-        ) : creatorCodeState.kind === "code_trial" ? (
-          <Text style={[styles.creatorCodeFeedback, styles.creatorCodeSuccess]}>
-            {creatorCodeState.code} unlocked Pro
-            {codeTrialExpiryLabel ? ` until ${codeTrialExpiryLabel}` : ""}.
-          </Text>
-        ) : creatorCodeState.kind === "invalid" ? (
-          <Text style={[styles.creatorCodeFeedback, styles.creatorCodeError]}>
-            {creatorCodeState.message}
-          </Text>
-        ) : null}
-      </View>
-
       <FitfoProExplainer
         pitch={proPitch}
         showComparison={false}
@@ -766,7 +451,7 @@ export function PaywallScreen({
             accessibilityLabel={`Retry loading ${STORE_PRICING_NAME} pricing`}
             disabled={offeringLoading}
             onPress={() => {
-              void loadPackages(null);
+              void loadPackages();
             }}
             style={({ pressed }) => [
               styles.pricingRetryButton,
@@ -1158,106 +843,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       lineHeight: 18,
       textAlign: "center",
     },
-    creatorCodeBlock: {
-      gap: 6,
-      paddingHorizontal: 10,
-      paddingVertical: 10,
-      borderRadius: 14,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 255, 255, 0.04)"
-          : "rgba(18, 25, 48, 0.04)",
-    },
-    creatorCodeHeader: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 7,
-    },
-    creatorCodeTitle: {
-      color: theme.colors.textPrimary,
-      fontSize: 13,
-      fontFamily: "Satoshi-Black",
-      fontWeight: "900",
-      textTransform: "uppercase",
-      letterSpacing: 0.8,
-    },
-    creatorCodeHint: {
-      color: theme.colors.textMuted,
-      fontSize: 12,
-      lineHeight: 17,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "600",
-    },
-    creatorCodeRow: {
-      minHeight: 44,
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 8,
-    },
-    creatorCodeInput: {
-      flex: 1,
-      height: 44,
-      borderRadius: 12,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-      backgroundColor: theme.colors.surface,
-      color: theme.colors.textPrimary,
-      paddingHorizontal: 12,
-      paddingVertical: Platform.OS === "ios" ? 12 : 8,
-      fontSize: 15,
-      lineHeight: 18,
-      fontFamily: "Satoshi-Bold",
-      ...(Platform.OS === "android"
-        ? { textAlignVertical: "center" as const, includeFontPadding: false }
-        : null),
-    },
-    creatorCodeApplyButton: {
-      minWidth: 82,
-      minHeight: 44,
-      borderRadius: 12,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: theme.colors.primary,
-      paddingHorizontal: 14,
-    },
-    creatorCodeIconButton: {
-      width: 44,
-      height: 44,
-      borderRadius: 12,
-      alignItems: "center",
-      justifyContent: "center",
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 255, 255, 0.08)"
-          : "rgba(18, 25, 48, 0.06)",
-    },
-    creatorCodeButtonDisabled: {
-      opacity: 0.5,
-    },
-    creatorCodeButtonPressed: {
-      opacity: 0.82,
-    },
-    creatorCodeApplyText: {
-      color: theme.mode === "dark" ? "#1A0A02" : theme.colors.surface,
-      fontSize: 13,
-      fontFamily: "Satoshi-Black",
-    },
-    creatorCodeFeedback: {
-      fontSize: 12.5,
-      lineHeight: 17,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
-    },
-    creatorCodeSuccess: {
-      color: theme.colors.primary,
-    },
-    creatorCodeError: {
-      color: theme.colors.error,
-    },
     loadingRow: {
       flexDirection: "row",
       alignItems: "center",
@@ -1585,57 +1170,5 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       lineHeight: 16,
       textAlign: "center",
       marginTop: 4,
-    },
-    successRoot: {
-      flex: 1,
-      backgroundColor: theme.colors.background,
-      paddingHorizontal: 28,
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 14,
-    },
-    successIconWrap: {
-      width: 112,
-      height: 112,
-      borderRadius: 999,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor:
-        theme.mode === "dark"
-          ? "rgba(255, 111, 34, 0.14)"
-          : "rgba(71, 88, 240, 0.10)",
-      marginBottom: 4,
-    },
-    successEyebrow: {
-      color: theme.colors.primary,
-      fontSize: 12,
-      fontFamily: "Satoshi-Black",
-      fontWeight: "900",
-      letterSpacing: 2,
-      textTransform: "uppercase",
-    },
-    successTitle: {
-      color: theme.colors.textPrimary,
-      fontSize: 34,
-      lineHeight: 38,
-      fontFamily: "Satoshi-Black",
-      fontWeight: "900",
-      letterSpacing: -1.2,
-      textAlign: "center",
-      maxWidth: 340,
-    },
-    successBody: {
-      color: theme.colors.textSecondary,
-      fontSize: 15,
-      lineHeight: 22,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
-      textAlign: "center",
-      maxWidth: 340,
-    },
-    successCta: {
-      alignSelf: "stretch",
-      maxWidth: 360,
-      marginTop: 18,
     },
   });

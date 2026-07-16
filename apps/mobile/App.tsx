@@ -1751,7 +1751,7 @@ export default function App() {
     !pendingOnboardingReview &&
     !needsV2Migration &&
     !isOnboardingReviewVisible;
-  // An explicit paywall choice (continue free, purchase, creator code — all of
+  // An explicit paywall choice (continue free, purchase — all of
   // which set freeAppAccessGranted) must always unlock the app. Accounts with
   // no onboarding data skip every earlier setup gate and land on the paywall,
   // so requiring onboarding in this clause traps them there forever.
@@ -10356,14 +10356,12 @@ export default function App() {
               />
             ) : (
               <PaywallScreen
-                accessToken={accessToken}
                 error={revenueCat.error}
                 isLoading={revenueCat.isLoading}
                 onBack={
                   introTrialAvailable ? handlePaywallBackToExplainer : undefined
                 }
                 onContinueFree={handleContinueFree}
-                onCreatorPassRedeemed={handleCreatorPassRedeemed}
                 onManageSubscription={handleManageSubscription}
                 onPurchasePackage={revenueCat.purchasePackage}
                 onRestorePurchases={revenueCat.restorePurchases}
@@ -11219,12 +11217,10 @@ export default function App() {
       >
         <View style={styles.upgradePaywallOverlay}>
           <PaywallScreen
-            accessToken={accessToken}
             error={revenueCat.error}
             isLoading={revenueCat.isLoading}
             onBack={handleDismissUpgradePaywall}
             onContinueFree={handleDismissUpgradePaywall}
-            onCreatorPassRedeemed={handleCreatorPassRedeemed}
             onManageSubscription={handleManageSubscription}
             onPurchasePackage={revenueCat.purchasePackage}
             onRestorePurchases={revenueCat.restorePurchases}

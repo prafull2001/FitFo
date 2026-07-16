@@ -66,9 +66,12 @@ export function CallsPanel({ coachId }: { coachId: string }) {
   const clientRef = useRef<AgoraClient | null>(null);
   const tracksRef = useRef<AgoraLocalTrack[]>([]);
 
-  const activeSessionId = join?.session_id ?? current?.id ?? null;
+  /** Server source of truth for the one community room that is live. */
+  const liveRoomId =
+    current?.status === "live" && current.id ? current.id : null;
+  const activeSessionId = liveRoomId ?? join?.session_id ?? null;
   const isLive = phase === "live";
-  const hasServerLive = current?.status === "live";
+  const hasServerLive = Boolean(liveRoomId);
 
   const loadLiveState = useCallback(async () => {
     try {
@@ -76,8 +79,13 @@ export function CallsPanel({ coachId }: { coachId: string }) {
       if ("id" in currentPayload && currentPayload.status === "live") {
         setCurrent(currentPayload);
         setTitle(currentPayload.title || "Live coaching");
+        // Drop a stale local join if the live room moved.
+        setJoin((prev) =>
+          prev && prev.session_id !== currentPayload.id ? null : prev,
+        );
       } else {
         setCurrent(null);
+        setJoin(null);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load live status.");
@@ -89,10 +97,23 @@ export function CallsPanel({ coachId }: { coachId: string }) {
   useEffect(() => {
     preloadAgoraRtc();
     void loadLiveState();
+    const pollId = window.setInterval(() => void loadLiveState(), 5000);
     return () => {
+      window.clearInterval(pollId);
       void cleanupAgora();
     };
   }, [loadLiveState]);
+
+  // Once connected, stay on the currently live room only. If it ends or switches, leave.
+  useEffect(() => {
+    if (phase !== "live") return;
+    if (liveRoomId && join?.session_id === liveRoomId) return;
+    void (async () => {
+      await cleanupAgora();
+      setJoin(null);
+      setPhase("idle");
+    })();
+  }, [liveRoomId, join?.session_id, phase]);
 
   useEffect(() => {
     if (phase !== "starting") return;
@@ -374,6 +395,13 @@ export function CallsPanel({ coachId }: { coachId: string }) {
   const start = async () => {
     await openStudio(
       async () => {
+        // Prefer joining the currently live community room over creating another.
+        const latest = await fetchCurrentCoachLive();
+        if ("id" in latest && latest.status === "live") {
+          setCurrent(latest);
+          setTitle(latest.title || "Live coaching");
+          return joinCoachLiveAsHost(latest.id);
+        }
         const payload = await startCoachLive(title.trim() || undefined, isPublicLive);
         setCurrent({
           id: payload.session_id,
@@ -390,22 +418,27 @@ export function CallsPanel({ coachId }: { coachId: string }) {
     );
   };
 
-  const reconnect = async () => {
-    if (!activeSessionId) return;
+  const joinCurrentLive = async () => {
+    if (!liveRoomId) return;
     await openStudio(async () => {
-      const payload = await joinCoachLiveAsHost(activeSessionId);
-      return payload;
+      const latest = await fetchCurrentCoachLive();
+      if (!("id" in latest) || latest.status !== "live") {
+        throw new Error("That live has already ended.");
+      }
+      setCurrent(latest);
+      setTitle(latest.title || "Live coaching");
+      return joinCoachLiveAsHost(latest.id);
     });
   };
 
   const end = async () => {
-    if (!activeSessionId || phase === "ending") return;
+    if (!liveRoomId || phase === "ending") return;
     setPhase("ending");
     setError(null);
     setErrorInfo(null);
     try {
       await cleanupAgora();
-      await endCoachLive(activeSessionId);
+      await endCoachLive(liveRoomId);
       setJoin(null);
       setCurrent(null);
       setPhase("idle");
@@ -448,14 +481,14 @@ export function CallsPanel({ coachId }: { coachId: string }) {
                 className="text-[12px] font-bold tracking-wide"
                 style={{ color: hasServerLive ? "#f87171" : DASHBOARD.textMuted }}
               >
-                {hasServerLive ? "LIVE NOW" : "OFFLINE"}
+                {hasServerLive ? "Currently live" : "Offline"}
               </span>
             </div>
 
             <input
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              disabled={isLive}
+              disabled={isLive || hasServerLive}
               maxLength={200}
               placeholder="Stream title"
               className="mb-1 w-full bg-transparent text-[22px] font-black tracking-tight outline-none disabled:opacity-70"
@@ -478,9 +511,21 @@ export function CallsPanel({ coachId }: { coachId: string }) {
                   color: DASHBOARD.textSecondary,
                 }}
               >
-                Your co-host already opened the shared live room. Tap{" "}
-                <span style={{ color: DASHBOARD.text, fontWeight: 700 }}>Open studio</span> to
-                join as co-host — each coach uses their own camera.
+                {isLive ? (
+                  <>
+                    You&apos;re in the{" "}
+                    <span style={{ color: DASHBOARD.text, fontWeight: 700 }}>currently live</span>{" "}
+                    community room as co-host — each coach uses their own camera.
+                  </>
+                ) : (
+                  <>
+                    A community live is{" "}
+                    <span style={{ color: DASHBOARD.text, fontWeight: 700 }}>currently live</span>.
+                    Tap{" "}
+                    <span style={{ color: DASHBOARD.text, fontWeight: 700 }}>Join live</span> to
+                    enter that room as co-host — each coach uses their own camera.
+                  </>
+                )}
               </p>
             ) : null}
 
@@ -522,8 +567,8 @@ export function CallsPanel({ coachId }: { coachId: string }) {
                 <>
                   <button
                     type="button"
-                    onClick={() => void (isLive ? end() : reconnect())}
-                    disabled={phase === "starting" || phase === "ending"}
+                    onClick={() => void (isLive ? end() : joinCurrentLive())}
+                    disabled={phase === "starting" || phase === "ending" || !liveRoomId}
                     className={`inline-flex items-center gap-2 rounded-[9px] px-5 py-2.5 text-[14px] font-bold transition disabled:cursor-not-allowed disabled:opacity-50 ${
                       isLive ? "bg-red-500 text-white hover:bg-red-400" : "text-black"
                     }`}
@@ -533,20 +578,20 @@ export function CallsPanel({ coachId }: { coachId: string }) {
                     {phase === "ending"
                       ? "Ending…"
                       : phase === "starting"
-                        ? (startingButtonLabel ?? "Starting…")
+                        ? (startingButtonLabel ?? "Joining…")
                         : isLive
                           ? "End stream"
-                          : "Open studio"}
+                          : "Join live"}
                   </button>
                   {!isLive ? (
                     <button
                       type="button"
                       onClick={() => void end()}
-                      disabled={phase === "ending"}
+                      disabled={phase === "ending" || !liveRoomId}
                       className="rounded-[9px] border px-4 py-2.5 text-[14px] font-bold transition disabled:opacity-50"
                       style={{ borderColor: DASHBOARD.borderStrong, color: DASHBOARD.textSecondary }}
                     >
-                      End without opening
+                      End without joining
                     </button>
                   ) : null}
                 </>
@@ -806,6 +851,9 @@ function CoachLiveChatPanel({
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  /** Stay pinned to latest unless the coach scrolls up to read history. */
+  const stickToBottomRef = useRef(true);
 
   const load = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true);
@@ -838,6 +886,12 @@ function CoachLiveChatPanel({
     }, 3000);
     return () => window.clearInterval(id);
   }, [load, loadMutes]);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || !stickToBottomRef.current) return;
+    el.scrollTop = el.scrollHeight;
+  }, [messages.length, loading]);
 
   const MUTE_OPTIONS: { label: string; duration: CoachLiveMuteDuration }[] = [
     { label: "1 hour", duration: "1h" },
@@ -873,6 +927,7 @@ function CoachLiveChatPanel({
     const body = text.trim();
     if (!body || sending) return;
     setSending(true);
+    stickToBottomRef.current = true;
     try {
       const sent = await sendCoachLiveChat(sessionId, body, kind);
       setMessages((prev) => [...prev, sent]);
@@ -915,6 +970,13 @@ function CoachLiveChatPanel({
       </div>
 
       <div
+        ref={scrollRef}
+        onScroll={() => {
+          const el = scrollRef.current;
+          if (!el) return;
+          const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+          stickToBottomRef.current = distanceFromBottom < 80;
+        }}
         className="mt-3 max-h-64 space-y-2 overflow-y-auto rounded-xl border p-3"
         style={{ borderColor: DASHBOARD.borderSubtle, background: DASHBOARD.cardDeep }}
       >
