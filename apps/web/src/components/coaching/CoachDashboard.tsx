@@ -73,8 +73,49 @@ import {
 } from "./dashboard/viewKeys";
 import { ClientProfilePage } from "./dashboard/ClientProfilePage";
 import { LAUNCH_PIPELINE_META } from "@/lib/coaching2on1Launch";
+import { prettify } from "./dashboard/profileFormat";
 
 const CLIENTS_PAGE_SIZE = 25;
+
+/** Known lead `source` values → coach-facing labels. */
+const LEAD_SOURCE_LABELS: Record<string, string> = {
+  storefront_reserve: "Storefront reserve",
+  storefront: "Storefront",
+  waitlist: "Waitlist",
+  "jacob-and-nuno": "Jacob & Nuno",
+  "2on1-presale": "2:1 presale",
+  "2on1_presale": "2:1 presale",
+  sms: "SMS",
+  manual: "Manual",
+  referral: "Referral",
+  webinar: "Webinar",
+};
+
+function formatLeadSource(raw: string | null | undefined): string | null {
+  const key = (raw || "").trim().toLowerCase();
+  if (!key) return null;
+  return LEAD_SOURCE_LABELS[key] ?? prettify(key);
+}
+
+function formatLeadPhone(raw: string | null | undefined): string | null {
+  const v = (raw || "").trim();
+  if (!v) return null;
+  const digits = v.replace(/\D/g, "");
+  if (digits.length === 10) {
+    return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`;
+  }
+  if (digits.length === 11 && digits.startsWith("1")) {
+    return `+1 (${digits.slice(1, 4)}) ${digits.slice(4, 7)}-${digits.slice(7)}`;
+  }
+  return v;
+}
+
+function sameInstant(a: string | null | undefined, b: string | null | undefined): boolean {
+  if (!a || !b) return false;
+  const left = new Date(a).getTime();
+  const right = new Date(b).getTime();
+  return Number.isFinite(left) && Number.isFinite(right) && left === right;
+}
 
 function clientLabel(c: { preferred_name?: string | null; name?: string | null }): string {
   return c.preferred_name || c.name || "Unnamed";
@@ -1167,8 +1208,19 @@ function LeadProfileScreen({
   const canDelete = lead.kind !== "2on1_presale" && lead.kind !== "pipeline";
   const phone = lead.phone?.trim();
   const email = lead.email?.trim();
+  const sourceLabel = formatLeadSource(lead.source);
   const signedUp = formatWhen(lead.created_at);
-  const lastActive = formatWhen(lead.last_inbound_at || lead.texted_in_at || lead.created_at);
+  const lastActiveRaw = lead.last_inbound_at || lead.texted_in_at || null;
+  const lastActive =
+    lastActiveRaw && !sameInstant(lastActiveRaw, lead.created_at)
+      ? formatWhen(lastActiveRaw)
+      : null;
+  const pipelineLabel = pipelineMeta?.label ?? (pipeline ? prettify(pipeline) : null);
+  const launchEvents = [
+    { label: "Opened launch", when: lead.launch_opened_at },
+    { label: "iOS link clicked", when: lead.ios_clicked_at },
+    { label: "Android link clicked", when: lead.android_clicked_at },
+  ].filter((row) => Boolean(row.when));
   const [deleting, setDeleting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -1280,12 +1332,16 @@ function LeadProfileScreen({
         </div>
 
         <div className="flex flex-wrap gap-x-6 gap-y-1.5 border-t border-border-soft/60 bg-surface-muted/30 px-5 py-3 text-xs text-text-muted sm:px-6">
-          <span>
-            Signed up <span className="font-medium text-text-secondary">{signedUp ?? "—"}</span>
-          </span>
-          <span>
-            Last active <span className="font-medium text-text-secondary">{lastActive ?? "—"}</span>
-          </span>
+          {signedUp ? (
+            <span>
+              Signed up <span className="font-medium text-text-secondary">{signedUp}</span>
+            </span>
+          ) : null}
+          {lastActive ? (
+            <span>
+              Last active <span className="font-medium text-text-secondary">{lastActive}</span>
+            </span>
+          ) : null}
           {typeof lead.outreach_count === "number" ? (
             <span>
               Touches <span className="font-medium text-text-secondary">{lead.outreach_count}</span>
@@ -1302,18 +1358,25 @@ function LeadProfileScreen({
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <ProfileCard title="Contact">
           <dl className="space-y-0.5 text-sm">
-            <LeadContactRow icon={Phone} label="Phone" value={lead.phone} copyable />
-            <LeadContactRow icon={Mail} label="Email" value={lead.email} copyable />
-            <LeadContactRow icon={Tag} label="Source" value={lead.source} />
+            <LeadContactRow
+              icon={Phone}
+              label="Phone"
+              value={formatLeadPhone(lead.phone)}
+              copyValue={phone}
+              copyable
+            />
+            <LeadContactRow icon={Mail} label="Email" value={email} copyable />
+            {sourceLabel ? (
+              <LeadContactRow icon={Tag} label="Source" value={sourceLabel} />
+            ) : null}
             <LeadContactRow icon={Clock} label="Signed up" value={signedUp} />
           </dl>
         </ProfileCard>
 
         <ProfileCard title="Status">
           <dl className="space-y-3 text-sm">
-            <DetailRow label="Kind" value={kindLabel} />
-            <DetailRow label="Pipeline" value={pipelineMeta?.label ?? lead.pipeline_status} />
-            <DetailRow label="Last active" value={lastActive} />
+            {pipelineLabel ? <DetailRow label="Pipeline" value={pipelineLabel} /> : null}
+            <LeadStatusRow label="Card on file" when={lead.card_saved_at} />
             <LeadStatusRow label="Paid" when={lead.launch_paid_at} />
             <LeadStatusRow label="Code redeemed" when={lead.code_redeemed_at} />
           </dl>
@@ -1327,18 +1390,19 @@ function LeadProfileScreen({
               </p>
             </div>
             {lead.last_inbound_intent ? (
-              <p className="mt-2 text-xs text-text-muted">Intent: {lead.last_inbound_intent}</p>
+              <p className="mt-2 text-xs text-text-muted">
+                Intent: {prettify(lead.last_inbound_intent)}
+              </p>
             ) : null}
           </ProfileCard>
         ) : null}
 
-        {lead.ios_clicked_at || lead.android_clicked_at || lead.launch_opened_at || lead.card_saved_at ? (
+        {launchEvents.length > 0 ? (
           <ProfileCard title="Launch activity">
             <dl className="space-y-3 text-sm">
-              <DetailRow label="Opened launch" value={formatWhen(lead.launch_opened_at)} />
-              <DetailRow label="Saved card" value={formatWhen(lead.card_saved_at)} />
-              <DetailRow label="iOS link clicked" value={formatWhen(lead.ios_clicked_at)} />
-              <DetailRow label="Android link clicked" value={formatWhen(lead.android_clicked_at)} />
+              {launchEvents.map((row) => (
+                <LeadStatusRow key={row.label} label={row.label} when={row.when} />
+              ))}
             </dl>
           </ProfileCard>
         ) : null}
@@ -1387,20 +1451,24 @@ function LeadContactRow({
   icon: Icon,
   label,
   value,
+  copyValue,
   copyable = false,
 }: {
   icon: LucideIcon;
   label: string;
   value: string | null | undefined;
+  /** Raw value for clipboard when `value` is display-formatted (e.g. phone). */
+  copyValue?: string | null;
   copyable?: boolean;
 }) {
   const display = value?.trim();
+  const clipboard = (copyValue || display || "").trim();
   const [copied, setCopied] = useState(false);
 
   const copy = async () => {
-    if (!display) return;
+    if (!clipboard) return;
     try {
-      await navigator.clipboard.writeText(display);
+      await navigator.clipboard.writeText(clipboard);
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {
@@ -1416,7 +1484,7 @@ function LeadContactRow({
       </dt>
       <dd className="flex min-w-0 items-center gap-2 text-right font-medium text-text-primary">
         <span className="truncate">{display || "—"}</span>
-        {copyable && display ? (
+        {copyable && clipboard ? (
           <button
             type="button"
             onClick={() => void copy()}
