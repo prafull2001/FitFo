@@ -69,9 +69,9 @@ export const metadata: Metadata = {
   },
   description: DESCRIPTION,
   keywords: KEYWORDS,
-  authors: [{ name: "Vaayu Athletics LLC" }],
-  creator: "Vaayu Athletics LLC",
-  publisher: "Vaayu Athletics LLC",
+  authors: [{ name: "Vaayu Athletics Inc" }],
+  creator: "Vaayu Athletics Inc",
+  publisher: "Vaayu Athletics Inc",
   category: "Health & Fitness",
   alternates: {
     canonical: "/",
@@ -154,7 +154,7 @@ const structuredData = {
     {
       "@type": "Organization",
       "@id": `${SITE_URL}/#organization`,
-      name: "Vaayu Athletics LLC",
+      name: "Vaayu Athletics Inc",
       url: SITE_URL,
       logo: {
         "@type": "ImageObject",

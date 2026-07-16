@@ -53,7 +53,7 @@ export function Footer() {
         </div>
 
         <div className="mt-11 flex flex-col gap-2.5 border-t border-white/[0.06] pt-6 text-[12px] text-white/45 sm:flex-row sm:items-center sm:justify-between">
-          <p>© 2026 Vaayu Athletics LLC. All rights reserved.</p>
+          <p>© 2026 Vaayu Athletics Inc. All rights reserved.</p>
           <p>
             Questions?{" "}
             <a

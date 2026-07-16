@@ -40,7 +40,7 @@ export function CoachLegalLinks() {
         ))}
       </nav>
       <p className="mt-3 text-[11px] text-text-muted/70">
-        © {new Date().getFullYear()} Vaayu Athletics LLC
+        © {new Date().getFullYear()} Vaayu Athletics Inc
       </p>
     </div>
   );

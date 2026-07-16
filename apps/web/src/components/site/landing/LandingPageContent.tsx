@@ -252,7 +252,7 @@ function LandingFooter() {
       <div
         className={`${SHELL} flex flex-wrap justify-between gap-3 border-t border-white/8 pb-9 pt-6 text-[12.5px] text-[#8d857e]`}
       >
-        <span>© 2026 Vaayu Athletics LLC. All rights reserved.</span>
+        <span>© 2026 Vaayu Athletics Inc. All rights reserved.</span>
         <span>
           Questions?{" "}
           <a

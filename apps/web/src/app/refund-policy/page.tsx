@@ -176,8 +176,8 @@ export default function RefundPolicyPage() {
 
               <H3>B5. Refunds for coaching programs</H3>
               <p>
-                Coaching program refund requests are reviewed by Vaayu Athletics
-                LLC on a case-by-case basis. To be considered for a refund:
+                Coaching program refund requests are reviewed by Vaayu Athletics Inc
+                on a case-by-case basis. To be considered for a refund:
               </p>
               <ul>
                 <li>

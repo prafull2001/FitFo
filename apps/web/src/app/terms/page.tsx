@@ -7,7 +7,7 @@ import { Nav } from "@/components/site/Nav";
 export const metadata: Metadata = {
   title: "Terms of Service",
   description:
-    "Terms of Service for Fitfo by Vaayu Athletics LLC. Covers acceptable use, app subscriptions (Apple), coaching subscriptions (Stripe), creator terms, intellectual property, limitations, and governing law (Florida).",
+    "Terms of Service for Fitfo by Vaayu Athletics Inc. Covers acceptable use, app subscriptions (Apple), coaching subscriptions (Stripe), creator terms, intellectual property, limitations, and governing law (Florida).",
   alternates: {
     canonical: "/terms",
   },
@@ -35,7 +35,7 @@ export default function TermsPage() {
             <p className="mt-5 text-[15px] leading-relaxed text-[var(--text-secondary)] text-pretty sm:text-base">
               These Terms govern your use of the Fitfo mobile application,
               website at fitfo.app, and coaching platform at fitfo.app/coaching,
-              all operated by <strong>Vaayu Athletics LLC</strong>{" "}
+              all operated by <strong>Vaayu Athletics Inc</strong>{" "}
               (&ldquo;Fitfo,&rdquo; &ldquo;we,&rdquo; &ldquo;us&rdquo;). By
               creating an account or using the service, you agree to them.
             </p>
@@ -248,8 +248,8 @@ export default function TermsPage() {
 
               <p>
                 <strong>7.5 Refunds (coaching).</strong> Coaching subscription
-                refunds are handled on a case-by-case basis by Vaayu Athletics
-                LLC. If you are dissatisfied with a coaching program, contact us
+                refunds are handled on a case-by-case basis by Vaayu Athletics Inc.
+                If you are dissatisfied with a coaching program, contact us
                 at <a href="mailto:support@fitfo.app">support@fitfo.app</a> within 7
                 days of a charge and we will review your request. We do not
                 guarantee refunds but will work in good faith to resolve
@@ -304,7 +304,7 @@ export default function TermsPage() {
               <H2>9. Intellectual property</H2>
               <p>
                 Fitfo&apos;s name, logo, UI, and software (excluding your data)
-                are owned by Vaayu Athletics LLC or its licensors. We grant you a
+                are owned by Vaayu Athletics Inc or its licensors. We grant you a
                 personal, non-exclusive, non-transferable license to use the app
                 according to these Terms. You may not copy our product,
                 trademarks, or branding except as allowed by law or with our
@@ -339,7 +339,7 @@ export default function TermsPage() {
 
               <H2>12. Indemnity</H2>
               <p>
-                You will defend and indemnify Vaayu Athletics LLC and its
+                You will defend and indemnify Vaayu Athletics Inc and its
                 officers, directors, and employees against any third-party
                 claims, damages, or expenses (including reasonable attorneys’
                 fees) arising from your misuse of the service, your user
