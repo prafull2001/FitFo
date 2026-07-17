@@ -23,7 +23,7 @@ const HORIZONTAL_INSET = 20;
 /**
  * Home-screen community FAB. Bottom-right, above the bottom nav, always visible
  * while the home feed scrolls. Deliberately quiet — surface fill with an accent
- * chat icon — so it never competes with the primary "Start Workout" action. Opens
+ * planet icon — so it never competes with the primary "Start Workout" action. Opens
  * the free community on tap; a badge signals new activity.
  */
 export function CommunityFab({
@@ -42,7 +42,11 @@ export function CommunityFab({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel="Open the FitFo community"
+      accessibilityLabel={
+        hasBadge
+          ? `Open the FitFo community, ${unreadCount} new update${unreadCount === 1 ? "" : "s"}`
+          : "Open the FitFo community"
+      }
       accessibilityHint="Talk training, share wins, and see what's happening"
       hitSlop={8}
       onPress={onPress}
@@ -54,21 +58,23 @@ export function CommunityFab({
       ]}
     >
       <View style={styles.iconWrap}>
-        <Ionicons color={theme.colors.primary} name="chatbubbles" size={24} />
-        {hasBadge ? (
-          <View style={styles.badge}>
-            <Text style={styles.badgeText} numberOfLines={1}>
-              {unreadCount > 9 ? "9+" : String(unreadCount)}
-            </Text>
-          </View>
-        ) : showActivityDot ? (
-          <View style={styles.dot} />
-        ) : null}
+        <Ionicons color={theme.colors.primary} name="planet-outline" size={24} />
       </View>
       {showLabel ? (
         <Text style={styles.label} numberOfLines={1}>
-          Community
+          {hasBadge
+            ? `${unreadCount > 9 ? "9+" : unreadCount} update${unreadCount === 1 ? "" : "s"}`
+            : "Community"}
         </Text>
+      ) : null}
+      {hasBadge ? (
+        <View style={styles.badge}>
+          <Text style={styles.badgeText} numberOfLines={1}>
+            {unreadCount > 9 ? "9+" : String(unreadCount)}
+          </Text>
+        </View>
+      ) : showActivityDot ? (
+        <View style={styles.dot} />
       ) : null}
     </Pressable>
   );
@@ -92,6 +98,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
         theme.mode === "dark"
           ? "rgba(255, 255, 255, 0.16)"
           : "rgba(20, 32, 85, 0.14)",
+      overflow: "visible",
       ...theme.shadows.card,
     },
     fabExpanded: {
@@ -117,33 +124,35 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     badge: {
       position: "absolute",
-      top: -8,
-      right: -10,
-      minWidth: 18,
-      height: 18,
+      top: -3,
+      right: -3,
+      minWidth: 20,
+      height: 20,
       paddingHorizontal: 5,
-      borderRadius: 9,
+      borderRadius: 10,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: theme.colors.primary,
       borderWidth: 2,
-      borderColor: theme.colors.surface,
+      borderColor: theme.colors.background,
+      zIndex: 2,
     },
     badgeText: {
       color: "#FFFFFF",
       fontFamily: F.bold,
       fontSize: 10,
-      lineHeight: 13,
+      lineHeight: 12,
     },
     dot: {
       position: "absolute",
-      top: -4,
-      right: -4,
+      top: -1,
+      right: -1,
       width: 12,
       height: 12,
       borderRadius: 6,
       backgroundColor: theme.colors.primary,
       borderWidth: 2,
-      borderColor: theme.colors.surface,
+      borderColor: theme.colors.background,
+      zIndex: 2,
     },
   });

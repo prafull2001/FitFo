@@ -1291,6 +1291,12 @@ def list_public_coaches() -> list[Dict[str, Any]]:
             )
         except Exception:
             return []
+    # Platform FitFo Pro nutrition owner is never a Discover coach.
+    coaches = [
+        c
+        for c in coaches
+        if str(c.get("handle") or "").strip().lower() not in {"fitfo-pro", "demo", "coach"}
+    ]
     if not coaches:
         return []
 

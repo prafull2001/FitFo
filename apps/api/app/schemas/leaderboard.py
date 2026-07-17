@@ -13,7 +13,7 @@ class LeaderboardEntry(BaseModel):
     longest_streak_days: int
     total_workouts: int
     # All-time FitFo Score (plan adherence over history; rest days via days_per_week).
-    # Leaderboards rank by this field, not streak.
+    # Returned on every row; ranking uses score or streak based on ?metric=.
     fitfo_score: int = 0
     is_current_user: bool = False
     last_workout_id: Optional[str] = None

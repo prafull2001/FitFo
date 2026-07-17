@@ -51,4 +51,27 @@ describe("estimateWorkoutMinutes", () => {
     expect(estimateWorkoutMinutes({ blocks: [{ label: "Empty", exercises: [] }] })).toBeNull();
     expect(estimateWorkoutMinutes(null)).toBeNull();
   });
+
+  it("ignores a stale estimated_minutes when exercises are present", () => {
+    const plan: WorkoutPlan = {
+      estimated_minutes: 54,
+      blocks: [
+        {
+          label: "Main",
+          exercises: [{ name: "Squat", sets: 4, reps: 8, rest_sec: 90 }],
+        },
+      ],
+    };
+    // 45 + 4 × (8×3.5 + 90) = 45 + 4 × 118 = 517s → 9 min
+    expect(estimateWorkoutMinutes(plan)).toBe(9);
+  });
+
+  it("falls back to estimated_minutes when the plan has no exercises", () => {
+    expect(
+      estimateWorkoutMinutes({
+        estimated_minutes: 40,
+        blocks: [{ label: "Empty", exercises: [] }],
+      }),
+    ).toBe(40);
+  });
 });

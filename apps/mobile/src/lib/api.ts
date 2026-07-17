@@ -2579,9 +2579,12 @@ export async function fetchLiftLatestSnapshot(
 
 export async function fetchStreakLeaderboard(
   accessToken: string,
-  options?: { limit?: number },
+  options?: { limit?: number; metric?: "score" | "streak" },
 ): Promise<LeaderboardResponse> {
-  const query = options?.limit ? `?limit=${options.limit}` : "";
+  const params = new URLSearchParams();
+  if (options?.limit) params.set("limit", String(options.limit));
+  if (options?.metric) params.set("metric", options.metric);
+  const query = params.toString() ? `?${params.toString()}` : "";
   return request<LeaderboardResponse>(`/leaderboard${query}`, {
     method: "GET",
     accessToken,
@@ -2590,9 +2593,12 @@ export async function fetchStreakLeaderboard(
 
 export async function fetchFriendsStreakLeaderboard(
   accessToken: string,
-  options?: { limit?: number },
+  options?: { limit?: number; metric?: "score" | "streak" },
 ): Promise<LeaderboardResponse> {
-  const query = options?.limit ? `?limit=${options.limit}` : "";
+  const params = new URLSearchParams();
+  if (options?.limit) params.set("limit", String(options.limit));
+  if (options?.metric) params.set("metric", options.metric);
+  const query = params.toString() ? `?${params.toString()}` : "";
   return request<LeaderboardResponse>(`/leaderboard/friends${query}`, {
     method: "GET",
     accessToken,
@@ -2602,11 +2608,14 @@ export async function fetchFriendsStreakLeaderboard(
 export async function fetchCommunityStreakLeaderboard(
   accessToken: string,
   communityId: string,
-  options?: { limit?: number },
+  options?: { limit?: number; metric?: "score" | "streak" },
 ): Promise<LeaderboardResponse> {
   const params = new URLSearchParams({ community_id: communityId });
   if (options?.limit) {
     params.set("limit", String(options.limit));
+  }
+  if (options?.metric) {
+    params.set("metric", options.metric);
   }
   return request<LeaderboardResponse>(`/leaderboard/community?${params.toString()}`, {
     method: "GET",

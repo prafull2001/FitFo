@@ -685,6 +685,63 @@ function ScoreBadge({
   );
 }
 
+function StreakBadge({
+  days,
+  large = false,
+  accent,
+}: {
+  days: number;
+  large?: boolean;
+  accent: string;
+}) {
+  const active = days > 0;
+  return (
+    <View style={badgeStyles.wrap}>
+      <Ionicons
+        color={active ? accent : "#888"}
+        name={active ? "flame" : "flame-outline"}
+        size={large ? 16 : 14}
+      />
+      <Text
+        translate={false}
+        style={[
+          badgeStyles.days,
+          large ? badgeStyles.daysLarge : null,
+          { color: active ? accent : "#888" },
+        ]}
+      >
+        {days}
+      </Text>
+    </View>
+  );
+}
+
+/** One metric for the active tab — Score and Streak are separate boards. */
+function MetricBadge({
+  entry,
+  accent,
+  metric,
+  large = false,
+}: {
+  entry: LeaderboardEntry;
+  accent: string;
+  metric: "score" | "streak";
+  large?: boolean;
+}) {
+  if (metric === "streak") {
+    return (
+      <StreakBadge
+        accent={accent}
+        days={Math.max(0, entry.current_streak_days ?? 0)}
+        large={large}
+      />
+    );
+  }
+  return (
+    <ScoreBadge accent={accent} large={large} score={displayFitfoScore(entry)} />
+  );
+}
+
 function LiveBadge({ paused = false }: { paused?: boolean }) {
   const pulse = useRef(new Animated.Value(1)).current;
 
@@ -758,7 +815,8 @@ function LeaderboardToolbar({
 }) {
   const styles = createStyles(theme);
   const modeTabs: { key: LeaderboardMode; label: string }[] = [
-    { key: "streak", label: "Score" },
+    { key: "score", label: "Score" },
+    { key: "streak", label: "Streak" },
     { key: "live", label: "Live" },
   ];
 
@@ -837,17 +895,23 @@ function PodiumCard({
   theme,
   styles,
   accent,
+  metric,
 }: {
   entry: LeaderboardEntry;
   onPress: (entry: LeaderboardEntry) => void;
   theme: ReturnType<typeof getTheme>;
   styles: ReturnType<typeof createStyles>;
   accent: string;
+  metric: "score" | "streak";
 }) {
   const medal = MEDAL_COLORS[entry.rank - 1];
   return (
     <Pressable
-      accessibilityHint="View FitFo Score and last workout"
+      accessibilityHint={
+        metric === "streak"
+          ? "View streak and last workout"
+          : "View FitFo Score and last workout"
+      }
       accessibilityRole="button"
       onPress={() => onPress(entry)}
       style={({ pressed }) => [
@@ -868,7 +932,7 @@ function PodiumCard({
         {displayName(entry)}
         {entry.is_current_user ? " · You" : ""}
       </Text>
-      <ScoreBadge accent={accent} large score={displayFitfoScore(entry)} />
+      <MetricBadge accent={accent} entry={entry} large metric={metric} />
     </Pressable>
   );
 }
@@ -880,6 +944,7 @@ function LeaderboardRow({
   theme,
   styles,
   accent,
+  metric = "score",
 }: {
   entry: LeaderboardEntry;
   onPress: (entry: LeaderboardEntry) => void;
@@ -887,11 +952,16 @@ function LeaderboardRow({
   theme: ReturnType<typeof getTheme>;
   styles: ReturnType<typeof createStyles>;
   accent: string;
+  metric?: "score" | "streak";
 }) {
   const medal = entry.rank <= 3 ? MEDAL_COLORS[entry.rank - 1] : undefined;
   return (
     <Pressable
-      accessibilityHint="View FitFo Score and last workout"
+      accessibilityHint={
+        metric === "streak"
+          ? "View streak and last workout"
+          : "View FitFo Score and last workout"
+      }
       accessibilityRole="button"
       onPress={() => onPress(entry)}
       style={({ pressed }) => [
@@ -920,7 +990,7 @@ function LeaderboardRow({
         </Text>
       </View>
       {entry.is_live ? <LiveBadge /> : null}
-      <ScoreBadge accent={accent} score={displayFitfoScore(entry)} />
+      <MetricBadge accent={accent} entry={entry} metric={metric} />
       <Ionicons
         color={theme.colors.textMuted}
         name="chevron-forward"
@@ -1411,12 +1481,14 @@ export function LeaderboardScreen({
   const accent = getBrandAccent(theme);
   const scope: LeaderboardScope = "global";
   const [mode, setMode] = useState<LeaderboardMode>("streak");
+  const rankedMetric: "score" | "streak" =
+    mode === "streak" ? "streak" : "score";
 
   const { data, isLoading, error, refresh } = useLeaderboard(
     accessToken,
-    scope === "global" ? mode : "streak",
+    scope === "global" ? mode : "score",
   );
-  const { data: streakMeta } = useLeaderboard(accessToken, "streak");
+  const { data: scoreMeta } = useLeaderboard(accessToken, "score");
   const [friendsBoard, setFriendsBoard] = useState<LeaderboardResponse | null>(null);
   const [friendsBoardLoading, setFriendsBoardLoading] = useState(false);
   const [friendsBoardError, setFriendsBoardError] = useState<string | null>(null);
@@ -1462,8 +1534,8 @@ export function LeaderboardScreen({
   const [isSharingInvite, setIsSharingInvite] = useState(false);
   const sheetDrag = useBottomSheetDrag();
 
-  const streakData =
-    scope === "global" && mode === "streak" && data
+  const rankedData =
+    scope === "global" && (mode === "score" || mode === "streak") && data
       ? (data as LeaderboardResponse)
       : null;
   const liveData =
@@ -1471,12 +1543,12 @@ export function LeaderboardScreen({
       ? (data as LiveWorkoutLeaderboardResponse)
       : null;
 
-  const streakBoard =
+  const rankedBoard =
     scope === "friends"
       ? friendsBoard
-      : streakData ?? (streakMeta as LeaderboardResponse | null);
-  const entries = streakBoard?.entries ?? [];
-  const pinnedUser = streakBoard?.current_user_entry ?? null;
+      : rankedData ?? (scoreMeta as LeaderboardResponse | null);
+  const entries = rankedBoard?.entries ?? [];
+  const pinnedUser = rankedBoard?.current_user_entry ?? null;
   const liveEntries = liveData?.entries ?? [];
   const liveFriendEntries = useMemo(
     () => liveEntries.filter((entry) => friendIds.has(entry.user_id)),
@@ -1532,7 +1604,7 @@ export function LeaderboardScreen({
   );
   const totalUsers = Math.max(
     0,
-    (streakMeta as LeaderboardResponse | null)?.total_users ?? 0,
+    (scoreMeta as LeaderboardResponse | null)?.total_users ?? 0,
   );
 
   const podiumOrder = useMemo(
@@ -1596,7 +1668,7 @@ export function LeaderboardScreen({
     return () => {
       cancelled = true;
     };
-  }, [accessToken, scope, friends.length, incoming.length, streakMeta]);
+  }, [accessToken, scope, friends.length, incoming.length, scoreMeta]);
 
   const refreshFriendsBoard = useCallback(() => {
     if (!accessToken || scope !== "friends") {
@@ -1787,13 +1859,17 @@ export function LeaderboardScreen({
         </Pressable>
       ) : null}
 
-      {(scope === "global" ? mode === "streak" : true) &&
-      streakBoard &&
+      {(scope === "global" ? mode === "score" || mode === "streak" : true) &&
+      rankedBoard &&
       !(scope === "global" ? error : friendsBoardError) &&
       accessToken ? (
         rankHero.interactive && currentUser ? (
           <Pressable
-            accessibilityHint="View your streak and last workout"
+            accessibilityHint={
+              rankedMetric === "streak"
+                ? "View your streak and last workout"
+                : "View your FitFo Score and last workout"
+            }
             accessibilityRole="button"
             onPress={() => setSelectedEntry(currentUser)}
             style={({ pressed }) => [
@@ -1812,9 +1888,12 @@ export function LeaderboardScreen({
                   {rankHero.detail}
                 </Text>
               </View>
-              {rankHero.score > 0 ? (
-                <ScoreBadge accent={accent} large score={rankHero.score} />
-              ) : null}
+              <MetricBadge
+                accent={accent}
+                entry={currentUser}
+                large
+                metric={rankedMetric}
+              />
             </View>
           </Pressable>
         ) : (
@@ -1834,8 +1913,13 @@ export function LeaderboardScreen({
                   {rankHero.detail}
                 </Text>
               </View>
-              {rankHero.score > 0 ? (
-                <ScoreBadge accent={accent} large score={rankHero.score} />
+              {currentUser ? (
+                <MetricBadge
+                  accent={accent}
+                  entry={currentUser}
+                  large
+                  metric={rankedMetric}
+                />
               ) : null}
             </View>
           </View>
@@ -1917,6 +2001,7 @@ export function LeaderboardScreen({
                       key={entry.user_id}
                       accent={accent}
                       entry={entry}
+                      metric={rankedMetric}
                       onPress={setSelectedEntry}
                       styles={styles}
                       theme={theme}
@@ -1930,6 +2015,7 @@ export function LeaderboardScreen({
                     key={entry.user_id}
                     accent={accent}
                     entry={entry}
+                    metric={rankedMetric}
                     onPress={setSelectedEntry}
                     showDivider={index > 0}
                     styles={styles}
@@ -1944,6 +2030,7 @@ export function LeaderboardScreen({
                     <LeaderboardRow
                       accent={accent}
                       entry={pinnedUser}
+                      metric={rankedMetric}
                       onPress={setSelectedEntry}
                       showDivider={false}
                       styles={styles}
@@ -1953,7 +2040,7 @@ export function LeaderboardScreen({
                 </View>
               ) : null}
               <Text style={styles.footNote}>
-                Friends rank by all-time FitFo Score — rest days count toward your plan.
+                Friends rank by the selected board — Score or Streak.
               </Text>
               <View style={styles.challengesSection}>
                 <ChallengesPanel
@@ -2103,6 +2190,7 @@ export function LeaderboardScreen({
                     key={entry.user_id}
                     accent={accent}
                     entry={entry}
+                    metric={rankedMetric}
                     onPress={setSelectedEntry}
                     styles={styles}
                     theme={theme}
@@ -2118,6 +2206,7 @@ export function LeaderboardScreen({
                     key={entry.user_id}
                     accent={accent}
                     entry={entry}
+                    metric={rankedMetric}
                     onPress={setSelectedEntry}
                     showDivider={index > 0}
                     styles={styles}
@@ -2134,6 +2223,7 @@ export function LeaderboardScreen({
                   <LeaderboardRow
                     accent={accent}
                     entry={pinnedUser}
+                    metric={rankedMetric}
                     onPress={setSelectedEntry}
                     showDivider={false}
                     styles={styles}
@@ -2144,7 +2234,9 @@ export function LeaderboardScreen({
             ) : null}
 
             <Text style={styles.footNote}>
-              Ranked by all-time FitFo Score — hit your weekly plan (rest days included).
+              {mode === "streak"
+                ? "Ranked by current streak."
+                : "Ranked by all-time FitFo Score — hit your weekly plan (rest days included)."}
             </Text>
           </>
         )}

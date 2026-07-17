@@ -1,5 +1,5 @@
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Literal, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 
@@ -84,10 +84,16 @@ def _split_leaderboard_rows(
 @router.get("", response_model=LeaderboardResponse)
 def get_streak_leaderboard(
     limit: int = Query(default=50, ge=1, le=1000),
+    metric: Literal["score", "streak"] = Query(default="score"),
     profile_id: str = Depends(require_profile_id),
 ) -> LeaderboardResponse:
     try:
-        rows = supabase_db.fetch_fitfo_score_leaderboard(profile_id, limit=limit)
+        if metric == "streak":
+            rows = supabase_db.fetch_streak_leaderboard_with_scores(
+                profile_id, limit=limit
+            )
+        else:
+            rows = supabase_db.fetch_fitfo_score_leaderboard(profile_id, limit=limit)
         entries, current_user_entry, total_participants = _split_leaderboard_rows(
             rows,
             limit=limit,
@@ -117,10 +123,13 @@ def get_streak_leaderboard(
 @router.get("/friends", response_model=LeaderboardResponse)
 def get_friends_streak_leaderboard(
     limit: int = Query(default=50, ge=1, le=1000),
+    metric: Literal["score", "streak"] = Query(default="score"),
     profile_id: str = Depends(require_profile_id),
 ) -> LeaderboardResponse:
     try:
-        rows = supabase_db.fetch_friends_streak_leaderboard(profile_id, limit=limit)
+        rows = supabase_db.fetch_friends_streak_leaderboard(
+            profile_id, limit=limit, metric=metric
+        )
         entries, current_user_entry, _total_participants = _split_leaderboard_rows(
             rows,
             limit=limit,
@@ -144,6 +153,7 @@ def get_friends_streak_leaderboard(
 def get_community_streak_leaderboard(
     community_id: str = Query(..., min_length=1),
     limit: int = Query(default=50, ge=1, le=1000),
+    metric: Literal["score", "streak"] = Query(default="score"),
     profile_id: str = Depends(require_profile_id),
 ) -> LeaderboardResponse:
     if not can_view_community_leaderboard(profile_id, community_id):
@@ -156,6 +166,7 @@ def get_community_streak_leaderboard(
             profile_id,
             community_id,
             limit=limit,
+            metric=metric,
         )
         entries, current_user_entry, _total_participants = _split_leaderboard_rows(
             rows,

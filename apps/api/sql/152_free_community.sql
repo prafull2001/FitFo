@@ -144,56 +144,33 @@ create index if not exists community_funnel_events_name_idx
 -- Seed — the five channels (idempotent on the unique key).
 -- ---------------------------------------------------------------------------
 insert into public.community_channels (key, name, description, icon, sort_order, is_read_only, post_min_role) values
-  ('general',         'General',         'Training talk, questions, memes, and community chat.',        'chatbubbles-outline', 0, false, 'member'),
-  ('wins',            'Wins',            'PRs, physique updates, streaks, and progress.',               'trophy-outline',      1, false, 'member'),
-  ('questions',       'Questions',       'Ask anything. Creators and coaches jump in with answers.',    'help-circle-outline', 2, false, 'member'),
+  ('general',         'General',         'Training talk from FitFo and the community feed.',            'chatbubbles-outline', 0, true,  'member'),
+  ('wins',            'Wins',            'Auto-celebrates PRs, volume bests, and streak milestones.',   'trophy-outline',      1, true,  'member'),
+  ('questions',       'Questions',       'Questions and answers from FitFo coaches and creators.',      'help-circle-outline', 2, true,  'member'),
   ('events',          'Events',          'Webinars, live calls, challenges, and creator appearances.',  'calendar-outline',    3, true,  'staff'),
   ('getting_started', 'Getting Started', 'How the community works and what to post.',                   'sparkles-outline',    4, true,  'staff')
 on conflict (key) do nothing;
 
 -- ---------------------------------------------------------------------------
--- Seed — starter posts so the feed feels alive on day one. Idempotent on
--- seed_key. `is_staff` mirrors author_role for feed ranking.
+-- Seed — staff product pins only (no fake member posts). Idempotent on seed_key.
 -- ---------------------------------------------------------------------------
 insert into public.community_posts
-  (channel_id, kind, body, author_name, author_handle, author_role, is_staff, pinned, status, seed_key, created_at)
-select c.id, v.kind, v.body, v.author_name, v.author_handle, v.author_role, v.is_staff, v.pinned, v.status, v.seed_key,
+  (channel_id, kind, body, author_name, author_handle, author_role, is_staff, pinned, status,
+   workout_summary, seed_key, created_at)
+select c.id, v.kind, v.body, v.author_name, v.author_handle, v.author_role, v.is_staff, v.pinned, v.status,
+       v.workout_summary, v.seed_key,
        now() - (v.age_min || ' minutes')::interval
 from (values
   ('getting_started', 'announcement',
      'Welcome to the FitFo Community. This is your space to talk training, share wins, ask anything, and cheer each other on. Post a workout, drop a PR, or just say hey. Community posts are not medical advice — for personalized programming, check out coaching.',
-     'FitFo Team', 'fitfo', 'staff', true, true, 'open', 'seed_welcome', 4320),
+     'FitFo Team', 'fitfo', 'staff', true, true, 'open', null::jsonb, 'seed_welcome', 4320),
   ('general', 'workout',
      'Workout of the day. Hit it, then tap 🔥 so the community sees who’s training.',
-     'FitFo Team', 'fitfo', 'staff', true, true, 'open', 'seed_wod', 90),
-  ('general', 'text',
-     'Been using FitFo for 3 months and my consistency has never been better. This community is the push I needed.',
-     'Marcus D.', 'marcusd', 'member', false, false, 'open', 'seed_general_1', 180),
-  ('wins', 'pr',
-     'New bench PR today — 225 x 3 🔥 Two years ago I couldn''t do 135. Trust the process.',
-     'Priya S.', 'priyalifts', 'member', false, false, 'open', 'seed_win_1', 95),
-  ('questions', 'question',
-     'How many rest days should I take on a 5-day split? Feeling a little cooked by Friday.',
-     'Jordan T.', 'jordant', 'member', false, false, 'open', 'seed_q_1', 240),
-  ('questions', 'text',
-     'Great question — if Friday feels rough, your volume is probably creeping up faster than recovery. Try 4 hard days + 1 lighter pump day before adding a full rest day. Happy to go deeper if you join the coaching community.',
-     'Jacob', 'coachjacob', 'coach', true, false, 'answered', 'seed_q_1_answer', 230),
-  ('general', 'text',
-     'Reminder: progress isn''t linear. Show up, log the set, let the average do the work. Proud of everyone grinding this week.',
-     'Nuno', 'coachnuno', 'coach', true, false, 'open', 'seed_creator_1', 60)
-) as v(channel_key, kind, body, author_name, author_handle, author_role, is_staff, pinned, status, seed_key, age_min)
+     'FitFo Team', 'fitfo', 'staff', true, true, 'open',
+     jsonb_build_object('title', 'Full body strength', 'duration_min', 45, 'focus', 'full_body'),
+     'seed_wod', 90)
+) as v(channel_key, kind, body, author_name, author_handle, author_role, is_staff, pinned, status, workout_summary, seed_key, age_min)
 join public.community_channels c on c.key = v.channel_key
-on conflict (seed_key) do nothing;
-
--- Seed — one upcoming event so the Events tab isn't empty.
-insert into public.community_events
-  (channel_id, title, host_names, description, starts_at, access, status, seed_key)
-select c.id,
-  'Building Your First Real Program — Live Q&A',
-  'Jacob & Nuno',
-  'Bring your questions on splits, progression, and staying consistent. Paid coaching members can submit questions in advance and get priority answers.',
-  now() + interval '3 days', 'free', 'scheduled', 'seed_event_1'
-from public.community_channels c where c.key = 'events'
 on conflict (seed_key) do nothing;
 
 comment on table public.community_posts is

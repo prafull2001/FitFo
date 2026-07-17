@@ -45,7 +45,7 @@ export function LeaderboardRankBanner({
 }: LeaderboardRankBannerProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
-  const { data, isLoading } = useLeaderboard(accessToken, "streak");
+  const { data, isLoading } = useLeaderboard(accessToken, "score");
 
   const entry = useMemo(
     () =>

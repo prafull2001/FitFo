@@ -9,11 +9,11 @@ set
   workout_summary = jsonb_build_object(
     'title', 'Full body strength',
     'duration_min', 45,
-    'volume', 12400
+    'focus', 'full_body'
   ),
   seed_key = 'seed_wod',
   created_at = now() - interval '90 minutes'
-where seed_key = 'seed_weekly_prompt';
+where seed_key in ('seed_weekly_prompt', 'seed_wod');
 
 insert into public.community_posts
   (channel_id, kind, body, author_name, author_handle, author_role, is_staff, pinned, status,
@@ -31,7 +31,7 @@ select
   jsonb_build_object(
     'title', 'Full body strength',
     'duration_min', 45,
-    'volume', 12400
+    'focus', 'full_body'
   ),
   'seed_wod',
   now() - interval '90 minutes'

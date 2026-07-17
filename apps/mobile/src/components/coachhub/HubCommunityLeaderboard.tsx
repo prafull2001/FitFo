@@ -125,7 +125,7 @@ export function HubCommunityLeaderboard({
         </Text>
       ) : (
         <View style={s.list}>
-          {entries.map((entry, index) => {
+          {          entries.map((entry, index) => {
             const medal = medalColor(entry.rank);
             const score = entry.fitfo_score ?? 0;
             const isYou =

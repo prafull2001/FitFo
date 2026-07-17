@@ -1632,13 +1632,11 @@ def fetch_local_today_map(user_ids: List[str]) -> Dict[str, Any]:
 _FITFO_LEADERBOARD_POOL = 1000
 
 
-def _rerank_rows_by_fitfo_score(
+def _attach_fitfo_scores(
     rows: List[Dict[str, Any]],
     viewer_id: str,
-    *,
-    limit: Optional[int] = None,
 ) -> List[Dict[str, Any]]:
-    """Attach all-time FitFo Score and rank by score DESC (streak kept for display)."""
+    """Attach all-time FitFo Score; keep caller order / ranks."""
     from app.services import fitfo_score as fitfo_score_service
 
     if not rows:
@@ -1657,6 +1655,33 @@ def _rerank_rows_by_fitfo_score(
                 "is_current_user": uid == viewer_id,
             }
         )
+    return enriched
+
+
+def _limit_ranked_rows(
+    ranked: List[Dict[str, Any]],
+    *,
+    limit: Optional[int],
+) -> List[Dict[str, Any]]:
+    if limit is None:
+        return ranked
+    visible = ranked[: max(limit, 1)]
+    current_row = next((row for row in ranked if row.get("is_current_user")), None)
+    if current_row and current_row not in visible:
+        visible.append(current_row)
+    return visible
+
+
+def _rerank_rows_by_fitfo_score(
+    rows: List[Dict[str, Any]],
+    viewer_id: str,
+    *,
+    limit: Optional[int] = None,
+) -> List[Dict[str, Any]]:
+    """Attach FitFo Score and rank by score DESC (streak kept for display)."""
+    enriched = _attach_fitfo_scores(rows, viewer_id)
+    if not enriched:
+        return []
 
     enriched.sort(
         key=lambda row: (
@@ -1668,18 +1693,33 @@ def _rerank_rows_by_fitfo_score(
         ),
     )
 
-    ranked: List[Dict[str, Any]] = []
-    for index, row in enumerate(enriched, start=1):
-        ranked.append({**row, "rank": index})
+    ranked = [{**row, "rank": index} for index, row in enumerate(enriched, start=1)]
+    return _limit_ranked_rows(ranked, limit=limit)
 
-    if limit is None:
-        return ranked
 
-    visible = ranked[: max(limit, 1)]
-    current_row = next((row for row in ranked if row.get("is_current_user")), None)
-    if current_row and current_row not in visible:
-        visible.append(current_row)
-    return visible
+def _rerank_rows_by_streak(
+    rows: List[Dict[str, Any]],
+    viewer_id: str,
+    *,
+    limit: Optional[int] = None,
+) -> List[Dict[str, Any]]:
+    """Attach FitFo Score and rank by current streak DESC (score kept for display)."""
+    enriched = _attach_fitfo_scores(rows, viewer_id)
+    if not enriched:
+        return []
+
+    enriched.sort(
+        key=lambda row: (
+            -int(row.get("current_streak_days") or 0),
+            -int(row.get("longest_streak_days") or 0),
+            -int(row.get("total_workouts") or 0),
+            -int(row.get("fitfo_score") or 0),
+            str(row.get("user_id") or ""),
+        ),
+    )
+
+    ranked = [{**row, "rank": index} for index, row in enumerate(enriched, start=1)]
+    return _limit_ranked_rows(ranked, limit=limit)
 
 
 def fetch_fitfo_score_leaderboard(
@@ -1703,11 +1743,21 @@ def fetch_fitfo_score_leaderboard(
             total = max(total, int(raw_total))
         except (TypeError, ValueError):
             pass
-    visible = ranked[: max(limit, 1)]
-    current_row = next((row for row in ranked if row.get("is_current_user")), None)
-    if current_row and current_row not in visible:
-        visible.append(current_row)
+    visible = _limit_ranked_rows(ranked, limit=limit)
     return [{**row, "total_participants": total} for row in visible]
+
+
+def fetch_streak_leaderboard_with_scores(
+    user_id: str,
+    *,
+    limit: int = 50,
+) -> List[Dict[str, Any]]:
+    """Global leaderboard ranked by streak, with FitFo Score attached for display."""
+    rows = fetch_streak_leaderboard(user_id, limit=limit)
+    if not rows:
+        return []
+    enriched = _attach_fitfo_scores(rows, user_id)
+    return enriched
 
 
 def fetch_live_workout_leaderboard(
@@ -2305,8 +2355,9 @@ def fetch_friends_streak_leaderboard(
     user_id: str,
     *,
     limit: int = 50,
+    metric: str = "score",
 ) -> List[Dict[str, Any]]:
-    """FitFo Score ranks among the caller's friends plus the caller."""
+    """Friends board ranked by FitFo Score or streak (both fields on every row)."""
     friends = list_user_friends(user_id)
     friend_ids = {user_id, *(str(friend["user_id"]) for friend in friends)}
     rows = fetch_streak_leaderboard(user_id, limit=1000)
@@ -2315,14 +2366,18 @@ def fetch_friends_streak_leaderboard(
         for row in rows
         if str(row.get("user_id") or "") in friend_ids
     ]
+    if metric == "streak":
+        return _rerank_rows_by_streak(filtered, user_id, limit=limit)
     return _rerank_rows_by_fitfo_score(filtered, user_id, limit=limit)
 
 
-def _rank_community_streak_leaderboard(
+def _rank_community_leaderboard(
     user_id: str,
     community_id: str,
+    *,
+    metric: str = "score",
 ) -> List[Dict[str, Any]]:
-    """Full FitFo Score ranking for active members of a coaching community."""
+    """Full ranking for active members of a coaching community."""
     from app.services.coaching_entitlements import list_community_member_profile_ids
 
     member_ids = set(list_community_member_profile_ids(community_id))
@@ -2334,6 +2389,8 @@ def _rank_community_streak_leaderboard(
         for row in rows
         if str(row.get("user_id") or "") in member_ids
     ]
+    if metric == "streak":
+        return _rerank_rows_by_streak(filtered, user_id)
     return _rerank_rows_by_fitfo_score(filtered, user_id)
 
 
@@ -2343,9 +2400,10 @@ def fetch_community_streak_leaderboard(
     *,
     limit: int = 50,
     include_viewer_outside_top: bool = True,
+    metric: str = "score",
 ) -> List[Dict[str, Any]]:
-    """FitFo Score ranks among active members of a coaching community."""
-    ranked = _rank_community_streak_leaderboard(user_id, community_id)
+    """Community ranks by FitFo Score or streak (both fields on every row)."""
+    ranked = _rank_community_leaderboard(user_id, community_id, metric=metric)
     if not ranked:
         return []
     total = len(ranked)

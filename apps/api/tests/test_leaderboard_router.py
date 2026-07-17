@@ -55,6 +55,38 @@ class LeaderboardRouterTests(unittest.TestCase):
         payload = resp.json()
         self.assertEqual(payload["total_users"], 20_431)
         self.assertEqual(payload["total_participants"], 42)
+        fetch_rows.assert_called_once_with("viewer-id", limit=50)
+
+    @patch("app.routers.leaderboard.supabase_db.fetch_total_user_count", return_value=20_431)
+    @patch("app.routers.leaderboard.leaderboard_showcase.apply_streak_showcase")
+    @patch("app.routers.leaderboard.supabase_db.fetch_streak_leaderboard_with_scores")
+    def test_leaderboard_metric_streak_uses_streak_ranker(
+        self,
+        fetch_rows,
+        apply_showcase,
+        _fetch_total_users,
+    ) -> None:
+        fetch_rows.return_value = [
+            {
+                "rank": 1,
+                "user_id": "user-1",
+                "username": "alpha",
+                "full_name": "Alpha",
+                "avatar_url": None,
+                "current_streak_days": 12,
+                "longest_streak_days": 12,
+                "total_workouts": 20,
+                "fitfo_score": 300,
+                "is_current_user": False,
+                "total_participants": 10,
+            }
+        ]
+        apply_showcase.return_value = ([], None)
+
+        resp = self.client.get("/leaderboard?metric=streak")
+
+        self.assertEqual(resp.status_code, 200)
+        fetch_rows.assert_called_once_with("viewer-id", limit=50)
 
     @patch("app.routers.leaderboard.can_view_community_leaderboard", return_value=False)
     def test_community_leaderboard_forbidden_for_non_member(self, _is_member) -> None:
@@ -91,7 +123,9 @@ class LeaderboardRouterTests(unittest.TestCase):
         payload = resp.json()
         self.assertEqual(len(payload["entries"]), 1)
         self.assertEqual(payload["entries"][0]["username"], "vivaan")
-        fetch_rows.assert_called_once_with("viewer-id", "comm-1", limit=10)
+        fetch_rows.assert_called_once_with(
+            "viewer-id", "comm-1", limit=10, metric="score"
+        )
 
 
 if __name__ == "__main__":

@@ -15,6 +15,7 @@ import Svg, { Circle } from "react-native-svg";
 
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
+import { useScreenTopInset } from "../../lib/appInsets";
 import { getTheme, type ThemeMode } from "../../theme";
 import { useAppleHealth } from "../../hooks/useAppleHealth";
 import { useCoachingBottomNavHeight } from "../../lib/tabBarLayout";
@@ -240,6 +241,8 @@ export function HubNutritionScreen({
   const s = useMemo(() => createStyles(themeMode), [themeMode]);
   const appleHealth = useAppleHealth();
   const isProExperience = experience === "pro";
+  const isStandalone = Boolean(onBack) && !embedded;
+  const standaloneTopInset = useScreenTopInset(isStandalone ? 8 : 0);
   // Modal is window-absolute; lift it by the in-flow coaching tab bar so the
   // speed-dial lines up with the in-screen + FAB (which sits above that bar).
   const modalFabBottom = useCoachingBottomNavHeight() + FAB_BOTTOM;
@@ -526,7 +529,7 @@ export function HubNutritionScreen({
   return (
     <View style={s.screen}>
       {onBack ? (
-        <View style={s.backBar}>
+        <View style={[s.backBar, { paddingTop: standaloneTopInset }]}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Back"
@@ -543,6 +546,7 @@ export function HubNutritionScreen({
         contentContainerStyle={[
           s.content,
           embedded ? s.contentEmbedded : null,
+          isStandalone ? s.contentStandalone : null,
           { paddingBottom: scrollBottomPad },
         ]}
         refreshControl={
@@ -555,7 +559,7 @@ export function HubNutritionScreen({
         showsVerticalScrollIndicator={false}
         style={s.scroll}
       >
-        <View style={s.pageHeader}>
+        <View style={[s.pageHeader, isStandalone ? s.pageHeaderStandalone : null]}>
           <Pressable
             accessibilityRole={isViewingToday ? undefined : "button"}
             disabled={isViewingToday}
@@ -1096,15 +1100,16 @@ const createStyles = (mode: ThemeMode) => {
   return StyleSheet.create({
     screen: { flex: 1 },
     backBar: {
-      paddingHorizontal: COACHING_PAGE.padH,
+      paddingHorizontal: 20,
       paddingTop: COACHING_PAGE.padTop,
-      paddingBottom: 4,
+      paddingBottom: 10,
     },
     backBtn: {
       flexDirection: "row",
       alignItems: "center",
       gap: 2,
       alignSelf: "flex-start",
+      minHeight: 44,
     },
     backLabel: {
       fontFamily: F.bold,
@@ -1118,6 +1123,11 @@ const createStyles = (mode: ThemeMode) => {
       gap: COACHING_PAGE.gap,
     },
     contentEmbedded: { paddingTop: 0 },
+    contentStandalone: {
+      paddingHorizontal: 20,
+      paddingTop: 14,
+      gap: 16,
+    },
     pageHeader: {
       flexDirection: "row",
       alignItems: "center",
@@ -1127,14 +1137,18 @@ const createStyles = (mode: ThemeMode) => {
       paddingTop: 0,
       marginBottom: 0,
     },
+    pageHeaderStandalone: {
+      marginBottom: 4,
+      paddingHorizontal: 0,
+    },
     pageHeaderText: { flex: 1, minWidth: 0 },
     pageTitle: { fontFamily: F.black, fontSize: 26, letterSpacing: -0.6, color: c.textPrimary },
-    pageDate: { fontFamily: F.medium, fontSize: 13, color: c.textMuted, marginTop: 2 },
-    headerActions: { flexDirection: "row", alignItems: "center", gap: 6 },
+    pageDate: { fontFamily: F.medium, fontSize: 13, color: c.textMuted, marginTop: 4 },
+    headerActions: { flexDirection: "row", alignItems: "center", gap: 8 },
     headerBtn: {
-      width: 34,
-      height: 34,
-      borderRadius: 17,
+      width: 36,
+      height: 36,
+      borderRadius: 18,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: isDark ? "rgba(255,255,255,0.06)" : "rgba(15,23,42,0.05)",
@@ -1154,7 +1168,15 @@ const createStyles = (mode: ThemeMode) => {
     fabPressed: { opacity: 0.9, transform: [{ scale: 0.97 }] },
     center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 10 },
     loadingText: { fontFamily: F.medium, fontSize: 13, color: c.textMuted },
-    card: { borderRadius: COACHING_PAGE.cardRadius, padding: COACHING_PAGE.cardPad + 2, gap: 12, borderWidth: 1, borderColor: isDark ? "rgba(255,111,34,0.22)" : "rgba(71,88,240,0.16)", backgroundColor: c.surface, ...theme.shadows.card },
+    card: {
+      borderRadius: COACHING_PAGE.cardRadius,
+      padding: 16,
+      gap: 14,
+      borderWidth: 1,
+      borderColor: isDark ? "rgba(255,111,34,0.22)" : "rgba(71,88,240,0.16)",
+      backgroundColor: c.surface,
+      ...theme.shadows.card,
+    },
     summaryCard: {
       borderRadius: 24,
       padding: 20,
@@ -1307,7 +1329,7 @@ const createStyles = (mode: ThemeMode) => {
       lineHeight: 17,
       color: c.textSecondary,
     },
-    errorText: { fontFamily: F.medium, fontSize: 13, color: c.error },
+    errorText: { fontFamily: F.medium, fontSize: 14, lineHeight: 20, color: c.error },
     logSection: { gap: 10, paddingHorizontal: 2 },
     mealGroup: { gap: 0 },
     mealGroupTitle: { fontFamily: F.bold, fontSize: 12, letterSpacing: 0.8, textTransform: "uppercase", color: c.textMuted, marginBottom: 2 },
@@ -1319,7 +1341,16 @@ const createStyles = (mode: ThemeMode) => {
       gap: 8,
       paddingVertical: 2,
     },
-    primaryBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, borderRadius: COACHING_PAGE.btnRadius, paddingHorizontal: 12, paddingVertical: 11, backgroundColor: c.primary },
+    primaryBtn: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 5,
+      borderRadius: COACHING_PAGE.btnRadius,
+      paddingHorizontal: 14,
+      paddingVertical: 13,
+      backgroundColor: c.primary,
+    },
     primaryBtnText: { fontFamily: F.bold, fontSize: 13, color: c.surface },
     btnDisabled: { opacity: 0.5 },
     stickyLogBar: {

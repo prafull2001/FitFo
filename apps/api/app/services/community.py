@@ -160,7 +160,13 @@ def ensure_member(
 
 def get_me(profile_id: str) -> Dict[str, Any]:
     member = ensure_member(profile_id)
-    total = _count("community_members", ("status", "active"))
+    # Show all FitFo members (registered profiles), not only people who have
+    # opened the free community feed.
+    try:
+        total = int(supabase_db.fetch_total_user_count() or 0)
+    except Exception:  # noqa: BLE001 — fall back to community join table
+        _LOG.debug("community: total user count failed", exc_info=True)
+        total = _count("community_members", ("status", "active"))
     return {
         "member": {
             "role": member.get("role") or "member",
@@ -285,6 +291,20 @@ def create_post(
         raise ForbiddenPost("Only FitFo staff and creators can post in this channel.")
     if member.get("status") in ("suspended", "banned"):
         raise ForbiddenPost("Your community access is currently restricted.")
+
+    # Members cannot freeform-post anywhere. The only member write path is
+    # auto Wins celebration from a finished workout (workout_summary + pr/win).
+    if role not in _STAFF_ROLES:
+        auto_win = (
+            channel.get("key") == "wins"
+            and kind in ("pr", "win")
+            and isinstance(workout_summary, dict)
+            and bool(workout_summary)
+        )
+        if not auto_win:
+            raise ForbiddenPost(
+                "Community posting isn't open yet. Wins post automatically from your workouts."
+            )
 
     profile = supabase_db.get_profile_by_id(profile_id) or {}
     author_name = (

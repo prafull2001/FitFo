@@ -1,5 +1,6 @@
 import { restSecondsForMovement } from "../exerciseRest";
 import type { CatalogExercise } from "../exerciseSubstitutions";
+import { estimateWorkoutMinutes } from "../workoutDuration";
 import type { SavedRoutinePreview, WorkoutExercise, WorkoutPlan } from "../../types";
 import {
   bicepFocus,
@@ -433,7 +434,6 @@ function toGeneratedWorkout(candidate: QuickStartCandidate): GeneratedQuickStart
   const plan: WorkoutPlan = {
     title: candidate.label,
     workout_type: candidate.workoutType.replace(/_/g, " "),
-    estimated_minutes: candidate.estimatedMinutes,
     muscle_groups: candidate.muscleGroups,
     equipment,
     blocks: [
@@ -446,7 +446,16 @@ function toGeneratedWorkout(candidate: QuickStartCandidate): GeneratedQuickStart
     ],
     notes: "Generated quick start. Adjust weights and rest to match your readiness today.",
   };
-  return { ...candidate, exerciseIds, plan, signature };
+  const estimatedMinutes =
+    estimateWorkoutMinutes(plan) ?? candidate.estimatedMinutes;
+  plan.estimated_minutes = estimatedMinutes;
+  return {
+    ...candidate,
+    estimatedMinutes,
+    exerciseIds,
+    plan,
+    signature,
+  };
 }
 
 export function generateQuickStartWorkout(input: {
@@ -507,7 +516,8 @@ export function summarizeQuickStartWorkout(workout: GeneratedQuickStartWorkout):
   return {
     exerciseCount: exercises.length,
     setCount: exercises.reduce((total, exercise) => total + (exercise.sets ?? 0), 0),
-    estimatedMinutes: workout.estimatedMinutes,
+    estimatedMinutes:
+      estimateWorkoutMinutes(workout.plan) ?? workout.estimatedMinutes,
   };
 }
 

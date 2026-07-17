@@ -1063,7 +1063,13 @@ export function resolveCoachProfileFromHub(
 export function buildCatalogFromCoachingCoaches(
   coaches: CoachingCoachApi[],
 ): CreatorWorkoutCatalog[] {
-  return coaches.map((coach) => {
+  return coaches
+    .filter((coach) => {
+      const handle = (coach.handle ?? "").replace(/^@/, "").toLowerCase();
+      // Platform FitFo Pro nutrition owner — not a discoverable coach.
+      return handle !== "fitfo-pro";
+    })
+    .map((coach) => {
     const handle = (coach.handle ?? "").replace(/^@/, "");
     const pub = coach.public_profile as CoachPublicProfileJson | null | undefined;
     const avatarUrl =

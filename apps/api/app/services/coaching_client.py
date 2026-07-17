@@ -709,40 +709,53 @@ _FITFO_PRO_NUTRITION_COACH_EMAIL = "pro-nutrition@fitfo.app"
 
 def _ensure_fitfo_pro_nutrition_coach_row() -> Optional[str]:
     """Insert/activate the platform FitFo Pro coach used for self-serve Fuel."""
-    try:
-        get_coaching_supabase().table("coaching_coaches").upsert(
-            {
-                "id": _FITFO_PRO_NUTRITION_COACH_ID,
-                "email": _FITFO_PRO_NUTRITION_COACH_EMAIL,
-                "name": "FitFo Pro",
-                "handle": _FITFO_PRO_NUTRITION_COACH_HANDLE,
-                "timezone": "America/Los_Angeles",
-                "active": True,
-            },
-            on_conflict="email",
-        ).execute()
-    except Exception:
+    base = {
+        "id": _FITFO_PRO_NUTRITION_COACH_ID,
+        "email": _FITFO_PRO_NUTRITION_COACH_EMAIL,
+        "name": "FitFo Pro",
+        "handle": _FITFO_PRO_NUTRITION_COACH_HANDLE,
+        "timezone": "America/Los_Angeles",
+        "active": True,
+    }
+    # Prefer hiding from Discover; fall back if column isn't migrated yet.
+    payloads = [
+        {**base, "listed_in_discover": False},
+        base,
+    ]
+    for payload in payloads:
         try:
             get_coaching_supabase().table("coaching_coaches").upsert(
-                {
-                    "id": _FITFO_PRO_NUTRITION_COACH_ID,
-                    "email": _FITFO_PRO_NUTRITION_COACH_EMAIL,
-                    "name": "FitFo Pro",
-                    "handle": _FITFO_PRO_NUTRITION_COACH_HANDLE,
-                    "timezone": "America/Los_Angeles",
-                    "active": True,
-                },
-                on_conflict="id",
+                payload,
+                on_conflict="email",
             ).execute()
+            return _FITFO_PRO_NUTRITION_COACH_ID
         except Exception:
-            return None
-    return _FITFO_PRO_NUTRITION_COACH_ID
+            try:
+                get_coaching_supabase().table("coaching_coaches").upsert(
+                    payload,
+                    on_conflict="id",
+                ).execute()
+                return _FITFO_PRO_NUTRITION_COACH_ID
+            except Exception:
+                continue
+    return None
+
+
+def _hide_fitfo_pro_from_discover(coach_id: str) -> None:
+    """Best-effort: keep the platform Pro coach out of Discover."""
+    try:
+        get_coaching_supabase().table("coaching_coaches").update(
+            {"listed_in_discover": False}
+        ).eq("id", coach_id).execute()
+    except Exception:
+        pass
 
 
 def resolve_fitfo_pro_nutrition_coach_id() -> Optional[str]:
     """Return the platform coach id used as roster owner for Pro nutrition."""
     override = (os.environ.get("FITFO_PRO_NUTRITION_COACH_ID") or "").strip()
     if override:
+        _hide_fitfo_pro_from_discover(override)
         return override
     try:
         by_id = (
@@ -756,7 +769,9 @@ def resolve_fitfo_pro_nutrition_coach_id() -> Optional[str]:
             or []
         )
         if by_id:
-            return str(by_id[0]["id"])
+            coach_id = str(by_id[0]["id"])
+            _hide_fitfo_pro_from_discover(coach_id)
+            return coach_id
         by_handle = (
             get_coaching_supabase()
             .table("coaching_coaches")
@@ -768,7 +783,9 @@ def resolve_fitfo_pro_nutrition_coach_id() -> Optional[str]:
             or []
         )
         if by_handle:
-            return str(by_handle[0]["id"])
+            coach_id = str(by_handle[0]["id"])
+            _hide_fitfo_pro_from_discover(coach_id)
+            return coach_id
         by_email = (
             get_coaching_supabase()
             .table("coaching_coaches")
@@ -780,7 +797,9 @@ def resolve_fitfo_pro_nutrition_coach_id() -> Optional[str]:
             or []
         )
         if by_email:
-            return str(by_email[0]["id"])
+            coach_id = str(by_email[0]["id"])
+            _hide_fitfo_pro_from_discover(coach_id)
+            return coach_id
     except Exception:
         pass
     return _ensure_fitfo_pro_nutrition_coach_row()

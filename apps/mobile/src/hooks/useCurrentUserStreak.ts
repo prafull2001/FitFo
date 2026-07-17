@@ -19,7 +19,7 @@ export function useCurrentUserStreak(
   completedWorkouts: CompletedWorkoutRecord[],
   userId?: string | null,
 ) {
-  const { data, isLoading } = useLeaderboard(accessToken, "streak");
+  const { data, isLoading } = useLeaderboard(accessToken, "score");
 
   return useMemo(
     () =>

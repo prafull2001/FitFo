@@ -1,42 +1,48 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Image,
-  KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   View,
 } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { Text, TextInput } from "../components/LocalizedText";
+import { Text } from "../components/LocalizedText";
 import {
   COMMUNITY_CHANNELS,
   PRIMARY_REACTIONS,
-  REACTION_EMOJI,
-  createCommunityPost,
   getCommunityChannels,
-  getCommunityEvents,
   getCommunityFeed,
   getCommunityMe,
   reactToCommunityPost,
   trackCommunity,
   type ChannelKey,
   type CommunityChannel,
-  type CommunityEvent,
   type CommunityPost,
-  type PostKind,
   type ReactionKind,
+  type WorkoutSummary,
 } from "../lib/community";
 import { F } from "../lib/fonts";
 import { getTheme, type ThemeMode } from "../theme";
+
+const GETTING_STARTED_SEEN_KEY = "fitfo.community.gettingStartedSeen";
+
+function visibleCommunityChannels(
+  channels: CommunityChannel[],
+): CommunityChannel[] {
+  return channels.filter(
+    (c) =>
+      c.key !== "getting_started" &&
+      c.key !== "questions" &&
+      c.key !== "events",
+  );
+}
 
 interface CommunityScreenProps {
   accessToken: string | null;
@@ -44,22 +50,9 @@ interface CommunityScreenProps {
   onClose: () => void;
   /** Route to the paid coaching upgrade (contextual CTAs). */
   onOpenPaywall?: () => void;
+  /** Start a tappable Workout of the Day / focus workout from a feed card. */
+  onStartWorkout?: (summary: WorkoutSummary) => void;
 }
-
-interface QuickAction {
-  label: string;
-  icon: keyof typeof Ionicons.glyphMap;
-  channel: ChannelKey;
-  kind: PostKind;
-  placeholder: string;
-}
-
-const QUICK_ACTIONS: QuickAction[] = [
-  { label: "Share a win", icon: "trophy-outline", channel: "wins", kind: "win", placeholder: "What did you hit? Drop the PR or progress 🔥" },
-  { label: "Ask a question", icon: "help-circle-outline", channel: "questions", kind: "question", placeholder: "Ask the community anything about training…" },
-  { label: "Post progress", icon: "trending-up-outline", channel: "wins", kind: "progress", placeholder: "Share an update on your progress…" },
-  { label: "Start a discussion", icon: "chatbubbles-outline", channel: "general", kind: "text", placeholder: "What's on your mind?" },
-];
 
 /** Paid benefits shown in the contextual upgrade sheet. */
 const PAID_BENEFITS: { icon: keyof typeof Ionicons.glyphMap; text: string }[] = [
@@ -84,23 +77,15 @@ function timeAgo(iso: string | null): string {
   return `${Math.floor(d / 7)}w`;
 }
 
-function roleLabel(role: string): string | null {
-  switch (role) {
-    case "staff":
-      return "FitFo";
-    case "coach":
-      return "Coach";
-    case "creator":
-      return "Creator";
-    case "moderator":
-      return "Mod";
-    default:
-      return null;
-  }
-}
-
 function compactCount(n: number): string {
-  if (n >= 1000) return `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k`;
+  if (n >= 1_000_000) {
+    const m = n / 1_000_000;
+    return `${m >= 10 ? Math.round(m) : m.toFixed(1).replace(/\.0$/, "")}M`;
+  }
+  if (n >= 1000) {
+    const k = n / 1000;
+    return `${k >= 100 ? Math.round(k) : k.toFixed(k >= 10 ? 0 : 1).replace(/\.0$/, "")}k`;
+  }
   return String(n);
 }
 
@@ -109,40 +94,35 @@ export function CommunityScreen({
   themeMode = "dark",
   onClose,
   onOpenPaywall,
+  onStartWorkout,
 }: CommunityScreenProps) {
   const theme = getTheme(themeMode);
   const styles = useMemo(() => createStyles(theme), [theme]);
   const insets = useSafeAreaInsets();
 
-  const [channels, setChannels] = useState<CommunityChannel[]>(COMMUNITY_CHANNELS);
+  const [channels, setChannels] = useState<CommunityChannel[]>(() =>
+    visibleCommunityChannels(COMMUNITY_CHANNELS),
+  );
   const [activeChannel, setActiveChannel] = useState<ChannelKey>("general");
   const [posts, setPosts] = useState<CommunityPost[]>([]);
-  const [events, setEvents] = useState<CommunityEvent[]>([]);
   const [memberCount, setMemberCount] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-
-  const [composerOpen, setComposerOpen] = useState(false);
-  const [composer, setComposer] = useState<QuickAction>(QUICK_ACTIONS[3]);
-  const [composerText, setComposerText] = useState("");
-  const [posting, setPosting] = useState(false);
+  const [feedError, setFeedError] = useState<string | null>(null);
+  const [showGettingStarted, setShowGettingStarted] = useState(false);
 
   const [upgradeOpen, setUpgradeOpen] = useState(false);
 
-  const activeMeta = channels.find((c) => c.key === activeChannel);
-  const isEvents = activeChannel === "events";
-  const isReadOnly = Boolean(activeMeta?.is_read_only);
   const didOpenTrack = useRef(false);
 
   const loadFeed = useCallback(
     async (channel: ChannelKey) => {
-      if (channel === "events") {
-        const ev = await getCommunityEvents(accessToken);
-        setEvents(ev);
+      setFeedError(null);
+      try {
+        setPosts(await getCommunityFeed(accessToken, channel));
+      } catch {
         setPosts([]);
-      } else {
-        const feed = await getCommunityFeed(accessToken, channel);
-        setPosts(feed);
+        setFeedError("Couldn't load the feed. Pull to refresh.");
       }
     },
     [accessToken],
@@ -153,14 +133,26 @@ export function CommunityScreen({
     let alive = true;
     (async () => {
       setLoading(true);
-      const [chs, me] = await Promise.all([
+      setFeedError(null);
+      const [chs, me, gettingStartedSeen] = await Promise.all([
         getCommunityChannels(accessToken),
-        getCommunityMe(accessToken),
+        getCommunityMe(accessToken).catch(() => null),
+        AsyncStorage.getItem(GETTING_STARTED_SEEN_KEY).catch(() => "1"),
       ]);
       if (!alive) return;
-      if (chs.length) setChannels(chs);
-      setMemberCount(me.total_members);
-      await loadFeed(activeChannel);
+      if (chs.length) setChannels(visibleCommunityChannels(chs));
+      if (me) setMemberCount(me.total_members);
+      const firstVisit = !gettingStartedSeen;
+      setShowGettingStarted(firstVisit);
+      if (firstVisit) {
+        void AsyncStorage.setItem(GETTING_STARTED_SEEN_KEY, "1").catch(
+          () => undefined,
+        );
+      }
+      await loadFeed(activeChannel === "getting_started" ? "general" : activeChannel);
+      if (activeChannel === "getting_started") {
+        setActiveChannel("general");
+      }
       if (!alive) return;
       setLoading(false);
       if (!didOpenTrack.current) {
@@ -186,42 +178,11 @@ export function CommunityScreen({
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
+    const me = await getCommunityMe(accessToken).catch(() => null);
+    if (me) setMemberCount(me.total_members);
     await loadFeed(activeChannel);
     setRefreshing(false);
-  }, [activeChannel, loadFeed]);
-
-  const openComposer = useCallback((action: QuickAction) => {
-    setComposer(action);
-    setComposerText("");
-    setComposerOpen(true);
-  }, []);
-
-  const submitPost = useCallback(async () => {
-    const body = composerText.trim();
-    if (!body || posting) return;
-    setPosting(true);
-    try {
-      const created = await createCommunityPost(accessToken, {
-        channel: composer.channel,
-        kind: composer.kind,
-        body,
-      });
-      setComposerOpen(false);
-      setComposerText("");
-      if (composer.channel === activeChannel) {
-        setPosts((prev) => [created, ...prev]);
-      } else {
-        await switchChannel(composer.channel);
-      }
-    } catch {
-      Alert.alert(
-        "Couldn't post",
-        "We couldn't share that just now. Check your connection and try again.",
-      );
-    } finally {
-      setPosting(false);
-    }
-  }, [accessToken, activeChannel, composer, composerText, posting, switchChannel]);
+  }, [accessToken, activeChannel, loadFeed]);
 
   const onReact = useCallback(
     async (post: CommunityPost, kind: ReactionKind) => {
@@ -271,27 +232,6 @@ export function CommunityScreen({
     onOpenPaywall?.();
   }, [accessToken, activeChannel, onOpenPaywall]);
 
-  const onPostMenu = useCallback((post: CommunityPost) => {
-    Alert.alert(post.author.name, undefined, [
-      {
-        text: "Report post",
-        style: "destructive",
-        onPress: () =>
-          Alert.alert("Thanks for the heads up", "Our team will review this post."),
-      },
-      { text: `Mute @${post.author.handle ?? "user"}`, onPress: () => {} },
-      { text: "Cancel", style: "cancel" },
-    ]);
-  }, []);
-
-  const upgradeCopy = useMemo(() => {
-    if (activeChannel === "questions")
-      return "Want Jacob & Nuno to answer your question directly?";
-    if (activeChannel === "wins")
-      return "Get a personalized program and weekly coach feedback.";
-    return "Get a personalized training program and weekly coach feedback.";
-  }, [activeChannel]);
-
   const renderPost = useCallback(
     ({ item }: { item: CommunityPost }) => (
       <PostCard
@@ -299,30 +239,18 @@ export function CommunityScreen({
         theme={theme}
         styles={styles}
         onReact={onReact}
-        onMenu={onPostMenu}
+        onStartWorkout={onStartWorkout}
       />
     ),
-    [onPostMenu, onReact, styles, theme],
+    [onReact, onStartWorkout, styles, theme],
   );
 
   const listHeader = useMemo(() => {
-    if (activeChannel === "getting_started") {
-      return <GettingStartedCard styles={styles} theme={theme} onUpgrade={openUpgrade} />;
-    }
-    return null;
-  }, [activeChannel, openUpgrade, styles, theme]);
-
-  const listFooter = useMemo(() => {
-    if (isEvents || activeChannel === "getting_started") return null;
+    if (!showGettingStarted) return null;
     return (
-      <UpgradeNudge
-        copy={upgradeCopy}
-        styles={styles}
-        theme={theme}
-        onPress={openUpgrade}
-      />
+      <GettingStartedCard styles={styles} theme={theme} onUpgrade={openUpgrade} />
     );
-  }, [activeChannel, isEvents, openUpgrade, styles, theme, upgradeCopy]);
+  }, [openUpgrade, showGettingStarted, styles, theme]);
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
@@ -340,31 +268,17 @@ export function CommunityScreen({
         <View style={styles.headerCenter}>
           <Text style={styles.headerTitle}>Community</Text>
           {memberCount != null ? (
-            <Text style={styles.headerSub}>{memberCount.toLocaleString()} members</Text>
+            <Text style={styles.headerSub} translate={false}>
+              {compactCount(memberCount)} members
+            </Text>
           ) : null}
         </View>
-        {!isReadOnly ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="New post"
-            hitSlop={10}
-            onPress={() => openComposer(QUICK_ACTIONS[3])}
-            style={styles.headerBtn}
-          >
-            <Ionicons name="create-outline" size={20} color={theme.colors.primary} />
-          </Pressable>
-        ) : (
-          <View style={styles.headerBtn} />
-        )}
+        <View style={styles.headerBtn} />
       </View>
 
       {/* Channel tabs */}
       <View style={styles.tabsWrap}>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.tabs}
-        >
+        <View style={styles.tabs}>
           {channels.map((c) => {
             const active = c.key === activeChannel;
             return (
@@ -373,13 +287,16 @@ export function CommunityScreen({
                 onPress={() => switchChannel(c.key)}
                 style={[styles.tab, active && styles.tabActive]}
               >
-                <Text style={[styles.tabText, active && styles.tabTextActive]}>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.tabText, active && styles.tabTextActive]}
+                >
                   {c.name}
                 </Text>
               </Pressable>
             );
           })}
-        </ScrollView>
+        </View>
       </View>
 
       {/* Feed */}
@@ -387,34 +304,25 @@ export function CommunityScreen({
         <View style={styles.loading}>
           <ActivityIndicator color={theme.colors.primary} size="large" />
         </View>
-      ) : isEvents ? (
-        <FlatList
-          data={events}
-          keyExtractor={(e) => e.id}
-          renderItem={({ item }) => (
-            <EventCard event={item} styles={styles} theme={theme} onUpgrade={openUpgrade} />
-          )}
-          contentContainerStyle={styles.feed}
-          ListEmptyComponent={
-            <EmptyState styles={styles} icon="calendar-outline" text="No upcoming events yet. Check back soon." />
-          }
-          refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.colors.primary} />
-          }
-        />
       ) : (
         <FlatList
           data={posts}
           keyExtractor={(p) => p.id}
           renderItem={renderPost}
           ListHeaderComponent={listHeader}
-          ListFooterComponent={listFooter}
           contentContainerStyle={styles.feed}
           ListEmptyComponent={
             <EmptyState
               styles={styles}
-              icon="chatbubbles-outline"
-              text="Be the first to post in this channel."
+              icon={
+                activeChannel === "wins" ? "trophy-outline" : "chatbubbles-outline"
+              }
+              text={
+                feedError ??
+                (activeChannel === "wins"
+                  ? "Wins show up automatically when members hit PRs, volume bests, and streak milestones."
+                  : "Nothing here yet. FitFo posts updates here — members can't post yet.")
+              }
             />
           }
           refreshControl={
@@ -422,20 +330,6 @@ export function CommunityScreen({
           }
         />
       )}
-
-      <ComposerModal
-        visible={composerOpen}
-        action={composer}
-        value={composerText}
-        posting={posting}
-        theme={theme}
-        styles={styles}
-        insets={insets}
-        onChange={setComposerText}
-        onClose={() => setComposerOpen(false)}
-        onSubmit={submitPost}
-        onPickAction={(a) => setComposer(a)}
-      />
 
       <UpgradeSheet
         visible={upgradeOpen}
@@ -474,16 +368,23 @@ function PostCard({
   theme,
   styles,
   onReact,
-  onMenu,
+  onStartWorkout,
 }: {
   post: CommunityPost;
   theme: ReturnType<typeof getTheme>;
   styles: ReturnType<typeof createStyles>;
   onReact: (post: CommunityPost, kind: ReactionKind) => void;
-  onMenu: (post: CommunityPost) => void;
+  onStartWorkout?: (summary: WorkoutSummary) => void;
 }) {
-  const label = roleLabel(post.author.role);
   const w = post.workout_summary;
+  // Explicit focus, or staff Workout of the Day cards without focus yet (pre-migration).
+  const startFocus =
+    w?.focus ||
+    (post.kind === "workout" &&
+    (post.author.role === "staff" || post.author.role === "coach")
+      ? "full_body"
+      : null);
+  const canStart = Boolean(w && startFocus && onStartWorkout);
   return (
     <View style={[styles.card, post.pinned && styles.cardPinned]}>
       <View style={styles.cardHead}>
@@ -496,17 +397,12 @@ function PostCard({
             {post.author.verified ? (
               <Ionicons name="checkmark-circle" size={14} color={theme.colors.coachAccent} />
             ) : null}
-            {label ? <Text style={styles.roleInline}>{label}</Text> : null}
-            {post.pinned ? <Text style={styles.pinnedInline}>Pinned</Text> : null}
           </View>
           <Text style={styles.metaLine} numberOfLines={1}>
             {post.author.handle ? `@${post.author.handle} · ` : ""}
             {timeAgo(post.created_at)}
           </Text>
         </View>
-        <Pressable hitSlop={10} onPress={() => onMenu(post)} style={styles.menuBtn}>
-          <Ionicons name="ellipsis-horizontal" size={16} color={theme.colors.textMuted} />
-        </Pressable>
       </View>
 
       {post.status === "answered" ? (
@@ -519,10 +415,30 @@ function PostCard({
       {post.body ? <Text style={styles.body}>{post.body}</Text> : null}
 
       {w ? (
-        <View style={styles.workoutCard}>
+        <Pressable
+          accessibilityRole={canStart ? "button" : undefined}
+          accessibilityHint={canStart ? "Starts this workout" : undefined}
+          accessibilityLabel={canStart ? `Start ${w.title ?? "workout"}` : undefined}
+          disabled={!canStart}
+          onPress={() => {
+            if (canStart && onStartWorkout && startFocus) {
+              onStartWorkout({ ...w, focus: startFocus });
+            }
+          }}
+          style={({ pressed }) => [
+            styles.workoutCard,
+            canStart && pressed ? styles.workoutCardPressed : null,
+          ]}
+        >
           <View style={styles.workoutHead}>
             <Ionicons name="barbell" size={14} color={theme.colors.primary} />
             <Text style={styles.workoutTitle}>{w.title ?? "Workout"}</Text>
+            {canStart ? (
+              <View style={styles.workoutStartPill}>
+                <Text style={styles.workoutStartLabel}>Start</Text>
+                <Ionicons name="chevron-forward" size={12} color={theme.colors.primary} />
+              </View>
+            ) : null}
           </View>
           <View style={styles.workoutStats}>
             {w.duration_min != null ? (
@@ -532,44 +448,46 @@ function PostCard({
               <WorkoutStat label="Volume" value={`${w.volume.toLocaleString()} lb`} styles={styles} />
             ) : null}
             {w.streak != null ? (
-              <WorkoutStat label="Streak" value={`🔥 ${w.streak}`} styles={styles} />
+              <WorkoutStat label="Streak" value={String(w.streak)} styles={styles} />
             ) : null}
             {w.pr ? <WorkoutStat label="PR" value={w.pr} styles={styles} /> : null}
           </View>
-        </View>
+        </Pressable>
       ) : null}
 
-      <View style={styles.reactionRow}>
-        {PRIMARY_REACTIONS.map((kind) => {
-          const count = post.reaction_counts[kind] || 0;
-          const mine = post.my_reactions.includes(kind);
-          const isWorkout = post.kind === "workout" || Boolean(post.workout_summary);
-          return (
-            <Pressable
-              key={kind}
-              onPress={() => onReact(post, kind)}
-              hitSlop={6}
-              style={[styles.reaction, mine && styles.reactionActive]}
-              accessibilityRole="button"
-              accessibilityLabel={isWorkout ? "Did it" : "React"}
-            >
-              <Text style={styles.reactionEmoji}>{REACTION_EMOJI[kind]}</Text>
-              <Text style={[styles.reactionLabel, mine && styles.reactionCountActive]}>
-                {isWorkout ? "Did it" : "React"}
-              </Text>
-              {count > 0 ? (
-                <Text style={[styles.reactionCount, mine && styles.reactionCountActive]}>
-                  {compactCount(count)}
+      {post.kind === "workout" || post.workout_summary ? (
+        <View style={styles.reactionRow}>
+          {PRIMARY_REACTIONS.map((kind) => {
+            const count = post.reaction_counts[kind] || 0;
+            const mine = post.my_reactions.includes(kind);
+            const flameColor = mine ? theme.colors.primary : theme.colors.textSecondary;
+            return (
+              <Pressable
+                key={kind}
+                onPress={() => onReact(post, kind)}
+                hitSlop={6}
+                style={[styles.reaction, mine && styles.reactionActive]}
+                accessibilityRole="button"
+                accessibilityLabel="Did it"
+              >
+                <Ionicons
+                  name={mine ? "flame" : "flame-outline"}
+                  size={15}
+                  color={flameColor}
+                />
+                <Text style={[styles.reactionLabel, mine && styles.reactionCountActive]}>
+                  Did it
                 </Text>
-              ) : null}
-            </Pressable>
-          );
-        })}
-        <View style={styles.commentPill}>
-          <Ionicons name="chatbubble-outline" size={13} color={theme.colors.textMuted} />
-          <Text style={styles.commentCount}>{compactCount(post.comment_count)}</Text>
+                {count > 0 ? (
+                  <Text style={[styles.reactionCount, mine && styles.reactionCountActive]}>
+                    {compactCount(count)}
+                  </Text>
+                ) : null}
+              </Pressable>
+            );
+          })}
         </View>
-      </View>
+      ) : null}
     </View>
   );
 }
@@ -591,82 +509,6 @@ function WorkoutStat({
   );
 }
 
-// ─── Event card ──────────────────────────────────────────────────────────────
-
-function EventCard({
-  event,
-  styles,
-  theme,
-  onUpgrade,
-}: {
-  event: CommunityEvent;
-  styles: ReturnType<typeof createStyles>;
-  theme: ReturnType<typeof getTheme>;
-  onUpgrade: () => void;
-}) {
-  const [reminded, setReminded] = useState(false);
-  const when = event.starts_at
-    ? new Date(event.starts_at).toLocaleDateString(undefined, {
-        weekday: "short",
-        month: "short",
-        day: "numeric",
-        hour: "numeric",
-        minute: "2-digit",
-      })
-    : "TBA";
-  const isLive = event.status === "live";
-  return (
-    <View style={styles.eventCard}>
-      <View style={styles.eventTopRow}>
-        <View style={[styles.eventBadge, event.access === "paid" && styles.eventBadgePaid]}>
-          <Text style={[styles.eventBadgeText, event.access === "paid" && styles.eventBadgeTextPaid]}>
-            {event.access === "paid" ? "Paid" : "Free"}
-          </Text>
-        </View>
-        {isLive ? (
-          <View style={styles.liveDot}>
-            <View style={styles.liveDotInner} />
-            <Text style={styles.liveText}>LIVE</Text>
-          </View>
-        ) : (
-          <Text style={styles.eventWhen}>{when}</Text>
-        )}
-      </View>
-      <Text style={styles.eventTitle}>{event.title}</Text>
-      {event.host_names ? (
-        <Text style={styles.eventHost}>Hosted by {event.host_names}</Text>
-      ) : null}
-      {event.description ? <Text style={styles.eventDesc}>{event.description}</Text> : null}
-      <View style={styles.eventActions}>
-        <Pressable
-          onPress={() => setReminded((r) => !r)}
-          style={[styles.eventBtn, reminded && styles.eventBtnActive]}
-        >
-          <Ionicons
-            name={reminded ? "notifications" : "notifications-outline"}
-            size={16}
-            color={reminded ? "#FFFFFF" : theme.colors.textPrimary}
-          />
-          <Text style={[styles.eventBtnText, reminded && styles.eventBtnTextActive]}>
-            {reminded ? "Reminder set" : "Remind me"}
-          </Text>
-        </Pressable>
-        {isLive ? (
-          <Pressable style={[styles.eventBtn, styles.eventBtnPrimary]}>
-            <Text style={styles.eventBtnPrimaryText}>Join now</Text>
-          </Pressable>
-        ) : null}
-      </View>
-      <Pressable style={styles.eventUpsell} onPress={onUpgrade}>
-        <Text style={styles.eventUpsellText}>
-          Join the coaching community to submit questions for this call
-        </Text>
-        <Ionicons name="arrow-forward" size={14} color={theme.colors.primary} />
-      </Pressable>
-    </View>
-  );
-}
-
 // ─── Getting started / guidelines ────────────────────────────────────────────
 
 function GettingStartedCard({
@@ -679,17 +521,17 @@ function GettingStartedCard({
   onUpgrade: () => void;
 }) {
   const rules = [
-    "Post workouts, PRs, progress, and questions.",
-    "Be supportive — everyone starts somewhere.",
-    "Keep it about training, nutrition, and consistency.",
+    "Follow General for FitFo updates and training talk.",
+    "Wins celebrate automatically from your training: PRs, streaks, and big sessions.",
+    "Cheer people on with Did it when you see a win.",
     "Community posts are not medical advice.",
   ];
   return (
     <View style={styles.guideCard}>
       <Text style={styles.guideTitle}>Welcome to the community 👋</Text>
       <Text style={styles.guideBody}>
-        A free space for every FitFo member to talk training, share wins, and stay
-        consistent together.
+        A free space to follow FitFo, cheer wins, and stay consistent together.
+        Member posting isn&apos;t open yet.
       </Text>
       {rules.map((r) => (
         <View key={r} style={styles.guideRow}>
@@ -711,32 +553,6 @@ function GettingStartedCard({
   );
 }
 
-// ─── Contextual upgrade nudge (in feed) ──────────────────────────────────────
-
-function UpgradeNudge({
-  copy,
-  styles,
-  theme,
-  onPress,
-}: {
-  copy: string;
-  styles: ReturnType<typeof createStyles>;
-  theme: ReturnType<typeof getTheme>;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable style={styles.nudge} onPress={onPress}>
-      <View style={styles.nudgeIcon}>
-        <Ionicons name="sparkles" size={15} color={theme.colors.primary} />
-      </View>
-      <View style={styles.nudgeText}>
-        <Text style={styles.nudgeTitle}>{copy}</Text>
-        <Text style={styles.nudgeSub}>See coaching →</Text>
-      </View>
-    </Pressable>
-  );
-}
-
 // ─── Empty state ─────────────────────────────────────────────────────────────
 
 function EmptyState({
@@ -753,117 +569,6 @@ function EmptyState({
       <Ionicons name={icon} size={30} color={styles.emptyIconColor.color} />
       <Text style={styles.emptyText}>{text}</Text>
     </View>
-  );
-}
-
-// ─── Composer modal ──────────────────────────────────────────────────────────
-
-function ComposerModal({
-  visible,
-  action,
-  value,
-  posting,
-  theme,
-  styles,
-  insets,
-  onChange,
-  onClose,
-  onSubmit,
-  onPickAction,
-}: {
-  visible: boolean;
-  action: QuickAction;
-  value: string;
-  posting: boolean;
-  theme: ReturnType<typeof getTheme>;
-  styles: ReturnType<typeof createStyles>;
-  insets: { top: number; bottom: number };
-  onChange: (v: string) => void;
-  onClose: () => void;
-  onSubmit: () => void;
-  onPickAction: (a: QuickAction) => void;
-}) {
-  const channelName =
-    COMMUNITY_CHANNELS.find((c) => c.key === action.channel)?.name ?? "General";
-  return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        style={styles.sheetBackdrop}
-      >
-        <Pressable style={styles.sheetDismiss} onPress={onClose} />
-        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 12) + 8 }]}>
-          <View style={styles.sheetHandle} />
-          <View style={styles.sheetHead}>
-            <Pressable hitSlop={8} onPress={onClose}>
-              <Text style={styles.sheetCancel}>Cancel</Text>
-            </Pressable>
-            <Text style={styles.sheetTitle}>New post</Text>
-            <Pressable
-              hitSlop={8}
-              onPress={onSubmit}
-              disabled={!value.trim() || posting}
-              style={[styles.sheetPost, (!value.trim() || posting) && styles.sheetPostDisabled]}
-            >
-              {posting ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
-              ) : (
-                <Text style={styles.sheetPostText}>Post</Text>
-              )}
-            </Pressable>
-          </View>
-
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.sheetKinds}
-          >
-            {QUICK_ACTIONS.map((a) => {
-              const active = a.label === action.label;
-              return (
-                <Pressable
-                  key={a.label}
-                  onPress={() => onPickAction(a)}
-                  style={[styles.kindChip, active && styles.kindChipActive]}
-                >
-                  <Ionicons
-                    name={a.icon}
-                    size={14}
-                    color={active ? "#FFFFFF" : theme.colors.textSecondary}
-                  />
-                  <Text style={[styles.kindChipText, active && styles.kindChipTextActive]}>
-                    {a.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-
-          <View style={styles.postingToRow}>
-            <Ionicons name="git-branch-outline" size={13} color={theme.colors.textMuted} />
-            <Text style={styles.postingTo}>Posting to {channelName}</Text>
-          </View>
-
-          <TextInput
-            style={styles.composerInput}
-            placeholder={action.placeholder}
-            placeholderTextColor={theme.colors.textMuted}
-            value={value}
-            onChangeText={onChange}
-            multiline
-            autoFocus
-            maxLength={1000}
-          />
-
-          {action.channel === "questions" ? (
-            <Text style={styles.composerHint}>
-              Tip: creators and coaches often answer here. Want a direct answer? Coaching
-              members get priority.
-            </Text>
-          ) : null}
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
   );
 }
 
@@ -954,15 +659,22 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 11.5,
       marginTop: 1,
     },
-    // Tabs — underline, not pill cluster
+    // Tabs — even width across the bar
     tabsWrap: {
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: theme.colors.borderSoft,
     },
-    tabs: { paddingHorizontal: 12, gap: 4 },
+    tabs: {
+      flexDirection: "row",
+      alignItems: "stretch",
+      paddingHorizontal: 4,
+    },
     tab: {
-      paddingHorizontal: 12,
-      paddingTop: 8,
+      flex: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingHorizontal: 4,
+      paddingTop: 10,
       paddingBottom: 10,
       borderBottomWidth: 2,
       borderBottomColor: "transparent",
@@ -971,7 +683,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     tabText: {
       color: theme.colors.textMuted,
       fontFamily: F.semiBold,
-      fontSize: 14,
+      fontSize: 13,
+      textAlign: "center",
     },
     tabTextActive: { color: theme.colors.textPrimary },
     // Feed
@@ -1008,23 +721,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 14,
       flexShrink: 1,
     },
-    roleInline: {
-      color: theme.colors.coachAccent,
-      fontFamily: F.bold,
-      fontSize: 11,
-    },
-    pinnedInline: {
-      color: theme.colors.primary,
-      fontFamily: F.bold,
-      fontSize: 11,
-    },
     metaLine: {
       color: theme.colors.textMuted,
       fontFamily: F.medium,
       fontSize: 12,
       marginTop: 1,
     },
-    menuBtn: { padding: 4 },
     answeredBadge: {
       flexDirection: "row",
       alignItems: "center",
@@ -1051,11 +753,26 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       backgroundColor: theme.colors.surfaceMuted,
       padding: 12,
     },
+    workoutCardPressed: {
+      opacity: 0.88,
+    },
     workoutHead: { flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 10 },
     workoutTitle: {
       color: theme.colors.textPrimary,
       fontFamily: F.bold,
       fontSize: 13.5,
+      flex: 1,
+    },
+    workoutStartPill: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 2,
+      marginLeft: "auto",
+    },
+    workoutStartLabel: {
+      color: theme.colors.primary,
+      fontFamily: F.bold,
+      fontSize: 12,
     },
     workoutStats: { flexDirection: "row", flexWrap: "wrap", gap: 18 },
     workoutStat: {},
@@ -1088,7 +805,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderColor: theme.colors.primary,
       backgroundColor: theme.mode === "dark" ? "rgba(255,111,34,0.14)" : "rgba(71,88,240,0.08)",
     },
-    reactionEmoji: { fontSize: 14, lineHeight: 18 },
     reactionLabel: {
       color: theme.colors.textSecondary,
       fontFamily: F.semiBold,
@@ -1101,111 +817,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontVariant: ["tabular-nums"],
     },
     reactionCountActive: { color: theme.colors.primary },
-    commentPill: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 4,
-      paddingHorizontal: 6,
-      paddingVertical: 4,
-      marginLeft: "auto",
-    },
-    commentCount: {
-      color: theme.colors.textMuted,
-      fontFamily: F.semiBold,
-      fontSize: 12,
-      fontVariant: ["tabular-nums"],
-    },
-    // Event card
-    eventCard: {
-      paddingHorizontal: 16,
-      paddingVertical: 16,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: theme.colors.borderSoft,
-    },
-    eventTopRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
-      marginBottom: 10,
-    },
-    eventBadge: {
-      paddingHorizontal: 9,
-      paddingVertical: 3,
-      borderRadius: 6,
-      backgroundColor: theme.colors.successSoft,
-    },
-    eventBadgePaid: { backgroundColor: theme.colors.coachAccentSoft },
-    eventBadgeText: {
-      color: theme.colors.success,
-      fontFamily: F.bold,
-      fontSize: 11,
-      letterSpacing: 0.3,
-    },
-    eventBadgeTextPaid: { color: theme.colors.coachAccent },
-    eventWhen: {
-      color: theme.colors.textSecondary,
-      fontFamily: F.semiBold,
-      fontSize: 12.5,
-    },
-    liveDot: { flexDirection: "row", alignItems: "center", gap: 5 },
-    liveDotInner: {
-      width: 8,
-      height: 8,
-      borderRadius: 4,
-      backgroundColor: theme.colors.error,
-    },
-    liveText: { color: theme.colors.error, fontFamily: F.bold, fontSize: 11, letterSpacing: 0.5 },
-    eventTitle: {
-      color: theme.colors.textPrimary,
-      fontFamily: F.display,
-      fontSize: 17,
-      lineHeight: 22,
-    },
-    eventHost: {
-      color: theme.colors.textSecondary,
-      fontFamily: F.semiBold,
-      fontSize: 13,
-      marginTop: 4,
-    },
-    eventDesc: {
-      color: theme.colors.textSecondary,
-      fontFamily: F.regular,
-      fontSize: 13.5,
-      lineHeight: 20,
-      marginTop: 8,
-    },
-    eventActions: { flexDirection: "row", gap: 10, marginTop: 14 },
-    eventBtn: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 6,
-      paddingHorizontal: 14,
-      paddingVertical: 10,
-      borderRadius: 999,
-      backgroundColor: theme.colors.surfaceMuted,
-    },
-    eventBtnActive: { backgroundColor: theme.colors.primary },
-    eventBtnText: { color: theme.colors.textPrimary, fontFamily: F.bold, fontSize: 13 },
-    eventBtnTextActive: { color: "#FFFFFF" },
-    eventBtnPrimary: { backgroundColor: theme.colors.success },
-    eventBtnPrimaryText: { color: "#FFFFFF", fontFamily: F.bold, fontSize: 13 },
-    eventUpsell: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
-      gap: 10,
-      marginTop: 14,
-      paddingTop: 12,
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: theme.colors.borderSoft,
-    },
-    eventUpsellText: {
-      flex: 1,
-      color: theme.colors.primary,
-      fontFamily: F.semiBold,
-      fontSize: 12.5,
-      lineHeight: 17,
-    },
     // Getting started
     guideCard: {
       paddingHorizontal: 16,
@@ -1253,38 +864,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       backgroundColor: theme.colors.primary,
     },
     guideCtaText: { color: "#FFFFFF", fontFamily: F.bold, fontSize: 14 },
-    // Upgrade nudge (feed)
-    nudge: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 12,
-      marginHorizontal: 16,
-      marginTop: 16,
-      paddingVertical: 14,
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: theme.colors.borderSoft,
-    },
-    nudgeIcon: {
-      width: 32,
-      height: 32,
-      borderRadius: 16,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: theme.mode === "dark" ? "rgba(255,111,34,0.18)" : "rgba(71,88,240,0.12)",
-    },
-    nudgeText: { flex: 1 },
-    nudgeTitle: {
-      color: theme.colors.textPrimary,
-      fontFamily: F.semiBold,
-      fontSize: 13.5,
-      lineHeight: 18,
-    },
-    nudgeSub: {
-      color: theme.colors.primary,
-      fontFamily: F.semiBold,
-      fontSize: 12,
-      marginTop: 2,
-    },
     // Empty
     empty: { alignItems: "center", paddingVertical: 60, gap: 12 },
     emptyIconColor: { color: theme.colors.textMuted },

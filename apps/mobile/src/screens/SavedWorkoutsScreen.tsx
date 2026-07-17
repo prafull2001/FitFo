@@ -227,7 +227,7 @@ function ResumeWorkoutRow({
                 {activeWorkout.title}
               </Text>
               <Text numberOfLines={1} style={styles.resumeWorkoutMeta} translate={false}>
-                {loggedSets}/{totalSets} Sets Logged
+                {loggedSets}/{totalSets} sets logged
               </Text>
               <View
                 style={[
@@ -2189,85 +2189,88 @@ export function SavedWorkoutsScreen({
               theme={theme}
             />
 
-            {hubBottomTab === "menu" ? (
-              <HubQuickLinksList
-                links={hubQuickLinks}
-                onSpotlightLinkMeasured={onSavedWorkoutsCardMeasured}
-                spotlightLinkId="saved_workouts"
-                theme={theme}
-                tourSpotlightsLink={tourSpotlightsSavedWorkoutsCard}
-              />
-            ) : (
-              <View style={styles.hubBottomTabPanel}>
-                {!isViewingToday && showSelectedDayEmptyCard ? (
-                  <View style={styles.dayHeroSection}>
-                    <SelectedDayEmptyCard
+            <View style={styles.hubBottomTabContent}>
+              {hubBottomTab === "menu" ? (
+                <HubQuickLinksList
+                  links={hubQuickLinks}
+                  onSpotlightLinkMeasured={onSavedWorkoutsCardMeasured}
+                  spotlightLinkId="saved_workouts"
+                  theme={theme}
+                  tourSpotlightsLink={tourSpotlightsSavedWorkoutsCard}
+                />
+              ) : (
+                <View style={styles.hubBottomTabPanel}>
+                  {!isViewingToday && showSelectedDayEmptyCard ? (
+                    <View style={styles.dayHeroSection}>
+                      <SelectedDayEmptyCard
+                        accent={accent}
+                        onAddWorkout={onAddWorkout}
+                        onOpenSavedList={onOpenSavedList}
+                        theme={theme}
+                      />
+                    </View>
+                  ) : scheduleLoadingCold ? (
+                    <FeedbackCard
+                      body="Loading your scheduled workouts."
+                      isLoading
+                      theme={theme}
+                      title="Loading schedule"
+                    />
+                  ) : scheduledError && scheduledWorkouts.length === 0 ? (
+                    <FeedbackCard
+                      actionLabel="Try Again"
+                      body={scheduledError}
+                      icon="alert-circle-outline"
+                      onAction={onRetry}
+                      theme={theme}
+                      title="Couldn't load your schedule"
+                    />
+                  ) : nextUpcomingWorkout ? (
+                    <View style={styles.hubBottomUpcomingBlock}>
+                      <WorkoutCard
+                        accent="scheduled"
+                        onOpen={() => onOpenWorkout(nextUpcomingWorkout)}
+                        onViewed={() =>
+                          onWorkoutCardViewed?.({
+                            ...getWorkoutEventContextFromRoutine(
+                              nextUpcomingWorkout,
+                              "hub_scheduled",
+                            ),
+                            cardType: "upcoming",
+                            tab: "saved",
+                          })
+                        }
+                        onRemove={
+                          nextUpcomingWorkout.scheduledWorkoutId
+                            ? () =>
+                                onUnschedule(
+                                  nextUpcomingWorkout.scheduledWorkoutId ||
+                                    nextUpcomingWorkout.id,
+                                )
+                            : undefined
+                        }
+                        onReschedule={
+                          nextUpcomingWorkout.scheduledWorkoutId
+                            ? () =>
+                                onRescheduleScheduledWorkout(nextUpcomingWorkout)
+                            : undefined
+                        }
+                        onStart={() => onStartSession(nextUpcomingWorkout)}
+                        removeLabel="Unschedule"
+                        routine={nextUpcomingWorkout}
+                        theme={theme}
+                      />
+                    </View>
+                  ) : (
+                    <HubUpcomingEmptyCard
                       accent={accent}
-                      onAddWorkout={onAddWorkout}
-                      onOpenSavedList={onOpenSavedList}
+                      onScheduleWorkout={() => onOpenScheduleWorkout()}
                       theme={theme}
                     />
-                  </View>
-                ) : scheduleLoadingCold ? (
-                  <FeedbackCard
-                    body="Loading your scheduled workouts."
-                    isLoading
-                    theme={theme}
-                    title="Loading schedule"
-                  />
-                ) : scheduledError && scheduledWorkouts.length === 0 ? (
-                  <FeedbackCard
-                    actionLabel="Try Again"
-                    body={scheduledError}
-                    icon="alert-circle-outline"
-                    onAction={onRetry}
-                    theme={theme}
-                    title="Couldn't load your schedule"
-                  />
-                ) : nextUpcomingWorkout ? (
-                  <View style={styles.hubBottomUpcomingBlock}>
-                    <WorkoutCard
-                      accent="scheduled"
-                      onOpen={() => onOpenWorkout(nextUpcomingWorkout)}
-                      onViewed={() =>
-                        onWorkoutCardViewed?.({
-                          ...getWorkoutEventContextFromRoutine(
-                            nextUpcomingWorkout,
-                            "hub_scheduled",
-                          ),
-                          cardType: "upcoming",
-                          tab: "saved",
-                        })
-                      }
-                      onRemove={
-                        nextUpcomingWorkout.scheduledWorkoutId
-                          ? () =>
-                              onUnschedule(
-                                nextUpcomingWorkout.scheduledWorkoutId ||
-                                  nextUpcomingWorkout.id,
-                              )
-                          : undefined
-                      }
-                      onReschedule={
-                        nextUpcomingWorkout.scheduledWorkoutId
-                          ? () => onRescheduleScheduledWorkout(nextUpcomingWorkout)
-                          : undefined
-                      }
-                      onStart={() => onStartSession(nextUpcomingWorkout)}
-                      removeLabel="Unschedule"
-                      routine={nextUpcomingWorkout}
-                      theme={theme}
-                    />
-                  </View>
-                ) : (
-                  <HubUpcomingEmptyCard
-                    accent={accent}
-                    onScheduleWorkout={() => onOpenScheduleWorkout()}
-                    theme={theme}
-                  />
-                )}
-              </View>
-            )}
+                  )}
+                </View>
+              )}
+            </View>
           </View>
         </View>
       ) : null}
@@ -2458,29 +2461,31 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     resumeWorkoutCopy: {
       flex: 1,
       minWidth: 0,
-      gap: 2,
+      gap: 3,
     },
     resumeWorkoutEyebrow: {
       color: theme.colors.primaryBright,
-      fontSize: 10,
+      fontSize: 9,
+      lineHeight: 11,
       fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: 1.2,
+      fontWeight: "700",
+      letterSpacing: 0.9,
       textTransform: "uppercase",
     },
     resumeWorkoutTitle: {
       color: theme.colors.textPrimary,
-      fontSize: 17,
+      fontSize: 15,
+      lineHeight: 19,
       fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: -0.35,
+      fontWeight: "700",
+      letterSpacing: -0.25,
     },
     resumeWorkoutMeta: {
-      color: theme.colors.textSecondary,
-      fontSize: 12,
+      color: theme.colors.textMuted,
+      fontSize: 11,
+      lineHeight: 14,
       fontFamily: "Satoshi-Medium",
       fontWeight: "500",
-      marginTop: 1,
     },
     resumeWorkoutMenuButton: {
       position: "absolute",
@@ -2824,15 +2829,15 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     hubQuickLinkRow: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 16,
-      paddingTop: 12,
-      paddingBottom: 18,
+      gap: 14,
+      paddingTop: 14,
+      paddingBottom: 15,
       paddingHorizontal: 6,
     },
     hubQuickLinkIcon: {
-      width: 48,
-      height: 48,
-      borderRadius: 15,
+      width: 44,
+      height: 44,
+      borderRadius: 14,
       alignItems: "center",
       justifyContent: "center",
       flexShrink: 0,
@@ -2921,7 +2926,12 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     hubBottomTabLabelActive: {
       color: theme.colors.textPrimary,
     },
+    // Keep Menu ↔ Upcoming from resizing the shell (menu is the taller tab).
+    hubBottomTabContent: {
+      height: 436,
+    },
     hubBottomTabPanel: {
+      flex: 1,
       gap: 10,
       paddingTop: 12,
     },
@@ -2953,15 +2963,15 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       gap: 8,
     },
     hubLinksList: {
-      paddingTop: 0,
-      paddingBottom: 12,
+      paddingTop: 2,
+      paddingBottom: 8,
       paddingHorizontal: 4,
     },
     hubLinksListFill: {
       flex: 1,
-      justifyContent: "space-between",
-      paddingTop: 4,
-      paddingBottom: 12,
+      justifyContent: "flex-start",
+      paddingTop: 2,
+      paddingBottom: 8,
     },
     hubIconRow: {
       flexDirection: "row",
