@@ -93,3 +93,53 @@ class RestDayLogTests(unittest.TestCase):
             rest_day_streak.log_rest_day("user-1")
         self.assertEqual(ctx.exception.code, "real_workout_exists")
         create_cw.assert_not_called()
+
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from app.routers import completed_workouts
+from app.routers.deps import require_profile_id
+from app.services.rest_day_streak import RestDayError
+
+
+def _client() -> TestClient:
+    app = FastAPI()
+    app.include_router(completed_workouts.router)
+    app.dependency_overrides[require_profile_id] = lambda: "user-1"
+    return TestClient(app)
+
+
+class RestDayRouterTests(unittest.TestCase):
+    @patch("app.routers.completed_workouts.rest_day_streak.log_rest_day")
+    def test_rest_day_ok(self, log_fn) -> None:
+        log_fn.return_value = {
+            "id": "r1",
+            "user_id": "user-1",
+            "workout_id": None,
+            "job_id": None,
+            "source_url": None,
+            "title": "Rest day",
+            "description": None,
+            "summary": "Rest day",
+            "exercises": [],
+            "workout_plan": {"title": "Rest day", "workout_type": "rest_day", "equipment": [], "blocks": [], "notes": None},
+            "notes": "rest_day",
+            "calories": None,
+            "difficulty": None,
+            "tags": ["rest_day"],
+            "average_rest_seconds": None,
+            "started_at": "2026-07-17T16:00:00+00:00",
+            "completed_at": "2026-07-17T16:00:00+00:00",
+            "created_at": None,
+            "updated_at": None,
+        }
+        res = _client().post("/completed-workouts/rest-day")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()["title"], "Rest day")
+
+    @patch("app.routers.completed_workouts.rest_day_streak.log_rest_day")
+    def test_rest_day_conflict(self, log_fn) -> None:
+        log_fn.side_effect = RestDayError("real_workout_exists", "already logged")
+        res = _client().post("/completed-workouts/rest-day")
+        self.assertEqual(res.status_code, 409)
