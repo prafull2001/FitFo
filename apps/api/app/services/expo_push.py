@@ -30,6 +30,8 @@ TRIAL_PRE_CHARGE_KIND = "trial-pre-charge-48h"
 TRIAL_CONVERTED_KIND = "trial-converted"
 V2_LAUNCH_WINBACK_KIND = "v2-launch-winback"
 V2_LAUNCH_BROADCAST_KIND = "v2-launch-broadcast"
+COACHING_FIRST_STREAM_KIND = "coaching-first-stream-coaching20"
+COACHING_ONE_WEEK_KIND = "coaching-stream-1week-offer"
 
 
 def _push_disabled() -> bool:

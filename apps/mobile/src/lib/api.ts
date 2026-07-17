@@ -764,6 +764,27 @@ export async function redeemCreatorCode(
   });
 }
 
+export interface NotificationOpenRequest {
+  kind: string;
+  promo_code?: string | null;
+}
+
+export interface NotificationOpenResponse {
+  ok: boolean;
+  recorded: boolean;
+}
+
+export async function recordNotificationOpen(
+  accessToken: string,
+  body: NotificationOpenRequest,
+): Promise<NotificationOpenResponse> {
+  return request<NotificationOpenResponse>("/notifications/events/open", {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify(body),
+  });
+}
+
 export async function redeemCreatorPass(
   accessToken: string,
   body: CreatorPassRedeemRequest,

@@ -17,6 +17,7 @@ services.user_activity. Nothing here is hardcoded.
 from __future__ import annotations
 
 import logging
+import os
 from datetime import datetime, timezone
 from typing import Any, Dict, Mapping, Optional
 
@@ -24,6 +25,7 @@ from app.services import coaching_plan_delivery, expo_push, subscription_state, 
 from app.services.coaching_launch_calendar import fire_launch_calendar_reminders
 from app.services.engagement_scheduler import fire_engagement_notifications
 from app.services.push_send_window import is_local_daytime
+from app.services.coaching_stream_funnel import fire_coaching_stream_followups
 from app.services.sms_missed_day_nudge import fire_sms_engagement_notifications
 from app.services.supabase_db import get_profile_timezone, list_expo_push_tokens_for_user
 
@@ -313,6 +315,20 @@ def start_scheduler() -> None:
         coalesce=True,
         misfire_grace_time=600,
     )
+    if (os.environ.get("COACHING_STREAM_FUNNEL_AUTO") or "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+    ):
+        sched.add_job(
+            fire_coaching_stream_followups,
+            trigger="interval",
+            minutes=30,
+            id="coaching_stream_followup",
+            max_instances=1,
+            coalesce=True,
+            misfire_grace_time=600,
+        )
     sched.add_job(
         fire_sms_engagement_notifications,
         trigger="interval",
@@ -354,8 +370,8 @@ def start_scheduler() -> None:
     _LOG.info(
         "notification scheduler started "
         "(pre_charge=15m, converted=5m, plans=5m, engagement=30m, "
-        "sms_nudge=30m, launch_calendar=15m, vc_outreach_autopilot=30m, "
-        "creator_brain_sync=6h)"
+        "coaching_stream_followup=30m, sms_nudge=30m, launch_calendar=15m, "
+        "vc_outreach_autopilot=30m, creator_brain_sync=6h)"
     )
 
 

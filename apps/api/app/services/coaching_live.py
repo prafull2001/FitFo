@@ -280,6 +280,23 @@ def _record_attendee_async(
     ).start()
 
 
+def _is_first_audience_stream(user_id: str) -> bool:
+    from app.services.coaching_stream_funnel import is_first_audience_stream
+
+    return is_first_audience_stream(user_id)
+
+
+def _enqueue_first_stream_offer(user_id: str) -> None:
+    import os
+
+    raw = (os.environ.get("COACHING_STREAM_FUNNEL_AUTO") or "").strip().lower()
+    if raw not in ("1", "true", "yes"):
+        return
+    from app.services.coaching_stream_funnel import enqueue_first_stream_offer
+
+    enqueue_first_stream_offer(user_id)
+
+
 def _mark_attendee_left(
     session_id: str,
     *,
@@ -824,7 +841,10 @@ def join_session_as_member(profile_id: str, session_id: str) -> Dict[str, Any]:
         raise ValueError("session_not_live")
     if not bool(session.get("is_public")):
         _require_live_entitlement(profile_id, str(session["coach_id"]))
+    first_stream = _is_first_audience_stream(profile_id)
     _record_attendee_async(session_id, role="audience", actor_id=profile_id)
+    if first_stream:
+        _enqueue_first_stream_offer(profile_id)
     return _join_payload(session, role="audience", actor_id=profile_id)
 
 
@@ -876,7 +896,10 @@ def join_public_session(profile_id: str, session_id: str) -> Dict[str, Any]:
     _assert_public(session)
     if derive_status(session) != "live":
         raise ValueError("session_not_live")
+    first_stream = _is_first_audience_stream(profile_id)
     _record_attendee_async(session_id, role="audience", actor_id=profile_id)
+    if first_stream:
+        _enqueue_first_stream_offer(profile_id)
     return _join_payload(session, role="audience", actor_id=profile_id)
 
 

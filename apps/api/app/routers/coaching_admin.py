@@ -734,11 +734,75 @@ def list_presale_leads(coach_id: str) -> Dict[str, Any]:
     }
 
 
+@router.get("/coaches/{coach_id}/live-sessions")
+def list_coach_live_sessions_admin(coach_id: str) -> Dict[str, Any]:
+    """Live sessions for a coach community — used by admin webinar funnel UI."""
+    from app.services.coaching_live import _list_sessions_for_community, derive_status
+
+    try:
+        rows = _list_sessions_for_community(coach_id)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to list live sessions: {exc}"
+        ) from exc
+
+    sessions: List[Dict[str, Any]] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        sessions.append(
+            {
+                "id": row.get("id"),
+                "title": row.get("title"),
+                "status": derive_status(row),
+                "is_public": bool(row.get("is_public")),
+                "scheduled_start_at": row.get("scheduled_start_at"),
+                "started_at": row.get("started_at"),
+                "ended_at": row.get("ended_at"),
+            }
+        )
+    return {"coach_id": coach_id, "sessions": sessions}
+
+
+@router.get("/coaches/{coach_id}/webinar-funnel")
+def get_coach_webinar_funnel(
+    coach_id: str,
+    session_id: str,
+) -> Dict[str, Any]:
+    """Signup vs attendance for webinar RSVPs against one live session."""
+    from app.services import coaching_webinar_funnel
+
+    sid = (session_id or "").strip()
+    if not sid:
+        raise HTTPException(status_code=400, detail="session_id is required.")
+    try:
+        return coaching_webinar_funnel.build_webinar_funnel(
+            coach_id=coach_id,
+            session_id=sid,
+        )
+    except LookupError:
+        raise HTTPException(status_code=404, detail="Live session not found.") from None
+    except PermissionError:
+        raise HTTPException(
+            status_code=403, detail="Session does not belong to this coach community."
+        ) from None
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to build webinar funnel: {exc}"
+        ) from exc
+
+
 class CoachPresaleBlastRequest(BaseModel):
     message: str = Field(min_length=1, max_length=1200)
     only_pending: bool = Field(default=True)
     dry_run: bool = Field(default=True)
     limit: Optional[int] = Field(default=None, ge=1, le=50_000)
+    source: Optional[str] = Field(default=None, max_length=64)
+    webinar_audience: Optional[str] = Field(
+        default=None,
+        description="signed_up | attended | no_show | unmatched_signups (requires session_id)",
+    )
+    session_id: Optional[str] = Field(default=None, max_length=64)
 
 
 @router.post("/coaches/{coach_id}/presale/blast")
@@ -755,7 +819,12 @@ def send_coach_presale_blast(
         raise HTTPException(status_code=400, detail="Message is required.")
 
     candidates = blast.count_candidates(
-        coach_id, only_pending=body.only_pending, limit=body.limit
+        coach_id,
+        only_pending=body.only_pending,
+        limit=body.limit,
+        source=body.source,
+        webinar_audience=body.webinar_audience,
+        session_id=body.session_id,
     )
 
     if body.dry_run:
@@ -784,6 +853,9 @@ def send_coach_presale_blast(
         message=message,
         only_pending=body.only_pending,
         limit=body.limit,
+        source=body.source,
+        webinar_audience=body.webinar_audience,
+        session_id=body.session_id,
     )
     return blast.result_to_dict(
         blast.PresaleBlastResult(
