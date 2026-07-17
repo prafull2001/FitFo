@@ -1,5 +1,6 @@
 import { useMemo } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { FitFoModal } from "../../lib/appInsets";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../LocalizedText";
@@ -45,7 +46,7 @@ export function NutritionGoalsSheet({
   const tier = targets.goal_tier ?? null;
 
   return (
-    <Modal animationType="slide" onRequestClose={onClose} transparent visible={visible}>
+    <FitFoModal animationType="slide" onRequestClose={onClose} transparent visible={visible}>
       <Pressable onPress={onClose} style={styles.backdrop}>
         <Pressable onPress={(e) => e.stopPropagation()} style={[styles.sheet, { backgroundColor: c.surface }]}>
           <View style={styles.header}>
@@ -112,7 +113,7 @@ export function NutritionGoalsSheet({
           </ScrollView>
         </Pressable>
       </Pressable>
-    </Modal>
+    </FitFoModal>
   );
 }
 

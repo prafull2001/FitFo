@@ -6,7 +6,6 @@ import { BlurView } from "expo-blur";
 import {
   Animated,
   Easing,
-  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -59,7 +58,7 @@ export function PostPaywallWelcomeModal({
   }, [iconOpacity, iconScale, visible]);
 
   return (
-    <Modal
+    <FitFoModal
       animationType="fade"
       transparent
       visible={visible}
@@ -194,7 +193,7 @@ export function PostPaywallWelcomeModal({
           </View>
         </View>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

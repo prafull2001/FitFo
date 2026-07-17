@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
+import { FitFoModal } from "../../lib/appInsets";
 import {
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -83,7 +83,7 @@ export function WorkoutTogetherInviteSheet({
   };
 
   return (
-    <Modal animationType="slide" onRequestClose={onDismiss} transparent visible={visible}>
+    <FitFoModal animationType="slide" onRequestClose={onDismiss} transparent visible={visible}>
       <View style={styles.backdrop}>
         <Pressable accessibilityRole="button" onPress={onDismiss} style={styles.backdropTap} />
         <View style={styles.sheet}>
@@ -187,7 +187,7 @@ export function WorkoutTogetherInviteSheet({
           </ScrollView>
         </View>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

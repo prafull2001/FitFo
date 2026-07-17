@@ -2,13 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   StyleSheet,
   View,
 } from "react-native";
-import { useDeviceInsets } from "../lib/appInsets";
+import { FitFoModal, useScreenInsets } from "../lib/appInsets";
 import { Text, TextInput } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import { usePostHog } from "posthog-react-native";
@@ -67,7 +66,7 @@ export function ManageProCreatorCodeModal({
   const posthog = usePostHog();
   const theme = getTheme(themeMode);
   const styles = useMemo(() => createStyles(theme), [theme]);
-  const insets = useDeviceInsets();
+  const insets = useScreenInsets();
   const [codeInput, setCodeInput] = useState("");
   const [state, setState] = useState<CreatorCodeState>({ kind: "idle" });
   const busy = state.kind === "validating";
@@ -202,7 +201,7 @@ export function ManageProCreatorCodeModal({
   }, [autoApplyInitialCode, busy, handleApply, initialCode, visible]);
 
   return (
-    <Modal
+    <FitFoModal
       animationType="fade"
       transparent
       visible={visible}
@@ -293,7 +292,7 @@ export function ManageProCreatorCodeModal({
           </Pressable>
         </Pressable>
       </KeyboardAvoidingView>
-    </Modal>
+    </FitFoModal>
   );
 }
 

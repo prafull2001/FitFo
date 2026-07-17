@@ -1,8 +1,8 @@
-import { Modal, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Text } from "../LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
-import { useDeviceInsets } from "../../lib/appInsets";
+import { FitFoModal, useScreenInsets } from "../../lib/appInsets";
 import { F } from "../../lib/fonts";
 import type { PlateUnit } from "../../lib/plateCalculator";
 import { darkColors } from "../../theme";
@@ -26,14 +26,14 @@ export function PlateCalculatorSheet({
   suggestedTotalWeight = null,
   onClose,
 }: PlateCalculatorSheetProps) {
-  const insets = useDeviceInsets();
+  const insets = useScreenInsets();
 
   if (!visible) {
     return null;
   }
 
   return (
-    <Modal animationType="slide" onRequestClose={onClose} transparent visible={visible}>
+    <FitFoModal animationType="slide" onRequestClose={onClose} transparent visible={visible}>
       <Pressable accessibilityRole="button" onPress={onClose} style={styles.backdrop}>
         <Pressable
           onPress={(event) => event.stopPropagation()}
@@ -70,7 +70,7 @@ export function PlateCalculatorSheet({
           </ScrollView>
         </Pressable>
       </Pressable>
-    </Modal>
+    </FitFoModal>
   );
 }
 

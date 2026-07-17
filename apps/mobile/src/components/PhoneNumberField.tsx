@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
+import { FitFoModal } from "../lib/appInsets";
 import {
   FlatList,
-  Modal,
   Pressable,
   StyleSheet,
   View,
@@ -100,7 +100,7 @@ export function PhoneNumberField({
         </View>
       </View>
 
-      <Modal animationType="slide" transparent visible={pickerOpen}>
+      <FitFoModal animationType="slide" transparent visible={pickerOpen}>
         <Pressable style={styles.modalBackdrop} onPress={() => setPickerOpen(false)}>
           <Pressable style={styles.modalSheet} onPress={() => undefined}>
             <Text style={styles.modalTitle}>Country code</Text>
@@ -141,7 +141,7 @@ export function PhoneNumberField({
             />
           </Pressable>
         </Pressable>
-      </Modal>
+      </FitFoModal>
     </View>
   );
 }

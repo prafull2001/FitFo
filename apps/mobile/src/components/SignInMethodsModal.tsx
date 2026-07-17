@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Modal,
   Pressable,
   StyleSheet,
   TextInput,
@@ -37,7 +36,7 @@ import {
   phoneValidationMessage,
   toE164,
 } from "../lib/phoneInput";
-import { useDeviceInsets } from "../lib/appInsets";
+import { FitFoModal, useScreenInsets } from "../lib/appInsets";
 import { getTheme, type ThemeMode } from "../theme";
 import type { AuthMethodsResponse, UserProfile } from "../types";
 
@@ -95,7 +94,7 @@ export function SignInMethodsModal({
   themeMode = "dark",
   onProfileUpdated,
 }: SignInMethodsModalProps) {
-  const insets = useDeviceInsets();
+  const insets = useScreenInsets();
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
 
@@ -442,7 +441,7 @@ export function SignInMethodsModal({
 
   return (
     <>
-      <Modal
+      <FitFoModal
         animationType="slide"
         onRequestClose={onClose}
         transparent
@@ -837,7 +836,7 @@ export function SignInMethodsModal({
             ) : null}
           </View>
         </View>
-      </Modal>
+      </FitFoModal>
 
       {mergeMethod ? (
         <AccountMergeConfirmModal

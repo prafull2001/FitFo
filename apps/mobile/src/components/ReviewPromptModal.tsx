@@ -1,5 +1,5 @@
-import { Modal, Pressable, StyleSheet, View } from "react-native";
-import { useDeviceInsets } from "../lib/appInsets";
+import { Pressable, StyleSheet, View } from "react-native";
+import { FitFoModal, useScreenInsets } from "../lib/appInsets";
 
 import { ReviewPromptCard, type ReviewPromptContext } from "./ReviewPromptCard";
 import { getTheme, type ThemeMode } from "../theme";
@@ -19,12 +19,12 @@ export function ReviewPromptModal({
   visible: boolean;
   themeMode?: ThemeMode;
 }) {
-  const insets = useDeviceInsets();
+  const insets = useScreenInsets();
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
 
   return (
-    <Modal
+    <FitFoModal
       animationType="fade"
       onRequestClose={onDismiss}
       transparent
@@ -49,7 +49,7 @@ export function ReviewPromptModal({
           />
         </View>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -12,7 +11,7 @@ import { BlurView } from "expo-blur";
 import { Text } from "../LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
-import { useDeviceInsets } from "../../lib/appInsets";
+import { FitFoModal, useScreenInsets } from "../../lib/appInsets";
 import { getRoutineDisplayTitle } from "../../lib/fitfo";
 import {
   formatTodayWorkoutSetLabel,
@@ -129,7 +128,7 @@ export function WorkoutOptionsSheet({
   const theme = getTheme(themeMode);
   const isDark = theme.mode === "dark";
   const styles = useMemo(() => createStyles(theme), [theme]);
-  const insets = useDeviceInsets();
+  const insets = useScreenInsets();
   const [step, setStep] = useState<SheetStep>(initialStep);
   const defaultQuickStartFocus = recommendedQuickStart ?? "push";
   const [selectedQuickStartFocus, setSelectedQuickStartFocus] =
@@ -554,7 +553,7 @@ export function WorkoutOptionsSheet({
   );
 
   return (
-    <Modal
+    <FitFoModal
       animationType="fade"
       onRequestClose={closeSheet}
       transparent
@@ -595,7 +594,7 @@ export function WorkoutOptionsSheet({
           </GlassSheet>
         </View>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

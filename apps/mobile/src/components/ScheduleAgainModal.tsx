@@ -4,7 +4,6 @@ import {
   useState } from "react";
 import {
   ActivityIndicator,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -171,7 +170,7 @@ export function ScheduleAgainModal({
   };
 
   return (
-    <Modal
+    <FitFoModal
       animationType="fade"
       visible={visible}
       transparent
@@ -257,7 +256,7 @@ export function ScheduleAgainModal({
           </ScrollView>
         </View>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -9,7 +8,7 @@ import {
 } from "react-native";
 import { Text, TextInput } from "../LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
-import { useDeviceInsets } from "../../lib/appInsets";
+import { FitFoModal, useScreenInsets } from "../../lib/appInsets";
 import { F } from "../../lib/fonts";
 import {
   buildWarmUpSets,
@@ -52,7 +51,7 @@ export function WarmUpCalculatorSheet({
   onInsert,
   onPromptUpgrade,
 }: WarmUpCalculatorSheetProps) {
-  const insets = useDeviceInsets();
+  const insets = useScreenInsets();
   const [targetWeightText, setTargetWeightText] = useState("");
   const [formula, setFormula] = useState<WarmUpFormulaStep[]>([...DEFAULT_WARMUP_FORMULA]);
   const [showFormulaEditor, setShowFormulaEditor] = useState(false);
@@ -140,7 +139,7 @@ export function WarmUpCalculatorSheet({
   };
 
   return (
-    <Modal animationType="slide" onRequestClose={onClose} transparent visible={visible}>
+    <FitFoModal animationType="slide" onRequestClose={onClose} transparent visible={visible}>
       <Pressable accessibilityRole="button" onPress={onClose} style={styles.backdrop}>
         <Pressable
           onPress={(event) => event.stopPropagation()}
@@ -302,7 +301,7 @@ export function WarmUpCalculatorSheet({
           </Pressable>
         </Pressable>
       </Pressable>
-    </Modal>
+    </FitFoModal>
   );
 }
 

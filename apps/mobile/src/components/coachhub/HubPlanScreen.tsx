@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Animated, Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { FitFoModal } from "../../lib/appInsets";
+import { ActivityIndicator, Animated, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../LocalizedText";
@@ -555,7 +556,7 @@ function ExerciseInfoModal({
   const translateY = anim.interpolate({ inputRange: [0, 1], outputRange: [24, 0] });
 
   return (
-    <Modal animationType="none" onRequestClose={onClose} transparent visible={visible}>
+    <FitFoModal animationType="none" onRequestClose={onClose} transparent visible={visible}>
       <Pressable onPress={onClose} style={styles.infoBackdrop}>
         <Animated.View style={{ opacity: anim, width: "100%" }}>
           <Pressable onPress={(e) => e.stopPropagation()} style={{ width: "100%" }}>
@@ -584,7 +585,7 @@ function ExerciseInfoModal({
           </Pressable>
         </Animated.View>
       </Pressable>
-    </Modal>
+    </FitFoModal>
   );
 }
 

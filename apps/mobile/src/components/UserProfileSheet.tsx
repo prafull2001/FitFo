@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { FitFoModal } from "../lib/appInsets";
 import {
   ActivityIndicator,
   Alert,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -241,7 +241,7 @@ export function UserProfileSheet({
     : "";
 
   return (
-    <Modal
+    <FitFoModal
       animationType="slide"
       onRequestClose={onClose}
       transparent
@@ -571,7 +571,7 @@ export function UserProfileSheet({
         </View>
       </View>
 
-      <Modal
+      <FitFoModal
         animationType="slide"
         onRequestClose={() => setViewingCompletedWorkout(null)}
         visible={Boolean(viewingCompletedWorkout)}
@@ -583,9 +583,9 @@ export function UserProfileSheet({
             workout={viewingCompletedWorkout}
           />
         ) : null}
-      </Modal>
+      </FitFoModal>
 
-      <Modal
+      <FitFoModal
         animationType="slide"
         onRequestClose={() => setViewingSavedRoutine(null)}
         visible={Boolean(viewingSavedRoutine)}
@@ -599,8 +599,8 @@ export function UserProfileSheet({
             viewOnly
           />
         ) : null}
-      </Modal>
-    </Modal>
+      </FitFoModal>
+    </FitFoModal>
   );
 }
 

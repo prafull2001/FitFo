@@ -1,5 +1,5 @@
-import { Linking, Modal, Pressable, StyleSheet, View } from "react-native";
-import { useDeviceInsets } from "../lib/appInsets";
+import { Linking, Pressable, StyleSheet, View } from "react-native";
+import { FitFoModal, useScreenInsets } from "../lib/appInsets";
 import { Text } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -25,7 +25,7 @@ export function CustomExerciseSuggestionModal({
   prefill = [],
   userEmail = null,
 }: CustomExerciseSuggestionModalProps) {
-  const insets = useDeviceInsets();
+  const insets = useScreenInsets();
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
 
@@ -36,7 +36,7 @@ export function CustomExerciseSuggestionModal({
   };
 
   return (
-    <Modal
+    <FitFoModal
       animationType="fade"
       onRequestClose={onDismiss}
       transparent
@@ -79,7 +79,7 @@ export function CustomExerciseSuggestionModal({
           </View>
         </View>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

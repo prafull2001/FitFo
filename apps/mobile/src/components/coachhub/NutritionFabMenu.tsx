@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef } from "react";
+import { FitFoModal } from "../../lib/appInsets";
 import {
   Animated,
   Easing,
-  Modal,
   Pressable,
   StyleSheet,
   View,
@@ -137,7 +137,7 @@ export function NutritionFabMenu({
   };
 
   return (
-    <Modal
+    <FitFoModal
       animationType="none"
       onRequestClose={onClose}
       transparent
@@ -224,7 +224,7 @@ export function NutritionFabMenu({
           </Animated.View>
         </View>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

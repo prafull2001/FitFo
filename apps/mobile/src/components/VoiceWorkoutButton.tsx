@@ -11,7 +11,6 @@ import {
   Alert,
   Animated,
   Linking,
-  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -20,7 +19,7 @@ import {
   type TextStyle,
   type ViewStyle,
 } from "react-native";
-import { useDeviceInsets } from "../lib/appInsets";
+import { FitFoModal, useScreenInsets } from "../lib/appInsets";
 import { Text } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import {
@@ -797,7 +796,7 @@ function VoiceWorkoutButtonInner({
   }, [cancelEverything, hideTrigger, open, sheetVisible]);
 
   const styles = useMemo(() => makeStyles(theme), [theme]);
-  const insets = useDeviceInsets();
+  const insets = useScreenInsets();
   const androidBottomInset = Platform.OS === "android" ? insets.bottom : 0;
 
   const isCompactSheet = sheetPresentation === "compact";
@@ -1121,7 +1120,7 @@ function VoiceWorkoutButtonInner({
       ) : null}
 
       {isCompactSheet ? (
-        <Modal
+        <FitFoModal
           animationType="fade"
           onDismiss={deliverPendingDraft}
           onRequestClose={cancelEverything}
@@ -1163,9 +1162,9 @@ function VoiceWorkoutButtonInner({
               {renderSheetBody(true)}
             </View>
           </View>
-        </Modal>
+        </FitFoModal>
       ) : (
-        <Modal
+        <FitFoModal
           animationType="slide"
           onDismiss={deliverPendingDraft}
           onRequestClose={cancelEverything}
@@ -1183,7 +1182,7 @@ function VoiceWorkoutButtonInner({
             <View style={styles.handle} />
             {renderSheetBody()}
           </View>
-        </Modal>
+        </FitFoModal>
       )}
     </>
   );

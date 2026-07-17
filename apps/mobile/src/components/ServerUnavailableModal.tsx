@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef } from "react";
+import { FitFoModal } from "../lib/appInsets";
 import { BlurView } from "expo-blur";
 import { Ionicons } from "@expo/vector-icons";
 import {
   Animated,
   Easing,
-  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -57,7 +57,7 @@ export function ServerUnavailableModal({
   }, [cardOpacity, cardScale, visible]);
 
   return (
-    <Modal
+    <FitFoModal
       animationType="fade"
       transparent
       visible={visible}
@@ -126,7 +126,7 @@ export function ServerUnavailableModal({
           </Animated.View>
         </View>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

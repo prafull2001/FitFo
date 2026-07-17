@@ -4,7 +4,6 @@ import {
   Alert,
   Animated,
   Image,
-  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -27,7 +26,7 @@ import { getBrandAccent } from "../components/WorkoutCard";
 import { useChallenges } from "../hooks/useChallenges";
 import { useFriendRequests } from "../hooks/useFriendRequests";
 import { useLeaderboard } from "../hooks/useLeaderboard";
-import { useScreenTopInset } from "../lib/appInsets";
+import { useScreenTopInset, FitFoModal } from "../lib/appInsets";
 import { fetchFriendsStreakLeaderboard, fetchReferralSummary, type ReferralSummary } from "../lib/api";
 import { formatElapsedDuration, formatLiveExerciseDetail, interpolateLiveElapsedSeconds } from "../lib/activeWorkoutPresence";
 import { resolveLiveHopInPreview } from "../lib/liveHopIn";
@@ -1123,7 +1122,7 @@ function LeaderboardUserSheet({
   const showFriendActions = Boolean(entry && !entry.is_current_user && accessToken);
 
   return (
-    <Modal
+    <FitFoModal
       animationType="slide"
       onRequestClose={onClose}
       transparent
@@ -1256,7 +1255,7 @@ function LeaderboardUserSheet({
           </View>
         ) : null}
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 
@@ -1321,7 +1320,7 @@ function LiveUserSheet({
   };
 
   return (
-    <Modal
+    <FitFoModal
       animationType="slide"
       onRequestClose={onClose}
       transparent
@@ -1465,7 +1464,7 @@ function LiveUserSheet({
           </View>
         ) : null}
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

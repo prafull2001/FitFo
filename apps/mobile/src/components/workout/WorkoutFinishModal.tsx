@@ -1,6 +1,6 @@
 import React from "react";
+import { FitFoModal } from "../../lib/appInsets";
 import {
-  Modal,
   View,
   Pressable,
   StyleSheet,
@@ -58,7 +58,7 @@ export default function WorkoutFinishModal({
   };
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onCancel}>
+    <FitFoModal visible transparent animationType="fade" onRequestClose={onCancel}>
       <Pressable style={styles.backdrop} onPress={onCancel}>
         <Pressable style={styles.modal}>
           <View style={styles.modalHeader}>
@@ -154,7 +154,7 @@ export default function WorkoutFinishModal({
           </Pressable>
         </Pressable>
       </Pressable>
-    </Modal>
+    </FitFoModal>
   );
 }
 

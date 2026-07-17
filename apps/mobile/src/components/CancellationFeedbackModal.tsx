@@ -16,7 +16,6 @@ import {
   Animated,
   Easing,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -106,7 +105,7 @@ export function CancellationFeedbackModal({
   const submitDisabled = !reason || isSubmitting;
 
   return (
-    <Modal
+    <FitFoModal
       animationType="fade"
       transparent
       visible={visible}
@@ -258,7 +257,7 @@ export function CancellationFeedbackModal({
           </Animated.View>
         </View>
       </KeyboardAvoidingView>
-    </Modal>
+    </FitFoModal>
   );
 }
 

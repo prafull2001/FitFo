@@ -1,7 +1,7 @@
 import { useMemo } from "react";
+import { FitFoModal } from "../../lib/appInsets";
 import {
   ActivityIndicator,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -68,7 +68,7 @@ export function FriendHubSheet({
   const styles = useMemo(() => createStyles(theme), [theme]);
 
   return (
-    <Modal animationType="slide" onRequestClose={onClose} transparent visible={visible}>
+    <FitFoModal animationType="slide" onRequestClose={onClose} transparent visible={visible}>
       <Pressable accessibilityRole="button" onPress={onClose} style={styles.backdrop}>
         <Pressable onPress={(event) => event.stopPropagation()} style={styles.sheet}>
           <View style={styles.handle} />
@@ -194,7 +194,7 @@ export function FriendHubSheet({
           </ScrollView>
         </Pressable>
       </Pressable>
-    </Modal>
+    </FitFoModal>
   );
 }
 

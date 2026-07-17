@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { FitFoModal } from "../../lib/appInsets";
 import {
   ActivityIndicator,
   Image,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -201,7 +201,7 @@ export function AddFriendsSheet({
   };
 
   return (
-    <Modal animationType="slide" onRequestClose={onClose} transparent visible={visible}>
+    <FitFoModal animationType="slide" onRequestClose={onClose} transparent visible={visible}>
       <View style={styles.backdrop}>
         <Pressable accessibilityRole="button" onPress={onClose} style={styles.backdropTap} />
         <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
@@ -294,7 +294,7 @@ export function AddFriendsSheet({
           </ScrollView>
         </View>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

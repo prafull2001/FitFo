@@ -16,7 +16,6 @@ import {
   Keyboard,
   KeyboardAvoidingView,
   Linking,
-  Modal,
   NativeScrollEvent,
   NativeSyntheticEvent,
   PanResponder,
@@ -31,7 +30,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useStatusBarInset } from "../lib/appInsets";
+import { useStatusBarInset, FitFoModal } from "../lib/appInsets";
 import { Text, TextInput } from "../components/LocalizedText";
 import { PRIVACY_URL, TERMS_URL } from "../lib/legal";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
@@ -2218,7 +2217,7 @@ function ThemePreferenceModal({
   const isDarkModeSelected = themeMode === "dark";
 
   return (
-    <Modal
+    <FitFoModal
       animationType="fade"
       transparent
       visible={visible}
@@ -2274,7 +2273,7 @@ function ThemePreferenceModal({
           />
         </View>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

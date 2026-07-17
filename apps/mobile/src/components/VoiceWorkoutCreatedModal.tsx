@@ -1,5 +1,4 @@
 import {
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -43,7 +42,7 @@ export function VoiceWorkoutCreatedModal({
   const hasRecoveryWarning = warnings.some(isRecoveryWarning);
 
   return (
-    <Modal
+    <FitFoModal
       animationType="fade"
       onRequestClose={onDismiss}
       transparent
@@ -148,7 +147,7 @@ export function VoiceWorkoutCreatedModal({
           </Pressable>
         </View>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

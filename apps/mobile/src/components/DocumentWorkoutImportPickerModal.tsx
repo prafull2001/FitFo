@@ -1,8 +1,8 @@
 import { useMemo } from "react";
-import { Modal, Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
-import { useDeviceInsets } from "../lib/appInsets";
+import { FitFoModal, useScreenInsets } from "../lib/appInsets";
 import { F } from "../lib/fonts";
 import { getTheme, type ThemeMode } from "../theme";
 import { Text } from "./LocalizedText";
@@ -45,10 +45,10 @@ export function DocumentWorkoutImportPickerModal({
 }: DocumentWorkoutImportPickerModalProps) {
   const theme = getTheme(themeMode);
   const styles = useMemo(() => createStyles(theme), [theme]);
-  const insets = useDeviceInsets();
+  const insets = useScreenInsets();
 
   return (
-    <Modal animationType="slide" transparent visible={visible} onRequestClose={onClose}>
+    <FitFoModal animationType="slide" transparent visible={visible} onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <Pressable accessibilityLabel="Dismiss" onPress={onClose} style={styles.backdropTap} />
         <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 12) }]}>
@@ -100,7 +100,7 @@ export function DocumentWorkoutImportPickerModal({
           </View>
         </View>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

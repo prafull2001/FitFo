@@ -1,6 +1,6 @@
 import { useMemo } from "react";
-import { Modal, Platform, Pressable, StyleSheet, View } from "react-native";
-import { useDeviceInsets } from "../../lib/appInsets";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
+import { FitFoModal, useScreenInsets } from "../../lib/appInsets";
 import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../LocalizedText";
@@ -44,10 +44,10 @@ export function ChatMediaPickerModal({
 }: ChatMediaPickerModalProps) {
   const theme = getTheme(themeMode);
   const styles = useMemo(() => createStyles(theme), [theme]);
-  const insets = useDeviceInsets();
+  const insets = useScreenInsets();
 
   return (
-    <Modal animationType="fade" transparent visible={visible} onRequestClose={onClose}>
+    <FitFoModal animationType="fade" transparent visible={visible} onRequestClose={onClose}>
       <Pressable accessibilityLabel="Dismiss" onPress={onClose} style={styles.backdrop}>
         <Pressable
           onPress={(event) => event.stopPropagation()}
@@ -98,7 +98,7 @@ export function ChatMediaPickerModal({
           </View>
         </Pressable>
       </Pressable>
-    </Modal>
+    </FitFoModal>
   );
 }
 

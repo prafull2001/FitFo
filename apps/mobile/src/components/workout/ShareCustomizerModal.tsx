@@ -10,7 +10,6 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
-  Modal,
   Pressable,
   StyleSheet,
   useWindowDimensions,
@@ -38,7 +37,7 @@ import {
   type ShareFieldId,
   type ShareTemplateId,
 } from "../../lib/workoutShareTemplates";
-import { useDeviceInsets } from "../../lib/appInsets";
+import { FitFoModal, useScreenInsets } from "../../lib/appInsets";
 import { pickShareCardPhoto } from "../../lib/pickShareCardPhoto";
 import type { ActiveExercisePreview } from "../../types";
 import {
@@ -91,7 +90,7 @@ export function ShareCustomizerModal({
   onPromptUpgrade,
   onShare,
 }: ShareCustomizerModalProps) {
-  const insets = useDeviceInsets();
+  const insets = useScreenInsets();
   const { width } = useWindowDimensions();
   const carouselRef = useRef<FlatList<(typeof WORKOUT_SHARE_TEMPLATES)[number]>>(null);
   const captureRefs = useRef<Record<ShareTemplateId, View | null>>({
@@ -307,7 +306,7 @@ export function ShareCustomizerModal({
   const busy = isSharing || localSharing;
 
   return (
-    <Modal
+    <FitFoModal
       animationType="slide"
       onRequestClose={() => {
         if (!busy) {
@@ -599,7 +598,7 @@ export function ShareCustomizerModal({
         visible={editorVisible}
         visibleFields={visibleFields}
       />
-    </Modal>
+    </FitFoModal>
   );
 }
 

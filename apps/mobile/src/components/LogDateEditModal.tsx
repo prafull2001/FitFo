@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -14,7 +13,7 @@ import { Text } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
 import { MonthCalendarPicker } from "./MonthCalendarPicker";
-import { useDeviceInsets } from "../lib/appInsets";
+import { FitFoModal, useScreenInsets } from "../lib/appInsets";
 import { toIsoDate } from "../lib/workoutCalendarDates";
 import { F } from "../lib/fonts";
 import { getTheme, type ThemeMode } from "../theme";
@@ -109,7 +108,7 @@ export function LogDateEditModal({
   workoutTitle,
   mode = "full",
 }: LogDateEditModalProps) {
-  const insets = useDeviceInsets();
+  const insets = useScreenInsets();
   const theme = getTheme(themeMode);
   const styles = useMemo(() => createStyles(theme), [theme]);
   const isDateOnly = mode === "dateOnly";
@@ -199,7 +198,7 @@ export function LogDateEditModal({
   };
 
   return (
-    <Modal
+    <FitFoModal
       animationType="slide"
       onRequestClose={isSaving ? undefined : onCancel}
       presentationStyle={Platform.OS === "ios" ? "pageSheet" : "fullScreen"}
@@ -334,7 +333,7 @@ export function LogDateEditModal({
           </Pressable>
         </View>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

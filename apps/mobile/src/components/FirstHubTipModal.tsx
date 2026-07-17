@@ -6,7 +6,6 @@ import { BlurView } from "expo-blur";
 import {
   Animated,
   Easing,
-  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -66,7 +65,7 @@ export function FirstHubTipModal({
   }, [iconOpacity, iconScale, visible]);
 
   return (
-    <Modal
+    <FitFoModal
       animationType="fade"
       transparent
       visible={visible}
@@ -142,7 +141,7 @@ export function FirstHubTipModal({
           </View>
         </View>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

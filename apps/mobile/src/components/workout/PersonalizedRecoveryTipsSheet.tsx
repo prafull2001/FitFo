@@ -1,4 +1,5 @@
-import { Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
+import { FitFoModal } from "../../lib/appInsets";
 import { Text } from "../LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -80,7 +81,7 @@ export function PersonalizedRecoveryTipsSheet({
   }
 
   return (
-    <Modal animationType="slide" onRequestClose={onClose} transparent visible={visible}>
+    <FitFoModal animationType="slide" onRequestClose={onClose} transparent visible={visible}>
       <View style={styles.backdrop}>
         <Pressable accessibilityRole="button" onPress={onClose} style={StyleSheet.absoluteFill} />
         <View style={[styles.sheet, { maxHeight: sheetMaxHeight }]}>
@@ -145,7 +146,7 @@ export function PersonalizedRecoveryTipsSheet({
           </ScrollView>
         </View>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

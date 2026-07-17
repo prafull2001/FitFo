@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
-  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -15,7 +14,7 @@ import Svg, { Circle } from "react-native-svg";
 
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
-import { useScreenTopInset } from "../../lib/appInsets";
+import { useScreenTopInset, FitFoModal } from "../../lib/appInsets";
 import { getTheme, type ThemeMode } from "../../theme";
 import { useAppleHealth } from "../../hooks/useAppleHealth";
 import { useCoachingBottomNavHeight } from "../../lib/tabBarLayout";
@@ -805,7 +804,7 @@ export function HubNutritionScreen({
         visible={loggingOpen}
       />
 
-      <Modal
+      <FitFoModal
         animationType="fade"
         onRequestClose={() => setConfirmMeal(null)}
         transparent
@@ -841,7 +840,7 @@ export function HubNutritionScreen({
             </Pressable>
           </Pressable>
         </Pressable>
-      </Modal>
+      </FitFoModal>
     </View>
   );
 }

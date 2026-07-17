@@ -2,7 +2,6 @@ import { useState, useEffect, useRef, type ReactNode } from "react";
 import {
   ActivityIndicator,
   Linking,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -12,7 +11,7 @@ import {
 import { Text } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import { usePostHog } from "posthog-react-native";
-import { useScreenTopInset } from "../lib/appInsets";
+import { useScreenTopInset, FitFoModal } from "../lib/appInsets";
 
 import { AppleHealthCard } from "../components/AppleHealthCard";
 import { CalendarSyncCard } from "../components/CalendarSyncCard";
@@ -583,7 +582,7 @@ export function SettingsScreen({
       </ScrollView>
 
       {/* Language picker modal */}
-      <Modal
+      <FitFoModal
         animationType="fade"
         onRequestClose={() => {
           if (!isLanguageUpdating) {
@@ -677,7 +676,7 @@ export function SettingsScreen({
             </View>
           </View>
         </View>
-      </Modal>
+      </FitFoModal>
 
       <DeleteAccountConfirmModal
         visible={isDeleteModalOpen}

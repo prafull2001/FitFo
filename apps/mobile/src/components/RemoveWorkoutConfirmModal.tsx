@@ -7,7 +7,6 @@ import {
   ActivityIndicator,
   Animated,
   Easing,
-  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -66,7 +65,7 @@ export function RemoveWorkoutConfirmModal({
   const showTitle = trimmedTitle.length > 0 && trimmedTitle.toLowerCase() !== "custom draft";
 
   return (
-    <Modal
+    <FitFoModal
       animationType="fade"
       transparent
       visible={visible}
@@ -152,7 +151,7 @@ export function RemoveWorkoutConfirmModal({
           </Animated.View>
         </View>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
+import { FitFoModal } from "../../lib/appInsets";
 import {
   Animated,
-  Modal,
   Pressable,
   StyleSheet,
   View,
@@ -55,7 +55,7 @@ export function WorkoutPreviewExerciseMenu({
   };
 
   return (
-    <Modal
+    <FitFoModal
       animationType="none"
       transparent
       visible={visible}
@@ -151,7 +151,7 @@ export function WorkoutPreviewExerciseMenu({
           </Pressable>
         </Animated.View>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

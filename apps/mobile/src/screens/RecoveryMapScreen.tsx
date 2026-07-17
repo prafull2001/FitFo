@@ -4,7 +4,6 @@ import {
   useState } from "react";
 import {
   Alert,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -37,7 +36,7 @@ import {
 } from "../lib/customProgram";
 import { formatScheduleDateLabel } from "../lib/scheduleTime";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
-import { useScreenTopInset } from "../lib/appInsets";
+import { useScreenTopInset, FitFoModal } from "../lib/appInsets";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   RECOVERY_MUSCLES,
@@ -709,7 +708,7 @@ function ProgramFeedbackModal({
   const styles = createFeedbackStyles(theme);
 
   return (
-    <Modal
+    <FitFoModal
       animationType="fade"
       transparent
       visible={visible}
@@ -772,7 +771,7 @@ function ProgramFeedbackModal({
           </View>
         </View>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 
@@ -1108,7 +1107,7 @@ function RecoveryDemandStatusModal({
   }, [visible]);
 
   return (
-    <Modal
+    <FitFoModal
       animationType="fade"
       transparent
       visible={visible}
@@ -1219,7 +1218,7 @@ function RecoveryDemandStatusModal({
           </ScrollView>
         </Pressable>
       </Pressable>
-    </Modal>
+    </FitFoModal>
   );
 }
 
@@ -1240,7 +1239,7 @@ function RecoveryStatePickerModal({
   const styles = createStatePickerStyles(theme);
 
   return (
-    <Modal
+    <FitFoModal
       animationType="slide"
       transparent
       visible={muscle != null}
@@ -1303,7 +1302,7 @@ function RecoveryStatePickerModal({
           </View>
         </View>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

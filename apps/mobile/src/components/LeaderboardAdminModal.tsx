@@ -1,4 +1,5 @@
-import { Modal, Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
+import { FitFoModal } from "../lib/appInsets";
 import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "./LocalizedText";
@@ -88,7 +89,7 @@ export function LeaderboardAdminModal({
   const styles = createStyles(theme);
 
   return (
-    <Modal animationType="fade" onRequestClose={onClose} transparent visible={visible}>
+    <FitFoModal animationType="fade" onRequestClose={onClose} transparent visible={visible}>
       <View style={styles.backdrop}>
         <Pressable
           accessibilityLabel="Close admin roster"
@@ -123,7 +124,7 @@ export function LeaderboardAdminModal({
           </View>
         </View>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

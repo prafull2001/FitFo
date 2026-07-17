@@ -11,7 +11,6 @@ import {
   AppState,
   InteractionManager,
   Linking,
-  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -26,9 +25,10 @@ import {
 } from "react-native-safe-area-context";
 import {
   AppShellInsetsProvider,
+  AppScreenFrame,
   DeviceInsetsProvider,
-  ModalScreenChrome,
-  resolveStatusBarInset,
+  FitFoModal,
+  resolveShellTopInset,
   resolveScreenBottomInset,
 } from "./src/lib/appInsets";
 import { Ionicons } from "@expo/vector-icons";
@@ -944,12 +944,9 @@ export default function App() {
     Math.min(176, Math.max(120, windowWidth * 0.38)),
   );
   // Top padding for tab branches whose screens are also hosted inside hub
-  // sheets (Logs, Recovery). Android's root SafeAreaView reserves the status
-  // bar globally — only iOS needs this hook-free top inset here.
-  const screenTopInset =
-    Platform.OS === "ios"
-      ? resolveStatusBarInset(initialWindowMetrics?.insets.top ?? 0)
-      : 0;
+  // sheets (Logs, Recovery). Android chrome is global via AppScreenFrame +
+  // root SafeAreaView — only iOS needs extra top inset here.
+  const screenTopInset = resolveShellTopInset();
   const screenBottomInset = resolveScreenBottomInset();
   const loadingScreenStyle = useMemo(
     () => [
@@ -10607,7 +10604,7 @@ export default function App() {
       >
       <AppShellInsetsProvider>
       <StatusBar style={themeMode === "dark" ? "light" : "dark"} />
-      <View style={styles.appShell}>
+      <AppScreenFrame style={styles.appShell}>
         {appVersionGate === "blocked" ? (
           <UpdateRequiredScreen themeMode={themeMode} />
         ) : appVersionGate === "checking" ||
@@ -10840,22 +10837,20 @@ export default function App() {
                     unreadCount={communityUnreadCount}
                   />
                 ) : null}
-                <Modal
+                <FitFoModal
                   animationType="slide"
                   onRequestClose={() => setIsCommunityVisible(false)}
                   presentationStyle="fullScreen"
                   visible={isCommunityVisible}
                 >
-                  <ModalScreenChrome>
-                    <CommunityScreen
-                      accessToken={accessToken}
-                      themeMode={themeMode}
-                      onClose={() => setIsCommunityVisible(false)}
-                      onOpenPaywall={handleOpenCommunityUpgrade}
-                      onStartWorkout={handleStartCommunityWorkout}
-                    />
-                  </ModalScreenChrome>
-                </Modal>
+                  <CommunityScreen
+                    accessToken={accessToken}
+                    themeMode={themeMode}
+                    onClose={() => setIsCommunityVisible(false)}
+                    onOpenPaywall={handleOpenCommunityUpgrade}
+                    onStartWorkout={handleStartCommunityWorkout}
+                  />
+                </FitFoModal>
                 {isSettingsVisible && currentUser ? (
                   <View style={styles.fullScreenOverlay}>
                     <SettingsScreen
@@ -11116,7 +11111,7 @@ export default function App() {
             themeMode={themeMode}
           />
         )}
-      </View>
+      </AppScreenFrame>
 
       <HubQuickAccessModal
         onClose={() => setViewingWorkoutLogsSessionId(null)}
@@ -11741,13 +11736,13 @@ export default function App() {
         workoutOptions={scheduleWorkoutOptions}
       />
 
-      <Modal
+      <FitFoModal
         animationType="slide"
         onRequestClose={handleDismissUpgradePaywall}
         presentationStyle="fullScreen"
         visible={isUpgradePaywallVisible}
       >
-        <ModalScreenChrome style={styles.upgradePaywallOverlay}>
+        <View style={styles.upgradePaywallOverlay}>
           <PaywallScreen
             error={revenueCat.error}
             isLoading={revenueCat.isLoading}
@@ -11761,8 +11756,8 @@ export default function App() {
             reasonKey={upgradePromptKey}
             themeMode={themeMode}
           />
-        </ModalScreenChrome>
-      </Modal>
+        </View>
+      </FitFoModal>
     </AppShellInsetsProvider>
     </SafeAreaView>
     </DeviceInsetsProvider>

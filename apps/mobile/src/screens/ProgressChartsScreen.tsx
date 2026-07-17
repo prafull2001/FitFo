@@ -10,7 +10,6 @@ import {
   } from "react";
 import {
   ActivityIndicator,
-  Modal,
   PanResponder,
   Pressable,
   ScrollView,
@@ -22,7 +21,7 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { augmentWeightEntriesWithProfile } from "../lib/athleteBodyMetrics";
 import { useCurrentUserStreak } from "../hooks/useCurrentUserStreak";
-import { useScreenTopInset } from "../lib/appInsets";
+import { useScreenTopInset, FitFoModal } from "../lib/appInsets";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { getTheme, type ThemeMode } from "../theme";
 import type {
@@ -2087,7 +2086,7 @@ function AddWeightPointModal({
   }, [visible]);
 
   return (
-    <Modal animationType="fade" transparent visible={visible} onRequestClose={onClose}>
+    <FitFoModal animationType="fade" transparent visible={visible} onRequestClose={onClose}>
       <View style={styles.modalOverlay}>
         <View style={styles.modalCard}>
           <Pressable onPress={onClose} style={styles.modalCloseButton}>
@@ -2153,7 +2152,7 @@ function AddWeightPointModal({
           </Pressable>
         </View>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 
@@ -2708,7 +2707,7 @@ export function StrengthProgressionSection({
       ) : null}
 
       {/* Exercise picker modal */}
-      <Modal animationType="slide" transparent visible={pickerOpen} onRequestClose={() => setPickerOpen(false)}>
+      <FitFoModal animationType="slide" transparent visible={pickerOpen} onRequestClose={() => setPickerOpen(false)}>
         <View style={s.modalOuter}>
           <Pressable style={s.modalBackdrop} onPress={() => setPickerOpen(false)} />
           <View style={s.modalSheet}>
@@ -2735,7 +2734,7 @@ export function StrengthProgressionSection({
             </ScrollView>
           </View>
         </View>
-      </Modal>
+      </FitFoModal>
     </View>
   );
 }

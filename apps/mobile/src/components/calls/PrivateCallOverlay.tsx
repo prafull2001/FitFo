@@ -1,12 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Modal,
-  Pressable,
-  StyleSheet,
-  View,
-} from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useScreenTopInset, useScreenBottomInset, FitFoModal } from "../../lib/appInsets";
 import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../LocalizedText";
@@ -54,7 +47,8 @@ export function PrivateCallOverlay({
 }: PrivateCallOverlayProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
-  const insets = useSafeAreaInsets();
+  const topInset = useScreenTopInset(12);
+  const bottomInset = useScreenBottomInset(16);
   const status = call?.status || "none";
   const visible = Boolean(call && status !== "none");
 
@@ -67,8 +61,8 @@ export function PrivateCallOverlay({
     status === "canceled";
 
   return (
-    <Modal animationType="slide" presentationStyle="fullScreen" visible>
-      <View style={[styles.root, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 16 }]}>
+    <FitFoModal animationType="slide" presentationStyle="fullScreen" visible>
+      <View style={[styles.root, { paddingTop: topInset, paddingBottom: bottomInset }]}>
         {status === "active" && join ? (
           <PrivateCallSession
             ending={busy}
@@ -143,7 +137,7 @@ export function PrivateCallOverlay({
           </View>
         )}
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 
