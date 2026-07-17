@@ -943,10 +943,20 @@ export default function App() {
   // Top padding for tab branches whose screens are also hosted inside hub
   // sheets (Logs, Recovery) — those screens can't bake the inset in themselves.
   // App sits above SafeAreaProvider, so use the hook-free resolver (status bar
-  // height is static); Android's root SafeAreaView already pads top.
-  const screenTopInset =
-    Platform.OS === "ios" ? resolveStatusBarInset(0) : 0;
+  // height is static); vertical safe area is per-screen on Android.
+  const screenTopInset = resolveStatusBarInset(
+    initialWindowMetrics?.insets.top ?? 0,
+  );
   const screenBottomInset = resolveScreenBottomInset();
+  const loadingScreenStyle = useMemo(
+    () => [
+      {
+        paddingTop: screenTopInset,
+        paddingBottom: screenBottomInset,
+      },
+    ],
+    [screenBottomInset, screenTopInset],
+  );
   // Fitfo is dark-only. The mode stays fixed so colors are consistent app-wide.
   const themeMode: ThemeMode = "dark";
   // Measurement-unit preference is hydrated from AsyncStorage on launch (set
@@ -955,7 +965,7 @@ export default function App() {
   const [unitSystem, setUnitSystem] =
     useState<MeasurementUnitSystem>("imperial");
   const [fontsLoaded, fontError] = useFonts({
-    // Body family — Satoshi (Fontshare OTF in assets/satoshi/).
+    // Body family — Satoshi (Fontshare TTF; matches expo-font native embed).
     ...SATOSHI_FONT_ASSETS,
     // Display family — Clash Display (Fontshare). Used for hero headlines.
     "ClashDisplay-Medium": require("./assets/fonts/ClashDisplay-Medium.ttf"),
@@ -9944,7 +9954,7 @@ export default function App() {
     }
 
     return (
-      <View style={styles.loadingScreen}>
+      <View style={[styles.loadingScreen, ...loadingScreenStyle]}>
         <Text style={styles.loadingBody}>
           This screen did not load. Go back to Workouts to continue.
         </Text>
@@ -10579,15 +10589,7 @@ export default function App() {
     >
       <DeviceInsetsProvider>
       <SafeAreaView
-        edges={
-          // Android: consume status + nav bars here so tab screens don't draw
-          // under system chrome. AppShellInsetsProvider zeros top/bottom in
-          // context so scroll padding isn't applied twice.
-          // iOS top is per-screen (hub is edge-to-edge; profile/auth add their own).
-          Platform.OS === "android"
-            ? ["top", "left", "right", "bottom"]
-            : ["left", "right"]
-        }
+        edges={["left", "right"]}
         style={styles.safeArea}
       >
       <AppShellInsetsProvider>
@@ -10602,7 +10604,7 @@ export default function App() {
         (userPastOnboarding &&
           v2MigrationState === "unknown" &&
           !v2MigrationTimedOut) ? (
-          <View style={styles.loadingScreen}>
+          <View style={[styles.loadingScreen, ...loadingScreenStyle]}>
             <FitfoLoadingAnimation
               caption="LOADING"
               label="FitFo is loading"
@@ -10748,17 +10750,7 @@ export default function App() {
               themeMode={themeMode}
             />
           ) : isBillingCheckPending && !hasAppAccess ? (
-            <View
-              style={[
-                styles.loadingScreen,
-                Platform.OS === "android"
-                  ? {
-                      marginBottom: -screenBottomInset,
-                      paddingBottom: screenBottomInset,
-                    }
-                  : null,
-              ]}
-            >
+            <View style={[styles.loadingScreen, ...loadingScreenStyle]}>
               <FitfoLoadingAnimation
                 caption="checking access"
                 label="Getting your account ready"
@@ -10770,7 +10762,7 @@ export default function App() {
                 <View
                   style={[
                     styles.billingCheckActions,
-                    { paddingBottom: Platform.OS === "android" ? 8 : screenBottomInset },
+                    { paddingBottom: screenBottomInset },
                   ]}
                 >
                   <Text style={styles.billingCheckHint}>
@@ -10912,7 +10904,7 @@ export default function App() {
                 {isReferralsVisible ? (
                   <View style={styles.fullScreenOverlay}>
                     {!accessToken ? (
-                      <View style={styles.loadingScreen}>
+                      <View style={[styles.loadingScreen, ...loadingScreenStyle]}>
                         <ActivityIndicator color={theme.colors.primary} size="large" />
                       </View>
                     ) : (

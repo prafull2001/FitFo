@@ -103,9 +103,13 @@ import WorkoutRestOverlay from "../components/workout/WorkoutRestOverlay";
 import {
   adjustRestEndAtMs,
   computeRestEndAtMs,
+  computeRestRemainingSeconds,
   computeRestTotalSeconds,
+  deriveRestStartedAtMs,
+  isRestTimerActive,
   resolveRestSecondsAfterLoggedSet,
   resolveRestTimerNowMs,
+  shiftRestTiming,
 } from "../components/workout/workoutRestTimer";
 import WorkoutEditSheet from "../components/workout/WorkoutEditSheet";
 import ExerciseOptionsSheet from "../components/workout/ExerciseOptionsSheet";
@@ -244,10 +248,10 @@ function deriveLiveActivityProgress(
   const nextSetCandidate = currentSetIndex + 1;
   const nextSet = nextSetCandidate < totalSets ? nextSetCandidate + 1 : null;
 
-  const referenceNow =
-    isPaused && pausedAtWallMs != null ? pausedAtWallMs : Date.now();
-  const isResting =
-    restEndAtMs != null && restEndAtMs > referenceNow;
+  const isResting = isRestTimerActive(restEndAtMs, Date.now(), {
+    isPaused,
+    pausedAtWallMs,
+  });
   const restEndAt = isResting ? restEndAtMs : null;
 
   return {
@@ -323,9 +327,9 @@ export function ActiveWorkoutScreen({
   const { isPro, promptUpgrade } = useEntitlements();
   const coachDisplayName = "Coach";
   const topInset = useScreenTopInset(0);
-  // Android draws under the system nav bar (OS-enforced edge-to-edge on API 35+),
-  // so reserve that strip as dead space here — otherwise the card's Log/Skip/Back
-  // buttons sit under the gesture bar. iOS handled by the app-root SafeAreaView.
+  // Android edge-to-edge draws under the system nav bar (API 35+), so reserve
+  // that strip here — otherwise the card's Log/Skip/Back buttons sit under the
+  // gesture bar.
   const androidBottomInset = Platform.OS === "android" ? insets.bottom : 0;
   const preferredWeightUnit: "lb" | "kg" = weightUnitForSystem(unitSystem);
 
@@ -529,7 +533,11 @@ export function ActiveWorkoutScreen({
   // that absolute deadline into the local overlay without restarting it.
   useEffect(() => {
     const endAtMs = session.restEndAtMs ?? null;
-    if (endAtMs == null || endAtMs <= Date.now()) {
+    const pauseOptions = {
+      isPaused: pausedAtWallMs != null,
+      pausedAtWallMs,
+    };
+    if (!isRestTimerActive(endAtMs, Date.now(), pauseOptions)) {
       setRestState(null);
       return;
     }
@@ -537,17 +545,21 @@ export function ActiveWorkoutScreen({
     if (!nextCursor) return;
     setRestState((current) => {
       if (current?.endAtMs === endAtMs) return current;
-      const startedAt = current?.startedAt ?? Date.now();
+      const effectiveNow = resolveRestTimerNowMs(Date.now(), pauseOptions);
+      const targetSeconds =
+        current?.targetSeconds ??
+        Math.max(1, computeRestRemainingSeconds(endAtMs, effectiveNow));
+      const startedAt = deriveRestStartedAtMs(endAtMs, targetSeconds);
       restPeriodIdRef.current += 1;
       return {
-        targetSeconds: computeRestTotalSeconds(startedAt, endAtMs),
+        targetSeconds,
         startedAt,
         endAtMs,
         id: restPeriodIdRef.current,
         nextCursor: current?.nextCursor ?? nextCursor,
       };
     });
-  }, [session.restEndAtMs]);
+  }, [pausedAtWallMs, session.restEndAtMs]);
 
   // Flush latest local progress to disk as soon as the app leaves the
   // foreground — closes the gap where a kill lands before parent state updates.
@@ -586,15 +598,21 @@ export function ActiveWorkoutScreen({
       if (wallMs != null) {
         const delta = Math.max(0, Date.now() - wallMs);
         setPausedAccumulatorMs((accum) => accum + delta);
-        setRestState((current) =>
-          current
-            ? {
-                ...current,
-                startedAt: current.startedAt + delta,
-                endAtMs: current.endAtMs + delta,
-              }
-            : current,
-        );
+        setRestState((current) => {
+          if (!current) {
+            return current;
+          }
+          const shifted = shiftRestTiming(
+            current.startedAt,
+            current.endAtMs,
+            delta,
+          );
+          return {
+            ...current,
+            startedAt: shifted.startedAtMs,
+            endAtMs: shifted.endAtMs,
+          };
+        });
       }
       return null;
     });
@@ -682,15 +700,21 @@ export function ActiveWorkoutScreen({
           if (wallMs != null) {
             const delta = Math.max(0, now - wallMs);
             setPausedAccumulatorMs((accum) => accum + delta);
-            setRestState((current) =>
-              current
-                ? {
-                    ...current,
-                    startedAt: current.startedAt + delta,
-                    endAtMs: current.endAtMs + delta,
-                  }
-                : current,
-            );
+            setRestState((current) => {
+              if (!current) {
+                return current;
+              }
+              const shifted = shiftRestTiming(
+                current.startedAt,
+                current.endAtMs,
+                delta,
+              );
+              return {
+                ...current,
+                startedAt: shifted.startedAtMs,
+                endAtMs: shifted.endAtMs,
+              };
+            });
           }
           return null;
         });
@@ -1632,6 +1656,7 @@ export function ActiveWorkoutScreen({
           startedAtMs={restState.startedAt}
           endAtMs={restState.endAtMs}
           targetSeconds={restState.targetSeconds}
+          nowMs={workoutNowMs}
           exerciseName={restExerciseName}
           nextSetLabel={restNextSetLabel}
           isWorkoutPaused={isPaused}

@@ -34,6 +34,8 @@ interface WorkoutRestOverlayProps {
   startedAtMs: number;
   /** Wall-clock ms when this rest period ends. */
   endAtMs: number;
+  /** Shared wall-clock tick from the active workout screen. */
+  nowMs?: number;
   exerciseName: string;
   nextSetLabel: string;
   isWorkoutPaused?: boolean;
@@ -51,6 +53,7 @@ export default function WorkoutRestOverlay({
   targetSeconds,
   startedAtMs: _startedAtMs,
   endAtMs,
+  nowMs: sharedNowMs,
   exerciseName,
   nextSetLabel,
   isWorkoutPaused = false,
@@ -69,12 +72,15 @@ export default function WorkoutRestOverlay({
   onDoneRef.current = onDone;
 
   const isRestTimerPaused = isWorkoutPaused && pausedAtWallMs != null;
-  const restNowMs = useWallClockTick({
+  const internalNowMs = useWallClockTick({
     intervalMs: TICK_MS,
-    enabled: !isRestTimerPaused,
+    enabled: sharedNowMs == null && !isRestTimerPaused,
     pinnedMs:
-      isRestTimerPaused && pausedAtWallMs != null ? pausedAtWallMs : undefined,
+      sharedNowMs == null && isRestTimerPaused && pausedAtWallMs != null
+        ? pausedAtWallMs
+        : undefined,
   });
+  const restNowMs = sharedNowMs ?? internalNowMs;
   const { remaining, elapsed } = useMemo(() => {
     const effectiveNow = resolveRestTimerNowMs(restNowMs, {
       isPaused: isRestTimerPaused,

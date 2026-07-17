@@ -44,9 +44,8 @@ export function DeviceInsetsProvider({ children }: { children: React.ReactNode }
 }
 
 /**
- * Mount **inside** the root SafeAreaView. Descendants that call
- * useSafeAreaInsets() see bottom: 0 on Android — the shell already cleared the
- * nav bar, so per-screen bottom compensation must not be applied twice.
+ * Mount **inside** the root SafeAreaView. Patches in real window insets when
+ * the provider reports 0 (common on Android edge-to-edge and RN Modal layers).
  *
  * On iOS the root SafeAreaView omits the top edge, so shell insets.top is
  * patched from device metrics — otherwise every screen would see top: 0.
@@ -56,13 +55,18 @@ export function AppShellInsetsProvider({ children }: { children: React.ReactNode
   const deviceInsets = useContext(DeviceInsetsContext);
 
   const shellInsets = useMemo<EdgeInsets>(() => {
-    if (Platform.OS === "android") {
-      // Root SafeAreaView already consumes status + nav bars; zero shell
-      // insets so per-screen padding isn't applied twice.
-      return { ...insets, top: 0, bottom: 0 };
-    }
     const deviceTop = deviceInsets?.top ?? initialWindowMetrics?.insets.top ?? 0;
+    const deviceBottom = deviceInsets?.bottom ?? initialWindowMetrics?.insets.bottom ?? 0;
+    const deviceLeft = deviceInsets?.left ?? initialWindowMetrics?.insets.left ?? 0;
+    const deviceRight = deviceInsets?.right ?? initialWindowMetrics?.insets.right ?? 0;
     const top = insets.top > 0 ? insets.top : resolveStatusBarInset(deviceTop);
+    const bottom = insets.bottom > 0 ? insets.bottom : deviceBottom;
+    const left = insets.left > 0 ? insets.left : deviceLeft;
+    const right = insets.right > 0 ? insets.right : deviceRight;
+
+    if (Platform.OS === "android") {
+      return { top, bottom, left, right };
+    }
     return { ...insets, top };
   }, [deviceInsets, insets]);
 
@@ -98,14 +102,13 @@ export function useStatusBarInset(): number {
 
 /**
  * Top padding for pages hosted in the app shell (tab screens, full-screen
- * swaps, auth gates). The root SafeAreaView pads top on Android but leaves it
- * per-screen on iOS, so this is status bar + gap on iOS and just the gap on
- * Android — apply it unconditionally and both platforms come out right.
- * Content inside RN <Modal> escapes the shell; use useStatusBarInset() there.
+ * swaps, auth gates). Status bar + visual gap on every platform — the root
+ * SafeAreaView only pads horizontal edges so screens own vertical insets.
+ * Content inside RN <Modal> still reads these patched shell insets.
  */
 export function useScreenTopInset(gap = 4): number {
   const statusBarInset = useStatusBarInset();
-  return (Platform.OS === "ios" ? statusBarInset : 0) + gap;
+  return statusBarInset + gap;
 }
 
 /** Hook-free bottom inset for App shell code that renders above SafeAreaProvider. */
@@ -116,37 +119,23 @@ export function resolveScreenBottomInset(gap = DEFAULT_SCREEN_BOTTOM_GAP): numbe
 
 /**
  * Bottom inset for sticky footers on full-screen flows (paywall, trial
- * explainer, auth). Android edge-to-edge reports real insets on
- * useDeviceInsets(); shell useSafeAreaInsets() is intentionally zeroed.
+ * explainer, auth). Uses shell insets with device fallbacks on Android
+ * edge-to-edge.
  */
 export function useScreenBottomInset(gap = DEFAULT_SCREEN_BOTTOM_GAP): number {
   const deviceBottom = useDeviceInsets().bottom;
-  if (Platform.OS === "android") {
-    return Math.max(deviceBottom, gap);
-  }
   const shellInsets = useContext(SafeAreaInsetsContext);
   const shellBottom = shellInsets?.bottom ?? 0;
-  return Math.max(shellBottom, gap);
+  return Math.max(shellBottom, deviceBottom, gap);
 }
 
 /**
- * Page wrapper for full-screen flows with sticky footers. On Android, pulls
- * layout back to the physical bottom edge and re-applies nav-bar padding on
- * the page so footer buttons stay tappable above the system navigation bar.
+ * Page wrapper for full-screen flows with sticky footers.
  */
 export function useFullScreenFooterLayout(gap = DEFAULT_SCREEN_BOTTOM_GAP): {
   pageStyle: { marginBottom?: number; paddingBottom?: number };
   footerGap: number;
 } {
   const bottomInset = useScreenBottomInset(gap);
-  if (Platform.OS !== "android") {
-    return { pageStyle: {}, footerGap: bottomInset };
-  }
-  return {
-    pageStyle: {
-      marginBottom: -bottomInset,
-      paddingBottom: bottomInset,
-    },
-    footerGap: gap,
-  };
+  return { pageStyle: {}, footerGap: bottomInset };
 }

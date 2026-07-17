@@ -12,6 +12,7 @@ import { Text } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
 import { formatScheduleWhen } from "../lib/scheduleTime";
+import { useScreenBottomInset, useScreenTopInset } from "../lib/appInsets";
 import { getTheme, type ThemeMode } from "../theme";
 
 interface ScheduledConfirmationScreenProps {
@@ -54,6 +55,8 @@ export function ScheduledConfirmationScreen({
 }: ScheduledConfirmationScreenProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
+  const topInset = useScreenTopInset(12);
+  const bottomInset = useScreenBottomInset(16);
 
   const punchline = useMemo(() => pickLine(origin), [origin]);
   const scheduledLabel = useMemo(
@@ -88,7 +91,13 @@ export function ScheduledConfirmationScreen({
   }, [checkScale, contentOpacity, onDismiss]);
 
   return (
-    <Pressable onPress={onDismiss} style={styles.container}>
+    <Pressable
+      onPress={onDismiss}
+      style={[
+        styles.container,
+        { paddingTop: topInset, paddingBottom: bottomInset },
+      ]}
+    >
       <Animated.View
         style={[
           styles.checkShell,

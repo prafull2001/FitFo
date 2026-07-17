@@ -1,5 +1,6 @@
 import React, { type ReactElement } from "react";
 import {
+  Platform,
   StyleSheet,
   Text,
   TextInput,
@@ -10,7 +11,8 @@ import {
 // ─── Font family tokens ────────────────────────────────────────────────────
 //
 // Body — Satoshi (Fontshare), clean modern grotesk. Handles all UI chrome,
-// labels, buttons, copy. Loaded in App.tsx via expo-font.
+// labels, buttons, copy. Loaded in App.tsx via expo-font and embedded natively
+// via the expo-font config plugin (assets/fonts/*.ttf).
 //
 // Display — Clash Display (Fontshare), editorial display type for hero
 // headlines and brand moments.
@@ -34,12 +36,12 @@ export const F = {
   condensedBold:   "ClashDisplay-Medium",
 } as const;
 
-/** Satoshi body weights bundled with the app (OTF from Fontshare). */
+/** Satoshi body weights bundled with the app (TTF — matches native expo-font embed). */
 export const SATOSHI_FONT_ASSETS = {
-  "Satoshi-Regular": require("../../assets/satoshi/Satoshi-Regular.otf"),
-  "Satoshi-Medium": require("../../assets/satoshi/Satoshi-Medium.otf"),
-  "Satoshi-Bold": require("../../assets/satoshi/Satoshi-Bold.otf"),
-  "Satoshi-Black": require("../../assets/satoshi/Satoshi-Black.otf"),
+  "Satoshi-Regular": require("../../assets/fonts/Satoshi-Regular.ttf"),
+  "Satoshi-Medium": require("../../assets/fonts/Satoshi-Medium.ttf"),
+  "Satoshi-Bold": require("../../assets/fonts/Satoshi-Bold.ttf"),
+  "Satoshi-Black": require("../../assets/fonts/Satoshi-Black.ttf"),
 } as const;
 
 // ─── Font weight → Satoshi family map ──────────────────────────────────────
@@ -62,37 +64,53 @@ const WEIGHT_TO_FAMILY: Record<string, string> = {
   bold: "Satoshi-Bold",
 };
 
-function resolveFontFamily(style: unknown): string | undefined {
-  if (!style) {
-    return "Satoshi-Regular";
-  }
-  const flattened = StyleSheet.flatten(
-    style as TextStyle | TextStyle[] | null | undefined,
-  ) as TextStyle | undefined;
-  if (!flattened) {
-    return "Satoshi-Regular";
-  }
-  // Honor explicit fontFamily — this is how callers opt into Clash Display
-  // via F.display, or into any icon / system font they deliberately picked.
-  if (flattened.fontFamily) {
-    return undefined;
-  }
-  const weight = flattened.fontWeight
-    ? String(flattened.fontWeight)
-    : "400";
-  return WEIGHT_TO_FAMILY[weight] || "Satoshi-Regular";
+function isBundledCustomFamily(family: string): boolean {
+  return (
+    family.startsWith("Satoshi-") || family.startsWith("ClashDisplay-")
+  );
+}
+
+function familyForWeight(weight: TextStyle["fontWeight"] | undefined): string {
+  const key = weight != null ? String(weight) : "400";
+  return WEIGHT_TO_FAMILY[key] || "Satoshi-Regular";
 }
 
 /**
- * Fabric-safe default Satoshi mapping for wrapped Text / TextInput. Honors
- * explicit `fontFamily` (e.g. Clash Display) and maps `fontWeight` to the
- * nearest Satoshi file when no family is set.
+ * Fabric-safe Satoshi/Clash mapping for wrapped Text / TextInput.
+ *
+ * On Android, pairing a single-face custom `fontFamily` (e.g. Satoshi-Bold)
+ * with `fontWeight` makes React Native look for a missing face and fall back
+ * to Roboto — so we strip `fontWeight` once the correct file is selected.
  */
 export function resolveTextFontStyle(
   style: StyleProp<TextStyle>,
-): TextStyle | null {
-  const family = resolveFontFamily(style);
-  return family ? { fontFamily: family } : null;
+): StyleProp<TextStyle> {
+  const flattened = StyleSheet.flatten(style) as TextStyle | undefined;
+  if (!flattened) {
+    return { fontFamily: "Satoshi-Regular" };
+  }
+
+  const existingFamily = flattened.fontFamily;
+  if (existingFamily && !isBundledCustomFamily(existingFamily)) {
+    // System / icon / emoji fonts — leave alone.
+    return style;
+  }
+
+  const family = existingFamily || familyForWeight(flattened.fontWeight);
+
+  if (Platform.OS !== "android") {
+    if (existingFamily) {
+      return style;
+    }
+    return [{ fontFamily: family }, style];
+  }
+
+  // Android: rebuild without fontWeight so the exact bundled face is used.
+  const { fontWeight: _omitWeight, ...rest } = flattened;
+  return {
+    ...rest,
+    fontFamily: family,
+  };
 }
 
 function patchComponent(component: unknown): void {
@@ -109,13 +127,13 @@ function patchComponent(component: unknown): void {
       if (!origin || typeof origin !== "object" || !("props" in origin)) {
         return origin;
       }
-      const originalStyle = origin.props.style;
-      const family = resolveFontFamily(originalStyle);
-      if (!family) {
+      const originalStyle = origin.props.style as StyleProp<TextStyle>;
+      const nextStyle = resolveTextFontStyle(originalStyle);
+      if (nextStyle === originalStyle) {
         return origin;
       }
       return React.cloneElement(origin, {
-        style: [{ fontFamily: family }, originalStyle],
+        style: nextStyle,
       });
     };
   } catch {
@@ -152,7 +170,7 @@ function shouldSkipGlobalTextPatch(): boolean {
 /**
  * Best-effort global Satoshi mapping: patches `Text` / `TextInput` on legacy
  * (Paper) when the runtime allows it. Skipped entirely on Fabric (New
- * Architecture) — rely on explicit `fontFamily` (typically `F.*` from this module).
+ * Architecture) — rely on LocalizedText / explicit `fontFamily` (typically `F.*`).
  */
 export function applyDefaultFont(): void {
   if (applied) {
