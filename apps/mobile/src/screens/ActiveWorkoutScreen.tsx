@@ -31,7 +31,7 @@ import type { CoachChatMessage } from "../types";
 import { ExercisePickerSheet } from "../components/ExercisePickerSheet";
 import { F } from "../lib/fonts";
 import { DEFAULT_REST_BETWEEN_SETS_SEC, formatWeightForLiftHint } from "../lib/fitfo";
-import { countLoggedSetsInSession } from "../lib/activeSessionStorage";
+import { shouldAcceptParentExerciseSnapshot } from "../lib/activeSessionStorage";
 import { getWorkoutElapsedSeconds } from "../lib/workoutTimer";
 import { LiveWorkoutActivity } from "../lib/liveWorkoutActivity";
 import { hapticSelection, hapticSetLogged } from "../lib/haptics";
@@ -500,16 +500,14 @@ export function ActiveWorkoutScreen({
     };
   }, [userId]);
 
-  // Keep local set logs when the parent restores progress after backgrounding.
+  // Keep local in-progress weight/reps/unit edits; only take parent when it has
+  // strictly more logged sets (watch sync / disk restore after backgrounding).
   useEffect(() => {
     setExercises((prev) => {
-      if (session.exercises === prev) return prev;
-      const prevLogged = countLoggedSetsInSession(prev);
-      const nextLogged = countLoggedSetsInSession(session.exercises);
-      if (nextLogged >= prevLogged) {
-        return deepCloneExercises(session.exercises);
+      if (!shouldAcceptParentExerciseSnapshot(prev, session.exercises)) {
+        return prev;
       }
-      return prev;
+      return deepCloneExercises(session.exercises);
     });
   }, [session.exercises]);
 

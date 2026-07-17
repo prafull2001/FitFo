@@ -167,3 +167,25 @@ export function countLoggedSetsInSession(
     0,
   );
 }
+
+/**
+ * Whether the active-workout screen should replace local exercises with a
+ * parent/session snapshot. Only accept when the parent has *strictly more*
+ * logged sets (e.g. Apple Watch / disk restore) — equal counts must keep local
+ * in-progress weight/reps/unit edits.
+ */
+export function shouldAcceptParentExerciseSnapshot(
+  local: ActiveSessionPreview["exercises"] | null | undefined,
+  parent: ActiveSessionPreview["exercises"] | null | undefined,
+): boolean {
+  if (parent == null) {
+    return false;
+  }
+  if (local == null) {
+    return true;
+  }
+  if (parent === local) {
+    return false;
+  }
+  return countLoggedSetsInSession(parent) > countLoggedSetsInSession(local);
+}

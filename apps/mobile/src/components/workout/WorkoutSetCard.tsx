@@ -114,6 +114,8 @@ export default function WorkoutSetCard({
   const holdTimeInputRef = useRef<TextInput | null>(null);
   const weightInputRef = useRef<TextInput | null>(null);
   const repsInputRef = useRef<TextInput | null>(null);
+  /** Disable swipe-to-log while typing so weight/unit taps aren't stolen. */
+  const [inputsFocused, setInputsFocused] = useState(false);
   const formCueLines = resolveActiveSetCueLines({
     exerciseName: exercise.name,
     exerciseNotes: exercise.notes,
@@ -134,13 +136,14 @@ export default function WorkoutSetCard({
   }, [canCommit]);
 
   const headerTapGesture = Gesture.Native();
+  const inputsNativeGesture = Gesture.Native();
   const panGesture = Gesture.Pan()
-    .enabled(isTopCard)
+    .enabled(isTopCard && !inputsFocused)
     // Require a clear horizontal swipe before logging/skipping so header taps
-    // (form guide) aren't stolen.
+    // (form guide) and weight/reps/unit interactions aren't stolen.
     .activeOffsetX([-18, 18])
     .failOffsetY([-14, 14])
-    .simultaneousWithExternalGesture(headerTapGesture)
+    .simultaneousWithExternalGesture(headerTapGesture, inputsNativeGesture)
     .onStart(() => {
       runOnJS(dismissKeyboard)();
     })
@@ -392,71 +395,79 @@ export default function WorkoutSetCard({
               </View>
             ) : null}
 
-            {/* Inputs */}
-            <View style={styles.inputsArea}>
-              {isTimed ? (
-                <BigInput
-                  inputRef={holdTimeInputRef}
-                  label="TIME"
-                  keyboardType="number-pad"
-                  unit="sec"
-                  value={set.loggedReps}
-                  placeholder={String(set.targetDurationSec ?? 60)}
-                  previousText={previousRepsText}
-                  onChangeText={(v) => onRepsChange(v.replace(/\D/g, ""))}
+            {/* Inputs — Native gesture so Pan doesn't eat TextInput / unit taps */}
+            <GestureDetector gesture={inputsNativeGesture}>
+              <View style={styles.inputsArea}>
+                {isTimed ? (
+                  <BigInput
+                    inputRef={holdTimeInputRef}
+                    label="TIME"
+                    keyboardType="number-pad"
+                    unit="sec"
+                    value={set.loggedReps}
+                    placeholder={String(set.targetDurationSec ?? 60)}
+                    previousText={previousRepsText}
+                    onChangeText={(v) => onRepsChange(v.replace(/\D/g, ""))}
+                    onFocusChange={setInputsFocused}
+                  />
+                ) : (
+                  <View style={styles.inputBlock}>
+                    {hasRecommendedNextSet ? (
+                      <Text style={styles.recommendedLabel}>
+                        Recommended next set
+                      </Text>
+                    ) : null}
+                    <View style={styles.inputRow}>
+                      <BigInput
+                        inputRef={weightInputRef}
+                        label="WEIGHT"
+                        unit={displayWeightUnit}
+                        value={set.loggedWeight}
+                        placeholder={suggestedWeightPlaceholder}
+                        previousText={showInlinePrevious ? previousWeightText : undefined}
+                        onChangeText={(v) =>
+                          onWeightChange(sanitizeWeightInput(v))
+                        }
+                        flex={1}
+                        onUnitPress={onToggleWeightUnit}
+                        onFocusChange={setInputsFocused}
+                      />
+                      <BigInput
+                        inputRef={repsInputRef}
+                        label="REPS"
+                        keyboardType="number-pad"
+                        unit=""
+                        value={set.loggedReps}
+                        placeholder={suggestedRepsPlaceholder}
+                        previousText={showInlinePrevious ? previousRepsText : undefined}
+                        onChangeText={(v) => onRepsChange(v.replace(/\D/g, ""))}
+                        flex={1}
+                        onFocusChange={setInputsFocused}
+                      />
+                    </View>
+                  </View>
+                )}
+                <RirInput
+                  value={set.rir ?? ""}
+                  onChangeText={(v) => onRirChange(v.replace(/\D/g, "").slice(0, 2))}
+                  onFocusChange={setInputsFocused}
                 />
-              ) : (
-                <View style={styles.inputBlock}>
-                  {hasRecommendedNextSet ? (
-                    <Text style={styles.recommendedLabel}>
-                      Recommended next set
-                    </Text>
-                  ) : null}
-                  <View style={styles.inputRow}>
-                    <BigInput
-                      inputRef={weightInputRef}
-                      label="WEIGHT"
-                      unit={displayWeightUnit}
-                      value={set.loggedWeight}
-                      placeholder={suggestedWeightPlaceholder}
-                      previousText={showInlinePrevious ? previousWeightText : undefined}
-                      onChangeText={(v) => onWeightChange(v.replace(/[^0-9.]/g, ""))}
-                      flex={1}
-                      onUnitPress={onToggleWeightUnit}
-                    />
-                    <BigInput
-                      inputRef={repsInputRef}
-                      label="REPS"
-                      keyboardType="number-pad"
-                      unit=""
-                      value={set.loggedReps}
-                      placeholder={suggestedRepsPlaceholder}
-                      previousText={showInlinePrevious ? previousRepsText : undefined}
-                      onChangeText={(v) => onRepsChange(v.replace(/\D/g, ""))}
-                      flex={1}
+                <View style={styles.inputsSpacer} />
+                {!isTimed && onOpenPlateCalculator ? (
+                  <View style={styles.plateCalcAnchor}>
+                    <PlateCalculatorFloatingButton
+                      compact
+                      embedded
+                      isPro={isPro}
+                      onPress={onOpenPlateCalculator}
                     />
                   </View>
-                </View>
-              )}
-              <RirInput
-                value={set.rir ?? ""}
-                onChangeText={(v) => onRirChange(v.replace(/\D/g, "").slice(0, 2))}
-              />
-              <View style={styles.inputsSpacer} />
-              {!isTimed && onOpenPlateCalculator ? (
-                <View style={styles.plateCalcAnchor}>
-                  <PlateCalculatorFloatingButton
-                    compact
-                    embedded
-                    isPro={isPro}
-                    onPress={onOpenPlateCalculator}
-                  />
-                </View>
-              ) : null}
-              {formCueLines.length > 0 ? (
-                <FormCueRow lines={formCueLines} onPress={onOpenFormGuide} />
-              ) : null}
-            </View>
+                ) : null}
+                {formCueLines.length > 0 ? (
+                  <FormCueRow lines={formCueLines} onPress={onOpenFormGuide} />
+                ) : null}
+              </View>
+            </GestureDetector>
           </View>
 
           {/* Bottom buttons */}
@@ -519,6 +530,20 @@ function isNumericKeyboard(keyboardType: KeyboardTypeOptions) {
   );
 }
 
+/** Allow European decimal commas so metric athletes can type e.g. `92,5`. */
+function sanitizeWeightInput(raw: string): string {
+  const normalized = raw.replace(/,/g, ".");
+  const digits = normalized.replace(/[^0-9.]/g, "");
+  const firstDot = digits.indexOf(".");
+  if (firstDot === -1) {
+    return digits;
+  }
+  return (
+    digits.slice(0, firstDot + 1) +
+    digits.slice(firstDot + 1).replace(/\./g, "")
+  );
+}
+
 function BigInput({
   inputRef,
   keyboardType = "decimal-pad",
@@ -534,6 +559,7 @@ function BigInput({
   accessoryIcon,
   accessoryDisabled = false,
   onUnitPress,
+  onFocusChange,
 }: {
   inputRef?: React.RefObject<TextInput | null>;
   keyboardType?: KeyboardTypeOptions;
@@ -549,6 +575,7 @@ function BigInput({
   accessoryIcon?: keyof typeof Ionicons.glyphMap;
   accessoryDisabled?: boolean;
   onUnitPress?: () => void;
+  onFocusChange?: (focused: boolean) => void;
 }) {
   const [focused, setFocused] = useState(false);
   const fallbackInputRef = useRef<TextInput | null>(null);
@@ -561,6 +588,10 @@ function BigInput({
     Keyboard.dismiss();
   };
   const useReturnKey = !isNumericKeyboard(keyboardType);
+  const setFocus = (next: boolean) => {
+    setFocused(next);
+    onFocusChange?.(next);
+  };
   return (
     <>
       <Pressable
@@ -615,29 +646,26 @@ function BigInput({
                   onSubmitEditing: dismissInput,
                 }
               : {})}
-            onFocus={() => setFocused(true)}
-            onBlur={() => setFocused(false)}
-            rejectResponderTermination={false}
+            onFocus={() => setFocus(true)}
+            onBlur={() => setFocus(false)}
+            rejectResponderTermination
             selectTextOnFocus
           />
           <View style={styles.bigInputUnitSlot}>
             {unit ? (
               onUnitPress ? (
-                <Pressable
+                <GHPressable
                   accessibilityRole="button"
                   accessibilityLabel={`Switch to ${unit === "kg" ? "pounds" : "kilograms"}`}
                   hitSlop={8}
-                  onPress={(event) => {
-                    event.stopPropagation();
-                    onUnitPress();
-                  }}
+                  onPress={onUnitPress}
                   style={({ pressed }) => [
                     styles.bigInputUnitTap,
                     pressed ? styles.bigInputUnitTapPressed : null,
                   ]}
                 >
                   <Text style={styles.bigInputUnitTappable}>{unit}</Text>
-                </Pressable>
+                </GHPressable>
               ) : (
                 <Text style={styles.bigInputUnit}>{unit}</Text>
               )
@@ -659,9 +687,11 @@ function BigInput({
 function RirInput({
   value,
   onChangeText,
+  onFocusChange,
 }: {
   value: string;
   onChangeText: (v: string) => void;
+  onFocusChange?: (focused: boolean) => void;
 }) {
   const inputRef = useRef<TextInput | null>(null);
   const [infoOpen, setInfoOpen] = useState(false);
@@ -698,6 +728,9 @@ function RirInput({
             placeholderTextColor={C.textMuted}
             keyboardType="number-pad"
             selectTextOnFocus
+            rejectResponderTermination
+            onFocus={() => onFocusChange?.(true)}
+            onBlur={() => onFocusChange?.(false)}
             style={styles.rirInput}
           />
         </View>
