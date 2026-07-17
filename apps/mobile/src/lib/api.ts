@@ -1655,6 +1655,19 @@ export async function createCompletedWorkout(
   return normalizeCompletedWorkoutRecord(row);
 }
 
+export async function createRestDayWorkout(
+  accessToken: string,
+): Promise<CompletedWorkoutRecord> {
+  const row = await request<CompletedWorkoutRecord>(
+    "/completed-workouts/rest-day",
+    {
+      method: "POST",
+      accessToken,
+    },
+  );
+  return normalizeCompletedWorkoutRecord(row);
+}
+
 export interface FitFoWorkoutScoreApiResponse {
   score: number;
   letter_grade: string;
