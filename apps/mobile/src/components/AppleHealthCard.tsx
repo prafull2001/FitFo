@@ -201,9 +201,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>, embedded: boolean) =>
     },
     title: {
       color: theme.colors.textPrimary,
-      fontFamily: "Satoshi-Bold",
+      fontFamily: "Satoshi-Medium",
       fontSize: 15,
-      fontWeight: "700",
+      fontWeight: "500",
       letterSpacing: -0.2,
     },
     subtitle: {
@@ -214,15 +214,15 @@ const createStyles = (theme: ReturnType<typeof getTheme>, embedded: boolean) =>
     },
     errorText: {
       color: theme.colors.error,
-      fontFamily: "Satoshi-Medium",
+      fontFamily: "Satoshi-Regular",
       fontSize: 12,
       lineHeight: 16,
     },
     connectCta: {
       alignItems: "center",
       borderColor: theme.colors.primary,
-      borderRadius: 999,
-      borderWidth: 1,
+      borderRadius: 8,
+      borderWidth: StyleSheet.hairlineWidth,
       justifyContent: "center",
       minHeight: 28,
       paddingHorizontal: 10,
@@ -230,9 +230,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>, embedded: boolean) =>
     },
     connectCtaText: {
       color: theme.colors.primary,
-      fontFamily: "Satoshi-Bold",
+      fontFamily: "Satoshi-Medium",
       fontSize: 12,
-      fontWeight: "700",
-      letterSpacing: 0.1,
+      fontWeight: "500",
+      letterSpacing: -0.1,
     },
   });

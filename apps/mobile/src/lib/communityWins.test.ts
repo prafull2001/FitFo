@@ -1,9 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { createCommunityPost, storage } = vi.hoisted(() => {
+const {
+  createCommunityPost,
+  storage,
+  listSessionWeightPrs,
+  findSessionRepPr,
+} = vi.hoisted(() => {
   const map = new Map<string, string>();
   return {
     createCommunityPost: vi.fn(async () => ({ id: "post-1" })),
+    listSessionWeightPrs: vi.fn(() => []),
+    findSessionRepPr: vi.fn(() => null),
     storage: {
       getItem: vi.fn(async (key: string) => map.get(key) ?? null),
       setItem: vi.fn(async (key: string, value: string) => {
@@ -23,10 +30,10 @@ vi.mock("./community", () => ({
 }));
 
 vi.mock("./workoutProgressInsights", () => ({
-  listSessionWeightPrs: () => [],
-  findSessionRepPr: () => null,
+  listSessionWeightPrs,
+  findSessionRepPr,
   formatRepPrMessage: () => "",
-  formatWeightPrMessage: () => "",
+  formatWeightPrMessage: (pr: { exerciseName: string }) => `New PR: ${pr.exerciseName}`,
   getWorkoutComparisonKey: () => null,
 }));
 
@@ -40,6 +47,8 @@ describe("shareSessionWinsToCommunity streak posts", () => {
   beforeEach(() => {
     storage.clear();
     createCommunityPost.mockClear();
+    listSessionWeightPrs.mockReturnValue([]);
+    findSessionRepPr.mockReturnValue(null);
   });
 
   it("posts a streak milestone even without PRs", async () => {
@@ -101,5 +110,39 @@ describe("shareSessionWinsToCommunity streak posts", () => {
 
     expect(kind).toBeNull();
     expect(createCommunityPost).not.toHaveBeenCalled();
+  });
+
+  it("posts only one card when PR and streak milestone fire together", async () => {
+    listSessionWeightPrs.mockReturnValue([
+      {
+        exerciseName: "Bench Press",
+        displayWeight: 225,
+        weightUnit: "lb",
+        reps: 3,
+        priorMaxWeightLbs: 205,
+      },
+    ]);
+
+    const kind = await shareSessionWinsToCommunity({
+      accessToken: "tok",
+      userId: "user-1",
+      session: { id: "s1", title: "Push", exercises: [{ name: "Bench" }] } as never,
+      completed: { id: "w1", title: "Push", exercises: [] } as never,
+      liftSnapshots: [],
+      priorWorkouts: [],
+      streakDays: 3,
+      durationSec: 3600,
+    });
+
+    expect(kind).toBe("pr");
+    expect(createCommunityPost).toHaveBeenCalledTimes(1);
+    expect(createCommunityPost).toHaveBeenCalledWith(
+      "tok",
+      expect.objectContaining({
+        kind: "pr",
+        workout_summary: expect.objectContaining({ streak: 3 }),
+        seed_key: "auto_win:user-1:w1",
+      }),
+    );
   });
 });

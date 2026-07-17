@@ -15,7 +15,10 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../components/LocalizedText";
-import { useBottomSheetDrag } from "../components/HubQuickAccessModal";
+import {
+  useBottomSheetDrag,
+  useHubModalSheet,
+} from "../components/HubQuickAccessModal";
 import { UserProfileSheet } from "../components/UserProfileSheet";
 import { CreateChallengeSheet } from "../components/challenges/CreateChallengeSheet";
 import { ChallengesPanel } from "../components/challenges/ChallengesPanel";
@@ -989,13 +992,15 @@ function LeaderboardRow({
           {streakDetailLine(entry)}
         </Text>
       </View>
-      {entry.is_live ? <LiveBadge /> : null}
-      <MetricBadge accent={accent} entry={entry} metric={metric} />
-      <Ionicons
-        color={theme.colors.textMuted}
-        name="chevron-forward"
-        size={16}
-      />
+      <View style={styles.rowTrailing}>
+        {entry.is_live ? <LiveBadge /> : null}
+        <MetricBadge accent={accent} entry={entry} metric={metric} />
+        <Ionicons
+          color={theme.colors.textMuted}
+          name="chevron-forward"
+          size={16}
+        />
+      </View>
     </Pressable>
   );
 }
@@ -1084,12 +1089,18 @@ function LiveLeaderboardRow({
           </View>
         ) : null}
       </View>
-      <LiveBadge paused={entry.is_paused} />
-      <Ionicons
-        color={theme.mode === "dark" ? "rgba(255, 255, 255, 0.52)" : theme.colors.textMuted}
-        name="chevron-forward"
-        size={16}
-      />
+      <View style={styles.rowTrailing}>
+        <LiveBadge paused={entry.is_paused} />
+        <Ionicons
+          color={
+            theme.mode === "dark"
+              ? "rgba(255, 255, 255, 0.52)"
+              : theme.colors.textMuted
+          }
+          name="chevron-forward"
+          size={16}
+        />
+      </View>
     </Pressable>
   );
 }
@@ -1479,7 +1490,10 @@ export function LeaderboardScreen({
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const accent = getBrandAccent(theme);
-  const topInset = useScreenTopInset(8);
+  // Hub bottom sheet already sits below the status bar — don't add it again.
+  const inModalSheet = useHubModalSheet();
+  const screenTopInset = useScreenTopInset(8);
+  const topInset = inModalSheet ? 4 : screenTopInset;
   const scope: LeaderboardScope = "global";
   const [mode, setMode] = useState<LeaderboardMode>("streak");
   const rankedMetric: "score" | "streak" =
@@ -1856,73 +1870,6 @@ export function LeaderboardScreen({
         </Pressable>
       ) : null}
 
-      {(scope === "global" ? mode === "score" || mode === "streak" : true) &&
-      rankedBoard &&
-      !(scope === "global" ? error : friendsBoardError) &&
-      accessToken ? (
-        rankHero.interactive && currentUser ? (
-          <Pressable
-            accessibilityHint={
-              rankedMetric === "streak"
-                ? "View your streak and last workout"
-                : "View your FitFo Score and last workout"
-            }
-            accessibilityRole="button"
-            onPress={() => setSelectedEntry(currentUser)}
-            style={({ pressed }) => [
-              styles.heroCard,
-              styles.heroCardPinned,
-              { borderColor: accent },
-              pressed ? styles.pressed : null,
-            ]}
-          >
-            <View style={styles.heroTop}>
-              <View style={styles.heroCopy}>
-                <Text style={styles.heroTitle} translate={false}>
-                  {rankHero.title}
-                </Text>
-                <Text style={styles.heroDetail} translate={false}>
-                  {rankHero.detail}
-                </Text>
-              </View>
-              <MetricBadge
-                accent={accent}
-                entry={currentUser}
-                large
-                metric={rankedMetric}
-              />
-            </View>
-          </Pressable>
-        ) : (
-          <View
-            style={[
-              styles.heroCard,
-              styles.heroCardPinned,
-              { borderColor: accent },
-            ]}
-          >
-            <View style={styles.heroTop}>
-              <View style={styles.heroCopy}>
-                <Text style={styles.heroTitle} translate={false}>
-                  {rankHero.title}
-                </Text>
-                <Text style={styles.heroDetail} translate={false}>
-                  {rankHero.detail}
-                </Text>
-              </View>
-              {currentUser ? (
-                <MetricBadge
-                  accent={accent}
-                  entry={currentUser}
-                  large
-                  metric={rankedMetric}
-                />
-              ) : null}
-            </View>
-          </View>
-        )
-      ) : null}
-
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         refreshControl={
@@ -1950,6 +1897,66 @@ export function LeaderboardScreen({
         showsVerticalScrollIndicator={false}
         style={styles.scroll}
       >
+        {(scope === "global" ? mode === "score" || mode === "streak" : true) &&
+        rankedBoard &&
+        !(scope === "global" ? error : friendsBoardError) &&
+        accessToken ? (
+          rankHero.interactive && currentUser ? (
+            <Pressable
+              accessibilityHint={
+                rankedMetric === "streak"
+                  ? "View your streak and last workout"
+                  : "View your FitFo Score and last workout"
+              }
+              accessibilityRole="button"
+              onPress={() => setSelectedEntry(currentUser)}
+              style={({ pressed }) => [
+                styles.heroCard,
+                { borderColor: accent },
+                pressed ? styles.pressed : null,
+              ]}
+            >
+              <View style={styles.heroTop}>
+                <View style={styles.heroCopy}>
+                  <Text style={styles.heroTitle} translate={false}>
+                    {rankHero.title}
+                  </Text>
+                  <Text style={styles.heroDetail} translate={false}>
+                    {rankHero.detail}
+                  </Text>
+                </View>
+                <MetricBadge
+                  accent={accent}
+                  entry={currentUser}
+                  large
+                  metric={rankedMetric}
+                />
+              </View>
+            </Pressable>
+          ) : (
+            <View style={[styles.heroCard, { borderColor: accent }]}>
+              <View style={styles.heroTop}>
+                <View style={styles.heroCopy}>
+                  <Text style={styles.heroTitle} translate={false}>
+                    {rankHero.title}
+                  </Text>
+                  <Text style={styles.heroDetail} translate={false}>
+                    {rankHero.detail}
+                  </Text>
+                </View>
+                {currentUser ? (
+                  <MetricBadge
+                    accent={accent}
+                    entry={currentUser}
+                    large
+                    metric={rankedMetric}
+                  />
+                ) : null}
+              </View>
+            </View>
+          )
+        ) : null}
+
         {scope === "friends" ? (
           friendsBoardLoading && !friendsBoard ? (
             <View style={styles.stateWrap}>
@@ -2519,6 +2526,8 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     scrollContent: {
       paddingHorizontal: 20,
       paddingBottom: 48,
+      // Same gutter for hero / podium / list; stretch children without horizontal overflow.
+      alignItems: "stretch",
     },
     stateWrap: {
       alignItems: "center",
@@ -2547,15 +2556,14 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       fontSize: 14,
     },
     heroCard: {
+      alignSelf: "stretch",
       backgroundColor: theme.colors.surface,
       borderRadius: theme.radii.large,
       borderWidth: 1,
+      marginBottom: 12,
+      maxWidth: "100%",
       paddingHorizontal: 16,
       paddingVertical: 12,
-    },
-    heroCardPinned: {
-      marginHorizontal: 20,
-      marginBottom: 12,
     },
     heroCopy: {
       flex: 1,
@@ -2583,10 +2591,12 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     },
     podiumRow: {
       alignItems: "flex-end",
+      alignSelf: "stretch",
       flexDirection: "row",
       gap: 8,
       justifyContent: "space-between",
       marginBottom: 16,
+      maxWidth: "100%",
     },
     podiumCard: {
       alignItems: "center",
@@ -2596,6 +2606,7 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       borderWidth: 1,
       flex: 1,
       gap: 6,
+      minWidth: 0,
       paddingBottom: 12,
       paddingHorizontal: 6,
       paddingTop: 10,
@@ -2612,16 +2623,19 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       textAlign: "center",
     },
     listCard: {
+      alignSelf: "stretch",
       backgroundColor: theme.colors.surface,
       borderRadius: theme.radii.large,
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
+      maxWidth: "100%",
       overflow: "hidden",
     },
     row: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 12,
+      gap: 10,
+      maxWidth: "100%",
       paddingHorizontal: 14,
       paddingVertical: 12,
     },
@@ -2636,18 +2650,24 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       backgroundColor: theme.colors.surfaceMuted,
     },
     rowRank: {
-      minWidth: 36,
+      width: 28,
       flexShrink: 0,
       color: theme.colors.textMuted,
       fontFamily: F.bold,
       fontSize: 14,
-      textAlign: "right",
+      textAlign: "left",
     },
     rowFriendRank: {
       alignItems: "center",
       flexShrink: 0,
       justifyContent: "center",
-      minWidth: 36,
+      width: 28,
+    },
+    rowTrailing: {
+      alignItems: "center",
+      flexDirection: "row",
+      flexShrink: 0,
+      gap: 6,
     },
     rowInfo: {
       flex: 1,

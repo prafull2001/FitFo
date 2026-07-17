@@ -62,6 +62,31 @@ function sortInbox(items: InboxNotification[]): InboxNotification[] {
   );
 }
 
+/** Drop em dashes from inbox copy (prefer plain punctuation). */
+export function scrubNotificationCopy(text: string): string {
+  let next = text.trim();
+  const strippedYoMdash = /^Yo\s*\u2014\s*/i.test(next);
+  next = next
+    .replace(/^Yo\s*\u2014\s*/i, "")
+    .replace(/\s*\u2014\s*/g, ". ")
+    .replace(/\u2014/g, ".")
+    .replace(/\.\s+\./g, ".")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  if (strippedYoMdash && next) {
+    next = next.charAt(0).toUpperCase() + next.slice(1);
+  }
+  return next;
+}
+
+function normalizeInboxItem(item: InboxNotification): InboxNotification {
+  return {
+    ...item,
+    title: scrubNotificationCopy(item.title ?? ""),
+    body: scrubNotificationCopy(item.body ?? ""),
+  };
+}
+
 export async function readInboxNotifications(
   userId: string,
 ): Promise<InboxNotification[]> {
@@ -72,7 +97,9 @@ export async function readInboxNotifications(
     if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return [];
-    return sortInbox(parsed as InboxNotification[]);
+    return sortInbox(
+      (parsed as InboxNotification[]).map(normalizeInboxItem),
+    );
   } catch {
     return [];
   }
@@ -110,7 +137,7 @@ export async function upsertInboxNotification(
     return current;
   }
 
-  const nextItem: InboxNotification = {
+  const nextItem: InboxNotification = normalizeInboxItem({
     id: item.id,
     category: item.category,
     title: item.title.trim(),
@@ -119,7 +146,7 @@ export async function upsertInboxNotification(
     dedupeKey: item.dedupeKey ?? null,
     createdAt: item.createdAt ?? new Date().toISOString(),
     readAt: item.readAt ?? null,
-  };
+  });
 
   const next = sortInbox([nextItem, ...current]).slice(0, MAX_INBOX_ITEMS);
   await writeInboxNotifications(trimmed, next);
@@ -199,8 +226,8 @@ export function inboxItemFromPushPayload(args: {
   const kind = typeof data.kind === "string" ? data.kind : null;
   if (!kind) return null;
 
-  const title = args.title?.trim() || "Fitfo";
-  const body = args.body?.trim() || "";
+  const title = scrubNotificationCopy(args.title?.trim() || "Fitfo");
+  const body = scrubNotificationCopy(args.body?.trim() || "");
 
   if (kind === INGESTION_READY_NOTIFICATION_KIND) {
     const jobId = typeof data.jobId === "string" ? data.jobId.trim() : "";
@@ -239,7 +266,7 @@ export function inboxItemFromPushPayload(args: {
       dedupeKey: kind,
       category: "system",
       title: title || "New in Fitfo",
-      body: body || "New in Fitfo — check it out.",
+      body: body || "New in Fitfo. Check it out.",
       action: { type: "tab", tab: "saved" },
     };
   }

@@ -83,6 +83,20 @@ Optional env vars:
 | `LOAD_TEST_SPAWN_RATE` | `100` | Users spawned per second |
 | `LOAD_TEST_DURATION` | `3m` | Test duration |
 
+## Livestream 5k (guest-join + Agora token mint)
+
+Signaling-only burst (not WebRTC media). See `docs/livestream-test-environment.md` §8.
+
+```bash
+# No Docker — FakeSupabase stress (run from apps/api)
+python -m scripts.stress_live_signaling --users 5000
+
+# Full HAProxy stack
+docker compose up --build -d
+# start public live, then:
+LOAD_TEST_LIVE_SESSION_ID=<uuid> ./scripts/run-5k-live-test.sh
+```
+
 ## Scenarios in locustfile.py
 
 | User class | What it simulates |
@@ -90,6 +104,8 @@ Optional env vars:
 | `FitFoStartupAuthUser` | App open → `/app/version` → `/auth/account-status` → optional OTP |
 | `FitFoReturningUser` | Version gate once on start + `/auth/me` + saved/completed/scheduled workouts |
 | `FitFoHealthProbeUser` | `/health` and `/health/ready` — **only if** `LOAD_TEST_ENABLE_HEALTH_PROBES=1` |
+
+`live_locustfile.py`: `LiveGuestJoinUser` (public guest-join / leave) + optional authed join/chat.
 
 The 8% failures you saw were from invalid `+1555000xxxx` phones on `/auth/account-status`. The locustfile now uses valid US 555-01xx test numbers.
 

@@ -45,8 +45,12 @@ export function NutritionGoalsSheet({
 
   const tier = targets.goal_tier ?? null;
 
+  if (!visible) {
+    return null;
+  }
+
   return (
-    <FitFoModal animationType="slide" onRequestClose={onClose} transparent visible={visible}>
+    <FitFoModal animationType="slide" onRequestClose={onClose} transparent visible>
       <Pressable onPress={onClose} style={styles.backdrop}>
         <Pressable onPress={(e) => e.stopPropagation()} style={[styles.sheet, { backgroundColor: c.surface }]}>
           <View style={styles.header}>
@@ -75,10 +79,10 @@ export function NutritionGoalsSheet({
             >
               <View style={styles.calorieTopRow}>
                 <Text style={[styles.calorieLabel, { color: c.textMuted }]}>Daily calories</Text>
-                {tier ? (
+                {tier && TIER_LABELS[tier as keyof typeof TIER_LABELS] ? (
                   <View style={[styles.tierBadge, { backgroundColor: c.primary }]}>
                     <Text style={[styles.tierBadgeText, { color: isDark ? "#1A0A02" : c.surface }]}>
-                      {TIER_LABELS[tier]}
+                      {TIER_LABELS[tier as keyof typeof TIER_LABELS]}
                     </Text>
                   </View>
                 ) : null}

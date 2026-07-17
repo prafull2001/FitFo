@@ -136,12 +136,16 @@ export function NutritionFabMenu({
     onSelect(action);
   };
 
+  if (!visible) {
+    return null;
+  }
+
   return (
     <FitFoModal
       animationType="none"
       onRequestClose={onClose}
       transparent
-      visible={visible}
+      visible
     >
       <View style={styles.root} pointerEvents="box-none">
         <Animated.View style={[styles.backdrop, { opacity: backdropOpacity }]}>

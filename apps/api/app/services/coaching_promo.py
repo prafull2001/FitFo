@@ -181,10 +181,13 @@ def set_discount_link_active(
     return _row_public(rows[0], handle=handle)
 
 
-def resolve_discount_for_checkout(
+def _load_valid_discount_row(
     coach_id: str, raw_code: Optional[str]
 ) -> Optional[Dict[str, Any]]:
-    """Validate an active discount code for checkout. Raises ValueError if invalid."""
+    """Return an active, redeemable discount row or raise ValueError.
+
+    Returns ``None`` when no code was provided (checkout without a promo).
+    """
     code = normalize_promo_code(raw_code)
     if not code:
         return None
@@ -236,6 +239,38 @@ def resolve_discount_for_checkout(
     if duration is not None:
         duration = int(duration)
 
+    return {
+        **row,
+        "code": str(row.get("code") or code),
+        "discount_pct": pct,
+        "discount_duration_months": duration,
+    }
+
+
+def preview_discount_for_landing(
+    coach_id: str, raw_code: Optional[str]
+) -> Optional[Dict[str, Any]]:
+    """Public landing preview — validates the code without touching Stripe."""
+    row = _load_valid_discount_row(coach_id, raw_code)
+    if not row:
+        return None
+    return {
+        "code": str(row["code"]),
+        "discount_pct": int(row["discount_pct"]),
+        "discount_duration_months": row.get("discount_duration_months"),
+    }
+
+
+def resolve_discount_for_checkout(
+    coach_id: str, raw_code: Optional[str]
+) -> Optional[Dict[str, Any]]:
+    """Validate an active discount code for checkout. Raises ValueError if invalid."""
+    row = _load_valid_discount_row(coach_id, raw_code)
+    if not row:
+        return None
+
+    pct = int(row["discount_pct"])
+    duration = row.get("discount_duration_months")
     coupon_id = (row.get("stripe_coupon_id") or "").strip() or None
     if not coupon_id:
         coupon_id = stripe_billing.ensure_coach_discount_coupon(
@@ -244,7 +279,8 @@ def resolve_discount_for_checkout(
         )
         try:
             (
-                supa.table("coaching_promo_codes")
+                get_coaching_supabase()
+                .table("coaching_promo_codes")
                 .update({"stripe_coupon_id": coupon_id})
                 .eq("id", row["id"])
                 .execute()
@@ -258,7 +294,7 @@ def resolve_discount_for_checkout(
 
     return {
         "id": str(row["id"]),
-        "code": str(row.get("code") or code),
+        "code": str(row["code"]),
         "discount_pct": pct,
         "discount_duration_months": duration,
         "stripe_coupon_id": coupon_id,

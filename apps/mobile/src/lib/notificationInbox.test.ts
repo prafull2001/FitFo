@@ -4,6 +4,7 @@ import {
   countUnreadInboxNotifications,
   inboxItemFromPushPayload,
   inboxItemFromWorkoutReady,
+  scrubNotificationCopy,
 } from "./notificationInbox";
 import type { InboxNotification } from "./notificationInbox";
 
@@ -62,6 +63,25 @@ describe("notificationInbox helpers", () => {
       dedupeKey: "coaching-plans-welcome",
       action: { type: "coaching" },
     });
+  });
+
+  it("scrubs em dashes from legacy coaching-plans welcome copy", () => {
+    expect(
+      scrubNotificationCopy(
+        "Yo — check out coaching plans from the fitness creators who brought you here.",
+      ),
+    ).toBe(
+      "Check out coaching plans from the fitness creators who brought you here.",
+    );
+
+    const item = inboxItemFromPushPayload({
+      title: "Coaching plans are here 🔥",
+      body: "Yo — check out coaching plans from the fitness creators who brought you here.",
+      data: { kind: "coaching-plans-welcome" },
+    });
+    expect(item?.body).toBe(
+      "Check out coaching plans from the fitness creators who brought you here.",
+    );
   });
 
   it("counts unread notifications", () => {

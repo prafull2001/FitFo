@@ -2726,6 +2726,34 @@ def fetch_active_workout_group_for_user(user_id: str) -> Optional[str]:
     return None
 
 
+def _optional_fk_id(value: Optional[str]) -> Optional[str]:
+    cleaned = str(value or "").strip()
+    return cleaned or None
+
+
+def _row_id_exists(table: str, row_id: str) -> bool:
+    """True when ``table.id`` exists. Fail-closed on lookup errors so inserts
+    still attempt the FK (Postgres remains the source of truth)."""
+    try:
+        result = (
+            get_supabase()
+            .table(table)
+            .select("id")
+            .eq("id", row_id)
+            .limit(1)
+            .execute()
+        )
+        return bool(result.data)
+    except Exception as exc:  # noqa: BLE001
+        _LOG.warning("could not verify %s.id=%s: %s", table, row_id, exc)
+        return True
+
+
+def _is_fk_violation(exc: BaseException) -> bool:
+    text = str(exc)
+    return "23503" in text or "foreign key constraint" in text.lower()
+
+
 def create_completed_workout(
     user_id: str,
     *,
@@ -2746,6 +2774,26 @@ def create_completed_workout(
     completed_at: Optional[str] = None,
 ) -> Dict[str, Any]:
     supa = get_supabase()
+    # Source links are best-effort. Custom / coaching / deleted templates often
+    # send IDs that are not in ``workouts`` / ``ingestion_jobs`` — drop those
+    # rather than failing the whole completed-workout save (FK 23503).
+    resolved_workout_id = _optional_fk_id(workout_id)
+    if resolved_workout_id and not _row_id_exists("workouts", resolved_workout_id):
+        _LOG.warning(
+            "dropping unknown workout_id=%s for completed workout user=%s",
+            resolved_workout_id,
+            user_id,
+        )
+        resolved_workout_id = None
+    resolved_job_id = _optional_fk_id(job_id)
+    if resolved_job_id and not _row_id_exists("ingestion_jobs", resolved_job_id):
+        _LOG.warning(
+            "dropping unknown job_id=%s for completed workout user=%s",
+            resolved_job_id,
+            user_id,
+        )
+        resolved_job_id = None
+
     payload: Dict[str, Any] = {
         "user_id": user_id,
         "title": title,
@@ -2759,10 +2807,10 @@ def create_completed_workout(
         "tags": tags or [],
         "average_rest_seconds": average_rest_seconds,
     }
-    if workout_id is not None:
-        payload["workout_id"] = workout_id
-    if job_id is not None:
-        payload["job_id"] = job_id
+    if resolved_workout_id is not None:
+        payload["workout_id"] = resolved_workout_id
+    if resolved_job_id is not None:
+        payload["job_id"] = resolved_job_id
     if source_url is not None:
         payload["source_url"] = source_url
     if started_at is not None:
@@ -2782,7 +2830,20 @@ def create_completed_workout(
         if existing.data:
             return existing.data[0]
 
-    result = supa.table("completed_workouts").insert(payload).execute()
+    try:
+        result = supa.table("completed_workouts").insert(payload).execute()
+    except Exception as exc:
+        if not _is_fk_violation(exc):
+            raise
+        # Race / verify miss: retry once without optional FK columns.
+        _LOG.warning(
+            "completed_workouts FK violation for user=%s; retrying without source ids: %s",
+            user_id,
+            exc,
+        )
+        payload.pop("workout_id", None)
+        payload.pop("job_id", None)
+        result = supa.table("completed_workouts").insert(payload).execute()
     if not result.data:
         raise RuntimeError("Supabase completed_workouts insert returned no data")
     return result.data[0]
@@ -5258,3 +5319,210 @@ def upload_challenge_media_bytes(
         upsert=True,
     )
     return profile_avatar_public_url(bucket=bucket, object_path=path)
+
+
+# ─── WHOOP integration ──────────────────────────────────────────────────────
+# Connection tokens (encrypted) + synced recovery/sleep/cycle rows. See
+# sql/169_whoop_integration.sql and app/services/whoop_*.py.
+
+WHOOP_CONNECTION_SELECT_FIELDS = (
+    "profile_id, whoop_user_id, access_token_enc, refresh_token_enc, "
+    "token_expires_at, scopes, connected_at, updated_at, revoked_at"
+)
+
+
+def get_whoop_connection(profile_id: str) -> Optional[Dict[str, Any]]:
+    supa = get_supabase()
+    result = (
+        supa.table("whoop_connections")
+        .select(WHOOP_CONNECTION_SELECT_FIELDS)
+        .eq("profile_id", profile_id)
+        .limit(1)
+        .execute()
+    )
+    rows = result.data or []
+    return rows[0] if rows else None
+
+
+def get_whoop_connection_by_whoop_user_id(whoop_user_id: int) -> Optional[Dict[str, Any]]:
+    supa = get_supabase()
+    result = (
+        supa.table("whoop_connections")
+        .select(WHOOP_CONNECTION_SELECT_FIELDS)
+        .eq("whoop_user_id", whoop_user_id)
+        .limit(1)
+        .execute()
+    )
+    rows = result.data or []
+    return rows[0] if rows else None
+
+
+def upsert_whoop_connection(
+    profile_id: str,
+    *,
+    whoop_user_id: Optional[int],
+    access_token_enc: str,
+    refresh_token_enc: Optional[str],
+    token_expires_at: str,
+    scopes: Optional[str],
+) -> Dict[str, Any]:
+    supa = get_supabase()
+    payload = {
+        "profile_id": profile_id,
+        "whoop_user_id": whoop_user_id,
+        "access_token_enc": access_token_enc,
+        "refresh_token_enc": refresh_token_enc,
+        "token_expires_at": token_expires_at,
+        "scopes": scopes,
+        "connected_at": _utc_now_iso(),
+        "updated_at": _utc_now_iso(),
+        "revoked_at": None,
+    }
+    result = (
+        supa.table("whoop_connections")
+        .upsert(payload, on_conflict="profile_id")
+        .execute()
+    )
+    if not result.data:
+        raise RuntimeError("Supabase upsert returned no data")
+    return result.data[0]
+
+
+def update_whoop_tokens(
+    profile_id: str,
+    *,
+    access_token_enc: str,
+    refresh_token_enc: Optional[str],
+    token_expires_at: str,
+) -> None:
+    supa = get_supabase()
+    patch = {
+        "access_token_enc": access_token_enc,
+        "refresh_token_enc": refresh_token_enc,
+        "token_expires_at": token_expires_at,
+    }
+    supa.table("whoop_connections").update(patch).eq("profile_id", profile_id).execute()
+
+
+def delete_whoop_connection(profile_id: str) -> None:
+    supa = get_supabase()
+    supa.table("whoop_connections").delete().eq("profile_id", profile_id).execute()
+
+
+def delete_whoop_data(profile_id: str) -> None:
+    """Remove all synced WHOOP records for a profile (used on disconnect)."""
+    supa = get_supabase()
+    for table in ("whoop_recovery", "whoop_sleep", "whoop_cycles"):
+        supa.table(table).delete().eq("profile_id", profile_id).execute()
+
+
+def upsert_whoop_recovery(profile_id: str, fields: Dict[str, Any]) -> None:
+    supa = get_supabase()
+    payload = {**fields, "profile_id": profile_id}
+    supa.table("whoop_recovery").upsert(
+        payload, on_conflict="profile_id,cycle_id"
+    ).execute()
+
+
+def upsert_whoop_sleep(profile_id: str, fields: Dict[str, Any]) -> None:
+    supa = get_supabase()
+    payload = {**fields, "profile_id": profile_id}
+    supa.table("whoop_sleep").upsert(
+        payload, on_conflict="profile_id,sleep_id"
+    ).execute()
+
+
+def upsert_whoop_cycle(profile_id: str, fields: Dict[str, Any]) -> None:
+    supa = get_supabase()
+    payload = {**fields, "profile_id": profile_id}
+    supa.table("whoop_cycles").upsert(
+        payload, on_conflict="profile_id,cycle_id"
+    ).execute()
+
+
+def delete_whoop_recovery(profile_id: str, cycle_id: int) -> None:
+    supa = get_supabase()
+    (
+        supa.table("whoop_recovery")
+        .delete()
+        .eq("profile_id", profile_id)
+        .eq("cycle_id", cycle_id)
+        .execute()
+    )
+
+
+def delete_whoop_sleep(profile_id: str, sleep_id: str) -> None:
+    supa = get_supabase()
+    (
+        supa.table("whoop_sleep")
+        .delete()
+        .eq("profile_id", profile_id)
+        .eq("sleep_id", sleep_id)
+        .execute()
+    )
+
+
+def delete_whoop_recovery_by_sleep_id(profile_id: str, sleep_id: str) -> None:
+    """Delete a recovery row keyed by its sleep UUID (recovery.deleted webhook)."""
+    supa = get_supabase()
+    (
+        supa.table("whoop_recovery")
+        .delete()
+        .eq("profile_id", profile_id)
+        .eq("sleep_id", sleep_id)
+        .execute()
+    )
+
+
+def get_latest_whoop_recovery(profile_id: str) -> Optional[Dict[str, Any]]:
+    supa = get_supabase()
+    result = (
+        supa.table("whoop_recovery")
+        .select(
+            "cycle_id, recovery_score, resting_heart_rate, hrv_rmssd_milli, "
+            "score_state, whoop_updated_at"
+        )
+        .eq("profile_id", profile_id)
+        .order("cycle_id", desc=True)
+        .limit(1)
+        .execute()
+    )
+    rows = result.data or []
+    return rows[0] if rows else None
+
+
+def get_latest_whoop_sleep(profile_id: str) -> Optional[Dict[str, Any]]:
+    supa = get_supabase()
+    result = (
+        supa.table("whoop_sleep")
+        .select(
+            "sleep_id, start_at, end_at, score_state, sleep_performance_pct, "
+            "sleep_efficiency_pct, sleep_consistency_pct, respiratory_rate, "
+            "total_in_bed_time_milli, total_rem_sleep_time_milli, "
+            "total_slow_wave_sleep_time_milli, sleep_cycle_count, disturbance_count"
+        )
+        .eq("profile_id", profile_id)
+        .eq("nap", False)
+        .order("start_at", desc=True)
+        .limit(1)
+        .execute()
+    )
+    rows = result.data or []
+    return rows[0] if rows else None
+
+
+def get_latest_whoop_cycle(profile_id: str) -> Optional[Dict[str, Any]]:
+    supa = get_supabase()
+    result = (
+        supa.table("whoop_cycles")
+        .select(
+            "cycle_id, start_at, end_at, score_state, strain, kilojoule, "
+            "average_heart_rate, max_heart_rate"
+        )
+        .eq("profile_id", profile_id)
+        .order("cycle_id", desc=True)
+        .limit(1)
+        .execute()
+    )
+    rows = result.data or []
+    return rows[0] if rows else None

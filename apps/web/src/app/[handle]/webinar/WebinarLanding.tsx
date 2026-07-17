@@ -75,6 +75,12 @@ function formatWebinarWhen(iso: string | null | undefined): string | null {
   });
 }
 
+/** Venue for public live RSVP — defaults to in-app when the coach left location blank. */
+function resolveLiveVenue(location: string | null | undefined): string {
+  const trimmed = (location || "").trim();
+  return trimmed || "In the FitFo app";
+}
+
 export function WebinarLanding({
   handle,
   coachId,
@@ -98,6 +104,7 @@ export function WebinarLanding({
   const [codeCopied, setCodeCopied] = useState(false);
 
   const whenLabel = formatWebinarWhen(startsAt);
+  const venueLabel = resolveLiveVenue(location);
   const buttonLabel = (ctaLabel || "").trim() || "Save my spot";
   const firstName = (displayName || brandName).split(/\s+/)[0] || brandName;
   const country = countryByCode(countryCode);
@@ -188,10 +195,21 @@ export function WebinarLanding({
                 >
                   You&apos;re in
                 </h2>
-                <p className="mt-2 text-[14px] leading-relaxed text-text-secondary">
-                  {firstName} will text you with the details
-                  {whenLabel ? ` before ${whenLabel}` : ""}.
-                </p>
+                {whenLabel ? (
+                  <div className="mt-3 space-y-1.5">
+                    <p className="text-[15px] font-semibold leading-snug text-text-primary">
+                      {whenLabel}
+                    </p>
+                    <p className="text-[14px] leading-relaxed text-text-secondary">
+                      Join {firstName}&apos;s live call in the FitFo app.
+                    </p>
+                  </div>
+                ) : (
+                  <p className="mt-2 text-[14px] leading-relaxed text-text-secondary">
+                    Join {firstName}&apos;s live call in the FitFo app. The
+                    exact time will show in the app when it&apos;s set.
+                  </p>
+                )}
               </div>
 
               <div className="rounded-2xl border border-primary/30 bg-black/40 p-5">
@@ -300,12 +318,10 @@ export function WebinarLanding({
                     <span>{whenLabel}</span>
                   </div>
                 ) : null}
-                {location ? (
-                  <div className="flex items-start gap-3 text-[14px] text-text-secondary">
-                    <MapPin size={18} className="mt-0.5 shrink-0 text-primary" />
-                    <span>{location}</span>
-                  </div>
-                ) : null}
+                <div className="flex items-start gap-3 text-[14px] text-text-secondary">
+                  <MapPin size={18} className="mt-0.5 shrink-0 text-primary" />
+                  <span>{venueLabel}</span>
+                </div>
               </div>
 
               <form onSubmit={onSubmit} className="mt-8 space-y-3">
@@ -425,7 +441,7 @@ function SignupFields({
         {status !== "loading" ? <ArrowRight size={16} /> : null}
       </button>
       <p className="text-center text-[12px] text-text-muted">
-        Free to join. We&apos;ll text you the link.
+        Free to join. Live call is in the FitFo app.
       </p>
 
       {countryOpen ? (

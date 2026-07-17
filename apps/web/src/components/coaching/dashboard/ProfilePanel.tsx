@@ -1483,7 +1483,7 @@ function CoachWebinarSettings({
                   if ((location || "") === (coach.webinar_location || "")) return;
                   void save({ webinar_location: location });
                 }}
-                placeholder="Zoom link, Live on FitFo…"
+                placeholder="In the FitFo app (default)"
                 className={fieldCls}
                 style={fieldStyle}
               />

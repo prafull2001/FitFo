@@ -13,9 +13,9 @@ import { Ionicons } from "@expo/vector-icons";
 import { usePostHog } from "posthog-react-native";
 import { useScreenTopInset, FitFoModal } from "../lib/appInsets";
 
-import { AppleHealthCard } from "../components/AppleHealthCard";
 import { CalendarSyncCard } from "../components/CalendarSyncCard";
 import { CalendarSettingsScreen } from "./CalendarSettingsScreen";
+import { IntegrationsScreen } from "./IntegrationsScreen";
 import { useEntitlements } from "../context/EntitlementsContext";
 import { ensureCalendarSyncReady } from "../lib/calendarSyncService";
 import { DeleteAccountConfirmModal } from "../components/DeleteAccountConfirmModal";
@@ -266,6 +266,7 @@ export function SettingsScreen({
   const [isSignInMethodsOpen, setIsSignInMethodsOpen] = useState(false);
   const [isWorkoutImportOpen, setIsWorkoutImportOpen] = useState(false);
   const [isCalendarSettingsOpen, setIsCalendarSettingsOpen] = useState(false);
+  const [isIntegrationsOpen, setIsIntegrationsOpen] = useState(false);
   const [isRedeemProOpen, setIsRedeemProOpen] = useState(false);
   const [recoveryTipsNotificationsEnabled, setRecoveryTipsNotificationsEnabledState] =
     useState(true);
@@ -336,6 +337,16 @@ export function SettingsScreen({
     return (
       <CalendarSettingsScreen
         onBack={() => setIsCalendarSettingsOpen(false)}
+        themeMode={themeMode}
+      />
+    );
+  }
+
+  if (isIntegrationsOpen) {
+    return (
+      <IntegrationsScreen
+        accessToken={accessToken}
+        onBack={() => setIsIntegrationsOpen(false)}
         themeMode={themeMode}
       />
     );
@@ -493,7 +504,13 @@ export function SettingsScreen({
         </SettingsSection>
 
         <SettingsSection themeMode={themeMode} title="Integrations">
-          <AppleHealthCard embedded themeMode={themeMode} />
+          <SettingsRow
+            icon="link-outline"
+            onPress={() => setIsIntegrationsOpen(true)}
+            themeMode={themeMode}
+            title="Integrations"
+            value="Apple Health, WHOOP"
+          />
           <CalendarSyncCard
             embedded
             onOpenSettings={() => setIsCalendarSettingsOpen(true)}

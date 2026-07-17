@@ -1,9 +1,15 @@
+"use client";
+
 import { Check } from "lucide-react";
 
 import { CoachBrandPanel, CoachRightPanel, formatMoney, type SocialLinks } from "./coachBrand";
 import { CoachVslPlayer } from "./CoachVslPlayer";
 import { CoachingStickyBuy } from "./CoachingStickyBuy";
 import { communityNameFor, duoPricingOutcomes, type CoachingDuo } from "./coachingDuos";
+import {
+  discountDurationLabel,
+  useLandingDiscount,
+} from "@/hooks/useLandingDiscount";
 
 const STEPS = [
   "Check out securely.",
@@ -164,7 +170,13 @@ export function StorefrontLanding({
   const heroMotto = communityName ? toCommunityVoice(motto) : motto;
   const firstName = (displayName || brandName).trim().split(/\s+/)[0] || brandName;
   const headlineName = communityName ?? firstName;
-  const price = formatMoney(priceCents, currency);
+  const landingDiscount = useLandingDiscount(handle, priceCents);
+  const displayPriceCents =
+    landingDiscount && landingDiscount.discountedPriceCents > 0
+      ? landingDiscount.discountedPriceCents
+      : priceCents;
+  const price = formatMoney(displayPriceCents, currency);
+  const originalPrice = landingDiscount ? formatMoney(priceCents, currency) : null;
   const benefits = isDuo
     ? [
         "Nutrition tracking inside the FitFo app",
@@ -213,7 +225,11 @@ export function StorefrontLanding({
               }`}
             >
               <p className="text-[12px] font-bold uppercase tracking-[0.18em] text-primary">
-                {isDuo ? "Coaching community" : "Online coaching"}
+                {landingDiscount
+                  ? `${landingDiscount.code} · ${landingDiscount.discount_pct}% off`
+                  : isDuo
+                    ? "Coaching community"
+                    : "Online coaching"}
               </p>
               <h2
                 className="mt-2 text-[32px] font-bold leading-[1.04] tracking-[-0.02em] text-text-primary sm:text-[36px]"
@@ -222,15 +238,22 @@ export function StorefrontLanding({
                 {isDuo ? `Train with ${headlineName}.` : `Train with ${firstName}.`}
               </h2>
               <p className="mt-3 text-[14.5px] leading-relaxed text-text-secondary">
-                {isDuo
-                  ? coachingDuo?.tagline ||
-                    "Custom programming and direct coaching from both coaches, inside the FitFo app."
-                  : "Custom programming and direct coaching, inside the FitFo app."}
+                {landingDiscount
+                  ? `Your link locks in ${landingDiscount.discount_pct}% off ${discountDurationLabel(landingDiscount.discount_duration_months)}.`
+                  : isDuo
+                    ? coachingDuo?.tagline ||
+                      "Custom programming and direct coaching from both coaches, inside the FitFo app."
+                    : "Custom programming and direct coaching, inside the FitFo app."}
               </p>
             </div>
           </div>
 
           <div className="mt-7 flex items-baseline gap-2">
+            {originalPrice ? (
+              <span className="text-[20px] font-medium text-text-muted line-through">
+                {originalPrice}
+              </span>
+            ) : null}
             <span
               className="text-[44px] font-bold leading-none tracking-[-0.03em] text-text-primary"
               style={{ fontFamily: "var(--font-display)" }}
@@ -240,7 +263,9 @@ export function StorefrontLanding({
             <span className="text-[15px] font-medium text-text-muted">/ month</span>
           </div>
           <p className="mt-1.5 text-[12.5px] text-text-muted">
-            Cancel anytime · billed monthly
+            {landingDiscount
+              ? `${landingDiscount.code} applied · cancel anytime`
+              : "Cancel anytime · billed monthly"}
           </p>
 
           <ul className="mt-7 grid gap-3">
@@ -293,7 +318,7 @@ export function StorefrontLanding({
         handle={handle}
         coachId={coachId}
         brandName={heroName}
-        priceCents={priceCents}
+        priceCents={displayPriceCents}
         currency={currency}
         checkoutEnabled={checkoutEnabled}
       />

@@ -105,11 +105,11 @@ class CommunityWinsDetectionTests(unittest.TestCase):
             _workout("abc-123", "Push Day", []),
             streak_days=3,
             volume=1200,
-            pr_chip="Bench 225 × 3",
+            pr_chip="Bench 225 lb x 3",
         )
         self.assertEqual(summary["completed_workout_id"], "abc-123")
         self.assertEqual(summary["title"], "Push Day")
-        self.assertEqual(summary["pr"], "Bench 225 × 3")
+        self.assertEqual(summary["pr"], "Bench 225 lb x 3")
 
 
 class CommunityFeedEnrichTests(unittest.TestCase):

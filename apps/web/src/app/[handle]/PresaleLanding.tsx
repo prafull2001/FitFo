@@ -32,6 +32,10 @@ import {
   isValidE164,
   toE164,
 } from "@/components/coaching/phoneInput";
+import {
+  discountDurationLabel,
+  useLandingDiscount,
+} from "@/hooks/useLandingDiscount";
 
 export type PresaleLandingProps = {
   handle: string;
@@ -271,12 +275,27 @@ export function PresaleLanding({
     };
   }, [modalOpen, closeModal]);
 
+  const landingDiscount = useLandingDiscount(handle, priceCents);
   const hasPrice = Boolean(priceCents && priceCents > 0);
-  const foundingPrice = hasPrice ? formatMoney(priceCents!, currency) : null;
+  const basePriceCents = hasPrice ? priceCents! : 0;
+  const displayPriceCents =
+    landingDiscount && landingDiscount.discountedPriceCents > 0
+      ? landingDiscount.discountedPriceCents
+      : basePriceCents;
+  const foundingPrice = hasPrice ? formatMoney(displayPriceCents, currency) : null;
   const founding = foundingPrice ? `${foundingPrice}/mo` : null;
   // Founding rate is framed as a discount off the regular launch price. We don't
   // store a separate "regular" price, so anchor it $50 above the founding rate.
-  const regularPrice = hasPrice ? formatMoney(priceCents! + 5000, currency) : null;
+  // When a promo link is active, strike the undiscounted founding rate instead.
+  const regularPrice = hasPrice
+    ? formatMoney(
+        landingDiscount ? basePriceCents : basePriceCents + 5000,
+        currency,
+      )
+    : null;
+  const discountBadge = landingDiscount
+    ? `${landingDiscount.discount_pct}% off ${discountDurationLabel(landingDiscount.discount_duration_months)}`
+    : null;
   const ig = instagramHandle(socialLinks.instagram_url);
   const followHref =
     socialLinks.instagram_url ||
@@ -401,13 +420,15 @@ export function PresaleLanding({
 
               <div>
                 <p className="text-[12px] font-bold uppercase tracking-[0.18em] text-primary">
-                  {chargeNow
-                    ? "Open now"
-                    : cardReserve && depositCents > 0
-                      ? "Early access"
-                      : launchWhen
-                        ? `Opens ${launchWhen}`
-                        : "Coming soon"}
+                  {landingDiscount
+                    ? `${landingDiscount.code} · ${landingDiscount.discount_pct}% off`
+                    : chargeNow
+                      ? "Open now"
+                      : cardReserve && depositCents > 0
+                        ? "Early access"
+                        : launchWhen
+                          ? `Opens ${launchWhen}`
+                          : "Coming soon"}
                 </p>
                 <h2
                   className="mt-2 text-[30px] font-bold leading-[1.05] tracking-[-0.02em] text-text-primary sm:text-[34px]"
@@ -421,6 +442,11 @@ export function PresaleLanding({
                         ? "Reserve your spot"
                         : "Get early access"}
                 </h2>
+                {discountBadge ? (
+                  <p className="mt-2 text-[14px] font-medium text-primary">
+                    Link locked in — {discountBadge}.
+                  </p>
+                ) : null}
               </div>
 
               <CoachVslPlayer
@@ -448,7 +474,7 @@ export function PresaleLanding({
             {founding ? (
               <div className="mt-9">
                 <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-text-muted">
-                  Pricing
+                  {landingDiscount ? "Your price" : "Pricing"}
                 </p>
 
                 <div className="mt-4 rounded-2xl border border-primary/25 bg-linear-to-br from-primary/8 to-transparent p-5">
@@ -458,7 +484,9 @@ export function PresaleLanding({
                         {planTitle}
                       </p>
                       <p className="mt-0.5 text-[13px] text-text-secondary">
-                        {planSubtitle}
+                        {landingDiscount
+                          ? `${landingDiscount.code} applied · ${discountBadge}`
+                          : planSubtitle}
                       </p>
                     </div>
                     <div className="text-right">
@@ -533,6 +561,16 @@ export function PresaleLanding({
                 <ArrowRight size={18} />
               </span>
             </button>
+            {landingDiscount && founding ? (
+              <p className="text-center text-[12.5px] font-medium text-text-secondary">
+                <span className="text-primary">{landingDiscount.discount_pct}% off</span>
+                {" · "}
+                {founding}
+                {landingDiscount.discount_duration_months == null
+                  ? ""
+                  : ` · ${discountDurationLabel(landingDiscount.discount_duration_months)}`}
+              </p>
+            ) : null}
           </div>
         </div>
       ) : null}

@@ -14,7 +14,7 @@ import Svg, { Circle } from "react-native-svg";
 
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
-import { useScreenTopInset, useScreenBottomInset, FitFoModal } from "../../lib/appInsets";
+import { useScreenBottomInset, useScreenTopInset, FitFoModal } from "../../lib/appInsets";
 import { getTheme, type ThemeMode } from "../../theme";
 import { useAppleHealth } from "../../hooks/useAppleHealth";
 import { useCoachingBottomNavHeight } from "../../lib/tabBarLayout";
@@ -55,8 +55,8 @@ import {
   type NutritionFabAction,
 } from "./NutritionFabMenu";
 
-/** Clearance above the in-flow CoachingBottomNav for the log FAB. */
-const FAB_BOTTOM = 18;
+/** Visual gap above the home indicator (standalone) or coaching nav edge (embedded). */
+const FAB_GAP = 28;
 const FAB_SIZE = 60;
 
 interface HubNutritionScreenProps {
@@ -241,6 +241,15 @@ export function HubNutritionScreen({
   const appleHealth = useAppleHealth();
   const isProExperience = experience === "pro";
   const isStandalone = Boolean(onBack) && !embedded;
+  const standaloneTopInset = useScreenTopInset(isStandalone ? 8 : 0);
+  const screenBottomInset = useScreenBottomInset(FAB_GAP);
+  const coachingNavHeight = useCoachingBottomNavHeight();
+  // Standalone hub Fuel sits above the home indicator; embedded Fuel sits in a
+  // pane already above CoachingBottomNav. Keep the FAB fixed, just raised.
+  const fabBottom = isStandalone ? screenBottomInset : FAB_GAP;
+  // Modal is window-absolute — match the on-screen FAB, including the coaching
+  // tab bar when Fuel is embedded in the coaching tab.
+  const modalFabBottom = isStandalone ? fabBottom : coachingNavHeight + FAB_GAP;
   const screenTopInset = useScreenTopInset(isStandalone ? 8 : 4);
   const screenBottomInset = useScreenBottomInset(16);
   // Modal is window-absolute; lift it by the in-flow coaching tab bar so the
@@ -257,7 +266,7 @@ export function HubNutritionScreen({
   const [fabMenuOpen, setFabMenuOpen] = useState(false);
   const [loggingInitialMode, setLoggingInitialMode] =
     useState<FoodLoggingInitialMode | null>(null);
-  const [viewDate, setViewDate] = useState(todayIso);
+  const [viewDate, setViewDate] = useState(() => todayIso());
   const [recentMeals, setRecentMeals] = useState<ParsedMeal[]>([]);
   const [confirmMeal, setConfirmMeal] = useState<ParsedMeal | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
@@ -271,6 +280,12 @@ export function HubNutritionScreen({
   const isViewingToday = viewDate === today;
 
   const load = useCallback(async (onDate?: string) => {
+    if (!accessToken) {
+      setError("Sign in again to load Fuel.");
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
     const date = onDate ?? viewDate;
     try {
       setError(null);
@@ -326,8 +341,8 @@ export function HubNutritionScreen({
     [data],
   );
   const totals = data?.today?.totals ?? { calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0 };
-  const logs = data?.today?.logs ?? [];
-  const planDays = data?.meal_plan?.days ?? [];
+  const logs = Array.isArray(data?.today?.logs) ? data.today.logs : [];
+  const planDays = Array.isArray(data?.meal_plan?.days) ? data.meal_plan.days : [];
   const hasNutritionPlan = hasCoachNutritionPlan(planDelivery, data);
   const showNutritionTracking = !loading && !error;
 
@@ -486,8 +501,19 @@ export function HubNutritionScreen({
   };
 
   const todayPlanDay: NutritionMealPlanDay | null =
-    planDays.find((d) => d.day === weekdayKeyFromIso(today)) ?? null;
+    planDays.find((d) => d.day === weekdayKeyFromIso(viewDate)) ?? null;
+  const todayPlanMeals = Array.isArray(todayPlanDay?.meals) ? todayPlanDay.meals : [];
   // Leave room for the bottom FAB so meal rows aren't covered.
+  const scrollBottomPad = fabBottom + FAB_SIZE + 24;
+
+  const recentFoods = Array.isArray(data?.recent_foods) ? data.recent_foods : [];
+  const commonFoods = Array.isArray(data?.common_foods) ? data.common_foods : [];
+  const quickFoods = [
+    ...recentFoods,
+    ...commonFoods.filter(
+      (food) => !recentFoods.some((recent) => recent.id === food.id),
+    ),
+  ].slice(0, 10);
   const fabBottom = embedded ? FAB_BOTTOM : FAB_BOTTOM + Math.max(screenBottomInset - 16, 0);
   const scrollBottomPad =
     FAB_BOTTOM + FAB_SIZE + 24 + (isStandalone ? screenBottomInset : 0);
@@ -522,13 +548,6 @@ export function HubNutritionScreen({
     );
   }
 
-  const quickFoods = [
-    ...(data?.recent_foods ?? []),
-    ...(data?.common_foods ?? []).filter(
-      (food) => !(data?.recent_foods ?? []).some((recent) => recent.id === food.id),
-    ),
-  ].slice(0, 10);
-
   return (
     <View style={s.screen}>
       {onBack ? (
@@ -545,6 +564,13 @@ export function HubNutritionScreen({
           </Pressable>
         </View>
       ) : null}
+
+      {loading && !data ? (
+        <View style={s.center}>
+          <ActivityIndicator color={c.primary} />
+          <Text style={s.loadingText}>Loading nutrition…</Text>
+        </View>
+      ) : (
       <ScrollView
         contentContainerStyle={[
           s.content,
@@ -619,14 +645,17 @@ export function HubNutritionScreen({
         {error ? (
           <View style={s.card}>
             <Text style={s.errorText}>
-              {isProExperience && /coaching account/i.test(error)
+              {isProExperience && (/coaching account/i.test(error) || /not_linked/i.test(error))
                 ? "We couldn't load Fuel yet. Pull to refresh and try again, or email support@fitfo.app."
                 : error}
             </Text>
             <Pressable
               accessibilityLabel="Retry loading nutrition"
               accessibilityRole="button"
-              onPress={() => void load(viewDate)}
+              onPress={() => {
+                setLoading(true);
+                void load(viewDate);
+              }}
               style={s.primaryBtn}
             >
               <Text style={s.primaryBtnText}>Try again</Text>
@@ -701,7 +730,7 @@ export function HubNutritionScreen({
           </View>
         ) : null}
 
-        {showNutritionTracking && todayPlanDay && todayPlanDay.meals.length > 0 ? (
+        {showNutritionTracking && todayPlanMeals.length > 0 ? (
           <View style={s.card}>
             <Pressable
               accessibilityLabel={suggestedOpen ? "Hide suggested meals" : "Show suggested meals"}
@@ -718,7 +747,7 @@ export function HubNutritionScreen({
               />
             </Pressable>
             {suggestedOpen
-              ? todayPlanDay.meals.map((meal) => (
+              ? todayPlanMeals.map((meal) => (
                   <Pressable
                     accessibilityLabel={`Log ${meal.recipe?.name ?? meal.slot}`}
                     accessibilityRole="button"
@@ -740,6 +769,7 @@ export function HubNutritionScreen({
           </View>
         ) : null}
       </ScrollView>
+      )}
 
       {undoLog ? (
         <View style={[s.undoBar, { bottom: fabBottom + FAB_SIZE + 12 }]}>
@@ -766,85 +796,94 @@ export function HubNutritionScreen({
         </Pressable>
       ) : null}
 
-      <NutritionFabMenu
-        bottom={modalFabBottom}
-        onClose={() => setFabMenuOpen(false)}
-        onSelect={handleFabAction}
-        themeMode={themeMode}
-        visible={fabMenuOpen}
-      />
+      {fabMenuOpen ? (
+        <NutritionFabMenu
+          bottom={modalFabBottom}
+          onClose={() => setFabMenuOpen(false)}
+          onSelect={handleFabAction}
+          themeMode={themeMode}
+          visible
+        />
+      ) : null}
 
-      <NutritionGoalsSheet
-        onClose={() => setGoalsOpen(false)}
-        recommendedTargets={data?.recommended_targets ?? null}
-        targets={displayTargets}
-        themeMode={themeMode}
-        visible={goalsOpen}
-      />
-      <FoodLoggingModal
-        accessToken={accessToken}
-        clientId={clientId}
-        commonFoods={data?.common_foods ?? []}
-        editingLogId={editingLogId}
-        initialMeal={initialModalMeal}
-        initialMode={loggingInitialMode}
-        logDate={viewDate}
-        onClose={() => {
-          setLoggingOpen(false);
-          setInitialModalMeal(null);
-          setEditingLogId(null);
-          setLoggingInitialMode(null);
-        }}
-        onLogged={(log) => {
-          if (editingLogId) {
-            void refreshRecent();
-            void load(viewDate);
-            return;
-          }
-          applyLoggedMeals(log);
-        }}
-        quickFoods={quickFoods}
-        themeMode={themeMode}
-        visible={loggingOpen}
-      />
+      {goalsOpen ? (
+        <NutritionGoalsSheet
+          onClose={() => setGoalsOpen(false)}
+          recommendedTargets={data?.recommended_targets ?? null}
+          targets={displayTargets}
+          themeMode={themeMode}
+          visible
+        />
+      ) : null}
 
-      <FitFoModal
-        animationType="fade"
-        onRequestClose={() => setConfirmMeal(null)}
-        transparent
-        visible={Boolean(confirmMeal)}
-      >
-        <Pressable onPress={() => setConfirmMeal(null)} style={s.confirmBackdrop}>
-          <Pressable onPress={(e) => e.stopPropagation()} style={s.confirmSheet}>
-            <Text style={s.confirmTitle}>{confirmMeal?.name || "Log meal"}</Text>
-            <Text style={s.confirmMeta}>
-              {confirmMeal ? formatMacroSummary(confirmMeal.totalMacros) : ""}
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              disabled={confirmBusy}
-              onPress={() => confirmMeal && void confirmAndLogMeal(confirmMeal)}
-              style={[s.primaryBtn, confirmBusy ? s.btnDisabled : null]}
-            >
-              {confirmBusy ? (
-                <ActivityIndicator color={c.surface} size="small" />
-              ) : (
-                <Text style={s.primaryBtnText}>{isViewingToday ? "Add to today" : "Add to this day"}</Text>
-              )}
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => confirmMeal && openEditMeal(confirmMeal)}
-              style={s.secondaryBtn}
-            >
-              <Text style={s.secondaryBtnText}>Edit first</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" onPress={() => setConfirmMeal(null)}>
-              <Text style={s.cancelText}>Cancel</Text>
+      {loggingOpen ? (
+        <FoodLoggingModal
+          accessToken={accessToken}
+          clientId={clientId}
+          commonFoods={commonFoods}
+          editingLogId={editingLogId}
+          initialMeal={initialModalMeal}
+          initialMode={loggingInitialMode}
+          logDate={viewDate}
+          onClose={() => {
+            setLoggingOpen(false);
+            setInitialModalMeal(null);
+            setEditingLogId(null);
+            setLoggingInitialMode(null);
+          }}
+          onLogged={(log) => {
+            if (editingLogId) {
+              void refreshRecent();
+              void load(viewDate);
+              return;
+            }
+            applyLoggedMeals(log);
+          }}
+          quickFoods={quickFoods}
+          themeMode={themeMode}
+          visible
+        />
+      ) : null}
+
+      {confirmMeal ? (
+        <FitFoModal
+          animationType="fade"
+          onRequestClose={() => setConfirmMeal(null)}
+          transparent
+          visible
+        >
+          <Pressable onPress={() => setConfirmMeal(null)} style={s.confirmBackdrop}>
+            <Pressable onPress={(e) => e.stopPropagation()} style={s.confirmSheet}>
+              <Text style={s.confirmTitle}>{confirmMeal.name || "Log meal"}</Text>
+              <Text style={s.confirmMeta}>
+                {formatMacroSummary(confirmMeal.totalMacros)}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                disabled={confirmBusy}
+                onPress={() => void confirmAndLogMeal(confirmMeal)}
+                style={[s.primaryBtn, confirmBusy ? s.btnDisabled : null]}
+              >
+                {confirmBusy ? (
+                  <ActivityIndicator color={c.surface} size="small" />
+                ) : (
+                  <Text style={s.primaryBtnText}>{isViewingToday ? "Add to today" : "Add to this day"}</Text>
+                )}
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => openEditMeal(confirmMeal)}
+                style={s.secondaryBtn}
+              >
+                <Text style={s.secondaryBtnText}>Edit first</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" onPress={() => setConfirmMeal(null)}>
+                <Text style={s.cancelText}>Cancel</Text>
+              </Pressable>
             </Pressable>
           </Pressable>
-        </Pressable>
-      </FitFoModal>
+        </FitFoModal>
+      ) : null}
     </View>
   );
 }

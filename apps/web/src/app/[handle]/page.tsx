@@ -176,31 +176,34 @@ export default async function CoachStorefrontPage({
   // Pre-launch: a dedicated, fully-branded split-screen waitlist experience.
   if (isPresale) {
     return (
-      <PresaleLanding
-        handle={handle}
-        coachId={store.coach_id}
-        brandName={store.brand_name}
-        displayName={displayName}
-        motto={profile.one_line_promise || promise}
-        bio={profile.bio}
-        specialties={specialties}
-        certification={certifications[0]}
-        profilePhotoUrl={profile.profile_photo_url}
-        priceCents={coachingPriceCents || undefined}
-        currency={coachingCurrency}
-        socialLinks={profile.social_links || {}}
-        bundledCreators={bundledCreatorsFor(handle)}
-        coachingDuo={coachingDuo}
-        launchAt={store.launch_at}
-        vslVideoUrl={vsl.vslVideoUrl}
-        vslPoster={vsl.vslPoster}
-        vslTitle={vsl.vslTitle}
-        vslDurationLabel={vsl.vslDurationLabel}
-        vslCaption={vsl.vslCaption}
-        vslAspectRatio={vsl.vslAspectRatio}
-        presaleInCount={store.presale_in_count ?? null}
-        presaleSpotCap={store.presale_spot_cap ?? null}
-      />
+      <>
+        <CaptureReferralParam />
+        <PresaleLanding
+          handle={handle}
+          coachId={store.coach_id}
+          brandName={store.brand_name}
+          displayName={displayName}
+          motto={profile.one_line_promise || promise}
+          bio={profile.bio}
+          specialties={specialties}
+          certification={certifications[0]}
+          profilePhotoUrl={profile.profile_photo_url}
+          priceCents={coachingPriceCents || undefined}
+          currency={coachingCurrency}
+          socialLinks={profile.social_links || {}}
+          bundledCreators={bundledCreatorsFor(handle)}
+          coachingDuo={coachingDuo}
+          launchAt={store.launch_at}
+          vslVideoUrl={vsl.vslVideoUrl}
+          vslPoster={vsl.vslPoster}
+          vslTitle={vsl.vslTitle}
+          vslDurationLabel={vsl.vslDurationLabel}
+          vslCaption={vsl.vslCaption}
+          vslAspectRatio={vsl.vslAspectRatio}
+          presaleInCount={store.presale_in_count ?? null}
+          presaleSpotCap={store.presale_spot_cap ?? null}
+        />
+      </>
     );
   }
 

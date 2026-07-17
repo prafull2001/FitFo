@@ -4,7 +4,7 @@ WORKDIR /locust
 
 RUN pip install --no-cache-dir locust>=2.32.0
 
-COPY locustfile.py .
+COPY locustfile.py live_locustfile.py ./
 
 EXPOSE 8089
 

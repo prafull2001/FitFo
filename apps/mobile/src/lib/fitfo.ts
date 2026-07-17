@@ -1274,7 +1274,7 @@ function exercisesFromCompletedLog(
   }));
 }
 
-/** Start today from any completed session (recent history or summary). Uses `workout_plan` when present. */
+/** Start today from any completed session (recent history or summary). */
 export function createActiveSessionFromCompletedWorkout(
   record: CompletedWorkoutRecord,
 ): ActiveSessionPreview {
@@ -1293,16 +1293,9 @@ export function createActiveSessionFromCompletedWorkout(
     record.workout_plan?.notes?.trim() ||
     "Practice session restarted from your log.";
 
-  if ((record.workout_plan?.blocks?.length ?? 0) > 0 && record.workout_plan) {
-    return createActiveSessionFromPlan(record.workout_plan, {
-      description: sentenceCase(description) || description,
-      sourceJobId: record.job_id,
-      sourceUrl: record.source_url,
-      sourceWorkoutId: record.workout_id,
-      title,
-    });
-  }
-
+  // Prefer logged exercise rows when present — they carry last-session
+  // weights/reps. Custom workouts often save an empty plan shell, so checking
+  // blocks.length alone used to restart an empty session.
   if (record.exercises.length > 0) {
     const descFinal = sentenceCase(description) || description;
     const replayBaseline = resolveExerciseRestBaseline(record.average_rest_seconds);
@@ -1317,8 +1310,18 @@ export function createActiveSessionFromCompletedWorkout(
       sourceWorkoutId: record.workout_id ?? null,
       sourceJobId: record.job_id ?? null,
       sourceUrl: record.source_url ?? null,
-      workoutPlan: record.workout_plan ?? undefined,
+      workoutPlan: resolveReplayWorkoutPlan(record),
     };
+  }
+
+  if (countExercisesInPlan(record.workout_plan) > 0 && record.workout_plan) {
+    return createActiveSessionFromPlan(record.workout_plan, {
+      description: sentenceCase(description) || description,
+      sourceJobId: record.job_id,
+      sourceUrl: record.source_url,
+      sourceWorkoutId: record.workout_id,
+      title,
+    });
   }
 
   return createDefaultActiveSession({
@@ -1334,7 +1337,7 @@ export function createActiveSessionFromCompletedWorkout(
 /** True when we can seed a new active session from this log (plan or exercise rows). */
 export function canReplayCompletedSession(record: CompletedWorkoutRecord): boolean {
   return (
-    (record.workout_plan?.blocks?.length ?? 0) > 0 ||
+    countExercisesInPlan(record.workout_plan) > 0 ||
     record.exercises.length > 0
   );
 }
@@ -1373,12 +1376,7 @@ export function createRoutinePreviewFromCompletedWorkout(
     workoutPlan: record.workout_plan,
   });
   const meta = getCompletedWorkoutMeta(record);
-  const plan =
-    (record.workout_plan?.blocks?.length ?? 0) > 0
-      ? record.workout_plan
-      : record.exercises.length > 0
-        ? workoutPlanFromCompletedExercises(title, record.exercises)
-        : undefined;
+  const plan = resolveReplayWorkoutPlan(record);
 
   return {
     id: `replay-${record.id}`,
@@ -1453,6 +1451,28 @@ export function countExercisesInPlan(
     (sum, block) => sum + (block.exercises?.length ?? 0),
     0,
   );
+}
+
+/**
+ * Plan to use when restarting a logged session.
+ * Custom workouts often store an empty `workout_plan` shell while the real
+ * lifts live in `exercises` — only prefer the plan when it has exercises.
+ */
+export function resolveReplayWorkoutPlan(
+  record: CompletedWorkoutRecord,
+): WorkoutPlan | undefined {
+  if (countExercisesInPlan(record.workout_plan) > 0 && record.workout_plan) {
+    return record.workout_plan;
+  }
+  const title = getRoutineDisplayTitle({
+    sourceUrl: record.source_url,
+    title: record.title,
+    workoutPlan: record.workout_plan,
+  });
+  if (record.exercises.length > 0) {
+    return workoutPlanFromCompletedExercises(title, record.exercises);
+  }
+  return undefined;
 }
 
 export function createEmptyCustomWorkoutPlan(
@@ -1998,7 +2018,14 @@ export function buildCompletedWorkoutRequest(
       session.exercises,
       defaultWeightUnit,
     ),
-    workout_plan: session.workoutPlan ?? null,
+    // Keep plan in sync with logged exercises so "Start again" isn't empty
+    // when the session began from a blank custom plan shell.
+    workout_plan:
+      countExercisesInPlan(session.workoutPlan) > 0
+        ? session.workoutPlan ?? null
+        : session.exercises.length > 0
+          ? workoutPlanFromCompletedExercises(session.title, session.exercises)
+          : session.workoutPlan ?? null,
     calories: energy?.activeCaloriesKcal ?? null,
     difficulty: selfGrade ?? null,
     average_rest_seconds: session.averageRestSeconds,
