@@ -456,7 +456,7 @@ export function CoachRightPanel({
   const heightCls = fitViewport
     ? "lg:h-screen lg:overflow-y-auto lg:pb-[calc(7rem+env(safe-area-inset-bottom))]"
     : align === "center"
-      ? // Short form landings (webinar, etc.) fill the viewport so content can
+      ? // Short form landings (live RSVP, etc.) fill the viewport so content can
         // sit vertically centered instead of stuck under the top padding.
         "min-h-[100dvh] lg:min-h-screen"
       : "lg:min-h-screen";

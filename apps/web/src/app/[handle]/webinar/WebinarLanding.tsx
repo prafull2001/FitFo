@@ -29,9 +29,20 @@ import {
 } from "@/components/coaching/phoneInput";
 
 /** Shown after RSVP — redeem in app under Manage Pro / creator code. */
-const WEBINAR_PRO_TRIAL_CODE = (
-  process.env.NEXT_PUBLIC_WEBINAR_PRO_TRIAL_CODE || "WEBINAR"
-).trim().toUpperCase();
+function resolveLiveProTrialCode(): string {
+  const fromEnv = (
+    process.env.NEXT_PUBLIC_LIVE_PRO_TRIAL_CODE ||
+    process.env.NEXT_PUBLIC_WEBINAR_PRO_TRIAL_CODE ||
+    ""
+  )
+    .trim()
+    .toUpperCase();
+  // Ignore the retired default so stale deploy env still shows JESSE.
+  if (!fromEnv || fromEnv === "WEBINAR") return "JESSE";
+  return fromEnv;
+}
+
+const LIVE_PRO_TRIAL_CODE = resolveLiveProTrialCode();
 
 export type WebinarLandingProps = {
   handle: string;
@@ -177,7 +188,7 @@ export function WebinarLanding({
                   You&apos;re in
                 </h2>
                 <p className="mt-2 text-[14px] leading-relaxed text-text-secondary">
-                  {firstName} will text you the link to join
+                  {firstName} will text you with the details
                   {whenLabel ? ` before ${whenLabel}` : ""}.
                 </p>
               </div>
@@ -198,19 +209,19 @@ export function WebinarLanding({
                 </p>
                 <div className="mt-4 flex items-center gap-2">
                   <p className="min-w-0 flex-1 select-all rounded-xl border border-primary/25 bg-primary/10 px-3.5 py-3 font-mono text-[22px] font-bold tracking-[0.18em] text-text-primary">
-                    {WEBINAR_PRO_TRIAL_CODE}
+                    {LIVE_PRO_TRIAL_CODE}
                   </p>
                   <button
                     type="button"
                     onClick={() => {
                       void navigator.clipboard
-                        .writeText(WEBINAR_PRO_TRIAL_CODE)
+                        .writeText(LIVE_PRO_TRIAL_CODE)
                         .then(() => {
                           setCodeCopied(true);
                           window.setTimeout(() => setCodeCopied(false), 1600);
                         })
                         .catch(() => {
-                          window.prompt("Copy this code:", WEBINAR_PRO_TRIAL_CODE);
+                          window.prompt("Copy this code:", LIVE_PRO_TRIAL_CODE);
                         });
                     }}
                     className="inline-flex h-12 shrink-0 items-center gap-1.5 rounded-xl border border-border-soft bg-surface-muted px-3.5 text-[13px] font-bold text-text-primary"
