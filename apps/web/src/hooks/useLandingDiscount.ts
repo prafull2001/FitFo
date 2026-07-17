@@ -6,7 +6,6 @@ import { previewLandingDiscount, type LandingDiscountPreview } from "@/lib/coach
 import {
   captureReferralFromSearch,
   normalizeDiscountCode,
-  readDiscountCode,
 } from "@/lib/referralTracking";
 
 export type LandingDiscount = LandingDiscountPreview & {
@@ -19,8 +18,9 @@ function discountedCents(priceCents: number, pct: number): number {
 }
 
 /**
- * Reads ?discount= / stored promo, validates it for this coach, and returns
- * display fields for the landing price UI.
+ * Shows promo pricing only when the current URL has ?discount= / ?promo=.
+ * Still captures the code for checkout persistence; stored codes alone do not
+ * change landing copy.
  */
 export function useLandingDiscount(
   handle: string,
@@ -31,11 +31,10 @@ export function useLandingDiscount(
   useEffect(() => {
     let cancelled = false;
     captureReferralFromSearch(window.location.search);
-    const code =
-      normalizeDiscountCode(
-        new URLSearchParams(window.location.search).get("discount") ||
-          new URLSearchParams(window.location.search).get("promo"),
-      ) || readDiscountCode();
+    const code = normalizeDiscountCode(
+      new URLSearchParams(window.location.search).get("discount") ||
+        new URLSearchParams(window.location.search).get("promo"),
+    );
     if (!code || !handle) {
       setDiscount(null);
       return;

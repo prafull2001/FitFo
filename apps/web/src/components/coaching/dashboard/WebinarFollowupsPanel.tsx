@@ -91,13 +91,13 @@ export function WebinarFollowupsPanel({
   }, [selectedId, filter, loadCampaigns, loadRecipients]);
 
   if (loading) {
-    return <div className="p-6 text-sm text-[#a1a1aa]">Loading webinar follow-ups…</div>;
+    return <div className="p-6 text-sm text-[#a1a1aa]">Loading follow ups…</div>;
   }
 
   if (campaigns.length === 0) {
     return (
       <div className="p-6">
-        <h2 className="text-lg font-bold text-[#f5f5f4]">Webinar follow-ups</h2>
+        <h2 className="text-lg font-bold text-[#f5f5f4]">Follow Ups</h2>
         <p className="mt-2 text-sm text-[#a1a1aa]">
           No follow-up campaigns yet. Enable “Automatically follow up with attendees”
           when you schedule a live session — a campaign is created after the webinar ends.
@@ -109,7 +109,7 @@ export function WebinarFollowupsPanel({
   return (
     <div className="flex flex-col gap-4 p-6">
       <div>
-        <h2 className="text-lg font-bold text-[#f5f5f4]">Webinar follow-ups</h2>
+        <h2 className="text-lg font-bold text-[#f5f5f4]">Follow Ups</h2>
         <p className="text-[13px] text-[#71717a]">
           Structured attendee responses to your post-webinar DM.
         </p>

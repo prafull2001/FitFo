@@ -138,47 +138,42 @@ export function PresaleReserveCheckout({
     <div className="rounded-xl border border-primary/25 bg-primary/8 px-4 py-3.5 text-[13px] leading-relaxed text-text-secondary">
       {chargeNow ? (
         <>
-          You&apos;re joining{" "}
+          Join{" "}
           <span className="font-semibold text-text-primary">
-            {reservingFor ? `${reservingFor}'s` : "this"} coaching group
+            {reservingFor ? `${reservingFor}'s` : "this"} coaching
           </span>
-          . Charged today. Access unlocks right after checkout.
+          . Charged today. Access right after checkout.
         </>
       ) : depositCents > 0 ? (
         <>
-          Early access for{" "}
+          {todayLabel} for{" "}
           <span className="font-semibold text-text-primary">
-            {reservingFor ? `${reservingFor}'s` : "this"} coaching group
+            {reservingFor ? `${reservingFor}'s` : "this"} coaching
           </span>
-          . {todayLabel}
           {launchWhen ? (
             <>
-              {" "}
-              — full coaching unlocks{" "}
-              <span className="font-semibold text-text-primary">{launchWhen}</span>.
+              . Unlocks{" "}
+              <span className="font-semibold text-text-primary">{launchWhen}</span>
+              . Code emailed when you pay.
             </>
           ) : (
-            <>.</>
-          )}{" "}
-          We email your access code the moment you pay so you can get in now and
-          get started.
+            <>. Code emailed when you pay.</>
+          )}
         </>
       ) : (
         <>
-          You&apos;re reserving a spot for{" "}
+          Reserve{" "}
           <span className="font-semibold text-text-primary">
-            {reservingFor ? `${reservingFor}'s` : "this"} coaching group
+            {reservingFor ? `${reservingFor}'s` : "this"} coaching
           </span>
           . {todayLabel}
           {launchWhen ? (
             <>
-              {" "}
-              — you&apos;re charged{" "}
+              . Charged{" "}
               <span className="font-semibold text-text-primary">{launchWhen}</span>.
             </>
           ) : null}{" "}
-          Your FitFo account and onboarding instructions will be sent before
-          launch.
+          Account details emailed before launch.
         </>
       )}
     </div>
