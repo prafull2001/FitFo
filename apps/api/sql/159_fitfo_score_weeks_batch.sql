@@ -22,7 +22,15 @@ as $$
   tz as (
     select
       u.user_id,
-      coalesce(nullif(btrim(p.timezone), ''), 'UTC') as name
+      case
+        when nullif(btrim(p.timezone), '') is null then 'UTC'
+        when exists (
+          select 1
+          from pg_timezone_names n
+          where n.name = btrim(p.timezone)
+        ) then btrim(p.timezone)
+        else 'UTC'
+      end as name
     from users u
     left join public.profiles p on p.id = u.user_id
   ),

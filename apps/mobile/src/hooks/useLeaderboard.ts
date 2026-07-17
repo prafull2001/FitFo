@@ -42,6 +42,26 @@ function isRankedMode(mode: LeaderboardMode): mode is RankedMode {
   return mode === "score" || mode === "streak";
 }
 
+/** Hide raw backend/PostgREST dumps from the Score/Streak empty state. */
+function friendlyLeaderboardError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err ?? "");
+  const text = raw.trim();
+  if (!text) {
+    return "Couldn't load the leaderboard. Please try again.";
+  }
+  const technical =
+    text.includes("JSON could not be generated") ||
+    text.includes("'message':") ||
+    text.includes('"message":') ||
+    text.includes("Bad Request") ||
+    text.includes("Traceback") ||
+    /\{.*code.*\}/.test(text);
+  if (technical || text.length > 160) {
+    return "Couldn't load the leaderboard. Please try again.";
+  }
+  return text;
+}
+
 const _cache: Partial<Record<LeaderboardMode, LeaderboardData["data"] | null>> =
   {};
 const _inflight: Partial<
@@ -213,9 +233,7 @@ export function useLeaderboard(
       })
       .catch((err) => {
         if (!cancelled) {
-          setError(
-            err instanceof Error ? err.message : "Failed to load leaderboard.",
-          );
+          setError(friendlyLeaderboardError(err));
         }
       })
       .finally(() => {

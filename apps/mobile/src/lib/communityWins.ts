@@ -143,6 +143,7 @@ function buildWorkoutSummary(args: {
     volume: volume > 0 ? Math.round(volume) : undefined,
     streak: args.streakDays > 0 ? args.streakDays : undefined,
     pr: args.prChip,
+    completed_workout_id: args.completed.id || undefined,
   };
 }
 

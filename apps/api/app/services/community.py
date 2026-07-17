@@ -13,12 +13,18 @@ and stored denormalized so the feed serializes without a per-row profile join.
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from app.services import supabase_db
 
 _LOG = logging.getLogger(__name__)
+
+# auto_win:{profile_uuid}:{completed_workout_uuid} — not streak milestones.
+_AUTO_WIN_WORKOUT_SEED = re.compile(
+    r"^auto_win:([0-9a-fA-F-]{36}):([0-9a-fA-F-]{36})$"
+)
 
 # Channels whose posts are staff-authored only (read-only for members).
 _STAFF_ONLY_CHANNELS = {"events", "getting_started"}
@@ -263,6 +269,26 @@ def _reactions_for(
     return out
 
 
+def _enrich_workout_summary(
+    summary: Any,
+    *,
+    seed_key: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """Ensure Wins cards carry completed_workout_id (including older seed_key posts)."""
+    if isinstance(summary, dict):
+        out = dict(summary)
+    elif summary is None:
+        out = {}
+    else:
+        return None
+    if out.get("completed_workout_id"):
+        return out or None
+    match = _AUTO_WIN_WORKOUT_SEED.match((seed_key or "").strip())
+    if match:
+        out["completed_workout_id"] = match.group(2)
+    return out or None
+
+
 def _serialize_post(row: Dict[str, Any], reactions: Dict[str, Any]) -> Dict[str, Any]:
     role = row.get("author_role") or "member"
     counts = reactions.get("counts") or {k: 0 for k in _REACTION_KINDS}
@@ -271,7 +297,10 @@ def _serialize_post(row: Dict[str, Any], reactions: Dict[str, Any]) -> Dict[str,
         "kind": row.get("kind") or "text",
         "body": row.get("body"),
         "media_urls": row.get("media_urls") or [],
-        "workout_summary": row.get("workout_summary"),
+        "workout_summary": _enrich_workout_summary(
+            row.get("workout_summary"),
+            seed_key=row.get("seed_key"),
+        ),
         "pinned": bool(row.get("pinned")),
         "status": row.get("status") or "open",
         "author": {

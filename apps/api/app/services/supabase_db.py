@@ -1530,6 +1530,13 @@ def fetch_fitfo_score_weeks(user_id: str) -> List[Dict[str, Any]]:
     return [row for row in (result.data or []) if isinstance(row, dict)]
 
 
+# PostgREST encodes `.in_()` filters in the URL. ~1000 UUIDs overflows typical
+# gateway limits and returns a bare HTTP 400 "Bad Request" (not JSON).
+_SUPABASE_IN_CHUNK = 100
+# Batch score RPC: keep request/response payloads bounded.
+_FITFO_SCORE_WEEKS_CHUNK = 150
+
+
 def fetch_fitfo_score_weeks_for_users(
     user_ids: List[str],
 ) -> Dict[str, List[Dict[str, Any]]]:
@@ -1541,17 +1548,19 @@ def fetch_fitfo_score_weeks_for_users(
 
     supa = get_supabase()
     try:
-        result = supa.rpc(
-            "fitfo_score_weeks_for_users",
-            {"p_user_ids": unique},
-        ).execute()
-        for row in result.data or []:
-            if not isinstance(row, dict):
-                continue
-            uid = str(row.get("user_id") or "")
-            if uid not in out:
-                continue
-            out[uid].append(row)
+        for offset in range(0, len(unique), _FITFO_SCORE_WEEKS_CHUNK):
+            chunk = unique[offset : offset + _FITFO_SCORE_WEEKS_CHUNK]
+            result = supa.rpc(
+                "fitfo_score_weeks_for_users",
+                {"p_user_ids": chunk},
+            ).execute()
+            for row in result.data or []:
+                if not isinstance(row, dict):
+                    continue
+                uid = str(row.get("user_id") or "")
+                if uid not in out:
+                    continue
+                out[uid].append(row)
         return out
     except Exception as exc:
         # Large leaderboard pools (≈1000) must use the batch RPC. Per-user
@@ -1580,24 +1589,26 @@ def fetch_days_per_week_map(user_ids: List[str]) -> Dict[str, int]:
     if not unique:
         return {}
     supa = get_supabase()
-    result = (
-        supa.table("profile_onboarding")
-        .select("user_id, days_per_week")
-        .in_("user_id", unique)
-        .execute()
-    )
     out: Dict[str, int] = {}
-    for row in result.data or []:
-        if not isinstance(row, dict) or not row.get("user_id"):
-            continue
-        raw = row.get("days_per_week")
-        if raw is None:
-            continue
-        try:
-            value = int(raw)
-        except (TypeError, ValueError):
-            continue
-        out[str(row["user_id"])] = max(1, min(value, 7))
+    for offset in range(0, len(unique), _SUPABASE_IN_CHUNK):
+        chunk = unique[offset : offset + _SUPABASE_IN_CHUNK]
+        result = (
+            supa.table("profile_onboarding")
+            .select("user_id, days_per_week")
+            .in_("user_id", chunk)
+            .execute()
+        )
+        for row in result.data or []:
+            if not isinstance(row, dict) or not row.get("user_id"):
+                continue
+            raw = row.get("days_per_week")
+            if raw is None:
+                continue
+            try:
+                value = int(raw)
+            except (TypeError, ValueError):
+                continue
+            out[str(row["user_id"])] = max(1, min(value, 7))
     return out
 
 
@@ -1608,20 +1619,12 @@ def fetch_local_today_map(user_ids: List[str]) -> Dict[str, Any]:
     unique = list(dict.fromkeys(str(uid) for uid in user_ids if uid))
     if not unique:
         return {}
-    supa = get_supabase()
-    result = (
-        supa.table("profiles")
-        .select("id, timezone")
-        .in_("id", unique)
-        .execute()
-    )
     out: Dict[str, date_cls] = {}
     utc_today = datetime.now(timezone.utc).date()
-    for row in result.data or []:
-        if not isinstance(row, dict) or not row.get("id"):
-            continue
-        uid = str(row["id"])
-        tz_name = row.get("timezone")
+    # Reuse the chunked timezone loader (same URL-length constraint as .in_()).
+    tz_by_user = list_profile_timezones_for_users(unique)
+    for uid in unique:
+        tz_name = tz_by_user.get(uid)
         if isinstance(tz_name, str) and tz_name.strip():
             try:
                 from zoneinfo import ZoneInfo
@@ -1631,8 +1634,6 @@ def fetch_local_today_map(user_ids: List[str]) -> Dict[str, Any]:
             except Exception:
                 pass
         out[uid] = utc_today
-    for uid in unique:
-        out.setdefault(uid, utc_today)
     return out
 
 

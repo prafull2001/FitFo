@@ -216,6 +216,7 @@ import {
   deleteSavedWorkout,
   deleteScheduledWorkout,
   fetchLiftLatestSnapshot,
+  fetchMemberCompletedWorkout,
   getCompletedWorkout,
   getCurrentUser,
   createWorkoutGroup,
@@ -327,8 +328,10 @@ import {
   type GeneratedQuickStartWorkout,
   type QuickStartWorkoutType,
 } from "./src/lib/quickStart/workoutGenerator";
-import { buildAthleteScoreContextFromProfile } from "./src/lib/fitfoWorkoutScore";
-import { resolveFitFoWorkoutScore } from "./src/lib/fitfoWorkoutScoreApi";
+import {
+  buildAthleteScoreContextFromProfile,
+  computeFitFoWorkoutScore,
+} from "./src/lib/fitfoWorkoutScore";
 import {
   resolveAthleteHeightInches,
   resolveAthleteWeightLbs,
@@ -6235,8 +6238,56 @@ export default function App() {
   );
 
   const handleStartCommunityWorkout = useCallback(
-    (summary: { title?: string; focus?: string }) => {
-      const focus = (summary.focus || "full_body") as QuickStartWorkoutType;
+    async (payload: {
+      summary: { title?: string; focus?: string; completed_workout_id?: string };
+      authorProfileId: string | null;
+    }) => {
+      const summary = payload.summary;
+      const workoutId = (summary.completed_workout_id || "").trim();
+      const authorId = (payload.authorProfileId || "").trim();
+
+      if (workoutId && accessToken) {
+        try {
+          const isOwn =
+            Boolean(authorId) &&
+            Boolean(currentUser?.id) &&
+            authorId === currentUser?.id;
+          const record = isOwn
+            ? await getCompletedWorkout(accessToken, workoutId)
+            : authorId
+              ? await fetchMemberCompletedWorkout(
+                  accessToken,
+                  authorId,
+                  workoutId,
+                )
+              : null;
+          if (record) {
+            const preview = createRoutinePreviewFromCompletedWorkout(record);
+            setIsCommunityVisible(false);
+            handleStartSessionWithPreview(preview, "replay");
+            return;
+          }
+        } catch (error) {
+          const message =
+            error instanceof ApiError
+              ? error.message
+              : error instanceof Error
+                ? error.message
+                : "Couldn't open that workout.";
+          Alert.alert("Do this workout", message);
+          return;
+        }
+      }
+
+      if (!summary.focus) {
+        Alert.alert(
+          "Do this workout",
+          "This workout isn't available to start yet.",
+        );
+        return;
+      }
+
+      const focus = summary.focus as QuickStartWorkoutType;
       const workout = generateQuickStartWorkout({ workoutType: focus });
       const preview = createTodayWorkoutRoutinePreview(workout);
       if (summary.title?.trim()) {
@@ -6244,9 +6295,13 @@ export default function App() {
       }
       setIsCommunityVisible(false);
       void recordGeneratedWorkoutSignature(currentUser?.id, workout.signature);
-      handleStartSession(preview, "quick_start");
+      handleStartSessionWithPreview(preview, "quick_start");
     },
-    [currentUser?.id, handleStartSession],
+    [
+      accessToken,
+      currentUser?.id,
+      handleStartSessionWithPreview,
+    ],
   );
 
   // Library "save" flow variant of the generated-workout action: persists the
@@ -6588,9 +6643,10 @@ export default function App() {
       const durationSec = session
         ? Math.round((Date.now() - session.startedAt) / 1000)
         : 0;
+      // Local score only on the finish path — never await the AI endpoint here
+      // (it can take 15s+ and leaves the Finish modal stuck on "Saving…").
       const fitfoScoreResult = session
-        ? await resolveFitFoWorkoutScore({
-            accessToken,
+        ? computeFitFoWorkoutScore({
             exercises: session.exercises,
             durationSec,
             priorWorkouts: completedWorkouts,
@@ -6710,14 +6766,17 @@ export default function App() {
       });
 
       const optimisticId = `optimistic-${session.startedAt}`;
-      if (currentUser?.id) {
-        const optimistic = createOptimisticCompletedWorkoutRecord(
-          session,
-          currentUser.id,
-          selfGrade,
-          fitfoScoreResult,
-          workoutRequestOptions,
-        );
+      const optimistic =
+        currentUser?.id != null
+          ? createOptimisticCompletedWorkoutRecord(
+              session,
+              currentUser.id,
+              selfGrade,
+              fitfoScoreResult,
+              workoutRequestOptions,
+            )
+          : null;
+      if (optimistic) {
         setCompletedWorkouts((current) =>
           dedupeCompletedWorkouts([
             optimistic,
@@ -6726,20 +6785,50 @@ export default function App() {
         );
       }
 
-      try {
-        // Persist the finished session to the current authenticated account before showing it in history.
-        const [completed, appleHealthSync] = await Promise.all([
-          createCompletedWorkout(
-            accessToken,
-            buildCompletedWorkoutRequest(
-              session,
-              selfGrade,
-              fitfoScoreResult,
-              workoutRequestOptions,
-            ),
+      const remainingScheduled = scheduledWorkoutIdToComplete
+        ? scheduledWorkoutsRef.current.filter(
+            (item) => item.id !== scheduledWorkoutIdToComplete,
+          )
+        : scheduledWorkoutsRef.current;
+      const celebrationSeed = optimistic;
+      if (celebrationSeed) {
+        const allCompletedOptimistic = dedupeCompletedWorkouts([
+          celebrationSeed,
+          ...completedWorkouts,
+        ]);
+        const { streakDays } = resolveCurrentUserStreakDays({
+          accessToken,
+          completedWorkouts: allCompletedOptimistic,
+          leaderboardData:
+            (getCachedLeaderboard("score") as LeaderboardResponse | null) ??
+            (getCachedLeaderboard("streak") as LeaderboardResponse | null),
+          userId: currentUser?.id ?? null,
+        });
+        setWorkoutCelebration({
+          workout: celebrationSeed,
+          durationSec,
+          streakDays,
+          nextSession: getNextUpcomingScheduledWorkout(remainingScheduled),
+          nextWorkoutOffer: resolveNextWorkoutOffer({
+            completedWorkout: celebrationSeed,
+            allCompletedWorkouts: allCompletedOptimistic,
+            savedWorkouts,
+          }),
+          promptStoreReview: shouldPromptForReview,
+          promptExerciseSuggestion: shouldPromptExerciseSuggestion,
+          customExercisePrefill: collectCustomExercisesForSuggestion(
+            session.exercises,
           ),
+          energySummary,
+          appleHealthSync: null,
+        });
+      }
+
+      try {
+        // Apple Health must never gate celebration — HealthKit can hang with no timeout.
+        const appleHealthPromise: Promise<AppleHealthWorkoutSyncResult> =
           session.appleHealthWorkoutOwner === "watch"
-            ? Promise.resolve("skipped" as const)
+            ? Promise.resolve("skipped")
             : syncCompletedWorkoutToAppleHealth({
                 title: session.title ?? null,
                 startedAtMs: session.startedAt,
@@ -6747,8 +6836,17 @@ export default function App() {
                 activeDurationSeconds,
                 bodyWeightLbs,
                 activeCaloriesKcal: energySummary?.activeCaloriesKcal ?? null,
-              }),
-        ]);
+              });
+
+        const completed = await createCompletedWorkout(
+          accessToken,
+          buildCompletedWorkoutRequest(
+            session,
+            selfGrade,
+            fitfoScoreResult,
+            workoutRequestOptions,
+          ),
+        );
         setCompletedWorkouts((current) =>
           dedupeCompletedWorkouts([
             completed,
@@ -6774,11 +6872,6 @@ export default function App() {
           activationAnalyticsContext,
         );
 
-        const remainingScheduled = scheduledWorkoutIdToComplete
-          ? scheduledWorkoutsRef.current.filter(
-              (item) => item.id !== scheduledWorkoutIdToComplete,
-            )
-          : scheduledWorkoutsRef.current;
         const allCompleted = dedupeCompletedWorkouts([completed, ...completedWorkouts]);
         const { streakDays } = resolveCurrentUserStreakDays({
           accessToken,
@@ -6795,7 +6888,7 @@ export default function App() {
           savedWorkouts,
         });
 
-        setWorkoutCelebration({
+        setWorkoutCelebration((prev) => ({
           workout: completed,
           durationSec,
           streakDays,
@@ -6807,7 +6900,15 @@ export default function App() {
             session.exercises,
           ),
           energySummary,
-          appleHealthSync,
+          appleHealthSync: prev?.appleHealthSync ?? null,
+        }));
+        void appleHealthPromise.then((appleHealthSync) => {
+          setWorkoutCelebration((prev) =>
+            prev &&
+            (prev.workout.id === completed.id || prev.workout.id === optimisticId)
+              ? { ...prev, appleHealthSync }
+              : prev,
+          );
         });
 
         // Auto-post PRs / notable wins to Community → Wins (best-effort).
@@ -6841,17 +6942,18 @@ export default function App() {
 
         if (scheduledWorkoutIdToComplete) {
           void cancelWorkoutReminder(scheduledWorkoutIdToComplete);
-          try {
-            await updateScheduledWorkout(accessToken, scheduledWorkoutIdToComplete, {
-              status: "completed",
+          void updateScheduledWorkout(accessToken, scheduledWorkoutIdToComplete, {
+            status: "completed",
+          })
+            .then(() => {
+              setScheduledWorkouts((prev) =>
+                prev.filter((item) => item.id !== scheduledWorkoutIdToComplete),
+              );
+            })
+            .catch(() => {
+              // Row may still appear until the next hub refresh patches state.
+              void loadScheduledWorkouts(accessToken);
             });
-            setScheduledWorkouts((prev) =>
-              prev.filter((item) => item.id !== scheduledWorkoutIdToComplete),
-            );
-          } catch {
-            // Row may still appear until the next hub refresh patches state.
-            void loadScheduledWorkouts(accessToken);
-          }
         }
         void scheduleNextWorkoutNudgeIfNeeded({
           rows: remainingScheduled,
@@ -6929,8 +7031,12 @@ export default function App() {
         }
       } catch (error) {
         finishingWorkoutStartedAtRef.current = null;
-        setCompletedWorkoutsError(
-          error instanceof Error ? error.message : "Unable to save your workout log.",
+        const message =
+          error instanceof Error ? error.message : "Unable to save your workout log.";
+        setCompletedWorkoutsError(message);
+        Alert.alert(
+          "Couldn't save workout",
+          `${message}\n\nYour session is still in history on this device. Try again when you're online.`,
         );
       }
     },
@@ -6940,10 +7046,9 @@ export default function App() {
       activationAnalyticsContext,
       coachingMe,
       coachMessagesByStartedAt,
-      completedWorkouts.length,
+      completedWorkouts,
       completedWorkoutsLoaded,
-      currentUser?.id,
-      currentUser?.onboarding?.weight_lbs,
+      currentUser,
       bodyWeightEntries,
       hasProAccess,
       latestLiftSnapshots,
@@ -6952,6 +7057,7 @@ export default function App() {
       loadScheduledWorkouts,
       markHubTourComplete,
       savedWorkouts,
+      unitSystem,
     ],
   );
 

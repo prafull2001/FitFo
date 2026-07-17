@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Literal, Optional
 
@@ -18,6 +19,16 @@ from app.services import friend_notifications, leaderboard_showcase, live_hop_in
 from app.services.coaching_entitlements import can_view_community_leaderboard
 
 router = APIRouter(prefix="/leaderboard", tags=["leaderboard"])
+_LOG = logging.getLogger(__name__)
+
+
+def _leaderboard_http_error(exc: BaseException, *, what: str) -> HTTPException:
+    """Return a client-safe 500; log the real cause server-side."""
+    _LOG.exception("Failed to load %s (%s)", what, exc)
+    return HTTPException(
+        status_code=500,
+        detail=f"Failed to load {what}. Please try again.",
+    )
 
 # Mirrors live_workout_leaderboard's staleness rule: a heartbeat this old means
 # the previous session ended and the next heartbeat is a fresh one.
@@ -115,9 +126,7 @@ def get_streak_leaderboard(
     except supabase_db.SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(
-            status_code=500, detail=f"Failed to load leaderboard: {exc}"
-        ) from exc
+        raise _leaderboard_http_error(exc, what="leaderboard") from exc
 
 
 @router.get("/friends", response_model=LeaderboardResponse)
@@ -144,9 +153,7 @@ def get_friends_streak_leaderboard(
     except supabase_db.SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(
-            status_code=500, detail=f"Failed to load friends leaderboard: {exc}"
-        ) from exc
+        raise _leaderboard_http_error(exc, what="friends leaderboard") from exc
 
 
 @router.get("/community", response_model=LeaderboardResponse)
@@ -182,9 +189,7 @@ def get_community_streak_leaderboard(
     except supabase_db.SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(
-            status_code=500, detail=f"Failed to load community leaderboard: {exc}"
-        ) from exc
+        raise _leaderboard_http_error(exc, what="community leaderboard") from exc
 
 
 @router.get("/live", response_model=LiveWorkoutLeaderboardResponse)
@@ -205,9 +210,7 @@ def get_live_workout_leaderboard(
     except supabase_db.SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(
-            status_code=500, detail=f"Failed to load live workout board: {exc}"
-        ) from exc
+        raise _leaderboard_http_error(exc, what="live workout board") from exc
 
 
 @router.get("/live/{target_user_id}/hop-in", response_model=LiveHopInResponse)

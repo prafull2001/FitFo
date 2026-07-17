@@ -310,6 +310,9 @@ def _workout_summary(
         summary["streak"] = streak_days
     if pr_chip:
         summary["pr"] = pr_chip
+    workout_id = str(workout.get("id") or "").strip()
+    if workout_id:
+        summary["completed_workout_id"] = workout_id
     # Ensure create_post allowlist sees a non-empty dict.
     if not summary:
         summary["title"] = "Workout"

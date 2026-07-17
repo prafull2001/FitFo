@@ -25,8 +25,8 @@ import {
   type ChannelKey,
   type CommunityChannel,
   type CommunityPost,
+  type CommunityWorkoutStartPayload,
   type ReactionKind,
-  type WorkoutSummary,
 } from "../lib/community";
 import { F } from "../lib/fonts";
 import { getTheme, type ThemeMode } from "../theme";
@@ -50,8 +50,10 @@ interface CommunityScreenProps {
   onClose: () => void;
   /** Route to the paid coaching upgrade (contextual CTAs). */
   onOpenPaywall?: () => void;
-  /** Start a tappable Workout of the Day / focus workout from a feed card. */
-  onStartWorkout?: (summary: WorkoutSummary) => void;
+  /** Start a tappable Wins / WOD workout from a feed card. */
+  onStartWorkout?: (
+    payload: CommunityWorkoutStartPayload,
+  ) => void | Promise<void>;
 }
 
 /** Paid benefits shown in the contextual upgrade sheet. */
@@ -374,9 +376,12 @@ function PostCard({
   theme: ReturnType<typeof getTheme>;
   styles: ReturnType<typeof createStyles>;
   onReact: (post: CommunityPost, kind: ReactionKind) => void;
-  onStartWorkout?: (summary: WorkoutSummary) => void;
+  onStartWorkout?: (
+    payload: CommunityWorkoutStartPayload,
+  ) => void | Promise<void>;
 }) {
   const w = post.workout_summary;
+  const workoutId = (w?.completed_workout_id || "").trim() || null;
   // Explicit focus, or staff Workout of the Day cards without focus yet (pre-migration).
   const startFocus =
     w?.focus ||
@@ -384,7 +389,23 @@ function PostCard({
     (post.author.role === "staff" || post.author.role === "coach")
       ? "full_body"
       : null);
-  const canStart = Boolean(w && startFocus && onStartWorkout);
+  const canStart = Boolean(w && onStartWorkout && (workoutId || startFocus));
+  const startLabel = workoutId ? "Do it" : "Start";
+  const [starting, setStarting] = useState(false);
+
+  const handleStart = () => {
+    if (!canStart || !onStartWorkout || !w || starting) {
+      return;
+    }
+    setStarting(true);
+    void Promise.resolve(
+      onStartWorkout({
+        summary: startFocus ? { ...w, focus: startFocus } : w,
+        authorProfileId: post.author.profile_id,
+      }),
+    ).finally(() => setStarting(false));
+  };
+
   return (
     <View style={[styles.card, post.pinned && styles.cardPinned]}>
       <View style={styles.cardHead}>
@@ -417,14 +438,12 @@ function PostCard({
       {w ? (
         <Pressable
           accessibilityRole={canStart ? "button" : undefined}
-          accessibilityHint={canStart ? "Starts this workout" : undefined}
-          accessibilityLabel={canStart ? `Start ${w.title ?? "workout"}` : undefined}
-          disabled={!canStart}
-          onPress={() => {
-            if (canStart && onStartWorkout && startFocus) {
-              onStartWorkout({ ...w, focus: startFocus });
-            }
-          }}
+          accessibilityHint={canStart ? "Opens this workout so you can do it" : undefined}
+          accessibilityLabel={
+            canStart ? `${startLabel} ${w.title ?? "workout"}` : undefined
+          }
+          disabled={!canStart || starting}
+          onPress={handleStart}
           style={({ pressed }) => [
             styles.workoutCard,
             canStart && pressed ? styles.workoutCardPressed : null,
@@ -435,8 +454,14 @@ function PostCard({
             <Text style={styles.workoutTitle}>{w.title ?? "Workout"}</Text>
             {canStart ? (
               <View style={styles.workoutStartPill}>
-                <Text style={styles.workoutStartLabel}>Start</Text>
-                <Ionicons name="chevron-forward" size={12} color={theme.colors.primary} />
+                {starting ? (
+                  <ActivityIndicator color={theme.colors.primary} size="small" />
+                ) : (
+                  <>
+                    <Text style={styles.workoutStartLabel}>{startLabel}</Text>
+                    <Ionicons name="chevron-forward" size={12} color={theme.colors.primary} />
+                  </>
+                )}
               </View>
             ) : null}
           </View>
@@ -523,7 +548,7 @@ function GettingStartedCard({
   const rules = [
     "Follow General for FitFo updates and training talk.",
     "Wins celebrate automatically from your training: PRs, streaks, and big sessions.",
-    "Cheer people on with Did it when you see a win.",
+    "Tap a workout card to do it, or cheer with Did it.",
     "Community posts are not medical advice.",
   ];
   return (

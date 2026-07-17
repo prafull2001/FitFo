@@ -100,6 +100,41 @@ class CommunityWinsDetectionTests(unittest.TestCase):
             "day:pull",
         )
 
+    def test_workout_summary_includes_completed_workout_id(self):
+        summary = wins._workout_summary(
+            _workout("abc-123", "Push Day", []),
+            streak_days=3,
+            volume=1200,
+            pr_chip="Bench 225 × 3",
+        )
+        self.assertEqual(summary["completed_workout_id"], "abc-123")
+        self.assertEqual(summary["title"], "Push Day")
+        self.assertEqual(summary["pr"], "Bench 225 × 3")
+
+
+class CommunityFeedEnrichTests(unittest.TestCase):
+    def test_enrich_pulls_workout_id_from_auto_win_seed(self):
+        from app.services.community import _enrich_workout_summary
+
+        pid = "11111111-1111-4111-8111-111111111111"
+        wid = "22222222-2222-4222-8222-222222222222"
+        out = _enrich_workout_summary(
+            {"title": "Push"},
+            seed_key=f"auto_win:{pid}:{wid}",
+        )
+        self.assertEqual(out["completed_workout_id"], wid)
+        self.assertEqual(out["title"], "Push")
+
+    def test_enrich_ignores_streak_seed(self):
+        from app.services.community import _enrich_workout_summary
+
+        pid = "11111111-1111-4111-8111-111111111111"
+        out = _enrich_workout_summary(
+            {"title": "Streak"},
+            seed_key=f"auto_win:{pid}:streak:2026-07-17:7",
+        )
+        self.assertNotIn("completed_workout_id", out or {})
+
 
 if __name__ == "__main__":
     unittest.main()

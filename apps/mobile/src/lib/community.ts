@@ -64,7 +64,15 @@ export interface WorkoutSummary {
    * focus (e.g. `"full_body"` for Workout of the Day).
    */
   focus?: string;
+  /** Author's completed workout — tap card to open and do that session. */
+  completed_workout_id?: string;
 }
+
+/** Payload for starting a workout from a community feed card. */
+export type CommunityWorkoutStartPayload = {
+  summary: WorkoutSummary;
+  authorProfileId: string | null;
+};
 
 export interface CommunityPost {
   id: string;
