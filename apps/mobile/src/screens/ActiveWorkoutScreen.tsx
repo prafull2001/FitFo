@@ -40,6 +40,7 @@ import {
   countLoggedSetsInSession,
   activeExerciseLogDigest,
   mergeLoggedSetState,
+  shouldAcceptParentExerciseSnapshot,
 } from "../lib/activeSessionStorage";
 import { getWorkoutElapsedSeconds } from "../lib/workoutTimer";
 import { LiveWorkoutActivity } from "../lib/liveWorkoutActivity";
@@ -512,7 +513,9 @@ export function ActiveWorkoutScreen({
     };
   }, [userId]);
 
-  // Keep local set logs when the parent restores progress after backgrounding.
+  // Keep local in-progress weight/reps/unit edits. Only wholesale-adopt parent
+  // when it has strictly more logged sets (watch sync / disk restore). Equal
+  // counts may still merge same-shape watch races without wiping typed weight.
   useEffect(() => {
     setExercises((prev) => {
       if (session.exercises === prev) return prev;
@@ -534,6 +537,10 @@ export function ActiveWorkoutScreen({
         return activeExerciseLogDigest(merged) === activeExerciseLogDigest(prev)
           ? prev
           : merged;
+      }
+      // Structure mismatch: only replace local when parent is ahead on logs.
+      if (!shouldAcceptParentExerciseSnapshot(prev, session.exercises)) {
+        return prev;
       }
       return deepCloneExercises(session.exercises);
     });

@@ -7,6 +7,7 @@ import {
   getStoredActiveSession,
   invalidateActiveSessionWrites,
   normalizeActiveSession,
+  shouldAcceptParentExerciseSnapshot,
   storeActiveSession,
 } from "./activeSessionStorage";
 
@@ -69,6 +70,54 @@ describe("getActiveSessionSetCounts", () => {
         { name: "Broken" },
       ] as never),
     ).toEqual({ total: 2, logged: 1 });
+  });
+});
+
+describe("shouldAcceptParentExerciseSnapshot", () => {
+  it("keeps local in-progress edits when logged counts are equal", () => {
+    // Parent echo / stale restore with the same completed count must not wipe
+    // typed weight, reps, or per-set unit toggles (lb ↔ kg).
+    expect(
+      shouldAcceptParentExerciseSnapshot(
+        [
+          {
+            name: "Bench",
+            sets: [{ completed: false, loggedWeight: "90", weightUnit: "kg" }],
+          },
+        ] as never,
+        [
+          {
+            name: "Bench",
+            sets: [{ completed: false, loggedWeight: "", weightUnit: "lb" }],
+          },
+        ] as never,
+      ),
+    ).toBe(false);
+  });
+
+  it("accepts parent when it has strictly more logged sets", () => {
+    expect(
+      shouldAcceptParentExerciseSnapshot(
+        [
+          {
+            name: "Bench",
+            sets: [
+              { completed: true, loggedWeight: "90" },
+              { completed: false, loggedWeight: "9" },
+            ],
+          },
+        ] as never,
+        [
+          {
+            name: "Bench",
+            sets: [
+              { completed: true, loggedWeight: "90" },
+              { completed: true, loggedWeight: "95" },
+            ],
+          },
+        ] as never,
+      ),
+    ).toBe(true);
   });
 });
 
