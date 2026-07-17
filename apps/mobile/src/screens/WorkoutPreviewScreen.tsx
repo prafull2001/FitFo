@@ -10,6 +10,7 @@ import {
 import {
   Alert,
   Pressable,
+  ScrollView,
   StyleSheet,
   useWindowDimensions,
   View,

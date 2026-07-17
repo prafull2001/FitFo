@@ -145,6 +145,13 @@ export function CoachingTabScreen({
     !me.client?.intake_completed_at;
   const waitingForIntakeStatus =
     coachingLoading && hasHub && !me.client?.intake_completed_at && !me.client?.id;
+  // Right after redeem, hub often lags behind coaching/me — keep a loader up so
+  // the tab doesn't flash empty black before the intake welcome mounts.
+  const waitingForPostJoinIntake =
+    Boolean(me.linked || me.client?.id) &&
+    !me.client?.intake_completed_at &&
+    !hubReady &&
+    !hubError;
 
   const loadSavedIntake = useCallback(async () => {
     const result = await getCoachingIntake(accessToken);
@@ -422,9 +429,18 @@ export function CoachingTabScreen({
     );
   };
 
+  if (waitingForPostJoinIntake || waitingForIntakeStatus) {
+    return (
+      <View style={[styles.container, styles.center]}>
+        <ActivityIndicator color={theme.colors.primary} />
+        <Text style={styles.loadingText}>Setting up your coaches…</Text>
+      </View>
+    );
+  }
+
   if (needsIntakeGate) {
     return (
-      <View style={[styles.container, { paddingTop: hubHeaderLayout.headerPaddingTop }]}>
+      <View style={styles.container}>
         <CoachingIntakeCard
           clientId={me.client?.id}
           coachName={coachName}

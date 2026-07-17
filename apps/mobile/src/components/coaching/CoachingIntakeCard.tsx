@@ -1522,7 +1522,15 @@ export function CoachingIntakeCard({
     // Welcome
     if (screen.kind === "welcome") {
       return (
-        <View style={styles.welcomeWrap}>
+        <View
+          style={[
+            styles.welcomeWrap,
+            {
+              paddingTop: Math.max(insets.top + 24, 80),
+              paddingBottom: Math.max(insets.bottom + 20, 40),
+            },
+          ]}
+        >
           <View style={styles.glow} pointerEvents="none" />
           <View style={styles.coachAvatar}>
             <Ionicons color={theme.colors.background} name="person" size={40} />
@@ -1734,20 +1742,11 @@ export function CoachingIntakeCard({
     </KeyboardAvoidingView>
   );
 
-  // Blocking (mandatory first-time intake): full-screen, no dismiss.
+  // Blocking (mandatory first-time intake): full-screen View, not a Modal.
+  // A Modal here races with CoachProUnlockedModal after join and can leave a
+  // blank black screen on iOS before the welcome step paints.
   if (blocking && !completed) {
-    return (
-      <Modal
-        animationType="slide"
-        presentationStyle="fullScreen"
-        visible
-        onRequestClose={() => {
-          if (idx > 0) go(-1);
-        }}
-      >
-        {modalContent}
-      </Modal>
-    );
+    return <View style={styles.blockingRoot}>{modalContent}</View>;
   }
 
   // Default: an inline CTA card that opens the flow in a modal.
@@ -1793,6 +1792,7 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
   const c = theme.colors;
   return StyleSheet.create({
     flex: { flex: 1 },
+    blockingRoot: { flex: 1, backgroundColor: c.background },
     modalRoot: { flex: 1, backgroundColor: c.background },
     loadingWrap: { flex: 1, alignItems: "center", justifyContent: "center" },
 

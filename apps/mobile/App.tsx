@@ -3325,13 +3325,32 @@ export default function App() {
     }
   }, [accessToken, loadCoachingMe]);
 
+  // After redeem, hold the Pro unlock celebration until we know whether
+  // mandatory intake will cover the screen — stacking both modals leaves a
+  // black blank on iOS (Jacob & Nuno join).
   useEffect(() => {
     if (!pendingCoachProUnlock) return;
-    if (coachingMe?.linked || coachingMe?.client?.intake_completed_at) {
-      setCoachProUnlock(pendingCoachProUnlock);
-      setPendingCoachProUnlock(null);
+    if (!coachingMeHydrated) return;
+    if (!coachingMe?.linked && !coachingMe?.client?.intake_completed_at) return;
+    if (coachingHubLoading || coachingHubPayload === null) return;
+    if (
+      hasCoachingPlanEntitlement(coachingHubPayload) &&
+      coachingMe?.client?.id &&
+      !coachingMe.client.intake_completed_at
+    ) {
+      return;
     }
-  }, [coachingMe?.linked, coachingMe?.client?.intake_completed_at, pendingCoachProUnlock]);
+    setCoachProUnlock(pendingCoachProUnlock);
+    setPendingCoachProUnlock(null);
+  }, [
+    coachingMeHydrated,
+    coachingMe?.linked,
+    coachingMe?.client?.id,
+    coachingMe?.client?.intake_completed_at,
+    coachingHubLoading,
+    coachingHubPayload,
+    pendingCoachProUnlock,
+  ]);
 
   const handleCompleteCoachingWorkout = useCallback(
     async (args: { week: number; day: number; name: string }) => {
@@ -3485,12 +3504,19 @@ export default function App() {
       }
       const { coachName } = await redeemCodeWithFallback(code);
       await loadCoachingMe(accessToken);
+      await refetchCoachingHubAsync();
       void refreshProfileAfterClaim();
       setCoachingSection("today");
       setActiveTab("coaching");
       setPendingCoachProUnlock({ coachName });
     },
-    [accessToken, redeemCodeWithFallback, loadCoachingMe, refreshProfileAfterClaim],
+    [
+      accessToken,
+      redeemCodeWithFallback,
+      loadCoachingMe,
+      refetchCoachingHubAsync,
+      refreshProfileAfterClaim,
+    ],
   );
 
   const redeemPendingClaimInFlightRef = useRef(false);

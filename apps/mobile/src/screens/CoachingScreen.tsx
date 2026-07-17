@@ -198,6 +198,19 @@ export function CoachingScreen({
   // Paid members land on the Coach Hub. Everyone else keeps the discovery /
   // claim / program experience below.
   const hubEntitlements = hub?.activeEntitlements ?? [];
+  const waitingForPostJoinIntake =
+    Boolean(me?.linked || me?.client?.id) &&
+    !me?.client?.intake_completed_at &&
+    (hubLoading || hub === null);
+
+  if (waitingForPostJoinIntake) {
+    return (
+      <View style={[styles.container, styles.center]}>
+        <ActivityIndicator color={theme.colors.primary} />
+      </View>
+    );
+  }
+
   if (needsIntakeGate && accessToken) {
     return (
       <View style={styles.container}>
