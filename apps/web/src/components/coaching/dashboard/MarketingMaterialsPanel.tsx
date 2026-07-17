@@ -1,18 +1,23 @@
 "use client";
 
 import {
+  ChevronLeft,
+  ChevronRight,
   Download,
   ImagePlus,
   Loader2,
   RefreshCw,
   Sparkles,
+  StickyNote,
   Upload,
+  X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   analyzeMarketingMealPhoto,
   CoachingApiError,
+  type MarketingMealMacroItem,
   type MarketingMealMacros,
 } from "@/lib/coachingApi";
 
@@ -26,15 +31,57 @@ type MacrosDraft = {
   fat: number;
 };
 
+type PortionDraft = {
+  name: string;
+  amount: string;
+  unit: string;
+};
+
 type OverlayStyle = "sleek" | "stack" | "minimal";
+
+type Slide = {
+  id: string;
+  file: File;
+  previewUrl: string;
+  macros: MacrosDraft | null;
+  portions: PortionDraft[];
+  items: MarketingMealMacroItem[];
+  exportUrl: string | null;
+  analyzing: boolean;
+  composing: boolean;
+  sourceReady: boolean;
+  error: string | null;
+};
 
 const ACCENT = DASHBOARD.accent;
 const LOGO_CANDIDATES = ["/vector-no-bg.png", "/Fitfo-VectorTrace-512.png", "/brand-square.png"];
+const MAX_MEAL_PHOTOS = 6;
+const MAX_NOTE_PHOTOS = 4;
+
+function newSlideId(): string {
+  return `slide-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
 
 function clampInt(value: string, fallback = 0): number {
   const n = Math.round(Number(value));
   if (!Number.isFinite(n) || n < 0) return fallback;
   return Math.min(n, 9999);
+}
+
+function formatAmount(amount?: number): string {
+  if (amount == null || !Number.isFinite(amount) || amount <= 0) return "";
+  return Number.isInteger(amount) ? String(amount) : String(Math.round(amount * 10) / 10);
+}
+
+function normalizeUnit(unit?: string | null): string {
+  const u = (unit || "").trim().toLowerCase();
+  if (!u || u === "serving" || u === "servings") return "g";
+  if (u === "gram" || u === "grams") return "g";
+  if (u === "ounce" || u === "ounces") return "oz";
+  if (u === "milliliter" || u === "milliliters" || u === "ml") return "ml";
+  if (u === "cup" || u === "cups") return "cup";
+  if (u === "egg" || u === "eggs") return "eggs";
+  return (unit || "").trim();
 }
 
 function macrosFromResult(result: MarketingMealMacros): MacrosDraft {
@@ -51,6 +98,27 @@ function macrosFromResult(result: MarketingMealMacros): MacrosDraft {
     carbs: Math.round(total.carbs || 0),
     fat: Math.round(total.fat || 0),
   };
+}
+
+function portionsFromItems(items: MarketingMealMacroItem[]): PortionDraft[] {
+  return items.slice(0, 6).map((item) => ({
+    name: (item.name || "Food").trim() || "Food",
+    amount: formatAmount(item.amount),
+    unit: normalizeUnit(item.unit),
+  }));
+}
+
+function portionLine(p: PortionDraft): string {
+  const name = p.name.trim() || "Food";
+  const amount = p.amount.trim();
+  const unit = p.unit.trim();
+  if (!amount) return name;
+  const qty = unit ? `${amount}${/^[a-zA-Z]/.test(unit) && unit.length <= 3 ? "" : " "}${unit}` : amount;
+  // Prefer "40g protein powder" style for short units, else "name · 1 cup"
+  if (unit && unit.length <= 3 && !/\s/.test(unit)) {
+    return `${amount}${unit} ${name}`;
+  }
+  return `${name} · ${qty}`;
 }
 
 function loadImage(src: string): Promise<HTMLImageElement> {
@@ -175,18 +243,67 @@ function drawFitFoMark(
   ctx.fillText("FitFo", textX, textY);
 }
 
+function drawMacroRow(
+  ctx: CanvasRenderingContext2D,
+  opts: {
+    macros: MacrosDraft;
+    pad: number;
+    width: number;
+    baseY: number;
+    short: number;
+    family: string;
+    compact?: boolean;
+  },
+) {
+  const { macros, pad, width, baseY, short, family, compact } = opts;
+  const cols = [
+    { label: "cal", value: String(macros.calories) },
+    { label: "protein", value: `${macros.protein}g` },
+    { label: "carbs", value: `${macros.carbs}g` },
+    { label: "fat", value: `${macros.fat}g` },
+  ];
+  const valueSize = Math.round(short * (compact ? 0.042 : 0.055));
+  const labelSize = Math.round(short * (compact ? 0.018 : 0.022));
+  const colW = (width - pad * 2) / cols.length;
+  cols.forEach((m, i) => {
+    const x = pad + i * colW;
+    ctx.fillStyle = "rgba(255,255,255,0.45)";
+    ctx.font = `500 ${labelSize}px ${family}`;
+    ctx.fillText(m.label, x, baseY - Math.round(valueSize * 0.85));
+    ctx.fillStyle = "#ffffff";
+    ctx.font = `900 ${valueSize}px ${family}`;
+    ctx.fillText(m.value, x, baseY);
+    if (i > 0) {
+      ctx.strokeStyle = "rgba(255,255,255,0.14)";
+      ctx.lineWidth = 1;
+      const lineX = x - Math.round(short * 0.018);
+      ctx.beginPath();
+      ctx.moveTo(lineX, baseY - valueSize);
+      ctx.lineTo(lineX, baseY);
+      ctx.stroke();
+    }
+  });
+}
+
 async function composeMarketingImage(opts: {
   source: CanvasImageSource;
   sourceWidth: number;
   sourceHeight: number;
   logo: HTMLImageElement | null;
   macros: MacrosDraft;
+  portions: PortionDraft[];
+  showPortions: boolean;
   brandName: string;
   style: OverlayStyle;
 }): Promise<Blob> {
   const family = await ensureSatoshiReady();
   const { source, sourceWidth, sourceHeight, logo } = opts;
   if (!sourceWidth || !sourceHeight) throw new Error("Could not load image");
+
+  const portionLines = opts.showPortions
+    ? opts.portions.map(portionLine).filter((l) => l.trim()).slice(0, 5)
+    : [];
+  const withPortions = portionLines.length > 0;
 
   const maxSide = 1440;
   const scale = Math.min(1, maxSide / Math.max(sourceWidth, sourceHeight));
@@ -207,12 +324,14 @@ async function composeMarketingImage(opts: {
   const brand = opts.brandName.trim() || "FitFo";
   const meal = opts.macros.mealName.trim() || "Meal";
 
-  // Soft bottom veil — no hard card.
-  const fadeH = Math.round(height * (opts.style === "minimal" ? 0.32 : 0.42));
+  // Soft bottom veil — deeper when portion lines need room.
+  const fadeH = Math.round(
+    height * (withPortions ? 0.52 : opts.style === "minimal" ? 0.32 : 0.42),
+  );
   const fade = ctx.createLinearGradient(0, height - fadeH, 0, height);
   fade.addColorStop(0, "rgba(0,0,0,0)");
-  fade.addColorStop(0.4, "rgba(0,0,0,0.28)");
-  fade.addColorStop(1, "rgba(0,0,0,0.72)");
+  fade.addColorStop(0.35, "rgba(0,0,0,0.28)");
+  fade.addColorStop(1, "rgba(0,0,0,0.78)");
   ctx.fillStyle = fade;
   ctx.fillRect(0, height - fadeH, width, fadeH);
 
@@ -220,15 +339,37 @@ async function composeMarketingImage(opts: {
   const markSize = Math.round(short * 0.048);
   drawFitFoMark(ctx, logo, pad, pad, markSize, family);
 
-  const macros = [
-    { label: "cal", value: String(opts.macros.calories) },
-    { label: "protein", value: `${opts.macros.protein}g` },
-    { label: "carbs", value: `${opts.macros.carbs}g` },
-    { label: "fat", value: `${opts.macros.fat}g` },
-  ];
+  if (withPortions) {
+    // Portions first, macros last.
+    const baseY = height - pad;
+    const lineSize = Math.round(short * 0.032);
+    const lineGap = Math.round(short * 0.042);
+    const brandSize = Math.round(short * 0.022);
+    const macroBlock = Math.round(short * 0.09);
+    const linesBlock = portionLines.length * lineGap;
+    const topY = baseY - macroBlock - linesBlock - Math.round(short * 0.05);
 
-  if (opts.style === "stack") {
-    // Big calorie left, P/C/F stacked right — still typography-only.
+    ctx.fillStyle = ACCENT;
+    ctx.font = `500 ${brandSize}px ${family}`;
+    ctx.fillText(brand.toUpperCase(), pad, topY);
+
+    portionLines.forEach((line, i) => {
+      const y = topY + Math.round(short * 0.04) + (i + 1) * lineGap;
+      ctx.fillStyle = "#ffffff";
+      ctx.font = `700 ${lineSize}px ${family}`;
+      ctx.fillText(truncateToWidth(ctx, line, width - pad * 2), pad, y);
+    });
+
+    drawMacroRow(ctx, {
+      macros: opts.macros,
+      pad,
+      width,
+      baseY,
+      short,
+      family,
+      compact: true,
+    });
+  } else if (opts.style === "stack") {
     const valueSize = Math.round(short * 0.11);
     const labelSize = Math.round(short * 0.028);
     const baseY = height - pad;
@@ -239,9 +380,8 @@ async function composeMarketingImage(opts: {
 
     ctx.fillStyle = "#ffffff";
     ctx.font = `700 ${Math.round(short * 0.038)}px ${family}`;
-    const mealMax = width - pad * 2;
     ctx.fillText(
-      truncateToWidth(ctx, meal, mealMax),
+      truncateToWidth(ctx, meal, width - pad * 2),
       pad,
       baseY - valueSize - Math.round(short * 0.035),
     );
@@ -290,11 +430,10 @@ async function composeMarketingImage(opts: {
     ctx.fillText(brand, width - pad, baseY);
     ctx.textAlign = "left";
   } else {
-    // Default sleek: type on fade, hairline macro row, logo already top-left.
+    // Default sleek: meal title + macro row.
     const baseY = height - pad;
     const titleSize = Math.round(short * 0.042);
     const valueSize = Math.round(short * 0.055);
-    const labelSize = Math.round(short * 0.022);
     const brandSize = Math.round(short * 0.024);
 
     ctx.fillStyle = ACCENT;
@@ -309,26 +448,13 @@ async function composeMarketingImage(opts: {
       baseY - valueSize - Math.round(short * 0.028),
     );
 
-    // Macro row
-    const colW = (width - pad * 2) / macros.length;
-    macros.forEach((m, i) => {
-      const x = pad + i * colW;
-      ctx.fillStyle = "rgba(255,255,255,0.45)";
-      ctx.font = `500 ${labelSize}px ${family}`;
-      ctx.fillText(m.label, x, baseY - Math.round(valueSize * 0.85));
-      ctx.fillStyle = "#ffffff";
-      ctx.font = `900 ${valueSize}px ${family}`;
-      ctx.fillText(m.value, x, baseY);
-
-      if (i > 0) {
-        ctx.strokeStyle = "rgba(255,255,255,0.14)";
-        ctx.lineWidth = 1;
-        const lineX = x - Math.round(short * 0.018);
-        ctx.beginPath();
-        ctx.moveTo(lineX, baseY - valueSize);
-        ctx.lineTo(lineX, baseY);
-        ctx.stroke();
-      }
+    drawMacroRow(ctx, {
+      macros: opts.macros,
+      pad,
+      width,
+      baseY,
+      short,
+      family,
     });
   }
 
@@ -339,59 +465,96 @@ async function composeMarketingImage(opts: {
   return blob;
 }
 
+function mealDownloadName(mealName: string, index: number): string {
+  const slug =
+    mealName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 40) || `meal-${index + 1}`;
+  return `fitfo-${slug}-macros.jpg`;
+}
+
 export function MarketingMaterialsPanel({
   brandName,
 }: {
   brandName: string;
 }) {
-  const fileRef = useRef<HTMLInputElement>(null);
-  const previewUrlRef = useRef<string | null>(null);
-  const exportUrlRef = useRef<string | null>(null);
-  const sourceRef = useRef<ImageBitmap | null>(null);
+  const mealFileRef = useRef<HTMLInputElement>(null);
+  const noteFileRef = useRef<HTMLInputElement>(null);
+  const sourcesRef = useRef<Map<string, ImageBitmap>>(new Map());
+  const exportUrlsRef = useRef<Map<string, string>>(new Map());
   const logoRef = useRef<HTMLImageElement | null>(null);
-  const [file, setFile] = useState<File | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [sourceReady, setSourceReady] = useState(false);
-  const [macros, setMacros] = useState<MacrosDraft | null>(null);
-  const [style, setStyle] = useState<OverlayStyle>("sleek");
+  const notePreviewUrlsRef = useRef<string[]>([]);
+
+  const [slides, setSlides] = useState<Slide[]>([]);
+  const [activeIndex, setActiveIndex] = useState(0);
   const [note, setNote] = useState("");
-  const [analyzing, setAnalyzing] = useState(false);
+  const [notePhotos, setNotePhotos] = useState<File[]>([]);
+  const [notePreviewUrls, setNotePreviewUrls] = useState<string[]>([]);
+  const [showPortions, setShowPortions] = useState(true);
+  const [style, setStyle] = useState<OverlayStyle>("sleek");
   const [exporting, setExporting] = useState(false);
-  const [composing, setComposing] = useState(false);
-  const [exportUrl, setExportUrl] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [items, setItems] = useState<MarketingMealMacros["items"]>([]);
+  const [batchError, setBatchError] = useState<string | null>(null);
 
-  const replacePreviewUrl = useCallback((next: string | null) => {
-    if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
-    previewUrlRef.current = next;
-    setPreviewUrl(next);
+  const active = slides[activeIndex] ?? null;
+  const anyAnalyzing = slides.some((s) => s.analyzing);
+  const readyCount = slides.filter((s) => s.macros).length;
+
+  const patchSlide = useCallback((id: string, patch: Partial<Slide>) => {
+    setSlides((prev) => prev.map((s) => (s.id === id ? { ...s, ...patch } : s)));
   }, []);
 
-  const replaceExportUrl = useCallback((next: string | null) => {
-    if (exportUrlRef.current) URL.revokeObjectURL(exportUrlRef.current);
-    exportUrlRef.current = next;
-    setExportUrl(next);
-  }, []);
-
-  const clearSource = useCallback(() => {
-    if (sourceRef.current) {
-      sourceRef.current.close();
-      sourceRef.current = null;
+  const revokeExportUrl = useCallback((id: string) => {
+    const prev = exportUrlsRef.current.get(id);
+    if (prev) {
+      URL.revokeObjectURL(prev);
+      exportUrlsRef.current.delete(id);
     }
-    setSourceReady(false);
   }, []);
 
-  // Only revoke blob URLs on unmount.
+  const setSlideExportUrl = useCallback(
+    (id: string, url: string | null) => {
+      revokeExportUrl(id);
+      if (url) exportUrlsRef.current.set(id, url);
+      patchSlide(id, { exportUrl: url });
+    },
+    [patchSlide, revokeExportUrl],
+  );
+
+  const disposeSlides = useCallback(
+    (list: Slide[]) => {
+      for (const s of list) {
+        URL.revokeObjectURL(s.previewUrl);
+        revokeExportUrl(s.id);
+        const bmp = sourcesRef.current.get(s.id);
+        if (bmp) {
+          bmp.close();
+          sourcesRef.current.delete(s.id);
+        }
+      }
+    },
+    [revokeExportUrl],
+  );
+
+  const clearNotePreviews = useCallback(() => {
+    for (const url of notePreviewUrlsRef.current) URL.revokeObjectURL(url);
+    notePreviewUrlsRef.current = [];
+    setNotePreviewUrls([]);
+  }, []);
+
+  const slidesRef = useRef(slides);
+  slidesRef.current = slides;
+  const decodingRef = useRef<Set<string>>(new Set());
+
   useEffect(() => {
     return () => {
-      if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
-      if (exportUrlRef.current) URL.revokeObjectURL(exportUrlRef.current);
-      if (sourceRef.current) sourceRef.current.close();
+      disposeSlides(slidesRef.current);
+      clearNotePreviews();
+      decodingRef.current.clear();
     };
-  }, []);
+  }, [disposeSlides, clearNotePreviews]);
 
-  // Prefetch logo once.
   useEffect(() => {
     let cancelled = false;
     void loadFitFoLogo().then((logo) => {
@@ -402,153 +565,270 @@ export function MarketingMaterialsPanel({
     };
   }, []);
 
-  // Decode the meal photo once; redraws reuse this bitmap.
+  // Decode each slide's meal photo once (tracked so sibling patches don't cancel).
   useEffect(() => {
-    if (!file) {
-      clearSource();
-      return;
-    }
-    let cancelled = false;
-    setSourceReady(false);
-    void (async () => {
-      try {
-        const bitmap = await loadBitmapFromFile(file);
-        if (cancelled) {
-          bitmap.close();
-          return;
-        }
-        if (sourceRef.current) sourceRef.current.close();
-        sourceRef.current = bitmap;
-        setSourceReady(true);
-      } catch (err) {
-        if (!cancelled) {
-          clearSource();
-          setError(err instanceof Error ? err.message : "Could not load image.");
-        }
+    for (const slide of slides) {
+      if (
+        slide.sourceReady ||
+        sourcesRef.current.has(slide.id) ||
+        decodingRef.current.has(slide.id)
+      ) {
+        continue;
       }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [file, clearSource]);
+      const id = slide.id;
+      decodingRef.current.add(id);
+      void (async () => {
+        try {
+          const bitmap = await loadBitmapFromFile(slide.file);
+          if (!slidesRef.current.some((s) => s.id === id)) {
+            bitmap.close();
+            return;
+          }
+          const old = sourcesRef.current.get(id);
+          if (old) old.close();
+          sourcesRef.current.set(id, bitmap);
+          patchSlide(id, { sourceReady: true });
+        } catch (err) {
+          if (slidesRef.current.some((s) => s.id === id)) {
+            patchSlide(id, {
+              sourceReady: false,
+              error: err instanceof Error ? err.message : "Could not load image.",
+            });
+          }
+        } finally {
+          decodingRef.current.delete(id);
+        }
+      })();
+    }
+  }, [slides, patchSlide]);
+
+  const analyzeSlide = useCallback(
+    async (slide: Slide, sharedNote: string, sharedNotes: File[]) => {
+      patchSlide(slide.id, { analyzing: true, error: null });
+      try {
+        const result = await analyzeMarketingMealPhoto(slide.file, {
+          note: sharedNote || undefined,
+          notePhotos: sharedNotes,
+        });
+        const nextItems = result.items ?? [];
+        patchSlide(slide.id, {
+          analyzing: false,
+          macros: macrosFromResult(result),
+          items: nextItems,
+          portions: portionsFromItems(nextItems),
+          error: null,
+        });
+      } catch (err) {
+        const message =
+          err instanceof CoachingApiError
+            ? err.message
+            : "Could not analyze that photo. Try again.";
+        patchSlide(slide.id, { analyzing: false, error: message });
+      }
+    },
+    [patchSlide],
+  );
 
   const reset = useCallback(() => {
-    replacePreviewUrl(null);
-    replaceExportUrl(null);
-    clearSource();
-    setFile(null);
-    setMacros(null);
-    setItems([]);
-    setError(null);
+    setSlides((prev) => {
+      disposeSlides(prev);
+      return [];
+    });
+    setActiveIndex(0);
+    setBatchError(null);
     setNote("");
-    if (fileRef.current) fileRef.current.value = "";
-  }, [replacePreviewUrl, replaceExportUrl, clearSource]);
+    setNotePhotos([]);
+    clearNotePreviews();
+    if (mealFileRef.current) mealFileRef.current.value = "";
+    if (noteFileRef.current) noteFileRef.current.value = "";
+  }, [disposeSlides, clearNotePreviews]);
 
-  const onPick = async (picked: File | null) => {
-    if (!picked) return;
-    if (!picked.type.startsWith("image/")) {
-      setError("Please choose a photo (JPG, PNG, or HEIC).");
+  const onPickMeals = async (fileList: FileList | null) => {
+    if (!fileList?.length) return;
+    const images = Array.from(fileList)
+      .filter((f) => f.type.startsWith("image/"))
+      .slice(0, MAX_MEAL_PHOTOS);
+    if (images.length === 0) {
+      setBatchError("Please choose photos (JPG, PNG, or HEIC).");
       return;
     }
-    replaceExportUrl(null);
-    replacePreviewUrl(URL.createObjectURL(picked));
-    setFile(picked);
-    setMacros(null);
-    setItems([]);
-    setError(null);
-    setAnalyzing(true);
-    try {
-      const result = await analyzeMarketingMealPhoto(picked, note || undefined);
-      setMacros(macrosFromResult(result));
-      setItems(result.items ?? []);
-    } catch (err) {
-      const message =
-        err instanceof CoachingApiError
-          ? err.message
-          : "Could not analyze that photo. Try again.";
-      setError(message);
-    } finally {
-      setAnalyzing(false);
+    if (fileList.length > MAX_MEAL_PHOTOS) {
+      setBatchError(`Using the first ${MAX_MEAL_PHOTOS} photos.`);
+    } else {
+      setBatchError(null);
     }
-  };
 
-  const reanalyze = async () => {
-    if (!file) return;
-    setAnalyzing(true);
-    setError(null);
-    try {
-      const result = await analyzeMarketingMealPhoto(file, note || undefined);
-      setMacros(macrosFromResult(result));
-      setItems(result.items ?? []);
-    } catch (err) {
-      const message =
-        err instanceof CoachingApiError
-          ? err.message
-          : "Could not analyze that photo. Try again.";
-      setError(message);
-    } finally {
-      setAnalyzing(false);
-    }
-  };
-
-  const buildOverlayBlob = useCallback(async (): Promise<Blob> => {
-    const source = sourceRef.current;
-    if (!source || !macros) throw new Error("Could not load image");
-    return composeMarketingImage({
-      source,
-      sourceWidth: source.width,
-      sourceHeight: source.height,
-      logo: logoRef.current,
-      macros,
-      brandName,
-      style,
+    setSlides((prev) => {
+      disposeSlides(prev);
+      return [];
     });
-  }, [macros, brandName, style]);
+    setActiveIndex(0);
 
-  const exportImage = async () => {
-    if (!macros || !sourceRef.current) return;
+    const created: Slide[] = images.map((file) => ({
+      id: newSlideId(),
+      file,
+      previewUrl: URL.createObjectURL(file),
+      macros: null,
+      portions: [],
+      items: [],
+      exportUrl: null,
+      analyzing: true,
+      composing: false,
+      sourceReady: false,
+      error: null,
+    }));
+    setSlides(created);
+
+    // Analyze in parallel (rate limit allows a full batch of 6).
+    await Promise.all(created.map((slide) => analyzeSlide(slide, note, notePhotos)));
+  };
+
+  const onPickNotePhotos = (fileList: FileList | null) => {
+    if (!fileList?.length) return;
+    const images = Array.from(fileList)
+      .filter((f) => f.type.startsWith("image/"))
+      .slice(0, MAX_NOTE_PHOTOS);
+    clearNotePreviews();
+    const urls = images.map((f) => URL.createObjectURL(f));
+    notePreviewUrlsRef.current = urls;
+    setNotePhotos(images);
+    setNotePreviewUrls(urls);
+    if (noteFileRef.current) noteFileRef.current.value = "";
+  };
+
+  const removeNotePhoto = (index: number) => {
+    setNotePhotos((prev) => prev.filter((_, i) => i !== index));
+    setNotePreviewUrls((prev) => {
+      const next = [...prev];
+      const [removed] = next.splice(index, 1);
+      if (removed) URL.revokeObjectURL(removed);
+      notePreviewUrlsRef.current = next;
+      return next;
+    });
+  };
+
+  const reanalyzeActive = async () => {
+    if (!active) return;
+    await analyzeSlide(active, note, notePhotos);
+  };
+
+  const reanalyzeAll = async () => {
+    if (slides.length === 0) return;
+    await Promise.all(slides.map((slide) => analyzeSlide(slide, note, notePhotos)));
+  };
+
+  const updateActiveMacros = (patch: Partial<MacrosDraft>) => {
+    if (!active?.macros) return;
+    patchSlide(active.id, { macros: { ...active.macros, ...patch } });
+  };
+
+  const updateActivePortion = (index: number, patch: Partial<PortionDraft>) => {
+    if (!active) return;
+    patchSlide(active.id, {
+      portions: active.portions.map((row, i) => (i === index ? { ...row, ...patch } : row)),
+    });
+  };
+
+  const buildOverlayBlobFor = useCallback(
+    async (slide: Slide): Promise<Blob> => {
+      const source = sourcesRef.current.get(slide.id);
+      if (!source || !slide.macros) throw new Error("Could not load image");
+      return composeMarketingImage({
+        source,
+        sourceWidth: source.width,
+        sourceHeight: source.height,
+        logo: logoRef.current,
+        macros: slide.macros,
+        portions: slide.portions,
+        showPortions,
+        brandName,
+        style,
+      });
+    },
+    [showPortions, brandName, style],
+  );
+
+  const exportActive = async () => {
+    if (!active?.macros) return;
     setExporting(true);
-    setError(null);
     try {
-      const blob = await buildOverlayBlob();
+      const blob = await buildOverlayBlobFor(active);
       const url = URL.createObjectURL(blob);
-      replaceExportUrl(url);
+      setSlideExportUrl(active.id, url);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `fitfo-${macros.mealName
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-|-$/g, "")
-        .slice(0, 40) || "meal"}-macros.jpg`;
+      a.download = mealDownloadName(active.macros.mealName, activeIndex);
       a.click();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not export image.");
+      patchSlide(active.id, {
+        error: err instanceof Error ? err.message : "Could not export image.",
+      });
     } finally {
       setExporting(false);
     }
   };
 
-  // Live preview: redraw overlay whenever macros / style change (photo stays cached).
-  useEffect(() => {
-    if (!sourceReady || !macros || !sourceRef.current) {
-      if (!macros) replaceExportUrl(null);
-      return;
+  const exportAll = async () => {
+    const ready = slides.filter((s) => s.macros && sourcesRef.current.has(s.id));
+    if (ready.length === 0) return;
+    setExporting(true);
+    try {
+      for (let i = 0; i < ready.length; i++) {
+        const slide = ready[i]!;
+        const blob = await buildOverlayBlobFor(slide);
+        const url = URL.createObjectURL(blob);
+        setSlideExportUrl(slide.id, url);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = mealDownloadName(slide.macros!.mealName, slides.indexOf(slide));
+        a.click();
+        await new Promise((r) => setTimeout(r, 120));
+      }
+    } catch (err) {
+      setBatchError(err instanceof Error ? err.message : "Could not export images.");
+    } finally {
+      setExporting(false);
     }
+  };
+
+  const portionsKey =
+    active?.portions.map((p) => `${p.name}|${p.amount}|${p.unit}`).join(";") ?? "";
+
+  // Live preview for the active slide (deps are field-level so composing flags don't loop).
+  useEffect(() => {
+    if (!active?.id || !active.sourceReady || !active.macros) return;
+    const source = sourcesRef.current.get(active.id);
+    if (!source) return;
+
+    const slideId = active.id;
+    const macrosSnapshot = active.macros;
+    const portionsSnapshot = active.portions;
     let cancelled = false;
     const timer = setTimeout(() => {
       void (async () => {
-        setComposing(true);
+        patchSlide(slideId, { composing: true });
         try {
-          const blob = await buildOverlayBlob();
+          const blob = await composeMarketingImage({
+            source,
+            sourceWidth: source.width,
+            sourceHeight: source.height,
+            logo: logoRef.current,
+            macros: macrosSnapshot,
+            portions: portionsSnapshot,
+            showPortions,
+            brandName,
+            style,
+          });
           if (cancelled) return;
-          replaceExportUrl(URL.createObjectURL(blob));
-          setError(null);
+          setSlideExportUrl(slideId, URL.createObjectURL(blob));
+          patchSlide(slideId, { composing: false, error: null });
         } catch (err) {
           if (!cancelled) {
-            setError(err instanceof Error ? err.message : "Could not export image.");
+            patchSlide(slideId, {
+              composing: false,
+              error: err instanceof Error ? err.message : "Could not export image.",
+            });
           }
-        } finally {
-          if (!cancelled) setComposing(false);
         }
       })();
     }, 80);
@@ -557,12 +837,19 @@ export function MarketingMaterialsPanel({
       clearTimeout(timer);
     };
   }, [
-    sourceReady,
-    macros,
+    active?.id,
+    active?.sourceReady,
+    active?.macros?.mealName,
+    active?.macros?.calories,
+    active?.macros?.protein,
+    active?.macros?.carbs,
+    active?.macros?.fat,
+    portionsKey,
+    showPortions,
     brandName,
     style,
-    buildOverlayBlob,
-    replaceExportUrl,
+    setSlideExportUrl,
+    patchSlide,
   ]);
 
   return (
@@ -576,74 +863,144 @@ export function MarketingMaterialsPanel({
             Marketing materials
           </h1>
           <p className="mt-1 text-[13px] text-[#71717a]">
-            Upload a meal photo. Get a share-ready macro overlay.
+            Drop up to {MAX_MEAL_PHOTOS} meal photos. Add note pics if you have portions written down.
           </p>
         </div>
-        {file ? (
+        {slides.length > 0 ? (
           <button
             type="button"
             onClick={reset}
             className={`${dash.btnGhost} h-9 shrink-0 gap-1.5 self-start`}
           >
             <ImagePlus size={14} />
-            New photo
+            New batch
           </button>
         ) : null}
       </div>
 
       <div className="grid gap-5 lg:grid-cols-[1fr_360px]">
-        {/* Preview */}
         <div className={`${dash.card} overflow-hidden p-3 sm:p-4`}>
-          {!previewUrl ? (
+          {slides.length === 0 ? (
             <button
               type="button"
-              onClick={() => fileRef.current?.click()}
+              onClick={() => mealFileRef.current?.click()}
               className="flex min-h-[420px] w-full flex-col items-center justify-center rounded-xl border border-dashed border-white/15 bg-[#0d0d0e] px-6 text-center transition-colors hover:border-[#ff5a14]/50 hover:bg-[#121214]"
             >
               <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[rgba(255,90,20,0.14)] text-[#ff5a14]">
                 <Upload size={24} />
               </span>
-              <p className="mt-4 text-[16px] font-bold text-[#f5f5f4]">Upload a meal photo</p>
-              <p className="mt-1.5 max-w-sm text-[13px] text-[#71717a]">
-                Clear top-down shots work best. We&apos;ll read the food and build
-                the macro card for you.
+              <p className="mt-4 text-[16px] font-bold text-[#f5f5f4]">
+                Upload meal photos
               </p>
-              <span className={`${dash.btnAccent} mt-5`}>Choose photo</span>
+              <p className="mt-1.5 max-w-sm text-[13px] text-[#71717a]">
+                Select up to {MAX_MEAL_PHOTOS} at once. We analyze each one and build a slideshow
+                you can edit before download.
+              </p>
+              <span className={`${dash.btnAccent} mt-5`}>Choose photos</span>
             </button>
           ) : (
-            <div className="relative overflow-hidden rounded-xl bg-black">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={exportUrl || previewUrl}
-                alt="Meal marketing preview"
-                className="mx-auto max-h-[70vh] w-full object-contain"
-              />
-              {analyzing ? (
-                <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/55 backdrop-blur-[2px]">
-                  <Loader2 className="h-8 w-8 animate-spin text-[#ff5a14]" />
-                  <p className="mt-3 text-[14px] font-semibold text-white">Reading macros…</p>
-                </div>
-              ) : composing && !exportUrl ? (
-                <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/35">
-                  <Loader2 className="h-6 w-6 animate-spin text-[#ff5a14]" />
+            <div className="space-y-3">
+              <div className="relative overflow-hidden rounded-xl bg-black">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={active?.exportUrl || active?.previewUrl || ""}
+                  alt={active?.macros?.mealName || `Meal ${activeIndex + 1}`}
+                  className="mx-auto max-h-[62vh] w-full object-contain"
+                />
+                {active?.analyzing ? (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/55 backdrop-blur-[2px]">
+                    <Loader2 className="h-8 w-8 animate-spin text-[#ff5a14]" />
+                    <p className="mt-3 text-[14px] font-semibold text-white">
+                      Reading macros… {readyCount}/{slides.length}
+                    </p>
+                  </div>
+                ) : active?.composing && !active.exportUrl ? (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/35">
+                    <Loader2 className="h-6 w-6 animate-spin text-[#ff5a14]" />
+                  </div>
+                ) : null}
+
+                {slides.length > 1 ? (
+                  <>
+                    <button
+                      type="button"
+                      aria-label="Previous photo"
+                      disabled={activeIndex <= 0}
+                      onClick={() => setActiveIndex((i) => Math.max(0, i - 1))}
+                      className="absolute left-2 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm disabled:opacity-30"
+                    >
+                      <ChevronLeft size={20} />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Next photo"
+                      disabled={activeIndex >= slides.length - 1}
+                      onClick={() =>
+                        setActiveIndex((i) => Math.min(slides.length - 1, i + 1))
+                      }
+                      className="absolute right-2 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm disabled:opacity-30"
+                    >
+                      <ChevronRight size={20} />
+                    </button>
+                    <div className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-black/55 px-3 py-1 text-[12px] font-semibold text-white backdrop-blur-sm">
+                      {activeIndex + 1} / {slides.length}
+                    </div>
+                  </>
+                ) : null}
+              </div>
+
+              {slides.length > 1 ? (
+                <div className="flex gap-2 overflow-x-auto pb-1">
+                  {slides.map((slide, i) => (
+                    <button
+                      key={slide.id}
+                      type="button"
+                      onClick={() => setActiveIndex(i)}
+                      className={`relative h-16 w-16 shrink-0 overflow-hidden rounded-lg border-2 transition-colors ${
+                        i === activeIndex
+                          ? "border-[#ff5a14]"
+                          : "border-transparent opacity-70 hover:opacity-100"
+                      }`}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={slide.exportUrl || slide.previewUrl}
+                        alt=""
+                        className="h-full w-full object-cover"
+                      />
+                      {slide.analyzing ? (
+                        <span className="absolute inset-0 flex items-center justify-center bg-black/50">
+                          <Loader2 size={14} className="animate-spin text-[#ff5a14]" />
+                        </span>
+                      ) : null}
+                    </button>
+                  ))}
                 </div>
               ) : null}
             </div>
           )}
           <input
-            ref={fileRef}
+            ref={mealFileRef}
             type="file"
             accept="image/*"
+            multiple
             className="hidden"
-            onChange={(e) => void onPick(e.target.files?.[0] ?? null)}
+            onChange={(e) => void onPickMeals(e.target.files)}
+          />
+          <input
+            ref={noteFileRef}
+            type="file"
+            accept="image/*"
+            multiple
+            className="hidden"
+            onChange={(e) => onPickNotePhotos(e.target.files)}
           />
         </div>
 
-        {/* Controls */}
         <div className="flex flex-col gap-4">
           <div className={`${dash.card} p-4`}>
             <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#52525b]">
-              Optional note
+              Notes
             </p>
             <input
               type="text"
@@ -651,37 +1008,96 @@ export function MarketingMaterialsPanel({
               onChange={(e) => setNote(e.target.value)}
               placeholder="e.g. 6 oz turkey, 1 cup rice"
               className={`${dash.input} mt-2 h-10 w-full`}
-              disabled={analyzing}
+              disabled={anyAnalyzing}
             />
-            {file ? (
-              <button
-                type="button"
-                onClick={() => void reanalyze()}
-                disabled={analyzing}
-                className={`${dash.btnGhost} mt-3 w-full gap-2 disabled:opacity-50`}
-              >
-                {analyzing ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
-                Re-analyze with note
-              </button>
+            <p className="mt-3 text-[12px] text-[#71717a]">
+              Or feed notes as photos (handwriting, labels, screenshots).
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {notePreviewUrls.map((url, i) => (
+                <div
+                  key={`${url}-${i}`}
+                  className="relative h-14 w-14 overflow-hidden rounded-lg border border-white/10"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={url} alt="" className="h-full w-full object-cover" />
+                  <button
+                    type="button"
+                    aria-label="Remove note photo"
+                    onClick={() => removeNotePhoto(i)}
+                    className="absolute right-0.5 top-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-black/70 text-white"
+                  >
+                    <X size={10} />
+                  </button>
+                </div>
+              ))}
+              {notePhotos.length < MAX_NOTE_PHOTOS ? (
+                <button
+                  type="button"
+                  onClick={() => noteFileRef.current?.click()}
+                  disabled={anyAnalyzing}
+                  className="flex h-14 w-14 flex-col items-center justify-center rounded-lg border border-dashed border-white/15 text-[#71717a] transition-colors hover:border-[#ff5a14]/50 hover:text-[#ff5a14] disabled:opacity-50"
+                >
+                  <StickyNote size={16} />
+                  <span className="mt-0.5 text-[9px] font-bold">Add</span>
+                </button>
+              ) : null}
+            </div>
+            {active ? (
+              <div className="mt-3 flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={() => void reanalyzeActive()}
+                  disabled={anyAnalyzing}
+                  className={`${dash.btnGhost} w-full gap-2 disabled:opacity-50`}
+                >
+                  {active.analyzing ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : (
+                    <RefreshCw size={14} />
+                  )}
+                  Re-analyze this photo
+                </button>
+                {slides.length > 1 ? (
+                  <button
+                    type="button"
+                    onClick={() => void reanalyzeAll()}
+                    disabled={anyAnalyzing}
+                    className={`${dash.btnGhost} w-full gap-2 disabled:opacity-50`}
+                  >
+                    {anyAnalyzing ? (
+                      <Loader2 size={14} className="animate-spin" />
+                    ) : (
+                      <RefreshCw size={14} />
+                    )}
+                    Re-analyze all with notes
+                  </button>
+                ) : null}
+              </div>
             ) : null}
           </div>
 
-          {macros ? (
+          {active?.macros ? (
             <div className={`${dash.card} p-4`}>
-              <div className="flex items-center gap-2">
-                <Sparkles size={14} className="text-[#ff5a14]" />
-                <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#52525b]">
-                  Macros
-                </p>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Sparkles size={14} className="text-[#ff5a14]" />
+                  <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#52525b]">
+                    Edit slide {activeIndex + 1}
+                  </p>
+                </div>
+                {slides.length > 1 ? (
+                  <span className="text-[11px] text-[#52525b]">
+                    {readyCount}/{slides.length} ready
+                  </span>
+                ) : null}
               </div>
               <label className="mt-3 block">
                 <span className="text-[12px] text-[#71717a]">Meal name</span>
                 <input
                   type="text"
-                  value={macros.mealName}
-                  onChange={(e) =>
-                    setMacros((m) => (m ? { ...m, mealName: e.target.value } : m))
-                  }
+                  value={active.macros.mealName}
+                  onChange={(e) => updateActiveMacros({ mealName: e.target.value })}
                   className={`${dash.input} mt-1 h-10 w-full`}
                 />
               </label>
@@ -699,36 +1115,90 @@ export function MarketingMaterialsPanel({
                     <input
                       type="number"
                       min={0}
-                      value={macros[key]}
+                      value={active.macros![key]}
                       onChange={(e) =>
-                        setMacros((m) =>
-                          m ? { ...m, [key]: clampInt(e.target.value, m[key]) } : m,
-                        )
+                        updateActiveMacros({
+                          [key]: clampInt(e.target.value, active.macros![key]),
+                        })
                       }
                       className={`${dash.input} mt-1 h-10 w-full`}
                     />
                   </label>
                 ))}
               </div>
-              {items.length > 0 ? (
-                <ul className="mt-3 space-y-1.5 border-t border-white/6 pt-3">
-                  {items.slice(0, 6).map((item, i) => (
-                    <li
-                      key={`${item.name}-${i}`}
-                      className="flex items-baseline justify-between gap-2 text-[12px]"
+              {active.portions.length > 0 ? (
+                <div className="mt-3 space-y-2 border-t border-white/6 pt-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#52525b]">
+                      Portions
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setShowPortions((v) => !v)}
+                      className={`rounded-[8px] px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                        showPortions
+                          ? "bg-[#ff5a14] text-black"
+                          : "border border-white/10 bg-[#1f1f22] text-[#a1a1aa]"
+                      }`}
                     >
-                      <span className="truncate text-[#a1a1aa]">{item.name}</span>
-                      <span className="shrink-0 tabular-nums text-[#71717a]">
-                        {Math.round(item.calories)} cal
-                      </span>
-                    </li>
-                  ))}
-                </ul>
+                      {showPortions ? "On overlay" : "Off"}
+                    </button>
+                  </div>
+                  {showPortions ? (
+                    <div className="space-y-2">
+                      {active.portions.map((p, i) => (
+                        <div
+                          key={`portion-${i}`}
+                          className="grid grid-cols-[1fr_64px_52px] gap-1.5"
+                        >
+                          <input
+                            type="text"
+                            value={p.name}
+                            onChange={(e) => updateActivePortion(i, { name: e.target.value })}
+                            className={`${dash.input} h-9 w-full`}
+                            placeholder="Food"
+                          />
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={p.amount}
+                            onChange={(e) =>
+                              updateActivePortion(i, { amount: e.target.value })
+                            }
+                            className={`${dash.input} h-9 w-full tabular-nums`}
+                            placeholder="40"
+                          />
+                          <input
+                            type="text"
+                            value={p.unit}
+                            onChange={(e) => updateActivePortion(i, { unit: e.target.value })}
+                            className={`${dash.input} h-9 w-full`}
+                            placeholder="g"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  ) : active.items.length > 0 ? (
+                    <ul className="space-y-1.5">
+                      {active.items.slice(0, 6).map((item, i) => (
+                        <li
+                          key={`${item.name}-${i}`}
+                          className="flex items-baseline justify-between gap-2 text-[12px]"
+                        >
+                          <span className="truncate text-[#a1a1aa]">{item.name}</span>
+                          <span className="shrink-0 tabular-nums text-[#71717a]">
+                            {Math.round(item.calories)} cal
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
               ) : null}
             </div>
           ) : null}
 
-          {macros ? (
+          {readyCount > 0 ? (
             <div className={`${dash.card} p-4`}>
               <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#52525b]">
                 Overlay style
@@ -758,30 +1228,43 @@ export function MarketingMaterialsPanel({
             </div>
           ) : null}
 
-          {error ? (
+          {batchError || active?.error ? (
             <div className="rounded-xl border border-[rgba(239,68,68,0.35)] bg-[rgba(239,68,68,0.12)] px-3.5 py-3 text-[13px] text-[#fca5a5]">
-              {error}
+              {active?.error || batchError}
             </div>
           ) : null}
 
-          {macros ? (
-            <button
-              type="button"
-              onClick={() => void exportImage()}
-              disabled={exporting || analyzing}
-              className={`${dash.btnAccent} h-12 w-full gap-2 text-[14px] disabled:opacity-50`}
-            >
-              {exporting ? (
-                <Loader2 size={16} className="animate-spin" />
-              ) : (
-                <Download size={16} />
-              )}
-              Download for Instagram
-            </button>
+          {active?.macros ? (
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => void exportActive()}
+                disabled={exporting || active.analyzing}
+                className={`${dash.btnAccent} h-12 w-full gap-2 text-[14px] disabled:opacity-50`}
+              >
+                {exporting ? (
+                  <Loader2 size={16} className="animate-spin" />
+                ) : (
+                  <Download size={16} />
+                )}
+                Download this photo
+              </button>
+              {readyCount > 1 ? (
+                <button
+                  type="button"
+                  onClick={() => void exportAll()}
+                  disabled={exporting || anyAnalyzing}
+                  className={`${dash.btnGhost} h-11 w-full gap-2 disabled:opacity-50`}
+                >
+                  <Download size={14} />
+                  Download all ({readyCount})
+                </button>
+              ) : null}
+            </div>
           ) : null}
 
           <p className="px-1 text-[12px] leading-relaxed text-[#52525b]">
-            Estimates are for marketing. Tweak before posting. Branded as{" "}
+            Estimates are for marketing. Edit any slide before posting. Branded as{" "}
             <span className="text-[#a1a1aa]">{brandName.trim() || "your brand"}</span>.
           </p>
         </div>

@@ -29,7 +29,7 @@ export function BrainPanel({ enabled = true }: { enabled?: boolean }) {
   }
 
   return (
-    <div className="mx-auto w-full max-w-4xl">
+    <div className="mx-auto w-full max-w-[1360px] pb-16">
       <CreatorBrainPanel />
     </div>
   );

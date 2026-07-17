@@ -835,17 +835,19 @@ _MARKETING_MEAL_MAX_IMAGE_BYTES = 12 * 1024 * 1024
 async def analyze_marketing_meal_photo(
     photo: UploadFile = File(...),
     note: Optional[str] = Form(default=None),
+    note_photos: Optional[List[UploadFile]] = File(default=None),
     coach: Dict[str, Any] = Depends(require_coach),
 ) -> Dict[str, Any]:
     """Estimate meal macros from a food photo for coach marketing overlays.
 
-    Same NutritionAiParseResult shape as the client meal-photo endpoint — the
-    dashboard composes the branded overlay client-side.
+    Optional ``note_photos`` are images of handwritten notes / labels that
+    ground portion sizes. Same NutritionAiParseResult shape as the client
+    meal-photo endpoint — the dashboard composes the branded overlay client-side.
     """
     coach_id = str(coach["id"])
     if not nutrition_media_limiter.check(
         f"coach-marketing:{coach_id}",
-        limit=20,
+        limit=40,
         window_seconds=60.0,
     ):
         raise HTTPException(
@@ -862,11 +864,22 @@ async def analyze_marketing_meal_photo(
     if len(raw) > _MARKETING_MEAL_MAX_IMAGE_BYTES:
         raise HTTPException(status_code=400, detail="That photo is too large. Try a smaller one.")
 
+    note_images: List[tuple[bytes, str]] = []
+    for upload in (note_photos or [])[:4]:
+        note_ct = (upload.content_type or "image/jpeg").lower()
+        if not note_ct.startswith("image/"):
+            continue
+        note_raw = await upload.read()
+        if not note_raw or len(note_raw) > _MARKETING_MEAL_MAX_IMAGE_BYTES:
+            continue
+        note_images.append((note_raw, note_ct))
+
     try:
         result = await nutrition_ai.parse_meal_photo(
             raw,
             content_type=content_type,
             note=note,
+            note_images=note_images or None,
         )
         if not result.get("items"):
             raise HTTPException(

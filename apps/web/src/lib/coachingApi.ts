@@ -2601,12 +2601,18 @@ export type MarketingMealMacros = {
 /** Analyze a food photo for coach marketing macro overlays. */
 export async function analyzeMarketingMealPhoto(
   file: File,
-  note?: string,
+  opts?: { note?: string; notePhotos?: File[] },
 ): Promise<MarketingMealMacros> {
   const token = getCoachToken();
   const form = new FormData();
   form.append("photo", file);
-  if (note?.trim()) form.append("note", note.trim());
+  const note = opts?.note?.trim();
+  if (note) form.append("note", note);
+  for (const notePhoto of (opts?.notePhotos ?? []).slice(0, 4)) {
+    if (notePhoto.type.startsWith("image/")) {
+      form.append("note_photos", notePhoto);
+    }
+  }
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), AI_REQUEST_TIMEOUT_MS);

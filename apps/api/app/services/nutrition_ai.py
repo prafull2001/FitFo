@@ -145,9 +145,14 @@ async def parse_meal_photo(
     *,
     content_type: str = "image/jpeg",
     note: Optional[str] = None,
+    note_images: Optional[List[tuple[bytes, str]]] = None,
     targets: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Identify foods + estimate itemized macros from a meal photo."""
+    """Identify foods + estimate itemized macros from a meal photo.
+
+    Optional ``note_images`` are coach-provided photos of handwritten notes,
+    labels, or screenshots — read them as portion/macro context for this meal.
+    """
     if not image_bytes:
         raise ValueError("empty image")
     if not _api_key():
@@ -160,8 +165,43 @@ async def parse_meal_photo(
 
     user_text = _target_hint(targets)
     if note and note.strip():
-        user_text += f"\nUser note about the meal: {note.strip()[:300]}"
-    user_text += "\nIdentify every food in this meal photo and estimate portions from visual cues (plate size, utensils, packaging)."
+        user_text += f"\nUser note about the meal: {note.strip()[:500]}"
+    safe_note_images = [
+        (raw, (ct or "image/jpeg").lower().split(";")[0].strip() or "image/jpeg")
+        for raw, ct in (note_images or [])
+        if raw
+    ][:4]
+    if safe_note_images:
+        user_text += (
+            "\nAdditional images after the meal photo are coach notes "
+            "(handwriting, labels, or screenshots). Read any portions, food "
+            "names, or macros written there and prefer those over guessing."
+        )
+    user_text += (
+        "\nIdentify every food in this meal photo and estimate portions from "
+        "visual cues (plate size, utensils, packaging)."
+    )
+
+    user_content: List[Dict[str, Any]] = [
+        {"type": "text", "text": user_text},
+        {
+            "type": "image_url",
+            "image_url": {"url": f"data:{mime};base64,{encoded}", "detail": "low"},
+        },
+    ]
+    for note_raw, note_mime in safe_note_images:
+        if not note_mime.startswith("image/"):
+            note_mime = "image/jpeg"
+        note_b64 = base64.b64encode(note_raw).decode("ascii")
+        user_content.append(
+            {
+                "type": "image_url",
+                "image_url": {
+                    "url": f"data:{note_mime};base64,{note_b64}",
+                    "detail": "low",
+                },
+            }
+        )
 
     payload = {
         "model": _vision_model(),
@@ -174,18 +214,13 @@ async def parse_meal_photo(
                     "You identify foods in meal photos and estimate realistic "
                     "itemized macros for gym-goers logging food in FitFo. "
                     "If the photo has no recognizable food, return an empty items "
-                    "list. " + _ITEMS_SCHEMA_HINT
+                    "list. When coach note images are attached, extract portion "
+                    "amounts and prefer those numbers. " + _ITEMS_SCHEMA_HINT
                 ),
             },
             {
                 "role": "user",
-                "content": [
-                    {"type": "text", "text": user_text},
-                    {
-                        "type": "image_url",
-                        "image_url": {"url": f"data:{mime};base64,{encoded}", "detail": "low"},
-                    },
-                ],
+                "content": user_content,
             },
         ],
     }

@@ -376,7 +376,7 @@ function SetupPhase({
 
   if (mode === "pending") {
     return (
-      <div className="relative w-full max-w-3xl py-8">
+      <div className="relative w-full max-w-4xl py-8">
         <div className="h-24 rounded-2xl bg-surface/40" aria-hidden />
       </div>
     );
@@ -386,7 +386,7 @@ function SetupPhase({
     <div className="relative w-full">
       <CreatorBrainMotionStyles />
 
-      <div className="relative w-full max-w-3xl space-y-8">
+      <div className="relative w-full max-w-4xl space-y-8">
         {animateIntro && beat < 1 ? <TypingDots /> : null}
 
         {beat >= 1 ? (
@@ -395,7 +395,7 @@ function SetupPhase({
               I&apos;m your Creator Brain.
             </p>
             <p className="mt-2 max-w-2xl text-[15px] leading-relaxed">
-              Drop your TikTok once — I&apos;ll learn from 10 of your videos, distill your rules,
+              Drop your TikTok once. I&apos;ll learn from 10 of your videos, distill your rules,
               then you can teach me 10 more whenever you want.
             </p>
           </AgentMessage>
@@ -588,13 +588,13 @@ function BuildingPhase({ brain }: { brain: CreatorBrain | null }) {
   return (
     <div className="relative w-full space-y-6 py-4 sm:py-5">
       <CreatorBrainMotionStyles />
-      <div className="relative w-full max-w-3xl space-y-6">
+      <div className="relative w-full max-w-4xl space-y-6">
         <AgentMessage busy>
           <p className="text-[18px] font-semibold tracking-[-0.03em] text-text-primary">
-            On it{brain?.source_handle ? ` — @${brain.source_handle}` : ""}.
+            On it{brain?.source_handle ? ` (@${brain.source_handle})` : ""}.
           </p>
           <p className="mt-2">
-            I&apos;m reading up to {brain?.batch_size ?? 10} videos now. Hang tight — when this
+            I&apos;m reading up to {brain?.batch_size ?? 10} videos now. Hang tight. When this
             batch finishes, you can teach me 10 more.
           </p>
         </AgentMessage>
@@ -746,7 +746,7 @@ function ActivePhase({
             {brain.source_stats?.transcribed ? ` · ${brain.source_stats.transcribed} transcripts` : ""}
           </p>
           <p className="mt-1 text-[12px] text-text-secondary">
-            I only learn when you ask — each pass digests up to {batchSize} more videos.
+            I only learn when you ask. Each pass digests up to {batchSize} more videos.
           </p>
         </div>
         {onLearnMore ? (
@@ -768,7 +768,7 @@ function ActivePhase({
 
       <div className="overflow-hidden rounded-2xl border border-border-soft bg-surface">
         <div className="flex min-h-[min(68vh,640px)] flex-col lg:flex-row">
-          <nav className="border-b border-border-soft lg:w-56 lg:shrink-0 lg:border-b-0 lg:border-r">
+          <nav className="border-b border-border-soft lg:w-64 lg:shrink-0 lg:border-b-0 lg:border-r">
             <div className="flex gap-1 overflow-x-auto p-2 lg:flex-col lg:overflow-visible">
               {entries.map(({ key, section }, index) => {
                 const meta = SECTION_META[key];
