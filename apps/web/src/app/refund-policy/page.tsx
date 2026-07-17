@@ -116,7 +116,8 @@ export default function RefundPolicyPage() {
               <p>
                 Apple&apos;s refund decisions are final and governed by
                 Apple&apos;s own refund policies. We are unable to override
-                Apple&apos;s decisions on app subscription refunds.
+                Apple&apos;s decisions on app subscription refunds. See the
+                general refund eligibility section below.
               </p>
 
               <H2>Part B: Fitfo Coaching Programs (Stripe)</H2>
@@ -207,6 +208,10 @@ export default function RefundPolicyPage() {
                   Dissatisfaction with creator content that was accurately
                   described at enrollment.
                 </li>
+                <li>
+                  Accounts that have used any Fitfo service for more than three
+                  (3) days (see general refund eligibility below).
+                </li>
               </ul>
 
               <H3>B6. Disputes and chargebacks</H3>
@@ -217,6 +222,14 @@ export default function RefundPolicyPage() {
                 billing errors faster than the chargeback process. Fraudulent or
                 unwarranted chargebacks may result in suspension of your Fitfo
                 account.
+              </p>
+
+              <H2>General refund eligibility (all services)</H2>
+              <p>
+                If you have used any Fitfo service—including the mobile app,
+                website, or coaching platform—for more than three (3) days,
+                you are not eligible for a refund, except where required by
+                applicable law.
               </p>
 
               <H2>Contact</H2>
