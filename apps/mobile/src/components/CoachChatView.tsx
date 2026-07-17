@@ -416,7 +416,15 @@ export default function CoachChatView({
       }
 
       // Append onto latest state so in-flight set-recs aren't wiped.
-      setMessages((prev) => [...prev, ...nextMessages]);
+      // Re-include the user turn if a parent setter raced and dropped it.
+      setMessages((prev) => {
+        const last = prev[prev.length - 1];
+        const hasUserTurn =
+          last?.role === "user" && last.content.trim() === trimmed;
+        return hasUserTurn
+          ? [...prev, ...nextMessages]
+          : [...prev, newUser, ...nextMessages];
+      });
     } catch (exc) {
       if (exc instanceof ChatApiError) {
         if (exc.status === 402 || exc.status === 403) {

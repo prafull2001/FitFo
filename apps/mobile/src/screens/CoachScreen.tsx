@@ -33,7 +33,7 @@ import type { Dispatch, SetStateAction } from "react";
 
 interface CoachScreenProps {
   conversations: CoachConversation[];
-  onConversationsChange: (next: CoachConversation[]) => void;
+  onConversationsChange: Dispatch<SetStateAction<CoachConversation[]>>;
   /** Live messages from an active workout session. Null when no workout is in progress. */
   activeWorkoutMessages: CoachChatMessage[] | null;
   /** Called when the user sends a message while viewing the active workout conversation. */
@@ -95,7 +95,9 @@ export function CoachScreen({
 
   const deleteConversation = useCallback(
     (conversation: CoachConversation) => {
-      onConversationsChange(conversations.filter((entry) => entry.id !== conversation.id));
+      onConversationsChange((prev) =>
+        prev.filter((entry) => entry.id !== conversation.id),
+      );
       if (detail?.kind === "conversation" && detail.id === conversation.id) {
         setDetail(null);
       }
@@ -104,7 +106,7 @@ export function CoachScreen({
         conversation_type: conversation.type,
       });
     },
-    [conversations, detail, onConversationsChange, posthog],
+    [detail, onConversationsChange, posthog],
   );
 
   const confirmDeleteConversation = useCallback((conversation: CoachConversation) => {
@@ -144,38 +146,42 @@ export function CoachScreen({
       messages: [],
       type: "general",
     };
-    onConversationsChange([newConv, ...conversations]);
+    onConversationsChange((prev) => [newConv, ...prev]);
     posthog.capture("coach_new_chat_started");
     openDetail({ kind: "conversation", id });
-  }, [conversations, isPro, onConversationsChange, openDetail, posthog, promptUpgrade]);
+  }, [isPro, onConversationsChange, openDetail, posthog, promptUpgrade]);
 
   const handleMessagesChange: Dispatch<SetStateAction<CoachChatMessage[]>> = useCallback(
     (update: SetStateAction<CoachChatMessage[]>) => {
       if (!detail || detail.kind !== "conversation") return;
       const convId = detail.id;
-      const conv = conversations.find((c) => c.id === convId);
-      if (!conv) return;
-      const prevMessages = conv.messages;
-      const nextMessages =
-        typeof update === "function"
-          ? (update as (prev: CoachChatMessage[]) => CoachChatMessage[])(prevMessages)
-          : update;
-      const updatedAt = new Date().toISOString();
-      const title =
-        isDefaultChatTitle(conv.title) && nextMessages.length > 0
-          ? generateConversationTitle(nextMessages, conv.workoutTitle, conv.type)
-          : conv.title;
-      const updatedConv: CoachConversation = {
-        ...conv,
-        messages: nextMessages,
-        title,
-        lastMessagePreview: makeLastMessagePreview(nextMessages),
-        updatedAt,
-      };
-      const next = conversations.map((c) => (c.id === convId ? updatedConv : c));
-      onConversationsChange(next);
+      // Functional conversation update so rapid send() steps
+      // (append user, then append assistant) never drop the user turn.
+      onConversationsChange((prevConversations) => {
+        const conv = prevConversations.find((c) => c.id === convId);
+        if (!conv) return prevConversations;
+        const nextMessages =
+          typeof update === "function"
+            ? (update as (prev: CoachChatMessage[]) => CoachChatMessage[])(
+                conv.messages,
+              )
+            : update;
+        const updatedAt = new Date().toISOString();
+        const title =
+          isDefaultChatTitle(conv.title) && nextMessages.length > 0
+            ? generateConversationTitle(nextMessages, conv.workoutTitle, conv.type)
+            : conv.title;
+        const updatedConv: CoachConversation = {
+          ...conv,
+          messages: nextMessages,
+          title,
+          lastMessagePreview: makeLastMessagePreview(nextMessages),
+          updatedAt,
+        };
+        return prevConversations.map((c) => (c.id === convId ? updatedConv : c));
+      });
     },
-    [conversations, detail, onConversationsChange],
+    [detail, onConversationsChange],
   );
 
   // --- Detail view ---

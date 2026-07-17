@@ -74,7 +74,7 @@ const BUCKET_LABELS: Record<FunnelBucket, string> = {
 };
 
 const AUDIENCE_OPTIONS: { key: WebinarAudience; label: string }[] = [
-  { key: "signed_up", label: "All webinar signups" },
+  { key: "signed_up", label: "All live signups" },
   { key: "no_show", label: "No-shows only" },
   { key: "attended", label: "Attended only" },
   { key: "unmatched_signups", label: "Signups without app match" },
@@ -108,12 +108,12 @@ function firstName(name: string | null | undefined): string {
 }
 
 function defaultReminderMessage(title: string | null): string {
-  const label = (title || "the webinar").trim();
+  const label = (title || "the live stream").trim();
   return `{name}, reminder — ${label} is today. See you there!\n\nreply STOP to opt out.`;
 }
 
 function defaultNoShowMessage(title: string | null): string {
-  const label = (title || "the webinar").trim();
+  const label = (title || "the live stream").trim();
   return `{name}, we missed you at ${label}. Reply here if you want the replay link.\n\nreply STOP to opt out.`;
 }
 
@@ -270,11 +270,12 @@ export function WebinarFunnelPanel() {
   return (
     <section className="mt-8 rounded-2xl border border-border bg-surface p-4 sm:p-5">
       <h2 className="font-display text-lg font-bold text-text-primary sm:text-xl">
-        Webinar signups vs attendance
+        Live stream user tracking
       </h2>
       <p className="mt-1 text-sm text-text-secondary">
-        Track who RSVP&apos;d on the webinar page and who actually joined the live. Send
-        SMS manually — nothing goes out automatically.
+        Track everyone who showed up to the live and where they initially came
+        from — pre-sale, the live link, or already in the app. Send SMS manually —
+        nothing goes out automatically.
       </p>
 
       <div className="mt-4 grid gap-3 sm:grid-cols-2">

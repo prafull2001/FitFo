@@ -19,17 +19,14 @@ import { useDeviceInsets } from "../lib/appInsets";
 import { largestCoachCommunityName } from "../lib/coachDiscoverUtils";
 import {
   COMMUNITY_CHANNELS,
-  PRIMARY_REACTIONS,
   getCommunityChannels,
   getCommunityFeed,
   getCommunityMe,
-  reactToCommunityPost,
   trackCommunity,
   type ChannelKey,
   type CommunityChannel,
   type CommunityPost,
   type CommunityWorkoutStartPayload,
-  type ReactionKind,
 } from "../lib/community";
 import { F } from "../lib/fonts";
 import { getTheme, type ThemeMode } from "../theme";
@@ -193,43 +190,6 @@ export function CommunityScreen({
     setRefreshing(false);
   }, [accessToken, activeChannel, loadFeed]);
 
-  const onReact = useCallback(
-    async (post: CommunityPost, kind: ReactionKind) => {
-      const already = post.my_reactions.includes(kind);
-      // Optimistic update.
-      setPosts((prev) =>
-        prev.map((p) => {
-          if (p.id !== post.id) return p;
-          const counts = { ...p.reaction_counts };
-          counts[kind] = Math.max(0, (counts[kind] || 0) + (already ? -1 : 1));
-          const mine = already
-            ? p.my_reactions.filter((k) => k !== kind)
-            : [...p.my_reactions, kind];
-          const total = counts.fire + counts.flex + counts.clap + counts.strong;
-          return { ...p, reaction_counts: counts, my_reactions: mine, reaction_count: total };
-        }),
-      );
-      try {
-        const res = await reactToCommunityPost(accessToken, post.id, kind);
-        setPosts((prev) =>
-          prev.map((p) =>
-            p.id === post.id
-              ? {
-                  ...p,
-                  reaction_counts: res.reaction_counts,
-                  reaction_count: res.reaction_count,
-                  my_reactions: res.my_reactions,
-                }
-              : p,
-          ),
-        );
-      } catch {
-        // Seed posts / offline: keep the optimistic state, no hard failure.
-      }
-    },
-    [accessToken],
-  );
-
   const openUpgrade = useCallback(() => {
     trackCommunity(accessToken, "viewed_paid", { from: activeChannel });
     setUpgradeOpen(true);
@@ -247,11 +207,10 @@ export function CommunityScreen({
         post={item}
         theme={theme}
         styles={styles}
-        onReact={onReact}
         onStartWorkout={onStartWorkout}
       />
     ),
-    [onReact, onStartWorkout, styles, theme],
+    [onStartWorkout, styles, theme],
   );
 
   const listHeader = useMemo(() => {
@@ -375,13 +334,11 @@ function PostCard({
   post,
   theme,
   styles,
-  onReact,
   onStartWorkout,
 }: {
   post: CommunityPost;
   theme: ReturnType<typeof getTheme>;
   styles: ReturnType<typeof createStyles>;
-  onReact: (post: CommunityPost, kind: ReactionKind) => void;
   onStartWorkout?: (
     payload: CommunityWorkoutStartPayload,
   ) => void | Promise<void>;
@@ -485,40 +442,6 @@ function PostCard({
           </View>
         </Pressable>
       ) : null}
-
-      {post.kind === "workout" || post.workout_summary ? (
-        <View style={styles.reactionRow}>
-          {PRIMARY_REACTIONS.map((kind) => {
-            const count = post.reaction_counts[kind] || 0;
-            const mine = post.my_reactions.includes(kind);
-            const flameColor = mine ? theme.colors.primary : theme.colors.textSecondary;
-            return (
-              <Pressable
-                key={kind}
-                onPress={() => onReact(post, kind)}
-                hitSlop={6}
-                style={[styles.reaction, mine && styles.reactionActive]}
-                accessibilityRole="button"
-                accessibilityLabel="Did it"
-              >
-                <Ionicons
-                  name={mine ? "flame" : "flame-outline"}
-                  size={15}
-                  color={flameColor}
-                />
-                <Text style={[styles.reactionLabel, mine && styles.reactionCountActive]}>
-                  Did it
-                </Text>
-                {count > 0 ? (
-                  <Text style={[styles.reactionCount, mine && styles.reactionCountActive]}>
-                    {compactCount(count)}
-                  </Text>
-                ) : null}
-              </Pressable>
-            );
-          })}
-        </View>
-      ) : null}
     </View>
   );
 }
@@ -554,7 +477,7 @@ function GettingStartedCard({
   const rules = [
     "Follow General for FitFo updates and training talk.",
     "Wins celebrate automatically from your training: PRs, streaks, and big sessions.",
-    "Tap a workout card to do it, or cheer with Did it.",
+    "Tap a workout card to do the same session.",
     "Community posts are not medical advice.",
   ];
   return (
@@ -830,35 +753,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 11,
       marginTop: 1,
     },
-    // Reactions — compact, no heavy pills
-    reactionRow: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 10 },
-    reaction: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 5,
-      paddingHorizontal: 10,
-      paddingVertical: 6,
-      borderRadius: 999,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: theme.colors.borderSoft,
-      backgroundColor: theme.mode === "dark" ? "rgba(255,255,255,0.04)" : "rgba(0,0,0,0.03)",
-    },
-    reactionActive: {
-      borderColor: theme.colors.primary,
-      backgroundColor: theme.mode === "dark" ? "rgba(255,111,34,0.14)" : "rgba(71,88,240,0.08)",
-    },
-    reactionLabel: {
-      color: theme.colors.textSecondary,
-      fontFamily: F.semiBold,
-      fontSize: 12,
-    },
-    reactionCount: {
-      color: theme.colors.textMuted,
-      fontFamily: F.semiBold,
-      fontSize: 12,
-      fontVariant: ["tabular-nums"],
-    },
-    reactionCountActive: { color: theme.colors.primary },
     // Getting started
     guideCard: {
       paddingHorizontal: 16,
