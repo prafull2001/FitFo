@@ -121,18 +121,25 @@ def _push_to_tokens(tokens: List[str], *, title: str, body: str, data: Dict[str,
 
 
 def _format_scheduled_when(iso: Optional[str]) -> str:
+    """Human push time in US Eastern (e.g. ``9PM EST`` / ``9PM EDT``)."""
     if not iso:
         return ""
     try:
         from datetime import datetime, timezone
+        from zoneinfo import ZoneInfo
 
         raw = str(iso).strip().replace("Z", "+00:00")
         dt = datetime.fromisoformat(raw)
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=timezone.utc)
-        utc = dt.astimezone(timezone.utc)
-        # Short UTC stamp for push bodies (clients show local time in-app).
-        return f"{utc.strftime('%b')} {utc.day} · {utc.strftime('%I:%M %p').lstrip('0')} UTC"
+        eastern = dt.astimezone(ZoneInfo("America/New_York"))
+        hour = eastern.strftime("%I").lstrip("0") or "12"
+        minute = eastern.minute
+        ampm = eastern.strftime("%p")
+        # Drop :00 for clean copy ("9PM EST"); keep minutes otherwise ("9:30PM EST").
+        clock = f"{hour}{ampm}" if minute == 0 else f"{hour}:{eastern.strftime('%M')}{ampm}"
+        # Always label EST in push copy (US Eastern wall clock).
+        return f"{clock} EST"
     except Exception:
         return ""
 
