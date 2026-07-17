@@ -1093,7 +1093,7 @@ def _enqueue_webinar_followup(session_id: str) -> None:
                 "webinar followup enqueue failed session=%s", session_id
             )
 
-    threading.Thread(target=_run, daemon=True).start()
+    submit_background(_run)
 
 
 def current_live_for_coach(coach_id: str) -> Dict[str, Any]:
