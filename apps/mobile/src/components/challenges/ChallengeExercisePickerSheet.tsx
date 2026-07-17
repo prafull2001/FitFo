@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { FitFoModal } from "../../lib/appInsets";
 import {
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -159,12 +159,12 @@ export function ChallengeExercisePickerSheet({
   }
 
   return (
-    <Modal animationType="slide" onRequestClose={onDismiss} transparent visible={visible}>
+    <FitFoModal animationType="slide" onRequestClose={onDismiss} transparent visible={visible}>
       <View style={styles.backdrop}>
         <Pressable accessibilityRole="button" onPress={onDismiss} style={styles.backdropTap} />
         {sheetBody}
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

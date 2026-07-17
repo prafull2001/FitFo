@@ -9,7 +9,6 @@ import {
   Animated,
   Dimensions,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -17,7 +16,7 @@ import {
 } from "react-native";
 import { Text } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
-import { useDeviceInsets } from "../lib/appInsets";
+import { FitFoModal, useScreenInsets } from "../lib/appInsets";
 import CoachChatView from "./CoachChatView";
 import { F } from "../lib/fonts";
 import { getTheme, type ThemeMode } from "../theme";
@@ -54,7 +53,7 @@ export default function CoachSheet({
   onApplySwap,
 }: CoachSheetProps) {
   const theme = getTheme(themeMode);
-  const insets = useDeviceInsets();
+  const insets = useScreenInsets();
   /** Modals often report 0 bottom inset — use a small fallback only then. */
   const composerBottomInset =
     insets.bottom > 0 ? insets.bottom : Platform.OS === "ios" ? 8 : 6;
@@ -93,7 +92,7 @@ export default function CoachSheet({
   }, [visible, coachStatusBlink]);
 
   return (
-    <Modal
+    <FitFoModal
       visible={visible}
       transparent
       animationType="slide"
@@ -145,7 +144,7 @@ export default function CoachSheet({
           </View>
         </KeyboardAvoidingView>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

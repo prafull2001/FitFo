@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -9,7 +8,7 @@ import {
 } from "react-native";
 import { Text, TextInput } from "./LocalizedText";
 
-import { useDeviceInsets } from "../lib/appInsets";
+import { FitFoModal, useScreenInsets } from "../lib/appInsets";
 import { F } from "../lib/fonts";
 import { getTheme, type ThemeMode } from "../theme";
 
@@ -36,7 +35,7 @@ export function WorkoutDetailsEditModal({
   themeMode = "light",
 }: WorkoutDetailsEditModalProps) {
   const theme = getTheme(themeMode);
-  const insets = useDeviceInsets();
+  const insets = useScreenInsets();
   const styles = useMemo(() => createStyles(theme), [theme]);
   const [name, setName] = useState(initialName);
   const [description, setDescription] = useState(initialDescription);
@@ -57,7 +56,7 @@ export function WorkoutDetailsEditModal({
   };
 
   return (
-    <Modal
+    <FitFoModal
       animationType="slide"
       transparent
       visible={visible}
@@ -132,7 +131,7 @@ export function WorkoutDetailsEditModal({
           </View>
         </View>
       </KeyboardAvoidingView>
-    </Modal>
+    </FitFoModal>
   );
 }
 

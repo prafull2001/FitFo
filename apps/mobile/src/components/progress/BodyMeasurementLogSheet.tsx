@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { FitFoModal } from "../../lib/appInsets";
 import {
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -145,7 +145,7 @@ export function BodyMeasurementLogSheet({
   };
 
   return (
-    <Modal
+    <FitFoModal
       animationType="slide"
       onRequestClose={onDismiss}
       transparent
@@ -262,7 +262,7 @@ export function BodyMeasurementLogSheet({
           </ScrollView>
         </View>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { FitFoModal } from "../lib/appInsets";
 import { Ionicons } from "@expo/vector-icons";
 import { BlurView } from "expo-blur";
 import {
   ActivityIndicator,
   Animated,
   Easing,
-  Modal,
   Platform,
   Pressable,
   Share,
@@ -108,7 +108,7 @@ export function InvitePeopleModal({
   }, [summary]);
 
   return (
-    <Modal
+    <FitFoModal
       animationType="fade"
       transparent
       visible={visible}
@@ -212,7 +212,7 @@ export function InvitePeopleModal({
           </View>
         </View>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

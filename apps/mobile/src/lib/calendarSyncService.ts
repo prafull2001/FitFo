@@ -52,6 +52,7 @@ export type DayCalendarEventPreview = {
 };
 
 const CONNECTED_STORAGE_KEY = "@fitfo/calendar-sync-connected";
+const ENABLED_STORAGE_KEY = "@fitfo/calendar-sync-enabled";
 const CALENDAR_ID_STORAGE_KEY = "@fitfo/calendar-sync-calendar-id";
 const SECONDARY_CALENDAR_ID_STORAGE_KEY = "@fitfo/calendar-sync-secondary-calendar-id";
 const ADD_MODE_STORAGE_KEY = "@fitfo/calendar-sync-add-mode";
@@ -82,6 +83,15 @@ export function isCalendarSyncSupported(): boolean {
   return Platform.OS === "ios" || Platform.OS === "android";
 }
 
+export type EnsureCalendarSyncResult =
+  | { ready: true }
+  | {
+      ready: false;
+      reason: "unsupported" | "disabled" | "permission_denied" | "no_calendar" | "failed";
+    };
+
+let ensureCalendarSyncInFlight: Promise<EnsureCalendarSyncResult> | null = null;
+
 async function getStoredConnectedFlag(): Promise<boolean> {
   try {
     return (await AsyncStorage.getItem(CONNECTED_STORAGE_KEY)) === "1";
@@ -90,9 +100,29 @@ async function getStoredConnectedFlag(): Promise<boolean> {
   }
 }
 
+/** Calendar sync is on by default; only an explicit opt-out turns it off. */
+export async function getCalendarSyncEnabled(): Promise<boolean> {
+  try {
+    return (await AsyncStorage.getItem(ENABLED_STORAGE_KEY)) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+export async function setCalendarSyncEnabled(enabled: boolean): Promise<void> {
+  try {
+    await AsyncStorage.setItem(ENABLED_STORAGE_KEY, enabled ? "1" : "0");
+  } catch (error) {
+    console.warn("[calendarSync] failed to persist enabled flag:", error);
+  }
+}
+
 export async function getCalendarSyncStatus(): Promise<CalendarSyncStatus> {
   if (!isCalendarSyncSupported()) {
     return "unavailable";
+  }
+  if (!(await getCalendarSyncEnabled())) {
+    return "not_connected";
   }
   return (await getStoredConnectedFlag()) ? "connected" : "not_connected";
 }
@@ -424,6 +454,57 @@ export async function openCalendarAccountSettings(): Promise<void> {
 }
 
 /**
+ * Finish calendar setup when sync is enabled: request permission once if needed,
+ * then pick a destination calendar. Skips quietly when the athlete opted out or
+ * already denied access — callers should show inline UI instead of re-prompting.
+ */
+export async function ensureCalendarSyncReady(options?: {
+  requestPermission?: boolean;
+}): Promise<EnsureCalendarSyncResult> {
+  if (ensureCalendarSyncInFlight) {
+    return ensureCalendarSyncInFlight;
+  }
+
+  ensureCalendarSyncInFlight = (async (): Promise<EnsureCalendarSyncResult> => {
+    if (!isCalendarSyncSupported()) {
+      return { ready: false, reason: "unsupported" };
+    }
+    if (!(await getCalendarSyncEnabled())) {
+      return { ready: false, reason: "disabled" };
+    }
+
+    const access = await getCalendarAccessState();
+    if (access === "granted" && (await getStoredConnectedFlag())) {
+      return { ready: true };
+    }
+    if (access === "denied") {
+      return { ready: false, reason: "permission_denied" };
+    }
+    if (access === "undetermined" && !options?.requestPermission) {
+      return { ready: false, reason: "permission_denied" };
+    }
+
+    const connectResult = await connectCalendarSync();
+    if (connectResult.connected) {
+      return { ready: true };
+    }
+    if (connectResult.reason === "permission_denied") {
+      return { ready: false, reason: "permission_denied" };
+    }
+    if (connectResult.reason === "no_calendar_found") {
+      return { ready: false, reason: "no_calendar" };
+    }
+    return { ready: false, reason: "failed" };
+  })();
+
+  try {
+    return await ensureCalendarSyncInFlight;
+  } finally {
+    ensureCalendarSyncInFlight = null;
+  }
+}
+
+/**
  * Show the calendar permission prompt and pick the target calendar. Only call
  * this from a user action (Settings) — never on app launch.
  */
@@ -454,6 +535,7 @@ export async function connectCalendarSync(options?: {
 
     await AsyncStorage.setItem(CALENDAR_ID_STORAGE_KEY, calendarId);
     await AsyncStorage.setItem(CONNECTED_STORAGE_KEY, "1");
+    await AsyncStorage.setItem(ENABLED_STORAGE_KEY, "1");
     return { connected: true };
   } catch (error) {
     console.warn("[calendarSync] connect failed:", error);

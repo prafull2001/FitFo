@@ -2,7 +2,6 @@ import { useEffect, useMemo, type ReactNode } from "react";
 import {
   ActivityIndicator,
   Dimensions,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,7 +10,7 @@ import {
 import { Image } from "expo-image";
 import { VideoView, useVideoPlayer } from "expo-video";
 import { Ionicons } from "@expo/vector-icons";
-import { useDeviceInsets } from "../../lib/appInsets";
+import { FitFoModal, useScreenInsets } from "../../lib/appInsets";
 
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
@@ -49,7 +48,7 @@ export function ExerciseFormGuide({
 }: ExerciseFormGuideProps) {
   const theme = getTheme(themeMode);
   const C = theme.colors;
-  const insets = useDeviceInsets();
+  const insets = useScreenInsets();
   const { data, isLoading } = useExerciseFormGuide(exerciseName, exerciseId, visible);
   const localCue = useMemo(() => getExerciseFormCue(exerciseName), [exerciseName]);
   const stepInstructions = useMemo(() => {
@@ -118,7 +117,7 @@ export function ExerciseFormGuide({
     stepInstructions.length > 0;
 
   return (
-    <Modal
+    <FitFoModal
       visible={visible}
       transparent
       animationType="slide"
@@ -270,7 +269,7 @@ export function ExerciseFormGuide({
           </ScrollView>
         </View>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

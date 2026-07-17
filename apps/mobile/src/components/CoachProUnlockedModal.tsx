@@ -1,6 +1,6 @@
 import { BlurView } from "expo-blur";
+import { FitFoModal } from "../lib/appInsets";
 import {
-  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -29,7 +29,7 @@ export function CoachProUnlockedModal({
   const byLine = coachName ? `Unlocked by ${coachName}` : "Unlocked by your coach";
 
   return (
-    <Modal
+    <FitFoModal
       animationType="fade"
       transparent
       visible={visible}
@@ -88,7 +88,7 @@ export function CoachProUnlockedModal({
           </View>
         </View>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

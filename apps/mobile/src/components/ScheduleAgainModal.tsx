@@ -4,12 +4,12 @@ import {
   useState } from "react";
 import {
   ActivityIndicator,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   View,
 } from "react-native";
+import { FitFoModal } from "../lib/appInsets";
 import { Text } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -171,7 +171,7 @@ export function ScheduleAgainModal({
   };
 
   return (
-    <Modal
+    <FitFoModal
       animationType="fade"
       visible={visible}
       transparent
@@ -257,7 +257,7 @@ export function ScheduleAgainModal({
           </ScrollView>
         </View>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

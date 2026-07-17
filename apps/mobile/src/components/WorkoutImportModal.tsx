@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -15,7 +14,7 @@ import { usePostHog } from "posthog-react-native";
 import { Text } from "./LocalizedText";
 import { ApiError, importWorkoutsFromCsv } from "../lib/api";
 import { useEntitlements } from "../context/EntitlementsContext";
-import { useDeviceInsets } from "../lib/appInsets";
+import { FitFoModal, useScreenInsets } from "../lib/appInsets";
 import { F } from "../lib/fonts";
 import { getTheme, type ThemeMode } from "../theme";
 import type { CsvImportResponse } from "../types";
@@ -61,7 +60,7 @@ export function WorkoutImportModal({
   themeMode = "dark",
   visible,
 }: WorkoutImportModalProps) {
-  const insets = useDeviceInsets();
+  const insets = useScreenInsets();
   const posthog = usePostHog();
   const { promptUpgrade } = useEntitlements();
   const theme = getTheme(themeMode);
@@ -148,7 +147,7 @@ export function WorkoutImportModal({
   };
 
   return (
-    <Modal
+    <FitFoModal
       animationType="slide"
       onRequestClose={onClose}
       presentationStyle={Platform.OS === "ios" ? "pageSheet" : "fullScreen"}
@@ -253,7 +252,7 @@ export function WorkoutImportModal({
           </Text>
         </ScrollView>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

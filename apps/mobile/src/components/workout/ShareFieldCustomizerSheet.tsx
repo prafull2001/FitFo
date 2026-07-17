@@ -1,4 +1,5 @@
-import { Modal, Pressable, ScrollView, StyleSheet, Switch, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Switch, View } from "react-native";
+import { FitFoModal } from "../../lib/appInsets";
 import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../LocalizedText";
@@ -32,7 +33,7 @@ export function ShareFieldCustomizerSheet({
   onToggleField,
 }: ShareFieldCustomizerSheetProps) {
   return (
-    <Modal animationType="fade" onRequestClose={onClose} transparent visible={visible}>
+    <FitFoModal animationType="fade" onRequestClose={onClose} transparent visible={visible}>
       <Pressable accessibilityRole="button" onPress={onClose} style={styles.backdrop}>
         <Pressable onPress={(event) => event.stopPropagation()} style={styles.sheet}>
           <View style={styles.header}>
@@ -60,7 +61,7 @@ export function ShareFieldCustomizerSheet({
           </ScrollView>
         </Pressable>
       </Pressable>
-    </Modal>
+    </FitFoModal>
   );
 }
 

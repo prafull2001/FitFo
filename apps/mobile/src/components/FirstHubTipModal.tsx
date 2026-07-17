@@ -6,12 +6,12 @@ import { BlurView } from "expo-blur";
 import {
   Animated,
   Easing,
-  Modal,
   Platform,
   Pressable,
   StyleSheet,
   View,
 } from "react-native";
+import { FitFoModal } from "../lib/appInsets";
 import { Text } from "./LocalizedText";
 
 import {
@@ -66,7 +66,7 @@ export function FirstHubTipModal({
   }, [iconOpacity, iconScale, visible]);
 
   return (
-    <Modal
+    <FitFoModal
       animationType="fade"
       transparent
       visible={visible}
@@ -142,7 +142,7 @@ export function FirstHubTipModal({
           </View>
         </View>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FitFoModal } from "../../lib/appInsets";
 import {
   InteractionManager,
   Linking,
-  Modal,
   Pressable,
   StyleSheet,
   View,
@@ -144,9 +144,9 @@ export function FoodBarcodeScanModal({
   }
 
   return (
-    <Modal animationType="slide" onRequestClose={onClose} presentationStyle="fullScreen" visible>
+    <FitFoModal animationType="slide" onRequestClose={onClose} presentationStyle="fullScreen" visible>
       {content}
-    </Modal>
+    </FitFoModal>
   );
 }
 

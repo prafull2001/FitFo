@@ -6,12 +6,12 @@ import { BlurView } from "expo-blur";
 import {
   Animated,
   Easing,
-  Modal,
   Platform,
   Pressable,
   StyleSheet,
   View,
 } from "react-native";
+import { FitFoModal } from "../lib/appInsets";
 import { Text } from "./LocalizedText";
 
 import { openInstagramApp, openTikTokApp } from "../lib/openSocialApps";
@@ -59,7 +59,7 @@ export function PostPaywallWelcomeModal({
   }, [iconOpacity, iconScale, visible]);
 
   return (
-    <Modal
+    <FitFoModal
       animationType="fade"
       transparent
       visible={visible}
@@ -194,7 +194,7 @@ export function PostPaywallWelcomeModal({
           </View>
         </View>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

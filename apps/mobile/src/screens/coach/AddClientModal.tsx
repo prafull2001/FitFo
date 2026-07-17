@@ -1,8 +1,8 @@
 import { useState } from "react";
+import { FitFoModal } from "../../lib/appInsets";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -69,7 +69,7 @@ export function AddClientModal({ token, visible, onClose, onAdded, themeMode = "
   };
 
   return (
-    <Modal animationType="slide" transparent visible={visible} onRequestClose={close}>
+    <FitFoModal animationType="slide" transparent visible={visible} onRequestClose={close}>
       <KeyboardAvoidingView
         style={styles.backdrop}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -107,7 +107,7 @@ export function AddClientModal({ token, visible, onClose, onAdded, themeMode = "
           </Pressable>
         </View>
       </KeyboardAvoidingView>
-    </Modal>
+    </FitFoModal>
   );
 }
 

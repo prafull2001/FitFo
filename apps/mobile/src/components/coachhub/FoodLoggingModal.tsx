@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
+import { FitFoModal } from "../../lib/appInsets";
 import {
   ActivityIndicator,
   Alert,
   Image,
   KeyboardAvoidingView,
   Linking,
-  Modal,
   Platform,
   Pressable,
   SafeAreaView,
@@ -649,7 +649,7 @@ export function FoodLoggingModal({
 
   return (
     <>
-      <Modal animationType="slide" onRequestClose={close} presentationStyle="pageSheet" visible={visible}>
+      <FitFoModal animationType="slide" onRequestClose={close} presentationStyle="pageSheet" visible={visible}>
         <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={s.modalRoot}>
           <SafeAreaView style={s.modalRoot}>
             <View style={s.topBar}>
@@ -775,7 +775,7 @@ export function FoodLoggingModal({
             ) : null}
           </SafeAreaView>
         </KeyboardAvoidingView>
-      </Modal>
+      </FitFoModal>
     </>
   );
 }

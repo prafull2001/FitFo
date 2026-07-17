@@ -2,7 +2,6 @@ import React, { useState, useRef, useEffect, useCallback } from "react";
 import {
   Alert,
   Linking,
-  Modal,
   Platform,
   View,
   Pressable,
@@ -10,7 +9,7 @@ import {
   Animated,
   useWindowDimensions,
 } from "react-native";
-import { useDeviceInsets } from "../../lib/appInsets";
+import { FitFoModal, useScreenInsets } from "../../lib/appInsets";
 import { Text, TextInput } from "../LocalizedText";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { Ionicons } from "@expo/vector-icons";
@@ -77,7 +76,7 @@ export default function WorkoutOverviewSheet({
   onDiscard,
   onInviteFriends,
 }: WorkoutOverviewSheetProps) {
-  const insets = useDeviceInsets();
+  const insets = useScreenInsets();
   const { height: windowHeight } = useWindowDimensions();
   const sheetMaxHeight = Math.round(windowHeight * 0.72);
   const listMaxHeight = Math.round(windowHeight * 0.38);
@@ -342,7 +341,7 @@ export default function WorkoutOverviewSheet({
   };
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+    <FitFoModal visible transparent animationType="fade" onRequestClose={onClose}>
       {/* Modal renders into a separate native view tree on iOS, so we re-root
           the gesture-handler tree here — without this, the DraggableFlatList
           drag gesture never reaches the recognizer. */}
@@ -514,7 +513,7 @@ export default function WorkoutOverviewSheet({
           }}
         />
       </GestureHandlerRootView>
-    </Modal>
+    </FitFoModal>
   );
 }
 

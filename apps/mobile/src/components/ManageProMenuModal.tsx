@@ -1,12 +1,11 @@
 import { useMemo } from "react";
 import {
-  Modal,
   Platform,
   Pressable,
   StyleSheet,
   View,
 } from "react-native";
-import { useDeviceInsets } from "../lib/appInsets";
+import { FitFoModal, useScreenInsets } from "../lib/appInsets";
 import { Text } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -60,10 +59,10 @@ export function ManageProMenuModal({
 }: ManageProMenuModalProps) {
   const theme = getTheme(themeMode);
   const styles = useMemo(() => createStyles(theme), [theme]);
-  const insets = useDeviceInsets();
+  const insets = useScreenInsets();
 
   return (
-    <Modal
+    <FitFoModal
       animationType="fade"
       transparent
       visible={visible}
@@ -137,7 +136,7 @@ export function ManageProMenuModal({
           </View>
         </Pressable>
       </Pressable>
-    </Modal>
+    </FitFoModal>
   );
 }
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
+import { FitFoModal } from "../../lib/appInsets";
 import {
   Animated,
-  Modal,
   PanResponder,
   Pressable,
   ScrollView,
@@ -132,7 +132,7 @@ export function WorkoutExercisesModal({
   const setCount = exercises.reduce((sum, exercise) => sum + exercise.sets.length, 0);
 
   return (
-    <Modal animationType="none" onRequestClose={closeWithAnimation} transparent visible={visible}>
+    <FitFoModal animationType="none" onRequestClose={closeWithAnimation} transparent visible={visible}>
       <View style={styles.root}>
         <Animated.View style={[styles.backdrop, { opacity: backdropOpacity }]}>
           <Pressable
@@ -191,7 +191,7 @@ export function WorkoutExercisesModal({
           </ScrollView>
         </Animated.View>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

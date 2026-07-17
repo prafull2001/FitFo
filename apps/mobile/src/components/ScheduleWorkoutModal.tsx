@@ -7,7 +7,6 @@ import {
 import { LinearGradient } from "expo-linear-gradient";
 import {
   ActivityIndicator,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -16,7 +15,9 @@ import {
 } from "react-native";
 import { Text } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
-import { useDeviceInsets } from "../lib/appInsets";
+import { useScreenTopInset, FitFoModal } from "../lib/appInsets";
+import { useEntitlements } from "../context/EntitlementsContext";
+import { ensureCalendarSyncReady } from "../lib/calendarSyncService";
 
 import { WorkoutSchedulePicker } from "./WorkoutSchedulePicker";
 import { ScheduleDayCalendarPanel } from "./ScheduleDayCalendarPanel";
@@ -165,7 +166,9 @@ export function ScheduleWorkoutModal({
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const accent = getBrandAccent(theme);
-  const insets = useDeviceInsets();
+  const topInset = useScreenTopInset(0);
+  const { isPro } = useEntitlements();
+  const calendarEnsureRanRef = useRef(false);
   const isReschedule = initialTarget?.mode === "reschedule";
   const isRepeat = initialTarget?.mode === "repeat";
   const isLockedWorkout = isReschedule || isRepeat;
@@ -264,6 +267,18 @@ export function ScheduleWorkoutModal({
     scheduleChoices,
     visible,
   ]);
+
+  useEffect(() => {
+    if (!visible) {
+      calendarEnsureRanRef.current = false;
+      return;
+    }
+    if (!isPro || calendarEnsureRanRef.current) {
+      return;
+    }
+    calendarEnsureRanRef.current = true;
+    void ensureCalendarSyncReady({ requestPermission: true });
+  }, [isPro, visible]);
 
   useEffect(() => {
     if (isLockedWorkout || scheduleChoices.length === 0) {
@@ -474,13 +489,13 @@ export function ScheduleWorkoutModal({
   const showFooter = step === "workout" ? canContinueWorkout : true;
 
   return (
-    <Modal
+    <FitFoModal
       animationType="slide"
       onRequestClose={onClose}
       transparent
       visible={visible}
     >
-      <View style={[styles.pageRoot, { paddingTop: insets.top }]}>
+      <View style={[styles.pageRoot, topInset > 0 ? { paddingTop: topInset } : null]}>
         <View style={styles.pageSafeArea}>
           <View style={styles.pageHeader}>
             {canGoBack ? (
@@ -783,7 +798,7 @@ export function ScheduleWorkoutModal({
           ) : null}
         </View>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

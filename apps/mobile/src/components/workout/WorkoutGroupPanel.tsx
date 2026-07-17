@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
+import { FitFoModal } from "../../lib/appInsets";
 import {
   Image,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -167,7 +167,7 @@ export function WorkoutGroupPanel({
         <Ionicons color="#FFFFFF" name="chatbubble-ellipses" size={22} />
       </Pressable>
 
-      <Modal
+      <FitFoModal
         animationType="slide"
         onRequestClose={() => setChatVisible(false)}
         transparent
@@ -236,7 +236,7 @@ export function WorkoutGroupPanel({
             </View>
           </View>
         </View>
-      </Modal>
+      </FitFoModal>
     </>
   );
 }

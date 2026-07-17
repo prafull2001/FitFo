@@ -1,6 +1,6 @@
 import { useMemo } from "react";
+import { FitFoModal } from "../lib/appInsets";
 import {
-  Modal,
   Pressable,
   StyleSheet,
   View,
@@ -46,7 +46,7 @@ export function CancelRetentionModal({
   };
 
   return (
-    <Modal
+    <FitFoModal
       animationType="fade"
       transparent
       visible={visible}
@@ -103,7 +103,7 @@ export function CancelRetentionModal({
           </Pressable>
         </Pressable>
       </Pressable>
-    </Modal>
+    </FitFoModal>
   );
 }
 

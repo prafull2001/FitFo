@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { FitFoModal } from "../../lib/appInsets";
 import {
   ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -158,7 +158,7 @@ export function UsernameEditModal({
     (!isUsernameFormatValid && draftUsername.length > 0);
 
   return (
-    <Modal
+    <FitFoModal
       animationType="fade"
       onRequestClose={() => {
         if (!isSavingUsername) onClose();
@@ -280,7 +280,7 @@ export function UsernameEditModal({
           </View>
         </KeyboardAvoidingView>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

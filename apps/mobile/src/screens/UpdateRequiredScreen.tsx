@@ -1,12 +1,12 @@
 import {
   Image,
   Linking,
+  Platform,
   Pressable,
   StyleSheet,
   View,
 } from "react-native";
 import { Text } from "../components/LocalizedText";
-import { SafeAreaView } from "react-native-safe-area-context";
 
 import { F } from "../lib/fonts";
 import { getAppVersionPlatform, getNativeAppVersion } from "../lib/appVersion";
@@ -33,7 +33,7 @@ export function UpdateRequiredScreen({
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <View style={styles.safeArea}>
       <View style={styles.container}>
         <Image
           accessibilityIgnoresInvertColors
@@ -60,7 +60,7 @@ export function UpdateRequiredScreen({
           <Text style={styles.buttonText}>Update App</Text>
         </Pressable>
       </View>
-    </SafeAreaView>
+    </View>
   );
 }
 

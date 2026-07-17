@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Modal, Pressable, StyleSheet, View } from "react-native";
+import { FitFoModal } from "../../lib/appInsets";
+import { Pressable, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../LocalizedText";
@@ -69,7 +70,7 @@ export function CoachPlanWaitingGate({
   if (placement === "footer") {
     return (
       <>
-        <Modal animationType="fade" onRequestClose={dismissModal} transparent visible={modalVisible}>
+        <FitFoModal animationType="fade" onRequestClose={dismissModal} transparent visible={modalVisible}>
           <View style={s.overlay}>
             <View style={s.sheet}>
               <Pressable
@@ -88,7 +89,7 @@ export function CoachPlanWaitingGate({
               <Text style={s.modalBody}>{coachWaitModalBody(planDelivery, coachName)}</Text>
             </View>
           </View>
-        </Modal>
+        </FitFoModal>
 
         <View style={s.footerBanner}>
           <Ionicons color={theme.colors.primary} name="hourglass-outline" size={16} />
@@ -102,7 +103,7 @@ export function CoachPlanWaitingGate({
 
   return (
     <>
-      <Modal animationType="fade" onRequestClose={dismissModal} transparent visible={modalVisible}>
+      <FitFoModal animationType="fade" onRequestClose={dismissModal} transparent visible={modalVisible}>
         <View style={s.overlay}>
           <View style={s.sheet}>
             <Pressable
@@ -121,7 +122,7 @@ export function CoachPlanWaitingGate({
             <Text style={s.modalBody}>{coachWaitModalBody(planDelivery, coachName)}</Text>
           </View>
         </View>
-      </Modal>
+      </FitFoModal>
 
       <View style={s.comingSoonBox}>
         <View style={s.comingSoonHead}>

@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef } from "react";
+import { FitFoModal } from "../lib/appInsets";
 import {
   Animated,
-  Modal,
   PanResponder,
   Platform,
   Pressable,
@@ -104,7 +104,7 @@ function CustomBottomSheet({
   const clampedFraction = Math.min(Math.max(sheetHeightFraction, 0.5), 0.96);
 
   return (
-    <Modal animationType="slide" onRequestClose={onClose} transparent visible={visible}>
+    <FitFoModal animationType="slide" onRequestClose={onClose} transparent visible={visible}>
       <View style={styles.customOuter}>
         <Pressable
           accessibilityLabel="Close"
@@ -135,7 +135,7 @@ function CustomBottomSheet({
           </SafeAreaView>
         </Animated.View>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 
@@ -171,7 +171,7 @@ export function HubQuickAccessModal({
 
   if (Platform.OS === "android" && useSheetPresentation) {
     return (
-      <Modal
+      <FitFoModal
         animationType="slide"
         onRequestClose={onClose}
         transparent
@@ -204,12 +204,12 @@ export function HubQuickAccessModal({
             </View>
           </SafeAreaView>
         </View>
-      </Modal>
+      </FitFoModal>
     );
   }
 
   return (
-    <Modal
+    <FitFoModal
       animationType="slide"
       onRequestClose={onClose}
       presentationStyle={useSheetPresentation ? nativePresentation : "fullScreen"}
@@ -234,7 +234,7 @@ export function HubQuickAccessModal({
           </HubModalSheetContext.Provider>
         </View>
       </SafeAreaView>
-    </Modal>
+    </FitFoModal>
   );
 }
 

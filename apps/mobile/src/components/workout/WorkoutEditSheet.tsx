@@ -1,6 +1,5 @@
 import React, { useRef, useEffect } from "react";
 import {
-  Modal,
   Platform,
   View,
   Pressable,
@@ -8,7 +7,7 @@ import {
   StyleSheet,
   Animated,
 } from "react-native";
-import { useDeviceInsets } from "../../lib/appInsets";
+import { FitFoModal, useScreenInsets } from "../../lib/appInsets";
 import { Text } from "../LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import type { ActiveExercisePreview } from "../../types";
@@ -49,7 +48,7 @@ export default function WorkoutEditSheet({
   unitSystem,
   onUnitSystemChange,
 }: WorkoutEditSheetProps) {
-  const insets = useDeviceInsets();
+  const insets = useScreenInsets();
   const slideAnim = useRef(new Animated.Value(600)).current;
 
   useEffect(() => {
@@ -133,7 +132,7 @@ export default function WorkoutEditSheet({
   };
 
   return (
-    <Modal
+    <FitFoModal
       visible
       transparent
       animationType="fade"
@@ -284,7 +283,7 @@ export default function WorkoutEditSheet({
           </Pressable>
         </Animated.View>
       </Pressable>
-    </Modal>
+    </FitFoModal>
   );
 }
 

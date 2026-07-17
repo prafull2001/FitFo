@@ -1,10 +1,10 @@
 import { useEffect, useRef } from "react";
+import { FitFoModal } from "../lib/appInsets";
 import { Ionicons } from "@expo/vector-icons";
 import { BlurView } from "expo-blur";
 import {
   Animated,
   Easing,
-  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -55,7 +55,7 @@ export function WelcomeBackModal({
   }, [iconOpacity, iconScale, visible]);
 
   return (
-    <Modal
+    <FitFoModal
       animationType="fade"
       transparent
       visible={visible}
@@ -142,7 +142,7 @@ export function WelcomeBackModal({
           </View>
         </View>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

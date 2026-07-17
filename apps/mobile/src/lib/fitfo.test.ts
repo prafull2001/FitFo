@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { buildCompletedWorkoutRequest } from "./fitfo";
-import type { ActiveSessionPreview } from "../types";
+import {
+  buildCompletedWorkoutRequest,
+  getRoutineDisplayTitle,
+} from "./fitfo";
+import type { ActiveSessionPreview, WorkoutPlan } from "../types";
 
 function makeSession(
   exercises: ActiveSessionPreview["exercises"],
@@ -81,5 +84,20 @@ describe("buildCompletedWorkoutRequest weight units", () => {
     );
 
     expect(request.exercises[0]?.sets[0]?.weightUnit).toBe("lb");
+  });
+});
+
+describe("getRoutineDisplayTitle", () => {
+  it("does not crash when workout_plan is missing blocks (admin streak restore)", () => {
+    const plan = {
+      workout_type: "admin_streak_restore",
+    } as unknown as WorkoutPlan;
+
+    expect(
+      getRoutineDisplayTitle({
+        title: "Streak restore (admin)",
+        workoutPlan: plan,
+      }),
+    ).toBe("Streak Restore (admin)");
   });
 });

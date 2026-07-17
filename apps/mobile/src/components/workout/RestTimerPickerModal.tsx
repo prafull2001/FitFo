@@ -1,13 +1,12 @@
 import React, { useEffect, useRef } from "react";
 import {
-  Modal,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   View,
 } from "react-native";
-import { useDeviceInsets } from "../../lib/appInsets";
+import { FitFoModal, useScreenInsets } from "../../lib/appInsets";
 import { Text } from "../LocalizedText";
 import { darkColors } from "../../theme";
 import { F } from "../../lib/fonts";
@@ -103,7 +102,7 @@ export default function RestTimerPickerModal({
   onConfirm,
   onClose,
 }: RestTimerPickerModalProps) {
-  const insets = useDeviceInsets();
+  const insets = useScreenInsets();
   const initMins = Math.floor(currentSeconds / 60);
   const initSecs = Math.round((currentSeconds % 60) / 5) * 5; // snap to nearest 5s
 
@@ -124,7 +123,7 @@ export default function RestTimerPickerModal({
   };
 
   return (
-    <Modal
+    <FitFoModal
       animationType="slide"
       transparent
       visible={visible}
@@ -176,7 +175,7 @@ export default function RestTimerPickerModal({
           </Pressable>
         </View>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

@@ -9,7 +9,7 @@ import {
   View,
   type ImageSourcePropType,
 } from "react-native";
-import { useDeviceInsets, useStatusBarInset } from "../lib/appInsets";
+import { useDeviceInsets, useScreenTopInset } from "../lib/appInsets";
 import { Text } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
@@ -119,7 +119,7 @@ export function CreatorWorkoutLibraryScreen({
   const accent = isDuoCommunity ? theme.colors.primary : resolveCreatorAccent(creator);
   const deviceInsets = useDeviceInsets();
   const tabBarScrollPad = useTabBarScrollPadding();
-  const topInset = useStatusBarInset();
+  const topInset = useScreenTopInset(0);
   const bottomScrollPad = Math.max(
     tabBarScrollPad + 48,
     BOTTOM_NAV_PILL_HEIGHT +

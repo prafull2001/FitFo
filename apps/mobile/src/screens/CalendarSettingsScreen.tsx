@@ -143,6 +143,7 @@ export function CalendarSettingsScreen({
 
   const {
     status,
+    syncEnabled,
     calendarSummary,
     addMode,
     selectedCalendarId,
@@ -153,6 +154,7 @@ export function CalendarSettingsScreen({
     error,
     connect,
     disconnect,
+    ensureReady,
     updateAddMode,
     selectCalendar,
     updateSecondaryCalendar,
@@ -164,6 +166,7 @@ export function CalendarSettingsScreen({
   const isConnected = status === "connected";
   const isUnavailable = status === "unavailable";
   const isLoading = status === "loading";
+  const syncToggleOn = syncEnabled && !calendarLocked;
   const primaryCalendars = calendars;
   const secondaryCalendars = calendars.filter(
     (calendar) => calendar.id !== selectedCalendarId,
@@ -180,10 +183,36 @@ export function CalendarSettingsScreen({
     !isUnavailable;
 
   useEffect(() => {
+    if (calendarLocked) {
+      return;
+    }
+    void ensureReady();
+  }, [calendarLocked, ensureReady]);
+
+  useEffect(() => {
     if (calendarLocked && isConnected) {
       void disconnect();
     }
   }, [calendarLocked, disconnect, isConnected]);
+
+  const syncStatusLabel = (() => {
+    if (isUnavailable) {
+      return "Not available on this device";
+    }
+    if (calendarLocked) {
+      return "Fitfo Pro feature";
+    }
+    if (isConnected) {
+      return calendarSummary ?? "Connected";
+    }
+    if (!syncEnabled) {
+      return "Off";
+    }
+    if (accessState === "denied") {
+      return "Allow calendar access in Settings";
+    }
+    return "Allow calendar access to finish setup";
+  })();
 
   const handleEnableToggle = (enabled: boolean) => {
     if (calendarLocked) {
@@ -261,15 +290,7 @@ export function CalendarSettingsScreen({
         <View style={styles.toggleRow}>
           <View style={styles.toggleCopy}>
             <Text style={styles.toggleTitle}>Calendar sync</Text>
-            <Text style={styles.toggleSubtitle}>
-              {isUnavailable
-                ? "Not available on this device"
-                : calendarLocked
-                  ? "Fitfo Pro feature"
-                  : isConnected
-                    ? calendarSummary ?? "Connected"
-                    : "Off"}
-            </Text>
+            <Text style={styles.toggleSubtitle}>{syncStatusLabel}</Text>
           </View>
           {isConnecting || isLoading ? (
             <ActivityIndicator color={theme.colors.primary} size="small" />
@@ -277,7 +298,7 @@ export function CalendarSettingsScreen({
             <Switch
               disabled={isUnavailable}
               onValueChange={handleEnableToggle}
-              value={isConnected && !calendarLocked}
+              value={syncToggleOn}
             />
           )}
         </View>

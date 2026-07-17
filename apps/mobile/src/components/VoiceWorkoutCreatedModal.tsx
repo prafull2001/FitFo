@@ -1,10 +1,10 @@
 import {
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   View,
 } from "react-native";
+import { FitFoModal } from "../lib/appInsets";
 import { Text } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -43,7 +43,7 @@ export function VoiceWorkoutCreatedModal({
   const hasRecoveryWarning = warnings.some(isRecoveryWarning);
 
   return (
-    <Modal
+    <FitFoModal
       animationType="fade"
       onRequestClose={onDismiss}
       transparent
@@ -148,7 +148,7 @@ export function VoiceWorkoutCreatedModal({
           </Pressable>
         </View>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

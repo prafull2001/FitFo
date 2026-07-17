@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   FlatList,
   Image,
-  Modal,
   Pressable,
   RefreshControl,
   StyleSheet,
@@ -14,7 +13,7 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../components/LocalizedText";
 import { useCoachingCoaches } from "../hooks/useCoachingCoaches";
-import { useDeviceInsets, useScreenTopInset } from "../lib/appInsets";
+import { FitFoModal, useScreenInsets } from "../lib/appInsets";
 import { largestCoachCommunityName } from "../lib/coachDiscoverUtils";
 import {
   COMMUNITY_CHANNELS,
@@ -103,7 +102,6 @@ export function CommunityScreen({
 }: CommunityScreenProps) {
   const theme = getTheme(themeMode);
   const styles = useMemo(() => createStyles(theme), [theme]);
-  const topInset = useScreenTopInset(4);
 
   const [channels, setChannels] = useState<CommunityChannel[]>(() =>
     visibleCommunityChannels(COMMUNITY_CHANNELS),
@@ -220,7 +218,7 @@ export function CommunityScreen({
   }, [openUpgrade, showGettingStarted, styles, theme]);
 
   return (
-    <View style={[styles.screen, { paddingTop: topInset }]}>
+    <View style={styles.screen}>
       {/* Header */}
       <View style={styles.header}>
         <Pressable
@@ -540,7 +538,7 @@ function UpgradeSheet({
   onClose: () => void;
   onCheckout: () => void;
 }) {
-  const deviceInsets = useDeviceInsets();
+  const deviceInsets = useScreenInsets();
   const { catalog } = useCoachingCoaches();
   const topCoachName = useMemo(
     () => largestCoachCommunityName(catalog),
@@ -550,7 +548,7 @@ function UpgradeSheet({
   const sheetBottomPadding = Math.max(deviceInsets.bottom, 12) + 8;
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+    <FitFoModal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={styles.sheetBackdrop}>
         <Pressable style={styles.sheetDismiss} onPress={onClose} />
         <View style={[styles.sheet, { paddingBottom: sheetBottomPadding }]}>
@@ -584,7 +582,7 @@ function UpgradeSheet({
           </Pressable>
         </View>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

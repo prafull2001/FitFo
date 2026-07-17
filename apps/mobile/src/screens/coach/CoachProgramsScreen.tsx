@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { FitFoModal } from "../../lib/appInsets";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -1861,7 +1861,7 @@ function ClientPickerModal({
 }) {
   const styles = createStyles(theme);
   return (
-    <Modal animationType="slide" transparent visible={visible} onRequestClose={onClose}>
+    <FitFoModal animationType="slide" transparent visible={visible} onRequestClose={onClose}>
       <View style={styles.modalBackdrop}>
         <View style={styles.modalSheet}>
           <View style={styles.modalHeader}>
@@ -1887,7 +1887,7 @@ function ClientPickerModal({
           </ScrollView>
         </View>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

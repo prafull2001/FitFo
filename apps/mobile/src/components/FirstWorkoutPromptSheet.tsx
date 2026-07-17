@@ -1,4 +1,5 @@
-import { Modal, Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
+import { FitFoModal } from "../lib/appInsets";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Text } from "./LocalizedText";
@@ -29,7 +30,7 @@ export function FirstWorkoutPromptSheet({
   const styles = createStyles(theme, insets.bottom);
 
   return (
-    <Modal
+    <FitFoModal
       animationType="slide"
       onRequestClose={onDismiss}
       transparent
@@ -74,7 +75,7 @@ export function FirstWorkoutPromptSheet({
           </Pressable>
         </View>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

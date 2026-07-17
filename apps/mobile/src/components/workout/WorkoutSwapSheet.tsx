@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Modal,
   Platform,
   View,
   Pressable,
@@ -8,7 +7,7 @@ import {
   StyleSheet,
   Animated,
 } from "react-native";
-import { useDeviceInsets } from "../../lib/appInsets";
+import { FitFoModal, useScreenInsets } from "../../lib/appInsets";
 import { Text, TextInput } from "../LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import type { ActiveExercisePreview } from "../../types";
@@ -43,7 +42,7 @@ export default function WorkoutSwapSheet({
   onDislike,
   onEdit,
 }: WorkoutSwapSheetProps) {
-  const insets = useDeviceInsets();
+  const insets = useScreenInsets();
   const slideAnim = useRef(new Animated.Value(600)).current;
   const [query, setQuery] = useState("");
   const inputRef = useRef<TextInput>(null);
@@ -107,7 +106,7 @@ export default function WorkoutSwapSheet({
   };
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+    <FitFoModal visible transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <Pressable
           accessibilityLabel="Close swap sheet"
@@ -252,7 +251,7 @@ export default function WorkoutSwapSheet({
             ) : null}
         </Animated.View>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { FitFoModal } from "../lib/appInsets";
 import { BlurView } from "expo-blur";
 import { Ionicons } from "@expo/vector-icons";
 import {
   ActivityIndicator,
   Animated,
   Easing,
-  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -98,7 +98,7 @@ export function AccountMergeConfirmModal({
         : "Confirm merge";
 
   return (
-    <Modal
+    <FitFoModal
       animationType="fade"
       transparent
       visible={visible}
@@ -195,7 +195,7 @@ export function AccountMergeConfirmModal({
           </Animated.View>
         </View>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

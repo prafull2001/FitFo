@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -30,7 +29,7 @@ import {
   type ShareFieldId,
   type ShareTemplateId,
 } from "../../lib/workoutShareTemplates";
-import { useDeviceInsets } from "../../lib/appInsets";
+import { FitFoModal, useScreenInsets } from "../../lib/appInsets";
 import type { ActiveExercisePreview } from "../../types";
 import WorkoutShareCard from "./WorkoutShareCard";
 
@@ -69,7 +68,7 @@ export function ShareCardEditorModal({
   onClose,
   onSave,
 }: ShareCardEditorModalProps) {
-  const insets = useDeviceInsets();
+  const insets = useScreenInsets();
   const template = getShareTemplate(templateId);
   const [draft, setDraft] = useState<ShareCardCustomization>(customization);
   const [draftVisibleFields, setDraftVisibleFields] = useState<ShareFieldId[]>(visibleFields);
@@ -188,7 +187,7 @@ export function ShareCardEditorModal({
   };
 
   return (
-    <Modal animationType="slide" onRequestClose={onClose} visible={visible}>
+    <FitFoModal animationType="slide" onRequestClose={onClose} visible={visible}>
       <GestureHandlerRootView style={styles.root}>
         <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
           <Pressable hitSlop={8} onPress={onClose}>
@@ -292,7 +291,7 @@ export function ShareCardEditorModal({
           <ToolbarButton icon="refresh-outline" label="Reset" onPress={handleReset} />
         </View>
       </GestureHandlerRootView>
-    </Modal>
+    </FitFoModal>
   );
 }
 

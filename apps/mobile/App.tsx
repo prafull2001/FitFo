@@ -11,7 +11,6 @@ import {
   AppState,
   InteractionManager,
   Linking,
-  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -26,8 +25,10 @@ import {
 } from "react-native-safe-area-context";
 import {
   AppShellInsetsProvider,
+  AppScreenFrame,
   DeviceInsetsProvider,
-  resolveStatusBarInset,
+  FitFoModal,
+  resolveShellTopInset,
   resolveScreenBottomInset,
 } from "./src/lib/appInsets";
 import { Ionicons } from "@expo/vector-icons";
@@ -260,6 +261,8 @@ import {
   deleteCalendarEventForScheduledWorkout,
   getCalendarAddMode,
   getCalendarSyncStatus,
+  ensureCalendarSyncReady,
+  getCalendarSyncEnabled,
   isCalendarSyncSupported,
   syncScheduledWorkoutToCalendar,
   updateCalendarEventForScheduledWorkout,
@@ -941,18 +944,15 @@ export default function App() {
     Math.min(176, Math.max(120, windowWidth * 0.38)),
   );
   // Top padding for tab branches whose screens are also hosted inside hub
-  // sheets (Logs, Recovery) — those screens can't bake the inset in themselves.
-  // App sits above SafeAreaProvider, so use the hook-free resolver (status bar
-  // height is static); vertical safe area is per-screen on Android.
-  const screenTopInset = resolveStatusBarInset(
-    initialWindowMetrics?.insets.top ?? 0,
-  );
+  // sheets (Logs, Recovery). Android chrome is global via AppScreenFrame +
+  // root SafeAreaView — only iOS needs extra top inset here.
+  const screenTopInset = resolveShellTopInset();
   const screenBottomInset = resolveScreenBottomInset();
   const loadingScreenStyle = useMemo(
     () => [
       {
         paddingTop: screenTopInset,
-        paddingBottom: screenBottomInset,
+        paddingBottom: Platform.OS === "android" ? 0 : screenBottomInset,
       },
     ],
     [screenBottomInset, screenTopInset],
@@ -4824,8 +4824,14 @@ export default function App() {
         if (!isPro || !isCalendarSyncSupported()) {
           return;
         }
-        if ((await getCalendarSyncStatus()) !== "connected") {
+        if (!(await getCalendarSyncEnabled())) {
           return;
+        }
+        if ((await getCalendarSyncStatus()) !== "connected") {
+          const ensured = await ensureCalendarSyncReady({ requestPermission: false });
+          if (!ensured.ready) {
+            return;
+          }
         }
 
         const syncAndPersist = async () => {
@@ -10589,12 +10595,16 @@ export default function App() {
     >
       <DeviceInsetsProvider>
       <SafeAreaView
-        edges={["left", "right"]}
+        edges={
+          Platform.OS === "android"
+            ? ["top", "left", "right", "bottom"]
+            : ["left", "right"]
+        }
         style={styles.safeArea}
       >
       <AppShellInsetsProvider>
       <StatusBar style={themeMode === "dark" ? "light" : "dark"} />
-      <View style={styles.appShell}>
+      <AppScreenFrame style={styles.appShell}>
         {appVersionGate === "blocked" ? (
           <UpdateRequiredScreen themeMode={themeMode} />
         ) : appVersionGate === "checking" ||
@@ -10827,7 +10837,7 @@ export default function App() {
                     unreadCount={communityUnreadCount}
                   />
                 ) : null}
-                <Modal
+                <FitFoModal
                   animationType="slide"
                   onRequestClose={() => setIsCommunityVisible(false)}
                   presentationStyle="fullScreen"
@@ -10840,7 +10850,7 @@ export default function App() {
                     onOpenPaywall={handleOpenCommunityUpgrade}
                     onStartWorkout={handleStartCommunityWorkout}
                   />
-                </Modal>
+                </FitFoModal>
                 {isSettingsVisible && currentUser ? (
                   <View style={styles.fullScreenOverlay}>
                     <SettingsScreen
@@ -11101,7 +11111,7 @@ export default function App() {
             themeMode={themeMode}
           />
         )}
-      </View>
+      </AppScreenFrame>
 
       <HubQuickAccessModal
         onClose={() => setViewingWorkoutLogsSessionId(null)}
@@ -11726,7 +11736,7 @@ export default function App() {
         workoutOptions={scheduleWorkoutOptions}
       />
 
-      <Modal
+      <FitFoModal
         animationType="slide"
         onRequestClose={handleDismissUpgradePaywall}
         presentationStyle="fullScreen"
@@ -11747,7 +11757,7 @@ export default function App() {
             themeMode={themeMode}
           />
         </View>
-      </Modal>
+      </FitFoModal>
     </AppShellInsetsProvider>
     </SafeAreaView>
     </DeviceInsetsProvider>

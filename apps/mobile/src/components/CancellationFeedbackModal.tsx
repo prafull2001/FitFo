@@ -16,13 +16,13 @@ import {
   Animated,
   Easing,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   View,
 } from "react-native";
+import { FitFoModal } from "../lib/appInsets";
 import { Text, TextInput } from "./LocalizedText";
 import { BlurView } from "expo-blur";
 import { Ionicons } from "@expo/vector-icons";
@@ -106,7 +106,7 @@ export function CancellationFeedbackModal({
   const submitDisabled = !reason || isSubmitting;
 
   return (
-    <Modal
+    <FitFoModal
       animationType="fade"
       transparent
       visible={visible}
@@ -258,7 +258,7 @@ export function CancellationFeedbackModal({
           </Animated.View>
         </View>
       </KeyboardAvoidingView>
-    </Modal>
+    </FitFoModal>
   );
 }
 

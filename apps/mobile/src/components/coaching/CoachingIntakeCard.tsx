@@ -5,7 +5,6 @@ import {
   Easing,
   Keyboard,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -14,7 +13,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { useDeviceInsets } from "../../lib/appInsets";
+import { FitFoModal, useScreenInsets } from "../../lib/appInsets";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 
@@ -755,7 +754,7 @@ export function CoachingIntakeCard({
 }: CoachingIntakeCardProps) {
   const theme = getTheme(themeMode);
   const styles = useMemo(() => createStyles(theme), [theme]);
-  const insets = useDeviceInsets();
+  const insets = useScreenInsets();
   const { height: windowHeight } = useWindowDimensions();
   const coachCopy = formatCoachCopyLabel({ coachName });
   const coachFirst = coachCopy.label;
@@ -1840,9 +1839,9 @@ export function CoachingIntakeCard({
           <Ionicons color={theme.colors.primary} name="arrow-forward" size={16} />
         </View>
       </Pressable>
-      <Modal animationType="slide" presentationStyle="fullScreen" visible={isOpen} onRequestClose={close}>
+      <FitFoModal animationType="slide" presentationStyle="fullScreen" visible={isOpen} onRequestClose={close}>
         {modalContent}
-      </Modal>
+      </FitFoModal>
     </>
   );
 }

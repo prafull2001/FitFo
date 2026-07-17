@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FitFoModal } from "../lib/appInsets";
 import {
   ActivityIndicator,
   Alert,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -191,7 +191,7 @@ export function LogCardioModal({
   const topPad = Platform.OS === "ios" ? 10 : Math.max(insets.top, 12);
 
   return (
-    <Modal
+    <FitFoModal
       visible={visible}
       animationType="slide"
       // fullScreen is more reliable after dismissing Create workout's
@@ -350,7 +350,7 @@ export function LogCardioModal({
           </View>
         )}
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

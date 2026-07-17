@@ -7,12 +7,12 @@ import {
   ActivityIndicator,
   Animated,
   Easing,
-  Modal,
   Platform,
   Pressable,
   StyleSheet,
   View,
 } from "react-native";
+import { FitFoModal } from "../lib/appInsets";
 import { Text } from "./LocalizedText";
 
 import { getTheme, type ThemeMode } from "../theme";
@@ -66,7 +66,7 @@ export function RemoveWorkoutConfirmModal({
   const showTitle = trimmedTitle.length > 0 && trimmedTitle.toLowerCase() !== "custom draft";
 
   return (
-    <Modal
+    <FitFoModal
       animationType="fade"
       transparent
       visible={visible}
@@ -152,7 +152,7 @@ export function RemoveWorkoutConfirmModal({
           </Animated.View>
         </View>
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

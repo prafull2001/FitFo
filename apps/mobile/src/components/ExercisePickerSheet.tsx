@@ -9,14 +9,13 @@ import {
   Animated,
   Dimensions,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   View,
 } from "react-native";
-import { useDeviceInsets } from "../lib/appInsets";
+import { FitFoModal, useScreenInsets } from "../lib/appInsets";
 import { Text, TextInput } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -102,7 +101,7 @@ export function ExercisePickerSheet({
   const multiSelect = typeof onSelectMany === "function";
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
-  const insets = useDeviceInsets();
+  const insets = useScreenInsets();
   const slideAnim = useRef(new Animated.Value(600)).current;
   const { isPro, promptUpgrade } = useEntitlements();
 
@@ -566,7 +565,7 @@ export function ExercisePickerSheet({
   );
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <FitFoModal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.modalRoot}>
         <View style={styles.backdrop}>
           <Pressable accessibilityLabel="Close exercise picker" onPress={onClose} style={styles.backdropPress} />
@@ -967,7 +966,7 @@ export function ExercisePickerSheet({
         visible={scanModalVisible}
       />
       </View>
-    </Modal>
+    </FitFoModal>
   );
 }
 

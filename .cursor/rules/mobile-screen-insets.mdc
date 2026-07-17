@@ -1,0 +1,33 @@
+---
+description: FitFo mobile safe-area and screen chrome conventions (Android status/nav margins)
+globs: apps/mobile/**/*.{tsx,ts}
+alwaysApply: false
+---
+
+# Mobile screen insets
+
+All full-screen surfaces must respect system chrome (status bar + nav bar), especially on Android.
+
+## Hard guarantees (already in App.tsx)
+
+- Root `SafeAreaView` reserves Android top/bottom system bars for the whole app shell.
+- `AppScreenFrame` wraps all in-app screens and marks shell chrome as **reserved**.
+- `FitFoModal` replaces raw React Native `Modal` and sets modal chrome context.
+
+## New screens (required)
+
+1. **In-app routes** — Render inside `AppScreenFrame` (automatic in App.tsx). Root layout can be a flex `View`; do not add Android status-bar `paddingTop` manually.
+2. **Screen roots** — Prefer wrapping content in `<Screen>` from `src/lib/appInsets.tsx` when building a new full-screen component.
+3. **Modals** — Always use `<FitFoModal>` from `appInsets`, never `Modal` from `react-native`.
+4. **Insets in layout** — Use `useScreenTopInset(gap)`, `useScreenBottomInset(gap)`, or `useScreenInsets()` instead of `useSafeAreaInsets()` / `useDeviceInsets()` for padding.
+5. **Edge-to-edge** — Only for intentional immersive flows (e.g. active workout): `<Screen mode="edgeToEdge">` and `useDeviceInsets()`.
+
+## Avoid
+
+- `paddingTop: insets.top` with raw safe-area hooks inside shell or chrome-reserved modals (double padding on Android).
+- Nested `SafeAreaView` with `edges={['top']}` on Android shell screens.
+- Importing `Modal` from `react-native` for new UI.
+
+## Reference
+
+See `apps/mobile/src/lib/appInsets.tsx` for `AppScreenFrame`, `Screen`, `FitFoModal`, and inset hooks.

@@ -7,7 +7,6 @@ import {
 import {
   ActivityIndicator,
   Image,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -18,7 +17,7 @@ import {
 import { Text, TextInput } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
-import { useDeviceInsets } from "../lib/appInsets";
+import { FitFoModal, useScreenInsets } from "../lib/appInsets";
 
 import { FitfoLoadingAnimation } from "./FitfoLoadingAnimation";
 import { getBrandAccent } from "./WorkoutCard";
@@ -247,7 +246,7 @@ export function AddWorkoutModal({
   const styles = createStyles(theme);
   const accent = getBrandAccent(theme);
   const { width: screenWidth } = useWindowDimensions();
-  const insets = useDeviceInsets();
+  const insets = useScreenInsets();
   const isCompactPhone = screenWidth <= 430;
   const readClipboardSuggestion = useCallback(async () => {
     try {
@@ -483,7 +482,7 @@ export function AddWorkoutModal({
   const useCreateWorkoutSheet = Boolean(onStartGeneratedToday);
 
   return (
-    <Modal
+    <FitFoModal
       animationType="slide"
       visible={visible}
       transparent
@@ -1317,7 +1316,7 @@ export function AddWorkoutModal({
           themeMode={themeMode}
         />
       ) : null}
-    </Modal>
+    </FitFoModal>
   );
 }
 

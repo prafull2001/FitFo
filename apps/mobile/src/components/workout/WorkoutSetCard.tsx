@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
+import { FitFoModal } from "../../lib/appInsets";
 import {
   Keyboard,
-  Modal,
   View,
   Pressable,
   StyleSheet,
@@ -702,7 +702,7 @@ function RirInput({
           />
         </View>
       </Pressable>
-      <Modal
+      <FitFoModal
         visible={infoOpen}
         transparent
         animationType="fade"
@@ -734,7 +734,7 @@ function RirInput({
             </Text>
           </Pressable>
         </Pressable>
-      </Modal>
+      </FitFoModal>
     </>
   );
 }

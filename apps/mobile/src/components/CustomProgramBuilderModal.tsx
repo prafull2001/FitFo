@@ -5,14 +5,13 @@ import {
   useState } from "react";
 import {
   ActivityIndicator,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   View,
 } from "react-native";
-import { useDeviceInsets } from "../lib/appInsets";
+import { FitFoModal, useScreenInsets } from "../lib/appInsets";
 import { Text } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -239,7 +238,7 @@ export function CustomProgramBuilderModal({
 }: CustomProgramBuilderModalProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
-  const insets = useDeviceInsets();
+  const insets = useScreenInsets();
   const { isPro, promptUpgrade } = useEntitlements();
   const proPitch = useMemo(() => getProPitch("program_generation"), []);
   const isBuilderLocked = !isPro;
@@ -953,14 +952,14 @@ export function CustomProgramBuilderModal({
   }
 
   return (
-    <Modal
+    <FitFoModal
       animationType="slide"
       visible={visible}
       presentationStyle={Platform.OS === "ios" ? "pageSheet" : "fullScreen"}
       onRequestClose={goBack}
     >
       {content}
-    </Modal>
+    </FitFoModal>
   );
 }
 
