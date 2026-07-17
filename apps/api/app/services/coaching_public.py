@@ -387,13 +387,49 @@ def _merge_route_profile(
     return merged
 
 
+def _next_announced_call_starts_at(coach_id: str) -> Optional[str]:
+    """Soonest upcoming scheduled/live call for this coach (ISO), if any."""
+    cid = str(coach_id or "").strip()
+    if not cid:
+        return None
+    try:
+        from app.services import coaching_live
+
+        now = coaching_live._now()
+        best_iso: Optional[str] = None
+        best_dt: Optional[datetime] = None
+        for session in coaching_live.list_coach_sessions(cid):
+            status = coaching_live.derive_status(session, now)
+            if status not in {"scheduled", "live"}:
+                continue
+            start = coaching_live._parse_dt(session.get("scheduled_start_at"))
+            if start is None and status == "live":
+                start = coaching_live._parse_dt(session.get("started_at"))
+            if start is None:
+                continue
+            if status == "scheduled" and start < now:
+                continue
+            if best_dt is None or start < best_dt:
+                best_dt = start
+                raw = session.get("scheduled_start_at") or session.get("started_at")
+                best_iso = str(raw).strip() if raw else start.isoformat()
+        return best_iso
+    except Exception:
+        return None
+
+
 def _webinar_public_payload(coach: Mapping[str, Any]) -> Dict[str, Any]:
     """Public webinar landing fields for fitfo.app/<handle>/webinar."""
+    starts_at = coach.get("webinar_starts_at")
+    # Prefer the coach-configured webinar time; otherwise use the next announced
+    # community / public call from Calls → Announce.
+    if not starts_at:
+        starts_at = _next_announced_call_starts_at(str(coach.get("id") or ""))
     return {
         "enabled": bool(coach.get("webinar_enabled")),
         "title": coach.get("webinar_title"),
         "description": coach.get("webinar_description"),
-        "starts_at": coach.get("webinar_starts_at"),
+        "starts_at": starts_at,
         "location": coach.get("webinar_location"),
         "cta_label": coach.get("webinar_cta_label"),
     }

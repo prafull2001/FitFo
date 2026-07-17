@@ -64,15 +64,29 @@ function formatWebinarWhen(iso: string | null | undefined): string | null {
   if (!iso) return null;
   const t = new Date(iso);
   if (Number.isNaN(t.getTime())) return null;
-  return t.toLocaleString("en-US", {
+  // US Eastern wall clock — matches announce / push copy (EST label).
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York",
     weekday: "long",
     month: "long",
     day: "numeric",
-    year: "numeric",
     hour: "numeric",
     minute: "2-digit",
-    timeZoneName: "short",
-  });
+  }).formatToParts(t);
+  const get = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((p) => p.type === type)?.value ?? "";
+  const weekday = get("weekday");
+  const month = get("month");
+  const day = get("day");
+  const hour = get("hour");
+  const minute = get("minute");
+  const dayPeriod = get("dayPeriod");
+  if (!weekday || !month || !day || !hour) return null;
+  const clock =
+    minute === "00" || minute === "0"
+      ? `${hour}${dayPeriod}`
+      : `${hour}:${minute}${dayPeriod}`;
+  return `${weekday}, ${month} ${day} · ${clock} EST`;
 }
 
 /** Venue for public live RSVP — defaults to in-app when the coach left location blank. */
@@ -313,7 +327,7 @@ export function WebinarLanding({
 
               <div className="mt-6 space-y-3">
                 {whenLabel ? (
-                  <div className="flex items-start gap-3 text-[14px] text-text-secondary">
+                  <div className="flex items-start gap-3 rounded-xl border border-primary/25 bg-primary/8 px-3.5 py-3 text-[15px] font-semibold text-text-primary">
                     <Calendar size={18} className="mt-0.5 shrink-0 text-primary" />
                     <span>{whenLabel}</span>
                   </div>

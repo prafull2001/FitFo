@@ -743,6 +743,19 @@ def summary_for_coach(coach_id: str, *, now: Optional[datetime] = None) -> Dict[
 # ── Coach side ───────────────────────────────────────────────────────────
 
 
+def _sync_webinar_starts_at(coach_id: str, scheduled_start_at: Any) -> None:
+    """Mirror the announced call onto the public webinar landing time."""
+    iso = str(scheduled_start_at or "").strip()
+    if not coach_id or not iso:
+        return
+    try:
+        get_coaching_supabase().table("coaching_coaches").update(
+            {"webinar_starts_at": iso}
+        ).eq("id", coach_id).execute()
+    except Exception:
+        pass
+
+
 def create_session(coach_id: str, **fields: Any) -> Dict[str, Any]:
     payload: Dict[str, Any] = {"coach_id": coach_id}
     for key in _CREATE_FIELDS:
@@ -758,7 +771,9 @@ def create_session(coach_id: str, **fields: Any) -> Dict[str, Any]:
     rows = res.data or []
     if not rows:
         raise RuntimeError("Failed to create live session")
-    return rows[0]
+    row = rows[0]
+    _sync_webinar_starts_at(coach_id, row.get("scheduled_start_at") or payload.get("scheduled_start_at"))
+    return row
 
 
 def start_live_session(
@@ -1160,7 +1175,14 @@ def update_session(coach_id: str, session_id: str, **fields: Any) -> Dict[str, A
     rows = res.data or []
     if not rows:
         raise LookupError("session_not_found")
-    return rows[0]
+    row = rows[0]
+    if patch.get("scheduled_start_at") or (
+        (patch.get("status") or "").lower() == "scheduled"
+    ):
+        _sync_webinar_starts_at(
+            coach_id, row.get("scheduled_start_at") or patch.get("scheduled_start_at")
+        )
+    return row
 
 
 def _clean_chat_body(body: str) -> str:
