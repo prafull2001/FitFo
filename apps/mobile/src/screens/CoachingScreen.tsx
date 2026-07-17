@@ -36,6 +36,7 @@ import { CoachingIntakeCard } from "../components/coaching/CoachingIntakeCard";
 import { CoachHub } from "../components/coachhub/CoachHub";
 import { PlanExerciseNotes } from "../components/coachhub/PlanExerciseNotes";
 import { useCoachingHub } from "../hooks/useCoachingHub";
+import { hasCoachingPlanEntitlement } from "../lib/coachHub";
 
 const COACHING_CONTACT_EMAIL = "coaching@fitfo.app";
 
@@ -94,7 +95,12 @@ export function CoachingScreen({
     brandName: me?.coach?.brand_name,
     handle: me?.coach?.handle,
   });
-  const needsIntakeGate = Boolean(me?.client?.id) && !me?.client?.intake_completed_at;
+  // Community-only members get a roster row too — don't force plan intake on them.
+  const needsIntakeGate =
+    !hubLoading &&
+    hasCoachingPlanEntitlement(hub) &&
+    Boolean(me?.client?.id) &&
+    !me?.client?.intake_completed_at;
 
   const loadSavedIntake = useCallback(async () => {
     if (!accessToken) return null;

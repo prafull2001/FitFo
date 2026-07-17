@@ -1616,7 +1616,15 @@ export function CoachingIntakeCard({
         <View style={[styles.progressRow, { paddingTop: insets.top + 10 }]}>
           <Pressable
             accessibilityRole="button"
-            onPress={() => (idx <= 1 ? close() : go(-1))}
+            onPress={() => {
+              // idx 0 is welcome; question 1 is idx 1. Always step back through
+              // screens first — close() is a no-op in blocking mode anyway.
+              if (idx > 0) {
+                go(-1);
+                return;
+              }
+              if (!blocking) close();
+            }}
             style={styles.backBtn}
           >
             <Ionicons color={theme.colors.textSecondary} name="chevron-back" size={16} />
@@ -1729,7 +1737,14 @@ export function CoachingIntakeCard({
   // Blocking (mandatory first-time intake): full-screen, no dismiss.
   if (blocking && !completed) {
     return (
-      <Modal animationType="slide" presentationStyle="fullScreen" visible onRequestClose={() => {}}>
+      <Modal
+        animationType="slide"
+        presentationStyle="fullScreen"
+        visible
+        onRequestClose={() => {
+          if (idx > 0) go(-1);
+        }}
+      >
         {modalContent}
       </Modal>
     );

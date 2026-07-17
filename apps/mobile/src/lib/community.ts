@@ -104,12 +104,14 @@ export interface CommunityEvent {
 }
 
 export interface CommunityMe {
+  /** False until the user explicitly joins (opening the feed does not join). */
+  joined?: boolean;
   member: {
     role: CommunityRole;
     status: string;
     interests: string[];
     joined_at: string | null;
-  };
+  } | null;
   total_members: number;
 }
 
@@ -222,6 +224,8 @@ export async function createCommunityPost(
     body: string;
     media_urls?: string[];
     workout_summary?: WorkoutSummary | null;
+    /** Idempotency key — matches server auto-win seeds. */
+    seed_key?: string | null;
   },
 ): Promise<CommunityPost> {
   const data = await req<{ post: CommunityPost }>("/community/posts", accessToken, {
@@ -232,6 +236,7 @@ export async function createCommunityPost(
       body: input.body,
       ...(input.media_urls?.length ? { media_urls: input.media_urls } : {}),
       ...(input.workout_summary ? { workout_summary: input.workout_summary } : {}),
+      ...(input.seed_key?.trim() ? { seed_key: input.seed_key.trim() } : {}),
     },
   });
   return data.post;

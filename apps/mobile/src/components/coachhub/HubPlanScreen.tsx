@@ -11,7 +11,10 @@ import {
   sessionKeyForCoachingWorkout,
   isProgramWeekLocked,
 } from "../../lib/coachingProgramPlan";
-import { isWaitingForCoachDelivery } from "../../lib/coachingWaitState";
+import {
+  isFitFoProPlatformCoach,
+  isWaitingForCoachDelivery,
+} from "../../lib/coachingWaitState";
 import type {
   CoachingIntakeSubmission,
   CoachingPlanDelivery,
@@ -41,6 +44,12 @@ interface HubPlanScreenProps {
   onBack?: () => void;
   onRefresh: () => void;
   clientId?: string | null;
+  /** Real intake completion — not merely "has a roster row". */
+  intakeCompleted?: boolean;
+  coachHandle?: string | null;
+  coachId?: string | null;
+  /** When false, suppress the blocking wait modal (tab not focused). */
+  surfaceActive?: boolean;
   onStartWorkout?: (args: {
     workout: CoachingProgramWorkout;
     weekNumber: number;
@@ -72,6 +81,10 @@ export function HubPlanScreen({
   onBack,
   onRefresh,
   clientId,
+  intakeCompleted = false,
+  coachHandle = null,
+  coachId = null,
+  surfaceActive = true,
   onStartWorkout,
   onScheduleWeek,
   onCompleteWorkout,
@@ -128,10 +141,16 @@ export function HubPlanScreen({
   } | null>(null);
 
   const changePending = Boolean(planDelivery?.change_pending);
+  const platformProCoach = isFitFoProPlatformCoach({
+    id: coachId,
+    handle: coachHandle,
+    name: coachName,
+  });
   const waitingForCoach = isWaitingForCoachDelivery({
-    intakeCompleted: Boolean(clientId),
+    intakeCompleted,
     program,
     planDelivery,
+    isPlatformProCoach: platformProCoach,
   });
 
   // Per-day view model: assign A/B/C badges to training days, flag rest days,
@@ -255,6 +274,7 @@ export function HubPlanScreen({
             clientId={clientId}
             coachName={coachName}
             planDelivery={planDelivery}
+            surfaceActive={surfaceActive}
             themeMode={themeMode}
             variant="plan"
             waiting

@@ -25,7 +25,12 @@ import {
   resolveCoachProfileFromHub,
   type CreatorWorkoutCatalog,
 } from "../lib/creatorWorkouts";
-import { resolveHubEntitlements, resolvePresalePreview } from "../lib/coachHub";
+import {
+  hasCoachingPlanEntitlement,
+  resolveHubEntitlements,
+  resolvePresalePreview,
+} from "../lib/coachHub";
+import { isFitFoProPlatformCoach } from "../lib/coachingWaitState";
 import { formatCoachDisplayName } from "../lib/coachingCommunityDisplay";
 import { PresaleLaunchCountdown } from "../components/coaching/PresaleLaunchCountdown";
 import { getTheme, type ThemeMode } from "../theme";
@@ -131,7 +136,13 @@ export function CoachingTabScreen({
     handle: me.coach?.handle,
     communityName: hub?.communities?.[0]?.name,
   });
-  const needsIntakeGate = Boolean(me.client?.id) && !me.client?.intake_completed_at;
+  // Community join mints a roster row; only paid/coached entitlements need intake.
+  const hubReady = !hubLoading && hub !== null;
+  const needsIntakeGate =
+    hubReady &&
+    hasCoachingPlanEntitlement(hub) &&
+    Boolean(me.client?.id) &&
+    !me.client?.intake_completed_at;
   const waitingForIntakeStatus =
     coachingLoading && hasHub && !me.client?.intake_completed_at && !me.client?.id;
 
@@ -340,7 +351,10 @@ export function CoachingTabScreen({
 
   const renderPlan = () => {
     const needsIntake =
-      !me.program && !planDelivery && Boolean(me.client?.id);
+      hasCoachingPlanEntitlement(hub) &&
+      !me.program &&
+      !planDelivery &&
+      Boolean(me.client?.id);
 
     if (needsIntake) {
       return (
@@ -363,23 +377,28 @@ export function CoachingTabScreen({
       );
     }
 
+    const platformProCoach = isFitFoProPlatformCoach(me.coach);
     return (
       <HubPlanScreen
         embedded
         themeMode={themeMode}
         coachName={coachName}
+        coachHandle={me.coach?.handle ?? null}
+        coachId={me.coach?.id ?? null}
         program={me.program ?? null}
         currentWeek={me.current_week ?? null}
         planDelivery={planDelivery}
         recentSessions={me.recent_sessions}
         clientId={me.client?.id ?? null}
+        intakeCompleted={Boolean(me.client?.intake_completed_at)}
+        surfaceActive={tabActive && section === "plan"}
         onRefresh={refreshAll}
         onStartWorkout={onStartCoachingWorkout}
         onScheduleWeek={onScheduleCoachingProgramWeek}
         onCompleteWorkout={onCompleteWorkout}
         onViewWorkoutLogs={onViewWorkoutLogs}
-        onSubmitIntake={onSubmitIntake}
-        onLoadIntake={loadSavedIntake}
+        onSubmitIntake={platformProCoach ? undefined : onSubmitIntake}
+        onLoadIntake={platformProCoach ? undefined : loadSavedIntake}
         onDownloadNutrition={() => void downloadNutritionPlan()}
         presalePreview={presalePreview.active}
         presaleLaunchAt={presalePreview.launchAt}

@@ -22,6 +22,8 @@ interface CoachPlanWaitingGateProps {
   variant: "plan" | "nutrition";
   /** Full banner at top (plan tab) vs compact note at bottom (nutrition logging). */
   placement?: "top" | "footer";
+  /** When false (e.g. coaching tab not focused), keep the banner but never overlay the app. */
+  surfaceActive?: boolean;
 }
 
 export function CoachPlanWaitingGate({
@@ -32,13 +34,14 @@ export function CoachPlanWaitingGate({
   planDelivery = null,
   variant,
   placement = "top",
+  surfaceActive = true,
 }: CoachPlanWaitingGateProps) {
   const theme = getTheme(themeMode);
   const s = useMemo(() => createStyles(themeMode), [themeMode]);
   const [modalVisible, setModalVisible] = useState(false);
 
   useEffect(() => {
-    if (!waiting) {
+    if (!waiting || !surfaceActive) {
       setModalVisible(false);
       return;
     }
@@ -51,7 +54,7 @@ export function CoachPlanWaitingGate({
     return () => {
       cancelled = true;
     };
-  }, [clientId, waiting]);
+  }, [clientId, surfaceActive, waiting]);
 
   const dismissModal = () => {
     setModalVisible(false);
@@ -129,9 +132,7 @@ export function CoachPlanWaitingGate({
         </View>
         <Text style={s.comingSoonTitle}>{waitingTitle}</Text>
         <Text style={s.comingSoonBody}>
-          {/&/.test(coachName)
-            ? `${coachName} are on it. We'll notify you when it's ready.`
-            : `${coachName} is on it. We'll notify you when it's ready.`}
+          {coachWaitModalBody(planDelivery, coachName)}
         </Text>
       </View>
     </>

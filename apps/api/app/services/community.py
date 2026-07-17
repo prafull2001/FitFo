@@ -120,11 +120,9 @@ def _channel_by_key(key: str) -> Dict[str, Any]:
 
 # --- membership ------------------------------------------------------------
 
-def ensure_member(
-    profile_id: str, *, interests: Optional[List[str]] = None
-) -> Dict[str, Any]:
-    """Get the member row, creating it (auto-join) on first touch."""
-    existing = (
+def get_member(profile_id: str) -> Optional[Dict[str, Any]]:
+    """Return the community_members row if this profile has joined, else None."""
+    rows = (
         _supa()
         .table("community_members")
         .select("id, profile_id, role, status, interests, joined_at")
@@ -134,18 +132,31 @@ def ensure_member(
         .data
         or []
     )
+    return rows[0] if rows else None
+
+
+def _bump_last_active(
+    profile_id: str, *, interests: Optional[List[str]] = None
+) -> None:
+    patch: Dict[str, Any] = {"last_active_at": _now().isoformat()}
+    if interests is not None:
+        patch["interests"] = interests
+    try:
+        _supa().table("community_members").update(patch).eq(
+            "profile_id", profile_id
+        ).execute()
+    except Exception:  # noqa: BLE001 — activity bump is best-effort
+        _LOG.debug("community: last_active bump failed", exc_info=True)
+
+
+def ensure_member(
+    profile_id: str, *, interests: Optional[List[str]] = None
+) -> Dict[str, Any]:
+    """Explicit join only — do not call from browse/feed/unread paths."""
+    existing = get_member(profile_id)
     if existing:
-        member = existing[0]
-        patch: Dict[str, Any] = {"last_active_at": _now().isoformat()}
-        if interests:
-            patch["interests"] = interests
-        try:
-            _supa().table("community_members").update(patch).eq(
-                "profile_id", profile_id
-            ).execute()
-        except Exception:  # noqa: BLE001 — activity bump is best-effort
-            _LOG.debug("community: last_active bump failed", exc_info=True)
-        return member
+        _bump_last_active(profile_id, interests=interests)
+        return existing
 
     row = {
         "profile_id": profile_id,
@@ -159,7 +170,9 @@ def ensure_member(
 
 
 def get_me(profile_id: str) -> Dict[str, Any]:
-    member = ensure_member(profile_id)
+    member = get_member(profile_id)
+    if member:
+        _bump_last_active(profile_id)
     # Show all FitFo members (registered profiles), not only people who have
     # opened the free community feed.
     try:
@@ -168,12 +181,17 @@ def get_me(profile_id: str) -> Dict[str, Any]:
         _LOG.debug("community: total user count failed", exc_info=True)
         total = _count("community_members", ("status", "active"))
     return {
-        "member": {
-            "role": member.get("role") or "member",
-            "status": member.get("status") or "active",
-            "interests": member.get("interests") or [],
-            "joined_at": member.get("joined_at"),
-        },
+        "joined": member is not None,
+        "member": (
+            {
+                "role": member.get("role") or "member",
+                "status": member.get("status") or "active",
+                "interests": member.get("interests") or [],
+                "joined_at": member.get("joined_at"),
+            }
+            if member
+            else None
+        ),
         "total_members": total,
     }
 
@@ -192,7 +210,7 @@ def get_feed(
     profile_id: str, channel_key: str, *, limit: int = 40
 ) -> List[Dict[str, Any]]:
     channel = _channel_by_key(channel_key)
-    ensure_member(profile_id)
+    # Browse must not create membership — join is explicit via ensure_member.
 
     rows = (
         _supa()
@@ -282,29 +300,48 @@ def create_post(
     body: str,
     media_urls: Optional[List[str]] = None,
     workout_summary: Optional[Dict[str, Any]] = None,
+    seed_key: Optional[str] = None,
 ) -> Dict[str, Any]:
     channel = _channel_by_key(channel_key)
-    member = ensure_member(profile_id)
-    role = member.get("role") or "member"
+    member = get_member(profile_id)
+    role = (member or {}).get("role") or "member"
+
+    # Auto Wins may post without joining the free community. Everything else
+    # that writes must not silently mint a membership row.
+    auto_win = (
+        channel.get("key") == "wins"
+        and kind in ("pr", "win")
+        and isinstance(workout_summary, dict)
+        and bool(workout_summary)
+    )
 
     if channel.get("post_min_role") == "staff" and role not in _STAFF_ROLES:
         raise ForbiddenPost("Only FitFo staff and creators can post in this channel.")
-    if member.get("status") in ("suspended", "banned"):
+    if member and member.get("status") in ("suspended", "banned"):
         raise ForbiddenPost("Your community access is currently restricted.")
 
     # Members cannot freeform-post anywhere. The only member write path is
     # auto Wins celebration from a finished workout (workout_summary + pr/win).
     if role not in _STAFF_ROLES:
-        auto_win = (
-            channel.get("key") == "wins"
-            and kind in ("pr", "win")
-            and isinstance(workout_summary, dict)
-            and bool(workout_summary)
-        )
         if not auto_win:
             raise ForbiddenPost(
                 "Community posting isn't open yet. Wins post automatically from your workouts."
             )
+
+    stable_seed = (seed_key or "").strip() or None
+    if stable_seed:
+        existing = (
+            _supa()
+            .table("community_posts")
+            .select("*")
+            .eq("seed_key", stable_seed)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        if existing:
+            return _serialize_post(existing[0], {})
 
     profile = supabase_db.get_profile_by_id(profile_id) or {}
     author_name = (
@@ -312,7 +349,7 @@ def create_post(
     )
     verified = role in _STAFF_ROLES
 
-    row = {
+    row: Dict[str, Any] = {
         "channel_id": channel["id"],
         "kind": kind if kind in _POST_KINDS else "text",
         "body": (body or "").strip(),
@@ -325,7 +362,27 @@ def create_post(
         "author_role": role,
         "is_staff": verified,
     }
-    inserted = _supa().table("community_posts").insert(row).execute().data or [row]
+    if stable_seed:
+        row["seed_key"] = stable_seed
+    try:
+        inserted = _supa().table("community_posts").insert(row).execute().data or [row]
+    except Exception as exc:
+        # Concurrent auto-win inserts race on seed_key — treat as success.
+        detail = str(exc).lower()
+        if stable_seed and ("duplicate" in detail or "unique" in detail):
+            raced = (
+                _supa()
+                .table("community_posts")
+                .select("*")
+                .eq("seed_key", stable_seed)
+                .limit(1)
+                .execute()
+                .data
+                or []
+            )
+            if raced:
+                return _serialize_post(raced[0], {})
+        raise
     track(profile_id, "engaged", {"action": "post", "channel": channel_key})
     return _serialize_post(inserted[0], {})
 

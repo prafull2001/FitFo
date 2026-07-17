@@ -45,6 +45,7 @@ describe("shareSessionWinsToCommunity streak posts", () => {
   it("posts a streak milestone even without PRs", async () => {
     const kind = await shareSessionWinsToCommunity({
       accessToken: "tok",
+      userId: "user-1",
       session: { id: "s1", title: "Push", exercises: [] } as never,
       completed: { id: "w1", title: "Push", exercises: [] } as never,
       liftSnapshots: [],
@@ -62,6 +63,7 @@ describe("shareSessionWinsToCommunity streak posts", () => {
         kind: "win",
         body: expect.stringContaining("7-day streak"),
         workout_summary: expect.objectContaining({ streak: 7 }),
+        seed_key: expect.stringMatching(/^auto_win:user-1:streak:\d{4}-\d{2}-\d{2}:7$/),
       }),
     );
   });

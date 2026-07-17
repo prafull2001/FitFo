@@ -10,6 +10,7 @@ from app.schemas.workout_persistence import (
 )
 from app.services import (
     challenge_engine,
+    community_wins,
     friend_challenge_engine,
     friend_notifications,
     fitfo_workout_score_ai,
@@ -108,6 +109,11 @@ def create_completed_workout(
         )
         background_tasks.add_task(
             challenge_engine.recompute_user_challenges, profile_id
+        )
+        # Auto-celebrate PRs / volume bests / streak milestones in Community → Wins
+        # for every account that saves a workout (not only current mobile builds).
+        background_tasks.add_task(
+            community_wins.maybe_post_community_wins, profile_id, row
         )
         return CompletedWorkoutResponse(**row)
     except supabase_db.SupabaseNotConfiguredError as exc:

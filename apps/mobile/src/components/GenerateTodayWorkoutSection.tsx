@@ -294,20 +294,24 @@ const createStyles = (
     },
     previewCard: {
       backgroundColor: isHero
-        ? "transparent"
+        ? theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.04)"
+          : theme.colors.surfaceMuted
         : isCompact
           ? theme.mode === "dark"
             ? "rgba(255, 255, 255, 0.03)"
             : theme.colors.surfaceMuted
           : theme.colors.surface,
-      borderBottomLeftRadius: isHero ? 0 : isCompact ? 14 : 20,
-      borderBottomRightRadius: isHero ? 0 : isCompact ? 14 : 20,
-      borderTopLeftRadius: isHero ? 0 : isCompact ? 10 : 20,
-      borderTopRightRadius: isHero ? 0 : isCompact ? 10 : 20,
-      borderWidth: isHero ? 0 : 1,
-      borderColor: theme.colors.borderSoft,
+      borderRadius: isHero ? 16 : isCompact ? 14 : 20,
+      borderWidth: 1,
+      borderColor: isHero
+        ? theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.08)"
+          : theme.colors.borderSoft
+        : theme.colors.borderSoft,
       gap: isHero ? 14 : isCompact ? 10 : 12,
-      padding: isHero ? 0 : isCompact ? 12 : 14,
+      overflow: "hidden",
+      padding: isHero ? 16 : isCompact ? 12 : 14,
     },
     previewHeader: {
       flexDirection: "row",

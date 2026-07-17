@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { isWaitingForCoachDelivery } from "./coachingWaitState";
+import {
+  coachWaitModalBody,
+  isFitFoProPlatformCoach,
+  isWaitingForCoachDelivery,
+} from "./coachingWaitState";
 import type { CoachingProgram } from "../types";
 
 const shellProgram: CoachingProgram = {
@@ -68,5 +72,35 @@ describe("isWaitingForCoachDelivery", () => {
         planDelivery: { status: "ready" },
       }),
     ).toBe(false);
+  });
+
+  it("never waits on the FitFo Pro platform coach", () => {
+    expect(
+      isWaitingForCoachDelivery({
+        intakeCompleted: true,
+        program: null,
+        planDelivery: null,
+        isPlatformProCoach: true,
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("isFitFoProPlatformCoach", () => {
+  it("matches handle, name, and stable id", () => {
+    expect(isFitFoProPlatformCoach({ handle: "fitfo-pro" })).toBe(true);
+    expect(isFitFoProPlatformCoach({ name: "FitFo Pro" })).toBe(true);
+    expect(
+      isFitFoProPlatformCoach({ id: "a1000000-0000-4000-8000-0000000000f1" }),
+    ).toBe(true);
+    expect(isFitFoProPlatformCoach({ handle: "jacob", name: "Jacob" })).toBe(false);
+  });
+});
+
+describe("coachWaitModalBody", () => {
+  it("does not say FitFo Pro is coaching", () => {
+    expect(coachWaitModalBody(null, "FitFo Pro")).toBe(
+      "We'll notify you when it's ready.",
+    );
   });
 });

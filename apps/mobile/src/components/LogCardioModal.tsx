@@ -194,12 +194,12 @@ export function LogCardioModal({
     <Modal
       visible={visible}
       animationType="slide"
-      presentationStyle={Platform.OS === "ios" ? "pageSheet" : "fullScreen"}
+      // fullScreen is more reliable after dismissing Create workout's
+      // overFullScreen modal than pageSheet (which iOS often silently drops).
+      presentationStyle="fullScreen"
       onRequestClose={requestClose}
     >
-      <View style={[s.root, { paddingTop: topPad }]}>
-        {Platform.OS === "ios" ? <View style={s.handle} /> : null}
-
+      <View style={[s.root, { paddingTop: Math.max(insets.top, topPad) }]}>
         <View style={s.header}>
           <Pressable
             onPress={requestClose}

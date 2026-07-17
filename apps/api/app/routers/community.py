@@ -45,6 +45,7 @@ class CreatePostRequest(BaseModel):
     body: str = ""
     media_urls: List[str] = Field(default_factory=list)
     workout_summary: Optional[Dict[str, Any]] = None
+    seed_key: Optional[str] = None
 
 
 class ReactRequest(BaseModel):
@@ -118,6 +119,7 @@ def create_post(
             body=body,
             media_urls=payload.media_urls,
             workout_summary=payload.workout_summary,
+            seed_key=payload.seed_key,
         )
         return {"post": post}
     except community.ChannelNotFound as exc:

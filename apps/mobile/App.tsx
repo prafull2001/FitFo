@@ -153,7 +153,10 @@ import {
   getStoredAuthSession,
   storeAuthSession,
 } from "./src/lib/authStorage";
-import { resolveHubEntitlements } from "./src/lib/coachHub";
+import {
+  hasCoachingPlanEntitlement,
+  resolveHubEntitlements,
+} from "./src/lib/coachHub";
 import {
   clearCachedCoachingMe,
   readCachedCoachingMe,
@@ -1377,7 +1380,11 @@ export default function App() {
     };
   }, [coachingMe?.coach, isHubCommunityMember, resolvedCoachingHubEntitlements]);
   const needsCoachingIntake = Boolean(
-    coachingMe?.client?.id && !coachingMe.client.intake_completed_at,
+    !coachingHubLoading &&
+      coachingHubPayload !== null &&
+      hasCoachingPlanEntitlement(coachingHubPayload) &&
+      coachingMe?.client?.id &&
+      !coachingMe.client.intake_completed_at,
   );
 
   const isCreatorCommunityMember = useCallback(
@@ -1492,6 +1499,8 @@ export default function App() {
   const pendingAddWorkoutCleanupRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
+  /** Delayed open after Create dismisses — iOS drops stacked Modal presents. */
+  const pendingLogCardioOpenRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { isReady: isShareIntentReady, hasShareIntent, shareIntent, resetShareIntent } =
     useShareIntent();
   const { job, workout, error: pollError } = useIngestionJob(jobId, accessToken);
@@ -2628,6 +2637,11 @@ export default function App() {
 
   const handleOpenAddWorkout = useCallback(() => {
     cancelPendingAddWorkoutCleanup();
+    if (pendingLogCardioOpenRef.current) {
+      clearTimeout(pendingLogCardioOpenRef.current);
+      pendingLogCardioOpenRef.current = null;
+    }
+    setIsLogCardioVisible(false);
     setAddWorkoutSaveMode(false);
     // Dismiss hub quick-access sheets first — RN stacks Modals in tree order,
     // and the library sheet is rendered after AddWorkoutModal.
@@ -6800,6 +6814,7 @@ export default function App() {
         // Use pre-save lift snapshots so "new PR" compares against history.
         void shareSessionWinsToCommunity({
           accessToken,
+          userId: currentUser?.id ?? null,
           session,
           completed,
           liftSnapshots: latestLiftSnapshots,
@@ -11417,12 +11432,17 @@ export default function App() {
         onContinueInBackground={handleSendImportToBackground}
         onCreateManual={handleStartEmptyWorkout}
         onLogCardio={() => {
-          // Present cardio first, then dismiss Create — simultaneous
-          // dismiss+present often drops the second Modal on iOS.
-          setIsLogCardioVisible(true);
-          setTimeout(() => {
-            setIsAddWorkoutVisible(false);
-          }, 80);
+          // Dismiss Create first, then present Cardio. Presenting a pageSheet
+          // while Create (overFullScreen) is still up is dropped on iOS.
+          cancelPendingAddWorkoutCleanup();
+          if (pendingLogCardioOpenRef.current) {
+            clearTimeout(pendingLogCardioOpenRef.current);
+          }
+          setIsAddWorkoutVisible(false);
+          pendingLogCardioOpenRef.current = setTimeout(() => {
+            pendingLogCardioOpenRef.current = null;
+            setIsLogCardioVisible(true);
+          }, 380);
         }}
         onBuildForLater={handleBuildWorkoutForLater}
         onJoinCommunity={() => {

@@ -91,6 +91,27 @@ export function resolvePresalePreview(
 
 const COMMUNITY_ENTITLEMENT_PREFIX = "community:";
 
+/** Synthetic hub rows for community-only members (no paid coaching entitlement). */
+export function isCommunityOnlyHubEntitlement(
+  entitlement: CoachingHubEntitlement | null | undefined,
+): boolean {
+  return Boolean(
+    entitlement?.id?.trim().startsWith(COMMUNITY_ENTITLEMENT_PREFIX),
+  );
+}
+
+/**
+ * True when the member has a real coaching entitlement that expects a training
+ * plan / intake — not just free community access (which still mints a roster row).
+ */
+export function hasCoachingPlanEntitlement(
+  hub: CoachingHubResponse | null | undefined,
+): boolean {
+  return resolveHubEntitlements(hub).some(
+    (entitlement) => !isCommunityOnlyHubEntitlement(entitlement),
+  );
+}
+
 /** Match the hub entitlement tab to the member's community row. */
 export function resolveActiveCommunity(
   active: CoachingHubEntitlement | null | undefined,

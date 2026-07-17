@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { checkInBadgeLabel, liveBadgeLabel, planCardState, planProgressSummary, resolveActiveCommunity, resolveHubEntitlements } from "./coachHub";
+import {
+  checkInBadgeLabel,
+  hasCoachingPlanEntitlement,
+  liveBadgeLabel,
+  planCardState,
+  planProgressSummary,
+  resolveActiveCommunity,
+  resolveHubEntitlements,
+} from "./coachHub";
 import type { CoachingHubResponse } from "./api";
 import type { CoachingProgram } from "../types";
 
@@ -200,6 +208,62 @@ describe("resolveHubEntitlements", () => {
     expect(resolved).toHaveLength(1);
     expect(resolved[0]?.id).toBe("community:comm-1");
     expect(resolved[0]?.coach.id).toBe("coach-1");
+  });
+});
+
+describe("hasCoachingPlanEntitlement", () => {
+  it("is false for community-only hub access", () => {
+    const hub: CoachingHubResponse = {
+      activeEntitlements: [
+        {
+          id: "community:comm-1",
+          coach: { id: "coach-1", name: "Jacob", handle: "jacob", avatarUrl: null },
+          offer: null,
+          checkIn: {
+            submittedThisWeek: false,
+            dueAt: null,
+            nextOpensAt: null,
+            lastSubmittedAt: null,
+            daysLeft: null,
+          },
+          communityRoom: {},
+          directRoom: {},
+          live: { status: "none" },
+        },
+      ],
+      communities: [
+        {
+          id: "comm-1",
+          name: "Jacob & Nuno",
+          coachId: "coach-1",
+          coach: { id: "coach-1", name: "Jacob", handle: "jacob", avatarUrl: null },
+        },
+      ],
+    };
+    expect(hasCoachingPlanEntitlement(hub)).toBe(false);
+  });
+
+  it("is true when a paid coaching entitlement exists", () => {
+    const hub: CoachingHubResponse = {
+      activeEntitlements: [
+        {
+          id: "ent-1",
+          coach: { id: "coach-1", name: "Jacob", handle: "jacob", avatarUrl: null },
+          offer: { id: "offer-1", title: "Coaching" },
+          checkIn: {
+            submittedThisWeek: false,
+            dueAt: null,
+            nextOpensAt: null,
+            lastSubmittedAt: null,
+            daysLeft: null,
+          },
+          communityRoom: {},
+          directRoom: {},
+          live: { status: "none" },
+        },
+      ],
+    };
+    expect(hasCoachingPlanEntitlement(hub)).toBe(true);
   });
 });
 

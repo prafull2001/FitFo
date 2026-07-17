@@ -5,6 +5,24 @@ import type { CoachingPlanDelivery, CoachingProgram } from "../types";
 
 const DISMISS_KEY_PREFIX = "@fitfo:coaching-wait-modal-dismissed:v1:";
 
+/** Platform FitFo Pro nutrition owner — not a human coach / coaching product. */
+export const FITFO_PRO_PLATFORM_COACH_ID = "a1000000-0000-4000-8000-0000000000f1";
+
+export function isFitFoProPlatformCoach(coach: {
+  id?: string | null;
+  handle?: string | null;
+  name?: string | null;
+} | null | undefined): boolean {
+  if (!coach) return false;
+  if (String(coach.id || "").trim() === FITFO_PRO_PLATFORM_COACH_ID) return true;
+  const handle = String(coach.handle || "")
+    .trim()
+    .replace(/^@/, "")
+    .toLowerCase();
+  if (handle === "fitfo-pro") return true;
+  return String(coach.name || "").trim().toLowerCase() === "fitfo pro";
+}
+
 export function coachingWaitModalStorageKey(clientId: string | null | undefined): string {
   return `${DISMISS_KEY_PREFIX}${clientId || "anonymous"}`;
 }
@@ -35,7 +53,10 @@ export function isWaitingForCoachDelivery(args: {
   intakeCompleted: boolean;
   program: CoachingProgram | null;
   planDelivery: CoachingPlanDelivery | null;
+  /** FitFo Pro self-serve is not coaching — never wait on that platform coach. */
+  isPlatformProCoach?: boolean;
 }): boolean {
+  if (args.isPlatformProCoach) return false;
   if (!args.intakeCompleted) return false;
 
   const { program, planDelivery } = args;
@@ -71,6 +92,9 @@ export function coachWaitModalBody(
   planDelivery: CoachingPlanDelivery | null,
   coachName: string,
 ): string {
+  if (isFitFoProPlatformCoach({ name: coachName })) {
+    return "We'll notify you when it's ready.";
+  }
   const isDuo = /&/.test(coachName);
   if (planDelivery?.status === "pending_review") {
     return "We'll notify you when it's ready.";

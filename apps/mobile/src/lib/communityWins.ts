@@ -98,10 +98,10 @@ function findVolumeWin(args: {
   };
 }
 
-function localDateKey(d = new Date()): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
+function utcDateKey(d = new Date()): string {
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(d.getUTCDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
 }
 
@@ -148,6 +148,8 @@ function buildWorkoutSummary(args: {
 
 export type AutoCommunityWinInput = {
   accessToken: string;
+  /** Profile id for server-aligned seed keys (dedupe with API auto-wins). */
+  userId?: string | null;
   session: ActiveSessionPreview;
   completed: CompletedWorkoutRecord;
   /** Lift snapshots from *before* this workout was saved. */
@@ -219,6 +221,7 @@ export async function shareSessionWinsToCommunity(
 
     if (body.trim()) {
       try {
+        const profileId = input.userId?.trim();
         await createCommunityPost(input.accessToken, {
           channel: "wins",
           kind,
@@ -230,24 +233,28 @@ export async function shareSessionWinsToCommunity(
             streakDays: input.streakDays,
             prChip,
           }),
+          seed_key: profileId
+            ? `auto_win:${profileId}:${workoutId}`
+            : undefined,
         });
         await markPosted(workoutId);
         postedKind = kind;
       } catch {
-        // Feed may be unavailable — silent.
+        // Feed may be unavailable — silent. Server auto-wins still run on save.
       }
     }
   }
 
-  // 2) Streak milestone — independent of PRs (deduped per local day + length).
+  // 2) Streak milestone — independent of PRs (deduped per UTC day + length).
   if (streakMilestone != null) {
-    const streakKey = `streak.${localDateKey()}.${streakMilestone}`;
+    const streakKey = `streak.${utcDateKey()}.${streakMilestone}`;
     if (!(await alreadyPosted(streakKey))) {
       const body =
         streakMilestone === 3
           ? "3-day streak. Showing up is the hard part — keep stacking days."
           : `${streakMilestone}-day streak locked in. Consistency is the win.`;
       try {
+        const profileId = input.userId?.trim();
         await createCommunityPost(input.accessToken, {
           channel: "wins",
           kind: "win",
@@ -258,11 +265,14 @@ export async function shareSessionWinsToCommunity(
             durationSec: input.durationSec,
             streakDays: streakMilestone,
           }),
+          seed_key: profileId
+            ? `auto_win:${profileId}:streak:${utcDateKey()}:${streakMilestone}`
+            : undefined,
         });
         await markPosted(streakKey);
         if (postedKind == null) postedKind = "win";
       } catch {
-        // Feed may be unavailable — silent.
+        // Feed may be unavailable — silent. Server auto-wins still run on save.
       }
     }
   }
