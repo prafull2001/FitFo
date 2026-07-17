@@ -1,6 +1,11 @@
 import { formatCoachPrice } from "@fitfo/coach-profile";
 
-import type { CreatorWorkoutCatalog } from "./creatorWorkouts";
+import {
+  getCreatorCommunityDisplayName,
+  type CreatorWorkoutCatalog,
+} from "./creatorWorkouts";
+
+const LARGEST_COACH_FALLBACK = "Jacob & Nuno";
 
 export type CoachDiscoverSort =
   | "recommended"
@@ -25,6 +30,25 @@ export function coachRatingScore(creator: CreatorWorkoutCatalog): number {
   const testimonialCount = testimonials.filter((entry) => entry?.trim()).length;
   const clientsHelped = creator.publicProfile?.clients_helped ?? 0;
   return testimonialCount * 10 + clientsHelped;
+}
+
+/** Coach with the highest member count (same ordering as the "Most members" sort). */
+export function largestCoachByMembers(
+  coaches: readonly CreatorWorkoutCatalog[],
+): CreatorWorkoutCatalog | null {
+  if (coaches.length === 0) {
+    return null;
+  }
+  return sortDiscoverCoaches([...coaches], "members")[0] ?? null;
+}
+
+/** Public community label for the largest coach — used in upgrade / marketing copy. */
+export function largestCoachCommunityName(
+  coaches: readonly CreatorWorkoutCatalog[],
+  fallback = LARGEST_COACH_FALLBACK,
+): string {
+  const coach = largestCoachByMembers(coaches);
+  return coach ? getCreatorCommunityDisplayName(coach) : fallback;
 }
 
 export function sortDiscoverCoaches(

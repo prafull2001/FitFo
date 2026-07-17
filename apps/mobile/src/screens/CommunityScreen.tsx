@@ -14,6 +14,9 @@ import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Text } from "../components/LocalizedText";
+import { useCoachingCoaches } from "../hooks/useCoachingCoaches";
+import { useDeviceInsets } from "../lib/appInsets";
+import { largestCoachCommunityName } from "../lib/coachDiscoverUtils";
 import {
   COMMUNITY_CHANNELS,
   PRIMARY_REACTIONS,
@@ -57,14 +60,18 @@ interface CommunityScreenProps {
 }
 
 /** Paid benefits shown in the contextual upgrade sheet. */
-const PAID_BENEFITS: { icon: keyof typeof Ionicons.glyphMap; text: string }[] = [
-  { icon: "chatbubble-ellipses-outline", text: "Direct access to Jacob & Nuno" },
-  { icon: "mic-outline", text: "Submit questions for live calls" },
-  { icon: "barbell-outline", text: "A personalized training program" },
-  { icon: "nutrition-outline", text: "Personalized nutrition guidance" },
-  { icon: "checkmark-done-outline", text: "Weekly check-ins & progress reviews" },
-  { icon: "people-outline", text: "A smaller, private coaching group" },
-];
+function paidBenefits(
+  coachName: string,
+): { icon: keyof typeof Ionicons.glyphMap; text: string }[] {
+  return [
+    { icon: "chatbubble-ellipses-outline", text: `Direct access to ${coachName}` },
+    { icon: "mic-outline", text: "Submit questions for live calls" },
+    { icon: "barbell-outline", text: "A personalized training program" },
+    { icon: "nutrition-outline", text: "Personalized nutrition guidance" },
+    { icon: "checkmark-done-outline", text: "Weekly check-ins & progress reviews" },
+    { icon: "people-outline", text: "A smaller, private coaching group" },
+  ];
+}
 
 function timeAgo(iso: string | null): string {
   if (!iso) return "";
@@ -337,7 +344,6 @@ export function CommunityScreen({
         visible={upgradeOpen}
         theme={theme}
         styles={styles}
-        insets={insets}
         onClose={() => setUpgradeOpen(false)}
         onCheckout={startCheckout}
       />
@@ -603,37 +609,48 @@ function UpgradeSheet({
   visible,
   theme,
   styles,
-  insets,
   onClose,
   onCheckout,
 }: {
   visible: boolean;
   theme: ReturnType<typeof getTheme>;
   styles: ReturnType<typeof createStyles>;
-  insets: { top: number; bottom: number };
   onClose: () => void;
   onCheckout: () => void;
 }) {
+  const deviceInsets = useDeviceInsets();
+  const { catalog } = useCoachingCoaches();
+  const topCoachName = useMemo(
+    () => largestCoachCommunityName(catalog),
+    [catalog],
+  );
+  const benefits = useMemo(() => paidBenefits(topCoachName), [topCoachName]);
+  const sheetBottomPadding = Math.max(deviceInsets.bottom, 12) + 8;
+
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={styles.sheetBackdrop}>
         <Pressable style={styles.sheetDismiss} onPress={onClose} />
-        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 12) + 8 }]}>
+        <View style={[styles.sheet, { paddingBottom: sheetBottomPadding }]}>
           <View style={styles.sheetHandle} />
           <View style={styles.upgradeHero}>
             <Ionicons name="sparkles" size={22} color={theme.colors.primary} />
-            <Text style={styles.upgradeTitle}>Get Jacob & Nuno in your corner</Text>
+            <Text style={styles.upgradeTitle} translate={false}>
+              {`Get ${topCoachName} in your corner`}
+            </Text>
             <Text style={styles.upgradeSub}>
               The community is free. Coaching makes it personal.
             </Text>
           </View>
           <View style={styles.upgradeList}>
-            {PAID_BENEFITS.map((b) => (
+            {benefits.map((b) => (
               <View key={b.text} style={styles.upgradeItem}>
                 <View style={styles.upgradeItemIcon}>
                   <Ionicons name={b.icon} size={16} color={theme.colors.primary} />
                 </View>
-                <Text style={styles.upgradeItemText}>{b.text}</Text>
+                <Text style={styles.upgradeItemText} translate={false}>
+                  {b.text}
+                </Text>
               </View>
             ))}
           </View>

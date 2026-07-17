@@ -39,6 +39,39 @@ export function computeRestEndAtMs(
   return startedAtMs + targetSeconds * 1000;
 }
 
+/** Reconstruct the rest start instant from the deadline and total duration. */
+export function deriveRestStartedAtMs(
+  endAtMs: number,
+  targetSeconds: number,
+): number {
+  return endAtMs - targetSeconds * 1000;
+}
+
+/** Whether a rest period still has time left, respecting workout pause. */
+export function isRestTimerActive(
+  endAtMs: number | null | undefined,
+  nowMs: number,
+  options?: { isPaused?: boolean; pausedAtWallMs?: number | null },
+): boolean {
+  if (endAtMs == null) {
+    return false;
+  }
+  const effectiveNow = resolveRestTimerNowMs(nowMs, options);
+  return endAtMs > effectiveNow;
+}
+
+/** Shift both rest timestamps together when pause time is excluded. */
+export function shiftRestTiming(
+  startedAtMs: number,
+  endAtMs: number,
+  deltaMs: number,
+): { startedAtMs: number; endAtMs: number } {
+  return {
+    startedAtMs: startedAtMs + deltaMs,
+    endAtMs: endAtMs + deltaMs,
+  };
+}
+
 /** Total rest duration from start → end timestamps (minimum 1s for ring math). */
 export function computeRestTotalSeconds(
   startedAtMs: number,

@@ -6,8 +6,11 @@ import {
   computeRestEndAtMs,
   computeRestRemainingSeconds,
   computeRestTotalSeconds,
+  deriveRestStartedAtMs,
+  isRestTimerActive,
   resolveActiveRestSeconds,
   resolveRestTimerNowMs,
+  shiftRestTiming,
 } from "./workoutRestTimer";
 import type { ActiveExercisePreview } from "../../types";
 
@@ -91,5 +94,27 @@ describe("workoutRestTimer", () => {
   it("derives total rest seconds from start and end timestamps", () => {
     expect(computeRestTotalSeconds(1_000, 91_000)).toBe(90);
     expect(computeRestTotalSeconds(1_000, 1_500)).toBe(1);
+  });
+
+  it("reconstructs the rest start instant from end and target duration", () => {
+    expect(deriveRestStartedAtMs(91_000, 90)).toBe(1_000);
+  });
+
+  it("treats paused rest as active even when the raw deadline passed", () => {
+    const endAtMs = 60_000;
+    expect(
+      isRestTimerActive(endAtMs, 120_000, {
+        isPaused: true,
+        pausedAtWallMs: 30_000,
+      }),
+    ).toBe(true);
+    expect(isRestTimerActive(endAtMs, 120_000)).toBe(false);
+  });
+
+  it("shifts rest start and end together on resume", () => {
+    expect(shiftRestTiming(1_000, 91_000, 30_000)).toEqual({
+      startedAtMs: 31_000,
+      endAtMs: 121_000,
+    });
   });
 });
