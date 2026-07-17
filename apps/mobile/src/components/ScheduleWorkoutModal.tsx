@@ -20,7 +20,6 @@ import {
   useScreenBottomInset,
   useScreenTopInset,
 } from "../lib/appInsets";
-import { useScreenTopInset, useScreenBottomInset, FitFoModal } from "../lib/appInsets";
 import { useEntitlements } from "../context/EntitlementsContext";
 import { ensureCalendarSyncReady } from "../lib/calendarSyncService";
 

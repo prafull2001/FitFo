@@ -14,8 +14,12 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Text } from "../components/LocalizedText";
 import { useCoachingCoaches } from "../hooks/useCoachingCoaches";
-import { FitFoModal } from "../lib/appInsets";
-import { FitFoModal, useScreenTopInset, useScreenBottomInset, useScreenInsets } from "../lib/appInsets";
+import {
+  FitFoModal,
+  useScreenTopInset,
+  useScreenBottomInset,
+  useScreenInsets,
+} from "../lib/appInsets";
 import { largestCoachCommunityName } from "../lib/coachDiscoverUtils";
 import {
   COMMUNITY_CHANNELS,

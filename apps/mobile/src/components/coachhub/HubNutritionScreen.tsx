@@ -250,11 +250,6 @@ export function HubNutritionScreen({
   // Modal is window-absolute — match the on-screen FAB, including the coaching
   // tab bar when Fuel is embedded in the coaching tab.
   const modalFabBottom = isStandalone ? fabBottom : coachingNavHeight + FAB_GAP;
-  const screenTopInset = useScreenTopInset(isStandalone ? 8 : 4);
-  const screenBottomInset = useScreenBottomInset(16);
-  // Modal is window-absolute; lift it by the in-flow coaching tab bar so the
-  // speed-dial lines up with the in-screen + FAB (which sits above that bar).
-  const modalFabBottom = useCoachingBottomNavHeight() + FAB_BOTTOM;
 
   const [data, setData] = useState<ClientNutrition | null>(null);
   const [loading, setLoading] = useState(true);
@@ -514,18 +509,6 @@ export function HubNutritionScreen({
       (food) => !recentFoods.some((recent) => recent.id === food.id),
     ),
   ].slice(0, 10);
-  const fabBottom = embedded ? FAB_BOTTOM : FAB_BOTTOM + Math.max(screenBottomInset - 16, 0);
-  const scrollBottomPad =
-    FAB_BOTTOM + FAB_SIZE + 24 + (isStandalone ? screenBottomInset : 0);
-
-  if (loading) {
-    return (
-      <View style={[s.center, { paddingTop: screenTopInset, paddingBottom: screenBottomInset }]}>
-        <ActivityIndicator color={c.primary} />
-        <Text style={s.loadingText}>Loading nutrition…</Text>
-      </View>
-    );
-  }
 
   if (presalePreview && presaleLaunchAt) {
     return (
@@ -551,7 +534,7 @@ export function HubNutritionScreen({
   return (
     <View style={s.screen}>
       {onBack ? (
-        <View style={[s.backBar, { paddingTop: screenTopInset }]}>
+        <View style={[s.backBar, { paddingTop: standaloneTopInset }]}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Back"
