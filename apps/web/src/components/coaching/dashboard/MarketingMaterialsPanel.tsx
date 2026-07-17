@@ -29,7 +29,7 @@ type MacrosDraft = {
 type OverlayStyle = "sleek" | "stack" | "minimal";
 
 const ACCENT = DASHBOARD.accent;
-const LOGO_SRC = "/vector-no-bg.png";
+const LOGO_CANDIDATES = ["/vector-no-bg.png", "/Fitfo-VectorTrace-512.png", "/brand-square.png"];
 
 function clampInt(value: string, fallback = 0): number {
   const n = Math.round(Number(value));
@@ -56,10 +56,32 @@ function macrosFromResult(result: MarketingMealMacros): MacrosDraft {
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
+    img.decoding = "async";
     img.onload = () => resolve(img);
     img.onerror = () => reject(new Error("Could not load image"));
     img.src = src;
   });
+}
+
+/** Load from a File without relying on a long-lived blob URL (avoids revoke races). */
+async function loadImageFromFile(file: File): Promise<HTMLImageElement> {
+  const url = URL.createObjectURL(file);
+  try {
+    return await loadImage(url);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function loadFitFoLogo(): Promise<HTMLImageElement | null> {
+  for (const src of LOGO_CANDIDATES) {
+    try {
+      return await loadImage(src);
+    } catch {
+      // try next asset
+    }
+  }
+  return null;
 }
 
 /** Resolve the site Satoshi stack (next/font) for canvas text. */
@@ -141,16 +163,20 @@ function drawFitFoMark(
 }
 
 async function composeMarketingImage(opts: {
-  imageUrl: string;
+  file?: File | null;
+  imageUrl?: string | null;
   macros: MacrosDraft;
   brandName: string;
   style: OverlayStyle;
 }): Promise<Blob> {
   const family = await ensureSatoshiReady();
-  const [img, logo] = await Promise.all([
-    loadImage(opts.imageUrl),
-    loadImage(LOGO_SRC).catch(() => null),
-  ]);
+  const img = opts.file
+    ? await loadImageFromFile(opts.file)
+    : opts.imageUrl
+      ? await loadImage(opts.imageUrl)
+      : null;
+  if (!img) throw new Error("Could not load image");
+  const logo = await loadFitFoLogo();
 
   const maxSide = 1440;
   const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
@@ -309,6 +335,8 @@ export function MarketingMaterialsPanel({
   brandName: string;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
+  const previewUrlRef = useRef<string | null>(null);
+  const exportUrlRef = useRef<string | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [macros, setMacros] = useState<MacrosDraft | null>(null);
@@ -320,25 +348,36 @@ export function MarketingMaterialsPanel({
   const [error, setError] = useState<string | null>(null);
   const [items, setItems] = useState<MarketingMealMacros["items"]>([]);
 
+  const replacePreviewUrl = useCallback((next: string | null) => {
+    if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+    previewUrlRef.current = next;
+    setPreviewUrl(next);
+  }, []);
+
+  const replaceExportUrl = useCallback((next: string | null) => {
+    if (exportUrlRef.current) URL.revokeObjectURL(exportUrlRef.current);
+    exportUrlRef.current = next;
+    setExportUrl(next);
+  }, []);
+
+  // Only revoke on unmount — never when exportUrl updates (that was wiping the photo).
   useEffect(() => {
     return () => {
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-      if (exportUrl) URL.revokeObjectURL(exportUrl);
+      if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+      if (exportUrlRef.current) URL.revokeObjectURL(exportUrlRef.current);
     };
-  }, [previewUrl, exportUrl]);
+  }, []);
 
   const reset = useCallback(() => {
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    if (exportUrl) URL.revokeObjectURL(exportUrl);
+    replacePreviewUrl(null);
+    replaceExportUrl(null);
     setFile(null);
-    setPreviewUrl(null);
     setMacros(null);
     setItems([]);
-    setExportUrl(null);
     setError(null);
     setNote("");
     if (fileRef.current) fileRef.current.value = "";
-  }, [previewUrl, exportUrl]);
+  }, [replacePreviewUrl, replaceExportUrl]);
 
   const onPick = async (picked: File | null) => {
     if (!picked) return;
@@ -346,14 +385,11 @@ export function MarketingMaterialsPanel({
       setError("Please choose a photo (JPG, PNG, or HEIC).");
       return;
     }
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    if (exportUrl) URL.revokeObjectURL(exportUrl);
-    const url = URL.createObjectURL(picked);
+    replaceExportUrl(null);
+    replacePreviewUrl(URL.createObjectURL(picked));
     setFile(picked);
-    setPreviewUrl(url);
     setMacros(null);
     setItems([]);
-    setExportUrl(null);
     setError(null);
     setAnalyzing(true);
     try {
@@ -379,10 +415,7 @@ export function MarketingMaterialsPanel({
       const result = await analyzeMarketingMealPhoto(file, note || undefined);
       setMacros(macrosFromResult(result));
       setItems(result.items ?? []);
-      if (exportUrl) {
-        URL.revokeObjectURL(exportUrl);
-        setExportUrl(null);
-      }
+      replaceExportUrl(null);
     } catch (err) {
       const message =
         err instanceof CoachingApiError
@@ -395,19 +428,19 @@ export function MarketingMaterialsPanel({
   };
 
   const exportImage = async () => {
-    if (!previewUrl || !macros) return;
+    if (!macros || (!file && !previewUrl)) return;
     setExporting(true);
     setError(null);
     try {
       const blob = await composeMarketingImage({
+        file,
         imageUrl: previewUrl,
         macros,
         brandName,
         style,
       });
-      if (exportUrl) URL.revokeObjectURL(exportUrl);
       const url = URL.createObjectURL(blob);
-      setExportUrl(url);
+      replaceExportUrl(url);
 
       const a = document.createElement("a");
       a.href = url;
@@ -426,11 +459,8 @@ export function MarketingMaterialsPanel({
 
   // Live preview of the composed export whenever inputs change
   useEffect(() => {
-    if (!previewUrl || !macros) {
-      if (exportUrl) {
-        URL.revokeObjectURL(exportUrl);
-        setExportUrl(null);
-      }
+    if ((!file && !previewUrl) || !macros) {
+      replaceExportUrl(null);
       return;
     }
     let cancelled = false;
@@ -438,18 +468,19 @@ export function MarketingMaterialsPanel({
       void (async () => {
         try {
           const blob = await composeMarketingImage({
+            file,
             imageUrl: previewUrl,
             macros,
             brandName,
             style,
           });
           if (cancelled) return;
-          setExportUrl((prev) => {
-            if (prev) URL.revokeObjectURL(prev);
-            return URL.createObjectURL(blob);
-          });
-        } catch {
-          // Preview is best-effort; export still surfaces errors.
+          replaceExportUrl(URL.createObjectURL(blob));
+          setError(null);
+        } catch (err) {
+          if (!cancelled) {
+            setError(err instanceof Error ? err.message : "Could not export image.");
+          }
         }
       })();
     }, 180);
@@ -457,8 +488,7 @@ export function MarketingMaterialsPanel({
       cancelled = true;
       clearTimeout(timer);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- exportUrl managed inside
-  }, [previewUrl, macros, brandName, style]);
+  }, [file, previewUrl, macros, brandName, style, replaceExportUrl]);
 
   return (
     <div className="mx-auto w-full max-w-[1100px] px-1">
