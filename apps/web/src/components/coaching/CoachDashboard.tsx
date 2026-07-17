@@ -1125,7 +1125,11 @@ export function CoachDashboard() {
         ) : view === "brain" ? (
           <BrainPanel enabled={creatorBrainEnabled} />
         ) : view === "growth" ? (
-          <GrowthPanel overview={overview} onOpenLead={(lead) => setSelectedLead(lead)} />
+          <GrowthPanel
+            overview={overview}
+            onOpenLead={(lead) => setSelectedLead(lead)}
+            onRefresh={() => load("refresh")}
+          />
         ) : view === "materials" ? (
           <MarketingMaterialsPanel
             brandName={

@@ -1519,6 +1519,42 @@ export function deletePresaleLead(leadId: string): Promise<{ ok: boolean }> {
   });
 }
 
+export interface PresaleChargeLaunchResult {
+  dry_run: boolean;
+  kind?: "solo" | "2on1" | string;
+  queued?: boolean;
+  card_down?: number;
+  already_paid?: number;
+  scanned?: number;
+  charged?: number;
+  expected_charged?: number;
+  reactivated?: number;
+  expected_reactivated?: number;
+  recreated?: number;
+  expected_recreated?: number;
+  skipped?: number;
+  no_payment_method?: number;
+  card_declined?: number;
+  failed?: number;
+  errors?: string[];
+  note?: string;
+}
+
+/** Charge unpaid card-on-file leads now (preview with dryRun: true). */
+export function chargePresaleLaunch(opts?: {
+  dryRun?: boolean;
+  limit?: number;
+}): Promise<PresaleChargeLaunchResult> {
+  const qs = new URLSearchParams();
+  if (opts?.dryRun) qs.set("dry_run", "true");
+  if (opts?.limit != null) qs.set("limit", String(opts.limit));
+  const suffix = qs.toString() ? `?${qs}` : "";
+  return request<PresaleChargeLaunchResult>(`/me/presale/charge-launch${suffix}`, {
+    auth: "coach",
+    method: "POST",
+  });
+}
+
 /** Jacob & Nuno 2:1 launch presale row (Sendblue pipeline + launch funnel). */
 export interface LaunchPresaleLead {
   id: string;

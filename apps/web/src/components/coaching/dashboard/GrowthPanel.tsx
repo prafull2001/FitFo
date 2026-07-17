@@ -1,8 +1,10 @@
 "use client";
 
-import { MessageSquare } from "lucide-react";
+import { useCallback, useState } from "react";
+import { CreditCard, MessageSquare } from "lucide-react";
 
 import type { CohortLead, CohortOverview } from "@/lib/coachingApi";
+import { chargePresaleLaunch } from "@/lib/coachingApi";
 import { leadHasCardOnFile, leadPaymentOnHold } from "@/lib/coaching2on1Launch";
 
 import { DASHBOARD } from "./dashboardTheme";
@@ -47,6 +49,44 @@ function leadStatus(l: CohortLead): { label: string; bg: string; color: string }
 
 function formatMoney(cents: number): string {
   return `$${Math.round(cents / 100).toLocaleString()}`;
+}
+
+function formatChargeDate(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const trimmed = iso.trim();
+  // Date-only values are calendar days — avoid UTC midnight shifting the label.
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (dateOnly) {
+    const local = new Date(
+      Number(dateOnly[1]),
+      Number(dateOnly[2]) - 1,
+      Number(dateOnly[3]),
+    );
+    return local.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  }
+  const d = new Date(trimmed);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+function billingDateLine(
+  lead: CohortLead,
+  launchAt: string | null | undefined,
+): string | null {
+  if (lead.launch_paid_at) {
+    const paid = formatChargeDate(lead.launch_paid_at);
+    return paid ? `Charged ${paid}` : "Charged";
+  }
+  if (leadPaymentOnHold(lead) || leadHasCardOnFile(lead) || lead.stripe_customer_id) {
+    const when = formatChargeDate(launchAt);
+    return when ? `Charges ${when}` : "Charge date unset";
+  }
+  return null;
+}
+
+function leadUnpaidWithCard(l: CohortLead): boolean {
+  if (l.launch_paid_at) return false;
+  return leadPaymentOnHold(l) || leadHasCardOnFile(l) || Boolean(l.stripe_customer_id);
 }
 
 interface StatCard {
@@ -126,25 +166,102 @@ function HeaderCell({ label, alignRight = false }: { label: string; alignRight?:
 export interface GrowthPanelProps {
   overview: CohortOverview;
   onOpenLead: (lead: CohortLead) => void;
+  onRefresh?: () => void | Promise<void>;
 }
 
 /** Growth: launch metrics plus a leads table. */
-export function GrowthPanel({ overview, onOpenLead }: GrowthPanelProps) {
+export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProps) {
   const cards = buildStatCards(overview);
   const leads = overview.leads ?? [];
   const coach = overview.coach;
   const coachName = (coach.brand_name as string) || (coach.name as string) || "your page";
+  const launchAt =
+    typeof coach.launch_at === "string" ? coach.launch_at : null;
+  const unpaidCount = leads.filter(leadUnpaidWithCard).length;
+  const priceCents = overview.stats?.coaching_price_cents ?? 0;
+  const priceLabel = priceCents > 0 ? formatMoney(priceCents) : "your rate";
+  const chargeDateLabel = formatChargeDate(launchAt);
+
+  const [chargeBusy, setChargeBusy] = useState(false);
+  const [chargeError, setChargeError] = useState<string | null>(null);
+  const [chargeNote, setChargeNote] = useState<string | null>(null);
+
+  const handleChargeAll = useCallback(async () => {
+    if (chargeBusy || unpaidCount === 0) return;
+    setChargeError(null);
+    setChargeNote(null);
+    setChargeBusy(true);
+    try {
+      const preview = await chargePresaleLaunch({ dryRun: true, limit: 500 });
+      const toCharge = preview.charged ?? preview.expected_charged ?? 0;
+      const alreadyPaid = preview.already_paid ?? 0;
+      if (toCharge <= 0 && alreadyPaid <= 0) {
+        setChargeNote("No unpaid card-on-file leads ready to charge.");
+        return;
+      }
+      const when = chargeDateLabel ? ` (scheduled ${chargeDateLabel})` : "";
+      const body =
+        alreadyPaid > 0
+          ? `Charge ${toCharge} unpaid lead${toCharge === 1 ? "" : "s"} at ${priceLabel}/mo now${when}. ${alreadyPaid} already paid in Stripe will be synced. This cannot be undone.`
+          : `Charge ${toCharge} unpaid lead${toCharge === 1 ? "" : "s"} at ${priceLabel}/mo now${when}. This cannot be undone.`;
+      if (!window.confirm(body)) return;
+
+      const result = await chargePresaleLaunch({ dryRun: false, limit: 500 });
+      const charged = result.expected_charged ?? result.charged ?? toCharge;
+      setChargeNote(
+        result.note ||
+          `Charging ${charged} lead${charged === 1 ? "" : "s"} — refresh in a moment to see Paid.`,
+      );
+      await onRefresh?.();
+    } catch (err) {
+      setChargeError(err instanceof Error ? err.message : "Charge failed.");
+    } finally {
+      setChargeBusy(false);
+    }
+  }, [chargeBusy, unpaidCount, chargeDateLabel, priceLabel, onRefresh]);
 
   return (
     <div className="mx-auto w-full max-w-[1180px] pb-16">
-      <div className="mb-[22px]">
-        <h2 className="mb-1 text-[20px] font-extrabold tracking-[-0.01em]" style={{ color: DASHBOARD.text }}>
-          Growth
-        </h2>
-        <p className="text-[13.5px]" style={{ color: DASHBOARD.textMuted }}>
-          Leads and referrals for {coachName}
-        </p>
+      <div className="mb-[22px] flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="mb-1 text-[20px] font-extrabold tracking-[-0.01em]" style={{ color: DASHBOARD.text }}>
+            Growth
+          </h2>
+          <p className="text-[13.5px]" style={{ color: DASHBOARD.textMuted }}>
+            Leads and referrals for {coachName}
+            {chargeDateLabel ? (
+              <span style={{ color: DASHBOARD.textFaint }}>
+                {" "}
+                · Charge date {chargeDateLabel}
+              </span>
+            ) : null}
+          </p>
+        </div>
+        <button
+          type="button"
+          disabled={chargeBusy || unpaidCount === 0}
+          onClick={() => void handleChargeAll()}
+          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[9px] px-3.5 text-[13px] font-bold disabled:opacity-40"
+          style={{
+            background: unpaidCount > 0 ? DASHBOARD.accent : DASHBOARD.elevated,
+            color: unpaidCount > 0 ? "#000" : DASHBOARD.textMuted,
+          }}
+        >
+          <CreditCard size={14} />
+          {chargeBusy ? "Charging…" : `Charge unpaid${unpaidCount > 0 ? ` (${unpaidCount})` : ""}`}
+        </button>
       </div>
+
+      {chargeError ? (
+        <p className="mb-3 text-[13px]" style={{ color: DASHBOARD.red }}>
+          {chargeError}
+        </p>
+      ) : null}
+      {chargeNote ? (
+        <p className="mb-3 text-[13px]" style={{ color: DASHBOARD.textMuted }}>
+          {chargeNote}
+        </p>
+      ) : null}
 
       <div
         className="mb-3.5 grid grid-cols-2 items-stretch gap-px overflow-hidden rounded-xl border sm:grid-cols-4"
@@ -185,6 +302,7 @@ export function GrowthPanel({ overview, onOpenLead }: GrowthPanelProps) {
           {leads.map((lead) => {
             const status = leadStatus(lead);
             const billing = billingMeta(lead);
+            const dateLine = billingDateLine(lead, launchAt);
             const phone = lead.phone?.trim();
             return (
               <div
@@ -214,12 +332,19 @@ export function GrowthPanel({ overview, onOpenLead }: GrowthPanelProps) {
                     </p>
                   </div>
                 </div>
-                <span
-                  className="inline-flex h-[22px] items-center justify-self-start rounded-[6px] px-2.5 text-[11px] font-semibold"
-                  style={{ background: billing.bg, color: billing.color }}
-                >
-                  {billing.label}
-                </span>
+                <div className="min-w-0 justify-self-start">
+                  <span
+                    className="inline-flex h-[22px] items-center rounded-[6px] px-2.5 text-[11px] font-semibold"
+                    style={{ background: billing.bg, color: billing.color }}
+                  >
+                    {billing.label}
+                  </span>
+                  {dateLine ? (
+                    <p className="mt-1 truncate text-[11px]" style={{ color: DASHBOARD.textFaint }}>
+                      {dateLine}
+                    </p>
+                  ) : null}
+                </div>
                 <span className="truncate text-[12.5px]" style={{ color: DASHBOARD.textMuted }}>
                   {lead.last_inbound_text?.trim() || "—"}
                 </span>

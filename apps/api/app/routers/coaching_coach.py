@@ -1361,6 +1361,96 @@ def delete_my_presale_lead(
         raise HTTPException(status_code=400, detail=f"Could not delete lead: {exc}") from exc
 
 
+@router.post("/me/presale/charge-launch")
+def charge_my_presale_launch(
+    background_tasks: BackgroundTasks,
+    coach: Dict[str, Any] = Depends(require_coach),
+    limit: int = Query(default=200, ge=1, le=500),
+    dry_run: bool = Query(default=False),
+) -> Dict[str, Any]:
+    """Charge unpaid card-on-file leads for the signed-in coach now.
+
+    Solo coaches end Stripe trials on reserved entitlements. Jacob & Nuno use the
+    shared 2:1 launch charge path.
+    """
+    from app.services import stripe_billing
+
+    if not stripe_billing.is_configured():
+        raise HTTPException(
+            status_code=503,
+            detail="Stripe is not configured — launch charge cannot run.",
+        )
+
+    coach_full = coaching_cohort._full_coach(coach["id"], coach)
+    is_2on1 = coaching_cohort._is_jacob_nuno_coach(coach_full)
+
+    try:
+        if dry_run:
+            if is_2on1:
+                result = coaching_public.charge_2on1_presale_launch_subscriptions(
+                    limit=limit, dry_run=True
+                )
+                result["kind"] = "2on1"
+                return result
+            return coaching_public.charge_solo_presale_launch_subscriptions(
+                coach["id"], limit=limit, dry_run=True
+            )
+
+        if is_2on1:
+            preview = coaching_public.charge_2on1_presale_launch_subscriptions(
+                limit=limit, dry_run=True
+            )
+            background_tasks.add_task(
+                coaching_public.charge_2on1_presale_launch_subscriptions,
+                limit=limit,
+                dry_run=False,
+            )
+            return {
+                "queued": True,
+                "dry_run": False,
+                "kind": "2on1",
+                "card_down": preview.get("card_down", 0),
+                "already_paid": preview.get("already_paid", 0),
+                "scanned": preview.get("scanned", 0),
+                "expected_charged": preview.get("charged", 0),
+                "expected_reactivated": preview.get("reactivated", 0),
+                "expected_recreated": preview.get("recreated", 0),
+                "note": "Charging in the background — check Stripe + refresh Growth.",
+            }
+
+        preview = coaching_public.charge_solo_presale_launch_subscriptions(
+            coach["id"], limit=limit, dry_run=True
+        )
+        background_tasks.add_task(
+            coaching_public.charge_solo_presale_launch_subscriptions,
+            coach["id"],
+            limit=limit,
+            dry_run=False,
+        )
+        return {
+            "queued": True,
+            "dry_run": False,
+            "kind": "solo",
+            "card_down": preview.get("card_down", 0),
+            "already_paid": preview.get("already_paid", 0),
+            "scanned": preview.get("scanned", 0),
+            "expected_charged": preview.get("charged", 0),
+            "expected_reactivated": preview.get("reactivated", 0),
+            "expected_recreated": 0,
+            "note": "Charging in the background — check Stripe + refresh Growth.",
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail="Supabase is not configured.") from exc
+    except Exception as exc:
+        _LOG.exception("coach presale launch charge failed coach=%s", coach.get("id"))
+        raise HTTPException(
+            status_code=500,
+            detail=f"Launch charge failed: {exc}",
+        ) from exc
+
+
 class DuoCoachIn(BaseModel):
     """One coach shown in the storefront duo/community (a render-time snapshot)."""
 

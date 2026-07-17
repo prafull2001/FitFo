@@ -807,7 +807,7 @@ function AdminUsersPageInner() {
         }
       />
 
-      <div className="mt-8 flex flex-col gap-4">
+      <div className="mt-6 flex flex-col gap-5">
         <GiveProByUsernamePanel
           onGranted={() => {
             void fetchUsers();
@@ -825,7 +825,7 @@ function AdminUsersPageInner() {
           </p>
         ) : null}
 
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <label className="block w-full sm:max-w-xl">
             <span className="sr-only">Search users</span>
             <input
@@ -833,10 +833,10 @@ function AdminUsersPageInner() {
               placeholder="Search name, @username, email, phone, Instagram, user ID, referral code..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="h-11 w-full rounded-lg border border-border bg-surface-muted px-4 text-sm text-text-primary outline-none placeholder:text-text-muted focus:border-primary-bright"
+              className="h-9 w-full rounded border border-border bg-transparent px-3 text-sm text-text-primary outline-none placeholder:text-text-muted focus:border-primary-bright"
             />
           </label>
-          <p className="text-sm text-text-muted sm:text-right">
+          <p className="shrink-0 text-sm text-text-muted sm:text-right">
             {loading
               ? "Loading..."
               : `${total.toLocaleString()} user${total === 1 ? "" : "s"}`}
@@ -844,7 +844,7 @@ function AdminUsersPageInner() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <FilterChip
             active={filter === "all"}
             onClick={() => setFilter("all")}
@@ -862,19 +862,19 @@ function AdminUsersPageInner() {
                 setPage(0);
                 setListFilters(DEFAULT_LIST_FILTERS);
               }}
-              className="rounded-full border border-border-soft px-3 py-1.5 text-sm text-text-muted transition hover:text-text-primary"
+              className="px-2 py-1 text-sm text-text-muted underline-offset-2 hover:text-text-primary hover:underline"
             >
               Clear filters
             </button>
           ) : null}
         </div>
 
-        <div className="space-y-3 rounded-lg border border-border-soft bg-surface-muted/40 p-4">
-          <div>
-            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-text-muted">
+        <div className="space-y-3 border-t border-border-soft pt-4">
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-2">
+            <p className="w-24 shrink-0 text-[10px] font-semibold uppercase tracking-[0.14em] text-text-muted">
               Subscription
             </p>
-            <div className="mt-2 flex flex-wrap gap-2">
+            <div className="flex min-w-0 flex-wrap gap-1.5">
               {SUBSCRIPTION_FILTER_OPTIONS.map((option) => {
                 const active = listFilters.subscriptions.includes(option.id);
                 return (
@@ -897,11 +897,11 @@ function AdminUsersPageInner() {
             </div>
           </div>
 
-          <div>
-            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-text-muted">
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-2">
+            <p className="w-24 shrink-0 text-[10px] font-semibold uppercase tracking-[0.14em] text-text-muted">
               Has
             </p>
-            <div className="mt-2 flex flex-wrap gap-2">
+            <div className="flex min-w-0 flex-wrap gap-1.5">
               {TRI_FILTER_OPTIONS.map((option) => (
                 <TriFilterChip
                   key={option.key}
@@ -917,26 +917,26 @@ function AdminUsersPageInner() {
                 />
               ))}
             </div>
-            <p className="mt-2 text-xs text-text-muted">
-              Click a field chip to cycle: any → yes → no. Filters work together with search.
-            </p>
           </div>
+          <p className="text-xs text-text-muted">
+            Field chips cycle any → yes → no. Filters stack with search.
+          </p>
         </div>
       </div>
 
       {error ? (
-        <div className="mt-6 rounded-lg border border-red-700/60 bg-red-950/40 p-4 text-sm text-red-300">
+        <div className="mt-5 border border-red-700/50 px-3 py-2 text-sm text-red-300">
           {error}
         </div>
       ) : null}
 
       {dmNotice ? (
-        <div className="fixed bottom-5 right-5 z-50 max-w-sm rounded-lg border border-primary/30 bg-surface-raised px-4 py-3 text-sm font-medium text-text-primary shadow-2xl">
+        <div className="fixed bottom-5 right-5 z-50 max-w-sm border border-primary/30 bg-background px-4 py-3 text-sm font-medium text-text-primary shadow-lg">
           {dmNotice}
         </div>
       ) : null}
 
-      <div className="mt-6 overflow-hidden rounded-lg border border-border bg-surface">
+      <div className="mt-5 overflow-x-auto border border-border">
         <table className="w-full table-fixed text-left text-xs">
           <colgroup>
             <col className="w-[19%]" />
@@ -949,7 +949,7 @@ function AdminUsersPageInner() {
             <col className="w-[9%]" />
           </colgroup>
           <thead>
-            <tr className="border-b border-border-soft bg-surface-muted/60 text-[10px] uppercase tracking-wide text-text-muted">
+            <tr className="border-b border-border-soft text-[10px] uppercase tracking-wide text-text-muted">
               <th className="px-2 py-2 font-semibold">User</th>
               <th className="px-2 py-2 font-semibold">Contact</th>
               <th className="px-2 py-2 font-semibold">IG</th>
@@ -1010,7 +1010,7 @@ function AdminUsersPageInner() {
             type="button"
             disabled={page === 0 || loading}
             onClick={() => setPage((p) => Math.max(0, p - 1))}
-            className="rounded-lg border border-border px-4 py-2 text-sm text-text-secondary hover:text-text-primary disabled:opacity-40"
+            className="rounded border border-border px-3 py-1.5 text-sm text-text-secondary hover:text-text-primary disabled:opacity-40"
           >
             Previous
           </button>
@@ -1021,7 +1021,7 @@ function AdminUsersPageInner() {
             type="button"
             disabled={page >= totalPages - 1 || loading}
             onClick={() => setPage((p) => p + 1)}
-            className="rounded-lg border border-border px-4 py-2 text-sm text-text-secondary hover:text-text-primary disabled:opacity-40"
+            className="rounded border border-border px-3 py-1.5 text-sm text-text-secondary hover:text-text-primary disabled:opacity-40"
           >
             Next
           </button>
@@ -1181,10 +1181,10 @@ function FilterChip({
     <button
       type="button"
       onClick={onClick}
-      className={`rounded-full border px-4 py-1.5 text-sm font-semibold transition ${
+      className={`rounded border px-2.5 py-1 text-sm font-medium transition ${
         active
-          ? "border-primary/40 bg-primary/15 text-primary"
-          : "border-border-soft bg-surface-muted text-text-secondary hover:text-text-primary"
+          ? "border-primary/50 text-primary"
+          : "border-border-soft text-text-secondary hover:border-border hover:text-text-primary"
       }`}
     >
       {label}
@@ -1205,16 +1205,16 @@ function TriFilterChip({
   const suffix = value === "yes" ? " ✓" : value === "no" ? " ✗" : "";
   const activeClass =
     value === "yes"
-      ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+      ? "border-emerald-500/50 text-emerald-300"
       : value === "no"
-        ? "border-red-500/40 bg-red-500/15 text-red-300"
-        : "border-border-soft bg-surface-muted text-text-secondary hover:text-text-primary";
+        ? "border-red-500/50 text-red-300"
+        : "border-border-soft text-text-secondary hover:border-border hover:text-text-primary";
 
   return (
     <button
       type="button"
       onClick={() => onChange(next[value])}
-      className={`rounded-full border px-4 py-1.5 text-sm font-semibold transition ${activeClass}`}
+      className={`rounded border px-2.5 py-1 text-sm font-medium transition ${activeClass}`}
     >
       {label}
       {suffix}
@@ -1907,7 +1907,7 @@ function UsersSubNavLink({
   return (
     <Link
       href={href}
-      className="rounded-lg border border-border px-3 py-1.5 text-sm text-text-secondary transition hover:text-text-primary"
+      className="rounded border border-border px-2.5 py-1 text-sm text-text-secondary transition hover:text-text-primary"
     >
       {children}
     </Link>

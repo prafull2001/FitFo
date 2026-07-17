@@ -387,25 +387,43 @@ def _expanded_rollup_client_ids(
     return sorted(ids)
 
 
+def _match_solo_presale_entitlement(
+    lead: Dict[str, Any],
+    *,
+    by_email: Dict[str, Dict[str, Any]],
+    by_customer: Dict[str, Dict[str, Any]],
+    by_phone: Dict[str, Dict[str, Any]],
+) -> Optional[Dict[str, Any]]:
+    email = str(lead.get("email") or "").strip().lower()
+    ent = by_email.get(email) if email else None
+    if not ent:
+        customer_id = str(lead.get("stripe_customer_id") or "").strip()
+        ent = by_customer.get(customer_id) if customer_id else None
+    if not ent:
+        phone = str(lead.get("phone") or "").strip()
+        if phone:
+            ent = by_phone.get(phone)
+            if not ent:
+                digits = "".join(c for c in phone if c.isdigit())
+                ent = by_phone.get(digits) if digits else None
+                if not ent and len(digits) == 11 and digits.startswith("1"):
+                    ent = by_phone.get(digits[1:])
+                elif not ent and len(digits) == 10:
+                    ent = by_phone.get(f"1{digits}")
+    return ent
+
+
 def _enrich_solo_presale_card_holds(
     coach_id: str, leads: List[Dict[str, Any]]
 ) -> None:
-    """Stamp ``card_saved_at`` from reserved entitlements when the lead row lacks it.
+    """Stamp card/paid billing from entitlements onto solo storefront leads.
 
-    Solo storefront reserves create a reserved entitlement (+ optional lead stamp).
-    Older rows / email mismatches still need the entitlement lookup so the coach
-    roster can show Card down instead of a generic Lead badge.
-
-    Match by email, stripe_customer_id, then buyer_phone (migration 143).
+    Solo reserves create a reserved entitlement (+ optional lead stamp). Older
+    rows still need the entitlement lookup so the coach roster can show Card
+    down / On hold / Paid. Match by email, stripe_customer_id, then buyer_phone.
     """
-    need = [
-        l
-        for l in leads
-        if l.get("kind") == "presale"
-        and not l.get("card_saved_at")
-        and not l.get("stripe_customer_id")
-    ]
-    if not need:
+    solo = [l for l in leads if l.get("kind") == "presale"]
+    if not solo:
         return
     try:
         from app.services.coaching_public import community_member_coach_ids
@@ -436,13 +454,8 @@ def _enrich_solo_presale_card_holds(
     by_email: Dict[str, Dict[str, Any]] = {}
     by_customer: Dict[str, Dict[str, Any]] = {}
     by_phone: Dict[str, Dict[str, Any]] = {}
-    for ent in ents:
-        status = (ent.get("status") or "").strip()
-        is_hold = status == "reserved" or (
-            status == "active" and not ent.get("granted_at")
-        )
-        if not is_hold:
-            continue
+
+    def _index(ent: Dict[str, Any]) -> None:
         email = str(ent.get("email") or "").strip().lower()
         if email:
             by_email[email] = ent
@@ -457,30 +470,38 @@ def _enrich_solo_presale_card_holds(
                 by_phone[digits] = ent
                 if len(digits) == 11 and digits.startswith("1"):
                     by_phone[digits[1:]] = ent
+
+    # Prefer paid entitlements when indexing so a charged buyer wins over a stale hold.
+    for ent in ents:
+        if ent.get("granted_at"):
+            _index(ent)
+    for ent in ents:
+        if ent.get("granted_at"):
+            continue
+        status = (ent.get("status") or "").strip()
+        is_hold = status == "reserved" or (
+            status == "active" and not ent.get("granted_at")
+        )
+        if is_hold:
+            _index(ent)
+
     if not by_email and not by_customer and not by_phone:
         return
 
-    for lead in need:
-        email = str(lead.get("email") or "").strip().lower()
-        ent = by_email.get(email) if email else None
-        if not ent:
-            customer_id = str(lead.get("stripe_customer_id") or "").strip()
-            ent = by_customer.get(customer_id) if customer_id else None
-        if not ent:
-            phone = str(lead.get("phone") or "").strip()
-            if phone:
-                ent = by_phone.get(phone)
-                if not ent:
-                    digits = "".join(c for c in phone if c.isdigit())
-                    ent = by_phone.get(digits) if digits else None
-                    if not ent and len(digits) == 11 and digits.startswith("1"):
-                        ent = by_phone.get(digits[1:])
-                    elif not ent and len(digits) == 10:
-                        ent = by_phone.get(f"1{digits}")
+    for lead in solo:
+        ent = _match_solo_presale_entitlement(
+            lead,
+            by_email=by_email,
+            by_customer=by_customer,
+            by_phone=by_phone,
+        )
         if not ent:
             continue
-        lead["card_saved_at"] = ent.get("created_at")
-        if ent.get("stripe_customer_id"):
+        if ent.get("granted_at") and not lead.get("launch_paid_at"):
+            lead["launch_paid_at"] = ent.get("granted_at")
+        if not lead.get("card_saved_at"):
+            lead["card_saved_at"] = ent.get("granted_at") or ent.get("created_at")
+        if ent.get("stripe_customer_id") and not lead.get("stripe_customer_id"):
             lead["stripe_customer_id"] = ent.get("stripe_customer_id")
         if not lead.get("email") and ent.get("email"):
             lead["email"] = ent.get("email")

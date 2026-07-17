@@ -86,74 +86,72 @@ export function GiveProByUsernamePanel({
   };
 
   return (
-    <section className="rounded-lg border border-border bg-surface p-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="min-w-0 flex-1">
-          <h3 className="text-xs font-bold uppercase tracking-[0.2em] text-primary">
+    <section className="border-b border-border-soft pb-5">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+        <div className="min-w-0">
+          <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-primary">
             Give FitFo Pro
           </h3>
           <p className="mt-1 text-sm text-text-muted">
-            Look up a user by @username and grant Pro without opening their profile.
+            Grant Pro by @username — no profile needed.
           </p>
-          <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
-            <label className="block w-full sm:max-w-xs">
-              <span className="sr-only">Username</span>
-              <input
-                type="text"
-                value={username}
-                onChange={(e) => {
-                  setUsername(e.target.value);
-                  setError(null);
-                  setSuccess(null);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && canSubmit) setConfirmOpen(true);
-                }}
-                placeholder="@username"
-                autoComplete="off"
-                spellCheck={false}
-                className="h-10 w-full rounded-lg border border-border bg-background px-3 text-sm text-text-primary outline-none placeholder:text-text-muted focus:border-primary-bright"
-              />
-            </label>
-            <div className="flex flex-wrap items-center gap-2">
-              <select
-                value={kind}
-                onChange={(e) => setKind(e.target.value as GrantKind)}
-                className="h-10 rounded-lg border border-border bg-background px-3 text-sm text-text-primary"
-              >
-                <option value="pass">Permanent Pro</option>
-                <option value="bonus">Timed Pro days</option>
-              </select>
-              {kind === "bonus" ? (
-                <input
-                  type="number"
-                  min={1}
-                  max={3650}
-                  value={days}
-                  onChange={(e) => setDays(Number(e.target.value) || 30)}
-                  className="h-10 w-20 rounded-lg border border-border bg-background px-2 text-sm"
-                  aria-label="Days of Pro"
-                />
-              ) : null}
-              <button
-                type="button"
-                disabled={!canSubmit}
-                onClick={() => setConfirmOpen(true)}
-                className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-black disabled:opacity-50"
-              >
-                {busy ? (
-                  <Loader2 size={14} className="animate-spin" />
-                ) : (
-                  <ShieldCheck size={14} />
-                )}
-                Give Pro
-              </button>
-            </div>
-          </div>
-          {error ? <p className="mt-2 text-sm text-red-400">{error}</p> : null}
-          {success ? <p className="mt-2 text-sm text-emerald-400">{success}</p> : null}
+        </div>
+        <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center lg:justify-end">
+          <label className="block w-full sm:max-w-[220px]">
+            <span className="sr-only">Username</span>
+            <input
+              type="text"
+              value={username}
+              onChange={(e) => {
+                setUsername(e.target.value);
+                setError(null);
+                setSuccess(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && canSubmit) setConfirmOpen(true);
+              }}
+              placeholder="@username"
+              autoComplete="off"
+              spellCheck={false}
+              className="h-9 w-full rounded border border-border bg-transparent px-3 text-sm text-text-primary outline-none placeholder:text-text-muted focus:border-primary-bright"
+            />
+          </label>
+          <select
+            value={kind}
+            onChange={(e) => setKind(e.target.value as GrantKind)}
+            className="h-9 rounded border border-border bg-transparent px-3 text-sm text-text-primary"
+          >
+            <option value="pass">Permanent Pro</option>
+            <option value="bonus">Timed Pro days</option>
+          </select>
+          {kind === "bonus" ? (
+            <input
+              type="number"
+              min={1}
+              max={3650}
+              value={days}
+              onChange={(e) => setDays(Number(e.target.value) || 30)}
+              className="h-9 w-20 rounded border border-border bg-transparent px-2 text-sm"
+              aria-label="Days of Pro"
+            />
+          ) : null}
+          <button
+            type="button"
+            disabled={!canSubmit}
+            onClick={() => setConfirmOpen(true)}
+            className="inline-flex h-9 items-center gap-1.5 rounded bg-primary px-3.5 text-sm font-semibold text-black disabled:opacity-50"
+          >
+            {busy ? (
+              <Loader2 size={14} className="animate-spin" />
+            ) : (
+              <ShieldCheck size={14} />
+            )}
+            Give Pro
+          </button>
         </div>
       </div>
+      {error ? <p className="mt-2 text-sm text-red-400">{error}</p> : null}
+      {success ? <p className="mt-2 text-sm text-emerald-400">{success}</p> : null}
 
       <AdminConfirmModal
         open={confirmOpen}
