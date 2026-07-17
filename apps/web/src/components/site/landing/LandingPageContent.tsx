@@ -12,24 +12,28 @@ const CREATORS = [
     handle: "@jacoboestreichercoaching",
     followers: "1.7M",
     src: "/assets/team/jacob.jpg",
+    href: "/jacob",
   },
   {
     name: "Jesse",
     handle: "@jesse_wilson7",
     followers: "511K",
     src: "/assets/team/jesse.jpg",
+    href: "/jesse",
   },
   {
     name: "Nuno",
     handle: "@nunoliftz",
     followers: "500K",
     src: "/assets/team/nuno.png",
+    href: "/nuno",
   },
   {
     name: "Gabe",
     handle: "@gabeoreki",
     followers: "200K",
     src: "/assets/team/gabe.jpg",
+    href: "/gabeoreki",
   },
 ] as const;
 
@@ -116,7 +120,7 @@ function LandingHero() {
         </div>
         <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-[18px] py-2 text-[13.5px] font-semibold text-[#a39b94]">
           <span className="landing-live-dot h-2 w-2 rounded-full bg-[#2fd082]" />
-          <strong className="text-[#f5f2ef]">22k+</strong> training rn
+          <strong className="text-[#f5f2ef]">25k+</strong> training rn
         </div>
       </div>
     </section>
@@ -142,9 +146,10 @@ function LandingCreatorBoard() {
       </p>
       <div className="flex flex-wrap justify-center gap-6">
         {CREATORS.map((creator) => (
-          <div
+          <Link
             key={creator.name}
-            className="w-[250px] max-w-full rounded-3xl border border-white/10 bg-white/3 px-[22px] py-7 transition hover:border-[rgba(255,90,31,0.5)]"
+            href={creator.href}
+            className="w-[250px] max-w-full rounded-3xl border border-white/10 bg-white/3 px-[22px] py-7 no-underline transition hover:-translate-y-0.5 hover:border-[rgba(255,90,31,0.5)] hover:bg-white/5"
           >
             <div className="relative mx-auto mb-4 h-24 w-24 overflow-hidden rounded-full">
               <Image
@@ -155,7 +160,7 @@ function LandingCreatorBoard() {
                 className="object-cover"
               />
             </div>
-            <div className="text-[17px] font-bold">{creator.name}</div>
+            <div className="text-[17px] font-bold text-[#f5f2ef]">{creator.name}</div>
             <div className="mt-0.5 text-[13.5px] font-semibold text-[#ff5a1f]">
               {creator.handle}
             </div>
@@ -165,7 +170,7 @@ function LandingCreatorBoard() {
               </strong>{" "}
               followers
             </div>
-          </div>
+          </Link>
         ))}
       </div>
     </section>

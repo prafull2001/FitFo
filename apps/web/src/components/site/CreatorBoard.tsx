@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 import { Reveal } from "@/components/site/Reveal";
@@ -19,6 +20,7 @@ interface Creator {
   src: string;
   instagram: string;
   tiktok: string;
+  href: string;
 }
 
 const CREATORS: Creator[] = [
@@ -30,6 +32,7 @@ const CREATORS: Creator[] = [
     src: "/assets/team/jacob.jpg",
     instagram: "https://www.instagram.com/jacoboestreichercoaching/",
     tiktok: "https://www.tiktok.com/@jacoboestreichercoaching?lang=en",
+    href: "/jacob",
   },
   {
     name: "Jesse",
@@ -39,6 +42,7 @@ const CREATORS: Creator[] = [
     src: "/assets/team/jesse.jpg",
     instagram: "https://www.instagram.com/jesse_wilson7/",
     tiktok: "https://www.tiktok.com/@jesse_wilson7?lang=en",
+    href: "/jesse",
   },
   {
     name: "Nuno",
@@ -48,6 +52,7 @@ const CREATORS: Creator[] = [
     src: "/assets/team/nuno.png",
     instagram: "https://www.instagram.com/nunoliftz/",
     tiktok: "https://www.tiktok.com/@nunoliftz",
+    href: "/nuno",
   },
   {
     name: "Gabe",
@@ -57,6 +62,7 @@ const CREATORS: Creator[] = [
     src: "/assets/team/gabe.jpg",
     instagram: "https://www.instagram.com/gabeoreki/",
     tiktok: "https://www.tiktok.com/@gabeoreki",
+    href: "/gabeoreki",
   },
 ];
 
@@ -193,56 +199,63 @@ function CreatorCard({ creator, index }: { creator: Creator; index: number }) {
         className="pointer-events-none absolute -inset-y-10 -left-1/3 w-1/3 -skew-x-12 bg-linear-to-r from-transparent via-white/[0.07] to-transparent opacity-0 transition-all duration-700 ease-out group-hover:left-[120%] group-hover:opacity-100"
       />
 
-      {/* Avatar with spinning ring + breathing glow */}
-      <div className="relative mb-5">
-        <span
-          aria-hidden
-          className="coach-ring-spin pointer-events-none absolute left-1/2 top-1/2 h-34 w-34 -translate-x-1/2 -translate-y-1/2 rounded-full border border-dashed border-primary-bright/25 opacity-0 transition-opacity duration-500 group-hover:opacity-100"
-        />
-        <span
-          aria-hidden
-          className="glow-breathe pointer-events-none absolute inset-0 -z-10 scale-125 rounded-full opacity-50 blur-2xl"
-          style={{
-            background:
-              "radial-gradient(circle at 50% 50%, rgba(255,106,44,0.4), transparent 70%)",
-          }}
-        />
-        <div className="relative overflow-hidden rounded-full p-px ring-1 ring-white/12 transition-transform duration-500 ease-out group-hover:scale-[1.04]">
-          <Image
-            src={creator.src}
-            alt={creator.name}
-            width={128}
-            height={128}
-            className="h-28 w-28 rounded-full object-cover shadow-[0_12px_40px_rgba(0,0,0,0.45)] transition-transform duration-700 ease-out group-hover:scale-105"
-          />
-        </div>
-      </div>
-
-      <p
-        className="text-lg font-semibold tracking-[-0.02em] text-white"
-        style={{ fontFamily: "var(--font-display)" }}
+      <Link
+        href={creator.href}
+        className="relative z-1 flex w-full flex-col items-center no-underline"
+        aria-label={`Open ${creator.name}'s FitFo community`}
       >
-        {creator.name}
-      </p>
-      <p className="mt-1.5 text-[13px] text-white/45">{creator.handle}</p>
+        {/* Avatar with spinning ring + breathing glow */}
+        <div className="relative mb-5">
+          <span
+            aria-hidden
+            className="coach-ring-spin pointer-events-none absolute left-1/2 top-1/2 h-34 w-34 -translate-x-1/2 -translate-y-1/2 rounded-full border border-dashed border-primary-bright/25 opacity-0 transition-opacity duration-500 group-hover:opacity-100"
+          />
+          <span
+            aria-hidden
+            className="glow-breathe pointer-events-none absolute inset-0 -z-10 scale-125 rounded-full opacity-50 blur-2xl"
+            style={{
+              background:
+                "radial-gradient(circle at 50% 50%, rgba(255,106,44,0.4), transparent 70%)",
+            }}
+          />
+          <div className="relative overflow-hidden rounded-full p-px ring-1 ring-white/12 transition-transform duration-500 ease-out group-hover:scale-[1.04]">
+            <Image
+              src={creator.src}
+              alt={creator.name}
+              width={128}
+              height={128}
+              className="h-28 w-28 rounded-full object-cover shadow-[0_12px_40px_rgba(0,0,0,0.45)] transition-transform duration-700 ease-out group-hover:scale-105"
+            />
+          </div>
+        </div>
 
-      {/* Animated follower count */}
-      <div className="mt-4 inline-flex items-baseline gap-1.5 rounded-full border border-white/8 bg-white/4 px-3.5 py-1.5">
-        <span ref={ref} className="text-[15px] font-bold tabular-nums text-white">
-          {formatFollowers(value)}
-        </span>
-        <span className="text-[11px] font-medium uppercase tracking-wide text-white/45">
-          followers
-        </span>
-      </div>
+        <p
+          className="text-lg font-semibold tracking-[-0.02em] text-white"
+          style={{ fontFamily: "var(--font-display)" }}
+        >
+          {creator.name}
+        </p>
+        <p className="mt-1.5 text-[13px] text-primary-bright">{creator.handle}</p>
 
-      <div className="mt-5 flex items-center justify-center gap-3">
+        {/* Animated follower count */}
+        <div className="mt-4 inline-flex items-baseline gap-1.5 rounded-full border border-white/8 bg-white/4 px-3.5 py-1.5">
+          <span ref={ref} className="text-[15px] font-bold tabular-nums text-white">
+            {formatFollowers(value)}
+          </span>
+          <span className="text-[11px] font-medium uppercase tracking-wide text-white/45">
+            followers
+          </span>
+        </div>
+      </Link>
+
+      <div className="relative z-1 mt-5 flex items-center justify-center gap-3">
         <a
           href={creator.instagram}
           target="_blank"
           rel="noopener noreferrer"
           aria-label={`${creator.name} on Instagram`}
           className="flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-white/6 text-white/75 transition hover:scale-110 hover:border-primary-bright/40 hover:bg-white/10 hover:text-white"
+          onClick={(e) => e.stopPropagation()}
         >
           <InstagramIcon className="h-4 w-4" />
         </a>
@@ -252,6 +265,7 @@ function CreatorCard({ creator, index }: { creator: Creator; index: number }) {
           rel="noopener noreferrer"
           aria-label={`${creator.name} on TikTok`}
           className="flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-white/6 text-white/75 transition hover:scale-110 hover:border-primary-bright/40 hover:bg-white/10 hover:text-white"
+          onClick={(e) => e.stopPropagation()}
         >
           <TikTokIcon className="h-4 w-4" />
         </a>
