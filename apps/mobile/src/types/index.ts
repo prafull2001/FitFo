@@ -994,6 +994,12 @@ export interface ActiveSessionPreview {
   restEndAtMs?: number | null;
   /** The device currently recording the live HealthKit workout. */
   appleHealthWorkoutOwner?: "iphone" | "watch";
+  /** Sensor summary reported by the Apple Watch when it finished the workout. */
+  watchMetrics?: {
+    averageHeartRateBpm: number | null;
+    maxHeartRateBpm: number | null;
+    activeCaloriesKcal: number | null;
+  } | null;
   averageRestSeconds: number | null;
   exercises: ActiveExercisePreview[];
   sourceWorkoutId?: string | null;

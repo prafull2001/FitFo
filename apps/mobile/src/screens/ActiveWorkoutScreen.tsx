@@ -36,7 +36,11 @@ import {
   formatExerciseDurationSeconds,
   formatWeightForLiftHint,
 } from "../lib/fitfo";
-import { countLoggedSetsInSession } from "../lib/activeSessionStorage";
+import {
+  countLoggedSetsInSession,
+  activeExerciseLogDigest,
+  mergeLoggedSetState,
+} from "../lib/activeSessionStorage";
 import { getWorkoutElapsedSeconds } from "../lib/workoutTimer";
 import { LiveWorkoutActivity } from "../lib/liveWorkoutActivity";
 import { hapticSelection, hapticSetLogged } from "../lib/haptics";
@@ -514,10 +518,24 @@ export function ActiveWorkoutScreen({
       if (session.exercises === prev) return prev;
       const prevLogged = countLoggedSetsInSession(prev);
       const nextLogged = countLoggedSetsInSession(session.exercises);
-      if (nextLogged >= prevLogged) {
-        return deepCloneExercises(session.exercises);
+      if (nextLogged < prevLogged) {
+        return prev;
       }
-      return prev;
+      if (
+        nextLogged === prevLogged &&
+        activeExerciseLogDigest(prev) === activeExerciseLogDigest(session.exercises)
+      ) {
+        return prev;
+      }
+      // Same shape but different logs (e.g. phone set racing an Apple Watch
+      // set): union them so neither device's logged set is silently reverted.
+      const merged = mergeLoggedSetState(prev, session.exercises);
+      if (merged) {
+        return activeExerciseLogDigest(merged) === activeExerciseLogDigest(prev)
+          ? prev
+          : merged;
+      }
+      return deepCloneExercises(session.exercises);
     });
   }, [session.exercises]);
 

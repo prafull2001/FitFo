@@ -2,6 +2,7 @@ import {
   Fragment,
   forwardRef,
   isValidElement,
+  useEffect,
   type ElementRef,
   type ReactNode,
 } from "react";
@@ -50,6 +51,39 @@ function isPrimitiveTextNode(node: ReactNode): node is string | number {
   return typeof node === "string" || typeof node === "number";
 }
 
+function collectTranslatableCores(node: ReactNode, out: Set<string>) {
+  if (typeof node === "string") {
+    const core = node.trim();
+    if (core) {
+      out.add(core);
+    }
+    return;
+  }
+  if (typeof node === "number") {
+    out.add(String(node));
+    return;
+  }
+  if (node == null || typeof node === "boolean") {
+    return;
+  }
+  if (Array.isArray(node)) {
+    if (node.every(isPrimitiveTextNode)) {
+      const core = node.map((part) => String(part)).join("").trim();
+      if (core) {
+        out.add(core);
+      }
+      return;
+    }
+    for (const child of node) {
+      if (isValidElement(child)) {
+        continue;
+      }
+      collectTranslatableCores(child, out);
+    }
+    return;
+  }
+}
+
 function localizeNode(
   node: ReactNode,
   translateString: (value: string) => string,
@@ -88,7 +122,19 @@ export function Text({
   style,
   ...props
 }: LocalizedTextProps) {
-  const { translateString } = useLocalization();
+  const { translateString, queueTranslation } = useLocalization();
+
+  useEffect(() => {
+    if (!translate) {
+      return;
+    }
+    const pending = new Set<string>();
+    collectTranslatableCores(children, pending);
+    for (const source of pending) {
+      queueTranslation(source);
+    }
+  }, [children, queueTranslation, translate]);
+
   return (
     <NativeText {...props} style={mergeSatoshiFontStyle(style)}>
       {translate ? localizeNode(children, translateString) : children}
@@ -103,11 +149,21 @@ export const TextInput = forwardRef<NativeTextInputRef, LocalizedTextInputProps>
     { placeholder, translatePlaceholder = true, systemFont = false, style, ...props },
     ref,
   ) {
-    const { translateString } = useLocalization();
+    const { translateString, queueTranslation } = useLocalization();
     const localizedPlaceholder =
       translatePlaceholder && typeof placeholder === "string"
         ? localizeString(placeholder, translateString)
         : placeholder;
+
+    useEffect(() => {
+      if (!translatePlaceholder || typeof placeholder !== "string") {
+        return;
+      }
+      const core = placeholder.trim();
+      if (core) {
+        queueTranslation(core);
+      }
+    }, [placeholder, queueTranslation, translatePlaceholder]);
 
     return (
       <NativeTextInput

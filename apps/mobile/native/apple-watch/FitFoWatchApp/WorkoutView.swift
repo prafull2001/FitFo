@@ -1,4 +1,5 @@
 import SwiftUI
+import WatchKit
 
 struct WorkoutView: View {
   @ObservedObject var connectivity: WatchConnectivityManager
@@ -27,8 +28,12 @@ struct WorkoutView: View {
     }
     .task(id: snapshot?.sessionId) {
       seedInputs()
+      // A session restored/joined mid-rest should show the countdown right away.
+      syncRest(fromMs: snapshot?.restEndAtMs)
       if snapshot != nil && !workout.isRunning {
-        let started = await workout.requestAuthorizationAndStart()
+        let started = await workout.requestAuthorizationAndStart(
+          startedAtMs: snapshot?.startedAtMs
+        )
         if started {
           connectivity.send(.watchWorkoutStarted, payload: [
             "occurredAtMs": Date().timeIntervalSince1970 * 1_000,
@@ -37,6 +42,20 @@ struct WorkoutView: View {
       }
     }
     .onChange(of: snapshot?.currentSetId) { _, _ in seedInputs() }
+    // The phone is authoritative for rest timing: sets logged or rests
+    // adjusted/skipped on the iPhone must drive this screen too.
+    .onChange(of: snapshot?.restEndAtMs) { _, next in
+      syncRest(fromMs: next)
+    }
+    // Mirror phone pause/resume into the HealthKit session so both clocks and
+    // activity credit stay aligned with the workout the athlete actually did.
+    .onChange(of: snapshot?.pausedAtMs) { _, next in
+      if next != nil {
+        if !workout.isPaused { workout.pause() }
+      } else if workout.isPaused {
+        workout.resume()
+      }
+    }
     .onChange(of: workout.heartRate) { _, _ in
       connectivity.sendMetrics(workout.metricsPayload)
     }
@@ -175,6 +194,22 @@ struct WorkoutView: View {
     weight = Double(set?.loggedWeight ?? "") ?? 0
   }
 
+  /// Adopts the phone's rest deadline. `nil` means rest skipped/finished.
+  private func syncRest(fromMs value: Double?) {
+    guard let value else {
+      if restEndAt != nil { restEndAt = nil }
+      return
+    }
+    let target = Date(timeIntervalSince1970: value / 1_000)
+    // Stale past deadlines (e.g. context replayed after the rest elapsed)
+    // must not re-open the rest screen.
+    guard target > Date() else { return }
+    // Keep the optimistic local value when it already agrees with the phone —
+    // avoids a visible jitter each time the echo lands.
+    if let current = restEndAt, abs(current.timeIntervalSince(target)) < 1 { return }
+    restEndAt = target
+  }
+
   private func logSet() {
     guard let exercise, let set else { return }
     connectivity.send(.setLogged, payload: [
@@ -201,7 +236,9 @@ struct WorkoutView: View {
 
   private func skipRest() {
     restEndAt = nil
-    connectivity.send(.restAdjusted, payload: ["restEndAtMs": NSNull()])
+    // WatchConnectivity rejects NSNull (non-plist type) — an omitted key is the
+    // protocol's "rest cleared" signal.
+    connectivity.send(.restAdjusted, payload: [:])
     WKInterfaceDevice.current().play(.click)
   }
 

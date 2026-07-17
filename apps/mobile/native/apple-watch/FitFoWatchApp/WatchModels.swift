@@ -39,13 +39,24 @@ struct WatchWorkoutSnapshot: Codable {
   let exercises: [WatchExerciseSnapshot]
 
   var currentExercise: WatchExerciseSnapshot? {
-    guard let currentExerciseId else { return exercises.first }
-    return exercises.first { $0.id == currentExerciseId }
+    if let currentExerciseId,
+       let match = exercises.first(where: { $0.id == currentExerciseId }) {
+      return match
+    }
+    // A null id from the phone means "all sets complete" — only fall back to
+    // an exercise that still has work, never to an already-finished one.
+    return exercises.first { exercise in
+      exercise.sets.contains { !$0.completed && !$0.skipped }
+    }
   }
 
   var currentSet: WatchSetSnapshot? {
-    guard let currentSetId else { return currentExercise?.sets.first }
-    return currentExercise?.sets.first { $0.id == currentSetId }
+    guard let exercise = currentExercise else { return nil }
+    if let currentSetId,
+       let match = exercise.sets.first(where: { $0.id == currentSetId }) {
+      return match
+    }
+    return exercise.sets.first { !$0.completed && !$0.skipped }
   }
 
   var completedSetCount: Int {

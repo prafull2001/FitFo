@@ -33,21 +33,29 @@ export function buildWorkoutEnergySummary(input: {
   activeDurationSeconds: number;
   bodyWeightLbs?: number | null;
   exercises?: readonly ActiveExercisePreview[];
+  /** Kcal actually measured by a device (Apple Watch); overrides the estimate. */
+  measuredActiveCaloriesKcal?: number | null;
 }): WorkoutEnergySummary | null {
-  const baseActive = estimateStrengthWorkoutCaloriesKcal(
-    input.activeDurationSeconds,
-    input.bodyWeightLbs,
-  );
-  if (baseActive == null) {
-    return null;
+  const measured = input.measuredActiveCaloriesKcal;
+  let activeCaloriesKcal: number;
+  if (measured != null && Number.isFinite(measured) && measured > 0) {
+    activeCaloriesKcal = Math.max(1, Math.round(measured));
+  } else {
+    const baseActive = estimateStrengthWorkoutCaloriesKcal(
+      input.activeDurationSeconds,
+      input.bodyWeightLbs,
+    );
+    if (baseActive == null) {
+      return null;
+    }
+
+    const volumeLbs = input.exercises ? getCompletedWorkoutVolume([...input.exercises]) : 0;
+    const completedSets = input.exercises ? countCompletedSets(input.exercises) : 0;
+
+    const volumeBoost =
+      volumeLbs > 0 ? Math.min(0.28, volumeLbs / 45_000) : completedSets > 0 ? 0.04 : 0;
+    activeCaloriesKcal = Math.max(1, Math.round(baseActive * (1 + volumeBoost)));
   }
-
-  const volumeLbs = input.exercises ? getCompletedWorkoutVolume(input.exercises) : 0;
-  const completedSets = input.exercises ? countCompletedSets(input.exercises) : 0;
-
-  const volumeBoost =
-    volumeLbs > 0 ? Math.min(0.28, volumeLbs / 45_000) : completedSets > 0 ? 0.04 : 0;
-  const activeCaloriesKcal = Math.max(1, Math.round(baseActive * (1 + volumeBoost)));
 
   const intensityFactor =
     activeCaloriesKcal >= 420 ? 0.12 : activeCaloriesKcal >= 260 ? 0.1 : activeCaloriesKcal >= 140 ? 0.08 : 0.06;

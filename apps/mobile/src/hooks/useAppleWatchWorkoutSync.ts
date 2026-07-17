@@ -16,8 +16,33 @@ interface UseAppleWatchWorkoutSyncInput {
   onDiscard: () => void;
 }
 
+export function appleWatchSessionIdFor(
+  userId: string | null,
+  startedAt: number,
+): string {
+  return `${userId?.trim() || "local"}:${startedAt}`;
+}
+
 function watchSessionId(session: ActiveSessionPreview, userId: string | null): string {
-  return `${userId?.trim() || "local"}:${session.startedAt}`;
+  return appleWatchSessionIdFor(userId, session.startedAt);
+}
+
+/**
+ * Why a session ended, keyed by watch sessionId. The watch uses this to decide
+ * whether to SAVE its HealthKit recording ("finished") or discard it — without
+ * it, finishing on the phone silently destroyed the watch's workout data.
+ */
+const sessionOutcomes = new Map<string, "finished" | "discarded">();
+
+export function markAppleWatchSessionOutcome(
+  sessionId: string,
+  outcome: "finished" | "discarded",
+): void {
+  sessionOutcomes.set(sessionId, outcome);
+  if (sessionOutcomes.size > 8) {
+    const oldest = sessionOutcomes.keys().next().value;
+    if (typeof oldest === "string") sessionOutcomes.delete(oldest);
+  }
 }
 
 /**
@@ -57,6 +82,27 @@ export function useAppleWatchWorkoutSync({
         setLiveMetrics(event.metrics);
         return;
       }
+      // A snapshot pushed while WCSession was still activating (or the watch
+      // unpaired) is silently dropped — re-push when the link comes up so the
+      // watch learns about the workout without waiting for the next mutation.
+      if (
+        event.kind === "activation" ||
+        (event.kind === "reachability" && event.reachable)
+      ) {
+        const current = sessionRef.current;
+        if (!current) return;
+        revisionRef.current += 1;
+        void AppleWatchBridge.updateSnapshot(
+          buildAppleWatchSnapshot({
+            session: current,
+            sessionId: watchSessionId(current, userIdRef.current),
+            revision: revisionRef.current,
+            ownership: current.appleHealthWorkoutOwner ?? "iphone",
+            restEndAtMs: current.restEndAtMs ?? null,
+          }),
+        );
+        return;
+      }
       if (event.kind !== "command") return;
       const current = sessionRef.current;
       if (!current) return;
@@ -87,8 +133,10 @@ export function useAppleWatchWorkoutSync({
       );
 
       if (result.finishRequested) {
+        markAppleWatchSessionOutcome(currentSessionId, "finished");
         void callbacksRef.current.onFinish(result.session);
       } else if (result.discardRequested) {
+        markAppleWatchSessionOutcome(currentSessionId, "discarded");
         callbacksRef.current.onDiscard();
       } else {
         callbacksRef.current.onSessionChange(result.session);
@@ -103,14 +151,21 @@ export function useAppleWatchWorkoutSync({
       revisionRef.current = 0;
       processedMessageIdsRef.current.clear();
       setLiveMetrics(null);
-      if (previousSessionId) void AppleWatchBridge.clearWorkout(previousSessionId);
+      if (previousSessionId) {
+        const outcome = sessionOutcomes.get(previousSessionId) ?? null;
+        sessionOutcomes.delete(previousSessionId);
+        void AppleWatchBridge.clearWorkout(previousSessionId, outcome);
+      }
       return;
     }
 
     const sessionId = watchSessionId(session, userId);
     if (activeSessionIdRef.current !== sessionId) {
       activeSessionIdRef.current = sessionId;
-      revisionRef.current = 1;
+      // Wall-clock seed: the watch persists the last revision it accepted per
+      // session, so an app relaunch restarting at 1 would have every phone
+      // snapshot rejected as stale until ~N mutations happened.
+      revisionRef.current = Math.max(revisionRef.current + 1, Date.now());
       processedMessageIdsRef.current.clear();
       setLiveMetrics(null);
     } else {

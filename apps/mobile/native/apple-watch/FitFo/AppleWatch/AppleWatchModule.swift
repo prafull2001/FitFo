@@ -29,9 +29,16 @@ final class AppleWatchModule: RCTEventEmitter {
 
   override func supportedEvents() -> [String]! { ["AppleWatchEvent"] }
 
-  override func startObserving() { hasListeners = true }
+  override func startObserving() {
+    hasListeners = true
+    // Drain any watch commands that arrived before JS attached its listener.
+    AppleWatchCoordinator.shared.setDeliveryActive(true)
+  }
 
-  override func stopObserving() { hasListeners = false }
+  override func stopObserving() {
+    hasListeners = false
+    AppleWatchCoordinator.shared.setDeliveryActive(false)
+  }
 
   @objc(getStatus:rejecter:)
   func getStatus(
@@ -70,14 +77,15 @@ final class AppleWatchModule: RCTEventEmitter {
     resolve(nil)
   }
 
-  @objc(clearWorkout:resolver:rejecter:)
+  @objc(clearWorkout:reason:resolver:rejecter:)
   func clearWorkout(
     _ sessionId: String,
+    reason: String?,
     resolver resolve: RCTPromiseResolveBlock,
     rejecter reject: RCTPromiseRejectBlock
   ) {
     do {
-      try AppleWatchCoordinator.shared.clearWorkout(sessionId: sessionId)
+      try AppleWatchCoordinator.shared.clearWorkout(sessionId: sessionId, reason: reason)
       resolve(nil)
     } catch {
       reject("watch_clear_failed", error.localizedDescription, error)

@@ -14,12 +14,10 @@ final class WorkoutManager: NSObject, ObservableObject {
   private let healthStore = HKHealthStore()
   private var session: HKWorkoutSession?
   private var builder: HKLiveWorkoutBuilder?
-  private var heartRateSum = 0.0
-  private var heartRateSamples = 0
   /// Prevents a phone-side clear from discarding an in-flight HealthKit save.
   private var isFinishing = false
 
-  func requestAuthorizationAndStart() async -> Bool {
+  func requestAuthorizationAndStart(startedAtMs: Double? = nil) async -> Bool {
     guard HKHealthStore.isHealthDataAvailable() else { return false }
     if session != nil { return true }
     let heartRateType = HKQuantityType.quantityType(forIdentifier: .heartRate)!
@@ -29,7 +27,7 @@ final class WorkoutManager: NSObject, ObservableObject {
 
     do {
       try await healthStore.requestAuthorization(toShare: share, read: read)
-      try startWorkout()
+      try startWorkout(startedAtMs: startedAtMs)
       return true
     } catch {
       lastError = error.localizedDescription
@@ -37,7 +35,38 @@ final class WorkoutManager: NSObject, ObservableObject {
     }
   }
 
-  private func startWorkout() throws {
+  /// Re-attaches a HealthKit session orphaned by a watch-app kill mid-workout,
+  /// so relaunch continues the same recording instead of starting a second one.
+  func recoverActiveSessionIfNeeded() {
+    guard HKHealthStore.isHealthDataAvailable(), session == nil else { return }
+    healthStore.recoverActiveWorkoutSession { [weak self] recovered, _ in
+      guard let recovered else { return }
+      Task { @MainActor in self?.adoptRecoveredSession(recovered) }
+    }
+  }
+
+  private func adoptRecoveredSession(_ recovered: HKWorkoutSession) {
+    guard session == nil else {
+      // A new session already started before recovery landed — end the orphan.
+      recovered.end()
+      return
+    }
+    let builder = recovered.associatedWorkoutBuilder()
+    if builder.dataSource == nil {
+      builder.dataSource = HKLiveWorkoutDataSource(
+        healthStore: healthStore,
+        workoutConfiguration: recovered.workoutConfiguration
+      )
+    }
+    recovered.delegate = self
+    builder.delegate = self
+    self.session = recovered
+    self.builder = builder
+    isRunning = recovered.state == .running || recovered.state == .paused
+    isPaused = recovered.state == .paused
+  }
+
+  private func startWorkout(startedAtMs: Double? = nil) throws {
     let configuration = HKWorkoutConfiguration()
     configuration.activityType = .traditionalStrengthTraining
     configuration.locationType = .indoor
@@ -55,14 +84,19 @@ final class WorkoutManager: NSObject, ObservableObject {
     builder.delegate = self
     self.session = session
     self.builder = builder
-    heartRateSum = 0
-    heartRateSamples = 0
     averageHeartRate = 0
     maxHeartRate = 0
     heartRate = 0
     activeCalories = 0
 
-    let start = Date()
+    // Credit the workout from when it actually began on the phone (clamped so a
+    // bad clock or stale snapshot can't fabricate hours of history).
+    let now = Date()
+    var start = now
+    if let startedAtMs {
+      let phoneStart = Date(timeIntervalSince1970: startedAtMs / 1_000)
+      start = min(now, max(phoneStart, now.addingTimeInterval(-6 * 3_600)))
+    }
     session.startActivity(with: start)
     builder.beginCollection(withStart: start) { [weak self] _, error in
       if let error {
@@ -138,26 +172,31 @@ final class WorkoutManager: NSObject, ObservableObject {
   }
 
   var metricsPayload: [String: Any] {
-    [
+    // WatchConnectivity payloads must be plist types — NSNull would make every
+    // send fail with payloadUnsupportedTypes, so absent metrics omit the key.
+    var payload: [String: Any] = [
       "heartRateBpm": heartRate,
-      "averageHeartRateBpm": averageHeartRate > 0 ? averageHeartRate : NSNull(),
-      "maxHeartRateBpm": maxHeartRate > 0 ? maxHeartRate : NSNull(),
       "activeCaloriesKcal": activeCalories,
     ]
+    if averageHeartRate > 0 { payload["averageHeartRateBpm"] = averageHeartRate }
+    if maxHeartRate > 0 { payload["maxHeartRateBpm"] = maxHeartRate }
+    return payload
   }
 
   private func updateStatistics(_ statistics: HKStatistics) {
     switch statistics.quantityType {
     case HKQuantityType.quantityType(forIdentifier: .heartRate):
-      let bpm = statistics.mostRecentQuantity()?.doubleValue(
-        for: HKUnit.count().unitDivided(by: .minute())
-      ) ?? heartRate
-      heartRate = bpm
-      if bpm > 0 {
-        heartRateSum += bpm
-        heartRateSamples += 1
-        averageHeartRate = heartRateSum / Double(heartRateSamples)
-        maxHeartRate = max(maxHeartRate, bpm)
+      let bpmUnit = HKUnit.count().unitDivided(by: .minute())
+      if let recent = statistics.mostRecentQuantity()?.doubleValue(for: bpmUnit) {
+        heartRate = recent
+      }
+      // HealthKit's own statistics are time-weighted — more accurate than
+      // averaging delegate callbacks, which over-weights bursts of samples.
+      if let avg = statistics.averageQuantity()?.doubleValue(for: bpmUnit), avg > 0 {
+        averageHeartRate = avg
+      }
+      if let peak = statistics.maximumQuantity()?.doubleValue(for: bpmUnit), peak > 0 {
+        maxHeartRate = peak
       }
     case HKQuantityType.quantityType(forIdentifier: .activeEnergyBurned):
       activeCalories = statistics.sumQuantity()?.doubleValue(for: .kilocalorie()) ?? activeCalories

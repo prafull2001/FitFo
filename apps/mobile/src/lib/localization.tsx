@@ -105,7 +105,10 @@ interface LocalizationContextValue {
     targetLanguage?: string,
   ) => Promise<boolean>;
   setLanguage: (language: string) => Promise<void>;
+  /** Pure lookup — safe to call during render. */
   translateString: (source: string) => string;
+  /** Queue a missing translation fetch — call from effects, not render. */
+  queueTranslation: (source: string) => void;
 }
 
 const defaultLocalization: LocalizationContextValue = {
@@ -116,6 +119,7 @@ const defaultLocalization: LocalizationContextValue = {
   preloadTranslations: async () => true,
   setLanguage: async () => undefined,
   translateString: (source) => source,
+  queueTranslation: () => undefined,
 };
 
 const LocalizationContext =
@@ -759,9 +763,14 @@ export function LocalizationProvider({ children }: { children: ReactNode }) {
     }
 
     if (language === "en") {
+      const hadNonEnglishCache =
+        cacheLanguageRef.current !== "en" ||
+        Object.keys(cacheRef.current).length > 0;
       cacheLanguageRef.current = "en";
       cacheRef.current = {};
-      setCacheVersion((version) => version + 1);
+      if (hadNonEnglishCache) {
+        setCacheVersion((version) => version + 1);
+      }
       return () => {
         alive = false;
       };
@@ -991,10 +1000,16 @@ export function LocalizationProvider({ children }: { children: ReactNode }) {
       if (cacheLanguageRef.current === language && cached) {
         return cached;
       }
-      requestTranslation(source);
       return source;
     },
-    [cacheVersion, language, requestTranslation],
+    [cacheVersion, language],
+  );
+
+  const queueTranslation = useCallback(
+    (source: string) => {
+      requestTranslation(source);
+    },
+    [requestTranslation],
   );
 
   const setLanguage = useCallback(async (nextLanguage: string) => {
@@ -1035,6 +1050,7 @@ export function LocalizationProvider({ children }: { children: ReactNode }) {
       preloadTranslations,
       setLanguage,
       translateString,
+      queueTranslation,
     }),
     [
       cacheVersion,
@@ -1044,6 +1060,7 @@ export function LocalizationProvider({ children }: { children: ReactNode }) {
       preloadTranslations,
       setLanguage,
       translateString,
+      queueTranslation,
     ],
   );
 

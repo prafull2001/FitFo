@@ -21,7 +21,7 @@ interface AppleWatchNativeModule {
   }>;
   updateSnapshot(snapshot: AppleWatchWorkoutSnapshot): Promise<{ queued: boolean }>;
   acknowledgeCommand(messageId: string, revision: number): Promise<void>;
-  clearWorkout(sessionId: string): Promise<void>;
+  clearWorkout(sessionId: string, reason: string | null): Promise<void>;
   addListener(eventName: string): void;
   removeListeners(count: number): void;
 }
@@ -114,8 +114,16 @@ export const AppleWatchBridge = {
     await native?.acknowledgeCommand(messageId, revision);
   },
 
-  async clearWorkout(sessionId: string): Promise<void> {
-    await native?.clearWorkout(sessionId);
+  /**
+   * Tears down the watch-side session. The reason decides what happens to the
+   * HealthKit workout the watch recorded: "finished" saves it, "discarded"
+   * (or unknown) throws it away.
+   */
+  async clearWorkout(
+    sessionId: string,
+    reason: "finished" | "discarded" | null = null,
+  ): Promise<void> {
+    await native?.clearWorkout(sessionId, reason);
   },
 
   subscribe(listener: (event: AppleWatchBridgeEvent) => void): () => void {

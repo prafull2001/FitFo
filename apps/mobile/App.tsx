@@ -129,7 +129,11 @@ import { useFriends } from "./src/hooks/useFriends";
 import { useFriendRequests } from "./src/hooks/useFriendRequests";
 import { useFriendChallenges } from "./src/hooks/useFriendChallenges";
 import { useAppVersionGate } from "./src/hooks/useAppVersionGate";
-import { useAppleWatchWorkoutSync } from "./src/hooks/useAppleWatchWorkoutSync";
+import {
+  appleWatchSessionIdFor,
+  markAppleWatchSessionOutcome,
+  useAppleWatchWorkoutSync,
+} from "./src/hooks/useAppleWatchWorkoutSync";
 import {
   extractIngestibleUrlFromSharePayload,
   useSharedIngestUrl,
@@ -6777,6 +6781,15 @@ export default function App() {
         void markHubTourComplete();
       }
 
+      // The watch must SAVE its HealthKit recording for a phone-side finish —
+      // mark the outcome before the session teardown triggers the clear.
+      if (session) {
+        markAppleWatchSessionOutcome(
+          appleWatchSessionIdFor(currentUser?.id ?? null, session.startedAt),
+          "finished",
+        );
+      }
+
       // Drop the in-memory session before awaiting clear so background flushes
       // cannot rewrite disk after discard/finish.
       activeSessionRef.current = null;
@@ -6862,6 +6875,7 @@ export default function App() {
         activeDurationSeconds,
         bodyWeightLbs,
         exercises: session.exercises,
+        measuredActiveCaloriesKcal: session.watchMetrics?.activeCaloriesKcal ?? null,
       });
 
       const optimisticId = `optimistic-${session.startedAt}`;
@@ -8728,6 +8742,11 @@ export default function App() {
 
     const discardedCoachKey = String(activeSession.startedAt);
     const userId = currentUser?.id;
+    // Explicit discard: the watch should throw away its HealthKit recording.
+    markAppleWatchSessionOutcome(
+      appleWatchSessionIdFor(userId ?? null, activeSession.startedAt),
+      "discarded",
+    );
     activeSessionRef.current = null;
     setActiveSession(null);
     setIsActiveWorkoutVisible(false);

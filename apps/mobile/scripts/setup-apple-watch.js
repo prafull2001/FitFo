@@ -235,6 +235,9 @@ function applyWatchBuildSettings(project, watchTarget, bundleId, team, versions)
     settings.FITFO_COMPANION_BUNDLE_IDENTIFIER = `"${bundleId}"`;
     delete settings.INFOPLIST_FILE;
     settings.GENERATE_INFOPLIST_FILE = "YES";
+    // Marks the bundle as a watchOS app — Xcode's watch templates always set
+    // this, and without it the built product may not be recognized as one.
+    settings.INFOPLIST_KEY_WKApplication = "YES";
     settings.INFOPLIST_KEY_CFBundleDisplayName = '"FitFo"';
     settings.INFOPLIST_KEY_NSHealthShareUsageDescription =
       '"FitFo reads heart rate and active energy during workouts on Apple Watch."';
@@ -318,7 +321,14 @@ function mainTargetUuid(project) {
   return mainTarget.uuid;
 }
 
-function main() {
+/**
+ * Embeds the watch companion. When Expo's `withXcodeProject` mod invokes this,
+ * it MUST pass its in-memory project (`cfg.modResults`): the base mod re-writes
+ * that instance to disk after plugins run, so any pbxproj this script parsed
+ * and wrote itself would be silently clobbered — producing builds with no
+ * watch target after `expo prebuild --clean`.
+ */
+function main(existingProject) {
   if (!fs.existsSync(IOS_DIR)) {
     throw new Error(`Missing generated iOS project at ${IOS_DIR}. Run Expo prebuild first.`);
   }
@@ -337,8 +347,11 @@ function main() {
     );
   }
 
-  const project = xcode.project(projectPath);
-  project.parseSync();
+  let project = existingProject;
+  if (!project) {
+    project = xcode.project(projectPath);
+    project.parseSync();
+  }
   const mainTarget = findTargetByName(project, MAIN_TARGET_NAME);
   if (!mainTarget) throw new Error(`Could not find ${MAIN_TARGET_NAME} target.`);
 
@@ -349,7 +362,11 @@ function main() {
   };
   addHostSources(project, mainTarget);
   ensureWatchTarget(project, bundleId, developmentTeam(project), versions);
-  fs.writeFileSync(projectPath, project.writeSync());
+  if (!existingProject) {
+    // CLI invocation owns the write; under Expo the xcodeproj base mod
+    // persists the shared instance itself after all plugins finish.
+    fs.writeFileSync(projectPath, project.writeSync());
+  }
   log(`Done. ${WATCH_TARGET_NAME} is embedded in the existing ${MAIN_TARGET_NAME} archive.`);
 }
 
