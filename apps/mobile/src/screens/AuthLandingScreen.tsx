@@ -474,6 +474,8 @@ export function AuthLandingScreen({
       : null,
   );
   const [isThemeModalVisible, setIsThemeModalVisible] = useState(false);
+  const [authValidationError, setAuthValidationError] = useState<string | null>(null);
+  const [findAccountSignInChosen, setFindAccountSignInChosen] = useState(false);
   const [communityUserCount, setCommunityUserCount] = useState(
     COMMUNITY_COUNT_FALLBACK,
   );
@@ -493,6 +495,10 @@ export function AuthLandingScreen({
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    setAuthValidationError(null);
+  }, [authEmail, authUsername, authPassword, credentialMethod, authMode]);
 
   useEffect(() => { setFullName(initialFullName ?? ""); }, [initialFullName]);
   useEffect(() => {
@@ -727,11 +733,18 @@ export function AuthLandingScreen({
     !(isReviewMode && !isReviewAuthSlide) && (showEmailFind || showEmailReset);
 
   const openFindAccount = useCallback(() => {
+    setFindAccountSignInChosen(false);
     setCredentialMethod("email");
     setEmailAuthStep("find");
     setAuthPassword("");
     setResetPassword("");
     setResetPasswordConfirm("");
+    onClearPasswordResetToken?.();
+  }, [onClearPasswordResetToken]);
+
+  const handleFindAccountSignInChoice = useCallback(() => {
+    setFindAccountSignInChosen(true);
+    setEmailAuthStep("signin");
     onClearPasswordResetToken?.();
   }, [onClearPasswordResetToken]);
 
@@ -759,9 +772,17 @@ export function AuthLandingScreen({
     onChangeIndex(AUTH_SLIDE_INDEX);
   }, [onChangeIndex, passwordResetToken]);
 
+  const relaxedLoginSubmit =
+    findAccountSignInChosen &&
+    authMode === "login" &&
+    !showEmailFind &&
+    !showEmailReset;
+
   const canSubmit = isReviewMode && !isReviewAuthSlide
     ? !isSubmitting
-    : showEmailFind
+    : relaxedLoginSubmit
+      ? !isSubmitting && !isPasswordSubmitting
+      : showEmailFind
       ? false
       : showEmailReset
         ? Boolean(
@@ -1024,6 +1045,7 @@ export function AuthLandingScreen({
 
   const handleAuthBack = () => {
     if (showEmailFind || showEmailReset) {
+      setFindAccountSignInChosen(false);
       setEmailAuthStep("signin");
       setResetPassword("");
       setResetPasswordConfirm("");
@@ -1120,6 +1142,49 @@ export function AuthLandingScreen({
       onCompleteReview();
       return;
     }
+    if (!canSubmit) {
+      if (
+        authMode === "login" &&
+        !showEmailFind &&
+        !showEmailReset &&
+        (credentialMethod === "email" || credentialMethod === "username") &&
+        !isSubmitting &&
+        !isPasswordSubmitting &&
+        !isPasswordResetSubmitting
+      ) {
+        setAuthValidationError(
+          "Enter a valid email and password or username and password.",
+        );
+      }
+      return;
+    }
+    if (
+      relaxedLoginSubmit &&
+      credentialMethod === "email" &&
+      (!EMAIL_RE.test(authEmail.trim().toLowerCase()) || authPassword.length === 0)
+    ) {
+      setAuthValidationError(
+        "Enter a valid email and password or username and password.",
+      );
+      return;
+    }
+    if (
+      relaxedLoginSubmit &&
+      credentialMethod === "username" &&
+      (cleanAuthUsername.length < 3 || authPassword.length === 0)
+    ) {
+      setAuthValidationError(
+        "Enter a valid email and password or username and password.",
+      );
+      return;
+    }
+    if (relaxedLoginSubmit && credentialMethod === "phone") {
+      if (!phoneNumber.trim() || phoneValidationMessage(phoneNumber, phoneCountryCode)) {
+        setAuthValidationError("Enter a valid phone number.");
+        return;
+      }
+    }
+    setAuthValidationError(null);
     if (showEmailFind) {
       return;
     }
@@ -1747,21 +1812,22 @@ export function AuthLandingScreen({
                     }
                     onAppleSignIn={onAppleSignIn}
                     onBack={() => {
+                      setFindAccountSignInChosen(false);
                       setEmailAuthStep("signin");
                       onClearPasswordResetToken?.();
                     }}
                     onGoogleSignIn={onGoogleSignIn}
                     onUseEmailPassword={(email) => {
+                      handleFindAccountSignInChoice();
                       setCredentialMethod("email");
-                      setEmailAuthStep("signin");
                       if (email) {
                         setAuthEmail(email);
                       }
                       setAuthPassword("");
                     }}
                     onUsePhoneOtp={(phoneLocal, countryCode) => {
+                      handleFindAccountSignInChoice();
                       setCredentialMethod("phone");
-                      setEmailAuthStep("signin");
                       if (phoneLocal) {
                         setPhoneNumber(phoneLocal);
                       }
@@ -1770,8 +1836,8 @@ export function AuthLandingScreen({
                       }
                     }}
                     onUseUsernamePassword={(username) => {
+                      handleFindAccountSignInChoice();
                       setCredentialMethod("username");
-                      setEmailAuthStep("signin");
                       if (username) {
                         setAuthUsername(normalizeUsernameInput(username));
                       }
@@ -1961,9 +2027,9 @@ export function AuthLandingScreen({
                     <Text style={styles.noticeText}>{notice}</Text>
                   </View>
                 ) : null}
-                {error ? (
+                {error || authValidationError ? (
                   <View style={styles.errorCard}>
-                    <Text style={styles.errorText}>{error}</Text>
+                    <Text style={styles.errorText}>{error || authValidationError}</Text>
                   </View>
                 ) : null}
 
@@ -1986,12 +2052,12 @@ export function AuthLandingScreen({
                 ) : null}
 
                 <Pressable
-                  disabled={!canSubmit}
+                  accessibilityState={{ disabled: !canSubmit }}
                   onPress={handleSubmit}
                   style={({ pressed }) => [
                     styles.submitBtn,
                     !canSubmit && styles.submitBtnDisabled,
-                    pressed && styles.pressed,
+                    pressed && canSubmit && styles.pressed,
                   ]}
                 >
                   {isSubmitting || isPasswordSubmitting || isPasswordResetSubmitting ? (
