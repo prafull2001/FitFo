@@ -1,5 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
-import { Linking, Pressable, StyleSheet, View } from "react-native";
+import { Linking, Platform, Pressable, StyleSheet, View } from "react-native";
 import { Text } from "./LocalizedText";
 import { F } from "../lib/fonts";
 import {
@@ -8,6 +8,7 @@ import {
   submitAppErrorReport,
   type LivePublicStatus,
 } from "../lib/appErrorReport";
+import { getStoreUpdateUrl } from "../lib/storeUrls";
 
 const STATUS_PAGE_URL = "https://fitfo.app/status";
 
@@ -77,6 +78,11 @@ export class RootErrorBoundary extends Component<
     void Linking.openURL(this.state.liveStatus?.status_url || STATUS_PAGE_URL);
   };
 
+  private openAppUpdate = () => {
+    const platform = Platform.OS === "android" ? "android" : "ios";
+    void Linking.openURL(getStoreUpdateUrl(platform));
+  };
+
   render() {
     if (this.state.error) {
       const status = this.state.liveStatus?.overall_status;
@@ -84,8 +90,8 @@ export class RootErrorBoundary extends Component<
         <View style={styles.container}>
           <Text style={styles.title}>Something went wrong</Text>
           <Text style={styles.body}>
-            Fitfo hit an unexpected error while loading. Try again, or reinstall from
-            TestFlight if this keeps happening.
+            FitFo hit an unexpected error while loading. Try again, or update to the
+            latest version of the app. That often fixes it.
           </Text>
 
           <Pressable
@@ -118,6 +124,19 @@ export class RootErrorBoundary extends Component<
 
             <Pressable
               accessibilityRole="button"
+              onPress={this.openAppUpdate}
+              disabled={this.state.notifying}
+              style={({ pressed }) => [
+                styles.secondaryButton,
+                pressed ? styles.buttonPressed : null,
+                this.state.notifying ? styles.buttonDisabled : null,
+              ]}
+            >
+              <Text style={styles.secondaryButtonText}>Update app</Text>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
               onPress={() => void this.handleRetryAndNotify()}
               disabled={this.state.notifying}
               style={({ pressed }) => [
@@ -140,8 +159,8 @@ export class RootErrorBoundary extends Component<
             </Text>
           ) : (
             <Text style={styles.hint}>
-              Notify support sends device, app version, and area automatically — no extra
-              steps.
+              Still stuck after updating? Notify support sends device, app version, and
+              area automatically.
             </Text>
           )}
         </View>
