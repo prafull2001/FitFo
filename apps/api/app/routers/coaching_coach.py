@@ -18,6 +18,7 @@ from app.services import (
     coaching_client,
     coaching_cohort,
     coaching_creator_brain,
+    coaching_marketing_batches,
     coaching_nutrition_service,
     coaching_program_notes,
     coaching_nurture_drafts,
@@ -35,6 +36,7 @@ from app.services import (
 from app.services.coaching_auth import hash_password, require_coach
 from app.services.coaching_db import SupabaseNotConfiguredError, get_coaching_supabase
 from app.services.rate_limit import coach_suggest_reply_limiter, nutrition_media_limiter
+from app.services.schema_migrations import is_missing_table_error, missing_table_http_detail
 
 _LOG = logging.getLogger(__name__)
 
@@ -894,6 +896,171 @@ async def analyze_marketing_meal_photo(
             status_code=400,
             detail=f"Could not analyze that photo: {exc}",
         ) from exc
+
+
+class MarketingBatchPrefsIn(BaseModel):
+    note: Optional[str] = None
+    show_portions: Optional[bool] = None
+    overlay_style: Optional[str] = None
+
+
+class MarketingSlidePatchIn(BaseModel):
+    meal_name: Optional[str] = None
+    calories: Optional[int] = None
+    protein_g: Optional[int] = None
+    carbs_g: Optional[int] = None
+    fat_g: Optional[int] = None
+    portions: Optional[List[Dict[str, Any]]] = None
+    items: Optional[List[Dict[str, Any]]] = None
+
+
+def _marketing_http_exc(exc: BaseException) -> HTTPException:
+    if is_missing_table_error(exc, "coaching_marketing_batches"):
+        return HTTPException(
+            status_code=503,
+            detail=missing_table_http_detail(
+                "coaching_marketing_batches",
+                "165_coaching_marketing_batches.sql",
+            ),
+        )
+    if isinstance(exc, coaching_marketing_batches.MarketingBatchError):
+        return HTTPException(status_code=400, detail=str(exc))
+    if isinstance(exc, SupabaseNotConfiguredError):
+        return HTTPException(status_code=503, detail=str(exc))
+    return HTTPException(status_code=400, detail=f"Marketing materials error: {exc}")
+
+
+@router.get("/me/marketing/batch")
+def get_marketing_batch(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]:
+    """Load the saved materials draft for this coach (empty when none)."""
+    try:
+        batch = coaching_marketing_batches.get_current_batch(str(coach["id"]))
+        return {"ok": True, "batch": batch}
+    except Exception as exc:
+        raise _marketing_http_exc(exc) from exc
+
+
+@router.post("/me/marketing/batch")
+async def save_marketing_batch(
+    slides_json: str = Form(...),
+    note: Optional[str] = Form(default=""),
+    show_portions: Optional[str] = Form(default="true"),
+    overlay_style: Optional[str] = Form(default="sleek"),
+    meal_photos: Optional[List[UploadFile]] = File(default=None),
+    note_photos: Optional[List[UploadFile]] = File(default=None),
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Replace the draft with meal photos + analyzed macros (+ optional note photos)."""
+    import json
+
+    try:
+        parsed = json.loads(slides_json or "[]")
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=400, detail="Invalid slides payload.") from exc
+    if not isinstance(parsed, list):
+        raise HTTPException(status_code=400, detail="Invalid slides payload.")
+
+    meals = list(meal_photos or [])[: coaching_marketing_batches.MAX_MEAL_PHOTOS]
+    if not meals:
+        raise HTTPException(status_code=400, detail="Add at least one meal photo.")
+    if len(parsed) < len(meals):
+        raise HTTPException(status_code=400, detail="slides_json must match meal photos.")
+
+    meal_images: List[tuple[bytes, Dict[str, Any]]] = []
+    for i, upload in enumerate(meals):
+        raw = await upload.read()
+        meta = parsed[i] if isinstance(parsed[i], dict) else {}
+        meal_images.append((raw, meta))
+
+    note_images: List[bytes] = []
+    for upload in (note_photos or [])[: coaching_marketing_batches.MAX_NOTE_PHOTOS]:
+        raw = await upload.read()
+        if raw:
+            note_images.append(raw)
+
+    show = str(show_portions or "true").strip().lower() not in ("0", "false", "no")
+    try:
+        batch = coaching_marketing_batches.replace_draft_batch(
+            str(coach["id"]),
+            note=note or "",
+            show_portions=show,
+            overlay_style=overlay_style or "sleek",
+            meal_images=meal_images,
+            note_images=note_images,
+        )
+        return {"ok": True, "batch": batch}
+    except Exception as exc:
+        raise _marketing_http_exc(exc) from exc
+
+
+@router.patch("/me/marketing/batch")
+def patch_marketing_batch(
+    body: MarketingBatchPrefsIn,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Update shared draft prefs (note text, style, portions toggle)."""
+    try:
+        batch = coaching_marketing_batches.update_batch_prefs(
+            str(coach["id"]),
+            note=body.note,
+            show_portions=body.show_portions,
+            overlay_style=body.overlay_style,
+        )
+        return {"ok": True, "batch": batch}
+    except Exception as exc:
+        raise _marketing_http_exc(exc) from exc
+
+
+@router.patch("/me/marketing/batch/slides/{slide_id}")
+def patch_marketing_slide(
+    slide_id: str,
+    body: MarketingSlidePatchIn,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Persist edits for one slide (macros / portions)."""
+    try:
+        batch = coaching_marketing_batches.update_slide(
+            str(coach["id"]),
+            slide_id,
+            meal_name=body.meal_name,
+            calories=body.calories,
+            protein_g=body.protein_g,
+            carbs_g=body.carbs_g,
+            fat_g=body.fat_g,
+            portions=body.portions,
+            items=body.items,
+        )
+        return {"ok": True, "batch": batch}
+    except Exception as exc:
+        raise _marketing_http_exc(exc) from exc
+
+
+@router.put("/me/marketing/batch/note-photos")
+async def put_marketing_note_photos(
+    note_photos: Optional[List[UploadFile]] = File(default=None),
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Replace note photos on the current draft."""
+    note_images: List[bytes] = []
+    for upload in (note_photos or [])[: coaching_marketing_batches.MAX_NOTE_PHOTOS]:
+        raw = await upload.read()
+        if raw:
+            note_images.append(raw)
+    try:
+        batch = coaching_marketing_batches.replace_note_photos(str(coach["id"]), note_images)
+        return {"ok": True, "batch": batch}
+    except Exception as exc:
+        raise _marketing_http_exc(exc) from exc
+
+
+@router.delete("/me/marketing/batch")
+def delete_marketing_batch(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]:
+    """Clear the active materials draft (New batch)."""
+    try:
+        coaching_marketing_batches.clear_draft(str(coach["id"]))
+        return {"ok": True, "batch": None}
+    except Exception as exc:
+        raise _marketing_http_exc(exc) from exc
 
 
 def _patch_public_profile_field(coach_id: str, **fields: Any) -> Dict[str, Any]:

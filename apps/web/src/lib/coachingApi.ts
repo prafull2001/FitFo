@@ -2648,6 +2648,182 @@ export async function analyzeMarketingMealPhoto(
   return data.result;
 }
 
+export type MarketingBatchNotePhoto = {
+  id: string;
+  sort_index: number;
+  photo_url: string;
+  content_type?: string | null;
+};
+
+export type MarketingBatchSlide = {
+  id: string;
+  sort_index: number;
+  meal_photo_url: string;
+  meal_name: string;
+  calories: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+  portions: Array<{ name?: string; amount?: string; unit?: string }>;
+  items: MarketingMealMacroItem[];
+};
+
+export type MarketingBatch = {
+  id: string;
+  coach_id: string;
+  status: string;
+  note: string;
+  show_portions: boolean;
+  overlay_style: "sleek" | "stack" | "minimal";
+  updated_at?: string;
+  created_at?: string;
+  note_photos: MarketingBatchNotePhoto[];
+  slides: MarketingBatchSlide[];
+};
+
+async function marketingBatchRequest<T>(
+  path: string,
+  init: RequestInit & { timeoutMs?: number } = {},
+): Promise<T> {
+  const token = getCoachToken();
+  const timeoutMs = init.timeoutMs ?? 60_000;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const { timeoutMs: _t, ...rest } = init;
+  let res: Response;
+  try {
+    res = await fetch(coachingRequestUrl(path), {
+      credentials: "include",
+      ...rest,
+      headers: {
+        ...(token ? { "X-Coach-Token": token } : {}),
+        ...(rest.headers || {}),
+      },
+      signal: controller.signal,
+    });
+  } catch (err) {
+    clearTimeout(timer);
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new CoachingApiError(504, "Request timed out. Try again.");
+    }
+    throw err;
+  }
+  clearTimeout(timer);
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    let message = `HTTP ${res.status}`;
+    try {
+      message = JSON.parse(text).detail || message;
+    } catch {
+      if (text) message = text;
+    }
+    throw new CoachingApiError(res.status, message);
+  }
+  return (await res.json()) as T;
+}
+
+/** Load the saved materials draft for this coach (null when none). */
+export async function getMarketingBatch(): Promise<MarketingBatch | null> {
+  const data = await marketingBatchRequest<{ ok: boolean; batch: MarketingBatch | null }>(
+    "/me/marketing/batch",
+  );
+  return data.batch ?? null;
+}
+
+/** Replace the draft with meal photos + macros (+ optional note photos). */
+export async function saveMarketingBatch(opts: {
+  mealPhotos: File[];
+  notePhotos?: File[];
+  note?: string;
+  showPortions?: boolean;
+  overlayStyle?: "sleek" | "stack" | "minimal";
+  slides: Array<{
+    meal_name: string;
+    calories: number;
+    protein_g: number;
+    carbs_g: number;
+    fat_g: number;
+    portions: Array<{ name: string; amount: string; unit: string }>;
+    items?: MarketingMealMacroItem[];
+  }>;
+}): Promise<MarketingBatch> {
+  const form = new FormData();
+  form.append("slides_json", JSON.stringify(opts.slides));
+  form.append("note", opts.note?.trim() || "");
+  form.append("show_portions", opts.showPortions === false ? "false" : "true");
+  form.append("overlay_style", opts.overlayStyle || "sleek");
+  for (const file of opts.mealPhotos.slice(0, 6)) {
+    form.append("meal_photos", file);
+  }
+  for (const file of (opts.notePhotos ?? []).slice(0, 4)) {
+    form.append("note_photos", file);
+  }
+  const data = await marketingBatchRequest<{ ok: boolean; batch: MarketingBatch }>(
+    "/me/marketing/batch",
+    { method: "POST", body: form, timeoutMs: 180_000 },
+  );
+  return data.batch;
+}
+
+/** Update shared draft prefs. */
+export async function patchMarketingBatch(prefs: {
+  note?: string;
+  show_portions?: boolean;
+  overlay_style?: "sleek" | "stack" | "minimal";
+}): Promise<MarketingBatch> {
+  const data = await marketingBatchRequest<{ ok: boolean; batch: MarketingBatch }>(
+    "/me/marketing/batch",
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(prefs),
+    },
+  );
+  return data.batch;
+}
+
+/** Persist edits for one slide. */
+export async function patchMarketingSlide(
+  slideId: string,
+  patch: {
+    meal_name?: string;
+    calories?: number;
+    protein_g?: number;
+    carbs_g?: number;
+    fat_g?: number;
+    portions?: Array<{ name: string; amount: string; unit: string }>;
+    items?: MarketingMealMacroItem[];
+  },
+): Promise<MarketingBatch> {
+  const data = await marketingBatchRequest<{ ok: boolean; batch: MarketingBatch }>(
+    `/me/marketing/batch/slides/${encodeURIComponent(slideId)}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    },
+  );
+  return data.batch;
+}
+
+/** Replace note photos on the current draft. */
+export async function putMarketingNotePhotos(notePhotos: File[]): Promise<MarketingBatch> {
+  const form = new FormData();
+  for (const file of notePhotos.slice(0, 4)) {
+    form.append("note_photos", file);
+  }
+  const data = await marketingBatchRequest<{ ok: boolean; batch: MarketingBatch }>(
+    "/me/marketing/batch/note-photos",
+    { method: "PUT", body: form, timeoutMs: 120_000 },
+  );
+  return data.batch;
+}
+
+/** Clear the active materials draft. */
+export async function deleteMarketingBatch(): Promise<void> {
+  await marketingBatchRequest<{ ok: boolean }>("/me/marketing/batch", { method: "DELETE" });
+}
+
 /** Upload a sales/VSL video for the coach's public page. */
 export async function uploadCoachVsl(
   file: File,

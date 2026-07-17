@@ -17,6 +17,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   analyzeMarketingMealPhoto,
   CoachingApiError,
+  deleteMarketingBatch,
+  getMarketingBatch,
+  patchMarketingBatch,
+  patchMarketingSlide,
+  putMarketingNotePhotos,
+  saveMarketingBatch,
+  type MarketingBatch,
   type MarketingMealMacroItem,
   type MarketingMealMacros,
 } from "@/lib/coachingApi";
@@ -41,8 +48,11 @@ type OverlayStyle = "sleek" | "stack" | "minimal";
 
 type Slide = {
   id: string;
-  file: File;
+  serverId: string | null;
+  file: File | null;
   previewUrl: string;
+  /** Remote CDN URLs must not be revoked. */
+  previewRemote: boolean;
   macros: MacrosDraft | null;
   portions: PortionDraft[];
   items: MarketingMealMacroItem[];
@@ -152,6 +162,42 @@ async function loadBitmapFromFile(file: File): Promise<ImageBitmap> {
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+async function loadBitmapFromUrl(url: string): Promise<ImageBitmap> {
+  if (typeof createImageBitmap === "function") {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error("Could not load image");
+      const blob = await res.blob();
+      return await createImageBitmap(blob);
+    } catch {
+      // Fall through to <img> decode (handles some CORS/public URL cases).
+    }
+  }
+  const img = await loadImage(url);
+  if (typeof createImageBitmap !== "function") {
+    throw new Error("Could not load image");
+  }
+  return createImageBitmap(img);
+}
+
+async function fileFromUrl(url: string, name: string): Promise<File> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error("Could not load image");
+  const blob = await res.blob();
+  const type = blob.type || "image/jpeg";
+  return new File([blob], name, { type });
+}
+
+function portionsFromServer(
+  portions: Array<{ name?: string; amount?: string; unit?: string }>,
+): PortionDraft[] {
+  return portions.slice(0, 6).map((p) => ({
+    name: (p.name || "Food").trim() || "Food",
+    amount: String(p.amount ?? "").trim(),
+    unit: normalizeUnit(p.unit),
+  }));
 }
 
 async function loadFitFoLogo(): Promise<HTMLImageElement | null> {
@@ -492,10 +538,18 @@ export function MarketingMaterialsPanel({
   const [note, setNote] = useState("");
   const [notePhotos, setNotePhotos] = useState<File[]>([]);
   const [notePreviewUrls, setNotePreviewUrls] = useState<string[]>([]);
+  const [notePreviewsRemote, setNotePreviewsRemote] = useState(false);
+  const notePreviewsRemoteRef = useRef(false);
   const [showPortions, setShowPortions] = useState(true);
   const [style, setStyle] = useState<OverlayStyle>("sleek");
   const [exporting, setExporting] = useState(false);
   const [batchError, setBatchError] = useState<string | null>(null);
+  const [batchId, setBatchId] = useState<string | null>(null);
+  const [loadingBatch, setLoadingBatch] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [saveLabel, setSaveLabel] = useState<string | null>(null);
+  const hydrateDoneRef = useRef(false);
+  const skipAutosaveRef = useRef(true);
 
   const active = slides[activeIndex] ?? null;
   const anyAnalyzing = slides.some((s) => s.analyzing);
@@ -525,7 +579,7 @@ export function MarketingMaterialsPanel({
   const disposeSlides = useCallback(
     (list: Slide[]) => {
       for (const s of list) {
-        URL.revokeObjectURL(s.previewUrl);
+        if (!s.previewRemote) URL.revokeObjectURL(s.previewUrl);
         revokeExportUrl(s.id);
         const bmp = sourcesRef.current.get(s.id);
         if (bmp) {
@@ -538,9 +592,13 @@ export function MarketingMaterialsPanel({
   );
 
   const clearNotePreviews = useCallback(() => {
-    for (const url of notePreviewUrlsRef.current) URL.revokeObjectURL(url);
+    if (!notePreviewsRemoteRef.current) {
+      for (const url of notePreviewUrlsRef.current) URL.revokeObjectURL(url);
+    }
     notePreviewUrlsRef.current = [];
+    notePreviewsRemoteRef.current = false;
     setNotePreviewUrls([]);
+    setNotePreviewsRemote(false);
   }, []);
 
   const slidesRef = useRef(slides);
@@ -576,10 +634,14 @@ export function MarketingMaterialsPanel({
         continue;
       }
       const id = slide.id;
+      const file = slide.file;
+      const url = slide.previewUrl;
       decodingRef.current.add(id);
       void (async () => {
         try {
-          const bitmap = await loadBitmapFromFile(slide.file);
+          const bitmap = file
+            ? await loadBitmapFromFile(file)
+            : await loadBitmapFromUrl(url);
           if (!slidesRef.current.some((s) => s.id === id)) {
             bitmap.close();
             return;
@@ -602,43 +664,217 @@ export function MarketingMaterialsPanel({
     }
   }, [slides, patchSlide]);
 
+  const resolveMealFile = useCallback(async (slide: Slide): Promise<File> => {
+    if (slide.file) return slide.file;
+    return fileFromUrl(slide.previewUrl, `meal-${slide.id}.jpg`);
+  }, []);
+
+  const resolveNoteFiles = useCallback(async (): Promise<File[]> => {
+    if (notePhotos.length > 0) return notePhotos;
+    if (!notePreviewsRemote || notePreviewUrls.length === 0) return [];
+    return Promise.all(
+      notePreviewUrls.map((url, i) => fileFromUrl(url, `note-${i + 1}.jpg`)),
+    );
+  }, [notePhotos, notePreviewsRemote, notePreviewUrls]);
+
   const analyzeSlide = useCallback(
-    async (slide: Slide, sharedNote: string, sharedNotes: File[]) => {
+    async (
+      slide: Slide,
+      sharedNote: string,
+      sharedNotes: File[],
+    ): Promise<Slide | null> => {
       patchSlide(slide.id, { analyzing: true, error: null });
       try {
-        const result = await analyzeMarketingMealPhoto(slide.file, {
+        const mealFile = await resolveMealFile(slide);
+        const result = await analyzeMarketingMealPhoto(mealFile, {
           note: sharedNote || undefined,
           notePhotos: sharedNotes,
         });
         const nextItems = result.items ?? [];
-        patchSlide(slide.id, {
+        const next: Slide = {
+          ...slide,
           analyzing: false,
+          file: mealFile,
           macros: macrosFromResult(result),
           items: nextItems,
           portions: portionsFromItems(nextItems),
           error: null,
+        };
+        patchSlide(slide.id, {
+          analyzing: false,
+          file: mealFile,
+          macros: next.macros,
+          items: nextItems,
+          portions: next.portions,
+          error: null,
         });
+        return next;
       } catch (err) {
         const message =
           err instanceof CoachingApiError
             ? err.message
             : "Could not analyze that photo. Try again.";
         patchSlide(slide.id, { analyzing: false, error: message });
+        return null;
       }
     },
-    [patchSlide],
+    [patchSlide, resolveMealFile],
+  );
+
+  const applyServerBatch = useCallback(
+    (batch: MarketingBatch) => {
+      skipAutosaveRef.current = true;
+      setBatchId(batch.id);
+      setNote(batch.note || "");
+      setShowPortions(batch.show_portions !== false);
+      setStyle(
+        batch.overlay_style === "stack" || batch.overlay_style === "minimal"
+          ? batch.overlay_style
+          : "sleek",
+      );
+
+      const noteUrls = (batch.note_photos || [])
+        .slice()
+        .sort((a, b) => a.sort_index - b.sort_index)
+        .map((n) => n.photo_url)
+        .filter(Boolean);
+      clearNotePreviews();
+      notePreviewUrlsRef.current = noteUrls;
+      notePreviewsRemoteRef.current = true;
+      setNotePreviewUrls(noteUrls);
+      setNotePreviewsRemote(true);
+      setNotePhotos([]);
+
+      setSlides((prev) => {
+        disposeSlides(prev);
+        return (batch.slides || [])
+          .slice()
+          .sort((a, b) => a.sort_index - b.sort_index)
+          .map((s) => ({
+            id: newSlideId(),
+            serverId: s.id,
+            file: null,
+            previewUrl: s.meal_photo_url,
+            previewRemote: true,
+            macros: {
+              mealName: s.meal_name || "Meal",
+              calories: s.calories || 0,
+              protein: s.protein_g || 0,
+              carbs: s.carbs_g || 0,
+              fat: s.fat_g || 0,
+            },
+            portions: portionsFromServer(s.portions || []),
+            items: Array.isArray(s.items) ? s.items : [],
+            exportUrl: null,
+            analyzing: false,
+            composing: false,
+            sourceReady: false,
+            error: null,
+          }));
+      });
+      setActiveIndex(0);
+      setSaveLabel("Loaded saved batch");
+      setTimeout(() => {
+        skipAutosaveRef.current = false;
+      }, 400);
+    },
+    [clearNotePreviews, disposeSlides],
+  );
+
+  // Resume draft across sessions.
+  useEffect(() => {
+    if (hydrateDoneRef.current) return;
+    hydrateDoneRef.current = true;
+    let cancelled = false;
+    void (async () => {
+      setLoadingBatch(true);
+      try {
+        const batch = await getMarketingBatch();
+        if (cancelled) return;
+        if (batch?.slides?.length) {
+          applyServerBatch(batch);
+        } else {
+          skipAutosaveRef.current = false;
+        }
+      } catch (err) {
+        if (!cancelled) {
+          // Missing migration / first visit — stay empty, don't block upload.
+          const msg =
+            err instanceof CoachingApiError ? err.message : "Could not load saved batch.";
+          if (!/migration required/i.test(msg)) {
+            setBatchError(msg);
+          }
+          skipAutosaveRef.current = false;
+        }
+      } finally {
+        if (!cancelled) setLoadingBatch(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [applyServerBatch]);
+
+  const persistFullBatch = useCallback(
+    async (list: Slide[], sharedNote: string, sharedNotes: File[]) => {
+      const ready = list.filter((s) => s.macros && (s.file || s.previewUrl));
+      if (ready.length === 0) return;
+      setSaving(true);
+      try {
+        const mealFiles = await Promise.all(ready.map((s) => resolveMealFile(s)));
+        const batch = await saveMarketingBatch({
+          mealPhotos: mealFiles,
+          notePhotos: sharedNotes,
+          note: sharedNote,
+          showPortions,
+          overlayStyle: style,
+          slides: ready.map((s) => ({
+            meal_name: s.macros!.mealName,
+            calories: s.macros!.calories,
+            protein_g: s.macros!.protein,
+            carbs_g: s.macros!.carbs,
+            fat_g: s.macros!.fat,
+            portions: s.portions,
+            items: s.items,
+          })),
+        });
+        setBatchId(batch.id);
+        setSlides((prev) =>
+          prev.map((s, i) => {
+            const serverSlide = batch.slides[i];
+            return serverSlide ? { ...s, serverId: serverSlide.id } : s;
+          }),
+        );
+        setSaveLabel("Saved for your team");
+      } catch (err) {
+        const message =
+          err instanceof CoachingApiError
+            ? err.message
+            : "Could not save batch. Edits stay on this device until save works.";
+        setBatchError(message);
+      } finally {
+        setSaving(false);
+      }
+    },
+    [resolveMealFile, showPortions, style],
   );
 
   const reset = useCallback(() => {
+    void deleteMarketingBatch().catch(() => {
+      // Best-effort; local clear still proceeds.
+    });
     setSlides((prev) => {
       disposeSlides(prev);
       return [];
     });
     setActiveIndex(0);
     setBatchError(null);
+    setBatchId(null);
     setNote("");
     setNotePhotos([]);
     clearNotePreviews();
+    setSaveLabel(null);
+    skipAutosaveRef.current = false;
     if (mealFileRef.current) mealFileRef.current.value = "";
     if (noteFileRef.current) noteFileRef.current.value = "";
   }, [disposeSlides, clearNotePreviews]);
@@ -658,16 +894,20 @@ export function MarketingMaterialsPanel({
       setBatchError(null);
     }
 
+    skipAutosaveRef.current = true;
     setSlides((prev) => {
       disposeSlides(prev);
       return [];
     });
     setActiveIndex(0);
+    setBatchId(null);
 
     const created: Slide[] = images.map((file) => ({
       id: newSlideId(),
+      serverId: null,
       file,
       previewUrl: URL.createObjectURL(file),
+      previewRemote: false,
       macros: null,
       portions: [],
       items: [],
@@ -679,8 +919,14 @@ export function MarketingMaterialsPanel({
     }));
     setSlides(created);
 
-    // Analyze in parallel (rate limit allows a full batch of 6).
-    await Promise.all(created.map((slide) => analyzeSlide(slide, note, notePhotos)));
+    const notesForAnalyze = await resolveNoteFiles();
+    const analyzed = (
+      await Promise.all(created.map((slide) => analyzeSlide(slide, note, notesForAnalyze)))
+    ).filter((s): s is Slide => Boolean(s?.macros));
+
+    // Persist after analysis so another session can resume.
+    await persistFullBatch(analyzed.length ? analyzed : created, note, notesForAnalyze);
+    skipAutosaveRef.current = false;
   };
 
   const onPickNotePhotos = (fileList: FileList | null) => {
@@ -693,7 +939,27 @@ export function MarketingMaterialsPanel({
     notePreviewUrlsRef.current = urls;
     setNotePhotos(images);
     setNotePreviewUrls(urls);
+    notePreviewsRemoteRef.current = false;
+    setNotePreviewsRemote(false);
     if (noteFileRef.current) noteFileRef.current.value = "";
+
+    if (batchId) {
+      void (async () => {
+        setSaving(true);
+        try {
+          await putMarketingNotePhotos(images);
+          setSaveLabel("Note photos saved");
+        } catch (err) {
+          setBatchError(
+            err instanceof CoachingApiError
+              ? err.message
+              : "Could not save note photos.",
+          );
+        } finally {
+          setSaving(false);
+        }
+      })();
+    }
   };
 
   const removeNotePhoto = (index: number) => {
@@ -701,7 +967,7 @@ export function MarketingMaterialsPanel({
     setNotePreviewUrls((prev) => {
       const next = [...prev];
       const [removed] = next.splice(index, 1);
-      if (removed) URL.revokeObjectURL(removed);
+      if (removed && !notePreviewsRemote) URL.revokeObjectURL(removed);
       notePreviewUrlsRef.current = next;
       return next;
     });
@@ -709,13 +975,81 @@ export function MarketingMaterialsPanel({
 
   const reanalyzeActive = async () => {
     if (!active) return;
-    await analyzeSlide(active, note, notePhotos);
+    const notes = await resolveNoteFiles();
+    const updated = await analyzeSlide(active, note, notes);
+    const list = slidesRef.current.map((s) =>
+      updated && s.id === updated.id ? updated : s,
+    );
+    await persistFullBatch(list, note, notes);
   };
 
   const reanalyzeAll = async () => {
     if (slides.length === 0) return;
-    await Promise.all(slides.map((slide) => analyzeSlide(slide, note, notePhotos)));
+    const notes = await resolveNoteFiles();
+    const results = await Promise.all(
+      slides.map((slide) => analyzeSlide(slide, note, notes)),
+    );
+    const byId = new Map(
+      results.filter((s): s is Slide => Boolean(s)).map((s) => [s.id, s]),
+    );
+    const list = slidesRef.current.map((s) => byId.get(s.id) ?? s);
+    await persistFullBatch(list, note, notes);
   };
+
+  const portionsKey =
+    active?.portions.map((p) => `${p.name}|${p.amount}|${p.unit}`).join(";") ?? "";
+
+  // Autosave prefs + active slide edits (debounced).
+  useEffect(() => {
+    if (skipAutosaveRef.current || loadingBatch || !batchId || !active?.serverId || !active.macros) {
+      return;
+    }
+    const slideId = active.serverId;
+    const macros = active.macros;
+    const portions = active.portions;
+    const items = active.items;
+    const timer = setTimeout(() => {
+      void (async () => {
+        setSaving(true);
+        try {
+          await patchMarketingBatch({
+            note,
+            show_portions: showPortions,
+            overlay_style: style,
+          });
+          await patchMarketingSlide(slideId, {
+            meal_name: macros.mealName,
+            calories: macros.calories,
+            protein_g: macros.protein,
+            carbs_g: macros.carbs,
+            fat_g: macros.fat,
+            portions,
+            items,
+          });
+          setSaveLabel("Saved");
+        } catch {
+          // Keep local edits; next change will retry.
+        } finally {
+          setSaving(false);
+        }
+      })();
+    }, 700);
+    return () => clearTimeout(timer);
+  }, [
+    batchId,
+    loadingBatch,
+    note,
+    showPortions,
+    style,
+    active?.serverId,
+    active?.macros?.mealName,
+    active?.macros?.calories,
+    active?.macros?.protein,
+    active?.macros?.carbs,
+    active?.macros?.fat,
+    portionsKey,
+    active?.items,
+  ]);
 
   const updateActiveMacros = (patch: Partial<MacrosDraft>) => {
     if (!active?.macros) return;
@@ -791,9 +1125,6 @@ export function MarketingMaterialsPanel({
     }
   };
 
-  const portionsKey =
-    active?.portions.map((p) => `${p.name}|${p.amount}|${p.unit}`).join(";") ?? "";
-
   // Live preview for the active slide (deps are field-level so composing flags don't loop).
   useEffect(() => {
     if (!active?.id || !active.sourceReady || !active.macros) return;
@@ -863,8 +1194,13 @@ export function MarketingMaterialsPanel({
             Marketing materials
           </h1>
           <p className="mt-1 text-[13px] text-[#71717a]">
-            Drop up to {MAX_MEAL_PHOTOS} meal photos. Add note pics if you have portions written down.
+            Drop up to {MAX_MEAL_PHOTOS} meal photos. Saved for anyone on this coach login.
           </p>
+          {saving || saveLabel ? (
+            <p className="mt-1 text-[12px] text-[#a1a1aa]">
+              {saving ? "Saving…" : saveLabel}
+            </p>
+          ) : null}
         </div>
         {slides.length > 0 ? (
           <button
@@ -880,7 +1216,14 @@ export function MarketingMaterialsPanel({
 
       <div className="grid gap-5 lg:grid-cols-[1fr_360px]">
         <div className={`${dash.card} overflow-hidden p-3 sm:p-4`}>
-          {slides.length === 0 ? (
+          {loadingBatch ? (
+            <div className="flex min-h-[420px] w-full flex-col items-center justify-center rounded-xl bg-[#0d0d0e]">
+              <Loader2 className="h-8 w-8 animate-spin text-[#ff5a14]" />
+              <p className="mt-3 text-[14px] font-semibold text-[#a1a1aa]">
+                Loading saved batch…
+              </p>
+            </div>
+          ) : slides.length === 0 ? (
             <button
               type="button"
               onClick={() => mealFileRef.current?.click()}
