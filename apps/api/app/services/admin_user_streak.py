@@ -18,6 +18,15 @@ _LOG = logging.getLogger(__name__)
 
 ADMIN_STREAK_TAG = "admin_streak_restore"
 ADMIN_STREAK_TITLE = "Streak restore (admin)"
+# Keep a full WorkoutPlan shape — mobile title helpers assume `blocks` exists.
+ADMIN_STREAK_WORKOUT_PLAN = {
+    "title": ADMIN_STREAK_TITLE,
+    "workout_type": "admin_streak_restore",
+    "muscle_groups": [],
+    "equipment": [],
+    "blocks": [],
+    "notes": None,
+}
 
 
 class AdminStreakError(Exception):
@@ -319,7 +328,7 @@ def restore_streak(
             description="Backfilled by FitFo admin to restore a workout streak.",
             summary="Admin streak restore",
             exercises=[],
-            workout_plan={"workout_type": "admin_streak_restore"},
+            workout_plan=dict(ADMIN_STREAK_WORKOUT_PLAN),
             notes=notes,
             tags=[ADMIN_STREAK_TAG],
             started_at=completed_at,
