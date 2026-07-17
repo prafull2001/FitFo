@@ -399,7 +399,7 @@ export default function WorkoutSetCard({
                   inputRef={holdTimeInputRef}
                   label="TIME"
                   keyboardType="number-pad"
-                  unit="sec"
+                  unit="seconds"
                   value={set.loggedReps}
                   placeholder={String(set.targetDurationSec ?? 60)}
                   previousText={previousRepsText}
@@ -648,7 +648,6 @@ function BigInput({
           <Text style={styles.bigInputPrevious} numberOfLines={1}>
             <Text style={styles.bigInputPreviousLabel}>LAST </Text>
             {previousText}
-            {unit === "sec" ? "s" : ""}
           </Text>
         ) : null}
       </Pressable>

@@ -389,25 +389,29 @@ export function CompletedWorkoutEditScreen({
                 value={exercise.name}
               />
 
-              {exercise.sets.map((set, setIndex) => (
+              {exercise.sets.map((set, setIndex) => {
+                const isTimed = set.targetDurationSec != null;
+                return (
                 <View key={set.id} style={styles.setRow}>
                   <Text style={styles.setLabel}>{set.label || `Set ${setIndex + 1}`}</Text>
-                  <TextInput
-                    keyboardType="decimal-pad"
-                    onChangeText={(value) =>
-                      updateSet(exerciseIndex, setIndex, { loggedWeight: value })
-                    }
-                    placeholder="Weight"
-                    placeholderTextColor={theme.colors.textMuted}
-                    style={styles.setInput}
-                    value={set.loggedWeight}
-                  />
+                  {!isTimed ? (
+                    <TextInput
+                      keyboardType="decimal-pad"
+                      onChangeText={(value) =>
+                        updateSet(exerciseIndex, setIndex, { loggedWeight: value })
+                      }
+                      placeholder="Weight"
+                      placeholderTextColor={theme.colors.textMuted}
+                      style={styles.setInput}
+                      value={set.loggedWeight}
+                    />
+                  ) : null}
                   <TextInput
                     keyboardType="number-pad"
                     onChangeText={(value) =>
                       updateSet(exerciseIndex, setIndex, { loggedReps: value })
                     }
-                    placeholder="Reps"
+                    placeholder={isTimed ? "Seconds" : "Reps"}
                     placeholderTextColor={theme.colors.textMuted}
                     style={styles.setInput}
                     value={set.loggedReps}
@@ -421,7 +425,8 @@ export function CompletedWorkoutEditScreen({
                     <Ionicons color={theme.colors.error} name="close" size={16} />
                   </Pressable>
                 </View>
-              ))}
+              );
+              })}
 
               <Pressable
                 onPress={() => addSet(exerciseIndex)}

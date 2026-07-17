@@ -34,4 +34,35 @@ describe("getSessionHighlightSets", () => {
       }),
     ]);
   });
+
+  it("labels timed sets in seconds instead of reps", () => {
+    const exercises: ActiveExercisePreview[] = [
+      {
+        id: "rowing",
+        name: "Rowing Machine",
+        subtitle: "",
+        blockName: null,
+        notes: null,
+        restSeconds: null,
+        sets: [
+          {
+            id: "set-1",
+            label: "Set 1",
+            targetReps: null,
+            targetDurationSec: 60,
+            loggedWeight: "",
+            loggedReps: "90",
+            completed: true,
+          },
+        ],
+      },
+    ];
+
+    expect(getSessionHighlightSets(exercises)).toEqual([
+      expect.objectContaining({
+        exerciseName: "Rowing Machine",
+        valueLabel: "90 seconds",
+      }),
+    ]);
+  });
 });

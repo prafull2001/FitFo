@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildCompletedWorkoutRequest,
+  formatExerciseDurationSeconds,
+  formatLoggedSetMetric,
+  formatTargetSetMetric,
   getRoutineDisplayTitle,
 } from "./fitfo";
 import type { ActiveSessionPreview, WorkoutPlan } from "../types";
@@ -99,5 +102,30 @@ describe("getRoutineDisplayTitle", () => {
         workoutPlan: plan,
       }),
     ).toBe("Streak Restore (admin)");
+  });
+});
+
+describe("timed exercise metric formatting", () => {
+  it("formats duration labels with seconds", () => {
+    expect(formatExerciseDurationSeconds(45)).toBe("45 seconds");
+    expect(formatExerciseDurationSeconds(1)).toBe("1 second");
+  });
+
+  it("formats logged timed sets in seconds", () => {
+    expect(
+      formatLoggedSetMetric({
+        loggedReps: "60",
+        targetDurationSec: 60,
+      }),
+    ).toBe("60 seconds");
+  });
+
+  it("formats timed targets in seconds", () => {
+    expect(
+      formatTargetSetMetric({
+        targetDurationSec: 30,
+        targetReps: null,
+      }),
+    ).toBe("30 seconds target");
   });
 });

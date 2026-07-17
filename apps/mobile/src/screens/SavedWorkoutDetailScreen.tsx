@@ -38,6 +38,7 @@ import type { VoiceWorkoutDraft } from "../lib/voiceWorkout";
 import {
   CUSTOM_DRAFT_WORKOUT_TITLE,
   DEFAULT_REST_BETWEEN_SETS_SEC,
+  formatExerciseDurationSeconds,
   getCreatorDisplayLabel,
   getRoutineBadgeLabelForDisplay,
   getRoutineMetaLabelForDisplay,
@@ -1529,13 +1530,15 @@ function ExerciseTargetRow({
     if (exercise.sets != null && exercise.reps != null) {
       parts.push(`${exercise.sets} × ${exercise.reps} reps`);
     } else if (exercise.sets != null && exercise.duration_sec != null) {
-      parts.push(`${exercise.sets} × ${exercise.duration_sec}s`);
+      parts.push(
+        `${exercise.sets} × ${formatExerciseDurationSeconds(exercise.duration_sec)}`,
+      );
     } else if (exercise.sets != null) {
       parts.push(`${exercise.sets} sets`);
     } else if (exercise.reps != null) {
       parts.push(`${exercise.reps} reps`);
     } else if (exercise.duration_sec != null) {
-      parts.push(`${exercise.duration_sec}s`);
+      parts.push(formatExerciseDurationSeconds(exercise.duration_sec));
     }
     const restSeconds =
       exercise.sets != null

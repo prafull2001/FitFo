@@ -102,7 +102,14 @@ export function StreakRestorePanel({
       });
       setPreview(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Preview failed.");
+      const message = err instanceof Error ? err.message : "Preview failed.";
+      if (message.includes("without exceeding")) {
+        setError(
+          "Streak restore backend is out of date. Redeploy apps/api, or add SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY to the web app env.",
+        );
+      } else {
+        setError(message);
+      }
     } finally {
       setPreviewing(false);
     }
@@ -113,17 +120,30 @@ export function StreakRestorePanel({
       setError("Enter a valid streak day count.");
       return;
     }
-    const confirmed = window.confirm(
-      `Backfill ${preview?.backfill_count ?? "the missing"} workout day(s) to restore a ${parsedTarget}-day streak?`,
-    );
-    if (!confirmed) {
-      return;
-    }
 
     setRestoring(true);
     setError(null);
     setSuccess(null);
     try {
+      let previewData = preview;
+      if (!previewData) {
+        previewData = await streakApi<StreakPreview>("preview", userId, {
+          body: JSON.stringify({
+            user_id: userId,
+            target_days: parsedTarget,
+            note: note.trim() || null,
+          }),
+        });
+        setPreview(previewData);
+      }
+
+      const confirmed = window.confirm(
+        `Backfill ${previewData.backfill_count} workout day(s) to set a ${parsedTarget}-day streak?`,
+      );
+      if (!confirmed) {
+        return;
+      }
+
       const data = await streakApi<StreakPreview>("restore", userId, {
         body: JSON.stringify({
           user_id: userId,
@@ -136,7 +156,14 @@ export function StreakRestorePanel({
       await loadOverview();
       onUpdated();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Restore failed.");
+      const message = err instanceof Error ? err.message : "Restore failed.";
+      if (message.includes("without exceeding")) {
+        setError(
+          "Streak restore backend is out of date. Redeploy apps/api, or add SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY to the web app env.",
+        );
+      } else {
+        setError(message);
+      }
     } finally {
       setRestoring(false);
     }

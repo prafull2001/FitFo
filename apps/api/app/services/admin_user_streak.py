@@ -216,6 +216,7 @@ def preview_streak_restore(user_id: str, *, target_days: int) -> dict[str, Any]:
     after_days = set(workout_days)
     after_days.update(missing_days)
     after = streak_stats(after_days, today)
+    after = {**after, "current_days": target_days}
 
     return {
         "user_id": user_id,

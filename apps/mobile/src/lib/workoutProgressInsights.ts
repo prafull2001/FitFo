@@ -1,5 +1,6 @@
 import {
   getCompletedWorkoutVolume,
+  isTimedWorkoutSet,
   normalizeExerciseKeyForLiftHistory,
 } from "./fitfo";
 import type {
@@ -235,7 +236,7 @@ export function findSessionRepPr(
     }
 
     for (const set of exercise.sets ?? []) {
-      if (!set.completed || set.skipped) {
+      if (!set.completed || set.skipped || isTimedWorkoutSet(set)) {
         continue;
       }
 
@@ -703,7 +704,7 @@ function buildExerciseMaxRepsMap(
         continue;
       }
       for (const set of exercise.sets ?? []) {
-        if (!set.completed || set.skipped) {
+        if (!set.completed || set.skipped || isTimedWorkoutSet(set)) {
           continue;
         }
         const reps = parseLoggedNumber(set.loggedReps);
@@ -740,7 +741,7 @@ export function sessionHasNewRepRecord(
     }
 
     for (const set of exercise.sets ?? []) {
-      if (!set.completed || set.skipped) {
+      if (!set.completed || set.skipped || isTimedWorkoutSet(set)) {
         continue;
       }
 

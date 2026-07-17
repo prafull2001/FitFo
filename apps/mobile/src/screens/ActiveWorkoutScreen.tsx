@@ -30,7 +30,11 @@ import { canAddWorkoutExercise } from "../lib/freemium";
 import type { CoachChatMessage } from "../types";
 import { ExercisePickerSheet } from "../components/ExercisePickerSheet";
 import { F } from "../lib/fonts";
-import { DEFAULT_REST_BETWEEN_SETS_SEC, formatWeightForLiftHint } from "../lib/fitfo";
+import {
+  DEFAULT_REST_BETWEEN_SETS_SEC,
+  formatExerciseDurationSeconds,
+  formatWeightForLiftHint,
+} from "../lib/fitfo";
 import { countLoggedSetsInSession } from "../lib/activeSessionStorage";
 import { getWorkoutElapsedSeconds } from "../lib/workoutTimer";
 import { LiveWorkoutActivity } from "../lib/liveWorkoutActivity";
@@ -282,7 +286,7 @@ function formatPreviousRepsText(
 ): string | null {
   if (!snapshot) return null;
   if (snapshot.duration_sec != null && snapshot.duration_sec >= 0) {
-    return `${snapshot.duration_sec}`;
+    return formatExerciseDurationSeconds(snapshot.duration_sec);
   }
   if (snapshot.reps != null && snapshot.reps >= 0) {
     return String(snapshot.reps);

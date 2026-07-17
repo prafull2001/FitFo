@@ -27,7 +27,6 @@ class RestoreStreakRequest(BaseModel):
 def _http_error(exc: admin_user_streak.AdminStreakError) -> HTTPException:
     status_by_code = {
         "invalid_target_days": 422,
-        "cannot_reach_target": 409,
     }
     status = status_by_code.get(exc.code, 400)
     return HTTPException(status_code=status, detail=exc.code if not str(exc) else str(exc))

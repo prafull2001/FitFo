@@ -1,4 +1,5 @@
 import type { CompletedWorkoutRecord, WorkoutExercise } from "../types";
+import { formatExerciseDurationSeconds } from "./fitfo";
 import {
   createQuickStartRoutinePreview,
   QUICK_START_WORKOUT_FOCUSES,
@@ -22,7 +23,7 @@ export function formatTodayWorkoutSetLabel(exercise: WorkoutExercise): string {
     return `${exercise.sets} x ${exercise.reps}`;
   }
   if (exercise.sets != null && exercise.duration_sec != null) {
-    return `${exercise.sets} x ${exercise.duration_sec}s`;
+    return `${exercise.sets} x ${formatExerciseDurationSeconds(exercise.duration_sec)}`;
   }
   if (exercise.sets != null) {
     return `${exercise.sets} sets`;
