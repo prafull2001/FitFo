@@ -187,7 +187,8 @@ export default function TermsPage() {
                   reportaproblem.apple.com
                 </a>
                 . We do not issue refunds directly for Apple app subscriptions,
-                except where required by law.
+                except where required by law. See Section 7.7 for general refund
+                eligibility.
               </p>
 
               <H2>7. Coaching platform subscriptions and billing (Stripe)</H2>
@@ -255,7 +256,8 @@ export default function TermsPage() {
                 guarantee refunds but will work in good faith to resolve
                 legitimate concerns. Refunds for coaching subscriptions, if
                 approved, are processed through Stripe and may take 5 to 10
-                business days to appear on your statement.
+                business days to appear on your statement. See Section 7.7 for
+                general refund eligibility.
               </p>
 
               <p>
@@ -265,6 +267,13 @@ export default function TermsPage() {
                 subscription before the change takes effect. If you do not
                 accept the new price, you may cancel before the next renewal
                 date.
+              </p>
+
+              <p>
+                <strong>7.7 Refund eligibility (all services).</strong> If you
+                have used any Fitfo service—including the mobile app, website,
+                or coaching platform—for more than three (3) days, you are not
+                eligible for a refund, except where required by applicable law.
               </p>
 
               <H2>8. Creator terms</H2>
