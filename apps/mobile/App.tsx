@@ -9549,11 +9549,15 @@ export default function App() {
       return (
         <CoachScreen
           conversations={coachConversations}
-          onConversationsChange={(next) => {
-            setCoachConversations(next);
-            if (currentUser?.id) {
-              void writeCoachConversations(currentUser.id, next);
-            }
+          onConversationsChange={(update) => {
+            setCoachConversations((prev) => {
+              const next =
+                typeof update === "function" ? update(prev) : update;
+              if (currentUser?.id) {
+                void writeCoachConversations(currentUser.id, next);
+              }
+              return next;
+            });
           }}
           activeWorkoutMessages={activeWorkoutCoachMessages}
           onActiveWorkoutMessagesChange={(update) =>
@@ -9713,11 +9717,15 @@ export default function App() {
       return (
         <CoachScreen
           conversations={coachConversations}
-          onConversationsChange={(next) => {
-            setCoachConversations(next);
-            if (currentUser?.id) {
-              void writeCoachConversations(currentUser.id, next);
-            }
+          onConversationsChange={(update) => {
+            setCoachConversations((prev) => {
+              const next =
+                typeof update === "function" ? update(prev) : update;
+              if (currentUser?.id) {
+                void writeCoachConversations(currentUser.id, next);
+              }
+              return next;
+            });
           }}
           activeWorkoutMessages={activeWorkoutCoachMessages}
           onActiveWorkoutMessagesChange={(update) =>
