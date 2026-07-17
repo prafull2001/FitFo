@@ -13,6 +13,9 @@ import {
 import {
   CalendarDays,
   Camera,
+  Check,
+  Copy,
+  ExternalLink,
   Lock,
   Megaphone,
   Phone,
@@ -1242,40 +1245,76 @@ function CoachWebinarSettings({
     }
   };
 
+  const fieldCls =
+    "mt-1.5 w-full rounded-xl border px-3.5 py-2.5 text-[13.5px] outline-none transition focus:border-primary disabled:opacity-50";
+  const fieldStyle = {
+    borderColor: DASHBOARD.borderStrong,
+    background: DASHBOARD.elevated,
+    color: DASHBOARD.text,
+  } as const;
+
   return (
     <section
-      className="rounded-2xl border px-5 py-4"
-      style={{ borderColor: DASHBOARD.border, background: DASHBOARD.card }}
+      className="overflow-hidden rounded-2xl border"
+      style={{
+        borderColor: enabled ? "rgba(255,90,20,0.28)" : DASHBOARD.border,
+        background: enabled
+          ? "linear-gradient(160deg, rgba(255,90,20,0.10) 0%, #151517 36%, #151517 100%)"
+          : DASHBOARD.card,
+      }}
     >
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3 px-5 py-4">
         <div className="flex min-w-0 items-start gap-3">
           <span
-            className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px]"
-            style={{ background: DASHBOARD.accentMutedBg, color: DASHBOARD.accentSoft }}
+            className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+            style={{ background: DASHBOARD.accentMutedBg, color: DASHBOARD.accent }}
           >
-            <Video size={15} />
+            <Video size={18} />
           </span>
           <div className="min-w-0">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-text-muted">
-              Bio link
-            </p>
-            <h3 className="mt-0.5 text-[15px] font-semibold" style={{ color: DASHBOARD.text }}>
+            <div className="flex flex-wrap items-center gap-2">
+              <p
+                className="text-[11px] font-bold uppercase tracking-[0.14em]"
+                style={{ color: DASHBOARD.textFaint }}
+              >
+                Bio link
+              </p>
+              {enabled ? (
+                <span
+                  className="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide"
+                  style={{
+                    background: DASHBOARD.greenBg,
+                    color: DASHBOARD.green,
+                  }}
+                >
+                  Live
+                </span>
+              ) : (
+                <span
+                  className="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide"
+                  style={{
+                    background: DASHBOARD.grayBg,
+                    color: DASHBOARD.textMuted,
+                  }}
+                >
+                  Off
+                </span>
+              )}
+            </div>
+            <h3
+              className="mt-1 text-[17px] font-bold tracking-tight"
+              style={{ color: DASHBOARD.text }}
+            >
               Webinar page
             </h3>
-            <p className="mt-1 text-[12.5px] leading-snug" style={{ color: DASHBOARD.textMuted }}>
+            <p
+              className="mt-1 max-w-md text-[13px] leading-snug"
+              style={{ color: DASHBOARD.textSecondary }}
+            >
               {enabled
-                ? "People can RSVP with their phone on your webinar link."
-                : "Turn on to publish a signup page you can put next to your coaching link."}
+                ? "People RSVP with their phone on this link. Drop it in your bio."
+                : "Turn on to publish a signup page next to your coaching link."}
             </p>
-            {displayUrl ? (
-              <p className="mt-2 truncate text-[12px] font-medium text-text-secondary">
-                {displayUrl}
-              </p>
-            ) : (
-              <p className="mt-2 text-[12px] text-text-muted">
-                Set a handle to get your webinar link.
-              </p>
-            )}
           </div>
         </div>
 
@@ -1283,12 +1322,14 @@ function CoachWebinarSettings({
           type="button"
           role="switch"
           aria-checked={enabled}
+          aria-label={enabled ? "Turn webinar page off" : "Turn webinar page on"}
           disabled={busy}
           onClick={() => void save({ webinar_enabled: !enabled })}
-          className={`relative h-7 w-12 shrink-0 rounded-full transition disabled:opacity-50 ${
-            enabled ? "bg-primary" : "bg-surface-muted"
-          }`}
-          style={!enabled ? { background: DASHBOARD.elevated, border: `1px solid ${DASHBOARD.border}` } : undefined}
+          className="relative h-7 w-12 shrink-0 rounded-full transition disabled:opacity-50"
+          style={{
+            background: enabled ? DASHBOARD.accent : DASHBOARD.elevated,
+            border: enabled ? "none" : `1px solid ${DASHBOARD.border}`,
+          }}
         >
           <span
             className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition ${
@@ -1299,29 +1340,72 @@ function CoachWebinarSettings({
       </div>
 
       {enabled ? (
-        <div className="mt-4 space-y-3 border-t border-border-soft pt-4">
-          {publicUrl ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => void copyLink()}
-                className="inline-flex h-9 items-center rounded-lg bg-primary px-3 text-[13px] font-semibold text-black transition hover:bg-primary-bright"
-              >
-                {copied ? "Copied" : "Copy webinar link"}
-              </button>
-              <a
-                href={publicUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex h-9 items-center rounded-lg border border-border-soft px-3 text-[13px] font-semibold text-text-secondary transition hover:text-text-primary"
-              >
-                Open
-              </a>
+        <div
+          className="space-y-4 border-t px-5 py-4"
+          style={{ borderColor: DASHBOARD.border }}
+        >
+          {publicUrl && displayUrl ? (
+            <div
+              className="flex flex-col gap-2 rounded-xl border p-3 sm:flex-row sm:items-center"
+              style={{
+                borderColor: "rgba(255,90,20,0.22)",
+                background: "rgba(0,0,0,0.28)",
+              }}
+            >
+              <div className="min-w-0 flex-1">
+                <p
+                  className="text-[11px] font-bold uppercase tracking-wide"
+                  style={{ color: DASHBOARD.textMuted }}
+                >
+                  Your link
+                </p>
+                <p
+                  className="mt-0.5 truncate text-[13.5px] font-semibold"
+                  style={{ color: DASHBOARD.text }}
+                  title={displayUrl}
+                >
+                  {displayUrl}
+                </p>
+              </div>
+              <div className="flex shrink-0 flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => void copyLink()}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-[10px] px-3 text-[13px] font-bold text-black transition hover:brightness-110"
+                  style={{ background: DASHBOARD.accent }}
+                >
+                  {copied ? <Check size={14} /> : <Copy size={14} />}
+                  {copied ? "Copied" : "Copy link"}
+                </button>
+                <a
+                  href={publicUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border px-3 text-[13px] font-bold transition hover:brightness-110"
+                  style={{
+                    borderColor: DASHBOARD.borderStrong,
+                    background: DASHBOARD.elevated,
+                    color: DASHBOARD.text,
+                  }}
+                >
+                  <ExternalLink size={14} />
+                  Open
+                </a>
+              </div>
             </div>
-          ) : null}
+          ) : (
+            <p className="text-[13px]" style={{ color: DASHBOARD.textMuted }}>
+              Set a handle in your profile to get your webinar link.
+            </p>
+          )}
 
-          <label className="block text-[12px] font-medium text-text-secondary">
-            Title
+          <label className="block">
+            <span
+              className="text-[12px] font-bold uppercase tracking-wide"
+              style={{ color: DASHBOARD.textSecondary }}
+            >
+              Title
+            </span>
             <input
               value={title}
               disabled={busy}
@@ -1331,12 +1415,18 @@ function CoachWebinarSettings({
                 void save({ webinar_title: title });
               }}
               placeholder="e.g. Free training webinar"
-              className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-3 py-2.5 text-[13px] text-text-primary outline-none transition focus:border-primary disabled:opacity-50"
+              className={fieldCls}
+              style={fieldStyle}
             />
           </label>
 
-          <label className="block text-[12px] font-medium text-text-secondary">
-            Description
+          <label className="block">
+            <span
+              className="text-[12px] font-bold uppercase tracking-wide"
+              style={{ color: DASHBOARD.textSecondary }}
+            >
+              Description
+            </span>
             <textarea
               value={description}
               disabled={busy}
@@ -1347,47 +1437,69 @@ function CoachWebinarSettings({
                 void save({ webinar_description: description });
               }}
               placeholder="What people will learn, who it's for…"
-              className="mt-1.5 w-full resize-y rounded-xl border border-border-soft bg-surface-muted px-3 py-2.5 text-[13px] text-text-primary outline-none transition focus:border-primary disabled:opacity-50"
+              className={`${fieldCls} resize-y`}
+              style={fieldStyle}
             />
           </label>
 
-          <label className="block text-[12px] font-medium text-text-secondary">
-            Starts
-            <input
-              type="datetime-local"
-              value={startsAt}
-              disabled={busy}
-              onChange={(e) => setStartsAt(e.target.value)}
-              onBlur={() => {
-                const nextIso = webinarDateTimeToIso(startsAt);
-                const prevIso = coach.webinar_starts_at
-                  ? new Date(coach.webinar_starts_at).toISOString()
-                  : "";
-                if (nextIso === prevIso || (!nextIso && !coach.webinar_starts_at)) return;
-                void save({ webinar_starts_at: nextIso });
-              }}
-              className="mt-1.5 w-full max-w-xs rounded-xl border border-border-soft bg-surface-muted px-3 py-2.5 text-[13px] text-text-primary outline-none transition focus:border-primary disabled:opacity-50"
-            />
-          </label>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block min-w-0">
+              <span
+                className="text-[12px] font-bold uppercase tracking-wide"
+                style={{ color: DASHBOARD.textSecondary }}
+              >
+                Starts
+              </span>
+              <input
+                type="datetime-local"
+                value={startsAt}
+                disabled={busy}
+                onChange={(e) => setStartsAt(e.target.value)}
+                onBlur={() => {
+                  const nextIso = webinarDateTimeToIso(startsAt);
+                  const prevIso = coach.webinar_starts_at
+                    ? new Date(coach.webinar_starts_at).toISOString()
+                    : "";
+                  if (nextIso === prevIso || (!nextIso && !coach.webinar_starts_at)) return;
+                  void save({ webinar_starts_at: nextIso });
+                }}
+                className={fieldCls}
+                style={{ ...fieldStyle, colorScheme: "dark" }}
+              />
+            </label>
 
-          <label className="block text-[12px] font-medium text-text-secondary">
-            Where
-            <input
-              value={location}
-              disabled={busy}
-              onChange={(e) => setLocation(e.target.value)}
-              onBlur={() => {
-                if ((location || "") === (coach.webinar_location || "")) return;
-                void save({ webinar_location: location });
-              }}
-              placeholder="Zoom link, Live on FitFo, etc."
-              className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-3 py-2.5 text-[13px] text-text-primary outline-none transition focus:border-primary disabled:opacity-50"
-            />
-          </label>
+            <label className="block min-w-0">
+              <span
+                className="text-[12px] font-bold uppercase tracking-wide"
+                style={{ color: DASHBOARD.textSecondary }}
+              >
+                Where
+              </span>
+              <input
+                value={location}
+                disabled={busy}
+                onChange={(e) => setLocation(e.target.value)}
+                onBlur={() => {
+                  if ((location || "") === (coach.webinar_location || "")) return;
+                  void save({ webinar_location: location });
+                }}
+                placeholder="Zoom link, Live on FitFo…"
+                className={fieldCls}
+                style={fieldStyle}
+              />
+            </label>
+          </div>
 
-          <label className="block text-[12px] font-medium text-text-secondary">
-            Button label{" "}
-            <span className="font-normal text-text-muted">(optional)</span>
+          <label className="block">
+            <span
+              className="text-[12px] font-bold uppercase tracking-wide"
+              style={{ color: DASHBOARD.textSecondary }}
+            >
+              Button label{" "}
+              <span className="font-medium normal-case tracking-normal" style={{ color: DASHBOARD.textMuted }}>
+                (optional)
+              </span>
+            </span>
             <input
               value={ctaLabel}
               disabled={busy}
@@ -1397,13 +1509,16 @@ function CoachWebinarSettings({
                 void save({ webinar_cta_label: ctaLabel });
               }}
               placeholder="Save my spot"
-              className="mt-1.5 w-full max-w-xs rounded-xl border border-border-soft bg-surface-muted px-3 py-2.5 text-[13px] text-text-primary outline-none transition focus:border-primary disabled:opacity-50"
+              className={fieldCls}
+              style={fieldStyle}
             />
           </label>
         </div>
       ) : null}
 
-      {error ? <p className="mt-3 text-[13px] text-red-400">{error}</p> : null}
+      {error ? (
+        <p className="px-5 pb-4 text-[13px] text-red-400">{error}</p>
+      ) : null}
     </section>
   );
 }

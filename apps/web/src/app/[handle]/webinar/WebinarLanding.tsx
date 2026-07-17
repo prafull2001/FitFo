@@ -1,13 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { ArrowRight, Calendar, Check, MapPin, X } from "lucide-react";
+import { ArrowRight, Calendar, Check, Copy, MapPin } from "lucide-react";
 
 import { joinPresale } from "@/lib/coachingApi";
 import {
   trackEmailPhoneCaptured,
   trackLandingPageOpened,
+  trackIosClicked,
 } from "@/lib/analytics";
+import {
+  APP_STORE_URL,
+  OPEN_APP_WEB_PATH,
+  PLAY_STORE_URL,
+} from "@/lib/siteUrls";
 import {
   CoachBrandPanel,
   CoachRightPanel,
@@ -19,6 +25,11 @@ import {
   isValidE164,
   toE164,
 } from "@/components/coaching/phoneInput";
+
+/** Shown after RSVP — redeem in app under Manage Pro / creator code. */
+const WEBINAR_PRO_TRIAL_CODE = (
+  process.env.NEXT_PUBLIC_WEBINAR_PRO_TRIAL_CODE || "WEBINAR"
+).trim().toUpperCase();
 
 export type WebinarLandingProps = {
   handle: string;
@@ -71,7 +82,7 @@ export function WebinarLanding({
   const [countryCode, setCountryCode] = useState("US");
   const [status, setStatus] = useState<"idle" | "loading" | "done">("idle");
   const [error, setError] = useState<string | null>(null);
-  const [modalOpen, setModalOpen] = useState(false);
+  const [codeCopied, setCodeCopied] = useState(false);
 
   const whenLabel = formatWebinarWhen(startsAt);
   const buttonLabel = (ctaLabel || "").trim() || "Save my spot";
@@ -116,7 +127,6 @@ export function WebinarLanding({
           channel: "phone",
         });
         setStatus("done");
-        setModalOpen(false);
       } catch (err) {
         setStatus("idle");
         setError(err instanceof Error ? err.message : "Could not save your spot.");
@@ -126,34 +136,104 @@ export function WebinarLanding({
   );
 
   return (
-    <main className="flex min-h-screen w-full flex-col bg-bg lg:flex-row">
-      <CoachBrandPanel
-        brandName={brandName}
-        displayName={displayName}
-        motto={motto}
-        bio={bio}
-        profilePhotoUrl={profilePhotoUrl}
-        socialLinks={socialLinks}
-        badgeLabel="Webinar"
-      />
+    <main className="flex min-h-[100dvh] w-full flex-col bg-bg lg:min-h-screen lg:flex-row">
+      <div className="hidden lg:contents">
+        <CoachBrandPanel
+          brandName={brandName}
+          displayName={displayName}
+          motto={motto}
+          bio={bio}
+          profilePhotoUrl={profilePhotoUrl}
+          socialLinks={socialLinks}
+          badgeLabel="Webinar"
+        />
+      </div>
 
-      <CoachRightPanel align="start">
-        <div className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-1 pb-28 pt-4 lg:pb-10">
+      <CoachRightPanel align="center">
+        <div className="mx-auto flex w-full max-w-md flex-col px-1">
           {status === "done" ? (
-            <div className="rounded-2xl border border-primary/25 bg-primary/8 p-6">
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/20 text-primary">
-                <Check size={20} strokeWidth={3} />
+            <div className="space-y-4">
+              <div className="rounded-2xl border border-primary/25 bg-primary/8 p-6">
+                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/20 text-primary">
+                  <Check size={20} strokeWidth={3} />
+                </div>
+                <h2
+                  className="mt-4 text-[28px] font-bold leading-[1.1] tracking-[-0.02em] text-text-primary"
+                  style={{ fontFamily: "var(--font-display)" }}
+                >
+                  You&apos;re in
+                </h2>
+                <p className="mt-2 text-[14px] leading-relaxed text-text-secondary">
+                  {firstName} will text you with the webinar details
+                  {whenLabel ? ` before ${whenLabel}` : ""}.
+                </p>
               </div>
-              <h2
-                className="mt-4 text-[28px] font-bold leading-[1.1] tracking-[-0.02em] text-text-primary"
-                style={{ fontFamily: "var(--font-display)" }}
+
+              <div className="rounded-2xl border border-primary/30 bg-black/40 p-5">
+                <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary">
+                  FitFo Pro
+                </p>
+                <h3
+                  className="mt-1.5 text-[20px] font-bold tracking-tight text-text-primary"
+                  style={{ fontFamily: "var(--font-display)" }}
+                >
+                  One month free
+                </h3>
+                <p className="mt-2 text-[13.5px] leading-relaxed text-text-secondary">
+                  Download the FitFo app, then redeem this code for a free month
+                  of FitFo Pro.
+                </p>
+                <div className="mt-4 flex items-center gap-2">
+                  <p className="min-w-0 flex-1 select-all rounded-xl border border-primary/25 bg-primary/10 px-3.5 py-3 font-mono text-[22px] font-bold tracking-[0.18em] text-text-primary">
+                    {WEBINAR_PRO_TRIAL_CODE}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard
+                        .writeText(WEBINAR_PRO_TRIAL_CODE)
+                        .then(() => {
+                          setCodeCopied(true);
+                          window.setTimeout(() => setCodeCopied(false), 1600);
+                        })
+                        .catch(() => {
+                          window.prompt("Copy this code:", WEBINAR_PRO_TRIAL_CODE);
+                        });
+                    }}
+                    className="inline-flex h-12 shrink-0 items-center gap-1.5 rounded-xl border border-border-soft bg-surface-muted px-3.5 text-[13px] font-bold text-text-primary"
+                  >
+                    <Copy size={15} />
+                    {codeCopied ? "Copied" : "Copy"}
+                  </button>
+                </div>
+                <p className="mt-3 text-[12px] text-text-muted">
+                  In the app: Profile → Manage Pro → Redeem code.
+                </p>
+              </div>
+
+              <a
+                href={OPEN_APP_WEB_PATH}
+                onClick={() => trackIosClicked({ page: "creator_webinar", handle })}
+                className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#ff5a14] px-4 py-3.5 text-[16px] font-bold text-white shadow-[0_16px_44px_-14px_rgba(255,90,20,.9)] transition hover:brightness-110"
               >
-                You&apos;re in
-              </h2>
-              <p className="mt-2 text-[14px] leading-relaxed text-text-secondary">
-                {firstName} will text you with the webinar details
-                {whenLabel ? ` before ${whenLabel}` : ""}.
-              </p>
+                Download the app
+                <ArrowRight size={18} />
+              </a>
+              <div className="flex gap-2">
+                <a
+                  href={APP_STORE_URL}
+                  onClick={() => trackIosClicked({ page: "creator_webinar", handle })}
+                  className="flex flex-1 items-center justify-center rounded-xl border border-border-soft bg-surface-muted px-3 py-2.5 text-[13px] font-semibold text-text-secondary transition hover:text-text-primary"
+                >
+                  App Store
+                </a>
+                <a
+                  href={PLAY_STORE_URL}
+                  className="flex flex-1 items-center justify-center rounded-xl border border-border-soft bg-surface-muted px-3 py-2.5 text-[13px] font-semibold text-text-secondary transition hover:text-text-primary"
+                >
+                  Google Play
+                </a>
+              </div>
             </div>
           ) : (
             <>
@@ -187,7 +267,7 @@ export function WebinarLanding({
                 ) : null}
               </div>
 
-              <form onSubmit={onSubmit} className="mt-8 hidden space-y-3 lg:block">
+              <form onSubmit={onSubmit} className="mt-8 space-y-3">
                 <SignupFields
                   name={name}
                   phone={phone}
@@ -204,74 +284,6 @@ export function WebinarLanding({
           )}
         </div>
       </CoachRightPanel>
-
-      {status !== "done" ? (
-        <div
-          className="fixed inset-x-0 bottom-0 z-40 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] lg:hidden"
-          style={{
-            background:
-              "linear-gradient(180deg, rgba(255,255,255,0) 0%, rgba(255,255,255,.03) 55%, rgba(255,255,255,.05) 100%)",
-            backdropFilter: "blur(32px) saturate(190%)",
-            WebkitBackdropFilter: "blur(32px) saturate(190%)",
-            borderTop: "1px solid rgba(255,255,255,.12)",
-          }}
-        >
-          <button
-            type="button"
-            onClick={() => setModalOpen(true)}
-            className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-[#ff5a14] text-[16px] font-bold text-white shadow-[0_16px_44px_-14px_rgba(255,90,20,.9)]"
-          >
-            {buttonLabel}
-            <ArrowRight size={18} />
-          </button>
-        </div>
-      ) : null}
-
-      {modalOpen && status !== "done" ? (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-0 backdrop-blur-sm sm:items-center sm:p-6"
-          onClick={() => setModalOpen(false)}
-          role="dialog"
-          aria-modal="true"
-          aria-label={buttonLabel}
-        >
-          <div
-            className="relative w-full max-w-md rounded-t-3xl border border-border-soft bg-surface p-6 shadow-2xl sm:rounded-3xl sm:p-7"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button
-              type="button"
-              onClick={() => setModalOpen(false)}
-              aria-label="Close"
-              className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full text-text-muted transition hover:bg-white/10 hover:text-text-primary"
-            >
-              <X size={18} />
-            </button>
-            <h2
-              className="pr-10 text-[24px] font-bold tracking-[-0.02em] text-text-primary"
-              style={{ fontFamily: "var(--font-display)" }}
-            >
-              {buttonLabel}
-            </h2>
-            <p className="mt-2 text-[14px] text-text-secondary">
-              Drop your number — {firstName} will send the webinar details.
-            </p>
-            <form onSubmit={onSubmit} className="mt-5 space-y-3">
-              <SignupFields
-                name={name}
-                phone={phone}
-                countryCode={countryCode}
-                status={status}
-                error={error}
-                buttonLabel={buttonLabel}
-                onName={setName}
-                onPhone={setPhone}
-                onCountry={setCountryCode}
-              />
-            </form>
-          </div>
-        </div>
-      ) : null}
     </main>
   );
 }

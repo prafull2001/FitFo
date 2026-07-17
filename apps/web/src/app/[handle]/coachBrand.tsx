@@ -455,7 +455,11 @@ export function CoachRightPanel({
   // never hides behind it while the column is pinned to the viewport.
   const heightCls = fitViewport
     ? "lg:h-screen lg:overflow-y-auto lg:pb-[calc(7rem+env(safe-area-inset-bottom))]"
-    : "lg:min-h-screen";
+    : align === "center"
+      ? // Short form landings (webinar, etc.) fill the viewport so content can
+        // sit vertically centered instead of stuck under the top padding.
+        "min-h-[100dvh] lg:min-h-screen"
+      : "lg:min-h-screen";
 
   // Presale/tall pages pin content to the top — less top padding so the VSL
   // sits flush under the viewport edge instead of floating mid-column.
