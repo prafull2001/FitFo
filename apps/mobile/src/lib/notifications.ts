@@ -1208,12 +1208,12 @@ export function buildCoachingPlansWelcomeCopy(creatorHandle?: string | null): {
   if (handle) {
     return {
       title: "Coaching plans are here 🔥",
-      body: `Yo — @${handle} brought you here. Check out their coaching plan and more from top fitness creators.`,
+      body: `@${handle} brought you here. Check out their coaching plan.`,
     };
   }
   return {
     title: "Coaching plans are here 🔥",
-    body: "Yo — check out coaching plans from the fitness creators who brought you here.",
+    body: "Check out coaching plans from the creators who brought you here.",
   };
 }
 

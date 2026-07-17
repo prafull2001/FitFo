@@ -17,22 +17,14 @@ import {
   ApiError,
   getCoachClaimPreview,
   previewLaunchCommunityCode,
-  saveProfileEmail,
   type CoachClaimPreview,
 } from "../lib/api";
-import {
-  emailSaveErrorMessage,
-  hasRealEmail,
-  isValidEmailInput,
-} from "../lib/profileEmail";
 import { useScreenTopInset } from "../lib/appInsets";
 import { F } from "../lib/fonts";
 import { getTheme, type ThemeMode } from "../theme";
 
 interface JoinCommunityScreenProps {
   accessToken: string | null;
-  userEmail?: string | null;
-  onEmailSaved?: (email: string) => void;
   error?: string | null;
   isSubmitting?: boolean;
   onBack: () => void;
@@ -119,8 +111,6 @@ async function resolvePreview(
 
 export function JoinCommunityScreen({
   accessToken,
-  userEmail = null,
-  onEmailSaved,
   error,
   isSubmitting = false,
   onBack,
@@ -133,19 +123,11 @@ export function JoinCommunityScreen({
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const [code, setCode] = useState("");
-  const [emailDraft, setEmailDraft] = useState("");
-  const [emailError, setEmailError] = useState<string | null>(null);
-  const [savingEmail, setSavingEmail] = useState(false);
   const [preview, setPreview] = useState<PreviewState>({ status: "idle" });
 
   const cleanCode = useMemo(() => normalizeCode(code), [code]);
-  const needsEmail = !hasRealEmail(userEmail);
   const canSubmit =
-    cleanCode.length >= 4 &&
-    preview.status === "found" &&
-    !isSubmitting &&
-    !savingEmail &&
-    (!needsEmail || isValidEmailInput(emailDraft));
+    cleanCode.length >= 4 && preview.status === "found" && !isSubmitting;
 
   // Debounced preview lookup so the user sees who they're joining before claim.
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -178,29 +160,10 @@ export function JoinCommunityScreen({
     coach.brand_name || coach.name || "your coach";
 
   const handleSubmit = () => {
-    void (async () => {
-      if (!canSubmit || !accessToken) {
-        return;
-      }
-      if (needsEmail) {
-        const cleanEmail = emailDraft.trim().toLowerCase();
-        if (!isValidEmailInput(cleanEmail)) {
-          return;
-        }
-        setSavingEmail(true);
-        setEmailError(null);
-        try {
-          await saveProfileEmail(accessToken, { email: cleanEmail });
-          onEmailSaved?.(cleanEmail);
-        } catch (cause: unknown) {
-          setEmailError(emailSaveErrorMessage(cause));
-          return;
-        } finally {
-          setSavingEmail(false);
-        }
-      }
-      onClaim(cleanCode);
-    })();
+    if (!canSubmit) {
+      return;
+    }
+    onClaim(cleanCode);
   };
 
   const hintText = (() => {
@@ -274,37 +237,14 @@ export function JoinCommunityScreen({
           </View>
 
           <Text style={styles.subtitle}>
-            {needsEmail
-              ? "Add your email and the access code your coach sent you."
-              : "Enter the access code your coach sent you."}
+            Enter the access code your coach sent you.
           </Text>
-
-          {needsEmail ? (
-            <>
-              <View style={styles.inputShell}>
-                <TextInput
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  editable={!isSubmitting && !savingEmail}
-                  keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
-                  keyboardType="email-address"
-                  onChangeText={setEmailDraft}
-                  placeholder="you@example.com"
-                  placeholderTextColor={theme.colors.textMuted}
-                  style={styles.input}
-                  textContentType="emailAddress"
-                  value={emailDraft}
-                />
-              </View>
-              {emailError ? <Text style={styles.fieldError}>{emailError}</Text> : null}
-            </>
-          ) : null}
 
           <View style={styles.codeInputShell}>
             <TextInput
               autoCapitalize="characters"
               autoCorrect={false}
-              autoFocus={!needsEmail}
+              autoFocus
               editable={!isSubmitting}
               keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
               onChangeText={(v) => setCode(normalizeCode(v))}
@@ -385,7 +325,7 @@ export function JoinCommunityScreen({
             pressed && canSubmit && styles.primaryButtonPressed,
           ]}
         >
-          {isSubmitting || savingEmail ? (
+          {isSubmitting ? (
             <ActivityIndicator color={theme.colors.surface} size="small" />
           ) : (
             <Text style={styles.primaryButtonText}>Join community</Text>
@@ -457,16 +397,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       lineHeight: 21,
       marginBottom: 8,
     },
-    inputShell: {
-      alignItems: "center",
-      backgroundColor: theme.colors.surface,
-      borderColor: theme.colors.borderSoft,
-      borderRadius: 14,
-      borderWidth: 1,
-      flexDirection: "row",
-      minHeight: 52,
-      paddingHorizontal: 14,
-    },
     codeInputShell: {
       alignItems: "center",
       backgroundColor: theme.colors.surfaceStrong,
@@ -477,14 +407,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       minHeight: 56,
       paddingHorizontal: 16,
       ...theme.shadows.softCard,
-    },
-    input: {
-      color: theme.colors.textPrimary,
-      flex: 1,
-      fontFamily: F.medium,
-      fontSize: 18,
-      minWidth: 0,
-      paddingVertical: 12,
     },
     codeInput: {
       color: theme.colors.textPrimary,

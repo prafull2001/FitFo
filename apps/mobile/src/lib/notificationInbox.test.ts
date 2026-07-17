@@ -53,7 +53,7 @@ describe("notificationInbox helpers", () => {
   it("maps coaching-plans welcome pushes to coaching inbox items", () => {
     const item = inboxItemFromPushPayload({
       title: "Coaching plans are here 🔥",
-      body: "Yo — check out coaching plans from the fitness creators who brought you here.",
+      body: "Check out coaching plans from the creators who brought you here.",
       data: { kind: "coaching-plans-welcome" },
     });
 

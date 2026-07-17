@@ -10498,8 +10498,6 @@ export default function App() {
           ) : pendingCommunityJoin ? (
             <JoinCommunityScreen
               accessToken={accessToken}
-              userEmail={currentUser?.email ?? null}
-              onEmailSaved={handleProfileEmailSaved}
               error={communityJoinError}
               isSubmitting={isClaimingCommunity}
               onBack={handleBackFromCommunityJoin}

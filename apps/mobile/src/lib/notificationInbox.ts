@@ -322,7 +322,7 @@ export function inboxItemFromPushPayload(args: {
       title: title || "Coaching plans are here 🔥",
       body:
         body ||
-        "Yo — check out coaching plans from the fitness creators who brought you here.",
+        "Check out coaching plans from the creators who brought you here.",
       action: { type: "coaching" },
     };
   }
