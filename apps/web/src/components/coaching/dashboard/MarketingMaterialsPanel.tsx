@@ -57,17 +57,30 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.decoding = "async";
-    img.onload = () => resolve(img);
+    img.onload = () => {
+      void img.decode?.().finally(() => resolve(img));
+    };
     img.onerror = () => reject(new Error("Could not load image"));
     img.src = src;
   });
 }
 
-/** Load from a File without relying on a long-lived blob URL (avoids revoke races). */
-async function loadImageFromFile(file: File): Promise<HTMLImageElement> {
+/** Decode a File into a stable bitmap (safe across many redraws). */
+async function loadBitmapFromFile(file: File): Promise<ImageBitmap> {
+  if (typeof createImageBitmap === "function") {
+    try {
+      return await createImageBitmap(file);
+    } catch {
+      // Fall through (some formats need an HTMLImageElement decode first).
+    }
+  }
   const url = URL.createObjectURL(file);
   try {
-    return await loadImage(url);
+    const img = await loadImage(url);
+    if (typeof createImageBitmap !== "function") {
+      throw new Error("Could not load image");
+    }
+    return await createImageBitmap(img);
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -163,25 +176,22 @@ function drawFitFoMark(
 }
 
 async function composeMarketingImage(opts: {
-  file?: File | null;
-  imageUrl?: string | null;
+  source: CanvasImageSource;
+  sourceWidth: number;
+  sourceHeight: number;
+  logo: HTMLImageElement | null;
   macros: MacrosDraft;
   brandName: string;
   style: OverlayStyle;
 }): Promise<Blob> {
   const family = await ensureSatoshiReady();
-  const img = opts.file
-    ? await loadImageFromFile(opts.file)
-    : opts.imageUrl
-      ? await loadImage(opts.imageUrl)
-      : null;
-  if (!img) throw new Error("Could not load image");
-  const logo = await loadFitFoLogo();
+  const { source, sourceWidth, sourceHeight, logo } = opts;
+  if (!sourceWidth || !sourceHeight) throw new Error("Could not load image");
 
   const maxSide = 1440;
-  const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
-  const width = Math.round(img.width * scale);
-  const height = Math.round(img.height * scale);
+  const scale = Math.min(1, maxSide / Math.max(sourceWidth, sourceHeight));
+  const width = Math.round(sourceWidth * scale);
+  const height = Math.round(sourceHeight * scale);
   const short = Math.min(width, height);
 
   const canvas = document.createElement("canvas");
@@ -190,7 +200,7 @@ async function composeMarketingImage(opts: {
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas unavailable");
 
-  ctx.drawImage(img, 0, 0, width, height);
+  ctx.drawImage(source, 0, 0, width, height);
   ctx.textBaseline = "alphabetic";
 
   const pad = Math.round(short * 0.055);
@@ -337,13 +347,17 @@ export function MarketingMaterialsPanel({
   const fileRef = useRef<HTMLInputElement>(null);
   const previewUrlRef = useRef<string | null>(null);
   const exportUrlRef = useRef<string | null>(null);
+  const sourceRef = useRef<ImageBitmap | null>(null);
+  const logoRef = useRef<HTMLImageElement | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [sourceReady, setSourceReady] = useState(false);
   const [macros, setMacros] = useState<MacrosDraft | null>(null);
   const [style, setStyle] = useState<OverlayStyle>("sleek");
   const [note, setNote] = useState("");
   const [analyzing, setAnalyzing] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [composing, setComposing] = useState(false);
   const [exportUrl, setExportUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [items, setItems] = useState<MarketingMealMacros["items"]>([]);
@@ -360,24 +374,75 @@ export function MarketingMaterialsPanel({
     setExportUrl(next);
   }, []);
 
-  // Only revoke on unmount — never when exportUrl updates (that was wiping the photo).
+  const clearSource = useCallback(() => {
+    if (sourceRef.current) {
+      sourceRef.current.close();
+      sourceRef.current = null;
+    }
+    setSourceReady(false);
+  }, []);
+
+  // Only revoke blob URLs on unmount.
   useEffect(() => {
     return () => {
       if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
       if (exportUrlRef.current) URL.revokeObjectURL(exportUrlRef.current);
+      if (sourceRef.current) sourceRef.current.close();
     };
   }, []);
+
+  // Prefetch logo once.
+  useEffect(() => {
+    let cancelled = false;
+    void loadFitFoLogo().then((logo) => {
+      if (!cancelled) logoRef.current = logo;
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Decode the meal photo once; redraws reuse this bitmap.
+  useEffect(() => {
+    if (!file) {
+      clearSource();
+      return;
+    }
+    let cancelled = false;
+    setSourceReady(false);
+    void (async () => {
+      try {
+        const bitmap = await loadBitmapFromFile(file);
+        if (cancelled) {
+          bitmap.close();
+          return;
+        }
+        if (sourceRef.current) sourceRef.current.close();
+        sourceRef.current = bitmap;
+        setSourceReady(true);
+      } catch (err) {
+        if (!cancelled) {
+          clearSource();
+          setError(err instanceof Error ? err.message : "Could not load image.");
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [file, clearSource]);
 
   const reset = useCallback(() => {
     replacePreviewUrl(null);
     replaceExportUrl(null);
+    clearSource();
     setFile(null);
     setMacros(null);
     setItems([]);
     setError(null);
     setNote("");
     if (fileRef.current) fileRef.current.value = "";
-  }, [replacePreviewUrl, replaceExportUrl]);
+  }, [replacePreviewUrl, replaceExportUrl, clearSource]);
 
   const onPick = async (picked: File | null) => {
     if (!picked) return;
@@ -415,7 +480,6 @@ export function MarketingMaterialsPanel({
       const result = await analyzeMarketingMealPhoto(file, note || undefined);
       setMacros(macrosFromResult(result));
       setItems(result.items ?? []);
-      replaceExportUrl(null);
     } catch (err) {
       const message =
         err instanceof CoachingApiError
@@ -427,21 +491,28 @@ export function MarketingMaterialsPanel({
     }
   };
 
+  const buildOverlayBlob = useCallback(async (): Promise<Blob> => {
+    const source = sourceRef.current;
+    if (!source || !macros) throw new Error("Could not load image");
+    return composeMarketingImage({
+      source,
+      sourceWidth: source.width,
+      sourceHeight: source.height,
+      logo: logoRef.current,
+      macros,
+      brandName,
+      style,
+    });
+  }, [macros, brandName, style]);
+
   const exportImage = async () => {
-    if (!macros || (!file && !previewUrl)) return;
+    if (!macros || !sourceRef.current) return;
     setExporting(true);
     setError(null);
     try {
-      const blob = await composeMarketingImage({
-        file,
-        imageUrl: previewUrl,
-        macros,
-        brandName,
-        style,
-      });
+      const blob = await buildOverlayBlob();
       const url = URL.createObjectURL(blob);
       replaceExportUrl(url);
-
       const a = document.createElement("a");
       a.href = url;
       a.download = `fitfo-${macros.mealName
@@ -457,23 +528,18 @@ export function MarketingMaterialsPanel({
     }
   };
 
-  // Live preview of the composed export whenever inputs change
+  // Live preview: redraw overlay whenever macros / style change (photo stays cached).
   useEffect(() => {
-    if ((!file && !previewUrl) || !macros) {
-      replaceExportUrl(null);
+    if (!sourceReady || !macros || !sourceRef.current) {
+      if (!macros) replaceExportUrl(null);
       return;
     }
     let cancelled = false;
     const timer = setTimeout(() => {
       void (async () => {
+        setComposing(true);
         try {
-          const blob = await composeMarketingImage({
-            file,
-            imageUrl: previewUrl,
-            macros,
-            brandName,
-            style,
-          });
+          const blob = await buildOverlayBlob();
           if (cancelled) return;
           replaceExportUrl(URL.createObjectURL(blob));
           setError(null);
@@ -481,34 +547,45 @@ export function MarketingMaterialsPanel({
           if (!cancelled) {
             setError(err instanceof Error ? err.message : "Could not export image.");
           }
+        } finally {
+          if (!cancelled) setComposing(false);
         }
       })();
-    }, 180);
+    }, 80);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [file, previewUrl, macros, brandName, style, replaceExportUrl]);
+  }, [
+    sourceReady,
+    macros,
+    brandName,
+    style,
+    buildOverlayBlob,
+    replaceExportUrl,
+  ]);
 
   return (
     <div className="mx-auto w-full max-w-[1100px] px-1">
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className={dash.sectionLabel}>Tools</p>
+      <div className="mb-5 flex items-start justify-between gap-4">
+        <div className="min-w-0">
           <h1
-            className="mt-1 text-[28px] font-bold tracking-[-0.03em] text-[#f5f5f4]"
+            className="text-[22px] font-bold tracking-[-0.03em] text-[#f5f5f4] sm:text-[24px]"
             style={{ fontFamily: "var(--font-display)" }}
           >
             Marketing materials
           </h1>
-          <p className="mt-1.5 max-w-xl text-[14px] text-[#a1a1aa]">
-            Drop a meal photo — FitFo estimates the macros and stamps a share-ready
-            overlay for Instagram, stories, and client content.
+          <p className="mt-1 text-[13px] text-[#71717a]">
+            Upload a meal photo. Get a share-ready macro overlay.
           </p>
         </div>
         {file ? (
-          <button type="button" onClick={reset} className={dash.btnGhost}>
-            <ImagePlus size={14} className="mr-1.5" />
+          <button
+            type="button"
+            onClick={reset}
+            className={`${dash.btnGhost} h-9 shrink-0 gap-1.5 self-start`}
+          >
+            <ImagePlus size={14} />
             New photo
           </button>
         ) : null}
@@ -545,6 +622,10 @@ export function MarketingMaterialsPanel({
                 <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/55 backdrop-blur-[2px]">
                   <Loader2 className="h-8 w-8 animate-spin text-[#ff5a14]" />
                   <p className="mt-3 text-[14px] font-semibold text-white">Reading macros…</p>
+                </div>
+              ) : composing && !exportUrl ? (
+                <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/35">
+                  <Loader2 className="h-6 w-6 animate-spin text-[#ff5a14]" />
                 </div>
               ) : null}
             </div>
@@ -700,7 +781,7 @@ export function MarketingMaterialsPanel({
           ) : null}
 
           <p className="px-1 text-[12px] leading-relaxed text-[#52525b]">
-            Estimates are for marketing — tweak numbers before posting. Branded as{" "}
+            Estimates are for marketing. Tweak before posting. Branded as{" "}
             <span className="text-[#a1a1aa]">{brandName.trim() || "your brand"}</span>.
           </p>
         </div>
