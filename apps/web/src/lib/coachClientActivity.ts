@@ -172,7 +172,7 @@ export function getWorkoutOutreachClients(clients: CohortClient[]): InactiveClie
 
 export function buildReengagementMessage(
   client: { preferred_name?: string | null; name?: string | null },
-  reason: InactivityReason,
+  reason: InactivityReason | string,
 ): string {
   const name = clientFirstName(client);
 
@@ -187,7 +187,33 @@ export function buildReengagementMessage(
       return `Yo ${name}, just checking in — haven't seen much activity lately. You good? Let's get you back on track.`;
     case "waiting_on_you":
       return `Hey ${name}, saw your message — getting back to you now. How can I help this week?`;
+    case "waiting_on_reply":
+      return `Hey ${name}, bumping this — whenever you're free, reply so I can lock your next steps.`;
+    case "onboarding":
+      return `Yo ${name}, just making sure you're set — finish intake when you can and reply with the days you can train this week.`;
     default:
       return `Yo ${name}, you good? Let's get you back on track.`;
   }
+}
+
+/** Local drafts when the suggest-nudges API is unavailable. */
+export function buildLocalNudgeOptions(
+  client: { preferred_name?: string | null; name?: string | null },
+  reason: InactivityReason | string = "no_workouts",
+): Array<{ label: string; body: string }> {
+  const name = clientFirstName(client);
+  return [
+    {
+      label: "Soft check-in",
+      body: buildReengagementMessage(client, reason),
+    },
+    {
+      label: "Concrete next step",
+      body: `Yo ${name}, what's one session you can hit this week? Reply with a day/time and I'll lock it in.`,
+    },
+    {
+      label: "Schedule check",
+      body: `Yo ${name}, drop the days/times you can train this week and what gear you've got — I'll set the plan around that.`,
+    },
+  ];
 }

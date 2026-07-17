@@ -131,5 +131,76 @@ class SuggestOutreachTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["reason"], "no_workouts")
 
 
+class SuggestNudgeOptionsTests(unittest.IsolatedAsyncioTestCase):
+    async def test_returns_llm_options(self):
+        with (
+            mock.patch.object(crs.coaching_chat, "_coach_owns_client", return_value=True),
+            mock.patch.object(crs, "build_client_context", return_value={"client_name": "Austin"}),
+            mock.patch.object(crs, "_client_row", return_value={"name": "Austin"}),
+            mock.patch.object(
+                crs.llm_json,
+                "chat_json",
+                mock.AsyncMock(
+                    return_value={
+                        "options": [
+                            {"label": "Soft check-in", "body": "yo austin, you good?"},
+                            {"label": "Next step", "body": "pick one session this week"},
+                            {"label": "Goal push", "body": "locked on recomp"},
+                        ]
+                    }
+                ),
+            ),
+        ):
+            result = await crs.suggest_nudge_options(
+                {"id": "coach-1", "name": "Jesse"},
+                "client-1",
+                reason="no_workouts",
+            )
+        self.assertEqual(len(result["options"]), 3)
+        self.assertEqual(result["options"][0]["label"], "Soft check-in")
+
+    async def test_falls_back_when_llm_fails(self):
+        with (
+            mock.patch.object(crs.coaching_chat, "_coach_owns_client", return_value=True),
+            mock.patch.object(
+                crs,
+                "build_client_context",
+                return_value={"client_name": "Austin", "intake": {"goal": "Recomp"}},
+            ),
+            mock.patch.object(
+                crs,
+                "_client_row",
+                return_value={"name": "austin connellO", "preferred_name": "Austin"},
+            ),
+            mock.patch.object(
+                crs.llm_json,
+                "chat_json",
+                mock.AsyncMock(side_effect=RuntimeError("llm down")),
+            ),
+        ):
+            result = await crs.suggest_nudge_options(
+                {"id": "coach-1", "name": "Jesse"},
+                "client-1",
+                reason="waiting_on_reply",
+            )
+        self.assertGreaterEqual(len(result["options"]), 2)
+        self.assertTrue(all(opt.get("body") for opt in result["options"]))
+        self.assertIn("Austin", result["options"][0]["body"])
+
+    async def test_falls_back_when_client_row_lookup_fails(self):
+        with (
+            mock.patch.object(crs.coaching_chat, "_coach_owns_client", return_value=True),
+            mock.patch.object(crs, "build_client_context", return_value={"client_name": "Austin"}),
+            mock.patch.object(crs, "_client_row", side_effect=RuntimeError("bad column")),
+            mock.patch.object(crs.llm_json, "chat_json", mock.AsyncMock(return_value={})),
+        ):
+            result = await crs.suggest_nudge_options(
+                {"id": "coach-1", "name": "Jesse"},
+                "client-1",
+                reason="no_workouts",
+            )
+        self.assertGreaterEqual(len(result["options"]), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

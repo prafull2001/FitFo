@@ -53,7 +53,10 @@ import {
   type CoachRoomChatMessage,
   type CohortClient,
 } from "@/lib/coachingApi";
-import { getInactiveClients } from "@/lib/coachClientActivity";
+import {
+  buildLocalNudgeOptions,
+  getInactiveClients,
+} from "@/lib/coachClientActivity";
 import { ClientRosterPicker } from "./ClientRosterPicker";
 import { CoachPrivateCallOverlay } from "@/components/calls/CoachPrivateCallOverlay";
 import { preloadPrivateCallAgora } from "@/lib/agoraPrivateCall";
@@ -1006,20 +1009,31 @@ function DirectClientChat({
     nudgeReqFor.current = reqId;
     setNudgeBusy(true);
     setNudgeError(false);
+    const localFallback = (): CoachNudgeOption[] =>
+      buildLocalNudgeOptions(
+        cohortClient
+          ? {
+              preferred_name: cohortClient.preferred_name,
+              name: cohortClient.name ?? clientDisplayName(cohortClient),
+            }
+          : { name: "there" },
+        nudgeReason,
+      );
     try {
       const res = await suggestClientNudges(clientId, nudgeReason);
-      if (nudgeReqFor.current === reqId) {
-        setNudgeOptions(res.options ?? []);
-      }
+      if (nudgeReqFor.current !== reqId) return;
+      const options = res.options ?? [];
+      setNudgeOptions(options.length >= 2 ? options : localFallback());
     } catch {
       if (nudgeReqFor.current === reqId) {
-        setNudgeOptions([]);
-        setNudgeError(true);
+        // Keep the composer usable even when the draft API is down.
+        setNudgeOptions(localFallback());
+        setNudgeError(false);
       }
     } finally {
       if (nudgeReqFor.current === reqId) setNudgeBusy(false);
     }
-  }, [clientId, nudgeReason]);
+  }, [clientId, cohortClient, nudgeReason]);
 
   useEffect(() => {
     if (!awaitingReplyToId || loading) return;
