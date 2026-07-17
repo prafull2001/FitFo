@@ -352,7 +352,8 @@ export function CoachOverviewPanel({
   const presaleLeads = overview.leads ?? [];
   const launch = stats?.launch;
   const launchMode = Boolean(launch);
-  const leadCount = presaleLeads.length;
+  // Live RSVPs stay on the roster but are not coaching waitlist / card-down leads.
+  const leadCount = presaleLeads.filter((l) => l.kind !== "live_rsvp").length;
   const activeClients = useMemo(
     () => clients.filter((c) => c.status === "active"),
     [clients],
@@ -664,9 +665,12 @@ export function CoachOverviewPanel({
                       );
                     }
                     const name = leadLabel(lead);
+                    const isLiveRsvp = lead.kind === "live_rsvp";
                     const hasCard =
-                      Boolean(lead.card_saved_at) || Boolean(lead.stripe_customer_id);
-                    const isPaid = Boolean(lead.launch_paid_at);
+                      !isLiveRsvp &&
+                      (Boolean(lead.card_saved_at) ||
+                        Boolean(lead.stripe_customer_id));
+                    const isPaid = !isLiveRsvp && Boolean(lead.launch_paid_at);
                     return (
                       <tr
                         key={`lead-${lead.id}`}
@@ -692,14 +696,21 @@ export function CoachOverviewPanel({
                             </div>
                           </div>
                         </td>
-                        <td className="px-5 py-5 text-text-secondary">Presale</td>
+                        <td className="px-5 py-5 text-text-secondary">
+                          {isLiveRsvp ? "Live RSVP" : "Presale"}
+                        </td>
                         <td className="px-5 py-5 text-text-muted">-</td>
                         <td className="px-5 py-5 text-text-muted">-</td>
                         <td className="px-5 py-5 text-text-secondary">
                           {formatCheckInTime(lead.created_at)}
                         </td>
                         <td className="px-5 py-5">
-                          {isPaid ? (
+                          {isLiveRsvp ? (
+                            <span className="inline-flex items-center gap-2 rounded-full border border-orange-500/20 bg-orange-500/10 px-2.5 py-1 text-xs font-medium text-orange-300">
+                              <span className="h-1.5 w-1.5 rounded-full bg-orange-400" />
+                              Live RSVP
+                            </span>
+                          ) : isPaid ? (
                             <span className="inline-flex items-center gap-2 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-300">
                               <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
                               Paid

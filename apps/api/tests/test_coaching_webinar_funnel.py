@@ -113,6 +113,20 @@ class CoachingWebinarFunnelTests(unittest.TestCase):
         self.assertEqual(funnel["attended"][0]["lead_id"], "lead-attended")
         self.assertEqual(funnel["no_show"][0]["lead_id"], "lead-no-show")
 
+    def test_webinar_signups_include_live_and_webinar_sources(self) -> None:
+        rows = [
+            {"id": "a", "source": "live"},
+            {"id": "b", "source": "webinar"},
+            {"id": "c", "source": "storefront_reserve"},
+            {"id": "d", "source": "LIVE_STREAM"},
+        ]
+        with patch(
+            "app.services.coaching_webinar_funnel.fetch_community_presale_leads",
+            return_value=rows,
+        ):
+            signups = coaching_webinar_funnel._webinar_signups("coach-1")
+        self.assertEqual([r["id"] for r in signups], ["a", "b", "d"])
+
     def test_resolve_no_show_leads_for_blast(self) -> None:
         funnel = {
             "no_show": [{"lead_id": "lead-1"}, {"lead_id": "lead-2"}],

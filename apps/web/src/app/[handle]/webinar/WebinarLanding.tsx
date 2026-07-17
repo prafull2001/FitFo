@@ -106,7 +106,7 @@ export function WebinarLanding({
     trackLandingPageOpened("creator_webinar", {
       handle,
       coach_id: coachId ?? undefined,
-      source: "webinar",
+      source: "live",
     });
   }, [handle, coachId]);
 
@@ -130,12 +130,13 @@ export function WebinarLanding({
           handle,
           name: cleanedName,
           phone: e164,
-          source: "webinar",
+          // Distinct from storefront card-reserve / waitlist ("card down").
+          source: "live",
         });
         trackEmailPhoneCaptured({
           handle,
           coach_id: coachId ?? undefined,
-          source: "webinar",
+          source: "live",
           page: "creator_webinar",
           channel: "phone",
         });
@@ -278,7 +279,7 @@ export function WebinarLanding({
           ) : (
             <>
               <p className="text-[12px] font-bold uppercase tracking-[0.18em] text-primary">
-                Live stream
+                Live coaching
               </p>
               <h1
                 className="mt-2 text-[32px] font-bold leading-[1.05] tracking-[-0.02em] text-text-primary sm:text-[36px]"

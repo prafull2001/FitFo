@@ -29,6 +29,7 @@ import {
   type IntakeFormPrefill,
 } from "../../lib/coachingIntakePrefill";
 import { formatCoachCopyLabel } from "../../lib/coachingCommunityDisplay";
+import { hapticLightTap } from "../../lib/haptics";
 import { getTheme, type ThemeMode } from "../../theme";
 import {
   ProgressPhotoSlots,
@@ -730,6 +731,8 @@ interface CoachingIntakeCardProps {
   themeMode?: ThemeMode;
   /** When set, copy targets clients updating an existing plan rather than first-time intake. */
   variant?: "default" | "plan-update";
+  /** Welcome screen only — leave intake and open the Workouts hub. */
+  onGoToHub?: () => void;
 }
 
 type IntakeForm = IntakeFormPrefill;
@@ -748,6 +751,7 @@ export function CoachingIntakeCard({
   onboardingPrefill = null,
   themeMode = "dark",
   variant = "default",
+  onGoToHub,
 }: CoachingIntakeCardProps) {
   const theme = getTheme(themeMode);
   const styles = useMemo(() => createStyles(theme), [theme]);
@@ -1532,6 +1536,61 @@ export function CoachingIntakeCard({
           ]}
         >
           <View style={styles.glow} pointerEvents="none" />
+          {onGoToHub ? (
+            <View
+              style={[
+                styles.welcomeHubTop,
+                { top: Math.max(insets.top + 8, 16) },
+              ]}
+            >
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Go to hub"
+                hitSlop={6}
+                onPress={() => {
+                  hapticLightTap();
+                  onGoToHub();
+                }}
+                style={({ pressed }) => [
+                  styles.welcomeHubBtn,
+                  {
+                    borderColor:
+                      theme.mode === "dark"
+                        ? "rgba(255,255,255,0.22)"
+                        : "rgba(15,23,42,0.14)",
+                    backgroundColor:
+                      theme.mode === "dark"
+                        ? "rgba(255,255,255,0.08)"
+                        : "rgba(15,23,42,0.05)",
+                  },
+                  pressed ? styles.welcomeHubBtnPressed : null,
+                ]}
+              >
+                <Ionicons
+                  color={
+                    theme.mode === "dark"
+                      ? "rgba(255,255,255,0.78)"
+                      : theme.colors.textSecondary
+                  }
+                  name="chevron-back"
+                  size={16}
+                />
+                <Text
+                  style={[
+                    styles.welcomeHubBtnText,
+                    {
+                      color:
+                        theme.mode === "dark"
+                          ? "rgba(255,255,255,0.78)"
+                          : theme.colors.textSecondary,
+                    },
+                  ]}
+                >
+                  Go to hub
+                </Text>
+              </Pressable>
+            </View>
+          ) : null}
           <View style={styles.coachAvatar}>
             <Ionicons color={theme.colors.background} name="person" size={40} />
             <View style={styles.coachBadge}>
@@ -2012,6 +2071,27 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     welcomeBullet: { flexDirection: "row", alignItems: "center", gap: 10 },
     welcomeBulletDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: c.primary },
     welcomeBulletText: { flex: 1, fontFamily: F.medium, fontSize: 14, color: c.textSecondary },
+    welcomeHubTop: {
+      position: "absolute",
+      left: 16,
+      zIndex: 2,
+    },
+    welcomeHubBtn: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 4,
+      alignSelf: "flex-start",
+      paddingVertical: 8,
+      paddingHorizontal: 12,
+      borderRadius: 999,
+      borderWidth: StyleSheet.hairlineWidth,
+    },
+    welcomeHubBtnPressed: { opacity: 0.82 },
+    welcomeHubBtnText: {
+      fontFamily: F.semiBold,
+      fontSize: 14,
+      letterSpacing: -0.2,
+    },
 
     // ── done ──
     doneWrap: {

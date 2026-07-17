@@ -91,7 +91,10 @@ const LEAD_SOURCE_LABELS: Record<string, string> = {
   sms: "SMS",
   manual: "Manual",
   referral: "Referral",
-  webinar: "Live",
+  webinar: "Live RSVP",
+  live: "Live RSVP",
+  live_stream: "Live RSVP",
+  "live-rsvp": "Live RSVP",
 };
 
 function formatLeadSource(raw: string | null | undefined): string | null {
@@ -1345,7 +1348,9 @@ function LeadProfileScreen({
       ? "Launch presale"
       : lead.kind === "pipeline"
         ? "Pipeline lead"
-        : "Presale waitlist";
+        : lead.kind === "live_rsvp"
+          ? "Live RSVP"
+          : "Presale waitlist";
   const canDelete = lead.kind !== "2on1_presale" && lead.kind !== "pipeline";
   const phone = lead.phone?.trim();
   const email = lead.email?.trim();
@@ -1552,8 +1557,9 @@ function LeadProfileScreen({
       <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-border-soft bg-surface-muted/30 px-4 py-3 text-sm text-text-muted">
         <Info size={16} className="mt-0.5 shrink-0 text-text-muted/80" />
         <p>
-          This person is on your waitlist or presale list — they are not a full coaching client yet.
-          Once they join and complete intake, their full profile will appear here.
+          {lead.kind === "live_rsvp"
+            ? "This person reserved a spot for your live stream — they are not a coaching waitlist or card-down lead."
+            : "This person is on your waitlist or presale list — they are not a full coaching client yet. Once they join and complete intake, their full profile will appear here."}
         </p>
       </div>
     </div>
@@ -1563,6 +1569,7 @@ function LeadProfileScreen({
 function leadKindBadgeClass(kind?: string): string {
   if (kind === "2on1_presale") return "border-violet-500/30 bg-violet-500/10 text-violet-200";
   if (kind === "pipeline") return "border-amber-500/30 bg-amber-500/10 text-amber-200";
+  if (kind === "live_rsvp") return "border-orange-500/30 bg-orange-500/10 text-orange-200";
   return "border-sky-500/30 bg-sky-500/10 text-sky-300";
 }
 
