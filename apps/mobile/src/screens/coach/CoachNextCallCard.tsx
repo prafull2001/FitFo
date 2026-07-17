@@ -46,6 +46,7 @@ function formatWhen(iso: string | null | undefined): string {
     day: "numeric",
     hour: "numeric",
     minute: "2-digit",
+    timeZoneName: "short",
   });
 }
 
@@ -74,7 +75,8 @@ export function CoachNextCallCard({
   const [title, setTitle] = useState("Community call");
   const [when, setWhen] = useState(defaultStart);
   const [audience, setAudience] = useState<"community" | "app">("community");
-  const [showPicker, setShowPicker] = useState(Platform.OS === "ios");
+  // Collapsed by default — the iOS spinner was pushing Announce to off-screen.
+  const [showPicker, setShowPicker] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -225,7 +227,7 @@ export function CoachNextCallCard({
                 );
                 setAudience(next.is_public ? "app" : "community");
                 setEditing(true);
-                setShowPicker(Platform.OS === "ios");
+                setShowPicker(false);
               }}
               style={s.secondaryBtn}
             >
@@ -247,21 +249,7 @@ export function CoachNextCallCard({
             placeholderTextColor={theme.colors.textMuted}
             style={s.input}
           />
-          <Text style={s.label}>WHEN</Text>
-          {Platform.OS === "android" ? (
-            <Pressable onPress={() => setShowPicker(true)} style={s.input}>
-              <Text style={s.whenPick}>{formatWhen(when.toISOString())}</Text>
-            </Pressable>
-          ) : null}
-          {showPicker ? (
-            <DateTimePicker
-              value={when}
-              mode="datetime"
-              display={Platform.OS === "ios" ? "spinner" : "default"}
-              onChange={onPick}
-              themeVariant={themeMode === "dark" ? "dark" : "light"}
-            />
-          ) : null}
+
           <Text style={s.label}>ANNOUNCE TO</Text>
           <View style={s.audienceRow}>
             {(
@@ -285,6 +273,31 @@ export function CoachNextCallCard({
               );
             })}
           </View>
+
+          <Text style={s.label}>WHEN</Text>
+          <Pressable
+            onPress={() => setShowPicker((open) => !open)}
+            style={s.input}
+          >
+            <Text style={s.whenPick}>{formatWhen(when.toISOString())}</Text>
+          </Pressable>
+          {showPicker ? (
+            <>
+              <DateTimePicker
+                value={when}
+                mode="datetime"
+                display={Platform.OS === "ios" ? "spinner" : "default"}
+                onChange={onPick}
+                themeVariant={themeMode === "dark" ? "dark" : "light"}
+              />
+              {Platform.OS === "ios" ? (
+                <Pressable onPress={() => setShowPicker(false)} style={s.secondaryBtn}>
+                  <Text style={s.secondaryText}>Done</Text>
+                </Pressable>
+              ) : null}
+            </>
+          ) : null}
+
           <Pressable
             disabled={saving}
             onPress={() => void announce()}

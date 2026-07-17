@@ -697,7 +697,7 @@ export function CoachOverviewPanel({
                           </div>
                         </td>
                         <td className="px-5 py-5 text-text-secondary">
-                          {isLiveRsvp ? "Live RSVP" : "Presale"}
+                          {isLiveRsvp ? "Webinar signup" : "Presale"}
                         </td>
                         <td className="px-5 py-5 text-text-muted">-</td>
                         <td className="px-5 py-5 text-text-muted">-</td>
@@ -708,7 +708,7 @@ export function CoachOverviewPanel({
                           {isLiveRsvp ? (
                             <span className="inline-flex items-center gap-2 rounded-full border border-orange-500/20 bg-orange-500/10 px-2.5 py-1 text-xs font-medium text-orange-300">
                               <span className="h-1.5 w-1.5 rounded-full bg-orange-400" />
-                              Live RSVP
+                              Webinar signup
                             </span>
                           ) : isPaid ? (
                             <span className="inline-flex items-center gap-2 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-300">

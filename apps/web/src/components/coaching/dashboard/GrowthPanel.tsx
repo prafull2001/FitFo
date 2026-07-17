@@ -45,6 +45,14 @@ function leadStatus(l: CohortLead): { label: string; bg: string; color: string }
   if (l.texted_in_at || l.last_inbound_at) {
     return { label: "In conversation", bg: DASHBOARD.blueBg, color: DASHBOARD.blue };
   }
+  // Webinar landing RSVPs land as live_rsvp — don't show them as generic "New".
+  if (l.kind === "live_rsvp") {
+    return {
+      label: "Webinar signup",
+      bg: "rgba(255,90,20,0.14)",
+      color: DASHBOARD.accentSoft,
+    };
+  }
   return { label: "New", bg: DASHBOARD.grayBg, color: DASHBOARD.gray };
 }
 

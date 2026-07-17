@@ -24,6 +24,8 @@ import {
   logClientNutrition,
   logClientNutritionBatch,
   syncNutritionSteps,
+  updateClientNutritionTargets,
+  type NutritionTargetsInput,
 } from "../../lib/api";
 import {
   buildMealFromLogEntry,
@@ -658,7 +660,7 @@ export function HubNutritionScreen({
           <View style={s.estimatedTargetsBanner}>
             <Ionicons color={c.primary} name="information-circle-outline" size={16} />
             <Text style={s.estimatedTargetsText}>
-              Starting targets from your profile — tweak them anytime in settings.
+              Starting targets from your profile — tap the options icon to edit calories.
             </Text>
           </View>
         ) : null}
@@ -792,6 +794,10 @@ export function HubNutritionScreen({
       {goalsOpen ? (
         <NutritionGoalsSheet
           onClose={() => setGoalsOpen(false)}
+          onSave={async (next: NutritionTargetsInput) => {
+            await updateClientNutritionTargets(accessToken, next);
+            await load(viewDate);
+          }}
           recommendedTargets={data?.recommended_targets ?? null}
           targets={displayTargets}
           themeMode={themeMode}

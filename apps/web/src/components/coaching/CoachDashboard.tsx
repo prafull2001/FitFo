@@ -92,10 +92,10 @@ const LEAD_SOURCE_LABELS: Record<string, string> = {
   sms: "SMS",
   manual: "Manual",
   referral: "Referral",
-  webinar: "Live RSVP",
-  live: "Live RSVP",
-  live_stream: "Live RSVP",
-  "live-rsvp": "Live RSVP",
+  webinar: "Webinar signup",
+  live: "Webinar signup",
+  live_stream: "Webinar signup",
+  "live-rsvp": "Webinar signup",
 };
 
 function formatLeadSource(raw: string | null | undefined): string | null {
@@ -1353,7 +1353,7 @@ function LeadProfileScreen({
       : lead.kind === "pipeline"
         ? "Pipeline lead"
         : lead.kind === "live_rsvp"
-          ? "Live RSVP"
+          ? "Webinar signup"
           : "Presale waitlist";
   const canDelete = lead.kind !== "2on1_presale" && lead.kind !== "pipeline";
   const phone = lead.phone?.trim();
