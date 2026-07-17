@@ -21,7 +21,7 @@ class LeaderboardRouterTests(unittest.TestCase):
 
     @patch("app.routers.leaderboard.supabase_db.fetch_total_user_count", return_value=20_431)
     @patch("app.routers.leaderboard.leaderboard_showcase.apply_streak_showcase")
-    @patch("app.routers.leaderboard.supabase_db.fetch_streak_leaderboard")
+    @patch("app.routers.leaderboard.supabase_db.fetch_fitfo_score_leaderboard")
     def test_streak_leaderboard_includes_total_users(
         self,
         fetch_rows,
@@ -38,6 +38,7 @@ class LeaderboardRouterTests(unittest.TestCase):
                 "current_streak_days": 5,
                 "longest_streak_days": 5,
                 "total_workouts": 12,
+                "fitfo_score": 420,
                 "is_current_user": False,
                 "last_workout_id": None,
                 "last_workout_title": None,
@@ -77,6 +78,7 @@ class LeaderboardRouterTests(unittest.TestCase):
                 "current_streak_days": 6,
                 "longest_streak_days": 10,
                 "total_workouts": 20,
+                "fitfo_score": 880,
                 "is_current_user": True,
                 "last_workout_id": None,
                 "last_workout_title": "Back Builder",

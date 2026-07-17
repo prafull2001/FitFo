@@ -69,6 +69,10 @@ interface HubNutritionScreenProps {
   presalePreview?: boolean;
   presaleLaunchAt?: string | null;
   coachName?: string | null;
+  /** FitFo Pro self-serve Fuel vs coached athlete Fuel (same UI, quieter copy). */
+  experience?: "coaching" | "pro";
+  /** When set, show a top back control (hub quick-access page). */
+  onBack?: () => void;
 }
 
 const SLOT_LABELS: Record<string, string> = {
@@ -227,12 +231,15 @@ export function HubNutritionScreen({
   presalePreview = false,
   presaleLaunchAt = null,
   coachName = null,
+  experience = "coaching",
+  onBack,
 }: HubNutritionScreenProps) {
   const theme = getTheme(themeMode);
   const c = theme.colors;
   const isDark = themeMode === "dark";
   const s = useMemo(() => createStyles(themeMode), [themeMode]);
   const appleHealth = useAppleHealth();
+  const isProExperience = experience === "pro";
   // Modal is window-absolute; lift it by the in-flow coaching tab bar so the
   // speed-dial lines up with the in-screen + FAB (which sits above that bar).
   const modalFabBottom = useCoachingBottomNavHeight() + FAB_BOTTOM;
@@ -518,6 +525,20 @@ export function HubNutritionScreen({
 
   return (
     <View style={s.screen}>
+      {onBack ? (
+        <View style={s.backBar}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Back"
+            hitSlop={12}
+            onPress={onBack}
+            style={({ pressed }) => [s.backBtn, pressed ? { opacity: 0.7 } : null]}
+          >
+            <Ionicons name="chevron-back" size={22} color={c.textPrimary} />
+            <Text style={s.backLabel}>Fuel</Text>
+          </Pressable>
+        </View>
+      ) : null}
       <ScrollView
         contentContainerStyle={[
           s.content,
@@ -575,7 +596,11 @@ export function HubNutritionScreen({
           </View>
         </View>
 
-        {showNutritionTracking && hasNutritionPlan && data?.wants_meal_plan && planDays.length === 0 ? (
+        {showNutritionTracking &&
+        !isProExperience &&
+        hasNutritionPlan &&
+        data?.wants_meal_plan &&
+        planDays.length === 0 ? (
           <View style={s.mealPlanPending}>
             <Ionicons name="restaurant-outline" size={16} color={c.primary} />
             <Text style={s.mealPlanPendingText}>
@@ -586,7 +611,11 @@ export function HubNutritionScreen({
 
         {error ? (
           <View style={s.card}>
-            <Text style={s.errorText}>{error}</Text>
+            <Text style={s.errorText}>
+              {isProExperience && /coaching account/i.test(error)
+                ? "We couldn't load Fuel yet. Pull to refresh and try again, or email support@fitfo.app."
+                : error}
+            </Text>
             <Pressable
               accessibilityLabel="Retry loading nutrition"
               accessibilityRole="button"
@@ -598,11 +627,19 @@ export function HubNutritionScreen({
           </View>
         ) : null}
 
-        {showNutritionTracking && targetsAreEstimated ? (
+        {showNutritionTracking && targetsAreEstimated && !isProExperience ? (
           <View style={s.estimatedTargetsBanner}>
             <Ionicons color={c.primary} name="information-circle-outline" size={16} />
             <Text style={s.estimatedTargetsText}>
               Estimated targets from your intake — your coach may refine these.
+            </Text>
+          </View>
+        ) : null}
+        {showNutritionTracking && targetsAreEstimated && isProExperience ? (
+          <View style={s.estimatedTargetsBanner}>
+            <Ionicons color={c.primary} name="information-circle-outline" size={16} />
+            <Text style={s.estimatedTargetsText}>
+              Starting targets from your profile — tweak them anytime in settings.
             </Text>
           </View>
         ) : null}
@@ -1058,6 +1095,22 @@ const createStyles = (mode: ThemeMode) => {
   const isDark = mode === "dark";
   return StyleSheet.create({
     screen: { flex: 1 },
+    backBar: {
+      paddingHorizontal: COACHING_PAGE.padH,
+      paddingTop: COACHING_PAGE.padTop,
+      paddingBottom: 4,
+    },
+    backBtn: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 2,
+      alignSelf: "flex-start",
+    },
+    backLabel: {
+      fontFamily: F.bold,
+      fontSize: 17,
+      color: c.textPrimary,
+    },
     scroll: { flex: 1 },
     content: {
       paddingHorizontal: COACHING_PAGE.padH,

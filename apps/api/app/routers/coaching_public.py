@@ -121,6 +121,8 @@ def coach_login(body: CoachLoginRequest) -> Dict[str, Any]:
             "handle": coach.get("handle"),
             "brand_name": coach.get("brand_name"),
             "email": coach.get("email"),
+            "photo_url": coach.get("photo_url"),
+            "onboarded_at": coach.get("onboarded_at"),
         },
     }
 

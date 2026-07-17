@@ -319,6 +319,41 @@ class RequestPasswordResetResponse(BaseModel):
     message: str
 
 
+class FindAccountRequest(BaseModel):
+    """Look up an account by whatever the user still remembers."""
+
+    query: str = Field(..., min_length=2, max_length=320)
+    channel: Optional[str] = Field(
+        default="auto",
+        pattern=r"^(auto|email|username|phone|name)$",
+    )
+    country_code: Optional[str] = Field(default=None, max_length=8)
+
+
+class FindAccountPath(BaseModel):
+    method: str
+    action: str
+    label: str
+    detail: Optional[str] = None
+
+
+class FindAccountMatch(BaseModel):
+    matched_via: str
+    username: Optional[str] = None
+    username_exact: Optional[str] = None
+    name_hint: Optional[str] = None
+    avatar_url: Optional[str] = None
+    paths: List[FindAccountPath]
+
+
+class FindAccountResponse(BaseModel):
+    ok: bool
+    found: bool
+    matched_via: Optional[str] = None
+    matches: List[FindAccountMatch]
+    message: str
+
+
 class ResetPasswordRequest(BaseModel):
     token: str = Field(..., min_length=16, max_length=4096)
     password: str = Field(..., min_length=8, max_length=128)

@@ -1,7 +1,8 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { ActiveSessionPreview } from "../types";
 import { AppleWatchBridge } from "../lib/appleWatch/appleWatchBridge";
+import type { AppleWatchLiveMetrics } from "../lib/appleWatch/protocol";
 import {
   applyAppleWatchCommand,
   buildAppleWatchSnapshot,
@@ -30,13 +31,16 @@ export function useAppleWatchWorkoutSync({
   onSessionChange,
   onFinish,
   onDiscard,
-}: UseAppleWatchWorkoutSyncInput): void {
+}: UseAppleWatchWorkoutSyncInput): AppleWatchLiveMetrics | null {
   const sessionRef = useRef(session);
   const userIdRef = useRef(userId);
   const revisionRef = useRef(0);
   const activeSessionIdRef = useRef<string | null>(null);
   const processedMessageIdsRef = useRef(new Set<string>());
   const callbacksRef = useRef({ onSessionChange, onFinish, onDiscard });
+  const [liveMetrics, setLiveMetrics] = useState<AppleWatchLiveMetrics | null>(
+    null,
+  );
 
   sessionRef.current = session;
   userIdRef.current = userId;
@@ -45,6 +49,14 @@ export function useAppleWatchWorkoutSync({
   useEffect(() => {
     void AppleWatchBridge.getStatus();
     return AppleWatchBridge.subscribe((event) => {
+      if (event.kind === "metrics") {
+        const current = sessionRef.current;
+        if (!current) return;
+        const currentSessionId = watchSessionId(current, userIdRef.current);
+        if (event.metrics.sessionId !== currentSessionId) return;
+        setLiveMetrics(event.metrics);
+        return;
+      }
       if (event.kind !== "command") return;
       const current = sessionRef.current;
       if (!current) return;
@@ -90,6 +102,7 @@ export function useAppleWatchWorkoutSync({
       activeSessionIdRef.current = null;
       revisionRef.current = 0;
       processedMessageIdsRef.current.clear();
+      setLiveMetrics(null);
       if (previousSessionId) void AppleWatchBridge.clearWorkout(previousSessionId);
       return;
     }
@@ -99,6 +112,7 @@ export function useAppleWatchWorkoutSync({
       activeSessionIdRef.current = sessionId;
       revisionRef.current = 1;
       processedMessageIdsRef.current.clear();
+      setLiveMetrics(null);
     } else {
       revisionRef.current += 1;
     }
@@ -113,4 +127,6 @@ export function useAppleWatchWorkoutSync({
       }),
     );
   }, [session, userId]);
+
+  return liveMetrics;
 }

@@ -97,6 +97,7 @@ import { FirstHubTipModal } from "./src/components/FirstHubTipModal";
 import { FirstWorkoutPromptSheet } from "./src/components/FirstWorkoutPromptSheet";
 import { BodyMeasurementLogSheet } from "./src/components/progress/BodyMeasurementLogSheet";
 import { WorkoutTogetherInviteSheet } from "./src/components/friends/WorkoutTogetherInviteSheet";
+import { AddFriendsSheet } from "./src/components/friends/AddFriendsSheet";
 import { PostPaywallWelcomeModal } from "./src/components/PostPaywallWelcomeModal";
 import { CoachProUnlockedModal } from "./src/components/CoachProUnlockedModal";
 import { InvitePeopleModal } from "./src/components/InvitePeopleModal";
@@ -124,6 +125,7 @@ import { useIngestionJob } from "./src/hooks/useIngestionJob";
 import { useRevenueCat } from "./src/hooks/useRevenueCat";
 import { useCoachingHub } from "./src/hooks/useCoachingHub";
 import { useFriends } from "./src/hooks/useFriends";
+import { useFriendRequests } from "./src/hooks/useFriendRequests";
 import { useFriendChallenges } from "./src/hooks/useFriendChallenges";
 import { useAppVersionGate } from "./src/hooks/useAppVersionGate";
 import { useAppleWatchWorkoutSync } from "./src/hooks/useAppleWatchWorkoutSync";
@@ -523,6 +525,7 @@ import { LeaderboardScreen } from "./src/screens/LeaderboardScreen";
 import { CommunityScreen } from "./src/screens/CommunityScreen";
 import { CommunityFab } from "./src/components/CommunityFab";
 import { trackCommunity } from "./src/lib/community";
+import { shareSessionWinsToCommunity } from "./src/lib/communityWins";
 import { refreshLeaderboardCaches, refreshStreakLeaderboard, getCachedLeaderboard } from "./src/hooks/useLeaderboard";
 import { resolveCurrentUserStreakDays } from "./src/lib/currentUserStreak";
 import { refetchCoachingCoaches } from "./src/hooks/useCoachingCoaches";
@@ -535,6 +538,7 @@ import { WorkoutHistoryTimelineScreen } from "./src/screens/WorkoutHistoryTimeli
 import { CompletedWorkoutEditScreen } from "./src/screens/CompletedWorkoutEditScreen";
 import { WorkoutCelebrationScreen } from "./src/screens/WorkoutCelebrationScreen";
 import { WorkoutLogDetailScreen } from "./src/components/coachhub/WorkoutLogDetailScreen";
+import { HubNutritionScreen } from "./src/components/coachhub/HubNutritionScreen";
 import { CoachScreen } from "./src/screens/CoachScreen";
 import { getTheme, type ThemeMode } from "./src/theme";
 import { LocalizationProvider } from "./src/lib/localization";
@@ -1144,7 +1148,12 @@ export default function App() {
     string | null
   >(null);
   const [hubSubpage, setHubSubpage] = useState<
-    "progress" | "workout-history" | "recovery" | "leaderboard" | null
+    | "progress"
+    | "workout-history"
+    | "recovery"
+    | "leaderboard"
+    | "nutrition"
+    | null
   >(null);
   const [isCreatorWorkoutsVisible, setIsCreatorWorkoutsVisible] = useState(false);
   const [isCoachingConnectionVisible, setIsCoachingConnectionVisible] =
@@ -1412,6 +1421,7 @@ export default function App() {
     isCheckinPrompt: boolean;
   }>({ visible: false, isCheckinPrompt: false });
   const [workoutTogetherVisible, setWorkoutTogetherVisible] = useState(false);
+  const [addFriendsVisible, setAddFriendsVisible] = useState(false);
   const [workoutTogetherRoutine, setWorkoutTogetherRoutine] =
     useState<SavedRoutinePreview | null>(null);
   const [isWorkoutTogetherSubmitting, setIsWorkoutTogetherSubmitting] =
@@ -1628,7 +1638,14 @@ export default function App() {
   const theme = getTheme(themeMode);
   const styles = useMemo(() => createStyles(theme), [theme]);
   const revenueCat = useRevenueCat(currentUser);
-  const { friends } = useFriends(accessToken);
+  const { friends, refresh: refreshFriends } = useFriends(accessToken);
+  const {
+    incoming: friendIncoming,
+    outgoing: friendOutgoing,
+    sendRequest: sendFriendRequestAction,
+    acceptRequest: acceptFriendRequestAction,
+    refresh: refreshFriendRequests,
+  } = useFriendRequests(accessToken);
   const {
     sentCount: friendChallengeSentCount,
     canSendMore: canSendMoreFriendChallenges,
@@ -2760,6 +2777,28 @@ export default function App() {
     setActiveTab("saved");
     setHubSubpage("recovery");
   }, []);
+
+  const handleOpenNutritionFromHub = useCallback(() => {
+    // Paid coaching hub → coaching Fuel tab. Everyone else with Pro gets the
+    // self-serve FitFo Pro Fuel page (same UI, no coach account required).
+    const hasPaidCoachingHub =
+      hasCoachingHub && Boolean(coachingMe?.linked);
+    if (hasPaidCoachingHub) {
+      setCoachingSection("fuel");
+      setActiveTab("coaching");
+      return;
+    }
+    if (hasProAccess) {
+      setHubSubpage("nutrition");
+      return;
+    }
+    openUpgradePrompt("nutrition");
+  }, [
+    coachingMe?.linked,
+    hasCoachingHub,
+    hasProAccess,
+    openUpgradePrompt,
+  ]);
 
   const handleInboxNotificationAction = useCallback(
     (action: InboxNotificationAction) => {
@@ -6715,6 +6754,18 @@ export default function App() {
           appleHealthSync,
         });
 
+        // Auto-post PRs / notable wins to Community → Wins (best-effort).
+        // Use pre-save lift snapshots so "new PR" compares against history.
+        void shareSessionWinsToCommunity({
+          accessToken,
+          session,
+          completed,
+          liftSnapshots: latestLiftSnapshots,
+          priorWorkouts: completedWorkouts,
+          streakDays,
+          durationSec,
+        });
+
         const completedCount = dedupeCompletedWorkouts([
           completed,
           ...completedWorkouts,
@@ -8339,7 +8390,7 @@ export default function App() {
     [currentUser?.id],
   );
 
-  useAppleWatchWorkoutSync({
+  const appleWatchLiveMetrics = useAppleWatchWorkoutSync({
     session: activeSession,
     userId: currentUser?.id ?? null,
     onSessionChange: handleAppleWatchSessionChange,
@@ -8926,6 +8977,12 @@ export default function App() {
       return (
         <ActiveWorkoutScreen
           session={activeSession}
+          watchHeartRateBpm={
+            appleWatchLiveMetrics &&
+            appleWatchLiveMetrics.heartRateBpm > 0
+              ? Math.round(appleWatchLiveMetrics.heartRateBpm)
+              : null
+          }
           coachMessages={coachMessagesByStartedAt[activeCoachKey] ?? []}
           setCoachMessages={(update) =>
             setCoachMessagesByStartedAt((prev) => {
@@ -8981,7 +9038,11 @@ export default function App() {
           onExercisePickerOpened={() => setOpenManualExercisePicker(false)}
           openFinishOnMount={openFinishOnActiveWorkout}
           onFinishOpened={() => setOpenFinishOnActiveWorkout(false)}
-          onInviteFriends={() => openWorkoutTogetherSheet(null)}
+          onInviteFriends={
+            isHubCommunityMember
+              ? undefined
+              : () => openWorkoutTogetherSheet(null)
+          }
           workoutGroupId={activeSession.workoutGroupId ?? null}
         />
       );
@@ -9223,6 +9284,7 @@ export default function App() {
           onOpenProgress={() => setHubSubpage("progress")}
           onOpenCoach={handleOpenCoachChat}
           onOpenRecovery={() => setHubSubpage("recovery")}
+          onOpenNutrition={handleOpenNutritionFromHub}
           onOpenNotifications={handleOpenNotifications}
           notificationUnreadCount={inboxUnreadCount}
           onOpenSavedList={() => setIsSavedLibraryVisible(true)}
@@ -10966,6 +11028,23 @@ export default function App() {
         </HubFullScreenPage>
       ) : null}
 
+      {currentUser && accessToken ? (
+        <HubFullScreenPage
+          onSwipeBack={() => setHubSubpage(null)}
+          themeMode={themeMode}
+          visible={hubQuickAccessBaseVisible && hubSubpage === "nutrition"}
+        >
+          <HubNutritionScreen
+            accessToken={accessToken}
+            active={hubSubpage === "nutrition"}
+            clientId={null}
+            experience="pro"
+            onBack={() => setHubSubpage(null)}
+            themeMode={themeMode}
+          />
+        </HubFullScreenPage>
+      ) : null}
+
       <HubQuickAccessModal
         onClose={() => setHubSubpage(null)}
         sheetHeightFraction={0.94}
@@ -11066,22 +11145,48 @@ export default function App() {
       ) : null}
 
       {currentUser ? (
-        <WorkoutTogetherInviteSheet
-          friends={friends}
-          isSubmitting={isWorkoutTogetherSubmitting}
-          onDismiss={() => {
-            setWorkoutTogetherVisible(false);
-            setWorkoutTogetherRoutine(null);
-          }}
-          onInvite={handleInviteFriendsWorkoutTogether}
-          themeMode={themeMode}
-          visible={workoutTogetherVisible}
-          workoutTitle={
-            workoutTogetherRoutine?.title ??
-            activeSession?.title ??
-            null
-          }
-        />
+        <>
+          <WorkoutTogetherInviteSheet
+            friends={friends}
+            isSubmitting={isWorkoutTogetherSubmitting}
+            onAddFriends={() => setAddFriendsVisible(true)}
+            onDismiss={() => {
+              setWorkoutTogetherVisible(false);
+              setWorkoutTogetherRoutine(null);
+            }}
+            onInvite={handleInviteFriendsWorkoutTogether}
+            themeMode={themeMode}
+            visible={workoutTogetherVisible}
+            workoutTitle={
+              workoutTogetherRoutine?.title ??
+              activeSession?.title ??
+              null
+            }
+          />
+          <AddFriendsSheet
+            accessToken={accessToken}
+            friends={friends}
+            incoming={friendIncoming}
+            onAcceptRequest={async (userId) => {
+              await acceptFriendRequestAction(userId);
+              refreshFriends();
+              refreshFriendRequests();
+            }}
+            onClose={() => {
+              setAddFriendsVisible(false);
+              refreshFriends();
+              refreshFriendRequests();
+            }}
+            onSendRequest={async (userId) => {
+              await sendFriendRequestAction(userId);
+              refreshFriendRequests();
+            }}
+            outgoing={friendOutgoing}
+            themeMode={themeMode}
+            userId={currentUser.id}
+            visible={addFriendsVisible}
+          />
+        </>
       ) : null}
 
       <InvitePeopleModal

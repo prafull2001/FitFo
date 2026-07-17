@@ -15,7 +15,6 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
-  useWindowDimensions,
   View,
 } from "react-native";
 import { Text } from "../components/LocalizedText";
@@ -86,6 +85,8 @@ interface SavedWorkoutsScreenProps {
   onOpenCoach?: () => void;
   /** Opens the Recovery map screen, relocated out of the tab bar. */
   onOpenRecovery?: () => void;
+  /** Opens Fuel / nutrition logging (FitFo Pro or coaching). */
+  onOpenNutrition?: () => void;
   /** Show a notification bubble on the matching hub quick-action icon. */
   savedHasNotif?: boolean;
   progressHasNotif?: boolean;
@@ -1378,6 +1379,7 @@ export function SavedWorkoutsScreen({
   onOpenProgress,
   onOpenCoach,
   onOpenRecovery,
+  onOpenNutrition,
   savedHasNotif = false,
   progressHasNotif = false,
   recoveryHasNotif = false,
@@ -1463,7 +1465,6 @@ export function SavedWorkoutsScreen({
     };
   }, [todayIso, userId]);
 
-  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const hubBottomInset = tabBarScrollPad + 16;
   const [selectedDate, setSelectedDate] = useState<string>(todayIso);
 
@@ -1865,6 +1866,14 @@ export function SavedWorkoutsScreen({
         subtitle: "Muscle freshness and readiness",
       });
     }
+    if (onOpenNutrition) {
+      links.push({
+        iconName: "nutrition-outline",
+        label: "Fuel",
+        onPress: onOpenNutrition,
+        subtitle: "Log meals, macros, and daily targets",
+      });
+    }
     links.push({
       iconName: "albums-outline",
       label: "Custom",
@@ -1875,6 +1884,7 @@ export function SavedWorkoutsScreen({
   }, [
     onBuildCustomProgram,
     onOpenCoach,
+    onOpenNutrition,
     onOpenProgress,
     onOpenRecovery,
     onOpenSavedList,
@@ -1922,11 +1932,15 @@ export function SavedWorkoutsScreen({
         styles.hubScrollContent,
         showHubBottomPanel
           ? {
-              minHeight: scrollViewportHeight || screenHeight,
+              // Fill the viewport so the bottom panel can pin with marginTop:auto,
+              // without a flexGrow sibling that creates empty scroll room.
+              flexGrow: 1,
+              minHeight: scrollViewportHeight || undefined,
               paddingBottom: 0,
             }
           : { paddingBottom: tabBarScrollPad },
       ]}
+      overScrollMode="never"
       showsVerticalScrollIndicator={false}
     >
       <View
@@ -2177,7 +2191,6 @@ export function SavedWorkoutsScreen({
 
             {hubBottomTab === "menu" ? (
               <HubQuickLinksList
-                fillAvailable
                 links={hubQuickLinks}
                 onSpotlightLinkMeasured={onSavedWorkoutsCardMeasured}
                 spotlightLinkId="saved_workouts"
@@ -2258,7 +2271,6 @@ export function SavedWorkoutsScreen({
           </View>
         </View>
       ) : null}
-      {showHubBottomPanel ? <View style={styles.hubBottomSurfaceBleed} /> : null}
     </ScrollView>
   );
 }
@@ -2270,7 +2282,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       backgroundColor: theme.colors.background,
     },
     hubScrollContent: {
-      flexGrow: 1,
       gap: 0,
       paddingTop: 0,
     },
@@ -2838,7 +2849,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderColor: theme.colors.hubShellTop,
     },
     hubBottomPanel: {
-      flexGrow: 1,
+      // Pin under hub content when the page is short; do not flex-grow
+      // (that created empty scrollable regions above/below the panel).
+      marginTop: "auto",
       flexShrink: 0,
       alignSelf: "stretch",
       marginHorizontal: -20,
@@ -2866,7 +2879,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       }),
     },
     hubBottomPanelInner: {
-      flex: 1,
       gap: 6,
       paddingBottom: 8,
     },
@@ -2910,16 +2922,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       color: theme.colors.textPrimary,
     },
     hubBottomTabPanel: {
-      flex: 1,
       gap: 10,
       paddingTop: 12,
-    },
-    hubBottomSurfaceBleed: {
-      flexGrow: 1,
-      alignSelf: "stretch",
-      marginHorizontal: -20,
-      marginTop: -1,
-      backgroundColor: theme.colors.hubShellTop,
     },
     hubAssignedByLabel: {
       color: theme.colors.textMuted,

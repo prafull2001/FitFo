@@ -11,12 +11,17 @@ export type PublicLiveSession = {
   provider_channel_id?: string | null;
   started_at?: string | null;
   is_public?: boolean | null;
+  coach_handle?: string | null;
+  coach_name?: string | null;
+  community_path?: string | null;
 };
 
 export type PublicLiveSlugStatus = {
   status: "live" | "none" | string;
   session: PublicLiveSession | null;
   coach_name?: string | null;
+  /** Paid community storefront path (checkout) — not an instant free join. */
+  community_path?: string | null;
 };
 
 export type PublicLiveGuestJoin = {

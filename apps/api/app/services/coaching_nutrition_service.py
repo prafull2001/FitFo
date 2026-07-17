@@ -59,7 +59,7 @@ def _client_by_id(client_id: str) -> Optional[Dict[str, Any]]:
     rows = (
         get_coaching_supabase()
         .table("coaching_clients")
-        .select("id, coach_id, profile_id, status")
+        .select("id, coach_id, profile_id, status, source")
         .eq("id", client_id)
         .limit(1)
         .execute()
@@ -803,8 +803,13 @@ def get_client_nutrition(client_id: str, *, on_date: Optional[str] = None) -> Di
     water = _water_for_date(client_id, the_date)
     steps = _steps_for_date(client_id, the_date)
 
+    is_pro_self_serve = str((client or {}).get("source") or "") == "fitfo_pro"
     return {
-        "enabled": support in _MEAL_PLAN_OPT_INS or bool(targets.get("calories")),
+        "enabled": (
+            is_pro_self_serve
+            or support in _MEAL_PLAN_OPT_INS
+            or bool(targets.get("calories"))
+        ),
         "wants_meal_plan": support in _MEAL_PLAN_OPT_INS,
         "targets": _serialize_client_targets(targets) if targets else None,
         "recommended_targets": _recommended_targets_for_row(targets, client_id=client_id)

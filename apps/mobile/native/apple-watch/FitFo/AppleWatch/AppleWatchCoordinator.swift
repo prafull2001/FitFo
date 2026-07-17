@@ -73,7 +73,16 @@ final class AppleWatchCoordinator: NSObject {
   }
 
   private func receive(_ message: [String: Any]) {
-    guard message["kind"] as? String == "command",
+    guard let kind = message["kind"] as? String else { return }
+    if kind == "metrics", let metrics = message["metrics"] as? [String: Any] {
+      NotificationCenter.default.post(
+        name: .fitFoAppleWatchEvent,
+        object: nil,
+        userInfo: ["event": ["kind": "metrics", "metrics": metrics]]
+      )
+      return
+    }
+    guard kind == "command",
           let command = message["command"] as? [String: Any]
     else { return }
     NotificationCenter.default.post(

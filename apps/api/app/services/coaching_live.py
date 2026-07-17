@@ -107,24 +107,69 @@ def _uid_for(kind: str, actor_id: str) -> int:
     return uid or 1
 
 
-def _coach_display_name(coach_id: str) -> str:
+_JACOB_NUNO_HANDLES = frozenset(
+    {"jacob", "jacoboestreichercoaching", "nuno", "nunoliftz"}
+)
+
+
+def _coach_row_by_id(coach_id: str) -> Optional[Dict[str, Any]]:
+    cid = str(coach_id or "").strip()
+    if not cid:
+        return None
     try:
         rows = (
             get_coaching_supabase()
             .table("coaching_coaches")
-            .select("id, name, brand_name")
-            .eq("id", coach_id)
+            .select("id, name, brand_name, handle, photo_url")
+            .eq("id", cid)
             .limit(1)
             .execute()
             .data
             or []
         )
-        if rows:
-            coach = rows[0]
-            return coach.get("brand_name") or coach.get("name") or "Coach"
+        return rows[0] if rows else None
     except Exception:
-        pass
+        return None
+
+
+def _coach_display_name(coach_id: str) -> str:
+    coach = _coach_row_by_id(coach_id)
+    if coach:
+        return coach.get("brand_name") or coach.get("name") or "Coach"
     return "Coach"
+
+
+def community_path_for_coach(coach_id: str) -> Optional[str]:
+    """Paid community storefront path for a coach (not an instant free join).
+
+    Jacob & Nuno share the 2:1 offer page; everyone else uses their handle page
+    where checkout lives.
+    """
+    coach = _coach_row_by_id(coach_id)
+    if not coach:
+        return None
+    handle = str(coach.get("handle") or "").strip().lower().lstrip("@")
+    if not handle:
+        return None
+    if handle in _JACOB_NUNO_HANDLES:
+        return "/coaching/jacob-and-nuno"
+    return f"/{handle}"
+
+
+def _enrich_public_live_row(session: Dict[str, Any]) -> Dict[str, Any]:
+    """Attach coach identity + paid community path for public-live CTAs."""
+    row = dict(session)
+    coach_id = str(row.get("coach_id") or "")
+    coach = _coach_row_by_id(coach_id) if coach_id else None
+    handle = (
+        str(coach.get("handle") or "").strip().lower().lstrip("@") if coach else ""
+    )
+    row["coach_handle"] = handle or None
+    row["coach_name"] = (
+        (coach.get("brand_name") or coach.get("name") or "Coach") if coach else "Coach"
+    )
+    row["community_path"] = community_path_for_coach(coach_id) if coach_id else None
+    return row
 
 
 def _agora_token(channel: str, uid: int, role: str) -> Dict[str, Any]:
@@ -684,6 +729,10 @@ def create_session(coach_id: str, **fields: Any) -> Dict[str, Any]:
             payload[key] = fields[key]
     if not payload.get("title"):
         raise ValueError("title_required")
+    # Announced/upcoming calls are created with a start time and stay scheduled
+    # until the coach goes live (or cancels).
+    if payload.get("scheduled_start_at") and not payload.get("status"):
+        payload["status"] = "scheduled"
     res = get_coaching_supabase().table("coaching_live_sessions").insert(payload).execute()
     rows = res.data or []
     if not rows:
@@ -807,7 +856,7 @@ def _load_public_live_sessions(*, now: Optional[datetime] = None) -> List[Dict[s
         status = derive_status(s, now)
         if status != "live":
             continue
-        row = dict(s)
+        row = _enrich_public_live_row(s)
         row["status"] = status
         out.append(row)
     return out
@@ -871,8 +920,20 @@ def coach_scope_for_live_slug(slug: str) -> List[str]:
 def get_public_live_for_slug(slug: str) -> Dict[str, Any]:
     """Current public live for Jacob/Nuno story links — no auth."""
     scope = set(coach_scope_for_live_slug(slug))
+    key = (slug or "").strip().lower()
+    # Story links for the duo always sell into the shared paid community page.
+    community_path = (
+        "/coaching/jacob-and-nuno"
+        if key in {"jacob", "nuno", "jacob-and-nuno"}
+        else None
+    )
     if not scope:
-        return {"status": "none", "session": None, "coach_name": None}
+        return {
+            "status": "none",
+            "session": None,
+            "coach_name": None,
+            "community_path": community_path,
+        }
     for session in list_public_live_sessions():
         if str(session.get("coach_id") or "") in scope:
             coach_id = str(session.get("coach_id"))
@@ -880,8 +941,16 @@ def get_public_live_for_slug(slug: str) -> Dict[str, Any]:
                 "status": "live",
                 "session": session,
                 "coach_name": _coach_display_name(coach_id),
+                "community_path": community_path
+                or session.get("community_path")
+                or community_path_for_coach(coach_id),
             }
-    return {"status": "none", "session": None, "coach_name": None}
+    return {
+        "status": "none",
+        "session": None,
+        "coach_name": None,
+        "community_path": community_path,
+    }
 
 
 def join_public_session_as_guest(session_id: str, guest_id: str) -> Dict[str, Any]:

@@ -10,6 +10,8 @@ import type {
   EmailLoginRequest,
   RequestPasswordResetRequest,
   RequestPasswordResetResponse,
+  FindAccountRequest,
+  FindAccountResponse,
   ResetPasswordRequest,
   EmailSignupRequest,
   PasswordSignupRequest,
@@ -977,6 +979,15 @@ export async function requestPasswordReset(
   body: RequestPasswordResetRequest,
 ): Promise<RequestPasswordResetResponse> {
   return request<RequestPasswordResetResponse>("/auth/email/request-password-reset", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function findAccount(
+  body: FindAccountRequest,
+): Promise<FindAccountResponse> {
+  return request<FindAccountResponse>("/auth/find-account", {
     method: "POST",
     body: JSON.stringify(body),
   });
@@ -3946,6 +3957,11 @@ export interface CoachingLiveSession {
   ended_at?: string | null;
   recording_url?: string | null;
   is_public?: boolean | null;
+  /** Coach storefront handle for paid community CTA on public lives. */
+  coach_handle?: string | null;
+  coach_name?: string | null;
+  /** Site path to the coach's paid community (e.g. /gabeoreki or /coaching/jacob-and-nuno). */
+  community_path?: string | null;
 }
 
 export interface CoachingLiveQuestion {

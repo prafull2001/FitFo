@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { PublicLiveCommunityAd } from "@/components/live/PublicLiveCommunityAd";
@@ -16,6 +17,12 @@ import {
   type PublicLiveSlugStatus,
 } from "@/lib/publicLiveApi";
 import { SITE_LOGO_SRC } from "@/lib/siteUrls";
+
+const DEFAULT_COMMUNITY_PATH: Record<PublicLiveSlug, string> = {
+  jacob: "/coaching/jacob-and-nuno",
+  nuno: "/coaching/jacob-and-nuno",
+  "jacob-and-nuno": "/coaching/jacob-and-nuno",
+};
 
 type Phase = "idle" | "joining" | "watching" | "error";
 
@@ -55,6 +62,10 @@ export function PublicLiveWatch({
   const liveTitle =
     status.session?.title?.trim() ||
     `${status.coach_name || copy.title} is live`;
+  const communityPath =
+    status.community_path ||
+    status.session?.community_path ||
+    DEFAULT_COMMUNITY_PATH[slug];
 
   const reportGuestLeave = useCallback(() => {
     const sessionId = sessionIdRef.current;
@@ -287,17 +298,27 @@ export function PublicLiveWatch({
             {copy.title}
           </h1>
         </div>
-        <div className="flex shrink-0 -space-x-2">
-          {copy.photos.map((photo) => (
-            <Image
-              key={photo}
-              src={photo}
-              alt=""
-              width={40}
-              height={40}
-              className="h-10 w-10 rounded-full border-2 border-black object-cover"
-            />
-          ))}
+        <div className="ml-auto flex shrink-0 items-center gap-3">
+          <div className="hidden -space-x-2 sm:flex">
+            {copy.photos.map((photo) => (
+              <Image
+                key={photo}
+                src={photo}
+                alt=""
+                width={40}
+                height={40}
+                className="h-10 w-10 rounded-full border-2 border-black object-cover"
+              />
+            ))}
+          </div>
+          {communityPath ? (
+            <Link
+              href={communityPath}
+              className="rounded-full bg-primary px-4 py-2 text-sm font-bold text-black transition hover:bg-primary-bright"
+            >
+              Join community
+            </Link>
+          ) : null}
         </div>
       </header>
 

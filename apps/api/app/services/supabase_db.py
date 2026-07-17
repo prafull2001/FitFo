@@ -1523,6 +1523,193 @@ def fetch_streak_leaderboard(
     return [row for row in (result.data or []) if isinstance(row, dict)]
 
 
+def fetch_fitfo_score_weeks(user_id: str) -> List[Dict[str, Any]]:
+    """Weekly workout/effort/body-log facts for one user's FitFo Score."""
+    supa = get_supabase()
+    result = supa.rpc("fitfo_score_weeks", {"p_user_id": user_id}).execute()
+    return [row for row in (result.data or []) if isinstance(row, dict)]
+
+
+def fetch_fitfo_score_weeks_for_users(
+    user_ids: List[str],
+) -> Dict[str, List[Dict[str, Any]]]:
+    """Weekly facts for many users. Falls back to per-user RPC if batch is missing."""
+    unique = list(dict.fromkeys(str(uid) for uid in user_ids if uid))
+    out: Dict[str, List[Dict[str, Any]]] = {uid: [] for uid in unique}
+    if not unique:
+        return out
+
+    supa = get_supabase()
+    try:
+        result = supa.rpc(
+            "fitfo_score_weeks_for_users",
+            {"p_user_ids": unique},
+        ).execute()
+        for row in result.data or []:
+            if not isinstance(row, dict):
+                continue
+            uid = str(row.get("user_id") or "")
+            if uid not in out:
+                continue
+            out[uid].append(row)
+        return out
+    except Exception as exc:
+        _LOG.warning(
+            "fitfo_score_weeks_for_users unavailable (%s); falling back per-user",
+            exc,
+        )
+
+    for uid in unique:
+        try:
+            out[uid] = fetch_fitfo_score_weeks(uid)
+        except Exception:
+            out[uid] = []
+    return out
+
+
+def fetch_days_per_week_map(user_ids: List[str]) -> Dict[str, int]:
+    """Onboarding plan targets for FitFo Score (defaults handled by caller)."""
+    unique = list(dict.fromkeys(str(uid) for uid in user_ids if uid))
+    if not unique:
+        return {}
+    supa = get_supabase()
+    result = (
+        supa.table("profile_onboarding")
+        .select("user_id, days_per_week")
+        .in_("user_id", unique)
+        .execute()
+    )
+    out: Dict[str, int] = {}
+    for row in result.data or []:
+        if not isinstance(row, dict) or not row.get("user_id"):
+            continue
+        raw = row.get("days_per_week")
+        if raw is None:
+            continue
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            continue
+        out[str(row["user_id"])] = max(1, min(value, 7))
+    return out
+
+
+def fetch_local_today_map(user_ids: List[str]) -> Dict[str, Any]:
+    """User-local calendar dates for FitFo Score week boundaries."""
+    from datetime import date as date_cls
+
+    unique = list(dict.fromkeys(str(uid) for uid in user_ids if uid))
+    if not unique:
+        return {}
+    supa = get_supabase()
+    result = (
+        supa.table("profiles")
+        .select("id, timezone")
+        .in_("id", unique)
+        .execute()
+    )
+    out: Dict[str, date_cls] = {}
+    utc_today = datetime.now(timezone.utc).date()
+    for row in result.data or []:
+        if not isinstance(row, dict) or not row.get("id"):
+            continue
+        uid = str(row["id"])
+        tz_name = row.get("timezone")
+        if isinstance(tz_name, str) and tz_name.strip():
+            try:
+                from zoneinfo import ZoneInfo
+
+                out[uid] = datetime.now(ZoneInfo(tz_name.strip())).date()
+                continue
+            except Exception:
+                pass
+        out[uid] = utc_today
+    for uid in unique:
+        out.setdefault(uid, utc_today)
+    return out
+
+
+_FITFO_LEADERBOARD_POOL = 1000
+
+
+def _rerank_rows_by_fitfo_score(
+    rows: List[Dict[str, Any]],
+    viewer_id: str,
+    *,
+    limit: Optional[int] = None,
+) -> List[Dict[str, Any]]:
+    """Attach all-time FitFo Score and rank by score DESC (streak kept for display)."""
+    from app.services import fitfo_score as fitfo_score_service
+
+    if not rows:
+        return []
+
+    user_ids = [str(row.get("user_id") or "") for row in rows if row.get("user_id")]
+    scores = fitfo_score_service.compute_fitfo_scores_for_users(user_ids)
+
+    enriched: List[Dict[str, Any]] = []
+    for row in rows:
+        uid = str(row.get("user_id") or "")
+        enriched.append(
+            {
+                **row,
+                "fitfo_score": int(scores.get(uid) or 0),
+                "is_current_user": uid == viewer_id,
+            }
+        )
+
+    enriched.sort(
+        key=lambda row: (
+            -int(row.get("fitfo_score") or 0),
+            -int(row.get("total_workouts") or 0),
+            -int(row.get("current_streak_days") or 0),
+            -int(row.get("longest_streak_days") or 0),
+            str(row.get("user_id") or ""),
+        ),
+    )
+
+    ranked: List[Dict[str, Any]] = []
+    for index, row in enumerate(enriched, start=1):
+        ranked.append({**row, "rank": index})
+
+    if limit is None:
+        return ranked
+
+    visible = ranked[: max(limit, 1)]
+    current_row = next((row for row in ranked if row.get("is_current_user")), None)
+    if current_row and current_row not in visible:
+        visible.append(current_row)
+    return visible
+
+
+def fetch_fitfo_score_leaderboard(
+    user_id: str,
+    *,
+    limit: int = 50,
+) -> List[Dict[str, Any]]:
+    """Global leaderboard ranked by all-time FitFo Score (rest-day aware)."""
+    pool = fetch_streak_leaderboard(
+        user_id,
+        limit=max(limit, _FITFO_LEADERBOARD_POOL),
+    )
+    ranked = _rerank_rows_by_fitfo_score(pool, user_id)
+    if not ranked:
+        return []
+    total = len(ranked)
+    # Preserve the SQL pool's participant count when present (full athlete set).
+    raw_total = pool[0].get("total_participants") if pool else None
+    if raw_total is not None:
+        try:
+            total = max(total, int(raw_total))
+        except (TypeError, ValueError):
+            pass
+    visible = ranked[: max(limit, 1)]
+    current_row = next((row for row in ranked if row.get("is_current_user")), None)
+    if current_row and current_row not in visible:
+        visible.append(current_row)
+    return [{**row, "total_participants": total} for row in visible]
+
+
 def fetch_live_workout_leaderboard(
     user_id: str,
     *,
@@ -2119,7 +2306,7 @@ def fetch_friends_streak_leaderboard(
     *,
     limit: int = 50,
 ) -> List[Dict[str, Any]]:
-    """Streak ranks among the caller's friends plus the caller."""
+    """FitFo Score ranks among the caller's friends plus the caller."""
     friends = list_user_friends(user_id)
     friend_ids = {user_id, *(str(friend["user_id"]) for friend in friends)}
     rows = fetch_streak_leaderboard(user_id, limit=1000)
@@ -2128,37 +2315,14 @@ def fetch_friends_streak_leaderboard(
         for row in rows
         if str(row.get("user_id") or "") in friend_ids
     ]
-    filtered.sort(
-        key=lambda row: (
-            int(row.get("current_streak_days") or 0),
-            int(row.get("longest_streak_days") or 0),
-            int(row.get("total_workouts") or 0),
-        ),
-        reverse=True,
-    )
-    ranked: List[Dict[str, Any]] = []
-    for index, row in enumerate(filtered, start=1):
-        ranked.append(
-            {
-                **row,
-                "rank": index,
-                "is_current_user": str(row.get("user_id") or "") == user_id,
-            }
-        )
-    if not ranked:
-        return []
-    visible = ranked[: max(limit, 1)]
-    current_row = next((row for row in ranked if row.get("is_current_user")), None)
-    if current_row and current_row not in visible:
-        visible.append(current_row)
-    return visible
+    return _rerank_rows_by_fitfo_score(filtered, user_id, limit=limit)
 
 
 def _rank_community_streak_leaderboard(
     user_id: str,
     community_id: str,
 ) -> List[Dict[str, Any]]:
-    """Full streak ranking for active members of a coaching community."""
+    """Full FitFo Score ranking for active members of a coaching community."""
     from app.services.coaching_entitlements import list_community_member_profile_ids
 
     member_ids = set(list_community_member_profile_ids(community_id))
@@ -2170,24 +2334,7 @@ def _rank_community_streak_leaderboard(
         for row in rows
         if str(row.get("user_id") or "") in member_ids
     ]
-    filtered.sort(
-        key=lambda row: (
-            int(row.get("current_streak_days") or 0),
-            int(row.get("longest_streak_days") or 0),
-            int(row.get("total_workouts") or 0),
-        ),
-        reverse=True,
-    )
-    ranked: List[Dict[str, Any]] = []
-    for index, row in enumerate(filtered, start=1):
-        ranked.append(
-            {
-                **row,
-                "rank": index,
-                "is_current_user": str(row.get("user_id") or "") == user_id,
-            }
-        )
-    return ranked
+    return _rerank_rows_by_fitfo_score(filtered, user_id)
 
 
 def fetch_community_streak_leaderboard(
@@ -2197,7 +2344,7 @@ def fetch_community_streak_leaderboard(
     limit: int = 50,
     include_viewer_outside_top: bool = True,
 ) -> List[Dict[str, Any]]:
-    """Streak ranks among active members of a coaching community."""
+    """FitFo Score ranks among active members of a coaching community."""
     ranked = _rank_community_streak_leaderboard(user_id, community_id)
     if not ranked:
         return []
@@ -4421,6 +4568,40 @@ _COACH_VSL_EXTENSIONS = {
     "video/quicktime": "mov",
     "video/x-m4v": "m4v",
 }
+
+LIVE_RECORDING_MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+_LIVE_RECORDING_EXTENSIONS = {
+    "audio/webm": "webm",
+    "video/webm": "webm",
+    "audio/mp4": "m4a",
+    "audio/mpeg": "mp3",
+    "audio/wav": "wav",
+    "audio/ogg": "ogg",
+    "audio/aac": "aac",
+    "video/mp4": "mp4",
+}
+
+
+def upload_live_recording_bytes(
+    coach_id: str, session_id: str, data: bytes, *, content_type: str
+) -> str:
+    """Upload a live-call audio/video recording and return its public URL."""
+    if len(data) > LIVE_RECORDING_MAX_UPLOAD_BYTES:
+        raise ValueError("Recording must be smaller than 25 MB.")
+    normalized = (content_type or "").split(";", 1)[0].strip().lower()
+    extension = _LIVE_RECORDING_EXTENSIONS.get(normalized)
+    if not extension:
+        raise ValueError("Use webm, m4a, mp3, wav, ogg, or mp4 audio.")
+    bucket = _avatar_bucket()
+    path = f"coaching/live-recordings/{coach_id}/{session_id}.{extension}"
+    upload_bytes_to_storage(
+        path=path,
+        content=data,
+        content_type=normalized,
+        bucket=bucket,
+        upsert=True,
+    )
+    return profile_avatar_public_url(bucket=bucket, object_path=path)
 
 
 def upload_coach_vsl_bytes(

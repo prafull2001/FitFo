@@ -12,7 +12,9 @@ interface HubScreenHeaderProps {
   title?: string | null;
   onBack: () => void;
   rightAction?: {
-    icon: keyof typeof Ionicons.glyphMap;
+    icon?: keyof typeof Ionicons.glyphMap;
+    /** Text CTA (e.g. "Join community") — preferred over icon when set. */
+    label?: string;
     onPress: () => void;
     accessibilityLabel?: string;
   };
@@ -57,12 +59,20 @@ export function HubScreenHeader({ themeMode, title, onBack, rightAction }: HubSc
         {rightAction ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={rightAction.accessibilityLabel}
+            accessibilityLabel={
+              rightAction.accessibilityLabel || rightAction.label || "Action"
+            }
             onPress={rightAction.onPress}
-            style={s.sideBtn}
+            style={rightAction.label ? s.rightLabelBtn : s.sideBtn}
             hitSlop={10}
           >
-            <Ionicons name={rightAction.icon} size={22} color={theme.colors.primary} />
+            {rightAction.label ? (
+              <Text style={s.rightLabel} numberOfLines={1}>
+                {rightAction.label}
+              </Text>
+            ) : rightAction.icon ? (
+              <Ionicons name={rightAction.icon} size={22} color={theme.colors.primary} />
+            ) : null}
           </Pressable>
         ) : (
           <View style={s.sideBtn} />
@@ -95,6 +105,20 @@ function createStyles(mode: ThemeMode) {
       height: SIDE_BTN,
       alignItems: "center",
       justifyContent: "center",
+    },
+    rightLabelBtn: {
+      minHeight: SIDE_BTN,
+      maxWidth: 148,
+      alignItems: "flex-end",
+      justifyContent: "center",
+      paddingHorizontal: 8,
+    },
+    rightLabel: {
+      fontFamily: F.bold,
+      fontSize: 13,
+      letterSpacing: -0.2,
+      color: theme.colors.primary,
+      textAlign: "right",
     },
     flexSpacer: { flex: 1 },
     titleSlot: {

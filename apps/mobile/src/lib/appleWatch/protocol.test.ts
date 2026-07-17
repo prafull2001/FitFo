@@ -164,4 +164,31 @@ describe("Apple Watch workout protocol", () => {
       payload: { occurredAtMs: "soon" },
     })).toBe(false);
   });
+
+  it("accepts finish payloads with optional Watch HR summary fields", () => {
+    expect(
+      isAppleWatchWorkoutCommand(
+        command("workout_finished", {
+          occurredAtMs: 9_000,
+          averageHeartRateBpm: 142,
+          maxHeartRateBpm: 168,
+          activeCaloriesKcal: 220,
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      isAppleWatchWorkoutCommand(
+        command("workout_finished", { occurredAtMs: 9_000 }),
+      ),
+    ).toBe(true);
+  });
+
+  it("marks HealthKit ownership when the Watch starts its session", () => {
+    const result = applyAppleWatchCommand(
+      session(),
+      command("watch_workout_started", { occurredAtMs: 1_500 }),
+    );
+    expect(result.applied).toBe(true);
+    expect(result.session.appleHealthWorkoutOwner).toBe("watch");
+  });
 });

@@ -1,12 +1,10 @@
 "use client";
 
-import { useState } from "react";
-import { ChevronDown, ChevronUp, Link2, MessageSquare } from "lucide-react";
+import { MessageSquare } from "lucide-react";
 
 import type { CohortLead, CohortOverview } from "@/lib/coachingApi";
 import { leadHasCardOnFile, leadPaymentOnHold } from "@/lib/coaching2on1Launch";
 
-import { ReferralDashboard } from "../ReferralDashboard";
 import { DASHBOARD } from "./dashboardTheme";
 
 function leadLabel(l: CohortLead): string {
@@ -130,15 +128,12 @@ export interface GrowthPanelProps {
   onOpenLead: (lead: CohortLead) => void;
 }
 
-/** Growth: launch/referral metrics plus a leads table (folded in from the old presale/referral pages). */
+/** Growth: launch metrics plus a leads table. */
 export function GrowthPanel({ overview, onOpenLead }: GrowthPanelProps) {
-  const [referralsOpen, setReferralsOpen] = useState(false);
   const cards = buildStatCards(overview);
   const leads = overview.leads ?? [];
   const coach = overview.coach;
   const coachName = (coach.brand_name as string) || (coach.name as string) || "your page";
-  const coachHandle = ((coach.handle as string) || "").replace(/^@/, "");
-  const coachEmail = (coach.email as string) || "";
 
   return (
     <div className="mx-auto w-full max-w-[1180px] pb-16">
@@ -261,33 +256,6 @@ export function GrowthPanel({ overview, onOpenLead }: GrowthPanelProps) {
         </div>
       </div>
 
-      <div className="mt-5 rounded-xl border" style={{ borderColor: DASHBOARD.border, background: DASHBOARD.card }}>
-        <button
-          type="button"
-          onClick={() => setReferralsOpen((v) => !v)}
-          className="flex w-full items-center justify-between gap-3 px-5 py-4"
-        >
-          <span className="flex items-center gap-2.5 text-[13.5px] font-bold" style={{ color: DASHBOARD.text }}>
-            <Link2 size={15} style={{ color: DASHBOARD.accentSoft }} />
-            Referral links &amp; affiliate earnings
-          </span>
-          {referralsOpen ? (
-            <ChevronUp size={16} style={{ color: DASHBOARD.textMuted }} />
-          ) : (
-            <ChevronDown size={16} style={{ color: DASHBOARD.textMuted }} />
-          )}
-        </button>
-        {referralsOpen ? (
-          <div className="border-t px-5 py-5" style={{ borderColor: DASHBOARD.border }}>
-            <ReferralDashboard
-              embedded
-              defaultCoachHandle={coachHandle}
-              defaultCreatorName={coachName}
-              defaultCreatorEmail={coachEmail}
-            />
-          </div>
-        ) : null}
-      </div>
     </div>
   );
 }

@@ -14,6 +14,7 @@ from app.services import supabase_db
 
 JACOB_SHOWCASE_EMAIL = "jacob@fitfo.app"
 JACOB_SHOWCASE_STREAK_DAYS = 50
+JACOB_SHOWCASE_FITFO_SCORE = 5_000
 JACOB_SHOWCASE_FALLBACK_NAME = "Jacob Oestreicher"
 JACOB_SHOWCASE_FALLBACK_USERNAME = "jacoboestreichercoaching"
 JACOB_SHOWCASE_FALLBACK_AVATAR = "https://www.fitfo.app/assets/team/jacob1.jpeg"
@@ -71,6 +72,10 @@ def _build_showcase_entry(
     streak = JACOB_SHOWCASE_STREAK_DAYS
     longest = max(streak, int((real.longest_streak_days if real else 0) or 0))
     total = max(streak, int((real.total_workouts if real else 0) or 0))
+    fitfo_score = max(
+        JACOB_SHOWCASE_FITFO_SCORE,
+        int((real.fitfo_score if real else 0) or 0),
+    )
 
     username = (
         profile.get("username")
@@ -100,6 +105,7 @@ def _build_showcase_entry(
         current_streak_days=streak,
         longest_streak_days=longest,
         total_workouts=total,
+        fitfo_score=fitfo_score,
         is_current_user=viewer_id == jacob_user_id,
         last_workout_id=real.last_workout_id if real else None,
         last_workout_title=real.last_workout_title if real else None,

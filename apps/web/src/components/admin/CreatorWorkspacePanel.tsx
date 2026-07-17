@@ -32,6 +32,7 @@ const TEAM_AVATAR_BY_HANDLE: Record<string, string> = {
   justinpf951: "/assets/team/justin.jpg",
   surajravuri: "/assets/team/suraj.jpg",
   nunoliftz: "/assets/team/nuno1.jpeg",
+  gabeoreki: "/assets/team/gabe.jpg",
 };
 
 function avatarSrc(creator: Creator): string {

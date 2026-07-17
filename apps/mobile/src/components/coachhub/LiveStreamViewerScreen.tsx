@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   Pressable,
   StyleSheet,
@@ -10,12 +11,18 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
+import { useKeepAwake } from "expo-keep-awake";
 // Types only — erased at compile time, so this never touches the native module.
 import type { IRtcEngine, IRtcEngineEventHandler } from "react-native-agora";
 
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
 import { loadAgoraNative, type AgoraNativeModule } from "../../lib/agoraNative";
+import {
+  disposeLiveAudiencePip,
+  setupLiveAudiencePip,
+  startLiveAudiencePip,
+} from "../../lib/liveViewerPlayback";
 import {
   getCoachLiveSessions,
   joinCoachLiveSession,
@@ -30,6 +37,19 @@ import { getTheme, type ThemeMode } from "../../theme";
 import { COACHING_PAGE } from "../coaching/coachingTabStyles";
 import { HubScreenHeader } from "./HubScreenHeader";
 import { LiveChatPanel } from "./LiveChatPanel";
+
+function publicCommunityUrl(session: CoachingLiveSession): string | null {
+  const path = (session.community_path || "").trim();
+  if (path.startsWith("http://") || path.startsWith("https://")) return path;
+  if (path.startsWith("/")) {
+    const base = (process.env.EXPO_PUBLIC_WEB_URL || "https://fitfo.app").replace(/\/$/, "");
+    return `${base}${path}`;
+  }
+  const handle = (session.coach_handle || "").trim().replace(/^@+/, "");
+  if (!handle) return null;
+  const base = (process.env.EXPO_PUBLIC_WEB_URL || "https://fitfo.app").replace(/\/$/, "");
+  return `${base}/${handle}`;
+}
 
 interface LiveStreamViewerScreenProps {
   accessToken: string;
@@ -74,6 +94,8 @@ export function LiveStreamViewerScreen({
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const s = createStyles(themeMode);
+  // Michael's feedback: phone was sleeping ~50s into a live — keep the screen on.
+  useKeepAwake("fitfo-live-viewer");
   const [agora, setAgora] = useState<AgoraNativeModule | null>(null);
   const RtcSurfaceView = agora?.RtcSurfaceView;
   const engineRef = useRef<IRtcEngine | null>(null);
@@ -85,6 +107,7 @@ export function LiveStreamViewerScreen({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [liveEnded, setLiveEnded] = useState(false);
+  const [pipReady, setPipReady] = useState(false);
 
   const onBackRef = useRef(onBack);
   const hadRemoteVideoRef = useRef(false);
@@ -186,6 +209,7 @@ export function LiveStreamViewerScreen({
       const handler = handlerRef.current;
       if (!engine) return;
       try {
+        disposeLiveAudiencePip(engine);
         if (handler) engine.unregisterEventHandler(handler);
         engine.leaveChannel();
         engine.release();
@@ -300,9 +324,56 @@ export function LiveStreamViewerScreen({
     };
   }, [accessToken, session.id, usePublicEndpoints]);
 
+  // Configure PiP whenever the host video set changes so leaving the app
+  // keeps the live in a floating window (auto-enter when supported).
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine || !agora || !join || remoteUids.length === 0 || liveEnded) {
+      setPipReady(false);
+      return;
+    }
+    const timer = setTimeout(() => {
+      const ok = setupLiveAudiencePip({
+        engine,
+        agora,
+        channel: join.channel,
+        localUid: join.uid,
+        remoteUids,
+      });
+      setPipReady(ok);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [agora, join, liveEnded, remoteUids]);
+
+  const onPopOut = useCallback(() => {
+    if (!startLiveAudiencePip(engineRef.current)) {
+      setError("Picture-in-Picture isn’t available on this device yet.");
+    }
+  }, []);
+
+  const communityUrl = useMemo(
+    () => (isPublic ? publicCommunityUrl(session) : null),
+    [isPublic, session.community_path, session.coach_handle],
+  );
+
   return (
     <View style={s.container}>
-      <HubScreenHeader themeMode={themeMode} title={session.title || "Live"} onBack={onBack} />
+      <HubScreenHeader
+        themeMode={themeMode}
+        title={session.title || "Live"}
+        onBack={onBack}
+        rightAction={
+          communityUrl
+            ? {
+                label: "Join community",
+                accessibilityLabel: "Join this coach's community",
+                onPress: () => {
+                  void Linking.openURL(communityUrl);
+                },
+              }
+            : undefined
+        }
+      />
       <KeyboardAvoidingView
         style={s.body}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -349,6 +420,17 @@ export function LiveStreamViewerScreen({
             <View style={[s.liveDot, liveEnded ? s.liveDotEnded : null]} />
             <Text style={s.liveText}>{liveEnded ? "ENDED" : "LIVE"}</Text>
           </View>
+          {pipReady && !liveEnded ? (
+            <Pressable
+              onPress={onPopOut}
+              style={s.pipButton}
+              accessibilityRole="button"
+              accessibilityLabel="Watch outside the app"
+            >
+              <Ionicons name="tablet-landscape-outline" size={15} color="#fff" />
+              <Text style={s.pipButtonText}>Pop out</Text>
+            </Pressable>
+          ) : null}
           {liveEnded ? (
             <View style={s.endedOverlay}>
               <Text style={s.endedTitle}>Live ended</Text>
@@ -366,6 +448,9 @@ export function LiveStreamViewerScreen({
             <Text style={s.title} numberOfLines={1}>
               {session.title || join?.title || `${coachName} Live`}
             </Text>
+            {pipReady && !liveEnded ? (
+              <Text style={s.pipHint}>Leave FitFo — the live keeps playing in a floating window.</Text>
+            ) : null}
           </View>
           <Pressable onPress={onBack} style={s.leaveButton}>
             <Ionicons name="close" size={18} color={theme.colors.textPrimary} />
@@ -450,6 +535,31 @@ function createStyles(mode: ThemeMode) {
       backgroundColor: "rgba(0,0,0,0.62)",
       paddingHorizontal: 10,
       paddingVertical: 5,
+    },
+    pipButton: {
+      position: "absolute",
+      top: 10,
+      right: 10,
+      minHeight: 28,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 5,
+      borderRadius: 999,
+      backgroundColor: "rgba(0,0,0,0.62)",
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+    },
+    pipButtonText: {
+      color: "#fff",
+      fontFamily: F.semiBold,
+      fontSize: 12,
+    },
+    pipHint: {
+      marginTop: 4,
+      color: c.textMuted,
+      fontFamily: F.regular,
+      fontSize: 12,
+      lineHeight: 16,
     },
     liveDot: { width: 7, height: 7, borderRadius: 999, backgroundColor: c.error },
     liveDotEnded: { backgroundColor: c.textMuted },

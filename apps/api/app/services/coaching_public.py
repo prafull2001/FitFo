@@ -387,6 +387,18 @@ def _merge_route_profile(
     return merged
 
 
+def _webinar_public_payload(coach: Mapping[str, Any]) -> Dict[str, Any]:
+    """Public webinar landing fields for fitfo.app/<handle>/webinar."""
+    return {
+        "enabled": bool(coach.get("webinar_enabled")),
+        "title": coach.get("webinar_title"),
+        "description": coach.get("webinar_description"),
+        "starts_at": coach.get("webinar_starts_at"),
+        "location": coach.get("webinar_location"),
+        "cta_label": coach.get("webinar_cta_label"),
+    }
+
+
 def _finalize_storefront_for_route(
     payload: Dict[str, Any],
     *,
@@ -1007,9 +1019,16 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
         "timezone, active, stripe_account_status, stripe_charges_enabled"
     )
     try:
-        coach = _fetch_coach(_core_cols + ", presale_enabled, launch_at")
+        coach = _fetch_coach(
+            _core_cols
+            + ", presale_enabled, launch_at, webinar_enabled, webinar_title, "
+            + "webinar_description, webinar_starts_at, webinar_location, webinar_cta_label"
+        )
     except Exception:
-        coach = _fetch_coach(_core_cols)
+        try:
+            coach = _fetch_coach(_core_cols + ", presale_enabled, launch_at")
+        except Exception:
+            coach = _fetch_coach(_core_cols)
     if coach is None:
         return None
 
@@ -1026,6 +1045,9 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
             if mirrored:
                 visiting_onboarding = _load_coach_onboarding_row(supa, coach_id)
                 visiting_profile = _build_public_profile(coach, visiting_onboarding)
+                # Webinar RSVP is per-handle — never inherit the community owner's event.
+                mirrored = dict(mirrored)
+                mirrored["webinar"] = _webinar_public_payload(coach)
                 return _finalize_storefront_for_route(
                     mirrored,
                     coach_id=coach_id,
@@ -1103,6 +1125,7 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
             "presale_deposit_cents": stripe_billing.presale_deposit_cents_for_handle(
                 coach.get("handle")
             ),
+            "webinar": _webinar_public_payload(coach),
             "coaching_duo": coaching_duo,
             "share_photo_url": public_profile.get("profile_photo_url"),
             **scarcity,

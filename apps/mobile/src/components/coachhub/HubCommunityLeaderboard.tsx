@@ -15,7 +15,7 @@ import { getTheme, type ThemeMode } from "../../theme";
 import type { LeaderboardEntry, LeaderboardResponse } from "../../types";
 import { COACHING_PAGE } from "../coaching/coachingTabStyles";
 
-const FLAME_COLOR = "#FF6F22";
+const SCORE_COLOR = "#E8B923";
 const PREVIEW_LIMIT = 5;
 
 interface HubCommunityLeaderboardProps {
@@ -107,8 +107,8 @@ export function HubCommunityLeaderboard({
           <Text style={s.title}>{title}</Text>
           <Text style={s.subtitle} translate={false}>
             {totalMembers > 0
-              ? `Top 5 streak rankings · ${totalMembers} member${totalMembers === 1 ? "" : "s"}`
-              : "Top 5 streak rankings"}
+              ? `Top 5 FitFo Score · ${totalMembers} member${totalMembers === 1 ? "" : "s"}`
+              : "Top 5 FitFo Score"}
           </Text>
         </View>
       </View>
@@ -121,12 +121,13 @@ export function HubCommunityLeaderboard({
         <Text style={s.emptyText}>Couldn&apos;t load the community leaderboard.</Text>
       ) : entries.length === 0 ? (
         <Text style={s.emptyText}>
-          No streaks yet. Log workouts and climb the board together.
+          No scores yet. Hit your weekly plan and climb together.
         </Text>
       ) : (
         <View style={s.list}>
           {entries.map((entry, index) => {
             const medal = medalColor(entry.rank);
+            const score = entry.fitfo_score ?? 0;
             const isYou =
               entry.is_current_user ||
               Boolean(userId && entry.user_id === userId);
@@ -163,22 +164,18 @@ export function HubCommunityLeaderboard({
                 </View>
                 <View style={s.streakPill}>
                   <Ionicons
-                    color={
-                      entry.current_streak_days > 0
-                        ? FLAME_COLOR
-                        : theme.colors.textMuted
-                    }
-                    name="flame"
+                    color={score > 0 ? SCORE_COLOR : theme.colors.textMuted}
+                    name="trophy"
                     size={14}
                   />
                   <Text
                     style={[
                       s.streakText,
-                      entry.current_streak_days > 0 ? { color: FLAME_COLOR } : null,
+                      score > 0 ? { color: SCORE_COLOR } : null,
                     ]}
                     translate={false}
                   >
-                    {entry.current_streak_days}
+                    {score.toLocaleString()}
                   </Text>
                 </View>
               </View>

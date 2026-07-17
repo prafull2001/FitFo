@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
   FlatList,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   Pressable,
   StyleSheet,
   View,
@@ -33,6 +35,7 @@ interface CoachLiveChatPanelProps {
 }
 
 const REACTIONS = ["100", "Strong", "Lets go"];
+const STICK_THRESHOLD_PX = 80;
 
 const MUTE_OPTIONS: { label: string; duration: CoachMuteDuration }[] = [
   { label: "Mute for 1 hour", duration: "1h" },
@@ -45,6 +48,8 @@ export function CoachLiveChatPanel({ token, sessionId, themeMode }: CoachLiveCha
   const theme = getTheme(themeMode);
   const s = createStyles(themeMode);
   const listRef = useRef<FlatList<CoachLiveChatMessage>>(null);
+  /** Stay pinned to latest unless the coach scrolls up to read history. */
+  const stickToBottomRef = useRef(true);
 
   const [messages, setMessages] = useState<CoachLiveChatMessage[]>([]);
   const [mutedUserIds, setMutedUserIds] = useState<Set<string>>(new Set());
@@ -52,6 +57,20 @@ export function CoachLiveChatPanel({ token, sessionId, themeMode }: CoachLiveCha
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const scrollToLatest = useCallback((animated = true) => {
+    if (!stickToBottomRef.current) return;
+    requestAnimationFrame(() => {
+      listRef.current?.scrollToEnd({ animated });
+    });
+  }, []);
+
+  const onScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+    const distanceFromBottom =
+      contentSize.height - contentOffset.y - layoutMeasurement.height;
+    stickToBottomRef.current = distanceFromBottom < STICK_THRESHOLD_PX;
+  }, []);
 
   const load = async (quiet = false) => {
     if (!quiet) setLoading(true);
@@ -76,6 +95,7 @@ export function CoachLiveChatPanel({ token, sessionId, themeMode }: CoachLiveCha
   }, [token, sessionId]);
 
   useEffect(() => {
+    stickToBottomRef.current = true;
     let cancelled = false;
     const tick = async (quiet = false) => {
       if (cancelled) return;
@@ -90,16 +110,23 @@ export function CoachLiveChatPanel({ token, sessionId, themeMode }: CoachLiveCha
     };
   }, [sessionId, token, loadMutes]);
 
+  useEffect(() => {
+    if (messages.length === 0) return;
+    const id = setTimeout(() => scrollToLatest(true), 80);
+    return () => clearTimeout(id);
+  }, [messages.length, scrollToLatest]);
+
   const send = async (message: string, messageType: "message" | "reaction" = "message") => {
     const body = prepareChatContent(message);
     if (!body || sending) return;
     setSending(true);
+    stickToBottomRef.current = true;
     try {
       const sent = await sendCoachLiveChat(token, sessionId, body, messageType);
       setMessages((prev) => [...prev, sent]);
       if (messageType === "message") setText("");
       setError(null);
-      setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 80);
+      setTimeout(() => scrollToLatest(true), 80);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not send.");
     } finally {
@@ -216,9 +243,12 @@ export function CoachLiveChatPanel({ token, sessionId, themeMode }: CoachLiveCha
         contentContainerStyle={[s.messages, messages.length === 0 ? s.messagesEmpty : null]}
         renderItem={({ item }) => renderMessage(item)}
         ListEmptyComponent={empty}
-        onContentSizeChange={() =>
-          messages.length > 0 && listRef.current?.scrollToEnd({ animated: false })
-        }
+        keyboardShouldPersistTaps="handled"
+        onScroll={onScroll}
+        scrollEventThrottle={16}
+        onContentSizeChange={() => {
+          if (messages.length > 0) scrollToLatest(false);
+        }}
       />
 
       {error ? <Text style={s.error}>{error}</Text> : null}

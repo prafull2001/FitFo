@@ -80,6 +80,7 @@ def _leaderboard_entry_payload(row: Dict[str, Any]) -> Dict[str, Any]:
         "current_streak_days": int(row.get("current_streak_days") or 0),
         "longest_streak_days": int(row.get("longest_streak_days") or 0),
         "total_workouts": int(row.get("total_workouts") or 0),
+        "fitfo_score": int(row.get("fitfo_score") or 0),
         "is_current_user": bool(row.get("is_current_user")),
         "last_workout_id": row.get("last_workout_id"),
         "last_workout_title": row.get("last_workout_title"),
@@ -94,7 +95,7 @@ def _community_leaderboard_preview(
     *,
     limit: int = 5,
 ) -> Optional[Dict[str, Any]]:
-    """Top streak ranks for a community, bundled into the hub payload."""
+    """Top FitFo Score ranks for a community, bundled into the hub payload."""
     if not coaching_entitlements.can_view_community_leaderboard(profile_id, community_id):
         return None
     try:

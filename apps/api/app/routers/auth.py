@@ -38,6 +38,10 @@ from app.schemas.auth import (
     PasswordAuthResponse,
     PasswordLoginRequest,
     PasswordSignupRequest,
+    FindAccountRequest,
+    FindAccountResponse,
+    FindAccountMatch,
+    FindAccountPath,
     RequestPasswordResetRequest,
     RequestPasswordResetResponse,
     ResetPasswordRequest,
@@ -1029,6 +1033,74 @@ def email_login(body: EmailLoginRequest) -> PasswordAuthResponse:
     except Exception as exc:
         raise HTTPException(
             status_code=500, detail=f"Failed to sign in: {exc}"
+        ) from exc
+
+
+@router.post("/find-account", response_model=FindAccountResponse)
+def find_account(
+    body: FindAccountRequest,
+    request: Request,
+) -> FindAccountResponse:
+    """Search for an account by email, username, phone, or name.
+
+    Returns masked sign-in paths so someone who forgot *how* they signed up can
+    still get back in without enumerating every raw contact field.
+    """
+    from app.services import find_account as find_account_service
+    from app.services.otp_rate_limit import client_ip
+    from app.services.rate_limit import find_account_limiter
+
+    ip = client_ip(request)
+    if not find_account_limiter.check(
+        f"find-account:{ip}", limit=20, window_seconds=600.0
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many account searches. Wait a few minutes and try again.",
+        )
+
+    channel = (body.channel or "auto").strip().lower()
+    if channel not in {"auto", "email", "username", "phone", "name"}:
+        channel = "auto"
+
+    try:
+        result = find_account_service.find_accounts(
+            query=body.query,
+            channel=channel,  # type: ignore[arg-type]
+            country_code=body.country_code,
+        )
+        matches = [
+            FindAccountMatch(
+                matched_via=str(match.get("matched_via") or channel),
+                username=match.get("username"),
+                username_exact=match.get("username_exact"),
+                name_hint=match.get("name_hint"),
+                avatar_url=match.get("avatar_url"),
+                paths=[
+                    FindAccountPath(
+                        method=str(path.get("method") or ""),
+                        action=str(path.get("action") or ""),
+                        label=str(path.get("label") or ""),
+                        detail=path.get("detail"),
+                    )
+                    for path in (match.get("paths") or [])
+                ],
+            )
+            for match in (result.get("matches") or [])
+        ]
+        return FindAccountResponse(
+            ok=True,
+            found=bool(result.get("found")),
+            matched_via=result.get("matched_via"),
+            matches=matches,
+            message=str(result.get("message") or ""),
+        )
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("find-account failed")
+        raise HTTPException(
+            status_code=500, detail=f"Failed to search for account: {exc}"
         ) from exc
 
 

@@ -209,7 +209,7 @@ ROSTER_COLS = (
     "id, name, preferred_name, email, phone, status, is_founder, source, "
     "created_at, timezone, tier, assigned_coach_id, coach_id, tier_started_at, "
     "tier_changed_at, intake_completed_at, instagram_handle, goal_statement, profile_id, "
-    "coach_welcome_sent_at"
+    "coach_welcome_sent_at, check_in_interval_days"
 )
 
 # Secondary arrays the full hydrator returns — stubbed (stable shape) until ported.
@@ -1461,17 +1461,62 @@ def get_cohort_overview(
     elif jn_coach:
         presale_lead_count += _count_jacob_nuno_2on1_leads()
     now_iso = datetime.now(timezone.utc).isoformat()
-    upcoming_sessions = _safe_rows(
-        lambda: supa.table("coaching_sessions")
+    # Prefer announced community lives (coaching_live_sessions) so Today
+    # "Upcoming call" matches what clients see in Coach Hub / Live sessions.
+    live_upcoming = _safe_rows(
+        lambda: supa.table("coaching_live_sessions")
         .select(
-            "id, type, title, scheduled_for, duration_min, join_url, "
-            "recording_url, client_id, cancelled"
+            "id, title, description, scheduled_start_at, scheduled_end_at, "
+            "status, join_url"
         )
-        .gte("scheduled_for", now_iso)
-        .order("scheduled_for", desc=False)
-        .limit(50)
+        .eq("coach_id", coach["id"])
+        .eq("status", "scheduled")
+        .gte("scheduled_start_at", now_iso)
+        .order("scheduled_start_at", desc=False)
+        .limit(20)
         .execute()
     )
+    upcoming_sessions: List[Dict[str, Any]] = []
+    for row in live_upcoming:
+        start = row.get("scheduled_start_at")
+        end = row.get("scheduled_end_at")
+        duration_min = None
+        try:
+            if start and end:
+                delta = datetime.fromisoformat(str(end).replace("Z", "+00:00")) - datetime.fromisoformat(
+                    str(start).replace("Z", "+00:00")
+                )
+                mins = int(delta.total_seconds() // 60)
+                if mins > 0:
+                    duration_min = mins
+        except Exception:
+            duration_min = None
+        upcoming_sessions.append(
+            {
+                "id": row.get("id"),
+                "type": "live",
+                "title": row.get("title"),
+                "scheduled_for": start,
+                "duration_min": duration_min,
+                "join_url": row.get("join_url"),
+                "recording_url": None,
+                "client_id": None,
+                "cancelled": False,
+                "source": "live_session",
+            }
+        )
+    if not upcoming_sessions:
+        upcoming_sessions = _safe_rows(
+            lambda: supa.table("coaching_sessions")
+            .select(
+                "id, type, title, scheduled_for, duration_min, join_url, "
+                "recording_url, client_id, cancelled"
+            )
+            .gte("scheduled_for", now_iso)
+            .order("scheduled_for", desc=False)
+            .limit(50)
+            .execute()
+        )
     community_channels = _safe_rows(
         lambda: supa.table("coaching_community_channels")
         .select("id, slug, name, description, can_post_min_tier")
@@ -1769,20 +1814,36 @@ def get_client_deep_dive(coach: Dict[str, Any], client_id: str) -> Optional[Dict
     }
 
 
+_CLIENT_STATUS_VALUES = frozenset({"waitlist", "active", "paused", "cancelled"})
+_CLIENT_PATCH_SELECT = (
+    "id, coach_id, name, preferred_name, email, phone, status, tier, "
+    "goal_statement, instagram_handle, timezone, check_in_interval_days, profile_id"
+)
+
+
 def update_client_settings(
     coach: Dict[str, Any],
     client_id: str,
     *,
+    name: Optional[str] = None,
+    preferred_name: Optional[str] = None,
+    email: Optional[str] = None,
+    phone: Optional[str] = None,
+    status: Optional[str] = None,
+    tier: Optional[str] = None,
+    goal_statement: Optional[str] = None,
+    instagram_handle: Optional[str] = None,
+    timezone: Optional[str] = None,
     check_in_interval_days: Optional[int] = None,
 ) -> Dict[str, Any]:
-    """Coach-scoped client settings patch. Returns the updated client row."""
+    """Coach-scoped client identity + settings patch. Returns the updated row."""
     supa = get_coaching_supabase()
     jn_ids = _jacob_nuno_coach_ids() if _is_jacob_nuno_coach(coach) else frozenset()
 
     def scoped_query():
         query = (
             supa.table("coaching_clients")
-            .select("id, coach_id, check_in_interval_days, profile_id, email, phone")
+            .select(_CLIENT_PATCH_SELECT)
             .eq("id", client_id)
         )
         if jn_ids:
@@ -1796,6 +1857,40 @@ def update_client_settings(
         raise LookupError("client_not_found")
 
     patch: Dict[str, Any] = {}
+
+    if name is not None:
+        cleaned = str(name).strip()
+        if not cleaned:
+            raise ValueError("name_required")
+        patch["name"] = cleaned[:120]
+    if preferred_name is not None:
+        cleaned = str(preferred_name).strip()
+        patch["preferred_name"] = cleaned[:80] or None
+    if email is not None:
+        cleaned = str(email).strip().lower()
+        patch["email"] = cleaned[:254] or None
+    if phone is not None:
+        cleaned = str(phone).strip()
+        patch["phone"] = cleaned[:40] or None
+    if status is not None:
+        cleaned = str(status).strip().lower()
+        if cleaned == "canceled":
+            cleaned = "cancelled"
+        if cleaned not in _CLIENT_STATUS_VALUES:
+            raise ValueError("invalid_status")
+        patch["status"] = cleaned
+    if tier is not None:
+        cleaned = str(tier).strip().lower()
+        patch["tier"] = cleaned[:64] or None
+    if goal_statement is not None:
+        cleaned = str(goal_statement).strip()
+        patch["goal_statement"] = cleaned[:500] or None
+    if instagram_handle is not None:
+        cleaned = str(instagram_handle).strip().lstrip("@")
+        patch["instagram_handle"] = cleaned[:80] or None
+    if timezone is not None:
+        cleaned = str(timezone).strip()
+        patch["timezone"] = cleaned[:64] or None
     if check_in_interval_days is not None:
         patch["check_in_interval_days"] = max(1, min(30, int(check_in_interval_days)))
 

@@ -357,7 +357,7 @@ export function TodayPanel({
                   className="mt-auto w-full rounded-[9px] py-2.5 text-[13px] font-bold text-black"
                   style={{ background: DASHBOARD.accent }}
                 >
-                  Prepare call
+                  Open Calls
                 </button>
               </>
             ) : (

@@ -13,7 +13,6 @@ import {
 import { Text } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
-import * as Clipboard from "expo-clipboard";
 import * as FileSystem from "expo-file-system/legacy";
 
 import { useCoachingCoaches } from "../hooks/useCoachingCoaches";
@@ -83,7 +82,6 @@ export function CoachingScreen({
   const [claimCode, setClaimCode] = useState("");
   const [claimBusy, setClaimBusy] = useState(false);
   const [claimError, setClaimError] = useState<string | null>(null);
-  const [usernameCopied, setUsernameCopied] = useState(false);
   const { catalog: coachingCoaches } = useCoachingCoaches();
   const coachName = formatCoachDisplayName({
     coachName: me?.coach?.name,
@@ -117,18 +115,6 @@ export function CoachingScreen({
       );
     } finally {
       setClaimBusy(false);
-    }
-  };
-
-  const copyUsername = async () => {
-    const handle = me?.my_username?.trim();
-    if (!handle) return;
-    try {
-      await Clipboard.setStringAsync(`@${handle}`);
-      setUsernameCopied(true);
-      setTimeout(() => setUsernameCopied(false), 2000);
-    } catch {
-      // Non-fatal — user can still read the handle on screen.
     }
   };
 
@@ -327,32 +313,6 @@ export function CoachingScreen({
 
             {claimError ? <Text style={styles.claimError}>{claimError}</Text> : null}
           </View>
-
-          {me?.my_username ? (
-            <>
-              <View style={styles.orRow}>
-                <View style={styles.orLine} />
-                <Text style={styles.orText}>or</Text>
-                <View style={styles.orLine} />
-              </View>
-
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Copy your username"
-                onPress={() => void copyUsername()}
-                style={({ pressed }) => [
-                  styles.usernameBlock,
-                  pressed ? styles.usernameBlockPressed : null,
-                ]}
-              >
-                <Text style={styles.usernameLabel}>Share with your coach</Text>
-                <Text style={styles.usernameValue}>@{me.my_username}</Text>
-                <Text style={styles.usernameAction}>
-                  {usernameCopied ? "Copied" : "Tap to copy"}
-                </Text>
-              </Pressable>
-            </>
-          ) : null}
           </View>
 
           <Pressable
@@ -772,51 +732,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 12,
       textAlign: "center",
       lineHeight: 17,
-    },
-    orRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 14,
-    },
-    orLine: {
-      flex: 1,
-      height: StyleSheet.hairlineWidth,
-      backgroundColor:
-        theme.mode === "dark" ? "rgba(255, 255, 255, 0.1)" : "rgba(22, 40, 103, 0.1)",
-    },
-    orText: {
-      color: theme.colors.textMuted,
-      fontFamily: F.medium,
-      fontSize: 11,
-      letterSpacing: 1.2,
-      textTransform: "lowercase",
-    },
-    usernameBlock: {
-      alignItems: "center",
-      gap: 8,
-      paddingVertical: 4,
-    },
-    usernameBlockPressed: {
-      opacity: 0.72,
-    },
-    usernameLabel: {
-      color: theme.colors.textMuted,
-      fontSize: 11,
-      fontFamily: F.medium,
-      letterSpacing: 1.1,
-      textTransform: "uppercase",
-    },
-    usernameValue: {
-      color: theme.colors.textPrimary,
-      fontSize: 20,
-      fontFamily: F.display,
-      letterSpacing: -0.4,
-    },
-    usernameAction: {
-      color: theme.colors.primary,
-      fontSize: 12,
-      fontFamily: F.medium,
-      opacity: 0.78,
     },
     contactCta: {
       alignItems: "center",

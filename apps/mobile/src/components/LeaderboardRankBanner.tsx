@@ -3,7 +3,6 @@ import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import { Text } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
-import { useCurrentUserStreak } from "../hooks/useCurrentUserStreak";
 import { useLeaderboard } from "../hooks/useLeaderboard";
 import { resolveCurrentUserLeaderboardEntry } from "../lib/leaderboardCurrentUser";
 import { getTheme, type ThemeMode } from "../theme";
@@ -16,15 +15,16 @@ function formatRankLabel(entry: LeaderboardEntry | null): string | null {
   return `#${entry.rank.toLocaleString()}`;
 }
 
-function formatStreakDetail(
-  streakDays: number,
+function formatScoreDetail(
+  entry: LeaderboardEntry | null,
   isLoading: boolean,
 ): string | null {
-  if (isLoading) {
+  if (isLoading || !entry) {
     return null;
   }
-  if (streakDays > 0) {
-    return `${streakDays}-day streak`;
+  const score = entry.fitfo_score ?? 0;
+  if (score > 0) {
+    return `${score.toLocaleString()} FitFo score`;
   }
   return null;
 }
@@ -39,39 +39,32 @@ interface LeaderboardRankBannerProps {
 
 export function LeaderboardRankBanner({
   accessToken = null,
-  completedWorkouts = [],
   onPress,
   themeMode = "dark",
   userId = null,
 }: LeaderboardRankBannerProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
-  const { data, isLoading: rankLoading } = useLeaderboard(accessToken, "streak");
-  const { streakDays, isLoading: streakLoading } = useCurrentUserStreak(
-    accessToken,
-    completedWorkouts,
-    userId,
-  );
+  const { data, isLoading } = useLeaderboard(accessToken, "streak");
 
   const entry = useMemo(
     () =>
       resolveCurrentUserLeaderboardEntry(data as LeaderboardResponse | null, userId),
     [data, userId],
   );
-  const isLoading = rankLoading || streakLoading;
   const rankLabel = formatRankLabel(entry);
-  const streakDetail = formatStreakDetail(streakDays, isLoading);
+  const scoreDetail = formatScoreDetail(entry, isLoading);
   const hasRank = rankLabel != null;
 
   return (
     <Pressable
-      accessibilityHint="Opens the full streak leaderboard"
+      accessibilityHint="Opens the FitFo Score leaderboard"
       accessibilityLabel={
         isLoading
           ? "Your FitFo rank, loading"
           : hasRank
-            ? streakDetail
-              ? `Your current rank, ${rankLabel}, ${streakDetail}`
+            ? scoreDetail
+              ? `Your current rank, ${rankLabel}, ${scoreDetail}`
               : `Your current rank, ${rankLabel}`
             : "Your FitFo rank, not ranked yet"
       }
@@ -86,10 +79,10 @@ export function LeaderboardRankBanner({
         ) : hasRank ? (
           <View style={styles.rankRow}>
             <Text style={styles.rankLabel}>{rankLabel}</Text>
-            {streakDetail ? (
+            {scoreDetail ? (
               <>
                 <Text style={styles.rankDivider}>·</Text>
-                <Text style={styles.streakDetail}>{streakDetail}</Text>
+                <Text style={styles.streakDetail}>{scoreDetail}</Text>
               </>
             ) : null}
           </View>

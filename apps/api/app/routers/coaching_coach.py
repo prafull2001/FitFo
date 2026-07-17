@@ -23,6 +23,7 @@ from app.services import (
     coaching_nurture_drafts,
     coaching_reply_suggest,
     coaching_live,
+    coaching_live_notes,
     coaching_plan_delivery,
     coaching_program_ai,
     coaching_programs,
@@ -186,7 +187,24 @@ class InviteClientRequest(BaseModel):
     name: Optional[str] = Field(default=None, max_length=200)
 
 
+class ClientAccessCodeRequest(BaseModel):
+    """Optional real email to send the access code to (imported clients often lack one)."""
+
+    email: Optional[str] = Field(default=None, max_length=320)
+
+
 class ClientSettingsPatch(BaseModel):
+    """Coach-editable client roster fields (identity + coaching meta)."""
+
+    name: Optional[str] = Field(default=None, max_length=120)
+    preferred_name: Optional[str] = Field(default=None, max_length=80)
+    email: Optional[str] = Field(default=None, max_length=254)
+    phone: Optional[str] = Field(default=None, max_length=40)
+    status: Optional[str] = Field(default=None, max_length=32)
+    tier: Optional[str] = Field(default=None, max_length=64)
+    goal_statement: Optional[str] = Field(default=None, max_length=500)
+    instagram_handle: Optional[str] = Field(default=None, max_length=80)
+    timezone: Optional[str] = Field(default=None, max_length=64)
     check_in_interval_days: Optional[int] = Field(default=None, ge=1, le=30)
 
 
@@ -260,6 +278,13 @@ class CoachSelfUpdateRequest(BaseModel):
     calls_enabled: Optional[bool] = None
     calls_booking_url: Optional[str] = Field(default=None, max_length=500)
     calls_note: Optional[str] = Field(default=None, max_length=280)
+    # Webinar landing (fitfo.app/<handle>/webinar) — empty strings clear text/date.
+    webinar_enabled: Optional[bool] = None
+    webinar_title: Optional[str] = Field(default=None, max_length=200)
+    webinar_description: Optional[str] = Field(default=None, max_length=4000)
+    webinar_starts_at: Optional[str] = Field(default=None, max_length=40)
+    webinar_location: Optional[str] = Field(default=None, max_length=500)
+    webinar_cta_label: Optional[str] = Field(default=None, max_length=80)
 
 
 class CoachOnboardingRequest(BaseModel):
@@ -341,6 +366,8 @@ _COACH_PROFILE_SELECT = (
     "instagram_url, tiktok_url, youtube_url, website_url, legal_name, proof_line, "
     "years_training, years_coaching, clients_helped, ideal_client, presale_enabled, "
     "launch_at, calls_enabled, calls_booking_url, calls_note, "
+    "webinar_enabled, webinar_title, webinar_description, webinar_starts_at, "
+    "webinar_location, webinar_cta_label, "
     "onboarded_at, created_at"
 )
 
@@ -351,6 +378,12 @@ _COACH_PROFILE_OPTIONAL_COLS = (
     "calls_enabled",
     "calls_booking_url",
     "calls_note",
+    "webinar_enabled",
+    "webinar_title",
+    "webinar_description",
+    "webinar_starts_at",
+    "webinar_location",
+    "webinar_cta_label",
 )
 
 _COACH_PROFILE_KEYS = [k.strip() for k in _COACH_PROFILE_SELECT.split(",")]
@@ -545,7 +578,7 @@ def update_me(
     raw = body.model_dump(exclude_unset=True)
     patch: Dict[str, Any] = {}
     for key, value in raw.items():
-        if key in {"presale_enabled", "calls_enabled"} or value is not None:
+        if key in {"presale_enabled", "calls_enabled", "webinar_enabled"} or value is not None:
             patch[key] = value
     if "name" in patch:
         patch["name"] = str(patch["name"]).strip()
@@ -581,6 +614,16 @@ def update_me(
     if "launch_at" in patch:
         # Empty string clears the date (back to phone-waitlist presale).
         patch["launch_at"] = str(patch["launch_at"]).strip() or None
+    if "webinar_title" in patch:
+        patch["webinar_title"] = str(patch["webinar_title"]).strip() or None
+    if "webinar_description" in patch:
+        patch["webinar_description"] = str(patch["webinar_description"]).strip() or None
+    if "webinar_starts_at" in patch:
+        patch["webinar_starts_at"] = str(patch["webinar_starts_at"]).strip() or None
+    if "webinar_location" in patch:
+        patch["webinar_location"] = str(patch["webinar_location"]).strip() or None
+    if "webinar_cta_label" in patch:
+        patch["webinar_cta_label"] = str(patch["webinar_cta_label"]).strip() or None
     if not patch:
         raise HTTPException(status_code=400, detail="No fields to update.")
     try:
@@ -2526,6 +2569,27 @@ def invite_client(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
+@router.post("/clients/{client_id}/access-code")
+def issue_client_access_code(
+    client_id: str,
+    body: ClientAccessCodeRequest = Body(default_factory=ClientAccessCodeRequest),
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Mint or reuse an access code so an unlinked client can claim their roster slot."""
+    from app.services import coaching_client_migration
+
+    try:
+        return coaching_client_migration.issue_client_access_code(
+            str(coach["id"]),
+            client_id,
+            email=body.email,
+        )
+    except coaching_client_migration.MigrationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
 @router.get("/profiles/search")
 def search_profiles(
     q: str = Query(default=""),
@@ -2576,16 +2640,18 @@ def patch_client_settings(
     body: ClientSettingsPatch,
     coach: Dict[str, Any] = Depends(require_coach),
 ) -> Dict[str, Any]:
-    """Update coach-scoped client settings (e.g. check-in cadence)."""
+    """Update coach-scoped client identity and coaching settings."""
     try:
         client = coaching_cohort.update_client_settings(
             coach,
             client_id,
-            check_in_interval_days=body.check_in_interval_days,
+            **body.model_dump(exclude_unset=True),
         )
         return {"client": client}
     except LookupError:
         raise HTTPException(status_code=404, detail="client_not_found")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
@@ -3325,6 +3391,113 @@ def end_live_stream(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not end live: {exc}") from exc
+
+
+@router.get("/live-call-notes")
+def list_live_call_notes(
+    limit: int = Query(default=30, ge=1, le=100),
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Past community lives with transcript/summary status for the coach dashboard."""
+    try:
+        return {
+            "sessions": coaching_live_notes.list_coach_call_notes(
+                str(coach["id"]), limit=limit
+            )
+        }
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Could not list call notes: {exc}") from exc
+
+
+@router.get("/live-sessions/{session_id}/notes")
+def get_live_session_notes(
+    session_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    try:
+        return coaching_live_notes.get_session_notes(str(coach["id"]), session_id)
+    except coaching_live_notes.LiveNotesError as exc:
+        status_code = 404 if exc.code == "session_not_found" else 400
+        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+    except LookupError:
+        raise HTTPException(status_code=404, detail="session_not_found")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.post("/live-sessions/{session_id}/recording")
+async def upload_live_session_recording(
+    session_id: str,
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(...),
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Upload coach-side live audio, store recording_url, queue transcript + LLM notes."""
+    try:
+        coaching_live_notes.get_session_notes(str(coach["id"]), session_id)
+    except coaching_live_notes.LiveNotesError as exc:
+        raise HTTPException(
+            status_code=404 if exc.code == "session_not_found" else 400,
+            detail=str(exc),
+        ) from exc
+    except LookupError:
+        raise HTTPException(status_code=404, detail="session_not_found")
+
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Recording was empty.")
+    content_type = (file.content_type or "audio/webm").split(";", 1)[0].strip()
+    try:
+        url = supabase_db.upload_live_recording_bytes(
+            str(coach["id"]),
+            session_id,
+            raw,
+            content_type=content_type,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    try:
+        coaching_live.update_session(
+            str(coach["id"]), session_id, recording_url=url, replay_url=url
+        )
+        coaching_live_notes.mark_queued(session_id)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="session_not_found")
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not save recording: {exc}") from exc
+
+    background_tasks.add_task(coaching_live_notes.process_session, session_id)
+    return {
+        "session_id": session_id,
+        "recording_url": url,
+        "transcript_status": "queued",
+    }
+
+
+@router.post("/live-sessions/{session_id}/process-notes")
+async def process_live_session_notes(
+    session_id: str,
+    background_tasks: BackgroundTasks,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Re-run (or start) transcription + LLM cleanup for an existing recording_url."""
+    try:
+        notes = coaching_live_notes.get_session_notes(str(coach["id"]), session_id)
+    except coaching_live_notes.LiveNotesError as exc:
+        raise HTTPException(
+            status_code=404 if exc.code == "session_not_found" else 400,
+            detail=str(exc),
+        ) from exc
+    if not notes.get("recording_url") and not notes.get("replay_url"):
+        raise HTTPException(status_code=400, detail="no_recording")
+    coaching_live_notes.mark_queued(session_id)
+    background_tasks.add_task(coaching_live_notes.process_session, session_id)
+    return {"session_id": session_id, "transcript_status": "queued"}
 
 
 @router.get("/live-sessions/{session_id}/stats")

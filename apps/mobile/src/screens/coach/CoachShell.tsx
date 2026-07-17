@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
+  ActivityIndicator,
   Platform,
   Pressable,
   StyleSheet,
@@ -17,8 +18,10 @@ import { useScreenTopInset } from "../../lib/appInsets";
 import { findRosterClientMatch } from "../../lib/coachWelcome";
 import {
   clearCoachSession,
+  coachHasCompletedOnboarding,
   getClientDeepDive,
   getCohort,
+  refreshCoachProfile,
   type CoachChatRoom,
   type CoachSession,
   type CohortClient,
@@ -29,6 +32,7 @@ import { CoachChatScreen } from "./CoachChatScreen";
 import { CoachProgramsScreen } from "./CoachProgramsScreen";
 import { CoachCallsScreen } from "./CoachCallsScreen";
 import { CoachInboxScreen } from "./CoachInboxScreen";
+import { CoachOnboardingGateScreen } from "./CoachOnboardingGateScreen";
 import { CoachProfileScreen } from "./CoachProfileScreen";
 import { CoachRoomChatScreen } from "./CoachRoomChatScreen";
 
@@ -109,6 +113,45 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
   const [chatRoom, setChatRoom] = useState<CoachChatRoom | null>(null);
   const [programWizardActive, setProgramWizardActive] = useState(false);
   const [pendingReviewClientId, setPendingReviewClientId] = useState<string | null>(null);
+  // null = still checking; false = must finish web setup; true = ok to use shell
+  const [onboardingReady, setOnboardingReady] = useState<boolean | null>(
+    () =>
+      session.profile && "onboarded_at" in session.profile
+        ? coachHasCompletedOnboarding(session.profile)
+        : null,
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const profile = await refreshCoachProfile(session.token);
+        if (!cancelled) {
+          setOnboardingReady(coachHasCompletedOnboarding(profile));
+        }
+      } catch {
+        // If profile fetch fails, keep any login-known status; otherwise allow
+        // through only when the stored session already has onboarded_at.
+        if (!cancelled) {
+          setOnboardingReady((prev) =>
+            prev != null ? prev : coachHasCompletedOnboarding(session.profile),
+          );
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // Intentionally once per session token.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session.token]);
+
+  const handleOnboardingCheckAgain = useCallback(async () => {
+    const profile = await refreshCoachProfile(session.token);
+    const done = coachHasCompletedOnboarding(profile);
+    setOnboardingReady(done);
+    return done;
+  }, [session.token]);
 
   useHardwareBackHandler(() => {
     if (client) {
@@ -208,6 +251,25 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
 
   const overlayActive = Boolean(chatRoom || chatClient || client);
   const showTabBar = !programWizardActive && !overlayActive;
+
+  if (onboardingReady === null) {
+    return (
+      <View style={[styles.root, styles.gateLoading, { paddingTop: topInset }]}>
+        <ActivityIndicator color={theme.colors.primary} size="large" />
+      </View>
+    );
+  }
+
+  if (!onboardingReady) {
+    return (
+      <CoachOnboardingGateScreen
+        coachName={session.profile?.name || session.profile?.brand_name}
+        onCheckAgain={handleOnboardingCheckAgain}
+        onSignOut={handleSignOut}
+        themeMode={themeMode}
+      />
+    );
+  }
 
   const tabRow = (
     <View style={styles.row}>
@@ -325,6 +387,11 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
               setClient(null);
               setClientInitialTab("intake");
             }}
+            onOpenChat={(row) => {
+              setClient(null);
+              setClientInitialTab("intake");
+              setChatClient(row);
+            }}
             themeMode={themeMode}
           />
         </View>
@@ -367,6 +434,7 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
 
   return StyleSheet.create({
     root: { backgroundColor: theme.colors.background, flex: 1 },
+    gateLoading: { alignItems: "center", justifyContent: "center" },
     body: { flex: 1 },
     overlay: {
       ...StyleSheet.absoluteFillObject,

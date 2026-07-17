@@ -208,6 +208,8 @@ interface ActiveWorkoutScreenProps {
   /** Opens the invite-friends sheet for a shared workout session. */
   onInviteFriends?: () => void;
   workoutGroupId?: string | null;
+  /** Live Apple Watch heart rate mirrored into the active session UI. */
+  watchHeartRateBpm?: number | null;
 }
 
 // ─── Helper functions ─────────────────────────────────────────────────────────
@@ -310,6 +312,7 @@ export function ActiveWorkoutScreen({
   onFinishOpened,
   onInviteFriends,
   workoutGroupId = null,
+  watchHeartRateBpm = null,
 }: ActiveWorkoutScreenProps) {
   const insets = useSafeAreaInsets();
   const { isPro, promptUpgrade } = useEntitlements();
@@ -1420,6 +1423,7 @@ export function ActiveWorkoutScreen({
         done={progress.done}
         total={progress.total}
         isPaused={isPaused}
+        watchHeartRateBpm={watchHeartRateBpm}
         onExit={onBack}
         onTogglePause={togglePause}
         sourceUrl={session.sourceUrl}

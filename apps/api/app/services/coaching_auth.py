@@ -90,7 +90,10 @@ def authenticate_coach(identifier: str, password: str) -> Optional[Dict[str, Any
     if not raw or not password:
         return None
 
-    select_cols = "id, name, handle, email, brand_name, password_hash, active"
+    select_cols = (
+        "id, name, handle, email, brand_name, photo_url, onboarded_at, "
+        "password_hash, active"
+    )
     try:
         supa = get_coaching_supabase()
         rows: list = []

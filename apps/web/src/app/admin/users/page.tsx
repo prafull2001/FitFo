@@ -26,6 +26,11 @@ import {
 import { MergeAccountsPanel } from "@/components/admin/MergeAccountsPanel";
 import { SubscriptionAccessPanel } from "@/components/admin/SubscriptionAccessPanel";
 import { StreakRestorePanel } from "@/components/admin/StreakRestorePanel";
+import { AdminConfirmModal } from "@/components/admin/AdminConfirmModal";
+import {
+  GiveProByUsernamePanel,
+  grantPermanentProByUserId,
+} from "@/components/admin/GiveProByUsernamePanel";
 import { useCallback, useEffect, useRef, useState, Suspense, type ReactNode } from "react";
 
 import { SITE_LOGO_SRC } from "@/lib/siteUrls";
@@ -578,6 +583,15 @@ function AdminUsersPageInner() {
   const [detail, setDetail] = useState<DetailUser | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [dmNotice, setDmNotice] = useState<string | null>(null);
+  const [giveProTarget, setGiveProTarget] = useState<{
+    userId: string;
+    username: string;
+  } | null>(null);
+  const [giveProBusy, setGiveProBusy] = useState(false);
+  const [giveProNotice, setGiveProNotice] = useState<{
+    tone: "ok" | "err";
+    text: string;
+  } | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
   );
@@ -708,6 +722,34 @@ function AdminUsersPageInner() {
     [],
   );
 
+  const confirmGivePro = async () => {
+    if (!giveProTarget) return;
+    const target = giveProTarget;
+    setGiveProBusy(true);
+    setGiveProNotice(null);
+    try {
+      const data = await grantPermanentProByUserId(target.userId);
+      setGiveProNotice({
+        tone: "ok",
+        text: data.already_had_pass
+          ? `@${target.username} already has permanent FitFo Pro.`
+          : `Gave permanent FitFo Pro to @${target.username}.`,
+      });
+      setGiveProTarget(null);
+      void fetchUsers();
+      if (expandedId === target.userId) {
+        void fetchDetail(target.userId, { silent: true });
+      }
+    } catch (err) {
+      setGiveProNotice({
+        tone: "err",
+        text: err instanceof Error ? err.message : "Grant failed.",
+      });
+    } finally {
+      setGiveProBusy(false);
+    }
+  };
+
   const handleRowClick = (userId: string) => {
     setExpandedId(userId);
     void fetchDetail(userId);
@@ -766,6 +808,23 @@ function AdminUsersPageInner() {
       />
 
       <div className="mt-8 flex flex-col gap-4">
+        <GiveProByUsernamePanel
+          onGranted={() => {
+            void fetchUsers();
+            if (expandedId) void fetchDetail(expandedId, { silent: true });
+          }}
+        />
+
+        {giveProNotice ? (
+          <p
+            className={`text-sm ${
+              giveProNotice.tone === "ok" ? "text-emerald-400" : "text-red-400"
+            }`}
+          >
+            {giveProNotice.text}
+          </p>
+        ) : null}
+
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <label className="block w-full sm:max-w-xl">
             <span className="sr-only">Search users</span>
@@ -921,6 +980,15 @@ function AdminUsersPageInner() {
                   isSelected={isSelected}
                   onClick={() => handleRowClick(u.profile.id)}
                   onInstagramDmClick={handleInstagramDmClick}
+                  onGivePro={
+                    u.profile.username
+                      ? () =>
+                          setGiveProTarget({
+                            userId: u.profile.id,
+                            username: u.profile.username!,
+                          })
+                      : undefined
+                  }
                 />
               );
             })
@@ -984,11 +1052,39 @@ function AdminUsersPageInner() {
             detail={detail}
             onInstagramDmClick={handleInstagramDmClick}
             onRecoveryUpdated={() => void fetchDetail(expandedId, { silent: true })}
+            onGivePro={
+              detail.profile.username
+                ? () =>
+                    setGiveProTarget({
+                      userId: detail.profile.id,
+                      username: detail.profile.username!,
+                    })
+                : undefined
+            }
           />
         ) : expandedId ? (
           <p className="text-sm text-red-400">Failed to load user details.</p>
         ) : null}
       </AdminDetailModal>
+
+      <AdminConfirmModal
+        open={giveProTarget !== null}
+        title="Give FitFo Pro?"
+        confirmLabel="Give permanent Pro"
+        busy={giveProBusy}
+        onCancel={() => !giveProBusy && setGiveProTarget(null)}
+        onConfirm={() => void confirmGivePro()}
+      >
+        {giveProTarget ? (
+          <p>
+            Grant permanent FitFo Pro to{" "}
+            <span className="font-semibold text-text-primary">
+              @{giveProTarget.username}
+            </span>
+            ? This does not expire.
+          </p>
+        ) : null}
+      </AdminConfirmModal>
     </main>
   );
 }
@@ -1134,6 +1230,7 @@ function UserRow({
   isSelected,
   onClick,
   onInstagramDmClick,
+  onGivePro,
 }: {
   user: AdminUser;
   status: string;
@@ -1144,6 +1241,7 @@ function UserRow({
     href: string,
     options?: { stopPropagation?: boolean },
   ) => void;
+  onGivePro?: () => void;
 }) {
   const p = u.profile;
   const instagram = p.instagram_handle ? `@${p.instagram_handle}` : "-";
@@ -1171,7 +1269,21 @@ function UserRow({
                 {displayName(p)}
               </p>
               {p.username ? (
-                <p className="truncate text-[10px] text-text-muted">@{p.username}</p>
+                onGivePro ? (
+                  <button
+                    type="button"
+                    title="Give FitFo Pro"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onGivePro();
+                    }}
+                    className="truncate text-[10px] text-primary hover:underline"
+                  >
+                    @{p.username}
+                  </button>
+                ) : (
+                  <p className="truncate text-[10px] text-text-muted">@{p.username}</p>
+                )
               ) : null}
             </div>
           </div>
@@ -1249,6 +1361,7 @@ function UserDetail({
   detail,
   onInstagramDmClick,
   onRecoveryUpdated,
+  onGivePro,
 }: {
   detail: DetailUser;
   onInstagramDmClick: (
@@ -1257,6 +1370,7 @@ function UserDetail({
     options?: { stopPropagation?: boolean },
   ) => void;
   onRecoveryUpdated: () => void;
+  onGivePro?: () => void;
 }) {
   const p = detail.profile;
   const status = resolveSubStatus(detail);
@@ -1277,7 +1391,18 @@ function UserDetail({
             </span>
           </div>
           {p.username ? (
-            <p className="text-xs text-text-muted">@{p.username}</p>
+            onGivePro ? (
+              <button
+                type="button"
+                title="Give FitFo Pro"
+                onClick={onGivePro}
+                className="text-xs text-primary hover:underline"
+              >
+                @{p.username}
+              </button>
+            ) : (
+              <p className="text-xs text-text-muted">@{p.username}</p>
+            )
           ) : null}
         </div>
         <div className="flex flex-wrap gap-2">

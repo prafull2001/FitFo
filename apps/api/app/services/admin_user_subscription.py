@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Mapping, Optional
 
 from app.services import fitfo_pro_access, revenuecat_api, revenuecat_users, subscription_state
 from app.services.referrals import _extend_pro_bonus
+from app.services import supabase_db
 from app.services.supabase_db import get_supabase
 
 _LOG = logging.getLogger(__name__)
@@ -306,4 +307,61 @@ def grant_pro_entitlement(*, user_id: str, days: int = 30) -> Dict[str, Any]:
     _extend_pro_bonus(user_id, days, source="admin_grant")
     overview = get_subscription_overview(user_id)
     overview["granted_days"] = days
+    overview["granted_kind"] = "bonus"
+    return overview
+
+
+def _normalize_username(username: str) -> str:
+    return (username or "").strip().lstrip("@").lower()
+
+
+def resolve_user_id(*, user_id: Optional[str] = None, username: Optional[str] = None) -> str:
+    """Resolve a profile id from user_id or @username (incl. aliases)."""
+    uid = str(user_id or "").strip()
+    if uid:
+        return uid
+    clean = _normalize_username(username or "")
+    if not clean:
+        raise AdminSubscriptionError("user_required", "user_id or username required")
+    resolved = supabase_db.resolve_profile_id_by_username_or_alias(clean)
+    if not resolved:
+        raise AdminSubscriptionError("user_not_found", f"No user @{clean}")
+    return resolved
+
+
+def grant_pro(
+    *,
+    user_id: Optional[str] = None,
+    username: Optional[str] = None,
+    days: int = 30,
+    kind: str = "pass",
+) -> Dict[str, Any]:
+    """Grant FitFo Pro by user id or @username.
+
+    ``kind="pass"`` (default) stamps a permanent creator pass.
+    ``kind="bonus"`` extends timed Pro for ``days``.
+    """
+    resolved_id = resolve_user_id(user_id=user_id, username=username)
+    profile = _load_profile(resolved_id)
+    handle = _normalize_username(str(profile.get("username") or username or ""))
+
+    mode = (kind or "pass").strip().lower()
+    if mode == "pass":
+        if profile.get("creator_pass_redeemed_at"):
+            overview = get_subscription_overview(resolved_id)
+            overview["granted_kind"] = "pass"
+            overview["already_had_pass"] = True
+            overview["username"] = handle or None
+            return overview
+        supabase_db.redeem_creator_pass(resolved_id, code="ADMIN_GRANT")
+        overview = get_subscription_overview(resolved_id)
+        overview["granted_kind"] = "pass"
+        overview["already_had_pass"] = False
+        overview["username"] = handle or None
+        return overview
+
+    if mode != "bonus":
+        raise AdminSubscriptionError("invalid_kind", "kind must be 'pass' or 'bonus'")
+    overview = grant_pro_entitlement(user_id=resolved_id, days=days)
+    overview["username"] = handle or None
     return overview

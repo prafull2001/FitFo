@@ -597,9 +597,7 @@ def get_nutrition(
 ) -> Dict[str, Any]:
     """Daily targets, today's logged meals + totals, and any weekly meal plan."""
     try:
-        client = coaching_client.get_client_by_profile(profile_id)
-        if not client:
-            raise HTTPException(status_code=403, detail="not_linked")
+        client = _require_linked_client(profile_id)
         return coaching_nutrition_service.get_client_nutrition(str(client["id"]), on_date=on_date)
     except HTTPException:
         raise
@@ -616,9 +614,7 @@ def log_nutrition(
 ) -> Dict[str, Any]:
     """Record a food/meal entry for the day."""
     try:
-        client = coaching_client.get_client_by_profile(profile_id)
-        if not client:
-            raise HTTPException(status_code=403, detail="not_linked")
+        client = _require_linked_client(profile_id)
         entry = coaching_nutrition_service.log_meal(
             str(client["id"]), body.model_dump(exclude_none=True)
         )
@@ -642,9 +638,7 @@ def log_nutrition_batch(
 ) -> Dict[str, Any]:
     """Record many food entries in one request (multi-item meals / copy yesterday)."""
     try:
-        client = coaching_client.get_client_by_profile(profile_id)
-        if not client:
-            raise HTTPException(status_code=403, detail="not_linked")
+        client = _require_linked_client(profile_id)
         logs = coaching_nutrition_service.log_meals_batch(
             str(client["id"]),
             [entry.model_dump(exclude_none=True) for entry in body.entries],
@@ -668,9 +662,7 @@ def update_nutrition_log(
 ) -> Dict[str, Any]:
     """Update one of the caller's logged meals in place."""
     try:
-        client = coaching_client.get_client_by_profile(profile_id)
-        if not client:
-            raise HTTPException(status_code=403, detail="not_linked")
+        client = _require_linked_client(profile_id)
         entry = coaching_nutrition_service.update_log(
             str(client["id"]), log_id, body.model_dump(exclude_none=True)
         )
@@ -692,9 +684,7 @@ def delete_nutrition_log(
 ) -> Dict[str, Any]:
     """Delete one of the caller's logged meals."""
     try:
-        client = coaching_client.get_client_by_profile(profile_id)
-        if not client:
-            raise HTTPException(status_code=403, detail="not_linked")
+        client = _require_linked_client(profile_id)
         deleted = coaching_nutrition_service.delete_log(str(client["id"]), log_id)
         if not deleted:
             raise HTTPException(status_code=404, detail="log_not_found")
@@ -790,9 +780,7 @@ def update_nutrition_targets(
     profile_id: str = Depends(require_profile_id),
 ) -> Dict[str, Any]:
     try:
-        client = coaching_client.get_client_by_profile(profile_id)
-        if not client:
-            raise HTTPException(status_code=403, detail="not_linked")
+        client = _require_linked_client(profile_id)
         targets = coaching_nutrition_service.update_targets(
             str(client["id"]), body.model_dump(exclude_none=True)
         )
@@ -806,9 +794,9 @@ def update_nutrition_targets(
 
 
 def _require_linked_client(profile_id: str) -> Dict[str, Any]:
-    """Nutrition features are for coaching clients only — not the general app."""
+    """Nutrition for coaching members, or FitFo Pro self-serve Fuel access."""
     try:
-        client = coaching_client.get_client_by_profile(profile_id)
+        client = coaching_client.ensure_nutrition_client_for_profile(profile_id)
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     if not client:
@@ -856,9 +844,7 @@ def log_nutrition_water(
     profile_id: str = Depends(require_profile_id),
 ) -> Dict[str, Any]:
     try:
-        client = coaching_client.get_client_by_profile(profile_id)
-        if not client:
-            raise HTTPException(status_code=403, detail="not_linked")
+        client = _require_linked_client(profile_id)
         water = coaching_nutrition_service.add_water(
             str(client["id"]),
             glasses_delta=body.glasses_delta,
@@ -879,9 +865,7 @@ def sync_nutrition_steps(
     profile_id: str = Depends(require_profile_id),
 ) -> Dict[str, Any]:
     try:
-        client = coaching_client.get_client_by_profile(profile_id)
-        if not client:
-            raise HTTPException(status_code=403, detail="not_linked")
+        client = _require_linked_client(profile_id)
         steps = coaching_nutrition_service.sync_steps(
             str(client["id"]),
             body.steps,
@@ -903,9 +887,7 @@ async def nutrition_ai_assist(
     profile_id: str = Depends(require_profile_id),
 ) -> Dict[str, Any]:
     try:
-        client = coaching_client.get_client_by_profile(profile_id)
-        if not client:
-            raise HTTPException(status_code=403, detail="not_linked")
+        client = _require_linked_client(profile_id)
         client_id = str(client["id"])
         context = coaching_nutrition_service.build_ai_context(client_id)
         mode = (body.mode or "ask").strip().lower()
@@ -1041,9 +1023,7 @@ def generate_nutrition_meal_plan(
 ) -> Dict[str, Any]:
     """Kick off (best-effort) weekly meal-plan generation via fitfo-planner."""
     try:
-        client = coaching_client.get_client_by_profile(profile_id)
-        if not client:
-            raise HTTPException(status_code=403, detail="not_linked")
+        client = _require_linked_client(profile_id)
         client_id = str(client["id"])
         result = coaching_nutrition_service.generate_meal_plan(client_id)
         if result.get("status") == "local":

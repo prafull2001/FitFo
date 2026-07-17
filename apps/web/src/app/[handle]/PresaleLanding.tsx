@@ -293,7 +293,6 @@ export function PresaleLanding({
         Number.isNaN(launchInstant.getTime()) ||
         launchInstant.getTime() <= Date.now()),
   );
-  const todayLabel = formatDepositToday(depositCents);
   const isDuo = Boolean(coachingDuo && coachingDuo.coaches.length >= 1);
   const duoLayout = coachingDuo?.layout ?? "equal";
   const duoPhotos = isDuo
@@ -537,47 +536,6 @@ export function PresaleLanding({
                 <ArrowRight size={18} />
               </span>
             </button>
-            <p className="text-center text-[12px] leading-relaxed text-text-muted">
-              {chargeNow && founding ? (
-                <>
-                  <span className="font-semibold text-text-secondary">
-                    {founding} charged today.
-                  </span>
-                </>
-              ) : cardReserve && depositCents > 0 && launchWhen ? (
-                <>
-                  {todayLabel}. Get your access code and get started now.{" "}
-                  <span className="font-semibold text-text-secondary">
-                    {founding
-                      ? `Full coaching ${launchWhen} · ${founding}.`
-                      : `Full coaching ${launchWhen}.`}
-                  </span>
-                </>
-              ) : cardReserve && launchWhen ? (
-                <>
-                  {todayLabel}.{" "}
-                  <span className="font-semibold text-text-secondary">
-                    {founding
-                      ? `You're charged ${launchWhen} · ${founding} after.`
-                      : `You're charged ${launchWhen}.`}
-                  </span>
-                </>
-              ) : launchWhen ? (
-                <>
-                  Free to join.{" "}
-                  <span className="font-semibold text-text-secondary">
-                    {founding
-                      ? `${founding} starts ${launchWhen}.`
-                      : `Billing starts ${launchWhen}.`}
-                  </span>
-                </>
-              ) : (
-                <>
-                  Free to apply.{" "}
-                  <span className="font-semibold text-text-secondary">No payment now.</span>
-                </>
-              )}
-            </p>
           </div>
         </div>
       ) : null}

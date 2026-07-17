@@ -34,8 +34,8 @@ export const REACTION_EMOJI: Record<ReactionKind, string> = {
   strong: "💯",
 };
 
-/** Reactions shown inline on every post card (order matters). */
-export const PRIMARY_REACTIONS: ReactionKind[] = ["fire", "flex", "clap"];
+/** One reaction per post — keep the feed simple (tap fire / “did it”). */
+export const PRIMARY_REACTIONS: ReactionKind[] = ["fire"];
 
 export interface CommunityAuthor {
   profile_id: string | null;
@@ -210,11 +210,23 @@ export async function getCommunityEvents(
 
 export async function createCommunityPost(
   accessToken: string | null,
-  input: { channel: ChannelKey; kind: PostKind; body: string },
+  input: {
+    channel: ChannelKey;
+    kind: PostKind;
+    body: string;
+    media_urls?: string[];
+    workout_summary?: WorkoutSummary | null;
+  },
 ): Promise<CommunityPost> {
   const data = await req<{ post: CommunityPost }>("/community/posts", accessToken, {
     method: "POST",
-    body: input,
+    body: {
+      channel: input.channel,
+      kind: input.kind,
+      body: input.body,
+      ...(input.media_urls?.length ? { media_urls: input.media_urls } : {}),
+      ...(input.workout_summary ? { workout_summary: input.workout_summary } : {}),
+    },
   });
   return data.post;
 }
@@ -332,21 +344,26 @@ const SEED_BY_CHANNEL: Record<ChannelKey, CommunityPost[]> = {
   ],
   general: [
     seedPost({
-      id: "seed_weekly_prompt",
-      kind: "announcement",
+      id: "seed_wod",
+      kind: "workout",
       pinned: true,
       author: FITFO,
-      ageMin: 600,
-      reactions: { fire: 41, flex: 18 },
-      comments: 63,
-      body: "New week, new work. What are you training today? Drop it below 👇",
+      ageMin: 90,
+      reactions: { fire: 186 },
+      comments: 24,
+      body: "Workout of the day. Hit it, then tap 🔥 so the community sees who’s training.",
+      workout: {
+        title: "Full body strength",
+        duration_min: 45,
+        volume: 12400,
+      },
     }),
     seedPost({
       id: "seed_creator_1",
       kind: "text",
       author: NUNO,
       ageMin: 60,
-      reactions: { fire: 128, clap: 52, strong: 20 },
+      reactions: { fire: 128 },
       comments: 14,
       body: "Reminder: progress isn't linear. Show up, log the set, let the average do the work. Proud of everyone grinding this week.",
     }),
@@ -355,7 +372,7 @@ const SEED_BY_CHANNEL: Record<ChannelKey, CommunityPost[]> = {
       kind: "text",
       author: seedAuthor("Marcus D.", "marcusd", "member"),
       ageMin: 180,
-      reactions: { fire: 12, flex: 6 },
+      reactions: { fire: 12 },
       comments: 4,
       body: "Been using FitFo for 3 months and my consistency has never been better. This community is the push I needed.",
     }),

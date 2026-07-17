@@ -53,6 +53,7 @@ export type LaunchPage =
   | "2on1_presale"
   | "creator_presale"
   | "creator_storefront"
+  | "creator_webinar"
   | "launch_link"
   | "open_app"
   | "redeem_app"

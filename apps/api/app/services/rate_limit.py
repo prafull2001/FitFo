@@ -57,3 +57,6 @@ nutrition_media_limiter = RateLimiter()
 
 # Coach-inbox AI reply suggestions (one paid OpenAI call per draft).
 coach_suggest_reply_limiter = RateLimiter()
+
+# Public find-account recovery lookups (anti-enumeration / scrape).
+find_account_limiter = RateLimiter()

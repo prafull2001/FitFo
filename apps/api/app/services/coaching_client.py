@@ -8,6 +8,7 @@ check-in) that the coach dashboard already reads.
 
 from __future__ import annotations
 
+import os
 from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -16,7 +17,7 @@ from app.services import client_training_profile, coaching_plan_delivery, coachi
 
 CLIENT_COLS = (
     "id, coach_id, name, preferred_name, email, status, tier, profile_id, "
-    "baseline, schedule, intake_completed_at, created_at"
+    "baseline, schedule, intake_completed_at, source, created_at"
 )
 
 _RELEASED_EMAIL_SUFFIX = "@released.fitfo.local"
@@ -698,6 +699,153 @@ def ensure_client_for_profile(profile_id: str) -> Optional[Dict[str, Any]]:
             return client
 
     return get_client_by_profile(profile_id)
+
+
+# Stable platform coach for FitFo Pro self-serve nutrition (see sql/156_…).
+_FITFO_PRO_NUTRITION_COACH_ID = "a1000000-0000-4000-8000-0000000000f1"
+_FITFO_PRO_NUTRITION_COACH_HANDLE = "fitfo-pro"
+_FITFO_PRO_NUTRITION_COACH_EMAIL = "pro-nutrition@fitfo.app"
+
+
+def _ensure_fitfo_pro_nutrition_coach_row() -> Optional[str]:
+    """Insert/activate the platform FitFo Pro coach used for self-serve Fuel."""
+    try:
+        get_coaching_supabase().table("coaching_coaches").upsert(
+            {
+                "id": _FITFO_PRO_NUTRITION_COACH_ID,
+                "email": _FITFO_PRO_NUTRITION_COACH_EMAIL,
+                "name": "FitFo Pro",
+                "handle": _FITFO_PRO_NUTRITION_COACH_HANDLE,
+                "timezone": "America/Los_Angeles",
+                "active": True,
+            },
+            on_conflict="email",
+        ).execute()
+    except Exception:
+        try:
+            get_coaching_supabase().table("coaching_coaches").upsert(
+                {
+                    "id": _FITFO_PRO_NUTRITION_COACH_ID,
+                    "email": _FITFO_PRO_NUTRITION_COACH_EMAIL,
+                    "name": "FitFo Pro",
+                    "handle": _FITFO_PRO_NUTRITION_COACH_HANDLE,
+                    "timezone": "America/Los_Angeles",
+                    "active": True,
+                },
+                on_conflict="id",
+            ).execute()
+        except Exception:
+            return None
+    return _FITFO_PRO_NUTRITION_COACH_ID
+
+
+def resolve_fitfo_pro_nutrition_coach_id() -> Optional[str]:
+    """Return the platform coach id used as roster owner for Pro nutrition."""
+    override = (os.environ.get("FITFO_PRO_NUTRITION_COACH_ID") or "").strip()
+    if override:
+        return override
+    try:
+        by_id = (
+            get_coaching_supabase()
+            .table("coaching_coaches")
+            .select("id")
+            .eq("id", _FITFO_PRO_NUTRITION_COACH_ID)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        if by_id:
+            return str(by_id[0]["id"])
+        by_handle = (
+            get_coaching_supabase()
+            .table("coaching_coaches")
+            .select("id")
+            .eq("handle", _FITFO_PRO_NUTRITION_COACH_HANDLE)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        if by_handle:
+            return str(by_handle[0]["id"])
+        by_email = (
+            get_coaching_supabase()
+            .table("coaching_coaches")
+            .select("id")
+            .eq("email", _FITFO_PRO_NUTRITION_COACH_EMAIL)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        if by_email:
+            return str(by_email[0]["id"])
+    except Exception:
+        pass
+    return _ensure_fitfo_pro_nutrition_coach_row()
+
+
+def _profile_has_paid_coaching(profile_id: str) -> bool:
+    try:
+        from app.services.coaching_entitlements import get_active_entitlements
+
+        return bool(get_active_entitlements(profile_id))
+    except Exception:
+        return False
+
+
+def ensure_nutrition_client_for_profile(profile_id: str) -> Optional[Dict[str, Any]]:
+    """Roster row for nutrition APIs — coaching members, or FitFo Pro self-serve.
+
+    Paid coaching keeps their coach roster row. FitFo Pro (without paid coaching)
+    gets a lightweight client under the platform ``fitfo-pro`` coach so Fuel
+    reuses the same tables without looking like a coach relationship.
+    """
+    try:
+        from app.services import fitfo_pro_access
+        from app.services.supabase_db import get_profile_by_id
+
+        profile = get_profile_by_id(profile_id) or {"id": profile_id}
+        has_pro = fitfo_pro_access.profile_has_fitfo_pro_access(profile)
+    except Exception:
+        has_pro = False
+        profile = {"id": profile_id}
+
+    paid_coaching = _profile_has_paid_coaching(profile_id)
+    if paid_coaching:
+        client = ensure_client_for_profile(profile_id)
+        if client:
+            return client
+
+    if has_pro:
+        coach_id = resolve_fitfo_pro_nutrition_coach_id()
+        if coach_id:
+            # Prefer an existing Pro self-serve row when present.
+            existing_pro = get_client_by_profile(profile_id, coach_id=coach_id)
+            if existing_pro:
+                return existing_pro
+            linked = ensure_client_for_coach(profile_id, coach_id)
+            if linked:
+                if str(linked.get("source") or "") != "fitfo_pro":
+                    try:
+                        get_coaching_supabase().table("coaching_clients").update(
+                            {"source": "fitfo_pro", "status": "active"}
+                        ).eq("id", linked["id"]).execute()
+                        linked = {
+                            **linked,
+                            "source": "fitfo_pro",
+                            "status": "active",
+                        }
+                    except Exception:
+                        pass
+                return linked
+
+    # Community / legacy roster fallback (coaching Fuel tab).
+    client = ensure_client_for_profile(profile_id)
+    if client:
+        return client
+    return None
 
 
 def _adoptable_ghost(

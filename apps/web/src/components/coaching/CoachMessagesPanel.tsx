@@ -1136,6 +1136,10 @@ function DirectClientChat({
         clientId={clientId}
         open={callOpen}
         peerLabel={clientName}
+        cohortClient={cohortClient}
+        onOpenProgram={onOpenProgram}
+        onOpenProfile={onOpenProfile}
+        onOpenCheckIns={onOpenCheckIns}
         onClose={() => setCallOpen(false)}
       />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col" style={{ background: DASHBOARD.pageBg }}>

@@ -275,6 +275,72 @@ export function findSessionRepPr(
   return detail;
 }
 
+function buildExerciseMaxPrWeightLbs(
+  liftSnapshots: readonly LiftLatestSetSnapshot[],
+): Map<string, number> {
+  const maxByExercise = new Map<string, number>();
+  for (const row of liftSnapshots) {
+    const key = (row.exercise_key || "").trim().toLowerCase();
+    if (!key) continue;
+    const pr = Number(row.personal_record_weight_lbs) || 0;
+    maxByExercise.set(key, Math.max(maxByExercise.get(key) ?? 0, pr));
+  }
+  return maxByExercise;
+}
+
+/** Best weight PR per exercise in this session (vs heaviest snapshot PR on that lift). */
+export function listSessionWeightPrs(
+  exercises: ActiveExercisePreview[],
+  liftSnapshots: readonly LiftLatestSetSnapshot[],
+): SessionWeightPrDetail[] {
+  const priorMaxByExercise = buildExerciseMaxPrWeightLbs(liftSnapshots);
+  const bestByExercise = new Map<string, SessionWeightPrDetail & { weightLbs: number }>();
+
+  for (const exercise of exercises ?? []) {
+    const exerciseKey = normalizeExerciseKeyForLiftHistory(exercise.name);
+    if (!exerciseKey) {
+      continue;
+    }
+    const priorMaxWeightLbs = priorMaxByExercise.get(exerciseKey) ?? 0;
+
+    for (const set of exercise.sets ?? []) {
+      if (!set || !set.completed || set.skipped) {
+        continue;
+      }
+
+      const weight = parseLoggedNumber(set.loggedWeight);
+      const reps = parseLoggedNumber(set.loggedReps);
+      if (weight == null || weight <= 0) {
+        continue;
+      }
+
+      const weightLbs = toWeightLbs(weight, set.weightUnit);
+      if (weightLbs <= priorMaxWeightLbs) {
+        continue;
+      }
+
+      const roundedReps = reps != null && reps > 0 ? Math.round(reps) : set.targetReps ?? 0;
+      const candidate: SessionWeightPrDetail & { weightLbs: number } = {
+        exerciseName: exercise.name,
+        displayWeight: weight,
+        weightUnit: set.weightUnit ?? "lb",
+        reps: Math.max(0, roundedReps),
+        priorMaxWeightLbs,
+        weightLbs,
+      };
+
+      const existing = bestByExercise.get(exerciseKey);
+      if (!existing || candidate.weightLbs > existing.weightLbs) {
+        bestByExercise.set(exerciseKey, candidate);
+      }
+    }
+  }
+
+  return Array.from(bestByExercise.values())
+    .sort((a, b) => b.weightLbs - a.weightLbs)
+    .map(({ weightLbs: _weightLbs, ...detail }) => detail);
+}
+
 export function findSessionWeightPr(
   exercises: ActiveExercisePreview[],
   liftSnapshots: readonly LiftLatestSetSnapshot[],

@@ -876,13 +876,52 @@ export function CoachDashboard() {
     </div>
   ) : null;
 
+  const navigateDashboard = useCallback((next: DashboardView) => {
+    setSelected(null);
+    setSelectedLead(null);
+    setProfileInitialTab("overview");
+    setDrawerClient(null);
+    setView(next);
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      params.delete("client_id");
+      params.delete("tab");
+      params.set("view", viewToSearchParam(next));
+      const qs = params.toString();
+      window.history.replaceState(
+        null,
+        "",
+        `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`,
+      );
+    }
+  }, []);
+
+  const leaveClientProfile = useCallback(() => {
+    setSelected(null);
+    setSelectedLead(null);
+    setProfileInitialTab("overview");
+    setView("clients");
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      params.delete("client_id");
+      params.delete("tab");
+      params.set("view", viewToSearchParam("clients"));
+      const qs = params.toString();
+      window.history.replaceState(
+        null,
+        "",
+        `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`,
+      );
+    }
+  }, []);
+
   return (
     <CoachDashboardShell
       coachName={coachName}
       coachPhotoUrl={coachPhotoUrl ?? undefined}
       view={view}
       sections={navSections}
-      onNavigate={setView}
+      onNavigate={navigateDashboard}
       search={search}
       onSearchChange={setSearch}
       onAddClient={() => setShowAddClient(true)}
@@ -915,16 +954,30 @@ export function CoachDashboard() {
           <ClientProfilePage
             client={selected}
             initialTab={profileInitialTab}
-            onBack={() => {
-              setSelected(null);
-              setProfileInitialTab("overview");
-            }}
+            onBack={leaveClientProfile}
             onOpenMessage={openClientMessage}
             onBuildProgram={() => {
               setProgramClientId(selected.id);
-              setSelected(null);
-              setProfileInitialTab("overview");
-              setView("plans");
+              navigateDashboard("plans");
+            }}
+            onUpdated={(clientId, patch) => {
+              setSelected((prev) =>
+                prev && prev.id === clientId ? { ...prev, ...patch } : prev,
+              );
+              setOverview((prev) => {
+                if (!prev) return prev;
+                return {
+                  ...prev,
+                  clients: prev.clients.map((c) =>
+                    c.id === clientId ? { ...c, ...patch } : c,
+                  ),
+                };
+              });
+              setFullRosterClients((prev) =>
+                prev
+                  ? prev.map((c) => (c.id === clientId ? { ...c, ...patch } : c))
+                  : prev,
+              );
             }}
             onDeleted={(clientId) => {
               setSelected(null);

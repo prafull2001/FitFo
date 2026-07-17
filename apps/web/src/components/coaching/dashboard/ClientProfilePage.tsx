@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { Camera, Lock, MessageSquare, Trash2, X } from "lucide-react";
+import { Camera, ChevronLeft, KeyRound, Lock, MessageSquare, Pencil, Trash2, Video, X } from "lucide-react";
+
+import { CoachPrivateCallOverlay } from "@/components/calls/CoachPrivateCallOverlay";
 
 import {
   fetchClientDeepDive,
@@ -22,6 +24,8 @@ import { ClientIntakePanel } from "../ClientIntakePanel";
 import { ClientWorkoutLogDetail, WorkoutListRow } from "../ClientWorkoutLogDetail";
 import { clientHealth } from "./health";
 import { billingLabel, goalLabel, nextAction, planWeekLabel } from "./clientCells";
+import { EditClientModal } from "./EditClientModal";
+import { InviteClientAccessModal } from "./InviteClientAccessModal";
 import {
   checkinDateIso,
   checkinPhotoEntries,
@@ -121,6 +125,7 @@ export function ClientProfilePage({
   onBuildProgram,
   onOpenMessage,
   onDeleted,
+  onUpdated,
 }: {
   client: CohortClient;
   initialTab?: ClientProfileTab;
@@ -128,6 +133,7 @@ export function ClientProfilePage({
   onBuildProgram?: () => void;
   onOpenMessage?: (clientId: string) => void;
   onDeleted?: (clientId: string) => void;
+  onUpdated?: (clientId: string, patch: Partial<CohortClient>) => void;
 }) {
   const [data, setData] = useState<ClientDeepDive | null>(null);
   const [loading, setLoading] = useState(true);
@@ -135,9 +141,18 @@ export function ClientProfilePage({
   const [tab, setTab] = useState<ClientProfileTab>(initialTab);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [callOpen, setCallOpen] = useState(false);
+  const [localClient, setLocalClient] = useState(client);
+  const isLinked = Boolean(localClient.profile_id);
+
+  useEffect(() => {
+    setLocalClient(client);
+  }, [client]);
 
   const deleteClient = async () => {
-    const label = clientLabel(client);
+    const label = clientLabel(localClient);
     if (
       !window.confirm(
         `Delete ${label} from your roster? Their programs and coaching access will be removed. This can’t be undone.`,
@@ -148,8 +163,8 @@ export function ClientProfilePage({
     setDeleting(true);
     setDeleteError(null);
     try {
-      await removeCoachClient(client.id);
-      onDeleted?.(client.id);
+      await removeCoachClient(localClient.id);
+      onDeleted?.(localClient.id);
       if (!onDeleted) onBack();
     } catch (e) {
       setDeleteError(e instanceof Error ? e.message : "Couldn't delete this client.");
@@ -197,19 +212,19 @@ export function ClientProfilePage({
     };
   }, [client.id]);
 
-  const name = clientLabel(client);
-  const health = clientHealth(client);
-  const billing = billingLabel(client);
-  const goal = goalLabel(client);
-  const plan = planWeekLabel(client);
-  const action = nextAction(client);
+  const name = clientLabel(localClient);
+  const health = clientHealth(localClient);
+  const billing = billingLabel(localClient);
+  const goal = goalLabel(localClient);
+  const plan = planWeekLabel(localClient);
+  const action = nextAction(localClient);
   // Omit empty goal/plan placeholders so we don't render "— · — · Coaching since…"
   const headerMeta = [
     goal !== "—" ? goal : null,
     plan !== "—" ? plan : null,
-    client.created_at ? `Coaching since ${fmtDate(client.created_at)}` : null,
-    client.last_activity_at
-      ? `Active ${relativeTime(client.last_activity_at)}`
+    localClient.created_at ? `Coaching since ${fmtDate(localClient.created_at)}` : null,
+    localClient.last_activity_at
+      ? `Active ${relativeTime(localClient.last_activity_at)}`
       : null,
   ].filter((part): part is string => Boolean(part));
 
@@ -257,19 +272,34 @@ export function ClientProfilePage({
     ];
   }, [data, action]);
 
+  const handleClientSaved = (patch: Partial<CohortClient>) => {
+    setLocalClient((prev) => ({ ...prev, ...patch }));
+    onUpdated?.(client.id, patch);
+    reload();
+  };
+
   return (
     <div>
-      {/* breadcrumb */}
-      <div className="mb-4 flex items-center gap-2 text-xs">
+      <CoachPrivateCallOverlay
+        clientId={localClient.id}
+        open={callOpen && isLinked}
+        peerLabel={name}
+        cohortClient={localClient}
+        onOpenProgram={onBuildProgram}
+        onOpenCheckIns={() => setTab("checkins")}
+        onClose={() => setCallOpen(false)}
+      />
+
+      {/* sticky back — stays available while scrolling the profile */}
+      <div className="sticky top-0 z-10 -mx-1 mb-4 border-b border-border-soft bg-black/85 px-1 py-2 backdrop-blur">
         <button
           type="button"
           onClick={onBack}
-          className="text-text-muted transition hover:text-text-secondary"
+          className="inline-flex items-center gap-1 rounded-lg px-1.5 py-1.5 text-sm font-semibold text-text-secondary transition hover:bg-surface-muted hover:text-text-primary"
         >
-          Clients
+          <ChevronLeft size={18} />
+          Back to clients
         </button>
-        <span className="text-text-faint">/</span>
-        <span className="text-text-secondary">{name}</span>
       </div>
 
       {/* header */}
@@ -308,14 +338,47 @@ export function ClientProfilePage({
             </p>
           ) : null}
           <p className="mt-0.5 text-xs text-text-faint">
-            {client.email || "No email"} · {billing.label}
+            {localClient.email || "No email"} · {billing.label}
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {!isLinked ? (
+            <button
+              type="button"
+              onClick={() => setInviteOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-[10px] bg-primary px-3.5 py-2 text-sm font-bold text-black transition hover:bg-primary-bright"
+            >
+              <KeyRound size={15} /> Access code
+            </button>
+          ) : null}
           <button
             type="button"
-            onClick={() => onOpenMessage?.(client.id)}
-            className="inline-flex items-center gap-1.5 rounded-[10px] bg-primary px-3.5 py-2 text-sm font-bold text-black transition hover:bg-primary-bright"
+            onClick={() => setEditOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-[10px] border border-border-soft bg-surface-muted px-3.5 py-2 text-sm font-bold text-text-primary transition hover:border-primary/40"
+          >
+            <Pencil size={14} /> Edit info
+          </button>
+          <button
+            type="button"
+            disabled={!isLinked}
+            title={
+              isLinked
+                ? "Start a 1:1 video call"
+                : "Client must link their FitFo account before you can call"
+            }
+            onClick={() => setCallOpen(true)}
+            className={`inline-flex items-center gap-1.5 rounded-[10px] px-3.5 py-2 text-sm font-bold transition disabled:cursor-not-allowed disabled:opacity-45 ${
+              isLinked
+                ? "bg-primary text-black hover:bg-primary-bright"
+                : "border border-border-soft bg-surface-muted text-text-muted"
+            }`}
+          >
+            <Video size={15} /> Call
+          </button>
+          <button
+            type="button"
+            onClick={() => onOpenMessage?.(localClient.id)}
+            className="inline-flex items-center gap-1.5 rounded-[10px] border border-border-soft bg-surface-muted px-3.5 py-2 text-sm font-bold text-text-primary transition hover:border-primary/40"
           >
             <MessageSquare size={15} /> Message
           </button>
@@ -358,6 +421,24 @@ export function ClientProfilePage({
         <p className="mt-3 text-sm text-red-400">{deleteError}</p>
       ) : null}
 
+      {!isLinked ? (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/35 bg-primary/10 px-4 py-3.5">
+          <div className="min-w-0">
+            <p className="text-sm font-bold text-text-primary">Not linked to a FitFo account yet</p>
+            <p className="mt-0.5 text-[13px] text-text-secondary">
+              Create an access code they redeem in the app to join your roster.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setInviteOpen(true)}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-[10px] bg-primary px-3.5 py-2 text-sm font-bold text-black transition hover:bg-primary-bright"
+          >
+            <KeyRound size={15} /> Get access code
+          </button>
+        </div>
+      ) : null}
+
       {/* status summary */}
       <div className="mt-5 grid grid-cols-2 overflow-hidden rounded-xl border border-border-soft bg-surface-muted sm:grid-cols-3 lg:grid-cols-5">
         {summary.map((cell, i) => (
@@ -375,7 +456,7 @@ export function ClientProfilePage({
       </div>
 
       {/* sticky tab nav */}
-      <nav className="sticky top-0 z-[5] mt-5 flex gap-1 overflow-x-auto border-b border-border-soft bg-black/80 backdrop-blur">
+      <nav className="sticky top-12 z-[5] mt-5 flex gap-1 overflow-x-auto border-b border-border-soft bg-black/80 backdrop-blur">
         {TABS.map((t) => (
           <button
             key={t.key}
@@ -401,7 +482,7 @@ export function ClientProfilePage({
         ) : data ? (
           <TabBody
             tab={tab}
-            client={client}
+            client={localClient}
             data={data}
             onBuildProgram={onBuildProgram}
             onOpenMessage={onOpenMessage}
@@ -410,6 +491,29 @@ export function ClientProfilePage({
           />
         ) : null}
       </div>
+
+      {editOpen ? (
+        <EditClientModal
+          client={localClient}
+          deepClient={
+            data?.client && typeof data.client === "object"
+              ? (data.client as Record<string, unknown>)
+              : null
+          }
+          onClose={() => setEditOpen(false)}
+          onSaved={handleClientSaved}
+        />
+      ) : null}
+
+      {inviteOpen ? (
+        <InviteClientAccessModal
+          client={localClient}
+          onClose={() => setInviteOpen(false)}
+          onEmailSaved={(nextEmail) => {
+            handleClientSaved({ email: nextEmail });
+          }}
+        />
+      ) : null}
     </div>
   );
 }

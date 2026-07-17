@@ -3,346 +3,247 @@ import type { ReactNode } from "react";
 
 import { Footer } from "@/components/site/Footer";
 import { Nav } from "@/components/site/Nav";
+import {
+  SupportPageClient,
+  type SupportCategory,
+} from "@/components/site/SupportPageClient";
 import { FITFO_PRODUCT_FAQ } from "@/content/fitfoProductFaq";
 import { APP_STORE_URL, PLAY_STORE_URL } from "@/lib/siteUrls";
 
 export const metadata: Metadata = {
-  title: "Support, FAQ, and Account Help",
+  title: "FitFo Support",
   description:
-    "Fitfo FAQ: TikTok and Instagram imports, logging, AI coach, scheduling, Pro pricing. Plus SMS sign-in, account deletion, creator takedowns, and privacy.",
+    "FitFo help center: video imports, logging, Pro billing, SMS sign-in, account deletion, creator takedowns, and privacy.",
   alternates: {
     canonical: "/support",
   },
 };
 
-const ACCOUNT_FAQS: { q: string; a: ReactNode }[] = [
+function plain(q: string, a: string, id: string) {
+  return {
+    id,
+    q,
+    a: <p>{a}</p>,
+    searchText: `${q} ${a}`,
+  };
+}
+
+function rich(q: string, a: ReactNode, searchText: string, id: string) {
+  return { id, q, a, searchText: `${q} ${searchText}` };
+}
+
+function product(questionIncludes: string, id: string) {
+  const item = FITFO_PRODUCT_FAQ.find((f) => f.question.includes(questionIncludes));
+  if (!item) {
+    return plain(questionIncludes, "", id);
+  }
+  if (item.question.includes("Android")) {
+    return rich(
+      item.question,
+      <p>
+        Yes. FitFo is on{" "}
+        <a
+          href={PLAY_STORE_URL}
+          className="text-primary-bright underline underline-offset-2"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Google Play
+        </a>{" "}
+        for Android and on the{" "}
+        <a
+          href={APP_STORE_URL}
+          className="text-primary-bright underline underline-offset-2"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          App Store
+        </a>{" "}
+        for iPhone.
+      </p>,
+      item.answer,
+      id,
+    );
+  }
+  return plain(item.question, item.answer, id);
+}
+
+const CATEGORIES: SupportCategory[] = [
   {
-    q: "I'm not receiving my SMS sign-in code.",
-    a: (
-      <>
-        <p>
-          SMS codes are sent via Twilio Verify and usually arrive within 10
-          seconds. If yours hasn&apos;t shown up after a minute:
-        </p>
-        <ul className="mt-3 list-disc space-y-1.5 pl-5">
-          <li>Confirm the phone number includes your country code (e.g. +1 for US).</li>
-          <li>Check your carrier isn&apos;t filtering short-code messages.</li>
-          <li>Tap &ldquo;Send code&rdquo; again after a 60-second wait.</li>
-          <li>
-            Still nothing? Email us at{" "}
-            <a
-              href="mailto:support@fitfo.app"
-              className="text-[var(--primary-bright)] underline underline-offset-2"
-            >
-              support@fitfo.app
-            </a>{" "}
-            with the number you tried and we&apos;ll fix it.
-          </li>
-        </ul>
-      </>
-    ),
+    id: "getting-started",
+    title: "Getting started",
+    icon: "phone",
+    articles: [
+      product("Android", "android"),
+      product("Is Fitfo free", "free"),
+      product("different from Hevy", "vs-loggers"),
+      product("What kind of workouts work best", "best-workouts"),
+    ],
   },
   {
-    q: "My video import failed or the workout came out wrong.",
-    a: (
-      <>
-        <p>
-          Fitfo uses audio transcription and on-screen text OCR to extract
-          workouts, so short, heavily-edited, or music-only videos can be tough.
-        </p>
-        <ul className="mt-3 list-disc space-y-1.5 pl-5">
-          <li>Make sure the source post is public (TikTok or Instagram Reels).</li>
-          <li>
-            Longer videos with clear voice-over or visible text work best. Think
-            creator explanations rather than 10-second montages.
-          </li>
-          <li>
-            You can always edit the parsed workout: tap the title, exercise
-            names, sets, reps, or notes and change them inline.
-          </li>
-          <li>
-            If a specific video consistently parses wrong, tap &ldquo;Report an
-            issue&rdquo; on the workout card and we&apos;ll get the link.
-          </li>
-        </ul>
-      </>
-    ),
+    id: "imports",
+    title: "Video imports",
+    icon: "video",
+    articles: [
+      product("TikTok or Instagram workout", "import-how"),
+      product("TikTok and Instagram Reels", "tiktok-ig"),
+      product("How accurate is the AI", "accuracy"),
+      product("edit the workout after", "edit-import"),
+      rich(
+        "My video import failed or the workout came out wrong.",
+        <>
+          <p>
+            Fitfo uses audio transcription and on-screen text OCR to extract
+            workouts, so short, heavily-edited, or music-only videos can be tough.
+          </p>
+          <ul>
+            <li>Make sure the source post is public (TikTok or Instagram Reels).</li>
+            <li>
+              Longer videos with clear voice-over or visible text work best.
+            </li>
+            <li>
+              You can always edit the parsed workout: tap the title, exercise
+              names, sets, reps, or notes and change them inline.
+            </li>
+            <li>
+              If a specific video consistently parses wrong, tap &ldquo;Report an
+              issue&rdquo; on the workout card and we&apos;ll get the link.
+            </li>
+          </ul>
+        </>,
+        "import failed wrong parse OCR report issue",
+        "import-failed",
+      ),
+    ],
   },
   {
-    q: "How do I delete my account and my data?",
-    a: (
-      <>
-        <p>
-          Open the Fitfo app → <strong>Profile</strong> tab →{" "}
-          <strong>Delete Account</strong>. This permanently removes your
-          profile, every saved and scheduled workout, every logged session, and
-          any body-weight entries. For users signed in with Apple we also
-          revoke the Apple Sign-In refresh token so the app disappears from
-          Settings → Apple ID → Apps Using Apple ID.
-        </p>
-        <p className="mt-3">
-          Can&apos;t sign in to delete? Email{" "}
-          <a
-            href="mailto:support@fitfo.app"
-            className="text-[var(--primary-bright)] underline underline-offset-2"
-          >
-            support@fitfo.app
-          </a>{" "}
-          from the email associated with your account and we&apos;ll action it
-          within 72 hours.
-        </p>
-      </>
-    ),
+    id: "training",
+    title: "Training & logging",
+    icon: "grid",
+    articles: [
+      product("log my sets, reps, and weights", "logging"),
+      product("schedule workouts", "schedule"),
+      product("AI coach actually do", "ai-coach"),
+      product("analyze my form", "form"),
+    ],
   },
   {
-    q: "Is my data private? What do you collect?",
-    a: (
-      <>
+    id: "billing",
+    title: "Payments & billing",
+    icon: "card",
+    articles: [
+      product("Is Fitfo free", "billing-free"),
+      rich(
+        "How do I cancel FitFo Pro or get a refund?",
+        <p>
+          Manage or cancel FitFo Pro in the App Store or Google Play subscription
+          settings on your device. For refund questions, see our{" "}
+          <a href="/refund-policy">Refund Policy</a> or email{" "}
+          <a href="mailto:support@fitfo.app">support@fitfo.app</a>.
+        </p>,
+        "cancel refund pro subscription app store google play",
+        "cancel-refund",
+      ),
+    ],
+  },
+  {
+    id: "account",
+    title: "Manage your account",
+    icon: "user",
+    articles: [
+      rich(
+        "I'm not receiving my SMS sign-in code.",
+        <>
+          <p>
+            SMS codes are sent via Twilio Verify and usually arrive within 10
+            seconds. If yours hasn&apos;t shown up after a minute:
+          </p>
+          <ul>
+            <li>Confirm the phone number includes your country code (e.g. +1 for US).</li>
+            <li>Check your carrier isn&apos;t filtering short-code messages.</li>
+            <li>Tap &ldquo;Send code&rdquo; again after a 60-second wait.</li>
+            <li>
+              Still nothing? Email us at{" "}
+              <a href="mailto:support@fitfo.app">support@fitfo.app</a> with the
+              number you tried and we&apos;ll fix it.
+            </li>
+          </ul>
+        </>,
+        "sms code sign in twilio phone",
+        "sms-code",
+      ),
+      rich(
+        "How do I delete my account and my data?",
+        <>
+          <p>
+            Open the Fitfo app → <strong>Profile</strong> tab →{" "}
+            <strong>Delete Account</strong>. This permanently removes your
+            profile, every saved and scheduled workout, every logged session, and
+            any body-weight entries. For users signed in with Apple we also
+            revoke the Apple Sign-In refresh token.
+          </p>
+          <p className="mt-3">
+            Can&apos;t sign in to delete? Email{" "}
+            <a href="mailto:support@fitfo.app">support@fitfo.app</a> from the
+            email associated with your account and we&apos;ll action it within 72
+            hours.
+          </p>
+        </>,
+        "delete account data privacy apple",
+        "delete-account",
+      ),
+    ],
+  },
+  {
+    id: "privacy",
+    title: "Privacy & creators",
+    icon: "lock",
+    articles: [
+      rich(
+        "Is my data private? What do you collect?",
         <p>
           Fitfo collects only what it needs to run the app: your phone number
           (for sign-in), name/email (if you use Apple Sign-In), the workouts
           you save, the sessions you log, and body-weight entries you add. We
           do not sell data, share it with advertisers, or run third-party ad
-          SDKs. Full details are on our{" "}
-          <a
-            href="/privacy"
-            className="text-[var(--primary-bright)] underline underline-offset-2"
-          >
-            Privacy Policy
-          </a>
-          .
-        </p>
-      </>
-    ),
-  },
-  {
-    q: "Do Fitfo workouts belong to the original creator?",
-    a: (
-      <>
+          SDKs. Full details are on our <a href="/privacy">Privacy Policy</a>.
+        </p>,
+        "privacy data collect sell advertisers",
+        "privacy",
+      ),
+      rich(
+        "Do Fitfo workouts belong to the original creator?",
         <p>
           Yes. Fitfo does not host or redistribute any third-party video
           content. When you share a video into Fitfo, we extract factual
-          exercise data (names, sets, reps) and always link back to the
-          original post via the &ldquo;View on TikTok&rdquo; or &ldquo;View on
-          Instagram&rdquo; button on every imported workout. If you&apos;re a
+          exercise data and always link back to the original post. If you&apos;re a
           creator and want your content removed, email{" "}
-          <a
-            href="mailto:support@fitfo.app"
-            className="text-[var(--primary-bright)] underline underline-offset-2"
-          >
-            support@fitfo.app
-          </a>{" "}
-          with the URL and we&apos;ll remove it from our systems.
-        </p>
-      </>
-    ),
-  },
-  {
-    q: "Does Fitfo give medical or training advice?",
-    a: (
-      <>
+          <a href="mailto:support@fitfo.app">support@fitfo.app</a> with the URL.
+        </p>,
+        "creator takedown copyright original video",
+        "creators",
+      ),
+      rich(
+        "Does Fitfo give medical or training advice?",
         <p>
           No. Fitfo turns the content of videos into structured data. Workouts
           parsed from videos are labeled <strong>AI-Parsed</strong> and may
           contain errors, so always verify sets, reps, and weights before
-          training and talk to a doctor or qualified coach if you have any
-          concerns about a particular exercise or load.
-        </p>
-      </>
-    ),
+          training and talk to a doctor or qualified coach if you have concerns.
+        </p>,
+        "medical advice disclaimer ai-parsed",
+        "medical",
+      ),
+    ],
   },
 ];
-
-const ANDROID_FAQ_INDEX = FITFO_PRODUCT_FAQ.findIndex((item) =>
-  item.question.includes("Android"),
-);
-
-const PRODUCT_FAQ_ENTRIES: { q: string; a: ReactNode }[] =
-  FITFO_PRODUCT_FAQ.map((faq, i) => ({
-    q: faq.question,
-    a:
-      ANDROID_FAQ_INDEX !== -1 && i === ANDROID_FAQ_INDEX ? (
-        <p>
-          Yes. FitFo is on{" "}
-          <a
-            href={PLAY_STORE_URL}
-            className="text-[var(--primary-bright)] underline underline-offset-2"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Google Play
-          </a>{" "}
-          for Android and on the{" "}
-          <a
-            href={APP_STORE_URL}
-            className="text-[var(--primary-bright)] underline underline-offset-2"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            App Store
-          </a>{" "}
-          for iPhone.
-        </p>
-      ) : (
-        <p>{faq.answer}</p>
-      ),
-  }));
 
 export default function SupportPage() {
   return (
     <>
       <Nav />
-      <main className="flex flex-1 flex-col">
-        <section className="relative overflow-hidden">
-          <div className="mx-auto max-w-4xl px-5 pb-20 pt-20 sm:px-8 sm:pb-24 sm:pt-28">
-            <p
-              className="text-[10px] font-black uppercase tracking-[0.3em] text-[var(--primary-bright)]"
-              style={{ fontFamily: "var(--font-sans)" }}
-            >
-              Support
-            </p>
-            <h1
-              className="mt-3 text-4xl font-bold leading-[1.02] tracking-[-0.03em] sm:text-5xl text-balance"
-              style={{ fontFamily: "var(--font-display)" }}
-            >
-              We&apos;re on call, <span className="text-[var(--primary)]">mostly</span>.
-            </h1>
-            <p className="mt-5 max-w-2xl text-[15px] leading-relaxed text-[var(--text-secondary)] text-pretty sm:text-base">
-              Something broken? A workout parsed wrong? Want your creator
-              content removed? This page has the most common fixes. For
-              anything else we respond fast at{" "}
-              <a
-                href="mailto:support@fitfo.app"
-                className="text-[var(--primary-bright)] underline underline-offset-2"
-              >
-                support@fitfo.app
-              </a>
-              .
-            </p>
-
-            <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              <ContactCard
-                title="Email support"
-                body="Best for account issues, takedowns, and anything that needs a reply."
-                cta="support@fitfo.app"
-                href="mailto:support@fitfo.app"
-              />
-              <ContactCard
-                title="System status"
-                body="Check if Fitfo is down, degraded, or if we are shipping a fix."
-                cta="fitfo.app/status"
-                href="/status"
-              />
-              <ContactCard
-                title="Report a workout"
-                body="If an AI-parsed workout is wrong, use the Report link inside the app."
-                cta="Open the app"
-                href="/"
-              />
-            </div>
-          </div>
-        </section>
-
-        <section id="faq" className="scroll-mt-28">
-          <div className="mx-auto max-w-4xl px-5 py-20 sm:px-8 sm:py-24">
-            <p
-              className="text-[10px] font-black uppercase tracking-[0.27em] text-[var(--primary-bright)]"
-              style={{ fontFamily: "var(--font-sans)" }}
-            >
-              Fitfo FAQ
-            </p>
-            <h2
-              className="mt-3 text-2xl font-bold tracking-[-0.015em] sm:text-3xl"
-              style={{ fontFamily: "var(--font-display)" }}
-            >
-              Product & app
-            </h2>
-
-            <FaqList entries={PRODUCT_FAQ_ENTRIES} />
-
-            <h2
-              className="mt-16 text-2xl font-bold tracking-[-0.015em] sm:text-3xl"
-              style={{ fontFamily: "var(--font-display)" }}
-            >
-              Account & technical help
-            </h2>
-            <p className="mt-3 max-w-2xl text-[14px] leading-relaxed text-[var(--text-secondary)]">
-              Sign-in, privacy, troubleshooting, and safety.
-            </p>
-
-            <FaqList entries={ACCOUNT_FAQS} />
-
-            <p className="mt-10 text-sm text-[var(--text-muted)]">
-              Didn&apos;t find what you needed? Email us at{" "}
-              <a
-                href="mailto:support@fitfo.app"
-                className="text-[var(--primary-bright)] underline underline-offset-2"
-              >
-                support@fitfo.app
-              </a>{" "}
-              and we&apos;ll get back to you within a business day.
-            </p>
-          </div>
-        </section>
-      </main>
+      <SupportPageClient categories={CATEGORIES} />
       <Footer />
     </>
-  );
-}
-
-function FaqList({ entries }: { entries: { q: string; a: ReactNode }[] }) {
-  return (
-    <div className="mt-10 divide-y divide-[var(--border-soft)] rounded-3xl border border-[var(--border-soft)] bg-[var(--surface)]">
-      {entries.map((faq) => (
-        <details key={faq.q} className="group p-6 sm:p-7">
-          <summary className="flex cursor-pointer list-none items-start justify-between gap-6 text-left">
-            <h3
-              className="text-base font-semibold tracking-[-0.005em] text-[var(--text-primary)] sm:text-lg"
-              style={{ fontFamily: "var(--font-display)" }}
-            >
-              {faq.q}
-            </h3>
-            <span className="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--border-soft)] text-[var(--text-secondary)] transition group-open:rotate-45 group-open:border-[var(--primary)] group-open:text-[var(--primary)]">
-              +
-            </span>
-          </summary>
-          <div className="mt-4 max-w-3xl text-[13px] leading-relaxed text-[var(--text-secondary)] [&_strong]:font-semibold [&_strong]:text-[var(--text-primary)] [&_ul]:mt-3 [&_ul]:list-disc [&_ul]:space-y-1.5 [&_ul]:pl-5">
-            {faq.a}
-          </div>
-        </details>
-      ))}
-    </div>
-  );
-}
-
-function ContactCard({
-  title,
-  body,
-  cta,
-  href,
-}: {
-  title: string;
-  body: string;
-  cta: string;
-  href: string;
-}) {
-  return (
-    <a
-      href={href}
-      className="group block rounded-3xl border border-[var(--border-soft)] bg-[var(--surface)] p-6 transition hover:border-[var(--primary)]/60 hover:bg-[var(--surface-muted)]"
-    >
-      <h3
-        className="text-base font-bold tracking-[-0.005em]"
-        style={{ fontFamily: "var(--font-display)" }}
-      >
-        {title}
-      </h3>
-      <p className="mt-2 text-[13px] leading-relaxed text-[var(--text-secondary)]">
-        {body}
-      </p>
-      <p className="mt-4 text-[12px] font-semibold text-[var(--primary-bright)]">
-        {cta} <span aria-hidden>→</span>
-      </p>
-    </a>
   );
 }

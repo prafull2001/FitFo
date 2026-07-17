@@ -54,6 +54,8 @@ export default {
           "prefs",
           "calshow",
         ],
+        // Keep live audio + Picture-in-Picture going when the app backgrounds.
+        UIBackgroundModes: ["audio"],
       },
     },
     android: {
@@ -137,8 +139,8 @@ export default {
       [
         "expo-video",
         {
-          supportsBackgroundPlayback: false,
-          supportsPictureInPicture: false,
+          supportsBackgroundPlayback: true,
+          supportsPictureInPicture: true,
         },
       ],
       [

@@ -8,11 +8,14 @@ import {
   useState,
   type ChangeEvent,
   type FormEvent,
+  type ReactNode,
 } from "react";
 import {
+  CalendarDays,
   Camera,
   Lock,
   Megaphone,
+  Phone,
   Store,
   Users,
   Video,
@@ -80,6 +83,12 @@ type ProfileCoach = {
   bio?: string | null;
   pitch?: string | null;
   photo_url?: string | null;
+  webinar_enabled?: boolean | null;
+  webinar_title?: string | null;
+  webinar_description?: string | null;
+  webinar_starts_at?: string | null;
+  webinar_location?: string | null;
+  webinar_cta_label?: string | null;
 };
 
 export interface ProfilePanelProps {
@@ -114,51 +123,72 @@ function applyCreatorFallbacks(
   };
 }
 
-/** One design-system settings row: label, current value, and an Edit affordance. */
+type ProfileEditSection = "page" | "pricing" | "community" | "password";
+
+/** One design-system settings row — expands inline so Edit stays scoped. */
 function SettingsRow({
   icon: Icon,
   label,
   value,
-  onEdit,
+  expanded,
+  onToggle,
+  children,
 }: {
   icon: LucideIcon;
   label: string;
   value: string;
-  onEdit: () => void;
+  expanded: boolean;
+  onToggle: () => void;
+  children?: ReactNode;
 }) {
   return (
     <div
-      className="flex items-center justify-between gap-4 rounded-xl border px-[18px] py-[15px]"
-      style={{ borderColor: DASHBOARD.border, background: DASHBOARD.card }}
+      className="overflow-hidden rounded-xl border"
+      style={{
+        borderColor: expanded ? DASHBOARD.borderStrong : DASHBOARD.border,
+        background: DASHBOARD.card,
+      }}
     >
-      <div className="flex min-w-0 items-center gap-3">
-        <span
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px]"
-          style={{ background: DASHBOARD.accentMutedBg, color: DASHBOARD.accentSoft }}
-        >
-          <Icon size={15} />
-        </span>
-        <div className="min-w-0">
-          <p className="text-[13.5px] font-semibold" style={{ color: DASHBOARD.text }}>
-            {label}
-          </p>
-          <p className="mt-0.5 truncate text-[12.5px]" style={{ color: DASHBOARD.textMuted }}>
-            {value}
-          </p>
+      <div className="flex items-center justify-between gap-4 px-[18px] py-[15px]">
+        <div className="flex min-w-0 items-center gap-3">
+          <span
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px]"
+            style={{ background: DASHBOARD.accentMutedBg, color: DASHBOARD.accentSoft }}
+          >
+            <Icon size={15} />
+          </span>
+          <div className="min-w-0">
+            <p className="text-[13.5px] font-semibold" style={{ color: DASHBOARD.text }}>
+              {label}
+            </p>
+            {!expanded ? (
+              <p className="mt-0.5 truncate text-[12.5px]" style={{ color: DASHBOARD.textMuted }}>
+                {value}
+              </p>
+            ) : null}
+          </div>
         </div>
+        <button
+          type="button"
+          onClick={onToggle}
+          className="shrink-0 rounded-lg border px-3.5 py-1.5 text-[12.5px] font-bold transition hover:border-primary/40"
+          style={{
+            borderColor: DASHBOARD.borderStrong,
+            background: DASHBOARD.elevated,
+            color: expanded ? DASHBOARD.accentSoft : DASHBOARD.textSecondary,
+          }}
+        >
+          {expanded ? "Close" : "Edit"}
+        </button>
       </div>
-      <button
-        type="button"
-        onClick={onEdit}
-        className="shrink-0 rounded-lg border px-3.5 py-1.5 text-[12.5px] font-bold transition hover:border-primary/40"
-        style={{
-          borderColor: DASHBOARD.borderStrong,
-          background: DASHBOARD.elevated,
-          color: DASHBOARD.textSecondary,
-        }}
-      >
-        Edit
-      </button>
+      {expanded && children ? (
+        <div
+          className="border-t px-[18px] py-4"
+          style={{ borderColor: DASHBOARD.border, background: DASHBOARD.elevated }}
+        >
+          {children}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -187,7 +217,13 @@ export function ProfilePanel({
   const [cropFile, setCropFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
-  const [editing, setEditing] = useState(false);
+  const [editSection, setEditSection] = useState<ProfileEditSection | null>(null);
+
+  const openSection = useCallback((section: ProfileEditSection) => {
+    setError(null);
+    setSaved(false);
+    setEditSection((prev) => (prev === section ? null : section));
+  }, []);
 
   const resetForm = useCallback(() => {
     const next = applyCreatorFallbacks(coach, creator);
@@ -265,7 +301,7 @@ export function ProfilePanel({
     }
   };
 
-  const submit = async (e: FormEvent) => {
+  const submitProfile = async (e: FormEvent) => {
     e.preventDefault();
     if (saving) return;
     setSaving(true);
@@ -281,19 +317,30 @@ export function ProfilePanel({
         pitch: pitch.trim() || undefined,
       });
       onSaved(updated);
-
-      if (password) {
-        if (password.length < 6) throw new Error("Password must be at least 6 characters.");
-        if (password !== confirmPassword) throw new Error("Passwords do not match.");
-        await updateCoachPassword(password);
-        setPassword("");
-        setConfirmPassword("");
-      }
-
       setSaved(true);
-      setEditing(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save changes.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const submitPassword = async (e: FormEvent) => {
+    e.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setError(null);
+    setSaved(false);
+    try {
+      if (password.length < 6) throw new Error("Password must be at least 6 characters.");
+      if (password !== confirmPassword) throw new Error("Passwords do not match.");
+      await updateCoachPassword(password);
+      setPassword("");
+      setConfirmPassword("");
+      setSaved(true);
+      setEditSection(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update password.");
     } finally {
       setSaving(false);
     }
@@ -318,121 +365,52 @@ export function ProfilePanel({
       <div className="space-y-4">
         <CoachShareLink handle={coachField(coach.handle)} />
 
-        {!editing ? (
-          <>
-            <div
-              className="rounded-2xl border p-6"
-              style={{ borderColor: DASHBOARD.border, background: DASHBOARD.card }}
+        <div
+          className="rounded-2xl border p-6"
+          style={{ borderColor: DASHBOARD.border, background: DASHBOARD.card }}
+        >
+          <div className="flex flex-wrap items-center gap-4">
+            <span
+              className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full text-xl font-bold"
+              style={{ background: DASHBOARD.accent, color: "#000" }}
             >
-              <div className="flex flex-wrap items-center gap-4">
-                <span
-                  className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full text-xl font-bold"
-                  style={{ background: DASHBOARD.accent, color: "#000" }}
-                >
-                  {photoUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={photoUrl}
-                      alt=""
-                      className="h-full w-full object-cover"
-                      referrerPolicy="no-referrer"
-                    />
-                  ) : (
-                    initialsFrom(name || brandName || "Coach")
-                  )}
-                </span>
-                <div className="min-w-0">
-                  <h2 className="text-[20px] font-extrabold" style={{ color: DASHBOARD.text }}>
-                    {name || brandName || "Coach"}
-                  </h2>
-                  <p className="mt-0.5 truncate text-[13.5px]" style={{ color: DASHBOARD.textMuted }}>
-                    {[email, cleanHandle ? coachingPageValue : null].filter(Boolean).join(" · ")}
-                  </p>
-                </div>
-              </div>
+              {photoUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={photoUrl}
+                  alt=""
+                  className="h-full w-full object-cover"
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                initialsFrom(name || brandName || "Coach")
+              )}
+            </span>
+            <div className="min-w-0">
+              <h2 className="text-[20px] font-extrabold" style={{ color: DASHBOARD.text }}>
+                {name || brandName || "Coach"}
+              </h2>
+              <p className="mt-0.5 truncate text-[13.5px]" style={{ color: DASHBOARD.textMuted }}>
+                {[email, cleanHandle ? coachingPageValue : null].filter(Boolean).join(" · ")}
+              </p>
             </div>
+          </div>
+        </div>
 
-            <div className="flex flex-col gap-2.5">
-              <SettingsRow
-                icon={Store}
-                label="Coaching page"
-                value={coachingPageValue}
-                onEdit={() => {
-                  setError(null);
-                  setSaved(false);
-                  setEditing(true);
-                }}
-              />
-              <SettingsRow
-                icon={Wallet}
-                label="Pricing"
-                value={pricingValue}
-                onEdit={() => {
-                  setError(null);
-                  setSaved(false);
-                  setEditing(true);
-                }}
-              />
-              <SettingsRow
-                icon={Users}
-                label="Community (2-on-1)"
-                value="Pair up with another coach to co-run a shared roster"
-                onEdit={() => {
-                  setError(null);
-                  setSaved(false);
-                  setEditing(true);
-                }}
-              />
-              <SettingsRow
-                icon={Lock}
-                label="Password & security"
-                value="Change your sign-in password"
-                onEdit={() => {
-                  setError(null);
-                  setSaved(false);
-                  setEditing(true);
-                }}
-              />
-            </div>
-            {saved ? <p className="text-sm text-primary">Saved.</p> : null}
-          </>
-        ) : null}
-
-        <CoachPresaleSettings
-          coachId={coach.id}
-          onSaved={onSaved}
-        />
-
-        {communityCoach ? <CoachCommunityDuoPanel coach={communityCoach} embedded /> : null}
-
-        {editing ? (
-          <form onSubmit={submit} className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-sm font-semibold text-text-primary">Edit profile</h2>
-                <p className="mt-0.5 text-sm text-text-muted">
-                  Update how you show up to clients and on your sales page.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  resetForm();
-                  setEditing(false);
-                }}
-                className="rounded-lg border border-border-soft px-3 py-1.5 text-sm text-text-secondary transition hover:text-text-primary"
-              >
-                Cancel
-              </button>
-            </div>
-
-            <section className="rounded-xl border border-border-soft bg-surface p-5">
-              <h2 className="text-sm font-semibold text-text-primary">Profile</h2>
-              <p className="mt-1 text-sm text-text-muted">
-                This is how you show up to clients in the app.
+        <div className="flex flex-col gap-2.5">
+          <SettingsRow
+            icon={Store}
+            label="Coaching page"
+            value={coachingPageValue}
+            expanded={editSection === "page"}
+            onToggle={() => openSection("page")}
+          >
+            <form onSubmit={submitProfile} className="space-y-4">
+              <p className="text-[12.5px]" style={{ color: DASHBOARD.textMuted }}>
+                Photo, name, handle, and what clients see on your public page.
               </p>
 
-              <div className="relative mt-5 w-fit">
+              <div className="relative w-fit">
                 <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-full bg-primary-soft text-xl font-bold text-primary-soft-text">
                   {photoUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
@@ -461,7 +439,7 @@ export function ProfilePanel({
                 </label>
               </div>
 
-              <label className="mt-5 block text-xs font-medium text-text-secondary">
+              <label className="block text-xs font-medium text-text-secondary">
                 Display name
                 <input
                   value={name}
@@ -471,7 +449,7 @@ export function ProfilePanel({
                 />
               </label>
 
-              <label className="mt-3 block text-xs font-medium text-text-secondary">
+              <label className="block text-xs font-medium text-text-secondary">
                 Brand name
                 <input
                   value={brandName}
@@ -481,7 +459,7 @@ export function ProfilePanel({
                 />
               </label>
 
-              <label className="mt-3 block text-xs font-medium text-text-secondary">
+              <label className="block text-xs font-medium text-text-secondary">
                 Handle
                 <div className="mt-1.5 flex overflow-hidden rounded-xl border border-border-soft bg-surface-muted focus-within:border-primary">
                   <span className="px-3 py-3 text-text-muted">@</span>
@@ -494,7 +472,7 @@ export function ProfilePanel({
                 </div>
               </label>
 
-              <label className="mt-3 block text-xs font-medium text-text-secondary">
+              <label className="block text-xs font-medium text-text-secondary">
                 Email
                 <input
                   type="email"
@@ -506,18 +484,18 @@ export function ProfilePanel({
                 />
               </label>
 
-              <label className="mt-3 block text-xs font-medium text-text-secondary">
+              <label className="block text-xs font-medium text-text-secondary">
                 Bio
                 <textarea
                   value={bio}
                   onChange={(ev) => setBio(ev.target.value)}
-                  rows={4}
+                  rows={3}
                   placeholder="Short intro for clients…"
                   className="mt-1.5 w-full resize-y rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
                 />
               </label>
 
-              <label className="mt-3 block text-xs font-medium text-text-secondary">
+              <label className="block text-xs font-medium text-text-secondary">
                 One-line pitch
                 <input
                   value={pitch}
@@ -527,8 +505,44 @@ export function ProfilePanel({
                   className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
                 />
               </label>
-            </section>
 
+              {error && editSection === "page" ? (
+                <p className="text-sm text-red-400">{error}</p>
+              ) : null}
+              {saved && editSection === "page" ? (
+                <p className="text-sm text-primary">Saved.</p>
+              ) : null}
+
+              <button
+                type="submit"
+                disabled={saving || !name.trim() || !email.trim()}
+                className="rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-black transition hover:bg-primary-bright disabled:opacity-50"
+              >
+                {saving ? "Saving…" : "Save profile"}
+              </button>
+            </form>
+
+            {onboarding ? (
+              <div className="mt-4 border-t border-border-soft pt-4">
+                <OnboardingSummary
+                  handle={coachField(coach.handle)}
+                  onboarding={onboarding}
+                  onChange={setOnboarding}
+                  onPreviewDraftChange={setSalesPreviewDraft}
+                  onSaved={() => setSaved(true)}
+                  variant="page"
+                />
+              </div>
+            ) : null}
+          </SettingsRow>
+
+          <SettingsRow
+            icon={Wallet}
+            label="Pricing"
+            value={pricingValue}
+            expanded={editSection === "pricing"}
+            onToggle={() => openSection("pricing")}
+          >
             {onboarding ? (
               <OnboardingSummary
                 handle={coachField(coach.handle)}
@@ -536,48 +550,95 @@ export function ProfilePanel({
                 onChange={setOnboarding}
                 onPreviewDraftChange={setSalesPreviewDraft}
                 onSaved={() => setSaved(true)}
+                variant="pricing"
               />
-            ) : null}
+            ) : (
+              <p className="text-[12.5px]" style={{ color: DASHBOARD.textMuted }}>
+                Finish onboarding to set your coaching price.
+              </p>
+            )}
+          </SettingsRow>
 
-            <section className="rounded-xl border border-border-soft bg-surface p-5">
-              <h2 className="text-sm font-semibold text-text-primary">Password</h2>
-              <p className="mt-1 text-sm text-text-muted">Leave blank to keep your current password.</p>
+          <SettingsRow
+            icon={Users}
+            label="Community (2-on-1)"
+            value={
+              communityCoach
+                ? "Manage your coached community pair"
+                : "Pair up with another coach to co-run a shared roster"
+            }
+            expanded={editSection === "community"}
+            onToggle={() => openSection("community")}
+          >
+            {communityCoach ? (
+              <CoachCommunityDuoPanel coach={communityCoach} embedded />
+            ) : (
+              <p className="text-[12.5px] leading-snug" style={{ color: DASHBOARD.textMuted }}>
+                Community pairing isn&apos;t set up on this account yet. Reach out to
+                support if you want to launch a 2-on-1.
+              </p>
+            )}
+          </SettingsRow>
 
-              <label className="mt-5 block text-xs font-medium text-text-secondary">
+          <SettingsRow
+            icon={Lock}
+            label="Password & security"
+            value="Change your sign-in password"
+            expanded={editSection === "password"}
+            onToggle={() => {
+              setPassword("");
+              setConfirmPassword("");
+              openSection("password");
+            }}
+          >
+            <form onSubmit={submitPassword} className="space-y-3">
+              <p className="text-[12.5px]" style={{ color: DASHBOARD.textMuted }}>
+                Update the password you use to sign in to the coach dashboard.
+              </p>
+              <label className="block text-xs font-medium text-text-secondary">
                 New password
                 <input
                   type="password"
                   value={password}
                   onChange={(ev) => setPassword(ev.target.value)}
                   autoComplete="new-password"
+                  required
+                  minLength={6}
                   className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
                 />
               </label>
-
-              <label className="mt-3 block text-xs font-medium text-text-secondary">
+              <label className="block text-xs font-medium text-text-secondary">
                 Confirm new password
                 <input
                   type="password"
                   value={confirmPassword}
                   onChange={(ev) => setConfirmPassword(ev.target.value)}
                   autoComplete="new-password"
+                  required
+                  minLength={6}
                   className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-4 py-3 text-text-primary outline-none transition focus:border-primary"
                 />
               </label>
-            </section>
+              {error && editSection === "password" ? (
+                <p className="text-sm text-red-400">{error}</p>
+              ) : null}
+              {saved && editSection === "password" ? (
+                <p className="text-sm text-primary">Password updated.</p>
+              ) : null}
+              <button
+                type="submit"
+                disabled={saving || password.length < 6}
+                className="rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-black transition hover:bg-primary-bright disabled:opacity-50"
+              >
+                {saving ? "Updating…" : "Update password"}
+              </button>
+            </form>
+          </SettingsRow>
+        </div>
 
-            {error ? <p className="text-sm text-red-400">{error}</p> : null}
-            {saved ? <p className="text-sm text-primary">Saved.</p> : null}
+        <CoachPresaleSettings coachId={coach.id} onSaved={onSaved} />
 
-            <button
-              type="submit"
-              disabled={saving || !name.trim() || !email.trim()}
-              className="rounded-xl bg-primary px-5 py-3 font-semibold text-black transition hover:bg-primary-bright disabled:opacity-50"
-            >
-              {saving ? "Saving..." : "Save changes"}
-            </button>
-          </form>
-        ) : null}
+        <CoachWebinarSettings coach={coach} onSaved={onSaved} />
       </div>
 
       {/* Live mobile preview */}
@@ -608,12 +669,15 @@ function OnboardingSummary({
   onChange,
   onPreviewDraftChange,
   onSaved,
+  variant = "page",
 }: {
   handle: string;
   onboarding: CoachOnboardingData;
   onChange: (next: CoachOnboardingData) => void;
   onPreviewDraftChange?: (draft: SalesPagePreviewDraft) => void;
   onSaved?: () => void;
+  /** `pricing` = monthly price only; `page` = sales-page copy (no price). */
+  variant?: "page" | "pricing";
 }) {
   const pub = onboarding.coach_public_profile ?? undefined;
   const offers =
@@ -778,49 +842,59 @@ function OnboardingSummary({
     }
   };
 
+  const showPricing = variant === "pricing";
+  const showPage = variant === "page";
+
   return (
-    <section className="rounded-xl border border-border-soft bg-surface p-5">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="text-sm font-semibold text-text-primary">Your sales page</h2>
-        {cleanHandle ? (
-          <a
-            href={`/${cleanHandle}`}
-            target="_blank"
-            rel="noreferrer noopener"
-            className="text-[12px] font-medium text-primary hover:underline"
-          >
-            View public page
-          </a>
-        ) : null}
-      </div>
-      <p className="mt-1 text-sm text-text-muted">
-        This is what clients see on your public page. Edits save here — no need to
-        re-run onboarding.
-      </p>
-
-      <div className="mt-5 flex flex-col gap-5">
-        <Field label="Coaching price" hint="Per month, USD">
-          <div className="flex w-full max-w-sm items-center gap-2 rounded-2xl border border-primary/30 bg-primary-soft/40 px-5 py-4 shadow-[0_8px_30px_rgba(255,90,20,0.08)] transition focus-within:border-primary/60 focus-within:shadow-[0_8px_30px_rgba(255,90,20,0.18)]">
-            <span
-              className="text-3xl font-bold leading-none text-primary"
-              style={{ fontFamily: "var(--font-display)" }}
-            >
-              $
-            </span>
-            <input
-              value={price}
-              onChange={(e) => setPrice(e.target.value.replace(/[^0-9.]/g, ""))}
-              inputMode="decimal"
-              placeholder="200"
-              className="min-w-0 flex-1 bg-transparent text-4xl font-bold leading-none tracking-tight text-text-primary outline-none placeholder:text-text-muted/40"
-              style={{ fontFamily: "var(--font-display)" }}
-            />
-            <span className="shrink-0 self-end pb-1 text-sm font-medium text-text-muted">
-              / month
-            </span>
+    <section className={showPricing ? undefined : "space-y-1"}>
+      {showPage ? (
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-text-primary">Sales page copy</h2>
+            <p className="mt-0.5 text-[12.5px] text-text-muted">
+              Promise, audience, and proof on your public page.
+            </p>
           </div>
-        </Field>
+          {cleanHandle ? (
+            <a
+              href={`/${cleanHandle}`}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="text-[12px] font-medium text-primary hover:underline"
+            >
+              View page
+            </a>
+          ) : null}
+        </div>
+      ) : null}
 
+      <div className="flex flex-col gap-5">
+        {showPricing ? (
+          <Field label="Coaching price" hint="Per month, USD">
+            <div className="flex w-full max-w-sm items-center gap-2 rounded-2xl border border-primary/30 bg-primary-soft/40 px-5 py-4 shadow-[0_8px_30px_rgba(255,90,20,0.08)] transition focus-within:border-primary/60 focus-within:shadow-[0_8px_30px_rgba(255,90,20,0.18)]">
+              <span
+                className="text-3xl font-bold leading-none text-primary"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
+                $
+              </span>
+              <input
+                value={price}
+                onChange={(e) => setPrice(e.target.value.replace(/[^0-9.]/g, ""))}
+                inputMode="decimal"
+                placeholder="200"
+                className="min-w-0 flex-1 bg-transparent text-4xl font-bold leading-none tracking-tight text-text-primary outline-none placeholder:text-text-muted/40"
+                style={{ fontFamily: "var(--font-display)" }}
+              />
+              <span className="shrink-0 self-end pb-1 text-sm font-medium text-text-muted">
+                / month
+              </span>
+            </div>
+          </Field>
+        ) : null}
+
+        {showPage ? (
+          <>
         <Field label="One-line promise" hint="The headline result">
           <input
             value={promise}
@@ -1043,6 +1117,8 @@ function OnboardingSummary({
             />
           </div>
         </Field>
+          </>
+        ) : null}
 
         {error ? <p className="text-sm text-red-400">{error}</p> : null}
 
@@ -1053,7 +1129,11 @@ function OnboardingSummary({
             disabled={saving}
             className="rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-black transition hover:bg-primary-bright disabled:opacity-60"
           >
-            {saving ? "Saving…" : "Save sales page"}
+            {saving
+              ? "Saving…"
+              : showPricing
+                ? "Save price"
+                : "Save sales page"}
           </button>
           {saved ? <span className="text-sm text-primary">Saved</span> : null}
         </div>
@@ -1067,6 +1147,265 @@ function launchDateInputValue(iso: string | null | undefined): string {
   // Accept date-only or full ISO; date inputs want YYYY-MM-DD.
   const day = String(iso).slice(0, 10);
   return /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : "";
+}
+
+function webinarDateTimeInputValue(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const t = new Date(iso);
+  if (Number.isNaN(t.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}T${pad(t.getHours())}:${pad(t.getMinutes())}`;
+}
+
+function webinarDateTimeToIso(localValue: string): string {
+  const trimmed = localValue.trim();
+  if (!trimmed) return "";
+  const t = new Date(trimmed);
+  if (Number.isNaN(t.getTime())) return "";
+  return t.toISOString();
+}
+
+function webinarPublicUrl(handle: string | null | undefined): string | null {
+  const clean = (handle || "").trim().replace(/^@/, "");
+  if (!clean) return null;
+  return `${SITE_URL.replace(/\/$/, "")}/${clean}/webinar`;
+}
+
+/** Self-serve webinar landing: fitfo.app/<handle>/webinar with phone RSVP. */
+function CoachWebinarSettings({
+  coach,
+  onSaved,
+}: {
+  coach: ProfileCoach;
+  onSaved: (updated: CoachProfile) => void;
+}) {
+  const [enabled, setEnabled] = useState(Boolean(coach.webinar_enabled));
+  const [title, setTitle] = useState(coach.webinar_title || "");
+  const [description, setDescription] = useState(coach.webinar_description || "");
+  const [startsAt, setStartsAt] = useState(
+    webinarDateTimeInputValue(coach.webinar_starts_at),
+  );
+  const [location, setLocation] = useState(coach.webinar_location || "");
+  const [ctaLabel, setCtaLabel] = useState(coach.webinar_cta_label || "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    setEnabled(Boolean(coach.webinar_enabled));
+    setTitle(coach.webinar_title || "");
+    setDescription(coach.webinar_description || "");
+    setStartsAt(webinarDateTimeInputValue(coach.webinar_starts_at));
+    setLocation(coach.webinar_location || "");
+    setCtaLabel(coach.webinar_cta_label || "");
+  }, [coach]);
+
+  const publicUrl = webinarPublicUrl(coach.handle);
+  const displayUrl = publicUrl
+    ? publicUrl.replace(/^https?:\/\//, "").replace(/^www\./, "")
+    : null;
+
+  const save = async (patch: {
+    webinar_enabled?: boolean;
+    webinar_title?: string;
+    webinar_description?: string;
+    webinar_starts_at?: string;
+    webinar_location?: string;
+    webinar_cta_label?: string;
+  }) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const updated = await updateCoachProfile(patch);
+      onSaved(updated);
+      setEnabled(Boolean(updated.webinar_enabled));
+      setTitle(updated.webinar_title || "");
+      setDescription(updated.webinar_description || "");
+      setStartsAt(webinarDateTimeInputValue(updated.webinar_starts_at));
+      setLocation(updated.webinar_location || "");
+      setCtaLabel(updated.webinar_cta_label || "");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not update webinar.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const copyLink = async () => {
+    if (!publicUrl) return;
+    try {
+      await navigator.clipboard.writeText(publicUrl);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      window.prompt("Copy your webinar link:", publicUrl);
+    }
+  };
+
+  return (
+    <section
+      className="rounded-2xl border px-5 py-4"
+      style={{ borderColor: DASHBOARD.border, background: DASHBOARD.card }}
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex min-w-0 items-start gap-3">
+          <span
+            className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px]"
+            style={{ background: DASHBOARD.accentMutedBg, color: DASHBOARD.accentSoft }}
+          >
+            <Video size={15} />
+          </span>
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-text-muted">
+              Bio link
+            </p>
+            <h3 className="mt-0.5 text-[15px] font-semibold" style={{ color: DASHBOARD.text }}>
+              Webinar page
+            </h3>
+            <p className="mt-1 text-[12.5px] leading-snug" style={{ color: DASHBOARD.textMuted }}>
+              {enabled
+                ? "People can RSVP with their phone on your webinar link."
+                : "Turn on to publish a signup page you can put next to your coaching link."}
+            </p>
+            {displayUrl ? (
+              <p className="mt-2 truncate text-[12px] font-medium text-text-secondary">
+                {displayUrl}
+              </p>
+            ) : (
+              <p className="mt-2 text-[12px] text-text-muted">
+                Set a handle to get your webinar link.
+              </p>
+            )}
+          </div>
+        </div>
+
+        <button
+          type="button"
+          role="switch"
+          aria-checked={enabled}
+          disabled={busy}
+          onClick={() => void save({ webinar_enabled: !enabled })}
+          className={`relative h-7 w-12 shrink-0 rounded-full transition disabled:opacity-50 ${
+            enabled ? "bg-primary" : "bg-surface-muted"
+          }`}
+          style={!enabled ? { background: DASHBOARD.elevated, border: `1px solid ${DASHBOARD.border}` } : undefined}
+        >
+          <span
+            className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition ${
+              enabled ? "left-5" : "left-0.5"
+            }`}
+          />
+        </button>
+      </div>
+
+      {enabled ? (
+        <div className="mt-4 space-y-3 border-t border-border-soft pt-4">
+          {publicUrl ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void copyLink()}
+                className="inline-flex h-9 items-center rounded-lg bg-primary px-3 text-[13px] font-semibold text-black transition hover:bg-primary-bright"
+              >
+                {copied ? "Copied" : "Copy webinar link"}
+              </button>
+              <a
+                href={publicUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex h-9 items-center rounded-lg border border-border-soft px-3 text-[13px] font-semibold text-text-secondary transition hover:text-text-primary"
+              >
+                Open
+              </a>
+            </div>
+          ) : null}
+
+          <label className="block text-[12px] font-medium text-text-secondary">
+            Title
+            <input
+              value={title}
+              disabled={busy}
+              onChange={(e) => setTitle(e.target.value)}
+              onBlur={() => {
+                if ((title || "") === (coach.webinar_title || "")) return;
+                void save({ webinar_title: title });
+              }}
+              placeholder="e.g. Free training webinar"
+              className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-3 py-2.5 text-[13px] text-text-primary outline-none transition focus:border-primary disabled:opacity-50"
+            />
+          </label>
+
+          <label className="block text-[12px] font-medium text-text-secondary">
+            Description
+            <textarea
+              value={description}
+              disabled={busy}
+              rows={3}
+              onChange={(e) => setDescription(e.target.value)}
+              onBlur={() => {
+                if ((description || "") === (coach.webinar_description || "")) return;
+                void save({ webinar_description: description });
+              }}
+              placeholder="What people will learn, who it's for…"
+              className="mt-1.5 w-full resize-y rounded-xl border border-border-soft bg-surface-muted px-3 py-2.5 text-[13px] text-text-primary outline-none transition focus:border-primary disabled:opacity-50"
+            />
+          </label>
+
+          <label className="block text-[12px] font-medium text-text-secondary">
+            Starts
+            <input
+              type="datetime-local"
+              value={startsAt}
+              disabled={busy}
+              onChange={(e) => setStartsAt(e.target.value)}
+              onBlur={() => {
+                const nextIso = webinarDateTimeToIso(startsAt);
+                const prevIso = coach.webinar_starts_at
+                  ? new Date(coach.webinar_starts_at).toISOString()
+                  : "";
+                if (nextIso === prevIso || (!nextIso && !coach.webinar_starts_at)) return;
+                void save({ webinar_starts_at: nextIso });
+              }}
+              className="mt-1.5 w-full max-w-xs rounded-xl border border-border-soft bg-surface-muted px-3 py-2.5 text-[13px] text-text-primary outline-none transition focus:border-primary disabled:opacity-50"
+            />
+          </label>
+
+          <label className="block text-[12px] font-medium text-text-secondary">
+            Where
+            <input
+              value={location}
+              disabled={busy}
+              onChange={(e) => setLocation(e.target.value)}
+              onBlur={() => {
+                if ((location || "") === (coach.webinar_location || "")) return;
+                void save({ webinar_location: location });
+              }}
+              placeholder="Zoom link, Live on FitFo, etc."
+              className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-3 py-2.5 text-[13px] text-text-primary outline-none transition focus:border-primary disabled:opacity-50"
+            />
+          </label>
+
+          <label className="block text-[12px] font-medium text-text-secondary">
+            Button label{" "}
+            <span className="font-normal text-text-muted">(optional)</span>
+            <input
+              value={ctaLabel}
+              disabled={busy}
+              onChange={(e) => setCtaLabel(e.target.value)}
+              onBlur={() => {
+                if ((ctaLabel || "") === (coach.webinar_cta_label || "")) return;
+                void save({ webinar_cta_label: ctaLabel });
+              }}
+              placeholder="Save my spot"
+              className="mt-1.5 w-full max-w-xs rounded-xl border border-border-soft bg-surface-muted px-3 py-2.5 text-[13px] text-text-primary outline-none transition focus:border-primary disabled:opacity-50"
+            />
+          </label>
+        </div>
+      ) : null}
+
+      {error ? <p className="mt-3 text-[13px] text-red-400">{error}</p> : null}
+    </section>
+  );
 }
 
 /** Self-serve storefront mode: live checkout vs presale interest / card reserve. */
@@ -1185,27 +1524,136 @@ function CoachPresaleSettings({
       </div>
 
       {enabled ? (
-        <div className="mt-4 border-t border-border-soft pt-4">
-          <label className="block text-[12px] font-medium text-text-secondary">
-            Charge date{" "}
-            <span className="font-normal text-text-muted">(optional — card reserve)</span>
-            <input
-              type="date"
-              value={launchDate}
+        <div className="mt-4 space-y-3 border-t border-border-soft pt-4">
+          <div>
+            <p
+              className="text-[11px] font-semibold uppercase tracking-[0.12em]"
+              style={{ color: DASHBOARD.textMuted }}
+            >
+              How people join
+            </p>
+            <p className="mt-1 text-[12.5px] leading-snug" style={{ color: DASHBOARD.textMuted }}>
+              Choose interest-only, or save cards now and charge on launch day.
+            </p>
+          </div>
+
+          <div className="grid gap-2 sm:grid-cols-2">
+            <button
+              type="button"
               disabled={busy}
-              onChange={(e) => setLaunchDate(e.target.value)}
-              onBlur={() => {
-                const next = launchDate.trim();
-                const prev = launchDateInputValue(data?.launch_at);
-                if (next === prev) return;
-                void save({ launch_at: next || "" });
+              aria-pressed={!launchDate}
+              onClick={() => {
+                if (!launchDate) return;
+                setLaunchDate("");
+                void save({ launch_at: "" });
               }}
-              className="mt-1.5 w-full max-w-xs rounded-xl border border-border-soft bg-surface-muted px-3 py-2.5 text-[13px] text-text-primary outline-none transition focus:border-primary disabled:opacity-50"
-            />
-          </label>
-          <p className="mt-1.5 text-[11.5px] text-text-muted">
-            Leave blank for a phone waitlist. Set a date to capture cards now and charge on that day.
-          </p>
+              className="rounded-xl border px-3.5 py-3 text-left transition disabled:opacity-50"
+              style={{
+                borderColor: !launchDate ? DASHBOARD.accent : DASHBOARD.border,
+                background: !launchDate ? DASHBOARD.accentMutedBg : DASHBOARD.elevated,
+              }}
+            >
+              <span className="flex items-center gap-2">
+                <Phone
+                  size={15}
+                  style={{ color: !launchDate ? DASHBOARD.accentSoft : DASHBOARD.textMuted }}
+                />
+                <span
+                  className="text-[13px] font-semibold"
+                  style={{ color: DASHBOARD.text }}
+                >
+                  Phone waitlist
+                </span>
+              </span>
+              <span
+                className="mt-1.5 block text-[11.5px] leading-snug"
+                style={{ color: DASHBOARD.textMuted }}
+              >
+                Collect name + phone. No card until you go live.
+              </span>
+            </button>
+
+            <button
+              type="button"
+              disabled={busy}
+              aria-pressed={Boolean(launchDate)}
+              onClick={() => {
+                if (launchDate) return;
+                const el = document.getElementById(
+                  "coach-presale-charge-date",
+                ) as HTMLInputElement | null;
+                el?.showPicker?.();
+                el?.focus();
+              }}
+              className="rounded-xl border px-3.5 py-3 text-left transition disabled:opacity-50"
+              style={{
+                borderColor: launchDate ? DASHBOARD.accent : DASHBOARD.border,
+                background: launchDate ? DASHBOARD.accentMutedBg : DASHBOARD.elevated,
+              }}
+            >
+              <span className="flex items-center gap-2">
+                <CalendarDays
+                  size={15}
+                  style={{ color: launchDate ? DASHBOARD.accentSoft : DASHBOARD.textMuted }}
+                />
+                <span
+                  className="text-[13px] font-semibold"
+                  style={{ color: DASHBOARD.text }}
+                >
+                  Card reserve
+                </span>
+              </span>
+              <span
+                className="mt-1.5 block text-[11.5px] leading-snug"
+                style={{ color: DASHBOARD.textMuted }}
+              >
+                Save a card now. Charge automatically on the date below.
+              </span>
+            </button>
+          </div>
+
+          <div
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-3.5 py-3"
+            style={{
+              borderColor: launchDate ? DASHBOARD.borderStrong : DASHBOARD.border,
+              background: DASHBOARD.elevated,
+              opacity: launchDate ? 1 : 0.72,
+            }}
+          >
+            <div className="min-w-0">
+              <p className="text-[12.5px] font-medium" style={{ color: DASHBOARD.text }}>
+                Charge on
+              </p>
+              <p className="mt-0.5 text-[11.5px]" style={{ color: DASHBOARD.textMuted }}>
+                {launchDate
+                  ? "Cards on file will be charged this day."
+                  : "Pick a date to switch into card reserve."}
+              </p>
+            </div>
+            <label className="relative shrink-0">
+              <span className="sr-only">Charge date</span>
+              <input
+                id="coach-presale-charge-date"
+                type="date"
+                value={launchDate}
+                disabled={busy}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setLaunchDate(next);
+                  const prev = launchDateInputValue(data?.launch_at);
+                  if (next === prev) return;
+                  void save({ launch_at: next || "" });
+                }}
+                className="rounded-lg border px-3 py-2 text-[13px] outline-none transition focus:border-primary disabled:opacity-50"
+                style={{
+                  borderColor: DASHBOARD.borderStrong,
+                  background: DASHBOARD.card,
+                  color: DASHBOARD.text,
+                  colorScheme: "dark",
+                }}
+              />
+            </label>
+          </div>
         </div>
       ) : null}
 

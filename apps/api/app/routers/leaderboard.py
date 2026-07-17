@@ -87,7 +87,7 @@ def get_streak_leaderboard(
     profile_id: str = Depends(require_profile_id),
 ) -> LeaderboardResponse:
     try:
-        rows = supabase_db.fetch_streak_leaderboard(profile_id, limit=limit)
+        rows = supabase_db.fetch_fitfo_score_leaderboard(profile_id, limit=limit)
         entries, current_user_entry, total_participants = _split_leaderboard_rows(
             rows,
             limit=limit,

@@ -230,9 +230,20 @@ export default function CoachChatView({
     void send(prompt.message);
   };
 
-  const introMessage = workout
-    ? "I'm here for this session — form, weight, swaps, whatever you need."
-    : "Hey — what can I help with today? Form, programming, recovery — ask anything or tap a starter below.";
+  const introMessage = useMemo(() => {
+    if (!workout) {
+      return "Hey. What can I help with today? Form, programming, recovery. Ask anything or tap a starter below.";
+    }
+    const exercise = workout.current_exercise_name?.trim();
+    const title = workout.title?.trim();
+    if (exercise) {
+      return `Locked in on ${exercise}. Ask me about form, load, or a swap whenever you want.`;
+    }
+    if (title) {
+      return `With you on ${title}. Hit me for form cues, weight calls, or exercise swaps.`;
+    }
+    return "I'm with you this session. Ask about form, load, or swaps anytime.";
+  }, [workout]);
 
   useEffect(() => {
     const wasActive = previousActiveRef.current;

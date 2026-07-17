@@ -335,16 +335,27 @@ export function CommunityScreen({
           onPress={onClose}
           style={styles.headerBtn}
         >
-          <Ionicons name="chevron-down" size={24} color={theme.colors.textPrimary} />
+          <Ionicons name="chevron-down" size={22} color={theme.colors.textPrimary} />
         </Pressable>
         <View style={styles.headerCenter}>
           <Text style={styles.headerTitle}>Community</Text>
-          <Text style={styles.headerSub}>
-            {memberCount != null ? `${memberCount.toLocaleString()} members` : "FitFo community"}
-            {"  ·  Free"}
-          </Text>
+          {memberCount != null ? (
+            <Text style={styles.headerSub}>{memberCount.toLocaleString()} members</Text>
+          ) : null}
         </View>
-        <View style={styles.headerBtn} />
+        {!isReadOnly ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="New post"
+            hitSlop={10}
+            onPress={() => openComposer(QUICK_ACTIONS[3])}
+            style={styles.headerBtn}
+          >
+            <Ionicons name="create-outline" size={20} color={theme.colors.primary} />
+          </Pressable>
+        ) : (
+          <View style={styles.headerBtn} />
+        )}
       </View>
 
       {/* Channel tabs */}
@@ -362,13 +373,6 @@ export function CommunityScreen({
                 onPress={() => switchChannel(c.key)}
                 style={[styles.tab, active && styles.tabActive]}
               >
-                {c.icon ? (
-                  <Ionicons
-                    name={c.icon as keyof typeof Ionicons.glyphMap}
-                    size={15}
-                    color={active ? "#FFFFFF" : theme.colors.textSecondary}
-                  />
-                ) : null}
                 <Text style={[styles.tabText, active && styles.tabTextActive]}>
                   {c.name}
                 </Text>
@@ -377,31 +381,6 @@ export function CommunityScreen({
           })}
         </ScrollView>
       </View>
-
-      {/* Composer prompt (hidden on read-only channels) */}
-      {!isReadOnly ? (
-        <View style={styles.composerBar}>
-          <Pressable
-            style={styles.composerPrompt}
-            onPress={() => openComposer(QUICK_ACTIONS[3])}
-          >
-            <Ionicons name="create-outline" size={18} color={theme.colors.textMuted} />
-            <Text style={styles.composerPromptText}>Share something with the community…</Text>
-          </Pressable>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.quickRow}
-          >
-            {QUICK_ACTIONS.map((a) => (
-              <Pressable key={a.label} style={styles.quickChip} onPress={() => openComposer(a)}>
-                <Ionicons name={a.icon} size={14} color={theme.colors.primary} />
-                <Text style={styles.quickChipText}>{a.label}</Text>
-              </Pressable>
-            ))}
-          </ScrollView>
-        </View>
-      ) : null}
 
       {/* Feed */}
       {loading ? (
@@ -507,12 +486,6 @@ function PostCard({
   const w = post.workout_summary;
   return (
     <View style={[styles.card, post.pinned && styles.cardPinned]}>
-      {post.pinned ? (
-        <View style={styles.pinnedRow}>
-          <Ionicons name="megaphone-outline" size={12} color={theme.colors.primary} />
-          <Text style={styles.pinnedText}>Pinned</Text>
-        </View>
-      ) : null}
       <View style={styles.cardHead}>
         <Avatar author={post.author} styles={styles} />
         <View style={styles.cardHeadText}>
@@ -521,13 +494,10 @@ function PostCard({
               {post.author.name}
             </Text>
             {post.author.verified ? (
-              <Ionicons name="checkmark-circle" size={15} color={theme.colors.coachAccent} />
+              <Ionicons name="checkmark-circle" size={14} color={theme.colors.coachAccent} />
             ) : null}
-            {label ? (
-              <View style={styles.roleChip}>
-                <Text style={styles.roleChipText}>{label}</Text>
-              </View>
-            ) : null}
+            {label ? <Text style={styles.roleInline}>{label}</Text> : null}
+            {post.pinned ? <Text style={styles.pinnedInline}>Pinned</Text> : null}
           </View>
           <Text style={styles.metaLine} numberOfLines={1}>
             {post.author.handle ? `@${post.author.handle} · ` : ""}
@@ -535,7 +505,7 @@ function PostCard({
           </Text>
         </View>
         <Pressable hitSlop={10} onPress={() => onMenu(post)} style={styles.menuBtn}>
-          <Ionicons name="ellipsis-horizontal" size={18} color={theme.colors.textMuted} />
+          <Ionicons name="ellipsis-horizontal" size={16} color={theme.colors.textMuted} />
         </Pressable>
       </View>
 
@@ -573,13 +543,20 @@ function PostCard({
         {PRIMARY_REACTIONS.map((kind) => {
           const count = post.reaction_counts[kind] || 0;
           const mine = post.my_reactions.includes(kind);
+          const isWorkout = post.kind === "workout" || Boolean(post.workout_summary);
           return (
             <Pressable
               key={kind}
               onPress={() => onReact(post, kind)}
+              hitSlop={6}
               style={[styles.reaction, mine && styles.reactionActive]}
+              accessibilityRole="button"
+              accessibilityLabel={isWorkout ? "Did it" : "React"}
             >
               <Text style={styles.reactionEmoji}>{REACTION_EMOJI[kind]}</Text>
+              <Text style={[styles.reactionLabel, mine && styles.reactionCountActive]}>
+                {isWorkout ? "Did it" : "React"}
+              </Text>
               {count > 0 ? (
                 <Text style={[styles.reactionCount, mine && styles.reactionCountActive]}>
                   {compactCount(count)}
@@ -589,8 +566,8 @@ function PostCard({
           );
         })}
         <View style={styles.commentPill}>
-          <Ionicons name="chatbubble-outline" size={14} color={theme.colors.textMuted} />
-          <Text style={styles.commentCount}>{post.comment_count}</Text>
+          <Ionicons name="chatbubble-outline" size={13} color={theme.colors.textMuted} />
+          <Text style={styles.commentCount}>{compactCount(post.comment_count)}</Text>
         </View>
       </View>
     </View>
@@ -750,11 +727,11 @@ function UpgradeNudge({
   return (
     <Pressable style={styles.nudge} onPress={onPress}>
       <View style={styles.nudgeIcon}>
-        <Ionicons name="sparkles" size={18} color="#FFFFFF" />
+        <Ionicons name="sparkles" size={15} color={theme.colors.primary} />
       </View>
       <View style={styles.nudgeText}>
         <Text style={styles.nudgeTitle}>{copy}</Text>
-        <Text style={styles.nudgeSub}>Join the coaching community →</Text>
+        <Text style={styles.nudgeSub}>See coaching →</Text>
       </View>
     </Pressable>
   );
@@ -954,9 +931,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     header: {
       flexDirection: "row",
       alignItems: "center",
-      paddingHorizontal: 12,
-      paddingBottom: 10,
-      paddingTop: 6,
+      paddingHorizontal: 8,
+      paddingBottom: 4,
+      paddingTop: 2,
     },
     headerBtn: {
       width: 40,
@@ -968,128 +945,78 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     headerTitle: {
       color: theme.colors.textPrimary,
       fontFamily: F.display,
-      fontSize: 19,
+      fontSize: 18,
+      letterSpacing: -0.2,
     },
     headerSub: {
-      color: theme.colors.textSecondary,
+      color: theme.colors.textMuted,
       fontFamily: F.medium,
-      fontSize: 12,
+      fontSize: 11.5,
       marginTop: 1,
     },
-    // Tabs
+    // Tabs — underline, not pill cluster
     tabsWrap: {
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: theme.colors.borderSoft,
     },
-    tabs: { paddingHorizontal: 12, paddingBottom: 10, gap: 8 },
+    tabs: { paddingHorizontal: 12, gap: 4 },
     tab: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 5,
-      paddingHorizontal: 13,
-      paddingVertical: 8,
-      borderRadius: 999,
-      backgroundColor: theme.colors.surfaceMuted,
+      paddingHorizontal: 12,
+      paddingTop: 8,
+      paddingBottom: 10,
+      borderBottomWidth: 2,
+      borderBottomColor: "transparent",
     },
-    tabActive: { backgroundColor: theme.colors.primary },
+    tabActive: { borderBottomColor: theme.colors.primary },
     tabText: {
-      color: theme.colors.textSecondary,
+      color: theme.colors.textMuted,
       fontFamily: F.semiBold,
-      fontSize: 13,
+      fontSize: 14,
     },
-    tabTextActive: { color: "#FFFFFF" },
-    // Composer bar
-    composerBar: {
-      paddingTop: 10,
-      paddingBottom: 8,
+    tabTextActive: { color: theme.colors.textPrimary },
+    // Feed
+    loading: { flex: 1, alignItems: "center", justifyContent: "center" },
+    feed: { paddingTop: 4, paddingBottom: 48 },
+    card: {
+      paddingHorizontal: 16,
+      paddingVertical: 14,
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: theme.colors.borderSoft,
     },
-    composerPrompt: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 8,
-      marginHorizontal: 14,
-      paddingHorizontal: 14,
-      paddingVertical: 11,
-      borderRadius: theme.radii.large,
-      backgroundColor: theme.colors.surface,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-    },
-    composerPromptText: {
-      color: theme.colors.textMuted,
-      fontFamily: F.medium,
-      fontSize: 14,
-    },
-    quickRow: { paddingHorizontal: 14, paddingTop: 8, gap: 8 },
-    quickChip: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 5,
-      paddingHorizontal: 11,
-      paddingVertical: 7,
-      borderRadius: 999,
-      backgroundColor: theme.colors.surfaceMuted,
-    },
-    quickChipText: {
-      color: theme.colors.textPrimary,
-      fontFamily: F.semiBold,
-      fontSize: 12.5,
-    },
-    // Feed
-    loading: { flex: 1, alignItems: "center", justifyContent: "center" },
-    feed: { padding: 14, gap: 12, paddingBottom: 40 },
-    card: {
-      backgroundColor: theme.colors.surface,
-      borderRadius: theme.radii.large,
-      padding: 14,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-      ...theme.shadows.softCard,
-    },
     cardPinned: {
-      borderColor: theme.mode === "dark" ? "rgba(255,111,34,0.4)" : "rgba(71,88,240,0.28)",
-    },
-    pinnedRow: { flexDirection: "row", alignItems: "center", gap: 4, marginBottom: 8 },
-    pinnedText: {
-      color: theme.colors.primary,
-      fontFamily: F.bold,
-      fontSize: 11,
-      letterSpacing: 0.4,
-      textTransform: "uppercase",
+      borderLeftWidth: 2,
+      borderLeftColor: theme.colors.primary,
+      paddingLeft: 14,
     },
     cardHead: { flexDirection: "row", alignItems: "center", gap: 10 },
-    avatar: { width: 40, height: 40, borderRadius: 20 },
+    avatar: { width: 36, height: 36, borderRadius: 18 },
     avatarFallback: {
-      backgroundColor: theme.colors.surfaceStrong,
+      backgroundColor: theme.colors.surfaceMuted,
       alignItems: "center",
       justifyContent: "center",
     },
     avatarInitial: {
       color: theme.colors.textPrimary,
       fontFamily: F.bold,
-      fontSize: 16,
+      fontSize: 14,
     },
     cardHeadText: { flex: 1 },
-    nameRow: { flexDirection: "row", alignItems: "center", gap: 5 },
+    nameRow: { flexDirection: "row", alignItems: "center", gap: 5, flexWrap: "wrap" },
     authorName: {
       color: theme.colors.textPrimary,
       fontFamily: F.bold,
-      fontSize: 14.5,
+      fontSize: 14,
       flexShrink: 1,
     },
-    roleChip: {
-      paddingHorizontal: 6,
-      paddingVertical: 1,
-      borderRadius: 5,
-      backgroundColor: theme.colors.coachAccentSoft,
-    },
-    roleChipText: {
+    roleInline: {
       color: theme.colors.coachAccent,
       fontFamily: F.bold,
-      fontSize: 10,
-      letterSpacing: 0.2,
+      fontSize: 11,
+    },
+    pinnedInline: {
+      color: theme.colors.primary,
+      fontFamily: F.bold,
+      fontSize: 11,
     },
     metaLine: {
       color: theme.colors.textMuted,
@@ -1103,27 +1030,23 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "center",
       gap: 4,
       alignSelf: "flex-start",
-      marginTop: 10,
-      paddingHorizontal: 8,
-      paddingVertical: 3,
-      borderRadius: 6,
-      backgroundColor: theme.colors.successSoft,
+      marginTop: 8,
     },
     answeredText: {
       color: theme.colors.success,
-      fontFamily: F.bold,
-      fontSize: 11,
+      fontFamily: F.semiBold,
+      fontSize: 12,
     },
     body: {
       color: theme.colors.textPrimary,
       fontFamily: F.regular,
-      fontSize: 14.5,
-      lineHeight: 21,
-      marginTop: 10,
+      fontSize: 15,
+      lineHeight: 22,
+      marginTop: 8,
     },
     // Workout attach card
     workoutCard: {
-      marginTop: 12,
+      marginTop: 10,
       borderRadius: theme.radii.medium,
       backgroundColor: theme.colors.surfaceMuted,
       padding: 12,
@@ -1148,8 +1071,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 11,
       marginTop: 1,
     },
-    // Reactions
-    reactionRow: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 14 },
+    // Reactions — compact, no heavy pills
+    reactionRow: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 10 },
     reaction: {
       flexDirection: "row",
       alignItems: "center",
@@ -1157,44 +1080,47 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingHorizontal: 10,
       paddingVertical: 6,
       borderRadius: 999,
-      backgroundColor: theme.colors.surfaceMuted,
-      borderWidth: 1,
-      borderColor: "transparent",
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: theme.colors.borderSoft,
+      backgroundColor: theme.mode === "dark" ? "rgba(255,255,255,0.04)" : "rgba(0,0,0,0.03)",
     },
     reactionActive: {
-      backgroundColor: theme.mode === "dark" ? "rgba(255,111,34,0.16)" : "rgba(71,88,240,0.10)",
       borderColor: theme.colors.primary,
+      backgroundColor: theme.mode === "dark" ? "rgba(255,111,34,0.14)" : "rgba(71,88,240,0.08)",
     },
-    reactionEmoji: { fontSize: 15 },
-    reactionCount: {
+    reactionEmoji: { fontSize: 14, lineHeight: 18 },
+    reactionLabel: {
       color: theme.colors.textSecondary,
-      fontFamily: F.bold,
-      fontSize: 12.5,
+      fontFamily: F.semiBold,
+      fontSize: 12,
+    },
+    reactionCount: {
+      color: theme.colors.textMuted,
+      fontFamily: F.semiBold,
+      fontSize: 12,
       fontVariant: ["tabular-nums"],
     },
     reactionCountActive: { color: theme.colors.primary },
     commentPill: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 5,
-      paddingHorizontal: 10,
-      paddingVertical: 6,
+      gap: 4,
+      paddingHorizontal: 6,
+      paddingVertical: 4,
       marginLeft: "auto",
     },
     commentCount: {
       color: theme.colors.textMuted,
       fontFamily: F.semiBold,
-      fontSize: 12.5,
+      fontSize: 12,
       fontVariant: ["tabular-nums"],
     },
     // Event card
     eventCard: {
-      backgroundColor: theme.colors.surface,
-      borderRadius: theme.radii.large,
-      padding: 16,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-      ...theme.shadows.softCard,
+      paddingHorizontal: 16,
+      paddingVertical: 16,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: theme.colors.borderSoft,
     },
     eventTopRow: {
       flexDirection: "row",
@@ -1282,13 +1208,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     // Getting started
     guideCard: {
-      backgroundColor: theme.colors.surface,
-      borderRadius: theme.radii.large,
-      padding: 18,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-      marginBottom: 2,
-      ...theme.shadows.softCard,
+      paddingHorizontal: 16,
+      paddingVertical: 18,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: theme.colors.borderSoft,
     },
     guideTitle: {
       color: theme.colors.textPrimary,
@@ -1335,32 +1258,32 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flexDirection: "row",
       alignItems: "center",
       gap: 12,
-      padding: 14,
-      borderRadius: theme.radii.large,
-      backgroundColor: theme.mode === "dark" ? "rgba(255,111,34,0.10)" : "rgba(71,88,240,0.07)",
-      borderWidth: 1,
-      borderColor: theme.mode === "dark" ? "rgba(255,111,34,0.30)" : "rgba(71,88,240,0.22)",
+      marginHorizontal: 16,
+      marginTop: 16,
+      paddingVertical: 14,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: theme.colors.borderSoft,
     },
     nudgeIcon: {
-      width: 40,
-      height: 40,
-      borderRadius: 20,
+      width: 32,
+      height: 32,
+      borderRadius: 16,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: theme.colors.primary,
+      backgroundColor: theme.mode === "dark" ? "rgba(255,111,34,0.18)" : "rgba(71,88,240,0.12)",
     },
     nudgeText: { flex: 1 },
     nudgeTitle: {
       color: theme.colors.textPrimary,
-      fontFamily: F.bold,
-      fontSize: 14,
-      lineHeight: 19,
+      fontFamily: F.semiBold,
+      fontSize: 13.5,
+      lineHeight: 18,
     },
     nudgeSub: {
       color: theme.colors.primary,
       fontFamily: F.semiBold,
-      fontSize: 12.5,
-      marginTop: 3,
+      fontSize: 12,
+      marginTop: 2,
     },
     // Empty
     empty: { alignItems: "center", paddingVertical: 60, gap: 12 },

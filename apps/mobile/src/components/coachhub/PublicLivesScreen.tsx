@@ -30,6 +30,9 @@ function stubPublicLiveSession(sessionId: string): CoachingLiveSession {
     join_url: null,
     replay_url: null,
     is_public: true,
+    coach_handle: null,
+    coach_name: null,
+    community_path: null,
   };
 }
 
@@ -109,7 +112,7 @@ export function PublicLivesScreen({
       <LiveStreamViewerScreen
         accessToken={accessToken}
         session={viewerSession}
-        coachName={viewerSession.title || "FitFo Live"}
+        coachName={viewerSession.coach_name || viewerSession.title || "FitFo Live"}
         themeMode={themeMode}
         onBack={() => setViewerSession(null)}
         isPublic
