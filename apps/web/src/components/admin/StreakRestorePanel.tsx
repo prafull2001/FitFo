@@ -151,7 +151,7 @@ export function StreakRestorePanel({
             Streak restore
           </h3>
           <p className="mt-1 text-sm text-text-secondary">
-            Backfill missing workout days so their streak reconnects through today.
+            Sets streak to the exact target by backfilling the last N local days through today.
           </p>
         </div>
         <button
@@ -227,7 +227,7 @@ export function StreakRestorePanel({
             <button
               type="button"
               onClick={() => void runRestore()}
-              disabled={restoring || previewing || !preview || preview.backfill_count === 0}
+              disabled={restoring || previewing}
               className="rounded-md bg-primary px-3 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
             >
               {restoring ? "Restoring…" : "Restore streak"}
