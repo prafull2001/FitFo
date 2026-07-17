@@ -1,10 +1,11 @@
-import React, { createContext, useContext, useMemo } from "react";
+import React, { createContext, useContext, useMemo, type ReactNode } from "react";
 import Constants from "expo-constants";
-import { Platform, StatusBar } from "react-native";
+import { Platform, StatusBar, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import {
   EdgeInsets,
   initialWindowMetrics,
   SafeAreaInsetsContext,
+  SafeAreaView,
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
 
@@ -44,8 +45,9 @@ export function DeviceInsetsProvider({ children }: { children: React.ReactNode }
 }
 
 /**
- * Mount **inside** the root SafeAreaView. Patches in real window insets when
- * the provider reports 0 (common on Android edge-to-edge and RN Modal layers).
+ * Mount **inside** the root SafeAreaView. On Android the root view consumes
+ * status + nav bars so content is compressed below a permanent top margin;
+ * shell insets are zeroed vertically so per-screen padding is not doubled.
  *
  * On iOS the root SafeAreaView omits the top edge, so shell insets.top is
  * patched from device metrics — otherwise every screen would see top: 0.
@@ -55,18 +57,11 @@ export function AppShellInsetsProvider({ children }: { children: React.ReactNode
   const deviceInsets = useContext(DeviceInsetsContext);
 
   const shellInsets = useMemo<EdgeInsets>(() => {
-    const deviceTop = deviceInsets?.top ?? initialWindowMetrics?.insets.top ?? 0;
-    const deviceBottom = deviceInsets?.bottom ?? initialWindowMetrics?.insets.bottom ?? 0;
-    const deviceLeft = deviceInsets?.left ?? initialWindowMetrics?.insets.left ?? 0;
-    const deviceRight = deviceInsets?.right ?? initialWindowMetrics?.insets.right ?? 0;
-    const top = insets.top > 0 ? insets.top : resolveStatusBarInset(deviceTop);
-    const bottom = insets.bottom > 0 ? insets.bottom : deviceBottom;
-    const left = insets.left > 0 ? insets.left : deviceLeft;
-    const right = insets.right > 0 ? insets.right : deviceRight;
-
     if (Platform.OS === "android") {
-      return { top, bottom, left, right };
+      return { ...insets, top: 0, bottom: 0 };
     }
+    const deviceTop = deviceInsets?.top ?? initialWindowMetrics?.insets.top ?? 0;
+    const top = insets.top > 0 ? insets.top : resolveStatusBarInset(deviceTop);
     return { ...insets, top };
   }, [deviceInsets, insets]);
 
@@ -101,13 +96,15 @@ export function useStatusBarInset(): number {
 }
 
 /**
- * Top padding for pages hosted in the app shell (tab screens, full-screen
- * swaps, auth gates). Status bar + visual gap on every platform — the root
- * SafeAreaView only pads horizontal edges so screens own vertical insets.
- * Content inside RN <Modal> still reads these patched shell insets.
+ * Top padding for pages in the app shell. Android's root SafeAreaView reserves
+ * the status bar — this hook only adds a visual gap below that chrome. iOS
+ * still needs status bar + gap because the root view omits the top edge.
  */
 export function useScreenTopInset(gap = 4): number {
   const statusBarInset = useStatusBarInset();
+  if (Platform.OS === "android") {
+    return gap;
+  }
   return statusBarInset + gap;
 }
 
@@ -119,12 +116,15 @@ export function resolveScreenBottomInset(gap = DEFAULT_SCREEN_BOTTOM_GAP): numbe
 
 /**
  * Bottom inset for sticky footers on full-screen flows (paywall, trial
- * explainer, auth). Uses shell insets with device fallbacks on Android
- * edge-to-edge.
+ * explainer, auth). Android's root SafeAreaView reserves the nav bar — only
+ * the visual gap is needed inside the shell.
  */
 export function useScreenBottomInset(gap = DEFAULT_SCREEN_BOTTOM_GAP): number {
   const deviceBottom = useDeviceInsets().bottom;
   const shellInsets = useContext(SafeAreaInsetsContext);
+  if (Platform.OS === "android") {
+    return gap;
+  }
   const shellBottom = shellInsets?.bottom ?? 0;
   return Math.max(shellBottom, deviceBottom, gap);
 }
@@ -139,3 +139,32 @@ export function useFullScreenFooterLayout(gap = DEFAULT_SCREEN_BOTTOM_GAP): {
   const bottomInset = useScreenBottomInset(gap);
   return { pageStyle: {}, footerGap: bottomInset };
 }
+
+const MODAL_SCREEN_EDGES = ["top", "bottom", "left", "right"] as const;
+
+/**
+ * Wrap RN <Modal> content on Android. Modal layers sit outside the app-shell
+ * SafeAreaView, so they need their own reserved status + nav bar margins.
+ */
+export function ModalScreenChrome({
+  children,
+  style,
+}: {
+  children: ReactNode;
+  style?: StyleProp<ViewStyle>;
+}) {
+  if (Platform.OS !== "android") {
+    return <View style={[styles.modalChrome, style]}>{children}</View>;
+  }
+  return (
+    <SafeAreaView edges={[...MODAL_SCREEN_EDGES]} style={[styles.modalChrome, style]}>
+      {children}
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  modalChrome: {
+    flex: 1,
+  },
+});

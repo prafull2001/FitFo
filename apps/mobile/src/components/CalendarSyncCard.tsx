@@ -25,7 +25,7 @@ export function CalendarSyncCard({
   const theme = getTheme(themeMode);
   const styles = createStyles(theme, embedded);
   const { isPro, promptUpgrade } = useEntitlements();
-  const { status, calendarSummary } = useCalendarSync();
+  const { status, syncEnabled, calendarSummary, accessState } = useCalendarSync();
 
   const isConnected = status === "connected";
   const isUnavailable = status === "unavailable";
@@ -37,7 +37,11 @@ export function CalendarSyncCard({
       ? "Fitfo Pro · sync scheduled workouts to your calendar"
       : isConnected
         ? calendarSummary ?? "Connected"
-        : "Auto-add, destination calendar, and more";
+        : syncEnabled
+          ? accessState === "denied"
+            ? "Allow calendar access in Settings"
+            : "On · allow calendar access to finish setup"
+          : "Off";
 
   const handlePress = () => {
     if (calendarLocked) {

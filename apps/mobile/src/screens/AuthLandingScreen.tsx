@@ -1254,10 +1254,7 @@ export function AuthLandingScreen({
         style={[
           styles.root,
           {
-            paddingTop: statusBarInset,
-            ...(Platform.OS === "android"
-              ? { marginBottom: -insets.bottom, paddingBottom: insets.bottom }
-              : null),
+            paddingTop: Platform.OS === "ios" ? statusBarInset : 0,
           },
         ]}
       >

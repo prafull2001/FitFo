@@ -6,8 +6,10 @@ import {
   connectCalendarSync,
   disconnectCalendarSync,
   ensureCalendarPermission,
+  ensureCalendarSyncReady,
   getCalendarAccessState,
   getCalendarAddMode,
+  getCalendarSyncEnabled,
   getCalendarSyncStatus,
   getSecondaryCalendarId,
   getSelectedCalendarId,
@@ -17,11 +19,13 @@ import {
   openCalendarAccountSettings,
   openCalendarPermissionSettings,
   setCalendarAddMode,
+  setCalendarSyncEnabled,
   setSecondaryCalendarId,
   setSelectedCalendarId,
   type CalendarAccessState,
   type CalendarAddMode,
   type CalendarSyncStatus,
+  type EnsureCalendarSyncResult,
   type WritableCalendarOption,
 } from "../lib/calendarSyncService";
 
@@ -30,6 +34,7 @@ export type UseCalendarSyncStatus = CalendarSyncStatus | "loading";
 export function useCalendarSync() {
   const { isPro } = useEntitlements();
   const [status, setStatus] = useState<UseCalendarSyncStatus>("loading");
+  const [syncEnabled, setSyncEnabledState] = useState(true);
   const [calendarName, setCalendarName] = useState<string | null>(null);
   const [calendarSummary, setCalendarSummary] = useState<string | null>(null);
   const [addMode, setAddModeState] = useState<CalendarAddMode>("auto");
@@ -44,6 +49,7 @@ export function useCalendarSync() {
   const [isConnecting, setIsConnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const isMountedRef = useRef(true);
+  const ensureInFlightRef = useRef<Promise<EnsureCalendarSyncResult> | null>(null);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -55,6 +61,7 @@ export function useCalendarSync() {
   const refresh = useCallback(async (options?: { requestPermission?: boolean }) => {
     const [
       nextStatus,
+      nextEnabled,
       nextName,
       nextSummary,
       nextAddMode,
@@ -64,6 +71,7 @@ export function useCalendarSync() {
       nextAccessState,
     ] = await Promise.all([
       getCalendarSyncStatus(),
+      getCalendarSyncEnabled(),
       getSelectedCalendarName(),
       getSelectedCalendarSummary(),
       getCalendarAddMode(),
@@ -78,6 +86,7 @@ export function useCalendarSync() {
     }
 
     setStatus(nextStatus);
+    setSyncEnabledState(nextEnabled);
     setCalendarName(nextName);
     setCalendarSummary(nextSummary);
     setAddModeState(nextAddMode);
@@ -88,7 +97,7 @@ export function useCalendarSync() {
   }, []);
 
   useEffect(() => {
-    void refresh({ requestPermission: true });
+    void refresh();
   }, [refresh]);
 
   useEffect(() => {
@@ -122,6 +131,7 @@ export function useCalendarSync() {
       setIsConnecting(true);
       setError(null);
       try {
+        await setCalendarSyncEnabled(true);
         const result = await connectCalendarSync({ calendarId });
         if (!isMountedRef.current) {
           return false;
@@ -150,16 +160,40 @@ export function useCalendarSync() {
   );
 
   const disconnect = useCallback(async () => {
+    await setCalendarSyncEnabled(false);
     await disconnectCalendarSync();
     if (!isMountedRef.current) {
       return;
     }
     setStatus("not_connected");
+    setSyncEnabledState(false);
     setCalendarSummary(null);
     setSecondaryCalendarIdState(null);
     setError(null);
     await refresh();
   }, [refresh]);
+
+  const ensureReady = useCallback(async (): Promise<EnsureCalendarSyncResult> => {
+    if (!isPro) {
+      return { ready: false, reason: "disabled" };
+    }
+    if (ensureInFlightRef.current) {
+      return ensureInFlightRef.current;
+    }
+
+    const pending = ensureCalendarSyncReady({ requestPermission: true }).then(
+      async (result) => {
+        await refresh({ requestPermission: false });
+        return result;
+      },
+    );
+    ensureInFlightRef.current = pending;
+    try {
+      return await pending;
+    } finally {
+      ensureInFlightRef.current = null;
+    }
+  }, [isPro, refresh]);
 
   const updateAddMode = useCallback(async (mode: CalendarAddMode) => {
     if (!isPro) {
@@ -238,9 +272,11 @@ export function useCalendarSync() {
 
   const effectiveStatus: UseCalendarSyncStatus =
     !isPro && status === "connected" ? "not_connected" : status;
+  const effectiveSyncEnabled = !isPro ? false : syncEnabled;
 
   return {
     status: effectiveStatus,
+    syncEnabled: effectiveSyncEnabled,
     isProLocked: !isPro,
     calendarName,
     calendarSummary,
@@ -253,6 +289,7 @@ export function useCalendarSync() {
     error,
     connect,
     disconnect,
+    ensureReady,
     refresh,
     reloadCalendars,
     updateAddMode,

@@ -27,6 +27,7 @@ import {
 import {
   AppShellInsetsProvider,
   DeviceInsetsProvider,
+  ModalScreenChrome,
   resolveStatusBarInset,
   resolveScreenBottomInset,
 } from "./src/lib/appInsets";
@@ -260,6 +261,8 @@ import {
   deleteCalendarEventForScheduledWorkout,
   getCalendarAddMode,
   getCalendarSyncStatus,
+  ensureCalendarSyncReady,
+  getCalendarSyncEnabled,
   isCalendarSyncSupported,
   syncScheduledWorkoutToCalendar,
   updateCalendarEventForScheduledWorkout,
@@ -941,18 +944,18 @@ export default function App() {
     Math.min(176, Math.max(120, windowWidth * 0.38)),
   );
   // Top padding for tab branches whose screens are also hosted inside hub
-  // sheets (Logs, Recovery) — those screens can't bake the inset in themselves.
-  // App sits above SafeAreaProvider, so use the hook-free resolver (status bar
-  // height is static); vertical safe area is per-screen on Android.
-  const screenTopInset = resolveStatusBarInset(
-    initialWindowMetrics?.insets.top ?? 0,
-  );
+  // sheets (Logs, Recovery). Android's root SafeAreaView reserves the status
+  // bar globally — only iOS needs this hook-free top inset here.
+  const screenTopInset =
+    Platform.OS === "ios"
+      ? resolveStatusBarInset(initialWindowMetrics?.insets.top ?? 0)
+      : 0;
   const screenBottomInset = resolveScreenBottomInset();
   const loadingScreenStyle = useMemo(
     () => [
       {
         paddingTop: screenTopInset,
-        paddingBottom: screenBottomInset,
+        paddingBottom: Platform.OS === "android" ? 0 : screenBottomInset,
       },
     ],
     [screenBottomInset, screenTopInset],
@@ -4824,8 +4827,14 @@ export default function App() {
         if (!isPro || !isCalendarSyncSupported()) {
           return;
         }
-        if ((await getCalendarSyncStatus()) !== "connected") {
+        if (!(await getCalendarSyncEnabled())) {
           return;
+        }
+        if ((await getCalendarSyncStatus()) !== "connected") {
+          const ensured = await ensureCalendarSyncReady({ requestPermission: false });
+          if (!ensured.ready) {
+            return;
+          }
         }
 
         const syncAndPersist = async () => {
@@ -10589,7 +10598,11 @@ export default function App() {
     >
       <DeviceInsetsProvider>
       <SafeAreaView
-        edges={["left", "right"]}
+        edges={
+          Platform.OS === "android"
+            ? ["top", "left", "right", "bottom"]
+            : ["left", "right"]
+        }
         style={styles.safeArea}
       >
       <AppShellInsetsProvider>
@@ -10833,13 +10846,15 @@ export default function App() {
                   presentationStyle="fullScreen"
                   visible={isCommunityVisible}
                 >
-                  <CommunityScreen
-                    accessToken={accessToken}
-                    themeMode={themeMode}
-                    onClose={() => setIsCommunityVisible(false)}
-                    onOpenPaywall={handleOpenCommunityUpgrade}
-                    onStartWorkout={handleStartCommunityWorkout}
-                  />
+                  <ModalScreenChrome>
+                    <CommunityScreen
+                      accessToken={accessToken}
+                      themeMode={themeMode}
+                      onClose={() => setIsCommunityVisible(false)}
+                      onOpenPaywall={handleOpenCommunityUpgrade}
+                      onStartWorkout={handleStartCommunityWorkout}
+                    />
+                  </ModalScreenChrome>
                 </Modal>
                 {isSettingsVisible && currentUser ? (
                   <View style={styles.fullScreenOverlay}>
@@ -11732,7 +11747,7 @@ export default function App() {
         presentationStyle="fullScreen"
         visible={isUpgradePaywallVisible}
       >
-        <View style={styles.upgradePaywallOverlay}>
+        <ModalScreenChrome style={styles.upgradePaywallOverlay}>
           <PaywallScreen
             error={revenueCat.error}
             isLoading={revenueCat.isLoading}
@@ -11746,7 +11761,7 @@ export default function App() {
             reasonKey={upgradePromptKey}
             themeMode={themeMode}
           />
-        </View>
+        </ModalScreenChrome>
       </Modal>
     </AppShellInsetsProvider>
     </SafeAreaView>

@@ -7,14 +7,15 @@ import { resolveStatusBarInset, useDeviceInsets } from "./appInsets";
 const HUB_HEADER_TOP_GAP = 12;
 
 /**
- * Workouts hub header clears the status bar on every platform — the root
- * SafeAreaView only pads horizontal edges, so each screen owns vertical inset.
+ * Workouts hub header sits below the status bar. Android's root SafeAreaView
+ * already reserves the top chrome — only the visual gap is added here.
  */
 export function useHubHeaderLayout(): {
   headerPaddingTop: number;
 } {
   const deviceInsets = useDeviceInsets();
-  const statusBarInset = resolveStatusBarInset(deviceInsets.top);
+  const statusBarInset =
+    Platform.OS === "ios" ? resolveStatusBarInset(deviceInsets.top) : 0;
   return {
     headerPaddingTop: statusBarInset + HUB_HEADER_TOP_GAP,
   };

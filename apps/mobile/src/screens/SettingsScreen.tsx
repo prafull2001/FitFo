@@ -1,4 +1,4 @@
-import { useState, useEffect, type ReactNode } from "react";
+import { useState, useEffect, useRef, type ReactNode } from "react";
 import {
   ActivityIndicator,
   Linking,
@@ -18,6 +18,7 @@ import { AppleHealthCard } from "../components/AppleHealthCard";
 import { CalendarSyncCard } from "../components/CalendarSyncCard";
 import { CalendarSettingsScreen } from "./CalendarSettingsScreen";
 import { useEntitlements } from "../context/EntitlementsContext";
+import { ensureCalendarSyncReady } from "../lib/calendarSyncService";
 import { DeleteAccountConfirmModal } from "../components/DeleteAccountConfirmModal";
 import { ManageProCreatorCodeModal } from "../components/ManageProCreatorCodeModal";
 import { SignInMethodsModal } from "../components/SignInMethodsModal";
@@ -272,6 +273,7 @@ export function SettingsScreen({
   const [languageChangeError, setLanguageChangeError] = useState<string | null>(
     null,
   );
+  const calendarEnsureRanRef = useRef(false);
 
   useEffect(() => {
     let isMounted = true;
@@ -284,6 +286,14 @@ export function SettingsScreen({
       isMounted = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!isPro || calendarEnsureRanRef.current) {
+      return;
+    }
+    calendarEnsureRanRef.current = true;
+    void ensureCalendarSyncReady({ requestPermission: true });
+  }, [isPro]);
 
   useEffect(() => {
     if (!openCalendarSettingsOnMount) {

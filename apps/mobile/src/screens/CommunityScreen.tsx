@@ -14,7 +14,7 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../components/LocalizedText";
 import { useCoachingCoaches } from "../hooks/useCoachingCoaches";
-import { useDeviceInsets, useScreenTopInset } from "../lib/appInsets";
+import { useDeviceInsets } from "../lib/appInsets";
 import { largestCoachCommunityName } from "../lib/coachDiscoverUtils";
 import {
   COMMUNITY_CHANNELS,
@@ -103,7 +103,6 @@ export function CommunityScreen({
 }: CommunityScreenProps) {
   const theme = getTheme(themeMode);
   const styles = useMemo(() => createStyles(theme), [theme]);
-  const topInset = useScreenTopInset(4);
 
   const [channels, setChannels] = useState<CommunityChannel[]>(() =>
     visibleCommunityChannels(COMMUNITY_CHANNELS),
@@ -220,7 +219,7 @@ export function CommunityScreen({
   }, [openUpgrade, showGettingStarted, styles, theme]);
 
   return (
-    <View style={[styles.screen, { paddingTop: topInset }]}>
+    <View style={styles.screen}>
       {/* Header */}
       <View style={styles.header}>
         <Pressable

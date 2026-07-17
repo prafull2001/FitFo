@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -52,16 +52,31 @@ export function ScheduleDayCalendarPanel({
   const { isPro, promptUpgrade } = useEntitlements();
   const {
     status,
+    syncEnabled,
     connect,
+    ensureReady,
     isConnecting,
     openPermissionSettings,
   } = useCalendarSync();
   const [events, setEvents] = useState<DayCalendarEventPreview[]>([]);
   const [isLoadingEvents, setIsLoadingEvents] = useState(false);
+  const ensureRanRef = useRef(false);
 
   const isConnected = status === "connected";
   const isSupported = isCalendarSyncSupported();
   const dayLabel = selectedDate ? formatScheduleDateHeading(selectedDate) : null;
+
+  useEffect(() => {
+    if (!selectedDate) {
+      ensureRanRef.current = false;
+      return;
+    }
+    if (!isPro || !syncEnabled || isConnected || ensureRanRef.current) {
+      return;
+    }
+    ensureRanRef.current = true;
+    void ensureReady();
+  }, [ensureReady, isConnected, isPro, selectedDate, syncEnabled]);
 
   useEffect(() => {
     if (!selectedDate || !isConnected) {
