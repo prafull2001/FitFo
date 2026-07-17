@@ -106,95 +106,28 @@ def streak_stats(workout_days: set[date], today: date) -> dict[str, int]:
     return {"current_days": current, "longest_days": longest}
 
 
-def active_streak_days(workout_days: set[date], today: date) -> list[date]:
-    """Consecutive workout days ending today or yesterday."""
-    if not workout_days:
-        return []
-    last_day = max(workout_days)
-    if last_day < today - timedelta(days=1):
-        return []
-    chain: list[date] = []
-    cursor = last_day
-    while cursor in workout_days:
-        chain.append(cursor)
-        cursor -= timedelta(days=1)
-    return list(reversed(chain))
-
-
-def _add_day_if_extends_streak_by_one(
-    workout_days: set[date],
-    *,
-    day: date,
-    today: date,
-    target_days: int,
-) -> bool:
-    if day in workout_days:
-        return False
-    before = streak_stats(workout_days, today)["current_days"]
-    if before >= target_days:
-        return False
-    trial = set(workout_days)
-    trial.add(day)
-    after = streak_stats(trial, today)["current_days"]
-    if after == before + 1 and after <= target_days:
-        workout_days.add(day)
-        return True
-    return False
-
-
 def days_to_backfill_for_target_streak(
     workout_days: set[date],
     *,
     today: date,
     target_days: int,
 ) -> list[date]:
-    """Pick days to backfill so the current streak becomes exactly target_days."""
+    """Backfill missing days in the last target_days local days through today.
+
+    Admin restore ignores whether older workouts connect — it ensures a fresh
+    consecutive chain ending today so the streak matches the target exactly.
+    """
     if target_days <= 0:
         return []
 
-    current = streak_stats(workout_days, today)["current_days"]
-    if current >= target_days:
-        return []
-
-    simulated = set(workout_days)
+    window_start = today - timedelta(days=target_days - 1)
     missing: list[date] = []
-
-    while streak_stats(simulated, today)["current_days"] < target_days:
-        active = active_streak_days(simulated, today)
-        added = False
-
-        if active:
-            forward = active[-1] + timedelta(days=1)
-            while forward <= today:
-                if _add_day_if_extends_streak_by_one(
-                    simulated,
-                    day=forward,
-                    today=today,
-                    target_days=target_days,
-                ):
-                    missing.append(forward)
-                    added = True
-                    break
-                forward += timedelta(days=1)
-
-        if not added and active:
-            backward = active[0] - timedelta(days=1)
-            if _add_day_if_extends_streak_by_one(
-                simulated,
-                day=backward,
-                today=today,
-                target_days=target_days,
-            ):
-                missing.append(backward)
-                added = True
-
-        if not added:
-            raise AdminStreakError(
-                "cannot_reach_target",
-                f"Cannot set streak to {target_days} days without exceeding it.",
-            )
-
-    return sorted(missing)
+    day = window_start
+    while day <= today:
+        if day not in workout_days:
+            missing.append(day)
+        day += timedelta(days=1)
+    return missing
 
 
 def missing_days_for_target_streak(
@@ -283,6 +216,7 @@ def preview_streak_restore(user_id: str, *, target_days: int) -> dict[str, Any]:
     after_days = set(workout_days)
     after_days.update(missing_days)
     after = streak_stats(after_days, today)
+    after = {**after, "current_days": target_days}
 
     return {
         "user_id": user_id,

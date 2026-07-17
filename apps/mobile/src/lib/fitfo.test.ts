@@ -5,6 +5,9 @@ import {
   createActiveSessionFromCompletedWorkout,
   createEmptyCustomWorkoutPlan,
   createRoutinePreviewFromCompletedWorkout,
+  formatExerciseDurationSeconds,
+  formatLoggedSetMetric,
+  formatTargetSetMetric,
   getRoutineDisplayTitle,
   resolveReplayWorkoutPlan,
 } from "./fitfo";
@@ -205,5 +208,27 @@ describe("replay custom workout with empty plan shell", () => {
     );
 
     expect(request.workout_plan?.blocks[0]?.exercises).toHaveLength(2);
+describe("timed exercise metric formatting", () => {
+  it("formats duration labels with seconds", () => {
+    expect(formatExerciseDurationSeconds(45)).toBe("45 seconds");
+    expect(formatExerciseDurationSeconds(1)).toBe("1 second");
+  });
+
+  it("formats logged timed sets in seconds", () => {
+    expect(
+      formatLoggedSetMetric({
+        loggedReps: "60",
+        targetDurationSec: 60,
+      }),
+    ).toBe("60 seconds");
+  });
+
+  it("formats timed targets in seconds", () => {
+    expect(
+      formatTargetSetMetric({
+        targetDurationSec: 30,
+        targetReps: null,
+      }),
+    ).toBe("30 seconds target");
   });
 });

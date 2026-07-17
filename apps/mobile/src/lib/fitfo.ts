@@ -1038,19 +1038,66 @@ function sanitizeCompletedWorkoutSummary(summary: string | null | undefined): st
   return normalized;
 }
 
+export function isTimedWorkoutSet(
+  set: Pick<ActiveSetPreview, "targetDurationSec">,
+): boolean {
+  return set.targetDurationSec != null;
+}
+
+export function formatExerciseDurationSeconds(seconds: number): string {
+  const rounded = Math.max(0, Math.round(seconds));
+  return `${rounded} ${rounded === 1 ? "second" : "seconds"}`;
+}
+
+export function formatLoggedSetMetric(
+  set: Pick<ActiveSetPreview, "loggedReps" | "targetDurationSec">,
+): string | null {
+  const value = set.loggedReps.trim();
+  if (!value) {
+    return null;
+  }
+
+  const numeric = Number(value);
+  if (isTimedWorkoutSet(set)) {
+    return Number.isFinite(numeric)
+      ? formatExerciseDurationSeconds(numeric)
+      : `${value} seconds`;
+  }
+
+  return `${value} reps`;
+}
+
+export function formatTargetSetMetric(
+  set: Pick<ActiveSetPreview, "targetDurationSec" | "targetReps">,
+): string | null {
+  if (set.targetDurationSec != null) {
+    return `${formatExerciseDurationSeconds(set.targetDurationSec)} target`;
+  }
+  if (set.targetReps != null) {
+    return `${set.targetReps} reps target`;
+  }
+  return null;
+}
+
+function isTimedWorkoutExercise(exercise: WorkoutExercise): boolean {
+  if (exercise.duration_sec != null && exercise.duration_sec >= 0) {
+    return true;
+  }
+  return exercise.reps == null && isCardioExercise(exercise.name);
+}
+
 function formatExerciseSummary(exercise: WorkoutExercise): string {
   const parts: string[] = [];
+  const timed = isTimedWorkoutExercise(exercise);
 
   if (exercise.sets != null) {
     parts.push(`${exercise.sets} sets`);
   }
 
-  if (exercise.reps != null) {
+  if (timed && exercise.duration_sec != null) {
+    parts.push(formatExerciseDurationSeconds(exercise.duration_sec));
+  } else if (!timed && exercise.reps != null) {
     parts.push(`${exercise.reps} reps`);
-  }
-
-  if (exercise.duration_sec != null) {
-    parts.push(`${exercise.duration_sec}s`);
   }
 
   if (exercise.rest_sec != null) {
@@ -1653,7 +1700,7 @@ export function formatLastLiftSnapshotLine(
       snapshot.weight_lbs != null && snapshot.weight_lbs > 0
         ? `${formatStoredWeight(snapshot.weight_lbs)} · `
         : "";
-    return `${weightPart}${snapshot.duration_sec}s`;
+    return `${weightPart}${formatExerciseDurationSeconds(snapshot.duration_sec)}`;
   }
 
   const parts: string[] = [];

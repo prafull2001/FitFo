@@ -2,6 +2,8 @@ import {
   getCompletedWorkoutSetCount,
   getCompletedWorkoutVolume,
   normalizeExerciseKeyForLiftHistory,
+  formatExerciseDurationSeconds,
+  isTimedWorkoutSet,
 } from "./fitfo";
 import type {
   ActiveExercisePreview,
@@ -140,10 +142,32 @@ export function getSessionHighlightSets(
 
       const weight = parseLoggedNumber(set.loggedWeight);
       const loggedReps = parseLoggedNumber(set.loggedReps);
+      const isTimed = isTimedWorkoutSet(set);
+
+      if (isTimed) {
+        const seconds = loggedReps ?? set.targetDurationSec ?? 0;
+        if (seconds <= 0) {
+          continue;
+        }
+        const valueLabel = formatExerciseDurationSeconds(seconds);
+        const candidate = {
+          id: `${exercise.id}:${set.id}`,
+          exerciseName: exercise.name,
+          valueLabel,
+          isPersonalRecord: false,
+          weightLbs: 0,
+          reps: Math.round(seconds),
+          score: Math.round(seconds),
+        };
+        if (!bestForExercise || candidate.score > bestForExercise.score) {
+          bestForExercise = candidate;
+        }
+        continue;
+      }
+
       const reps = loggedReps ?? set.targetReps ?? 0;
       const hasWeight = weight != null && weight > 0;
       const hasReps = reps > 0;
-      const hasDuration = (set.targetDurationSec ?? 0) > 0;
 
       const weightLbs = hasWeight ? toWeightLbs(weight as number, set.weightUnit) : 0;
       const roundedReps = Math.round(reps);
@@ -154,8 +178,8 @@ export function getSessionHighlightSets(
         ? `${formatLoggedWeight(weight as number, set.weightUnit)} × ${roundedReps}`
         : hasReps
           ? `${roundedReps} reps`
-          : `${Math.max(1, Math.round((set.targetDurationSec ?? 0) / 60))} min`;
-      const displayValue = hasWeight || hasReps || hasDuration
+          : set.label?.trim() || `Set ${setIndex + 1}`;
+      const displayValue = hasWeight || hasReps
         ? valueLabel
         : set.label?.trim() || `Set ${setIndex + 1}`;
       const candidate = {
@@ -167,7 +191,7 @@ export function getSessionHighlightSets(
         isPersonalRecord,
         weightLbs,
         reps: roundedReps,
-        score: weightLbs * 1000 + roundedReps + (hasDuration ? 1 : 0),
+        score: weightLbs * 1000 + roundedReps,
       };
 
       if (!bestForExercise || candidate.score > bestForExercise.score) {

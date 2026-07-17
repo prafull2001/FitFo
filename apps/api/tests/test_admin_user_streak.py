@@ -33,14 +33,40 @@ class AdminUserStreakTests(unittest.TestCase):
         after = admin_user_streak.streak_stats(simulated, today=date(2026, 7, 15))
         self.assertEqual(after["current_days"], 11)
 
-    def test_backfill_does_not_bridge_into_older_workouts(self) -> None:
+    def test_fresh_restart_from_broken_streak(self) -> None:
+        """Broken streak (0 current) can still be set to the exact target."""
+        days = {
+            date(2026, 6, 1),
+            date(2026, 6, 2),
+            date(2026, 6, 10),
+        }
+        missing = admin_user_streak.days_to_backfill_for_target_streak(
+            days,
+            today=date(2026, 7, 17),
+            target_days=15,
+        )
+        self.assertEqual(len(missing), 15)
+        self.assertEqual(missing[0], date(2026, 7, 3))
+        self.assertEqual(missing[-1], date(2026, 7, 17))
+
+        simulated = set(days)
+        simulated.update(missing)
+        after = admin_user_streak.streak_stats(simulated, today=date(2026, 7, 17))
+        self.assertEqual(after["current_days"], 15)
+
+    def test_backfill_fills_gaps_in_target_window(self) -> None:
         days = {date(2026, 7, 4)} | {date(2026, 7, day) for day in range(6, 16)}
-        with self.assertRaises(admin_user_streak.AdminStreakError):
-            admin_user_streak.days_to_backfill_for_target_streak(
-                days,
-                today=date(2026, 7, 15),
-                target_days=11,
-            )
+        missing = admin_user_streak.days_to_backfill_for_target_streak(
+            days,
+            today=date(2026, 7, 15),
+            target_days=11,
+        )
+        self.assertEqual(missing, [date(2026, 7, 5)])
+
+        simulated = set(days)
+        simulated.update(missing)
+        after = admin_user_streak.streak_stats(simulated, today=date(2026, 7, 15))
+        self.assertEqual(after["current_days"], 11)
 
     def test_backfill_extends_backward_one_day_at_a_time(self) -> None:
         days = {date(2026, 7, day) for day in range(10, 15)}

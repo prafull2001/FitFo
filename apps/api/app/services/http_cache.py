@@ -54,11 +54,35 @@ class TtlCache(Generic[T]):
 
 
 class TtlCacheMap(Generic[T]):
-    """Per-key per-process TTL cache."""
+    """Per-key per-process TTL cache.
 
-    def __init__(self, ttl_sec: float) -> None:
+    Bounded and self-evicting: without this, a map keyed by an unbounded id
+    space (user_id, phone number) would retain one entry per distinct key ever
+    seen for the process lifetime — a slow memory leak on a growing user base.
+    We drop expired entries on write and cap total size with insertion-order
+    (approx-LRU) eviction.
+    """
+
+    #: Backstop so a single map can't grow without bound between sweeps.
+    DEFAULT_MAX_ENTRIES = 10_000
+
+    def __init__(self, ttl_sec: float, max_entries: int | None = None) -> None:
         self.ttl_sec = ttl_sec
+        self.max_entries = max_entries or self.DEFAULT_MAX_ENTRIES
+        # dict preserves insertion order (py3.7+), so the first key is oldest.
         self._entries: dict[str, tuple[T, float]] = {}
+
+    def _evict(self, now: float) -> None:
+        # Drop everything past its TTL — cheap amortized sweep on each miss.
+        expired = [k for k, (_, ts) in self._entries.items() if (now - ts) >= self.ttl_sec]
+        for key in expired:
+            self._entries.pop(key, None)
+        # If still over the cap (e.g. a burst of live keys), evict oldest-first.
+        while len(self._entries) > self.max_entries:
+            oldest_key = next(iter(self._entries), None)
+            if oldest_key is None:
+                break
+            self._entries.pop(oldest_key, None)
 
     def get_or_load(self, key: str, loader: Callable[[], T]) -> T:
         now = time.monotonic()
@@ -67,6 +91,7 @@ class TtlCacheMap(Generic[T]):
             return cached[0]
         value = loader()
         self._entries[key] = (value, now)
+        self._evict(now)
         return value
 
     def clear(self) -> None:

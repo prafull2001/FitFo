@@ -1,3 +1,5 @@
+import { formatExerciseDurationSeconds } from "./fitfo";
+
 type FormCueRule = {
   test: (name: string) => boolean;
   cue: string;
@@ -211,11 +213,15 @@ function buildTimedTargetCue(
   targetDurationSec: number,
   mechanicalCue: string | null,
 ): string {
-  const durationCue = `Hold steady for ${targetDurationSec}s`;
+  const durationLabel = formatExerciseDurationSeconds(targetDurationSec);
+  const durationCue = `Hold steady for ${durationLabel}`;
   if (!mechanicalCue) {
     return durationCue;
   }
-  if (mechanicalCue.toLowerCase().includes(`${targetDurationSec}s`)) {
+  if (
+    mechanicalCue.toLowerCase().includes(durationLabel) ||
+    mechanicalCue.toLowerCase().includes(`${targetDurationSec}s`)
+  ) {
     return mechanicalCue;
   }
   return `${mechanicalCue} · ${durationCue}`;
@@ -349,7 +355,11 @@ export function formatCoachCueLines(
 
       if (
         targetDurationSec != null &&
-        new RegExp(`^Hold steady for ${targetDurationSec}s$`, "i").test(line)
+        (new RegExp(
+          `^Hold steady for ${formatExerciseDurationSeconds(targetDurationSec).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`,
+          "i",
+        ).test(line) ||
+          new RegExp(`^Hold steady for ${targetDurationSec}s$`, "i").test(line))
       ) {
         return false;
       }
@@ -516,8 +526,14 @@ export function resolveActiveSetCueLines({
   }
 
   if (targetDurationSec != null) {
-    const durationLine = `Hold steady for ${targetDurationSec}s`;
-    if (!lines.some((line) => line.includes(`${targetDurationSec}s`))) {
+    const durationLine = `Hold steady for ${formatExerciseDurationSeconds(targetDurationSec)}`;
+    if (
+      !lines.some(
+        (line) =>
+          line.includes(formatExerciseDurationSeconds(targetDurationSec)) ||
+          line.includes(`${targetDurationSec}s`),
+      )
+    ) {
       if (lines.length >= 3) {
         lines.pop();
       }

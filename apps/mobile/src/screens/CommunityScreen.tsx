@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "../components/LocalizedText";
 import { useCoachingCoaches } from "../hooks/useCoachingCoaches";
 import { FitFoModal } from "../lib/appInsets";
+import { FitFoModal, useScreenTopInset, useScreenBottomInset, useScreenInsets } from "../lib/appInsets";
 import { largestCoachCommunityName } from "../lib/coachDiscoverUtils";
 import {
   COMMUNITY_CHANNELS,
@@ -106,6 +107,8 @@ export function CommunityScreen({
   const theme = getTheme(themeMode);
   const styles = useMemo(() => createStyles(theme), [theme]);
   const insets = useSafeAreaInsets();
+  const screenTopInset = useScreenTopInset(4);
+  const screenBottomInset = useScreenBottomInset(12);
 
   const [channels, setChannels] = useState<CommunityChannel[]>(() =>
     visibleCommunityChannels(COMMUNITY_CHANNELS),
@@ -228,7 +231,12 @@ export function CommunityScreen({
   }, [openUpgrade, showGettingStarted, styles, theme]);
 
   return (
-    <View style={styles.screen}>
+    <View
+      style={[
+        styles.screen,
+        { paddingTop: screenTopInset, paddingBottom: screenBottomInset },
+      ]}
+    >
       {/* Header */}
       <View style={[styles.header, { paddingTop: Math.max(insets.top, 12) }]}>
         <Pressable
@@ -703,6 +711,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "center",
       paddingHorizontal: 8,
       paddingBottom: 6,
+      paddingBottom: 4,
     },
     headerBtn: {
       width: 40,

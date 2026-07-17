@@ -1,5 +1,9 @@
 import type { WorkoutContext, WorkoutExerciseContext, WorkoutLoggedSetContext, WorkoutRecentCompletedSetContext } from "./chat";
 import { buildSuggestedNextSetSummary } from "./coachProgression";
+import {
+  formatLoggedSetMetric,
+  formatTargetSetMetric,
+} from "./fitfo";
 import type {
   ActiveExercisePreview,
   ActiveSessionPreview,
@@ -13,15 +17,15 @@ function formatSetLoggedSummary(
   defaultWeightUnit: "lb" | "kg",
 ): string | null {
   const weight = set.loggedWeight.trim();
-  const reps = set.loggedReps.trim();
-  if (!weight && !reps) return null;
+  if (!weight && !set.loggedReps.trim()) return null;
 
   const parts: string[] = [];
   if (weight) {
     parts.push(`${weight} ${set.weightUnit ?? defaultWeightUnit}`);
   }
-  if (reps) {
-    parts.push(set.targetDurationSec != null ? `${reps}s` : `${reps} reps`);
+  const metric = formatLoggedSetMetric(set);
+  if (metric) {
+    parts.push(metric);
   }
   if (set.rir?.trim()) {
     parts.push(`${set.rir.trim()} RIR`);
@@ -51,9 +55,7 @@ function toLoggedSetContext(
 }
 
 function getTargetCopy(set: ActiveSetPreview): string {
-  if (set.targetDurationSec != null) return `${set.targetDurationSec}s target`;
-  if (set.targetReps != null) return `${set.targetReps} reps target`;
-  return "Log your set";
+  return formatTargetSetMetric(set) ?? "Log your set";
 }
 
 function formatCompletedSetLine(

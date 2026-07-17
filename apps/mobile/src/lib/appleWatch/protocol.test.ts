@@ -134,6 +134,37 @@ describe("Apple Watch workout protocol", () => {
     ).toBe(45_000);
   });
 
+  it("treats an omitted restEndAtMs as skip-rest (NSNull cannot cross WatchConnectivity)", () => {
+    const skip = command("rest_adjusted", {});
+    expect(isAppleWatchWorkoutCommand(skip)).toBe(true);
+    const withRest = applyAppleWatchCommand(
+      session(),
+      command("rest_adjusted", { restEndAtMs: 45_000 }),
+    ).session;
+    const cleared = applyAppleWatchCommand(withRest, skip);
+    expect(cleared.applied).toBe(true);
+    expect(cleared.session.restEndAtMs).toBeNull();
+    expect(cleared.restEndAtMs).toBeNull();
+  });
+
+  it("preserves the Watch sensor summary on finish", () => {
+    const result = applyAppleWatchCommand(
+      session(),
+      command("workout_finished", {
+        occurredAtMs: 9_000,
+        averageHeartRateBpm: 142,
+        maxHeartRateBpm: 168,
+        activeCaloriesKcal: 220,
+      }),
+    );
+    expect(result.finishRequested).toBe(true);
+    expect(result.session.watchMetrics).toEqual({
+      averageHeartRateBpm: 142,
+      maxHeartRateBpm: 168,
+      activeCaloriesKcal: 220,
+    });
+  });
+
   it("ignores commands for missing set identifiers", () => {
     const result = applyAppleWatchCommand(
       session(),

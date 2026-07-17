@@ -11,8 +11,51 @@ final class AppleWatchCoordinator: NSObject {
   private let session = WCSession.default
   private(set) var isActivated = false
 
+  /// Commands received before React Native attaches its listener. WCSession
+  /// marks queued userInfo transfers as delivered the moment the delegate runs,
+  /// so dropping them here would lose watch-side set logs forever.
+  private var pendingCommandEvents: [[String: Any]] = []
+  private var isDeliveryActive = false
+  private static let pendingCommandLimit = 64
+
   private override init() {
     super.init()
+  }
+
+  /// Called by the RN module when JS starts/stops observing. Buffered commands
+  /// drain in arrival order once delivery goes active.
+  func setDeliveryActive(_ active: Bool) {
+    DispatchQueue.main.async {
+      self.isDeliveryActive = active
+      guard active, !self.pendingCommandEvents.isEmpty else { return }
+      let queued = self.pendingCommandEvents
+      self.pendingCommandEvents = []
+      for event in queued {
+        NotificationCenter.default.post(
+          name: .fitFoAppleWatchEvent,
+          object: nil,
+          userInfo: ["event": event]
+        )
+      }
+    }
+  }
+
+  /// Emits an event to JS; `durable` events are buffered while JS is detached.
+  private func emit(_ event: [String: Any], durable: Bool = false) {
+    DispatchQueue.main.async {
+      if self.isDeliveryActive || !durable {
+        NotificationCenter.default.post(
+          name: .fitFoAppleWatchEvent,
+          object: nil,
+          userInfo: ["event": event]
+        )
+        return
+      }
+      self.pendingCommandEvents.append(event)
+      if self.pendingCommandEvents.count > Self.pendingCommandLimit {
+        self.pendingCommandEvents.removeFirst()
+      }
+    }
   }
 
   func start() {
@@ -48,63 +91,53 @@ final class AppleWatchCoordinator: NSObject {
     return true
   }
 
-  func clearWorkout(sessionId: String) throws {
+  func clearWorkout(sessionId: String, reason: String?) throws {
     start()
     guard session.activationState == .activated else { return }
-    try session.updateApplicationContext([
+    var context: [String: Any] = [
       "kind": "clear",
       "sessionId": sessionId,
-    ])
+    ]
+    if let reason { context["reason"] = reason }
+    try session.updateApplicationContext(context)
   }
 
   func acknowledge(messageId: String, revision: Int) {
-    let message: [String: Any] = [
-      "kind": "acknowledgement",
-      "messageId": messageId,
-      "revision": revision,
-    ]
-    if session.isReachable {
-      session.sendMessage(message, replyHandler: nil) { [weak self] _ in
-        self?.session.transferUserInfo(message)
-      }
-    } else if session.activationState == .activated {
-      session.transferUserInfo(message)
-    }
+    // Best-effort only — the watch treats acks as informational, so a durable
+    // retry would just queue junk userInfo transfers it never consumes.
+    guard session.isReachable else { return }
+    session.sendMessage(
+      [
+        "kind": "acknowledgement",
+        "messageId": messageId,
+        "revision": revision,
+      ],
+      replyHandler: nil,
+      errorHandler: { _ in }
+    )
   }
 
   private func receive(_ message: [String: Any]) {
     guard let kind = message["kind"] as? String else { return }
     if kind == "metrics", let metrics = message["metrics"] as? [String: Any] {
-      NotificationCenter.default.post(
-        name: .fitFoAppleWatchEvent,
-        object: nil,
-        userInfo: ["event": ["kind": "metrics", "metrics": metrics]]
-      )
+      emit(["kind": "metrics", "metrics": metrics])
       return
     }
     guard kind == "command",
           let command = message["command"] as? [String: Any]
     else { return }
-    NotificationCenter.default.post(
-      name: .fitFoAppleWatchEvent,
-      object: nil,
-      userInfo: ["event": ["kind": "command", "command": command]]
-    )
+    // Durable: a set logged while the phone app was dead must survive until
+    // JS attaches its listener.
+    emit(["kind": "command", "command": command], durable: true)
   }
 
   private func postStatusEvent() {
-    NotificationCenter.default.post(
-      name: .fitFoAppleWatchEvent,
-      object: nil,
-      userInfo: [
-        "event": [
-          "kind": "activation",
-          "activated": session.activationState == .activated,
-          "paired": session.activationState == .activated ? session.isPaired : false,
-          "installed": session.activationState == .activated ? session.isWatchAppInstalled : false,
-        ],
-      ]
-    )
+    emit([
+      "kind": "activation",
+      "activated": session.activationState == .activated,
+      "paired": session.activationState == .activated ? session.isPaired : false,
+      "installed": session.activationState == .activated ? session.isWatchAppInstalled : false,
+    ])
   }
 }
 
@@ -117,17 +150,11 @@ extension AppleWatchCoordinator: WCSessionDelegate {
     isActivated = activationState == .activated
     postStatusEvent()
     if let error {
-      NotificationCenter.default.post(
-        name: .fitFoAppleWatchEvent,
-        object: nil,
-        userInfo: [
-          "event": [
-            "kind": "error",
-            "code": "activation_failed",
-            "message": error.localizedDescription,
-          ],
-        ]
-      )
+      emit([
+        "kind": "error",
+        "code": "activation_failed",
+        "message": error.localizedDescription,
+      ])
     }
   }
 
@@ -143,13 +170,7 @@ extension AppleWatchCoordinator: WCSessionDelegate {
   }
 
   func sessionReachabilityDidChange(_ session: WCSession) {
-    NotificationCenter.default.post(
-      name: .fitFoAppleWatchEvent,
-      object: nil,
-      userInfo: [
-        "event": ["kind": "reachability", "reachable": session.isReachable],
-      ]
-    )
+    emit(["kind": "reachability", "reachable": session.isReachable])
   }
 
   func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {

@@ -959,8 +959,8 @@
 				FITFO_COMPANION_BUNDLE_IDENTIFIER = "com.fitfo.mobile";
 				GENERATE_INFOPLIST_FILE = YES;
 				CODE_SIGN_STYLE = Automatic;
-				MARKETING_VERSION = 3.0.6;
-				CURRENT_PROJECT_VERSION = 94;
+				MARKETING_VERSION = "3.0.6";
+				CURRENT_PROJECT_VERSION = "94";
 				CLANG_ENABLE_MODULES = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				ENABLE_PREVIEWS = YES;
@@ -970,6 +970,7 @@
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "FitFo saves workouts and active energy recorded by Apple Watch to Apple Health.";
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "com.fitfo.mobile";
 				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
+				INFOPLIST_KEY_WKApplication = YES;
 			};
 		};
 		26E96FEE6487400790999661 /* Release */ = {
@@ -988,8 +989,8 @@
 				FITFO_COMPANION_BUNDLE_IDENTIFIER = "com.fitfo.mobile";
 				GENERATE_INFOPLIST_FILE = YES;
 				CODE_SIGN_STYLE = Automatic;
-				MARKETING_VERSION = 3.0.6;
-				CURRENT_PROJECT_VERSION = 94;
+				MARKETING_VERSION = "3.0.6";
+				CURRENT_PROJECT_VERSION = "94";
 				CLANG_ENABLE_MODULES = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				ENABLE_PREVIEWS = YES;
@@ -999,6 +1000,7 @@
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "FitFo saves workouts and active energy recorded by Apple Watch to Apple Health.";
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "com.fitfo.mobile";
 				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
+				INFOPLIST_KEY_WKApplication = YES;
 			};
 		};
 /* End XCBuildConfiguration section */

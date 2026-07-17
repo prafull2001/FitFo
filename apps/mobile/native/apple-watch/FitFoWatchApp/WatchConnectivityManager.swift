@@ -8,6 +8,11 @@ final class WatchConnectivityManager: NSObject, ObservableObject {
   @Published private(set) var lastError: String?
   /// Set when the phone clears the active snapshot so the Watch can end HK.
   @Published private(set) var clearGeneration = 0
+  /// Why the phone cleared: "finished" saves the HealthKit workout, anything
+  /// else discards it. Read alongside `clearGeneration`.
+  private(set) var lastClearReason: String?
+  /// Title of the snapshot that was active when the phone cleared it.
+  private(set) var lastClearedTitle: String?
 
   private let session = WCSession.default
   private let snapshotDefaultsKey = "fitfo.watch.activeSnapshot"
@@ -66,6 +71,8 @@ final class WatchConnectivityManager: NSObject, ObservableObject {
     if kind == "clear" {
       let clearedSessionId = message["sessionId"] as? String
       if clearedSessionId == nil || clearedSessionId == snapshot?.sessionId {
+        lastClearReason = message["reason"] as? String
+        lastClearedTitle = snapshot?.title
         snapshot = nil
         UserDefaults.standard.removeObject(forKey: snapshotDefaultsKey)
         clearGeneration += 1

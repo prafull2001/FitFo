@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   acceptFriendChallenge,
@@ -19,6 +19,7 @@ export function useFriendChallenges(accessToken: string | null) {
   const [isLoading, setIsLoading] = useState(Boolean(accessToken));
   const [error, setError] = useState<string | null>(null);
   const [isMutating, setIsMutating] = useState(false);
+  const mountedRef = useRef(true);
 
   const refresh = useCallback(async () => {
     if (!accessToken) {
@@ -30,17 +31,26 @@ export function useFriendChallenges(accessToken: string | null) {
     setError(null);
     try {
       const result = await fetchFriendChallenges(accessToken);
-      setData(result);
+      if (mountedRef.current) setData(result);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load challenges.");
+      if (mountedRef.current) {
+        setError(err instanceof Error ? err.message : "Failed to load challenges.");
+      }
     } finally {
-      setIsLoading(false);
+      if (mountedRef.current) setIsLoading(false);
     }
   }, [accessToken]);
 
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const createChallenge = useCallback(
     async (body: FriendChallengeCreateRequest): Promise<FriendChallengeRecord> => {

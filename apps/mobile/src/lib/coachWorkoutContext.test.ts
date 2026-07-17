@@ -202,4 +202,17 @@ describe("summarizeLoggedSet", () => {
     );
     expect(summary).toBe("135 lb · 12 reps · 2 RIR");
   });
+
+  it("formats timed sets in seconds", () => {
+    const summary = summarizeLoggedSet(
+      makeSet({
+        targetReps: null,
+        targetDurationSec: 60,
+        loggedReps: "90",
+        completed: true,
+      }),
+      "lb",
+    );
+    expect(summary).toBe("90 seconds");
+  });
 });

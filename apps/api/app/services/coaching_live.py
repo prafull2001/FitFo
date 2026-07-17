@@ -11,13 +11,13 @@ from __future__ import annotations
 
 import os
 import re
-import threading
 import time
 import uuid
 import zlib
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+from app.services.background_tasks import submit_background
 from app.services.coaching_db import get_coaching_supabase
 from app.services.http_cache import TtlCache, TtlCacheMap
 from app.services.coaching_entitlements import (
@@ -272,12 +272,15 @@ def _record_attendee_async(
     guest_id: Optional[str] = None,
 ) -> None:
     """Fire-and-forget attendance row — keeps join/token latency low under bursts."""
-    threading.Thread(
-        target=_record_attendee,
-        args=(session_id,),
-        kwargs={"role": role, "actor_id": actor_id, "guest_id": guest_id},
-        daemon=True,
-    ).start()
+    # Bounded pool (not a raw thread per join) so a thundering-herd join burst on
+    # a popular livestream can't exhaust threads/sockets.
+    submit_background(
+        _record_attendee,
+        session_id,
+        role=role,
+        actor_id=actor_id,
+        guest_id=guest_id,
+    )
 
 
 def _is_first_audience_stream(user_id: str) -> bool:

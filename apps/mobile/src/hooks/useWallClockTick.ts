@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { AppState } from "react-native";
+import { monotonicNowMs } from "../lib/monotonicClock";
 
 type UseWallClockTickOptions = {
   intervalMs: number;
@@ -19,7 +20,7 @@ export function useWallClockTick({
   enabled,
   pinnedMs,
 }: UseWallClockTickOptions): number {
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [nowMs, setNowMs] = useState(() => monotonicNowMs());
 
   useEffect(() => {
     if (!enabled) {
@@ -29,7 +30,7 @@ export function useWallClockTick({
       return;
     }
 
-    const bump = () => setNowMs(Date.now());
+    const bump = () => setNowMs(monotonicNowMs());
     bump();
     const intervalId = setInterval(bump, intervalMs);
     const appStateSub = AppState.addEventListener("change", (nextState) => {

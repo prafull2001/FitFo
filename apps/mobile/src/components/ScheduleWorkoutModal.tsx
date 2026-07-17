@@ -20,6 +20,7 @@ import {
   useScreenBottomInset,
   useScreenTopInset,
 } from "../lib/appInsets";
+import { useScreenTopInset, useScreenBottomInset, FitFoModal } from "../lib/appInsets";
 import { useEntitlements } from "../context/EntitlementsContext";
 import { ensureCalendarSyncReady } from "../lib/calendarSyncService";
 
@@ -172,6 +173,7 @@ export function ScheduleWorkoutModal({
   const accent = getBrandAccent(theme);
   const topInset = useScreenTopInset(0);
   const footerBottomPad = useScreenBottomInset(16);
+  const bottomInset = useScreenBottomInset(16);
   const { isPro } = useEntitlements();
   const calendarEnsureRanRef = useRef(false);
   const isReschedule = initialTarget?.mode === "reschedule";
@@ -750,6 +752,10 @@ export function ScheduleWorkoutModal({
           {showFooter ? (
             <View
               style={[styles.footer, { paddingBottom: footerBottomPad }]}
+              style={[
+                styles.footer,
+                { paddingBottom: bottomInset },
+              ]}
             >
               <Pressable
                 accessibilityLabel={primaryFooterLabel}

@@ -102,7 +102,14 @@ export function StreakRestorePanel({
       });
       setPreview(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Preview failed.");
+      const message = err instanceof Error ? err.message : "Preview failed.";
+      if (message.includes("without exceeding")) {
+        setError(
+          "Streak restore backend is out of date. Redeploy apps/api, or add SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY to the web app env.",
+        );
+      } else {
+        setError(message);
+      }
     } finally {
       setPreviewing(false);
     }
@@ -113,17 +120,30 @@ export function StreakRestorePanel({
       setError("Enter a valid streak day count.");
       return;
     }
-    const confirmed = window.confirm(
-      `Backfill ${preview?.backfill_count ?? "the missing"} workout day(s) to restore a ${parsedTarget}-day streak?`,
-    );
-    if (!confirmed) {
-      return;
-    }
 
     setRestoring(true);
     setError(null);
     setSuccess(null);
     try {
+      let previewData = preview;
+      if (!previewData) {
+        previewData = await streakApi<StreakPreview>("preview", userId, {
+          body: JSON.stringify({
+            user_id: userId,
+            target_days: parsedTarget,
+            note: note.trim() || null,
+          }),
+        });
+        setPreview(previewData);
+      }
+
+      const confirmed = window.confirm(
+        `Backfill ${previewData.backfill_count} workout day(s) to set a ${parsedTarget}-day streak?`,
+      );
+      if (!confirmed) {
+        return;
+      }
+
       const data = await streakApi<StreakPreview>("restore", userId, {
         body: JSON.stringify({
           user_id: userId,
@@ -136,7 +156,14 @@ export function StreakRestorePanel({
       await loadOverview();
       onUpdated();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Restore failed.");
+      const message = err instanceof Error ? err.message : "Restore failed.";
+      if (message.includes("without exceeding")) {
+        setError(
+          "Streak restore backend is out of date. Redeploy apps/api, or add SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY to the web app env.",
+        );
+      } else {
+        setError(message);
+      }
     } finally {
       setRestoring(false);
     }
@@ -151,7 +178,7 @@ export function StreakRestorePanel({
             Streak restore
           </h3>
           <p className="mt-1 text-sm text-text-secondary">
-            Backfill missing workout days so their streak reconnects through today.
+            Sets streak to the exact target by backfilling the last N local days through today.
           </p>
         </div>
         <button
@@ -227,7 +254,7 @@ export function StreakRestorePanel({
             <button
               type="button"
               onClick={() => void runRestore()}
-              disabled={restoring || previewing || !preview || preview.backfill_count === 0}
+              disabled={restoring || previewing}
               className="rounded-md bg-primary px-3 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
             >
               {restoring ? "Restoring…" : "Restore streak"}

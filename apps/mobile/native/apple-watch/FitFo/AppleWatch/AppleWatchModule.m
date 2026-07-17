@@ -16,6 +16,7 @@ RCT_EXTERN_METHOD(acknowledgeCommand:(NSString *)messageId
                   rejecter:(RCTPromiseRejectBlock)reject)
 
 RCT_EXTERN_METHOD(clearWorkout:(NSString *)sessionId
+                  reason:(NSString *)reason
                   resolver:(RCTPromiseResolveBlock)resolve
                   rejecter:(RCTPromiseRejectBlock)reject)
 

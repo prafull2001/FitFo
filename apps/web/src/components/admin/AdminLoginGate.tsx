@@ -63,8 +63,7 @@ export function AdminLoginGate() {
         {error ? <p className="mt-2 text-sm text-red-400">{error}</p> : null}
         <button
           type="submit"
-          disabled={loading || !password}
-          className="mt-4 w-full rounded-xl bg-primary px-4 py-3 font-semibold text-black transition hover:bg-primary-bright disabled:opacity-50"
+          className="mt-4 w-full rounded-xl bg-primary px-4 py-3 font-semibold text-black transition hover:bg-primary-bright"
         >
           {loading ? "Signing in…" : "Sign in"}
         </button>

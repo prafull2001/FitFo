@@ -81,7 +81,7 @@ describe("exerciseFormCues", () => {
         exerciseNotes: null,
         targetDurationSec: 45,
       }),
-    ).toBe("Ribs down, breathe steady · Hold steady for 45s");
+    ).toBe("Ribs down, breathe steady · Hold steady for 45 seconds");
   });
 
   it("falls back to generated cues when no imported notes exist", () => {

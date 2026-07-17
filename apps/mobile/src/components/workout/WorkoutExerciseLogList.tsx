@@ -4,7 +4,11 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
-import { titleCase } from "../../lib/fitfo";
+import {
+  formatLoggedSetMetric,
+  formatTargetSetMetric,
+  titleCase,
+} from "../../lib/fitfo";
 import { getTheme, type ThemeMode } from "../../theme";
 import type { ActiveExercisePreview, ActiveSetPreview } from "../../types";
 import { CoachNotesCard } from "./CoachNotesCard";
@@ -12,7 +16,6 @@ import { ExerciseThumb } from "./ExerciseThumb";
 
 function formatSetSummary(set: ActiveSetPreview) {
   const weight = set.loggedWeight.trim();
-  const reps = set.loggedReps.trim();
   const unit = set.weightUnit ?? "lb";
   const parts: string[] = [];
 
@@ -20,20 +23,18 @@ function formatSetSummary(set: ActiveSetPreview) {
     parts.push(`${weight} ${unit}`);
   }
 
-  if (reps) {
-    parts.push(set.targetDurationSec != null ? `${reps}s` : `${reps} reps`);
+  const metric = formatLoggedSetMetric(set);
+  if (metric) {
+    parts.push(metric);
   }
 
   if (parts.length > 0) {
     return parts.join(" · ");
   }
 
-  if (set.targetDurationSec != null) {
-    return `${set.targetDurationSec}s target`;
-  }
-
-  if (set.targetReps != null) {
-    return `${set.targetReps} reps target`;
+  const target = formatTargetSetMetric(set);
+  if (target) {
+    return target;
   }
 
   return "—";

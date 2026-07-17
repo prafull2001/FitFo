@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Linking,
   Pressable,
@@ -155,6 +155,8 @@ interface JoinUrlRowProps {
 /** Visible join URL with Open + Copy actions for external Meet/Zoom links. */
 export function JoinUrlRow({ url, colors, darkMode = false }: JoinUrlRowProps) {
   const [copied, setCopied] = useState(false);
+  const copiedTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(copiedTimeout.current), []);
 
   return (
     <View
@@ -196,7 +198,8 @@ export function JoinUrlRow({ url, colors, darkMode = false }: JoinUrlRowProps) {
           onPress={() => {
             void Clipboard.setStringAsync(url).then(() => {
               setCopied(true);
-              setTimeout(() => setCopied(false), 1800);
+              clearTimeout(copiedTimeout.current);
+              copiedTimeout.current = setTimeout(() => setCopied(false), 1800);
             });
           }}
           style={[

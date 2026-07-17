@@ -10,10 +10,10 @@ Opens are tracked in notification_open_events (mobile reports taps).
 from __future__ import annotations
 
 import logging
-import threading
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Mapping, Optional
 
+from app.services.background_tasks import submit_background
 from app.services import expo_push, fitfo_pro_access, notification_events, subscription_state
 from app.services.coaching_db import get_coaching_supabase
 from app.services.push_send_window import is_local_daytime
@@ -191,11 +191,8 @@ def enqueue_first_stream_offer(user_id: str) -> None:
     uid = str(user_id or "").strip()
     if not uid:
         return
-    threading.Thread(
-        target=send_first_stream_offer,
-        args=(uid,),
-        daemon=True,
-    ).start()
+    # Bounded pool rather than a raw thread per join — the join path can burst.
+    submit_background(send_first_stream_offer, uid)
 
 
 def _followup_window(now: datetime) -> tuple[datetime, datetime]:

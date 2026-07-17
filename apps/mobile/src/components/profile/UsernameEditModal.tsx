@@ -119,15 +119,19 @@ export function UsernameEditModal({
       return;
     }
     setUsernameAvailability("checking");
+    let cancelled = false;
     usernameDebounceRef.current = setTimeout(async () => {
       try {
         const res = await checkUsernameAvailability(cleanDraftUsername);
+        if (cancelled) return;
         setUsernameAvailability(res.available ? "available" : "taken");
       } catch {
+        if (cancelled) return;
         setUsernameAvailability("error");
       }
     }, USERNAME_DEBOUNCE_MS);
     return () => {
+      cancelled = true;
       if (usernameDebounceRef.current) clearTimeout(usernameDebounceRef.current);
     };
   }, [cleanDraftUsername, isUsernameFormatValid, usernameIsUnchanged, visible]);

@@ -25,9 +25,21 @@ import logging
 import re
 from dataclasses import dataclass
 from difflib import SequenceMatcher
+from functools import lru_cache
 from typing import Optional, TYPE_CHECKING
 
 _log = logging.getLogger(__name__)
+
+
+@lru_cache(maxsize=1)
+def _get_openai_client():
+    """Reuse one OpenAI client (and its httpx connection pool) across calls.
+
+    Constructing a client per resolve leaks sockets/FDs under load until GC.
+    """
+    from openai import OpenAI
+
+    return OpenAI()
 
 AUTO_MATCH_THRESHOLD = 0.88
 SUGGESTION_THRESHOLD = 0.75
@@ -387,13 +399,11 @@ class ExerciseResolver:
 
         result: Optional[tuple[str, str]] = None
         try:
-            from openai import OpenAI
-
             exercise_lines = "\n".join(
                 f"{eid}: {meta.get('name', eid)}"
                 for eid, meta in (self._exercise_meta or {}).items()
             )
-            client = OpenAI()
+            client = _get_openai_client()
             response = client.chat.completions.create(
                 model="gpt-4o-mini",
                 max_tokens=32,

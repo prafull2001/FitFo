@@ -399,7 +399,7 @@ export default function WorkoutSetCard({
                   inputRef={holdTimeInputRef}
                   label="TIME"
                   keyboardType="number-pad"
-                  unit="sec"
+                  unit="seconds"
                   value={set.loggedReps}
                   placeholder={String(set.targetDurationSec ?? 60)}
                   previousText={previousRepsText}
@@ -574,7 +574,9 @@ function BigInput({
         ]}
       >
         <View style={styles.bigInputLabelRow}>
-          <Text style={styles.bigInputLabel}>{label}</Text>
+          <Text style={styles.bigInputLabel} translate={false}>
+            {label}
+          </Text>
           {onAccessoryPress && accessoryIcon ? (
             <Pressable
               accessibilityRole="button"
@@ -606,6 +608,7 @@ function BigInput({
             value={value}
             onChangeText={onChangeText}
             placeholder={placeholder}
+            translatePlaceholder={false}
             placeholderTextColor={C.textMuted}
             keyboardType={keyboardType}
             {...(useReturnKey
@@ -636,19 +639,24 @@ function BigInput({
                     pressed ? styles.bigInputUnitTapPressed : null,
                   ]}
                 >
-                  <Text style={styles.bigInputUnitTappable}>{unit}</Text>
+                  <Text style={styles.bigInputUnitTappable} translate={false}>
+                    {unit}
+                  </Text>
                 </Pressable>
               ) : (
-                <Text style={styles.bigInputUnit}>{unit}</Text>
+                <Text style={styles.bigInputUnit} translate={false}>
+                  {unit}
+                </Text>
               )
             ) : null}
           </View>
         </View>
         {previousText ? (
           <Text style={styles.bigInputPrevious} numberOfLines={1}>
-            <Text style={styles.bigInputPreviousLabel}>LAST </Text>
+            <Text style={styles.bigInputPreviousLabel} translate={false}>
+              LAST{" "}
+            </Text>
             {previousText}
-            {unit === "sec" ? "s" : ""}
           </Text>
         ) : null}
       </Pressable>
@@ -695,6 +703,7 @@ function RirInput({
             value={value}
             onChangeText={onChangeText}
             placeholder="--"
+            translatePlaceholder={false}
             placeholderTextColor={C.textMuted}
             keyboardType="number-pad"
             selectTextOnFocus

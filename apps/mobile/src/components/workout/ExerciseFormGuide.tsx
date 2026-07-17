@@ -74,25 +74,38 @@ export function ExerciseFormGuide({
 
   // Start / stop video based on visibility and data readiness
   useEffect(() => {
-    if (!visible) {
-      try {
-        player.pause();
-        player.replace(null);
-      } catch {
-        // Player may already be released while the modal unmounts.
+    let cancelled = false;
+
+    const syncVideo = async () => {
+      if (!visible) {
+        try {
+          player.pause();
+          await player.replaceAsync(null);
+        } catch {
+          // Player may already be released while the modal unmounts.
+        }
+        return;
       }
-      return;
-    }
-    if (!data?.animation_url) {
-      return;
-    }
-    try {
-      player.replace(data.animation_url);
-      player.play();
-      trackFormVideoPlayed(exerciseName);
-    } catch {
-      // Ignore replace races when switching exercises quickly.
-    }
+      if (!data?.animation_url) {
+        return;
+      }
+      try {
+        await player.replaceAsync(data.animation_url);
+        if (cancelled) {
+          return;
+        }
+        player.play();
+        trackFormVideoPlayed(exerciseName);
+      } catch {
+        // Ignore replace races when switching exercises quickly.
+      }
+    };
+
+    void syncVideo();
+
+    return () => {
+      cancelled = true;
+    };
   }, [visible, data?.animation_url, exerciseName, player]);
 
   // Fire analytics when the sheet opens

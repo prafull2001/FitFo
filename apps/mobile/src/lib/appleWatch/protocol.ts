@@ -70,7 +70,7 @@ export type AppleWatchWorkoutCommand =
   | AppleWatchEnvelope<"set_removed", { exerciseId: string }>
   | AppleWatchEnvelope<"workout_paused", { occurredAtMs: number }>
   | AppleWatchEnvelope<"workout_resumed", { occurredAtMs: number }>
-  | AppleWatchEnvelope<"rest_adjusted", { restEndAtMs: number | null }>
+  | AppleWatchEnvelope<"rest_adjusted", { restEndAtMs?: number | null }>
   | AppleWatchEnvelope<"workout_finished", {
       occurredAtMs: number;
       averageHeartRateBpm?: number | null;
@@ -246,11 +246,18 @@ export function applyAppleWatchCommand(
       break;
     }
     case "rest_adjusted":
-      restEndAtMs = command.payload.restEndAtMs;
+      restEndAtMs = command.payload.restEndAtMs ?? null;
       next.restEndAtMs = restEndAtMs;
       applied = true;
       break;
     case "workout_finished":
+      // Preserve the watch's sensor summary so the finish flow can use real
+      // measurements instead of estimates.
+      next.watchMetrics = {
+        averageHeartRateBpm: command.payload.averageHeartRateBpm ?? null,
+        maxHeartRateBpm: command.payload.maxHeartRateBpm ?? null,
+        activeCaloriesKcal: command.payload.activeCaloriesKcal ?? null,
+      };
       finishRequested = true;
       applied = true;
       break;
@@ -398,8 +405,10 @@ export function isAppleWatchWorkoutCommand(
     case "set_removed":
       return isString("exerciseId");
     case "rest_adjusted":
+      // WatchConnectivity cannot transport null (NSNull is not a plist type),
+      // so an omitted key is the wire encoding of "rest cleared".
       return (
-        body.restEndAtMs === null ||
+        body.restEndAtMs == null ||
         (typeof body.restEndAtMs === "number" &&
           Number.isFinite(body.restEndAtMs))
       );
