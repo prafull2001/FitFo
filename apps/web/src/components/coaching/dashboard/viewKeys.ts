@@ -6,6 +6,7 @@ export type DashboardView =
   | "calls"
   | "brain"
   | "growth"
+  | "materials"
   | "profile";
 
 const LEGACY: Record<string, DashboardView> = {
@@ -19,15 +20,18 @@ const LEGACY: Record<string, DashboardView> = {
   calls: "calls",
   brain: "brain",
   growth: "growth",
+  materials: "materials",
+  marketing: "materials",
   settings: "profile",
   profile: "profile",
 };
 
 /**
  * Canonical view keys are the `DashboardView` union values (today, inbox,
- * clients, plans, calls, brain, growth, profile). Legacy/aliased query params
- * (overview→today, messages→inbox, programs→plans, settings→profile) are
- * accepted on read here; `viewToSearchParam` always writes the canonical key.
+ * clients, plans, calls, brain, growth, materials, profile). Legacy/aliased
+ * query params (overview→today, messages→inbox, programs→plans,
+ * settings→profile, marketing→materials) are accepted on read here;
+ * `viewToSearchParam` always writes the canonical key.
  */
 export function normalizeViewParam(raw: string | null | undefined): DashboardView | null {
   if (!raw) return null;

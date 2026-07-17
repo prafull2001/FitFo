@@ -2572,6 +2572,76 @@ export async function uploadCoachAvatar(file: File): Promise<CoachProfile> {
   return data.coach;
 }
 
+export type MarketingMealMacroItem = {
+  name: string;
+  brand?: string | null;
+  amount?: number;
+  unit?: string;
+  calories: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+  confidence?: string;
+  assumptions?: string[];
+};
+
+export type MarketingMealMacros = {
+  meal_name: string;
+  items: MarketingMealMacroItem[];
+  total: { calories: number; protein: number; carbs: number; fat: number };
+  calories: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+  confidence?: string;
+  tip?: string;
+  source?: string;
+};
+
+/** Analyze a food photo for coach marketing macro overlays. */
+export async function analyzeMarketingMealPhoto(
+  file: File,
+  note?: string,
+): Promise<MarketingMealMacros> {
+  const token = getCoachToken();
+  const form = new FormData();
+  form.append("photo", file);
+  if (note?.trim()) form.append("note", note.trim());
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), AI_REQUEST_TIMEOUT_MS);
+  let res: Response;
+  try {
+    res = await fetch(coachingRequestUrl("/me/marketing/meal-macros"), {
+      method: "POST",
+      credentials: "include",
+      headers: token ? { "X-Coach-Token": token } : {},
+      body: form,
+      signal: controller.signal,
+    });
+  } catch (err) {
+    clearTimeout(timer);
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new CoachingApiError(504, "Analysis timed out. Try a smaller photo.");
+    }
+    throw err;
+  }
+  clearTimeout(timer);
+
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    let message = `HTTP ${res.status}`;
+    try {
+      message = JSON.parse(text).detail || message;
+    } catch {
+      if (text) message = text;
+    }
+    throw new CoachingApiError(res.status, message);
+  }
+  const data = (await res.json()) as { ok: boolean; result: MarketingMealMacros };
+  return data.result;
+}
+
 /** Upload a sales/VSL video for the coach's public page. */
 export async function uploadCoachVsl(
   file: File,

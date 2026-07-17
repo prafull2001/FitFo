@@ -25,8 +25,11 @@ describe("viewKeys", () => {
       "calls",
       "brain",
       "growth",
+      "materials",
       "profile",
     ];
+    expect(normalizeViewParam("materials")).toBe("materials");
+    expect(normalizeViewParam("marketing")).toBe("materials");
     for (const v of views) {
       expect(viewToSearchParam(v)).toBe(v);
     }

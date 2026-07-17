@@ -2,6 +2,7 @@ import type { LucideIcon } from "lucide-react";
 import {
   Brain,
   ClipboardList,
+  ImagePlus,
   Inbox,
   LineChart,
   Sun,
@@ -61,6 +62,7 @@ export function buildNavSections(opts: {
       ? ([{ key: "brain" as const, label: "Brain", icon: Brain }] satisfies NavItem[])
       : []),
     { key: "growth", label: "Growth", icon: LineChart },
+    { key: "materials", label: "Materials", icon: ImagePlus },
   ];
 
   const sections = [
@@ -88,5 +90,6 @@ export const VIEW_TITLES: Record<DashboardView, string> = {
   calls: "Calls",
   brain: "Brain",
   growth: "Growth",
+  materials: "Materials",
   profile: "Profile",
 };

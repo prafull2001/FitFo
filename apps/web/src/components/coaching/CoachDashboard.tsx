@@ -54,6 +54,7 @@ import { LaunchCalendarPanel } from "./LaunchCalendarPanel";
 import { CoachDashboardShell } from "./dashboard/CoachDashboardShell";
 import { BrainPanel } from "./dashboard/BrainPanel";
 import { GrowthPanel } from "./dashboard/GrowthPanel";
+import { MarketingMaterialsPanel } from "./dashboard/MarketingMaterialsPanel";
 import { ProfilePanel } from "./dashboard/ProfilePanel";
 import { TodayPanel } from "./dashboard/TodayPanel";
 import { ClientsPanel } from "./dashboard/ClientsPanel";
@@ -945,7 +946,11 @@ export function CoachDashboard() {
         className={`mx-auto w-full ${
           view === "inbox"
             ? "h-full"
-            : view === "plans" || view === "calls" || view === "brain" || view === "growth"
+            : view === "plans" ||
+                view === "calls" ||
+                view === "brain" ||
+                view === "growth" ||
+                view === "materials"
               ? "max-w-none px-2 py-5 sm:px-4"
               : "max-w-6xl px-4 py-5 sm:px-6"
         }`}
@@ -1115,6 +1120,14 @@ export function CoachDashboard() {
           <BrainPanel enabled={creatorBrainEnabled} />
         ) : view === "growth" ? (
           <GrowthPanel overview={overview} onOpenLead={(lead) => setSelectedLead(lead)} />
+        ) : view === "materials" ? (
+          <MarketingMaterialsPanel
+            brandName={
+              (overview.coach.brand_name as string)?.trim() ||
+              (overview.coach.name as string)?.trim() ||
+              "FitFo"
+            }
+          />
         ) : (
           <ProfilePanel
             coach={overview.coach}

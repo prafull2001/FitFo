@@ -29,11 +29,12 @@ from app.services import (
     coaching_programs,
     coaching_public,
     coaching_spec_program,
+    nutrition_ai,
     supabase_db,
 )
 from app.services.coaching_auth import hash_password, require_coach
 from app.services.coaching_db import SupabaseNotConfiguredError, get_coaching_supabase
-from app.services.rate_limit import coach_suggest_reply_limiter
+from app.services.rate_limit import coach_suggest_reply_limiter, nutrition_media_limiter
 
 _LOG = logging.getLogger(__name__)
 
@@ -825,6 +826,61 @@ async def upload_my_avatar(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not upload photo: {exc}") from exc
+
+
+_MARKETING_MEAL_MAX_IMAGE_BYTES = 12 * 1024 * 1024
+
+
+@router.post("/me/marketing/meal-macros")
+async def analyze_marketing_meal_photo(
+    photo: UploadFile = File(...),
+    note: Optional[str] = Form(default=None),
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Estimate meal macros from a food photo for coach marketing overlays.
+
+    Same NutritionAiParseResult shape as the client meal-photo endpoint — the
+    dashboard composes the branded overlay client-side.
+    """
+    coach_id = str(coach["id"])
+    if not nutrition_media_limiter.check(
+        f"coach-marketing:{coach_id}",
+        limit=20,
+        window_seconds=60.0,
+    ):
+        raise HTTPException(
+            status_code=429,
+            detail="You're analyzing photos too quickly. Please wait a moment.",
+        )
+
+    content_type = (photo.content_type or "image/jpeg").lower()
+    if not content_type.startswith("image/"):
+        raise HTTPException(status_code=400, detail=f"Unsupported image type: {content_type}.")
+    raw = await photo.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="The photo was empty.")
+    if len(raw) > _MARKETING_MEAL_MAX_IMAGE_BYTES:
+        raise HTTPException(status_code=400, detail="That photo is too large. Try a smaller one.")
+
+    try:
+        result = await nutrition_ai.parse_meal_photo(
+            raw,
+            content_type=content_type,
+            note=note,
+        )
+        if not result.get("items"):
+            raise HTTPException(
+                status_code=400,
+                detail="Couldn't find food in that photo. Try a clearer meal shot.",
+            )
+        return {"ok": True, "result": result}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Could not analyze that photo: {exc}",
+        ) from exc
 
 
 def _patch_public_profile_field(coach_id: str, **fields: Any) -> Dict[str, Any]:

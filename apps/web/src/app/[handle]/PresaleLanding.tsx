@@ -389,30 +389,17 @@ export function PresaleLanding({
           />
         ) : (
           <div className="fo-presale-rise">
-            {/* Phone: video first. Desktop: copy first, video under the pitch. */}
+            {/* Spots first, then pitch, then video. */}
             <div className="flex flex-col">
-              <CoachVslPlayer
-                url={vslVideoUrl}
-                poster={vslPoster}
-                title={vslTitle ?? undefined}
-                durationLabel={vslDurationLabel}
-                caption={vslCaption}
-                aspectRatio={vslAspectRatio}
-                className="order-1 mt-0 lg:order-2 lg:mt-7"
+              <PresaleSpotCounter
+                handle={handle}
+                coachFirstName={firstName}
+                initialCount={presaleInCount}
+                initialCap={presaleSpotCap}
+                className="mb-5"
               />
 
-              <div
-                className={`order-2 lg:order-1 ${
-                  vslVideoUrl ? "mt-7 lg:mt-0" : ""
-                }`}
-              >
-                <PresaleSpotCounter
-                  handle={handle}
-                  coachFirstName={firstName}
-                  initialCount={presaleInCount}
-                  initialCap={presaleSpotCap}
-                  className="mb-5"
-                />
+              <div>
                 <p className="text-[12px] font-bold uppercase tracking-[0.18em] text-primary">
                   {chargeNow
                     ? "Open now"
@@ -435,6 +422,16 @@ export function PresaleLanding({
                         : "Get early access"}
                 </h2>
               </div>
+
+              <CoachVslPlayer
+                url={vslVideoUrl}
+                poster={vslPoster}
+                title={vslTitle ?? undefined}
+                durationLabel={vslDurationLabel}
+                caption={vslCaption}
+                aspectRatio={vslAspectRatio}
+                className="mt-7"
+              />
             </div>
 
             {/* Bonus: bundled creator access */}
