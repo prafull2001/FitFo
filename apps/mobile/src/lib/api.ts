@@ -4547,3 +4547,81 @@ export async function joinPrivateCall(
     { method: "POST", accessToken },
   );
 }
+
+// ─── WHOOP integration ──────────────────────────────────────────────────────
+// Server-side OAuth2 + synced Recovery / Sleep / Strain. The connect flow lives
+// in lib/whoopService.ts (it opens the authorize_url below in a browser); these
+// are the thin authenticated data calls.
+
+export interface WhoopStatus {
+  connected: boolean;
+  connected_at?: string | null;
+  scopes?: string | null;
+}
+
+export interface WhoopRecoverySummary {
+  cycle_id?: number | null;
+  recovery_score?: number | null;
+  resting_heart_rate?: number | null;
+  hrv_rmssd_milli?: number | null;
+  score_state?: string | null;
+  updated_at?: string | null;
+}
+
+export interface WhoopSleepSummary {
+  sleep_id?: string | null;
+  start?: string | null;
+  end?: string | null;
+  score_state?: string | null;
+  performance_pct?: number | null;
+  efficiency_pct?: number | null;
+  consistency_pct?: number | null;
+  respiratory_rate?: number | null;
+  in_bed_time_milli?: number | null;
+  rem_sleep_time_milli?: number | null;
+  slow_wave_sleep_time_milli?: number | null;
+  sleep_cycle_count?: number | null;
+  disturbance_count?: number | null;
+}
+
+export interface WhoopStrainSummary {
+  cycle_id?: number | null;
+  start?: string | null;
+  score_state?: string | null;
+  strain?: number | null;
+  kilojoule?: number | null;
+  average_heart_rate?: number | null;
+  max_heart_rate?: number | null;
+}
+
+export interface WhoopSummary {
+  connected: boolean;
+  recovery?: WhoopRecoverySummary | null;
+  sleep?: WhoopSleepSummary | null;
+  strain?: WhoopStrainSummary | null;
+}
+
+interface WhoopConnectResponse {
+  authorize_url: string;
+}
+
+export async function getWhoopStatus(accessToken: string): Promise<WhoopStatus> {
+  return request<WhoopStatus>("/whoop/status", { method: "GET", accessToken });
+}
+
+export async function getWhoopSummary(accessToken: string): Promise<WhoopSummary> {
+  return request<WhoopSummary>("/whoop/summary", { method: "GET", accessToken });
+}
+
+/** Fetch the WHOOP consent URL to open in a browser session. */
+export async function getWhoopConnectUrl(accessToken: string): Promise<string> {
+  const response = await request<WhoopConnectResponse>("/whoop/connect", {
+    method: "GET",
+    accessToken,
+  });
+  return response.authorize_url;
+}
+
+export async function disconnectWhoop(accessToken: string): Promise<void> {
+  await request<void>("/whoop/disconnect", { method: "DELETE", accessToken });
+}

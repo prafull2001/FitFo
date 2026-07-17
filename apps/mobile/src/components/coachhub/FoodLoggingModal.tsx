@@ -647,9 +647,15 @@ export function FoodLoggingModal({
     goMenu();
   };
 
+  // Avoid mounting a hidden RN Modal under hub overlays — that can blank the
+  // parent screen on iOS after Fuel finishes loading.
+  if (!visible) {
+    return null;
+  }
+
   return (
     <>
-      <FitFoModal animationType="slide" onRequestClose={close} presentationStyle="pageSheet" visible={visible}>
+      <FitFoModal animationType="slide" onRequestClose={close} presentationStyle="pageSheet" visible>
         <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={s.modalRoot}>
           <SafeAreaView style={s.modalRoot}>
             <View style={s.topBar}>

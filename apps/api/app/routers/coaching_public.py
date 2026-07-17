@@ -308,6 +308,27 @@ def get_presale_stats(handle: str) -> JSONResponse:
     return JSONResponse(stats, status_code=200)
 
 
+@router.get("/public/{handle}/discount")
+def preview_landing_discount(
+    handle: str,
+    code: str = Query(..., min_length=3, max_length=24),
+) -> JSONResponse:
+    """Public discount preview for storefront/presale pages (?discount=CODE)."""
+    try:
+        preview = coaching_public.preview_landing_discount(handle, code)
+    except SupabaseNotConfiguredError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=503)
+    except ValueError as exc:
+        detail = str(exc) or "discount_invalid"
+        status = 404 if detail == "discount_not_found" else 409
+        return JSONResponse({"error": detail}, status_code=status)
+    except Exception:
+        return JSONResponse({"error": "discount_failed"}, status_code=500)
+    if preview is None:
+        return JSONResponse({"error": "not_found"}, status_code=404)
+    return JSONResponse(preview, status_code=200)
+
+
 @router.get("/2on1-presale/stats")
 def get_2on1_presale_stats() -> JSONResponse:
     """Public signup count for the platform 2:1 coaching presale (e.g. 145 / 200)."""

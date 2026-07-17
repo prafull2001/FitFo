@@ -15,10 +15,13 @@ import {
 } from "react-native";
 import { FitFoModal, useScreenInsets } from "../../lib/appInsets";
 import { Ionicons } from "@expo/vector-icons";
+import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 
 import { Text } from "../LocalizedText";
 import type { CoachingIntakeSubmission, UserOnboarding } from "../../types";
+import { resolveCommunityAvatarSource } from "../../lib/communityFacepile";
+import { resolveDuoAvatarUrls } from "../../lib/creatorWorkouts";
 import { F } from "../../lib/fonts";
 import {
   EMPTY_INTAKE_PREFILL,
@@ -714,6 +717,65 @@ function PulseRing({ color, delay, size }: { color: string; delay: number; size:
         transform: [{ scale: p.interpolate({ inputRange: [0, 1], outputRange: [0.7, 1.9] }) }],
       }}
     />
+  );
+}
+
+function WelcomeCoachFaces({
+  coachName,
+  isDuo,
+  styles,
+  theme,
+}: {
+  coachName: string;
+  isDuo: boolean;
+  styles: ReturnType<typeof createStyles>;
+  theme: ReturnType<typeof getTheme>;
+}) {
+  const duoUrls = isDuo
+    ? resolveDuoAvatarUrls({
+        apiUrls: null,
+        communityName: coachName,
+        avatarUrl: null,
+        handle: null,
+      })
+    : null;
+
+  if (duoUrls && duoUrls.length >= 2) {
+    return (
+      <View style={styles.coachDuoWrap}>
+        {duoUrls.slice(0, 2).map((url, index) => {
+          const source = resolveCommunityAvatarSource(url);
+          return (
+            <View
+              key={url}
+              style={[
+                styles.coachDuoAvatar,
+                index === 0 ? styles.coachDuoAvatarLead : styles.coachDuoAvatarTrail,
+              ]}
+            >
+              <Image
+                source={source}
+                style={styles.coachDuoImage}
+                contentFit="cover"
+                transition={0}
+              />
+            </View>
+          );
+        })}
+        <View style={styles.coachBadge}>
+          <Ionicons color={theme.colors.background} name="checkmark" size={12} />
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.coachAvatar}>
+      <Ionicons color={theme.colors.background} name="person" size={40} />
+      <View style={styles.coachBadge}>
+        <Ionicons color={theme.colors.background} name="checkmark" size={12} />
+      </View>
+    </View>
   );
 }
 
@@ -1590,12 +1652,12 @@ export function CoachingIntakeCard({
               </Pressable>
             </View>
           ) : null}
-          <View style={styles.coachAvatar}>
-            <Ionicons color={theme.colors.background} name="person" size={40} />
-            <View style={styles.coachBadge}>
-              <Ionicons color={theme.colors.background} name="checkmark" size={12} />
-            </View>
-          </View>
+          <WelcomeCoachFaces
+            coachName={coachFirst}
+            isDuo={coachCopy.isDuo}
+            styles={styles}
+            theme={theme}
+          />
           <Text style={styles.welcomeEyebrow}>{coachCopy.eyebrow}</Text>
           <Text style={styles.welcomeTitle}>
             {coachCopy.isDuo
@@ -1604,7 +1666,7 @@ export function CoachingIntakeCard({
           </Text>
           <View style={styles.welcomeBullets}>
             {[
-              "Training + nutrition — most answers are one tap",
+              "Training + nutrition. Most answers are one tap",
               "About 5 minutes, honest answers",
               coachCopy.isDuo
                 ? "Only your coaches see this"
@@ -1638,8 +1700,8 @@ export function CoachingIntakeCard({
           </Text>
           <Text style={styles.doneBody}>
             {coachCopy.isDuo
-              ? "Your coaches review this and build your program — usually within 48 hours."
-              : "Your coach reviews this and builds your program — usually within 48 hours."}
+              ? "Your coaches review this and build your program, usually within 48 hours."
+              : "Your coach reviews this and builds your program, usually within 48 hours."}
           </Text>
           <View style={styles.donePill}>
             <Text style={styles.donePillText}>You can edit your answers anytime</Text>
@@ -2050,6 +2112,40 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       backgroundColor: c.surfaceStrong,
       alignItems: "center",
       justifyContent: "center",
+      overflow: "hidden",
+    },
+    coachAvatarImage: {
+      width: "100%",
+      height: "100%",
+    },
+    coachDuoWrap: {
+      width: 132,
+      height: 104,
+      position: "relative",
+    },
+    coachDuoAvatar: {
+      position: "absolute",
+      width: 88,
+      height: 88,
+      borderRadius: 44,
+      borderWidth: 3,
+      borderColor: c.background,
+      backgroundColor: c.surfaceStrong,
+      overflow: "hidden",
+    },
+    coachDuoAvatarLead: {
+      left: 0,
+      top: 8,
+      zIndex: 1,
+    },
+    coachDuoAvatarTrail: {
+      right: 0,
+      top: 8,
+      zIndex: 2,
+    },
+    coachDuoImage: {
+      width: "100%",
+      height: "100%",
     },
     coachBadge: {
       position: "absolute",
@@ -2063,6 +2159,7 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       borderColor: c.background,
       alignItems: "center",
       justifyContent: "center",
+      zIndex: 3,
     },
     welcomeEyebrow: { fontFamily: F.bold, fontSize: 11, letterSpacing: 2, color: c.primaryBright, marginTop: 22 },
     welcomeTitle: { fontFamily: F.display, fontSize: 34, lineHeight: 38, color: c.textPrimary, marginTop: 8 },

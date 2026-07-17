@@ -345,6 +345,7 @@ import {
   createOptimisticCompletedWorkoutRecord,
   dedupeCompletedWorkouts,
   canReplayCompletedSession,
+  countExercisesInPlan,
   createActiveSessionFromCompletedWorkout,
   createActiveSessionFromPlan,
   createDefaultActiveSession,
@@ -359,6 +360,7 @@ import {
   isManualWorkoutInProgress,
   MANUAL_WORKOUT_IN_PROGRESS_BADGE,
   resolveManualWorkoutStatusFields,
+  resolveReplayWorkoutPlan,
   getCompletedWorkoutSetCount,
   getCreatorDisplayLabel,
   getRoutineDisplayTitle,
@@ -708,7 +710,7 @@ function buildPastScheduleWorkoutOptions(
       workoutId: record.workout_id,
       jobId: record.job_id,
       sourceUrl: record.source_url,
-      workoutPlan: record.workout_plan,
+      workoutPlan: resolveReplayWorkoutPlan(record) ?? record.workout_plan,
       metaLeft: meta.metaLeft,
       metaRight: meta.metaRight,
       badgeLabel: "Scheduled",
@@ -7122,8 +7124,11 @@ export default function App() {
         }
       } catch (error) {
         finishingWorkoutStartedAtRef.current = null;
-        const message =
+        const raw =
           error instanceof Error ? error.message : "Unable to save your workout log.";
+        const message = /foreign key|23503|completed_workouts_workout_id/i.test(raw)
+          ? "We couldn't link this session to its original template. Pull to refresh and try finishing again — your sets are still on this device."
+          : raw;
         setCompletedWorkoutsError(message);
         Alert.alert(
           "Couldn't save workout",
@@ -9427,7 +9432,20 @@ export default function App() {
             setWorkoutPreviewRoutine(null);
             setWorkoutPreviewReplayRecord(null);
             if (replayRecord) {
-              handleStartSession(nextRoutine, "replay");
+              // Prefer the completed log (keeps last-session weights). Use the
+              // preview plan when the user changed the exercise list there.
+              const previewCount = countExercisesInPlan(nextRoutine.workoutPlan);
+              const logCount = replayRecord.exercises.length;
+              if (
+                logCount > 0 &&
+                (previewCount === 0 || previewCount === logCount)
+              ) {
+                handleReplayCompletedWorkout(replayRecord);
+              } else if (previewCount > 0) {
+                handleStartSession(nextRoutine, "replay");
+              } else {
+                handleReplayCompletedWorkout(replayRecord);
+              }
               return;
             }
             if (nextRoutine.generatedQuickStart) {

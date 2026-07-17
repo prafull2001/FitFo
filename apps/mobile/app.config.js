@@ -121,6 +121,9 @@ export default {
       "./plugins/withHostInfoPlistVersion.js",
       "./plugins/withIosShareExtensionManualInfoPlist.js",
       "@react-native-community/datetimepicker",
+      // Opens the WHOOP OAuth consent flow in an in-app browser session and
+      // resolves on the fitfo:// redirect (see lib/whoopService.ts).
+      "expo-web-browser",
       [
         "expo-build-properties",
         {

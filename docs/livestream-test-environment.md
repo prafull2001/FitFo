@@ -102,7 +102,55 @@ cd apps/api && python -m pytest tests/test_coaching_live.py -q
 
 They do **not** replace a real two-device smoke against the test Agora project.
 
-## 8. Production hygiene
+## 8. Load test — 5k concurrent joins (signaling)
+
+Two planes:
+
+| Plane | What | Tool |
+|-------|------|------|
+| **Signaling** | guest-join → Agora token mint → attendee row | Locust / stress script |
+| **Media** | real subscribe to the host track | [Agora Golem](https://github.com/AgoraIO/Tools) (Linux) |
+
+### 8a. Fast local signaling stress (no Docker)
+
+Proves join/token path under 5k concurrency against FakeSupabase:
+
+```bash
+cd apps/api
+python -m scripts.stress_live_signaling --users 5000 --workers 200
+# With real token crypto (still no WebRTC):
+# AGORA_APP_ID=… AGORA_APP_CERTIFICATE=… python -m scripts.stress_live_signaling --users 5000
+```
+
+Pass bar: **fail rate &lt; 1%** and **p95 ≤ 1000ms**.
+
+### 8b. Full stack Locust (HAProxy + 4 API replicas)
+
+```bash
+# Terminal A — API stack
+cd infra/load-test && docker compose up --build -d
+
+# Terminal B — start a PUBLIC live on the API’s Supabase + test Agora project
+cd apps/api
+python -m scripts.setup_livestream_test --start-public
+# copy session_id
+
+# Terminal C — 5k guest-join burst
+cd infra/load-test
+LOAD_TEST_LIVE_SESSION_ID=<session_id> ./scripts/run-5k-live-test.sh
+```
+
+Pass bar: guest-join **failure rate &lt; 1%**, p95 ideally **&lt; 500ms**.
+
+Hard rules: never point this at **prod** `api.fitfo.app` or a **prod** Agora App ID.
+
+### 8c. Agora media plane (optional)
+
+After signaling passes, spawn audience bots with Agora Golem against the **test**
+channel from `--start-public`. Ramp 50 → 500 → 5k subscribers while a coach
+publishes from the dashboard. Watch Agora Console + client downlink stats.
+
+## 9. Production hygiene
 
 - Never point local/staging clients at **prod** Agora credentials.
 - Rotate the test certificate if it was ever committed or shared in chat.

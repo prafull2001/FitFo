@@ -10,13 +10,15 @@ import {
 } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Ionicons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Text } from "../components/LocalizedText";
 import { useCoachingCoaches } from "../hooks/useCoachingCoaches";
-import { FitFoModal, useScreenInsets } from "../lib/appInsets";
+import { FitFoModal } from "../lib/appInsets";
 import { largestCoachCommunityName } from "../lib/coachDiscoverUtils";
 import {
   COMMUNITY_CHANNELS,
+  dedupeWinsFeedPosts,
   getCommunityChannels,
   getCommunityFeed,
   getCommunityMe,
@@ -36,6 +38,7 @@ function visibleCommunityChannels(
 ): CommunityChannel[] {
   return channels.filter(
     (c) =>
+      c.key !== "general" &&
       c.key !== "getting_started" &&
       c.key !== "questions" &&
       c.key !== "events",
@@ -102,11 +105,12 @@ export function CommunityScreen({
 }: CommunityScreenProps) {
   const theme = getTheme(themeMode);
   const styles = useMemo(() => createStyles(theme), [theme]);
+  const insets = useSafeAreaInsets();
 
   const [channels, setChannels] = useState<CommunityChannel[]>(() =>
     visibleCommunityChannels(COMMUNITY_CHANNELS),
   );
-  const [activeChannel, setActiveChannel] = useState<ChannelKey>("general");
+  const [activeChannel, setActiveChannel] = useState<ChannelKey>("wins");
   const [posts, setPosts] = useState<CommunityPost[]>([]);
   const [memberCount, setMemberCount] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -122,7 +126,8 @@ export function CommunityScreen({
     async (channel: ChannelKey) => {
       setFeedError(null);
       try {
-        setPosts(await getCommunityFeed(accessToken, channel));
+        const rows = await getCommunityFeed(accessToken, channel);
+        setPosts(channel === "wins" ? dedupeWinsFeedPosts(rows) : rows);
       } catch {
         setPosts([]);
         setFeedError("Couldn't load the feed. Pull to refresh.");
@@ -152,9 +157,13 @@ export function CommunityScreen({
           () => undefined,
         );
       }
-      await loadFeed(activeChannel === "getting_started" ? "general" : activeChannel);
-      if (activeChannel === "getting_started") {
-        setActiveChannel("general");
+      await loadFeed(
+        activeChannel === "getting_started" || activeChannel === "general"
+          ? "wins"
+          : activeChannel,
+      );
+      if (activeChannel === "getting_started" || activeChannel === "general") {
+        setActiveChannel("wins");
       }
       if (!alive) return;
       setLoading(false);
@@ -205,9 +214,10 @@ export function CommunityScreen({
         theme={theme}
         styles={styles}
         onStartWorkout={onStartWorkout}
+        isWinsFeed={activeChannel === "wins"}
       />
     ),
-    [onStartWorkout, styles, theme],
+    [activeChannel, onStartWorkout, styles, theme],
   );
 
   const listHeader = useMemo(() => {
@@ -220,7 +230,7 @@ export function CommunityScreen({
   return (
     <View style={styles.screen}>
       {/* Header */}
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: Math.max(insets.top, 12) }]}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Close community"
@@ -241,28 +251,30 @@ export function CommunityScreen({
         <View style={styles.headerBtn} />
       </View>
 
-      {/* Channel tabs */}
-      <View style={styles.tabsWrap}>
-        <View style={styles.tabs}>
-          {channels.map((c) => {
-            const active = c.key === activeChannel;
-            return (
-              <Pressable
-                key={c.key}
-                onPress={() => switchChannel(c.key)}
-                style={[styles.tab, active && styles.tabActive]}
-              >
-                <Text
-                  numberOfLines={1}
-                  style={[styles.tabText, active && styles.tabTextActive]}
+      {/* Channel tabs — hidden when only Wins is available */}
+      {channels.length > 1 ? (
+        <View style={styles.tabsWrap}>
+          <View style={styles.tabs}>
+            {channels.map((c) => {
+              const active = c.key === activeChannel;
+              return (
+                <Pressable
+                  key={c.key}
+                  onPress={() => switchChannel(c.key)}
+                  style={[styles.tab, active && styles.tabActive]}
                 >
-                  {c.name}
-                </Text>
-              </Pressable>
-            );
-          })}
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.tabText, active && styles.tabTextActive]}
+                  >
+                    {c.name}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
         </View>
-      </View>
+      ) : null}
 
       {/* Feed */}
       {loading ? (
@@ -271,38 +283,45 @@ export function CommunityScreen({
         </View>
       ) : (
         <FlatList
+          style={styles.feedList}
           data={posts}
           keyExtractor={(p) => p.id}
           renderItem={renderPost}
           ListHeaderComponent={listHeader}
-          contentContainerStyle={styles.feed}
+          contentContainerStyle={[
+            styles.feed,
+            posts.length === 0 ? styles.feedEmpty : null,
+            { paddingBottom: Math.max(insets.bottom, 16) + 40 },
+          ]}
           ListEmptyComponent={
             <EmptyState
               styles={styles}
-              icon={
-                activeChannel === "wins" ? "trophy-outline" : "chatbubbles-outline"
-              }
+              icon="trophy-outline"
               text={
                 feedError ??
-                (activeChannel === "wins"
-                  ? "Wins show up automatically when members hit PRs, volume bests, and streak milestones."
-                  : "Nothing here yet. FitFo posts updates here — members can't post yet.")
+                "Wins show up automatically when members hit PRs, volume bests, and streak milestones."
               }
             />
           }
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.colors.primary} />
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              tintColor={theme.colors.primary}
+            />
           }
         />
       )}
 
-      <UpgradeSheet
-        visible={upgradeOpen}
-        theme={theme}
-        styles={styles}
-        onClose={() => setUpgradeOpen(false)}
-        onCheckout={startCheckout}
-      />
+      {upgradeOpen ? (
+        <UpgradeSheet
+          visible
+          theme={theme}
+          styles={styles}
+          onClose={() => setUpgradeOpen(false)}
+          onCheckout={startCheckout}
+        />
+      ) : null}
     </View>
   );
 }
@@ -327,11 +346,23 @@ function Avatar({
   );
 }
 
+function winCongratsLine(post: CommunityPost): string {
+  const firstName = post.author.name.trim().split(/\s+/)[0] || "They";
+  if (post.kind === "pr" || post.workout_summary?.pr) {
+    return `${firstName} just hit a PR`;
+  }
+  if (post.workout_summary?.streak != null && post.workout_summary.streak >= 3) {
+    return `${firstName} just locked in a streak`;
+  }
+  return `${firstName} just finished a session`;
+}
+
 function PostCard({
   post,
   theme,
   styles,
   onStartWorkout,
+  isWinsFeed = false,
 }: {
   post: CommunityPost;
   theme: ReturnType<typeof getTheme>;
@@ -339,6 +370,8 @@ function PostCard({
   onStartWorkout?: (
     payload: CommunityWorkoutStartPayload,
   ) => void | Promise<void>;
+  /** Wins feed: celebrate the finish; still one-tap to try the same session. */
+  isWinsFeed?: boolean;
 }) {
   const w = post.workout_summary;
   const workoutId = (w?.completed_workout_id || "").trim() || null;
@@ -350,7 +383,7 @@ function PostCard({
       ? "full_body"
       : null);
   const canStart = Boolean(w && onStartWorkout && (workoutId || startFocus));
-  const startLabel = workoutId ? "Do it" : "Start";
+  const startLabel = isWinsFeed ? "Try it" : workoutId ? "Do it" : "Start";
   const [starting, setStarting] = useState(false);
 
   const handleStart = () => {
@@ -366,6 +399,96 @@ function PostCard({
     ).finally(() => setStarting(false));
   };
 
+  const stats = [
+    w?.duration_min != null
+      ? { label: "Duration", value: `${w.duration_min}m` }
+      : null,
+    w?.volume != null
+      ? { label: "Volume", value: `${w.volume.toLocaleString()} lb` }
+      : null,
+    w?.streak != null ? { label: "Streak", value: String(w.streak) } : null,
+  ].filter(Boolean) as { label: string; value: string }[];
+
+  const workoutCardInner = w ? (
+    <>
+      <View style={styles.workoutHead}>
+        <View
+          style={[
+            styles.workoutIconWrap,
+            isWinsFeed ? styles.workoutIconWrapDone : null,
+          ]}
+        >
+          <Ionicons
+            name={isWinsFeed ? "checkmark" : "barbell"}
+            size={13}
+            color={theme.colors.primary}
+          />
+        </View>
+        <Text style={styles.workoutTitle} numberOfLines={1}>
+          {w.title ?? "Workout"}
+        </Text>
+        {canStart ? (
+          <View style={styles.workoutStartPill}>
+            {starting ? (
+              <ActivityIndicator color={theme.colors.primary} size="small" />
+            ) : (
+              <>
+                <Text style={styles.workoutStartLabel}>{startLabel}</Text>
+                <Ionicons
+                  name="chevron-forward"
+                  size={12}
+                  color={theme.colors.primary}
+                />
+              </>
+            )}
+          </View>
+        ) : isWinsFeed ? (
+          <View style={styles.workoutDonePill}>
+            <Text style={styles.workoutDoneLabel}>Just finished</Text>
+          </View>
+        ) : null}
+      </View>
+
+      {stats.length > 0 ? (
+        <View
+          style={[
+            styles.workoutStats,
+            stats.length === 1 ? styles.workoutStatsSingle : null,
+          ]}
+        >
+          {stats.map((stat, i) => (
+            <View
+              key={stat.label}
+              style={[
+                styles.workoutStat,
+                stats.length > 1 ? styles.workoutStatFlex : null,
+                stats.length > 1 && i < stats.length - 1
+                  ? styles.workoutStatDivider
+                  : null,
+              ]}
+            >
+              <Text style={styles.workoutStatValue} numberOfLines={1}>
+                {stat.value}
+              </Text>
+              <Text style={styles.workoutStatLabel}>{stat.label}</Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+
+          {w.pr ? (
+            <View style={styles.workoutPrRow}>
+              <View style={styles.workoutPrBadge}>
+                <Text style={styles.workoutPrBadgeText}>PR</Text>
+              </View>
+              <Text style={styles.workoutPrText} numberOfLines={1}>
+                {w.pr.replace(/\u00d7/g, "x")}
+              </Text>
+            </View>
+          ) : null}
+    </>
+  ) : null;
+
   return (
     <View style={[styles.card, post.pinned && styles.cardPinned]}>
       <View style={styles.cardHead}>
@@ -376,13 +499,20 @@ function PostCard({
               {post.author.name}
             </Text>
             {post.author.verified ? (
-              <Ionicons name="checkmark-circle" size={14} color={theme.colors.coachAccent} />
+              <Ionicons
+                name="checkmark-circle"
+                size={13}
+                color={theme.colors.coachAccent}
+              />
             ) : null}
+            <Text style={styles.metaDot}>·</Text>
+            <Text style={styles.metaTime}>{timeAgo(post.created_at)}</Text>
           </View>
-          <Text style={styles.metaLine} numberOfLines={1}>
-            {post.author.handle ? `@${post.author.handle} · ` : ""}
-            {timeAgo(post.created_at)}
-          </Text>
+          {post.author.handle ? (
+            <Text style={styles.metaHandle} numberOfLines={1}>
+              @{post.author.handle}
+            </Text>
+          ) : null}
         </View>
       </View>
 
@@ -393,69 +523,44 @@ function PostCard({
         </View>
       ) : null}
 
-      {post.body ? <Text style={styles.body}>{post.body}</Text> : null}
+      {isWinsFeed && w ? (
+        <Text style={styles.winCongrats}>{winCongratsLine(post)}</Text>
+      ) : !isWinsFeed && post.body ? (
+        <Text style={styles.body}>{post.body}</Text>
+      ) : null}
 
       {w ? (
-        <Pressable
-          accessibilityRole={canStart ? "button" : undefined}
-          accessibilityHint={canStart ? "Opens this workout so you can do it" : undefined}
-          accessibilityLabel={
-            canStart ? `${startLabel} ${w.title ?? "workout"}` : undefined
-          }
-          disabled={!canStart || starting}
-          onPress={handleStart}
-          style={({ pressed }) => [
-            styles.workoutCard,
-            canStart && pressed ? styles.workoutCardPressed : null,
-          ]}
-        >
-          <View style={styles.workoutHead}>
-            <Ionicons name="barbell" size={14} color={theme.colors.primary} />
-            <Text style={styles.workoutTitle}>{w.title ?? "Workout"}</Text>
-            {canStart ? (
-              <View style={styles.workoutStartPill}>
-                {starting ? (
-                  <ActivityIndicator color={theme.colors.primary} size="small" />
-                ) : (
-                  <>
-                    <Text style={styles.workoutStartLabel}>{startLabel}</Text>
-                    <Ionicons name="chevron-forward" size={12} color={theme.colors.primary} />
-                  </>
-                )}
-              </View>
-            ) : null}
+        canStart ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityHint={
+              isWinsFeed
+                ? "Starts this finished workout so you can try it"
+                : "Opens this workout so you can do it"
+            }
+            accessibilityLabel={`${startLabel} ${w.title ?? "workout"}`}
+            disabled={starting}
+            onPress={handleStart}
+            style={({ pressed }) => [
+              styles.workoutCard,
+              pressed ? styles.workoutCardPressed : null,
+            ]}
+          >
+            {workoutCardInner}
+          </Pressable>
+        ) : (
+          <View
+            accessibilityLabel={
+              isWinsFeed
+                ? `${winCongratsLine(post)}: ${w.title ?? "workout"}`
+                : undefined
+            }
+            style={styles.workoutCard}
+          >
+            {workoutCardInner}
           </View>
-          <View style={styles.workoutStats}>
-            {w.duration_min != null ? (
-              <WorkoutStat label="Duration" value={`${w.duration_min}m`} styles={styles} />
-            ) : null}
-            {w.volume != null ? (
-              <WorkoutStat label="Volume" value={`${w.volume.toLocaleString()} lb`} styles={styles} />
-            ) : null}
-            {w.streak != null ? (
-              <WorkoutStat label="Streak" value={String(w.streak)} styles={styles} />
-            ) : null}
-            {w.pr ? <WorkoutStat label="PR" value={w.pr} styles={styles} /> : null}
-          </View>
-        </Pressable>
+        )
       ) : null}
-    </View>
-  );
-}
-
-function WorkoutStat({
-  label,
-  value,
-  styles,
-}: {
-  label: string;
-  value: string;
-  styles: ReturnType<typeof createStyles>;
-}) {
-  return (
-    <View style={styles.workoutStat}>
-      <Text style={styles.workoutStatValue}>{value}</Text>
-      <Text style={styles.workoutStatLabel}>{label}</Text>
     </View>
   );
 }
@@ -472,17 +577,15 @@ function GettingStartedCard({
   onUpgrade: () => void;
 }) {
   const rules = [
-    "Follow General for FitFo updates and training talk.",
     "Wins celebrate automatically from your training: PRs, streaks, and big sessions.",
-    "Tap a workout card to do the same session.",
     "Community posts are not medical advice.",
   ];
   return (
     <View style={styles.guideCard}>
       <Text style={styles.guideTitle}>Welcome to the community 👋</Text>
       <Text style={styles.guideBody}>
-        A free space to follow FitFo, cheer wins, and stay consistent together.
-        Member posting isn&apos;t open yet.
+        A free space to cheer wins and stay consistent together. Member posting
+        isn&apos;t open yet.
       </Text>
       {rules.map((r) => (
         <View key={r} style={styles.guideRow}>
@@ -538,14 +641,14 @@ function UpgradeSheet({
   onClose: () => void;
   onCheckout: () => void;
 }) {
-  const deviceInsets = useScreenInsets();
+  const insets = useSafeAreaInsets();
   const { catalog } = useCoachingCoaches();
   const topCoachName = useMemo(
     () => largestCoachCommunityName(catalog),
     [catalog],
   );
   const benefits = useMemo(() => paidBenefits(topCoachName), [topCoachName]);
-  const sheetBottomPadding = Math.max(deviceInsets.bottom, 12) + 8;
+  const sheetBottomPadding = Math.max(insets.bottom, 12) + 8;
 
   return (
     <FitFoModal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
@@ -599,8 +702,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flexDirection: "row",
       alignItems: "center",
       paddingHorizontal: 8,
-      paddingBottom: 4,
-      paddingTop: 2,
+      paddingBottom: 6,
     },
     headerBtn: {
       width: 40,
@@ -636,8 +738,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "center",
       justifyContent: "center",
       paddingHorizontal: 4,
-      paddingTop: 10,
-      paddingBottom: 10,
+      paddingTop: 12,
+      paddingBottom: 11,
       borderBottomWidth: 2,
       borderBottomColor: "transparent",
     },
@@ -645,16 +747,19 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     tabText: {
       color: theme.colors.textMuted,
       fontFamily: F.semiBold,
-      fontSize: 13,
+      fontSize: 13.5,
       textAlign: "center",
+      letterSpacing: -0.2,
     },
     tabTextActive: { color: theme.colors.textPrimary },
     // Feed
     loading: { flex: 1, alignItems: "center", justifyContent: "center" },
-    feed: { paddingTop: 4, paddingBottom: 48 },
+    feedList: { flex: 1 },
+    feed: { paddingTop: 8, flexGrow: 1 },
+    feedEmpty: { flexGrow: 1, justifyContent: "center" },
     card: {
       paddingHorizontal: 16,
-      paddingVertical: 14,
+      paddingVertical: 16,
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: theme.colors.borderSoft,
     },
@@ -663,10 +768,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderLeftColor: theme.colors.primary,
       paddingLeft: 14,
     },
-    cardHead: { flexDirection: "row", alignItems: "center", gap: 10 },
-    avatar: { width: 36, height: 36, borderRadius: 18 },
+    cardHead: { flexDirection: "row", alignItems: "center", gap: 11 },
+    avatar: { width: 38, height: 38, borderRadius: 19 },
     avatarFallback: {
-      backgroundColor: theme.colors.surfaceMuted,
+      backgroundColor: theme.colors.surfaceStrong,
       alignItems: "center",
       justifyContent: "center",
     },
@@ -675,26 +780,43 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: F.bold,
       fontSize: 14,
     },
-    cardHeadText: { flex: 1 },
-    nameRow: { flexDirection: "row", alignItems: "center", gap: 5, flexWrap: "wrap" },
+    cardHeadText: { flex: 1, minWidth: 0 },
+    nameRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 5,
+      minWidth: 0,
+    },
     authorName: {
       color: theme.colors.textPrimary,
       fontFamily: F.bold,
-      fontSize: 14,
+      fontSize: 14.5,
       flexShrink: 1,
+      letterSpacing: -0.2,
     },
-    metaLine: {
+    metaDot: {
       color: theme.colors.textMuted,
       fontFamily: F.medium,
       fontSize: 12,
-      marginTop: 1,
+    },
+    metaTime: {
+      color: theme.colors.textMuted,
+      fontFamily: F.medium,
+      fontSize: 12,
+      flexShrink: 0,
+    },
+    metaHandle: {
+      color: theme.colors.textMuted,
+      fontFamily: F.medium,
+      fontSize: 12,
+      marginTop: 2,
     },
     answeredBadge: {
       flexDirection: "row",
       alignItems: "center",
       gap: 4,
       alignSelf: "flex-start",
-      marginTop: 8,
+      marginTop: 10,
     },
     answeredText: {
       color: theme.colors.success,
@@ -706,61 +828,170 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: F.regular,
       fontSize: 15,
       lineHeight: 22,
-      marginTop: 8,
+      marginTop: 10,
+      letterSpacing: -0.1,
+    },
+    winCongrats: {
+      color: theme.colors.textPrimary,
+      fontFamily: F.semiBold,
+      fontSize: 15,
+      lineHeight: 21,
+      marginTop: 10,
+      letterSpacing: -0.2,
     },
     // Workout attach card
     workoutCard: {
-      marginTop: 10,
-      borderRadius: theme.radii.medium,
-      backgroundColor: theme.colors.surfaceMuted,
-      padding: 12,
+      marginTop: 12,
+      borderRadius: 16,
+      backgroundColor: theme.colors.surface,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: theme.colors.borderSoft,
+      paddingHorizontal: 14,
+      paddingTop: 12,
+      paddingBottom: 12,
+      overflow: "hidden",
     },
     workoutCardPressed: {
-      opacity: 0.88,
+      opacity: 0.9,
     },
-    workoutHead: { flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 10 },
+    workoutHead: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+    },
+    workoutIconWrap: {
+      width: 26,
+      height: 26,
+      borderRadius: 8,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: theme.colors.coachAccentSoft,
+    },
+    workoutIconWrapDone: {
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.18)"
+          : "rgba(71, 88, 240, 0.12)",
+    },
     workoutTitle: {
       color: theme.colors.textPrimary,
-      fontFamily: F.bold,
+      fontFamily: F.semiBold,
       fontSize: 13.5,
       flex: 1,
+      letterSpacing: -0.2,
     },
     workoutStartPill: {
       alignItems: "center",
       flexDirection: "row",
-      gap: 2,
-      marginLeft: "auto",
+      gap: 1,
+      flexShrink: 0,
+      marginLeft: 4,
     },
     workoutStartLabel: {
       color: theme.colors.primary,
       fontFamily: F.bold,
-      fontSize: 12,
+      fontSize: 12.5,
+      letterSpacing: -0.1,
     },
-    workoutStats: { flexDirection: "row", flexWrap: "wrap", gap: 18 },
-    workoutStat: {},
+    workoutDonePill: {
+      flexShrink: 0,
+      marginLeft: 4,
+      paddingHorizontal: 8,
+      paddingVertical: 4,
+      borderRadius: 8,
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(255, 111, 34, 0.14)"
+          : "rgba(71, 88, 240, 0.1)",
+    },
+    workoutDoneLabel: {
+      color: theme.colors.primary,
+      fontFamily: F.bold,
+      fontSize: 11.5,
+      letterSpacing: -0.1,
+    },
+    workoutStats: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      marginTop: 12,
+      paddingTop: 12,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: theme.colors.borderSoft,
+      gap: 0,
+    },
+    workoutStatsSingle: {
+      gap: 0,
+    },
+    workoutStat: {
+      minWidth: 0,
+      paddingRight: 8,
+    },
+    workoutStatFlex: {
+      flex: 1,
+    },
+    workoutStatDivider: {
+      borderRightWidth: StyleSheet.hairlineWidth,
+      borderRightColor: theme.colors.borderSoft,
+      marginRight: 8,
+    },
     workoutStatValue: {
       color: theme.colors.textPrimary,
       fontFamily: F.bold,
       fontSize: 15,
       fontVariant: ["tabular-nums"],
+      letterSpacing: -0.3,
     },
     workoutStatLabel: {
       color: theme.colors.textMuted,
       fontFamily: F.medium,
       fontSize: 11,
-      marginTop: 1,
+      marginTop: 2,
+    },
+    workoutPrRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      marginTop: 12,
+      paddingTop: 11,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: theme.colors.borderSoft,
+    },
+    workoutPrBadge: {
+      paddingHorizontal: 6,
+      paddingVertical: 3,
+      borderRadius: 5,
+      backgroundColor: theme.colors.coachAccentSoft,
+    },
+    workoutPrBadgeText: {
+      color: theme.colors.primary,
+      fontFamily: F.black,
+      fontSize: 10,
+      letterSpacing: 0.6,
+    },
+    workoutPrText: {
+      flex: 1,
+      color: theme.colors.textSecondary,
+      fontFamily: F.semiBold,
+      fontSize: 13,
+      letterSpacing: -0.2,
     },
     // Getting started
     guideCard: {
+      marginHorizontal: 16,
+      marginTop: 8,
+      marginBottom: 12,
       paddingHorizontal: 16,
       paddingVertical: 18,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: theme.colors.borderSoft,
+      borderRadius: 16,
+      backgroundColor: theme.colors.surface,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: theme.colors.borderSoft,
     },
     guideTitle: {
       color: theme.colors.textPrimary,
       fontFamily: F.display,
       fontSize: 20,
+      letterSpacing: -0.3,
     },
     guideBody: {
       color: theme.colors.textSecondary,
@@ -769,12 +1000,13 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       lineHeight: 21,
       marginTop: 8,
     },
-    guideRow: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 10 },
+    guideRow: { flexDirection: "row", alignItems: "flex-start", gap: 8, marginTop: 10 },
     guideRowText: {
       flex: 1,
       color: theme.colors.textPrimary,
       fontFamily: F.medium,
       fontSize: 14,
+      lineHeight: 20,
     },
     guideDivider: {
       height: StyleSheet.hairlineWidth,
@@ -785,6 +1017,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       color: theme.colors.textPrimary,
       fontFamily: F.bold,
       fontSize: 15,
+      letterSpacing: -0.2,
     },
     guideCta: {
       flexDirection: "row",
@@ -793,7 +1026,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       gap: 8,
       marginTop: 14,
       paddingVertical: 13,
-      borderRadius: 999,
+      borderRadius: 14,
       backgroundColor: theme.colors.primary,
     },
     guideCtaText: { color: "#FFFFFF", fontFamily: F.bold, fontSize: 14 },

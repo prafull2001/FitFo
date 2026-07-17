@@ -107,3 +107,34 @@ def decode_password_reset_token(token: str) -> dict[str, Any]:
     if not isinstance(email, str) or not email.strip():
         raise InvalidAccessTokenError("Invalid reset link.")
     return payload
+
+
+# WHOOP OAuth "state": a short-lived signed token that binds the WHOOP consent
+# redirect back to the FitFo profile that started it. The callback is a public
+# URL, so signing state prevents CSRF and cross-account linking.
+_WHOOP_STATE_TTL_SECONDS = 60 * 10
+
+
+def create_whoop_state_token(*, subject: str) -> str:
+    now = datetime.now(timezone.utc)
+    payload = {
+        "sub": subject,
+        "purpose": "whoop_oauth_state",
+        "iat": now,
+        "exp": now + timedelta(seconds=_WHOOP_STATE_TTL_SECONDS),
+    }
+    return jwt.encode(payload, _jwt_secret(), algorithm="HS256")
+
+
+def decode_whoop_state_token(token: str) -> dict[str, Any]:
+    try:
+        payload = jwt.decode(token, _jwt_secret(), algorithms=["HS256"])
+    except InvalidTokenError as exc:
+        raise InvalidAccessTokenError("Invalid or expired WHOOP state.") from exc
+
+    if payload.get("purpose") != "whoop_oauth_state":
+        raise InvalidAccessTokenError("Invalid WHOOP state.")
+    subject = payload.get("sub")
+    if not isinstance(subject, str) or not subject.strip():
+        raise InvalidAccessTokenError("Invalid WHOOP state.")
+    return payload

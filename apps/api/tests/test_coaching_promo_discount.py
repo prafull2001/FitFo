@@ -52,6 +52,46 @@ def test_resolve_discount_for_checkout_happy_path():
     assert resolved["stripe_coupon_id"] == "fitfo_coach_pct20_once"
 
 
+def test_preview_discount_for_landing_skips_stripe():
+    row = {
+        "id": "promo-1",
+        "coach_id": "coach-1",
+        "code": "JESSE20",
+        "kind": "discount",
+        "discount_pct": 20,
+        "discount_duration_months": 1,
+        "max_uses": None,
+        "used_count": 0,
+        "active": True,
+        "expires_at": None,
+        "stripe_coupon_id": None,
+    }
+    fake_result = MagicMock()
+    fake_result.data = [row]
+    query = MagicMock()
+    query.select.return_value = query
+    query.eq.return_value = query
+    query.limit.return_value = query
+    query.execute.return_value = fake_result
+    supa = MagicMock()
+    supa.table.return_value = query
+
+    with (
+        patch("app.services.coaching_promo.get_coaching_supabase", return_value=supa),
+        patch("app.services.coaching_promo.stripe_billing") as stripe,
+    ):
+        from app.services.coaching_promo import preview_discount_for_landing
+
+        preview = preview_discount_for_landing("coach-1", "jesse20")
+
+    assert preview == {
+        "code": "JESSE20",
+        "discount_pct": 20,
+        "discount_duration_months": 1,
+    }
+    stripe.ensure_coach_discount_coupon.assert_not_called()
+
+
 def test_resolve_discount_inactive():
     row = {
         "id": "promo-1",

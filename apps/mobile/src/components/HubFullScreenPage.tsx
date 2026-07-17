@@ -106,6 +106,7 @@ function SwipeBackArea({
 
 const styles = StyleSheet.create({
   shell: {
+    flex: 1,
     zIndex: 30,
   },
   swipeArea: {

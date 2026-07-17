@@ -884,6 +884,35 @@ def get_presale_stats(handle: str) -> Optional[Dict[str, Any]]:
     }
 
 
+def preview_landing_discount(handle: str, code: str) -> Optional[Dict[str, Any]]:
+    """Resolve a ?discount= code for landing-page price UI (no Stripe writes)."""
+    from app.services import coaching_promo
+
+    explicit = (handle or "").strip().lower()
+    if not explicit or not _HANDLE_RE.match(explicit):
+        return None
+
+    supa = get_coaching_supabase()
+    coach = _first_row(
+        supa.table("coaching_coaches")
+        .select("id")
+        .eq("handle", explicit)
+        .eq("active", True)
+        .limit(1)
+        .execute()
+    )
+    if coach is None:
+        return None
+
+    preview = coaching_promo.preview_discount_for_landing(str(coach["id"]), code)
+    if not preview:
+        return None
+    return {
+        "handle": explicit,
+        **preview,
+    }
+
+
 _PRESALE_LEAD_SELECT_BASE = (
     "id, name, phone, email, source, notified_at, email_notified_at, created_at"
 )

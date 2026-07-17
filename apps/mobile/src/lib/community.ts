@@ -12,7 +12,7 @@ import { getApiBaseUrl } from "./api";
 /** ISO timestamp of the last time the user opened the community feed. */
 const COMMUNITY_LAST_SEEN_KEY = "fitfo.community.lastSeenAt";
 /** Channels that contribute to the home FAB unread badge. */
-const UNREAD_CHANNELS: ChannelKey[] = ["general", "wins"];
+const UNREAD_CHANNELS: ChannelKey[] = ["wins"];
 /** First-open fallback window when the user has never opened community. */
 const FIRST_OPEN_LOOKBACK_MS = 14 * 24 * 60 * 60 * 1000;
 
@@ -88,6 +88,44 @@ export interface CommunityPost {
   my_reactions: ReactionKind[];
   comment_count: number;
   created_at: string;
+}
+
+/**
+ * Collapse legacy duplicate Wins cards (PR + streak for the same session)
+ * into a single post. Prefers the PR card when both exist.
+ */
+export function dedupeWinsFeedPosts(posts: CommunityPost[]): CommunityPost[] {
+  const byWorkout = new Map<string, CommunityPost[]>();
+  for (const post of posts) {
+    const workoutId = post.workout_summary?.completed_workout_id?.trim();
+    if (!workoutId) {
+      continue;
+    }
+    const group = byWorkout.get(workoutId) ?? [];
+    group.push(post);
+    byWorkout.set(workoutId, group);
+  }
+
+  const emitted = new Set<string>();
+  const out: CommunityPost[] = [];
+  for (const post of posts) {
+    const workoutId = post.workout_summary?.completed_workout_id?.trim();
+    if (!workoutId) {
+      out.push(post);
+      continue;
+    }
+    if (emitted.has(workoutId)) {
+      continue;
+    }
+    emitted.add(workoutId);
+    const group = byWorkout.get(workoutId) ?? [post];
+    const best =
+      group.find((row) => row.kind === "pr") ||
+      group.find((row) => Boolean(row.workout_summary?.pr)) ||
+      group[0];
+    out.push(best);
+  }
+  return out;
 }
 
 export interface CommunityChannel {

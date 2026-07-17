@@ -212,14 +212,12 @@ def _format_pr_chip(pr: Dict[str, Any]) -> str:
     unit = pr.get("weight_unit") or "lb"
     weight = pr.get("display_weight") or 0
     if unit == "kg":
-        weight_s = str(round(float(weight) * 10) / 10)
-        unit_s = "kg"
+        weight_s = f"{round(float(weight) * 10) / 10}kg"
     else:
-        weight_s = str(int(round(float(weight))))
-        unit_s = ""
+        weight_s = f"{int(round(float(weight)))} lb"
     reps = int(pr.get("reps") or 0)
-    reps_s = f" ×{reps}" if reps > 0 else ""
-    return f"{pr['exercise_name']} {weight_s}{unit_s}{reps_s}".strip()
+    reps_s = f" x {reps}" if reps > 0 else ""
+    return f"{pr['exercise_name']} {weight_s}{reps_s}".strip()
 
 
 def _build_pr_body(prs: List[Dict[str, Any]]) -> str:
@@ -232,7 +230,7 @@ def _build_pr_body(prs: List[Dict[str, Any]]) -> str:
         else:
             weight_s = f"{int(round(float(weight)))} lb"
         reps = int(pr.get("reps") or 0)
-        reps_s = f" × {reps}" if reps > 0 else ""
+        reps_s = f" x {reps}" if reps > 0 else ""
         return f"New PR: {pr['exercise_name']} {weight_s}{reps_s}".strip()
 
     lines = [f"{len(prs)} new PRs 💪"]
@@ -244,7 +242,7 @@ def _build_pr_body(prs: List[Dict[str, Any]]) -> str:
         else:
             weight_s = f"{int(round(float(weight)))} lb"
         reps = int(pr.get("reps") or 0)
-        reps_s = f" × {reps}" if reps > 0 else ""
+        reps_s = f" x {reps}" if reps > 0 else ""
         lines.append(f"• {pr['exercise_name']}: {weight_s}{reps_s}")
     return "\n".join(lines)
 
@@ -347,6 +345,7 @@ def _post_community_wins(profile_id: str, completed_workout: Dict[str, Any]) -> 
     streak_milestone = streak_days if streak_days in STREAK_MILESTONES else None
     volume = workout_volume_lbs(exercises)
 
+    posted_workout_win = False
     if weight_prs or volume_win:
         if weight_prs:
             kind = "pr"
@@ -370,8 +369,10 @@ def _post_community_wins(profile_id: str, completed_workout: Dict[str, Any]) -> 
                 ),
                 seed_key=f"auto_win:{profile_id}:{workout_id}",
             )
+            posted_workout_win = True
 
-    if streak_milestone is not None:
+    # One card per session: streak lives on the PR/volume post when both fire.
+    if streak_milestone is not None and not posted_workout_win:
         if streak_milestone == 3:
             body = "3-day streak. Showing up is the hard part — keep stacking days."
         else:

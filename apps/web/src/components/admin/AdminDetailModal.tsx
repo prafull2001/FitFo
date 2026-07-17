@@ -48,7 +48,7 @@ export function AdminDetailModal({
     >
       <div
         className={`flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-2xl border border-border-soft bg-surface shadow-2xl sm:rounded-2xl ${
-          wide ? "max-w-4xl" : "max-w-2xl"
+          wide ? "max-w-6xl lg:max-w-7xl" : "max-w-2xl"
         }`}
         onClick={(e) => e.stopPropagation()}
       >

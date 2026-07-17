@@ -36,8 +36,9 @@ function formatPrChip(detail: SessionWeightPrDetail): string {
     unit === "kg"
       ? Math.round(detail.displayWeight * 10) / 10
       : Math.round(detail.displayWeight);
-  const reps = detail.reps > 0 ? `×${detail.reps}` : "";
-  return `${detail.exerciseName} ${weight}${unit === "kg" ? "kg" : ""}${reps ? ` ${reps}` : ""}`.trim();
+  const weightLabel = unit === "kg" ? `${weight}kg` : `${weight} lb`;
+  const reps = detail.reps > 0 ? ` x ${detail.reps}` : "";
+  return `${detail.exerciseName} ${weightLabel}${reps}`.trim();
 }
 
 function buildPrBody(weightPrs: SessionWeightPrDetail[], repPrMessage: string | null): string {
@@ -56,7 +57,7 @@ function buildPrBody(weightPrs: SessionWeightPrDetail[], repPrMessage: string | 
         unit === "kg"
           ? Math.round(pr.displayWeight * 10) / 10
           : Math.round(pr.displayWeight);
-      const reps = pr.reps > 0 ? ` × ${pr.reps}` : "";
+      const reps = pr.reps > 0 ? ` x ${pr.reps}` : "";
       lines.push(`• ${pr.exerciseName}: ${weight} ${unit}${reps}`);
     }
   }
@@ -162,8 +163,8 @@ export type AutoCommunityWinInput = {
 
 /**
  * Detect PRs / notable wins / streak milestones from a finished session and
- * post to Wins. Streak milestones post independently of PRs so consistency
- * still shows up on big lift days.
+ * post to Wins. One session → one card: streak is folded into the PR/volume
+ * post when both fire (streak still posts alone on milestone-only days).
  * Returns the primary post kind when something was shared, otherwise null.
  */
 export async function shareSessionWinsToCommunity(
@@ -195,10 +196,14 @@ export async function shareSessionWinsToCommunity(
   const streakMilestone = STREAK_MILESTONES.has(input.streakDays)
     ? input.streakDays
     : null;
+  const streakKey =
+    streakMilestone != null
+      ? `streak.${utcDateKey()}.${streakMilestone}`
+      : null;
 
   let postedKind: PostKind | null = null;
 
-  // 1) PR / volume — once per workout.
+  // 1) PR / volume — once per workout (includes streak on the same card).
   if ((hasPr || volumeWin) && !(await alreadyPosted(workoutId))) {
     let kind: PostKind = "win";
     let body = "";
@@ -239,6 +244,10 @@ export async function shareSessionWinsToCommunity(
             : undefined,
         });
         await markPosted(workoutId);
+        // Don't also post a separate streak card for this milestone day.
+        if (streakKey) {
+          await markPosted(streakKey);
+        }
         postedKind = kind;
       } catch {
         // Feed may be unavailable — silent. Server auto-wins still run on save.
@@ -246,9 +255,8 @@ export async function shareSessionWinsToCommunity(
     }
   }
 
-  // 2) Streak milestone — independent of PRs (deduped per UTC day + length).
-  if (streakMilestone != null) {
-    const streakKey = `streak.${utcDateKey()}.${streakMilestone}`;
+  // 2) Streak-only — when this session had no PR/volume win to attach to.
+  if (streakMilestone != null && streakKey && postedKind == null) {
     if (!(await alreadyPosted(streakKey))) {
       const body =
         streakMilestone === 3
@@ -271,7 +279,7 @@ export async function shareSessionWinsToCommunity(
             : undefined,
         });
         await markPosted(streakKey);
-        if (postedKind == null) postedKind = "win";
+        postedKind = "win";
       } catch {
         // Feed may be unavailable — silent. Server auto-wins still run on save.
       }
