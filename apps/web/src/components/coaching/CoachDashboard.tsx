@@ -704,6 +704,45 @@ export function CoachDashboard() {
     [overview?.clients],
   );
 
+  const navigateDashboard = useCallback((next: DashboardView) => {
+    setSelected(null);
+    setSelectedLead(null);
+    setProfileInitialTab("overview");
+    setDrawerClient(null);
+    setView(next);
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      params.delete("client_id");
+      params.delete("tab");
+      params.set("view", viewToSearchParam(next));
+      const qs = params.toString();
+      window.history.replaceState(
+        null,
+        "",
+        `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`,
+      );
+    }
+  }, []);
+
+  const leaveClientProfile = useCallback(() => {
+    setSelected(null);
+    setSelectedLead(null);
+    setProfileInitialTab("overview");
+    setView("clients");
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      params.delete("client_id");
+      params.delete("tab");
+      params.set("view", viewToSearchParam("clients"));
+      const qs = params.toString();
+      window.history.replaceState(
+        null,
+        "",
+        `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`,
+      );
+    }
+  }, []);
+
   // ── Email + password gate ──────────────────────────────────────────────
   if (authPhase === "checking") {
     return (
@@ -875,45 +914,6 @@ export function CoachDashboard() {
       </div>
     </div>
   ) : null;
-
-  const navigateDashboard = useCallback((next: DashboardView) => {
-    setSelected(null);
-    setSelectedLead(null);
-    setProfileInitialTab("overview");
-    setDrawerClient(null);
-    setView(next);
-    if (typeof window !== "undefined") {
-      const params = new URLSearchParams(window.location.search);
-      params.delete("client_id");
-      params.delete("tab");
-      params.set("view", viewToSearchParam(next));
-      const qs = params.toString();
-      window.history.replaceState(
-        null,
-        "",
-        `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`,
-      );
-    }
-  }, []);
-
-  const leaveClientProfile = useCallback(() => {
-    setSelected(null);
-    setSelectedLead(null);
-    setProfileInitialTab("overview");
-    setView("clients");
-    if (typeof window !== "undefined") {
-      const params = new URLSearchParams(window.location.search);
-      params.delete("client_id");
-      params.delete("tab");
-      params.set("view", viewToSearchParam("clients"));
-      const qs = params.toString();
-      window.history.replaceState(
-        null,
-        "",
-        `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`,
-      );
-    }
-  }, []);
 
   return (
     <CoachDashboardShell

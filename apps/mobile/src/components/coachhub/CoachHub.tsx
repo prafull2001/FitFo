@@ -84,6 +84,9 @@ interface CoachHubProps {
   onProfileEmailSaved?: (email: string) => void;
   pendingChat?: { coachId: string; kind: CoachingChatKind } | null;
   onPendingChatHandled?: () => void;
+  username?: string | null;
+  onSaveUsername?: (username: string) => Promise<void>;
+  usernameChangedAt?: string | null;
   /**
    * "full" (default) keeps the legacy single-scroll hub (daily command center +
    * community). "coachTab" is the redesigned Coach destination: the daily block
@@ -127,6 +130,9 @@ export function CoachHub({
   onProfileEmailSaved,
   pendingChat = null,
   onPendingChatHandled,
+  username = null,
+  onSaveUsername,
+  usernameChangedAt = null,
   variant = "full",
 }: CoachHubProps) {
   const isCoachTab = variant === "coachTab";
@@ -649,6 +655,9 @@ export function CoachHub({
           coachName={coachName}
           themeMode={themeMode}
           onBack={goHub}
+          onSaveUsername={onSaveUsername}
+          username={username}
+          usernameChangedAt={usernameChangedAt}
         />
       </HubQuickAccessModal>
 

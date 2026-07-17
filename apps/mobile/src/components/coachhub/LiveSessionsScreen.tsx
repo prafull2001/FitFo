@@ -37,6 +37,9 @@ interface LiveSessionsScreenProps {
   coachName: string;
   themeMode: ThemeMode;
   onBack: () => void;
+  username?: string | null;
+  onSaveUsername?: (username: string) => Promise<void>;
+  usernameChangedAt?: string | null;
 }
 
 type LibraryTab = "live" | "library";
@@ -47,6 +50,9 @@ export function LiveSessionsScreen({
   coachName,
   themeMode,
   onBack,
+  username = null,
+  onSaveUsername,
+  usernameChangedAt = null,
 }: LiveSessionsScreenProps) {
   const theme = getTheme(themeMode);
   const s = createStyles(themeMode);
@@ -120,6 +126,9 @@ export function LiveSessionsScreen({
         themeMode={themeMode}
         onBack={() => setViewerSession(null)}
         isPublic={Boolean(viewerSession.is_public)}
+        onSaveUsername={onSaveUsername}
+        username={username}
+        usernameChangedAt={usernameChangedAt}
       />
     );
   }

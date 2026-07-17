@@ -26,7 +26,7 @@ import { FriendActionButtons } from "../components/friends/FriendActionButtons";
 import { getBrandAccent } from "../components/WorkoutCard";
 import { useChallenges } from "../hooks/useChallenges";
 import { useFriendRequests } from "../hooks/useFriendRequests";
-import { useLeaderboard, refreshStreakLeaderboard } from "../hooks/useLeaderboard";
+import { useLeaderboard } from "../hooks/useLeaderboard";
 import { fetchFriendsStreakLeaderboard, fetchReferralSummary, type ReferralSummary } from "../lib/api";
 import { formatElapsedDuration, formatLiveExerciseDetail, interpolateLiveElapsedSeconds } from "../lib/activeWorkoutPresence";
 import { resolveLiveHopInPreview } from "../lib/liveHopIn";
@@ -1486,9 +1486,8 @@ export function LeaderboardScreen({
 
   const { data, isLoading, error, refresh } = useLeaderboard(
     accessToken,
-    scope === "global" ? mode : "score",
+    scope === "global" ? mode : rankedMetric,
   );
-  const { data: scoreMeta } = useLeaderboard(accessToken, "score");
   const [friendsBoard, setFriendsBoard] = useState<LeaderboardResponse | null>(null);
   const [friendsBoardLoading, setFriendsBoardLoading] = useState(false);
   const [friendsBoardError, setFriendsBoardError] = useState<string | null>(null);
@@ -1544,9 +1543,7 @@ export function LeaderboardScreen({
       : null;
 
   const rankedBoard =
-    scope === "friends"
-      ? friendsBoard
-      : rankedData ?? (scoreMeta as LeaderboardResponse | null);
+    scope === "friends" ? friendsBoard : rankedData;
   const entries = rankedBoard?.entries ?? [];
   const pinnedUser = rankedBoard?.current_user_entry ?? null;
   const liveEntries = liveData?.entries ?? [];
@@ -1602,22 +1599,12 @@ export function LeaderboardScreen({
       topEntries,
     ],
   );
-  const totalUsers = Math.max(
-    0,
-    (scoreMeta as LeaderboardResponse | null)?.total_users ?? 0,
-  );
+  const totalUsers = Math.max(0, rankedBoard?.total_users ?? 0);
 
   const podiumOrder = useMemo(
     () => (showPodium ? [podium[1], podium[0], podium[2]] : []),
     [podium, showPodium],
   );
-
-  useEffect(() => {
-    if (!accessToken) {
-      return;
-    }
-    refreshStreakLeaderboard(accessToken);
-  }, [accessToken]);
 
   useEffect(() => {
     if (!accessToken) {
@@ -1647,7 +1634,10 @@ export function LeaderboardScreen({
     let cancelled = false;
     setFriendsBoardLoading(true);
     setFriendsBoardError(null);
-    void fetchFriendsStreakLeaderboard(accessToken, { limit: LEADERBOARD_DISPLAY_LIMIT })
+    void fetchFriendsStreakLeaderboard(accessToken, {
+      limit: LEADERBOARD_DISPLAY_LIMIT,
+      metric: rankedMetric,
+    })
       .then((result) => {
         if (!cancelled) {
           setFriendsBoard(result);
@@ -1668,14 +1658,17 @@ export function LeaderboardScreen({
     return () => {
       cancelled = true;
     };
-  }, [accessToken, scope, friends.length, incoming.length, scoreMeta]);
+  }, [accessToken, scope, friends.length, incoming.length, rankedMetric]);
 
   const refreshFriendsBoard = useCallback(() => {
     if (!accessToken || scope !== "friends") {
       return;
     }
     setFriendsBoardLoading(true);
-    void fetchFriendsStreakLeaderboard(accessToken, { limit: LEADERBOARD_DISPLAY_LIMIT })
+    void fetchFriendsStreakLeaderboard(accessToken, {
+      limit: LEADERBOARD_DISPLAY_LIMIT,
+      metric: rankedMetric,
+    })
       .then(setFriendsBoard)
       .catch((err) => {
         setFriendsBoardError(
@@ -1683,7 +1676,7 @@ export function LeaderboardScreen({
         );
       })
       .finally(() => setFriendsBoardLoading(false));
-  }, [accessToken, scope]);
+  }, [accessToken, rankedMetric, scope]);
 
   const handleFriendMutated = useCallback(() => {
     refreshFriends();
@@ -1744,11 +1737,14 @@ export function LeaderboardScreen({
   );
 
   useEffect(() => {
+    if (mode === "live") {
+      return;
+    }
     const intervalId = setInterval(() => {
-      refreshStreakLeaderboard(accessToken);
+      refresh();
     }, TOTAL_USERS_POLL_MS);
     return () => clearInterval(intervalId);
-  }, [accessToken]);
+  }, [mode, refresh]);
 
   useEffect(() => {
     if (mode !== "live") {

@@ -22,6 +22,7 @@ import {
 } from "../../lib/api";
 import { liveChatAuthorLabel } from "../../lib/liveChatDisplay";
 import { getTheme, type ThemeMode } from "../../theme";
+import { UsernameEditModal } from "../profile/UsernameEditModal";
 import { LinkifiedText } from "./LinkifiedText";
 
 interface LiveChatPanelProps {
@@ -33,10 +34,16 @@ interface LiveChatPanelProps {
   isPublic?: boolean;
   /** Fill remaining vertical space (viewer layout). */
   fill?: boolean;
+  /** Viewer username — required before posting. */
+  username?: string | null;
+  /** Persist a new username, then chat can continue. */
+  onSaveUsername?: (username: string) => Promise<void>;
+  usernameChangedAt?: string | null;
 }
 
 const REACTIONS = ["100", "Strong", "Lets go"];
 const STICK_THRESHOLD_PX = 80;
+const SEND_COOLDOWN_MS = 10_000;
 
 export function LiveChatPanel({
   accessToken,
@@ -45,18 +52,31 @@ export function LiveChatPanel({
   compact = false,
   isPublic = false,
   fill = false,
+  username = null,
+  onSaveUsername,
+  usernameChangedAt = null,
 }: LiveChatPanelProps) {
   const theme = getTheme(themeMode);
   const s = createStyles(themeMode);
   const listRef = useRef<FlatList<CoachingLiveChatMessage>>(null);
   /** Stay pinned to latest unless the viewer scrolls up to read history. */
   const stickToBottomRef = useRef(true);
+  const pendingSendRef = useRef<{
+    message: string;
+    messageType: "message" | "reaction";
+  } | null>(null);
+  const lastSentAtRef = useRef(0);
 
   const [messages, setMessages] = useState<CoachingLiveChatMessage[]>([]);
   const [text, setText] = useState("");
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [usernameModalOpen, setUsernameModalOpen] = useState(false);
+  const [cooldownSec, setCooldownSec] = useState(0);
+  const hasUsername = Boolean(username?.trim());
+  const requiresUsername = Boolean(onSaveUsername) && !hasUsername;
+  const onCooldown = cooldownSec > 0;
 
   const scrollToLatest = useCallback((animated = true) => {
     if (!stickToBottomRef.current) return;
@@ -109,27 +129,88 @@ export function LiveChatPanel({
     return () => clearTimeout(id);
   }, [messages.length, scrollToLatest]);
 
+  useEffect(() => {
+    const tick = () => {
+      const remainingMs = lastSentAtRef.current + SEND_COOLDOWN_MS - Date.now();
+      const next = remainingMs > 0 ? Math.ceil(remainingMs / 1000) : 0;
+      setCooldownSec((prev) => {
+        if (prev > 0 && next === 0) {
+          setError((err) =>
+            err === "Wait a few seconds before sending another message." ? null : err,
+          );
+        }
+        return next;
+      });
+    };
+    tick();
+    const id = setInterval(tick, 250);
+    return () => clearInterval(id);
+  }, []);
+
+  const deliver = useCallback(
+    async (message: string, messageType: "message" | "reaction") => {
+      setSending(true);
+      stickToBottomRef.current = true;
+      try {
+        const sent = isPublic
+          ? await sendPublicLiveChatMessage(
+              accessToken,
+              sessionId,
+              message,
+              messageType,
+            )
+          : await sendLiveChatMessage(accessToken, sessionId, message, messageType);
+        lastSentAtRef.current = Date.now();
+        setCooldownSec(Math.ceil(SEND_COOLDOWN_MS / 1000));
+        setMessages((prev) => [...prev, sent]);
+        if (messageType === "message") setText("");
+        setError(null);
+        setTimeout(() => scrollToLatest(true), 80);
+      } catch (err) {
+        if (err instanceof Error && /\bmuted\b/i.test(err.message)) {
+          setError("You’ve been muted by the coach and can’t post in this chat.");
+        } else if (
+          err instanceof Error &&
+          (/wait a few seconds/i.test(err.message) || /\b429\b/.test(err.message))
+        ) {
+          lastSentAtRef.current = Date.now();
+          setCooldownSec(Math.ceil(SEND_COOLDOWN_MS / 1000));
+          setError("Wait a few seconds before sending another message.");
+        } else {
+          setError(err instanceof Error ? err.message : "Could not send.");
+        }
+      } finally {
+        setSending(false);
+      }
+    },
+    [accessToken, isPublic, scrollToLatest, sessionId],
+  );
+
   const send = async (message: string, messageType: "message" | "reaction" = "message") => {
     const body = prepareChatContent(message);
     if (!body || sending) return;
-    setSending(true);
-    stickToBottomRef.current = true;
-    try {
-      const sent = isPublic
-        ? await sendPublicLiveChatMessage(accessToken, sessionId, body, messageType)
-        : await sendLiveChatMessage(accessToken, sessionId, body, messageType);
-      setMessages((prev) => [...prev, sent]);
-      if (messageType === "message") setText("");
-      setError(null);
-      setTimeout(() => scrollToLatest(true), 80);
-    } catch (err) {
-      if (err instanceof Error && /\bmuted\b/i.test(err.message)) {
-        setError("You’ve been muted by the coach and can’t post in this chat.");
-      } else {
-        setError(err instanceof Error ? err.message : "Could not send.");
-      }
-    } finally {
-      setSending(false);
+    if (requiresUsername) {
+      pendingSendRef.current = { message: body, messageType };
+      setUsernameModalOpen(true);
+      return;
+    }
+    const remainingMs = lastSentAtRef.current + SEND_COOLDOWN_MS - Date.now();
+    if (remainingMs > 0) {
+      setCooldownSec(Math.ceil(remainingMs / 1000));
+      setError("Wait a few seconds before sending another message.");
+      return;
+    }
+    await deliver(body, messageType);
+  };
+
+  const handleUsernameSaved = async (nextUsername: string) => {
+    if (!onSaveUsername) return;
+    await onSaveUsername(nextUsername);
+    const pending = pendingSendRef.current;
+    pendingSendRef.current = null;
+    // Send after username save; don't throw chat errors back as username failures.
+    if (pending) {
+      void deliver(pending.message, pending.messageType);
     }
   };
 
@@ -193,9 +274,9 @@ export function LiveChatPanel({
         {REACTIONS.map((reaction) => (
           <Pressable
             key={reaction}
-            disabled={sending}
+            disabled={sending || onCooldown}
             onPress={() => void send(reaction, "reaction")}
-            style={s.reactionButton}
+            style={[s.reactionButton, onCooldown ? s.reactionDisabled : null]}
           >
             <Text style={s.reactionText}>{reaction}</Text>
           </Pressable>
@@ -207,7 +288,13 @@ export function LiveChatPanel({
           systemFont
           value={text}
           onChangeText={setText}
-          placeholder="Message live chat"
+          placeholder={
+            requiresUsername
+              ? "Add a username to chat"
+              : onCooldown
+                ? `Wait ${cooldownSec}s…`
+                : "Message live chat"
+          }
           placeholderTextColor={theme.colors.textMuted}
           returnKeyType="send"
           onSubmitEditing={() => void send(text)}
@@ -215,17 +302,37 @@ export function LiveChatPanel({
           editable={!sending}
         />
         <Pressable
-          disabled={sending || !prepareChatContent(text)}
+          disabled={sending || onCooldown || !prepareChatContent(text)}
           onPress={() => void send(text)}
-          style={[s.send, sending || !prepareChatContent(text) ? s.sendDisabled : null]}
+          style={[
+            s.send,
+            sending || onCooldown || !prepareChatContent(text) ? s.sendDisabled : null,
+          ]}
         >
           {sending ? (
             <ActivityIndicator color="#fff" size="small" />
+          ) : onCooldown ? (
+            <Text style={s.cooldownText}>{cooldownSec}</Text>
           ) : (
             <Ionicons name="send" size={17} color="#fff" />
           )}
         </Pressable>
       </View>
+
+      {onSaveUsername ? (
+        <UsernameEditModal
+          caption="Pick a username so people know who’s chatting."
+          currentUsername={username}
+          onClose={() => {
+            pendingSendRef.current = null;
+            setUsernameModalOpen(false);
+          }}
+          onSave={handleUsernameSaved}
+          themeMode={themeMode}
+          usernameChangedAt={usernameChangedAt}
+          visible={usernameModalOpen}
+        />
+      ) : null}
     </View>
   );
 }
@@ -304,6 +411,7 @@ function createStyles(mode: ThemeMode) {
       paddingHorizontal: 12,
       backgroundColor: c.surfaceMuted,
     },
+    reactionDisabled: { opacity: 0.45 },
     reactionText: { fontFamily: F.bold, fontSize: 12, color: c.textSecondary },
     composer: { flexDirection: "row", alignItems: "center", gap: 10, padding: 12 },
     input: {
@@ -315,6 +423,7 @@ function createStyles(mode: ThemeMode) {
       fontSize: 14,
       color: c.textPrimary,
     },
+    cooldownText: { fontFamily: F.bold, fontSize: 13, color: "#fff" },
     send: {
       width: 44,
       height: 44,

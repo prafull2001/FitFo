@@ -55,6 +55,7 @@ function usernameHintText(
 }
 
 export function UsernameEditModal({
+  caption,
   currentUsername,
   onClose,
   onSave,
@@ -62,6 +63,8 @@ export function UsernameEditModal({
   usernameChangedAt = null,
   visible,
 }: {
+  /** Overrides the default “Unique · change once every 7 days” helper. */
+  caption?: string | null;
   currentUsername: string | null | undefined;
   onClose: () => void;
   onSave: (username: string) => Promise<void>;
@@ -180,7 +183,7 @@ export function UsernameEditModal({
               <Text style={styles.modalCaption}>
                 {isUsernameCooledDown
                   ? usernameCooldownMessage
-                  : "Unique · change once every 7 days"}
+                  : caption?.trim() || "Unique · change once every 7 days"}
               </Text>
             </View>
 

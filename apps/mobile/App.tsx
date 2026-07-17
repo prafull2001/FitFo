@@ -9579,6 +9579,9 @@ export default function App() {
             pendingCoachingChat={pendingCoachingChat}
             onPendingCoachingChatHandled={() => setPendingCoachingChat(null)}
             onOpenPublicLives={openPublicLives}
+            onSaveUsername={handleUpdateUsername}
+            username={currentUser.username ?? null}
+            usernameChangedAt={usernameChangedAt}
             hub={coachingHubPayload}
             hubLoading={coachingHubLoading}
             onRefetchHub={refetchCoachingHub}
@@ -9657,6 +9660,9 @@ export default function App() {
             onCoachingImmersiveChange={setCoachingHubImmersive}
             onboarding={currentUser.onboarding ?? null}
             themeMode={themeMode}
+            onSaveUsername={handleUpdateUsername}
+            username={currentUser.username ?? null}
+            usernameChangedAt={usernameChangedAt}
           />
         </View>
       );
@@ -10689,6 +10695,9 @@ export default function App() {
                       onBack={closePublicLives}
                       initialSessionId={pendingPublicLiveSessionId}
                       onInitialSessionConsumed={() => setPendingPublicLiveSessionId(null)}
+                      onSaveUsername={handleUpdateUsername}
+                      username={currentUser?.username ?? null}
+                      usernameChangedAt={usernameChangedAt}
                     />
                   </View>
                 ) : null}

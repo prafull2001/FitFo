@@ -604,11 +604,17 @@ class LiveServiceTests(unittest.TestCase):
 
 class LiveClientRouterTests(unittest.TestCase):
     def setUp(self):
+        from app.services.rate_limit import live_chat_limiter
+
         self.client = TestClient(app)
         app.dependency_overrides[require_profile_id] = lambda: "prof-1"
+        live_chat_limiter.reset()
 
     def tearDown(self):
+        from app.services.rate_limit import live_chat_limiter
+
         app.dependency_overrides.pop(require_profile_id, None)
+        live_chat_limiter.reset()
 
     def test_list_endpoint(self):
         with patch(
@@ -665,6 +671,20 @@ class LiveClientRouterTests(unittest.TestCase):
             )
         self.assertEqual(resp.status_code, 201)
         self.assertEqual(resp.json()["id"], "m1")
+
+    def test_chat_endpoint_rate_limited(self):
+        with patch(
+            "app.routers.coaching_live.coaching_live.send_chat_message",
+            return_value={"id": "m1", "message": "hi"},
+        ):
+            first = self.client.post(
+                "/coaching/client/live-sessions/s1/chat", json={"message": "hi"}
+            )
+            second = self.client.post(
+                "/coaching/client/live-sessions/s1/chat", json={"message": "again"}
+            )
+        self.assertEqual(first.status_code, 201)
+        self.assertEqual(second.status_code, 429)
 
 
 class LiveCoachRouterTests(unittest.TestCase):

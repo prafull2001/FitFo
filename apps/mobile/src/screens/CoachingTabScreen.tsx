@@ -64,6 +64,9 @@ interface CoachingTabScreenProps {
   onPendingCoachingChatHandled?: () => void;
   /** Opens the app-level public lives viewer (free streams, no entitlement). */
   onOpenPublicLives?: () => void;
+  username?: string | null;
+  onSaveUsername?: (username: string) => Promise<void>;
+  usernameChangedAt?: string | null;
   hub: CoachingHubResponse | null;
   hubLoading?: boolean;
   hubError?: string | null;
@@ -97,6 +100,9 @@ export function CoachingTabScreen({
   pendingCoachingChat = null,
   onPendingCoachingChatHandled,
   onOpenPublicLives,
+  username = null,
+  onSaveUsername,
+  usernameChangedAt = null,
   hub,
   hubLoading = false,
   hubError = null,
@@ -325,6 +331,9 @@ export function CoachingTabScreen({
         onProfileEmailSaved={onProfileEmailSaved}
         pendingChat={pendingCoachingChat}
         onPendingChatHandled={onPendingCoachingChatHandled}
+        onSaveUsername={onSaveUsername}
+        username={username}
+        usernameChangedAt={usernameChangedAt}
       />
     );
   };

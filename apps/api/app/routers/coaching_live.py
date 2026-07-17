@@ -8,15 +8,31 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
 from app.routers.deps import require_profile_id
 from app.services import coaching_live
 from app.services.coaching_db import SupabaseNotConfiguredError
 from app.services.coaching_live_mute import MutedError
+from app.services.rate_limit import live_chat_limiter
 
 router = APIRouter(prefix="/coaching/client", tags=["coaching-live"])
+
+_LIVE_CHAT_LIMIT = 1
+_LIVE_CHAT_WINDOW_SECONDS = 10.0
+
+
+def _enforce_live_chat_rate_limit(profile_id: str) -> None:
+    if not live_chat_limiter.check(
+        f"live_chat:{profile_id}",
+        limit=_LIVE_CHAT_LIMIT,
+        window_seconds=_LIVE_CHAT_WINDOW_SECONDS,
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Wait a few seconds before sending another message.",
+        )
 
 
 class AskQuestionRequest(BaseModel):
@@ -179,6 +195,7 @@ def send_public_live_chat(
     body: LiveChatMessageRequest,
     profile_id: str = Depends(require_profile_id),
 ) -> Dict[str, Any]:
+    _enforce_live_chat_rate_limit(profile_id)
     try:
         return coaching_live.send_public_chat_message(
             profile_id,
@@ -260,6 +277,7 @@ def send_live_chat(
     body: LiveChatMessageRequest,
     profile_id: str = Depends(require_profile_id),
 ) -> Dict[str, Any]:
+    _enforce_live_chat_rate_limit(profile_id)
     try:
         return coaching_live.send_chat_message(
             profile_id,

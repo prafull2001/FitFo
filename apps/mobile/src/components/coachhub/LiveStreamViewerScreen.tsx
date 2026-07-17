@@ -59,6 +59,9 @@ interface LiveStreamViewerScreenProps {
   onBack: () => void;
   /** Join via the public (no-entitlement) endpoints for a free public live. */
   isPublic?: boolean;
+  username?: string | null;
+  onSaveUsername?: (username: string) => Promise<void>;
+  usernameChangedAt?: string | null;
 }
 
 const LIVE_STATUS_POLL_MS = 10_000;
@@ -89,6 +92,9 @@ export function LiveStreamViewerScreen({
   themeMode,
   onBack,
   isPublic = false,
+  username = null,
+  onSaveUsername,
+  usernameChangedAt = null,
 }: LiveStreamViewerScreenProps) {
   const theme = getTheme(themeMode);
   const insets = useSafeAreaInsets();
@@ -466,6 +472,9 @@ export function LiveStreamViewerScreen({
               compact
               fill
               isPublic={usePublicEndpoints}
+              onSaveUsername={onSaveUsername}
+              username={username}
+              usernameChangedAt={usernameChangedAt}
             />
           </View>
         ) : (

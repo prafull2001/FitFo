@@ -1554,6 +1554,13 @@ def fetch_fitfo_score_weeks_for_users(
             out[uid].append(row)
         return out
     except Exception as exc:
+        # Large leaderboard pools (≈1000) must use the batch RPC. Per-user
+        # fallback would N+1 for minutes and leave the mobile Score tab spinning.
+        if len(unique) > 40:
+            raise RuntimeError(
+                "fitfo_score_weeks_for_users is required for score leaderboards. "
+                "Apply apps/api/sql/159_fitfo_score_weeks_batch.sql"
+            ) from exc
         _LOG.warning(
             "fitfo_score_weeks_for_users unavailable (%s); falling back per-user",
             exc,

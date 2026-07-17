@@ -60,3 +60,6 @@ coach_suggest_reply_limiter = RateLimiter()
 
 # Public find-account recovery lookups (anti-enumeration / scrape).
 find_account_limiter = RateLimiter()
+
+# Audience live-chat posts (1 message / 10s per viewer).
+live_chat_limiter = RateLimiter()

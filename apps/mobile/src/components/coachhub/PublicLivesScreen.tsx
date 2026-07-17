@@ -43,6 +43,9 @@ interface PublicLivesScreenProps {
   /** Deep link from push — open viewer immediately without waiting on the list. */
   initialSessionId?: string | null;
   onInitialSessionConsumed?: () => void;
+  username?: string | null;
+  onSaveUsername?: (username: string) => Promise<void>;
+  usernameChangedAt?: string | null;
 }
 
 export function PublicLivesScreen({
@@ -51,6 +54,9 @@ export function PublicLivesScreen({
   onBack,
   initialSessionId,
   onInitialSessionConsumed,
+  username = null,
+  onSaveUsername,
+  usernameChangedAt = null,
 }: PublicLivesScreenProps) {
   const theme = getTheme(themeMode);
   const shared = createCoachingPageStyles(theme);
@@ -116,6 +122,9 @@ export function PublicLivesScreen({
         themeMode={themeMode}
         onBack={() => setViewerSession(null)}
         isPublic
+        onSaveUsername={onSaveUsername}
+        username={username}
+        usernameChangedAt={usernameChangedAt}
       />
     );
   }

@@ -54,6 +54,9 @@ interface CoachingScreenProps {
   onCoachingImmersiveChange?: (immersive: boolean) => void;
   onboarding?: UserOnboarding | null;
   themeMode?: ThemeMode;
+  username?: string | null;
+  onSaveUsername?: (username: string) => Promise<void>;
+  usernameChangedAt?: string | null;
 }
 
 export function CoachingScreen({
@@ -71,6 +74,9 @@ export function CoachingScreen({
   onCoachingImmersiveChange,
   onboarding = null,
   themeMode = "dark",
+  username = null,
+  onSaveUsername,
+  usernameChangedAt = null,
 }: CoachingScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
   const theme = getTheme(themeMode);
@@ -240,6 +246,9 @@ export function CoachingScreen({
               }
             : undefined
         }
+        onSaveUsername={onSaveUsername}
+        username={username}
+        usernameChangedAt={usernameChangedAt}
       />
     );
   }

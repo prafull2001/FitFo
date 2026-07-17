@@ -20,6 +20,11 @@ type LeaderboardData =
   | { mode: "live"; data: LiveWorkoutLeaderboardResponse };
 
 const LEADERBOARD_RANKED_LIMIT = 10;
+/**
+ * Old clients cached 50-row boards. Anything above this is treated as stale and
+ * refetched — keep the threshold well above limit+showcase so we never loop.
+ */
+const LEADERBOARD_RANKED_CACHE_MAX = 40;
 /** Show everyone currently training, not just the top 10. */
 const LIVE_LEADERBOARD_LIMIT = 1000;
 
@@ -29,7 +34,7 @@ function isOversizedRankedCache(
   return (
     data != null &&
     "entries" in data &&
-    data.entries.length > LEADERBOARD_RANKED_LIMIT
+    data.entries.length > LEADERBOARD_RANKED_CACHE_MAX
   );
 }
 
