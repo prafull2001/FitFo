@@ -556,8 +556,11 @@ export function AuthLandingScreen({
     const from = previousIndexRef.current;
     const to = activeIndex;
     previousIndexRef.current = to;
-    // Welcome → auth (Log in) should land instantly, not scroll through onboarding.
-    const animated = !(from === 0 && to === AUTH_SLIDE_INDEX);
+    // Welcome ↔ auth (Log in / back) must jump instantly. Animated scroll across
+    // ~12 slides is unreliable with scrollEnabled={false} and can leave the
+    // pager stuck on the login slide after activeIndex already moved to 0.
+    const jumpDistance = Math.abs(from - to);
+    const animated = jumpDistance <= 1;
     const id = setTimeout(() => {
       scrollRef.current?.scrollTo({ x: to * width, animated });
     }, 0);
@@ -1019,6 +1022,7 @@ export function AuthLandingScreen({
 
     if (authMode === "login") {
       onSignupOnboardingFromLoginChange?.(false);
+      setEmailAuthStep("signin");
       goTo(0);
       return;
     }
@@ -1028,6 +1032,7 @@ export function AuthLandingScreen({
       return;
     }
 
+    setEmailAuthStep("signin");
     goTo(0);
   };
 
