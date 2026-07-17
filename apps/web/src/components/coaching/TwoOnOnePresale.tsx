@@ -65,6 +65,7 @@ const COACHES = [
 // concrete outcomes so the offer reads clearly.
 const INCLUDED = [
   "A custom training plan built by Jacob + Nuno",
+  "Nutrition tracking inside the FitFo app",
   "Form feedback and weekly adjustments",
   "Direct coaching support to keep you accountable",
 ] as const;

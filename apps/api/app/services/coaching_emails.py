@@ -717,28 +717,28 @@ def send_reservation_confirmation(
             _fitfo_body_html(
                 "<strong style=\"color:"
                 + _BRAND_TEXT
-                + ';">Join the presale lounge now</strong> — meet other founding members '
-                "and get ready before coaching opens."
+                + ';">Get early access now</strong> — enter your code in FitFo, '
+                "get in, and get started with other founding members today."
             )
             + _fitfo_body_html(
                 f'Your access code: <strong style="font-family:monospace;letter-spacing:0.12em;color:{_BRAND_TEXT};">{code_esc}</strong>'
             )
-            + _fitfo_cta(redeem_url, "Open FitFo & join")
+            + _fitfo_cta(redeem_url, "Get started in FitFo")
             + _fitfo_body_html(
                 "Or open the FitFo app, go to <strong>Coaching</strong>, and enter your code."
             )
         )
 
     html = _fitfo_email_shell(
-        eyebrow="Spot reserved",
-        title="You're on the list.",
+        eyebrow="Early access",
+        title="You're in. Get started.",
         body_html=(
             _fitfo_body_paragraph(
-                f"Your spot in {coach_esc}'s coaching group is reserved."
+                f"Early access to {coach_esc}'s coaching group is unlocked."
                 + (
-                    f" Coaching officially opens {when}."
+                    f" Full coaching officially opens {when}."
                     if when
-                    else " Coaching opens soon."
+                    else " Full coaching opens soon."
                 )
             )
             + charge_html
@@ -754,7 +754,7 @@ def send_reservation_confirmation(
     try:
         email_send.send_email(
             to=buyer_email,
-            subject=f"You're on the list — your spot with {coach_label} is reserved",
+            subject=f"Early access — get in now with {coach_label}",
             html=html,
             from_email=(coach.get("from_email") or None),
         )

@@ -14,13 +14,17 @@ const DEFAULT_GATEWAY_TIMEOUT_MS = 20_000;
 const AI_GATEWAY_TIMEOUT_MS = 120_000;
 
 function gatewayTimeoutMs(pathname: string): number {
-  const path = pathname.toLowerCase();
+  // Path segments are joined without a leading slash ("programs/generate").
+  const path = pathname.toLowerCase().replace(/^\/+/, "");
   if (
     path.includes("ai-edit") ||
-    path.includes("/programs/generate") ||
-    path.includes("/nutrition/generate") ||
-    path.includes("/plan-reviews/") && path.endsWith("/regenerate") ||
-    path.endsWith("/transcribe") ||
+    path === "programs/generate" ||
+    path.endsWith("/programs/generate") ||
+    path.includes("nutrition/generate") ||
+    (path.includes("plan-reviews/") && path.endsWith("/regenerate")) ||
+    path.endsWith("transcribe") ||
+    path.endsWith("/recording") ||
+    path.endsWith("/process-notes") ||
     // PDF client imports run an LLM extraction pass server-side.
     path.startsWith("migrations")
   ) {

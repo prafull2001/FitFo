@@ -74,6 +74,45 @@ class EntitlementHelperTests(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 svc.require_entitlement("prof-1", "coach-nope")  # no row
 
+    def test_require_entitlement_for_coach_group_accepts_duo_partner(self):
+        from app.services import coaching_entitlements as svc
+
+        with patch(
+            "app.services.coaching_entitlements.get_coaching_supabase", return_value=_db()
+        ):
+            with patch(
+                "app.services.coaching_entitlements._duo_partner_coach_ids",
+                return_value=["coach-1"],
+            ):
+                # Entitlement is under coach-1; hub opens chat as coach-2.
+                ent = svc.require_entitlement_for_coach_group("prof-1", "coach-2")
+        self.assertEqual(ent["id"], "ent-1")
+        self.assertEqual(ent["coach_id"], "coach-1")
+
+    def test_require_chat_access_direct_allows_community_member(self):
+        from app.services import coaching_entitlements as svc
+
+        with patch(
+            "app.services.coaching_entitlements.get_coaching_supabase", return_value=_db()
+        ):
+            with patch(
+                "app.services.coaching_entitlements.require_entitlement_for_coach_group",
+                side_effect=PermissionError("no_entitlement"),
+            ):
+                with patch(
+                    "app.services.coaching_entitlements.is_community_member_for_coach",
+                    return_value=True,
+                ):
+                    with patch(
+                        "app.services.coaching_client.ensure_client_for_coach",
+                        return_value={"id": "client-community"},
+                    ):
+                        ent = svc.require_chat_access(
+                            "prof-1", "coach-2", kind="direct"
+                        )
+        self.assertEqual(ent["client_id"], "client-community")
+        self.assertEqual(ent["coach_id"], "coach-2")
+
     @patch("app.services.coaching_entitlements.is_active_community_member", return_value=False)
     @patch("app.services.coaching_entitlements.get_active_entitlements")
     def test_can_view_community_leaderboard_allows_launch_entitlement(

@@ -25,6 +25,8 @@ interface WorkoutTopBarProps {
   done: number;
   total: number;
   isPaused: boolean;
+  /** Live bpm from the Apple Watch companion when reachable. */
+  watchHeartRateBpm?: number | null;
   onTogglePause: () => void;
   /** Leaves the workout for the hub without ending it (session stays alive). */
   onExit?: () => void;
@@ -46,6 +48,7 @@ export default function WorkoutTopBar({
   done,
   total,
   isPaused,
+  watchHeartRateBpm = null,
   onTogglePause,
   onExit,
   sourceUrl,
@@ -61,6 +64,11 @@ export default function WorkoutTopBar({
   const sourcePlatform = getImportSourcePlatform(sourceUrl);
   const sourceIconName = getImportSourceLinkIconName(sourcePlatform);
   const sourceIconColor = getImportSourceIconColor(sourcePlatform, C.textPrimary);
+  const statusLabel = isPaused ? "PAUSED" : "IN PROGRESS";
+  const heartRateLabel =
+    watchHeartRateBpm != null && watchHeartRateBpm > 0
+      ? ` · ${watchHeartRateBpm} BPM`
+      : "";
 
   return (
     <View style={styles.container}>
@@ -115,7 +123,7 @@ export default function WorkoutTopBar({
               accessibilityRole="button"
               accessibilityLabel="Work out with friends"
             >
-              <Ionicons color={C.textPrimary} name="people-outline" size={17} />
+              <Ionicons color={C.textPrimary} name="person-add-outline" size={17} />
             </Pressable>
           ) : null}
 
@@ -170,7 +178,8 @@ export default function WorkoutTopBar({
       <View style={styles.row2}>
         <View style={styles.row2Left}>
           <Text style={[styles.eyebrow, isPaused && styles.eyebrowPaused]}>
-            {formatClock(elapsed)} · {isPaused ? "PAUSED" : "IN PROGRESS"}
+            {formatClock(elapsed)}
+            {heartRateLabel} · {statusLabel}
           </Text>
           <Text style={styles.workoutTitle} numberOfLines={1}>
             {title}

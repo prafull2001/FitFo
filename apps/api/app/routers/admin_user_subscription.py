@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any, Dict, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.routers.admin_auth import require_admin_users_access
 from app.services import admin_user_subscription
@@ -19,15 +19,26 @@ class UserIdRequest(BaseModel):
 
 
 class GrantProRequest(BaseModel):
-    user_id: str = Field(..., min_length=1)
+    user_id: Optional[str] = Field(default=None, min_length=1)
+    username: Optional[str] = Field(default=None, min_length=1, max_length=80)
     days: int = Field(default=30, ge=1, le=3650)
+    # pass = permanent Pro (creator pass); bonus = timed Pro days
+    kind: Literal["pass", "bonus"] = "pass"
+
+    @model_validator(mode="after")
+    def _require_identity(self) -> "GrantProRequest":
+        if not (self.user_id or "").strip() and not (self.username or "").strip():
+            raise ValueError("user_id or username required")
+        return self
 
 
 def _http_error(exc: admin_user_subscription.AdminSubscriptionError) -> HTTPException:
     status_by_code = {
         "user_not_found": 404,
+        "user_required": 422,
         "revenuecat_not_configured": 503,
         "invalid_days": 422,
+        "invalid_kind": 422,
     }
     return HTTPException(
         status_code=status_by_code.get(exc.code, 400),
@@ -58,11 +69,15 @@ def restore_subscription(body: UserIdRequest) -> Dict[str, Any]:
 @router.post("/grant-pro", dependencies=[Depends(require_admin_users_access)])
 def grant_pro(body: GrantProRequest) -> Dict[str, Any]:
     try:
-        return admin_user_subscription.grant_pro_entitlement(
+        return admin_user_subscription.grant_pro(
             user_id=body.user_id,
+            username=body.username,
             days=body.days,
+            kind=body.kind,
         )
     except admin_user_subscription.AdminSubscriptionError as exc:
         raise _http_error(exc) from exc
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc

@@ -20,6 +20,7 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { EquipmentSelector } from "../components/EquipmentSelector";
 import { InstagramLookupPreview } from "../components/InstagramLookupPreview";
+import { ProfileAvatarCircle } from "../components/ProfileAvatarCircle";
 import { useInstagramLookup } from "../hooks/useInstagramLookup";
 import { useScreenTopInset } from "../lib/appInsets";
 import {
@@ -79,6 +80,8 @@ interface FitnessProfileScreenProps {
     handle: string,
     instagramStatus?: InstagramProfileStatus,
   ) => Promise<void>;
+  onManageProfilePhoto?: () => void;
+  isProfilePhotoBusy?: boolean;
   onUnitSystemChange?: (system: MeasurementUnitSystem) => void;
   themeMode?: ThemeMode;
   unitSystem?: MeasurementUnitSystem;
@@ -352,6 +355,8 @@ export function FitnessProfileScreen({
   onBack,
   onSave,
   onSaveInstagram,
+  onManageProfilePhoto,
+  isProfilePhotoBusy = false,
   onUnitSystemChange,
   themeMode = "dark",
   unitSystem = "imperial",
@@ -361,6 +366,17 @@ export function FitnessProfileScreen({
   const insets = useSafeAreaInsets();
   const topInset = useScreenTopInset(8);
   const bottomInset = Math.max(insets.bottom, Platform.OS === "ios" ? 10 : 8);
+  const avatarInitials = (
+    profile.full_name?.trim() ||
+    profile.username?.trim() ||
+    "Member"
+  )
+    .split(/\s+/)
+    .map((part) => part[0] || "")
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+  const hasProfilePhoto = Boolean(profile.avatar_url?.trim());
   const basePayload = useMemo(
     () => buildPayloadFromOnboarding(profile.onboarding),
     [profile.onboarding],
@@ -852,6 +868,58 @@ export function FitnessProfileScreen({
         <View style={styles.savedPill}>
           <Ionicons color={theme.colors.success} name="checkmark-circle" size={15} />
           <Text style={styles.savedPillText}>{saveNotice}</Text>
+        </View>
+      ) : null}
+
+      {onManageProfilePhoto ? (
+        <View style={styles.avatarSection}>
+          <View style={styles.avatarShell}>
+            <Pressable
+              accessibilityHint={
+                hasProfilePhoto
+                  ? "Choose a photo from your library or camera."
+                  : "Add a profile photo from your library or camera."
+              }
+              accessibilityLabel="Profile photo"
+              accessibilityRole="button"
+              disabled={isProfilePhotoBusy}
+              hitSlop={8}
+              onPress={onManageProfilePhoto}
+              style={({ pressed }) => [
+                styles.avatar,
+                pressed ? styles.avatarPressed : null,
+                isProfilePhotoBusy ? styles.avatarMuted : null,
+              ]}
+            >
+              <ProfileAvatarCircle
+                diameter={88}
+                fallbackInitials={avatarInitials || "F"}
+                initialsBackgroundColor={theme.colors.surfaceMuted}
+                initialsColor={theme.colors.textPrimary}
+                revision={profile.updated_at}
+                uri={profile.avatar_url}
+              />
+              {isProfilePhotoBusy ? (
+                <View style={styles.avatarBusyOverlay}>
+                  <ActivityIndicator color={theme.colors.surface} />
+                </View>
+              ) : null}
+            </Pressable>
+            {!isProfilePhotoBusy ? (
+              <View pointerEvents="none" style={styles.avatarEditBadge}>
+                <Ionicons color={theme.colors.surface} name="camera" size={13} />
+              </View>
+            ) : null}
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            disabled={isProfilePhotoBusy}
+            onPress={onManageProfilePhoto}
+          >
+            <Text style={styles.avatarActionLabel}>
+              {hasProfilePhoto ? "Change photo" : "Add photo"}
+            </Text>
+          </Pressable>
         </View>
       ) : null}
 
@@ -1564,6 +1632,59 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 12,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
+    },
+    avatarSection: {
+      alignItems: "center",
+      gap: 10,
+      paddingVertical: 8,
+    },
+    avatarShell: {
+      width: 88,
+      height: 88,
+      position: "relative",
+    },
+    avatar: {
+      width: 88,
+      height: 88,
+      borderRadius: 44,
+      alignItems: "center",
+      justifyContent: "center",
+      overflow: "hidden",
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: theme.colors.borderSoft,
+    },
+    avatarPressed: {
+      opacity: 0.9,
+      transform: [{ scale: 0.98 }],
+    },
+    avatarMuted: {
+      opacity: 0.82,
+    },
+    avatarBusyOverlay: {
+      ...StyleSheet.absoluteFillObject,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: "rgba(0,0,0,0.38)",
+      borderRadius: 999,
+    },
+    avatarEditBadge: {
+      position: "absolute",
+      right: 0,
+      bottom: 0,
+      width: 28,
+      height: 28,
+      borderRadius: 14,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: theme.colors.primary,
+      borderWidth: 2,
+      borderColor: theme.colors.background,
+    },
+    avatarActionLabel: {
+      color: theme.colors.primary,
+      fontFamily: "Satoshi-Bold",
+      fontSize: 15,
+      fontWeight: "700",
     },
     listGroup: {
       backgroundColor: theme.colors.surface,

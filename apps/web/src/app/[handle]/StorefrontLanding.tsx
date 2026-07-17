@@ -83,6 +83,7 @@ function buildBenefits({
 
   return [
     programming,
+    "Nutrition tracking inside the FitFo app",
     isDuo ? "Weekly check-ins with your coaches" : `Weekly check-ins with ${firstName}`,
     isDuo ? "Message your coaches directly anytime" : `Message ${firstName} directly anytime`,
     isDuo ? "Two coaches in your corner" : fit,
@@ -165,7 +166,10 @@ export function StorefrontLanding({
   const headlineName = communityName ?? firstName;
   const price = formatMoney(priceCents, currency);
   const benefits = isDuo
-    ? [...duoPricingOutcomes(coachingDuo)]
+    ? [
+        "Nutrition tracking inside the FitFo app",
+        ...duoPricingOutcomes(coachingDuo),
+      ]
     : buildBenefits({
         firstName,
         specialties,

@@ -25,6 +25,17 @@ struct FitFoWatchApp: App {
           .padding()
         }
       }
+      .onChange(of: connectivity.clearGeneration) { _, _ in
+        // Phone finished/discarded while Watch UI may already have unmounted.
+        if connectivity.snapshot == nil {
+          workout.discard()
+        }
+      }
+      .onChange(of: connectivity.snapshot?.sessionId) { previous, next in
+        if previous != nil, next == nil {
+          workout.discard()
+        }
+      }
     }
   }
 }

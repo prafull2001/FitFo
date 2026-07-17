@@ -45,6 +45,8 @@ interface SubscriptionOverview {
   subscription_state_rows?: Array<Record<string, unknown>>;
   restored?: boolean;
   granted_days?: number;
+  granted_kind?: string;
+  already_had_pass?: boolean;
 }
 
 function formatWhen(value: string | null | undefined) {
@@ -98,7 +100,7 @@ export function SubscriptionAccessPanel({
 }) {
   const [overview, setOverview] = useState<SubscriptionOverview | null>(null);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState<"restore" | "grant" | null>(null);
+  const [busy, setBusy] = useState<"restore" | "grant" | "pass" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [grantDays, setGrantDays] = useState(30);
@@ -147,10 +149,40 @@ export function SubscriptionAccessPanel({
     try {
       const data = await subscriptionApi<SubscriptionOverview>("grant-pro", userId, {
         method: "POST",
-        body: JSON.stringify({ user_id: userId, days: grantDays }),
+        body: JSON.stringify({ user_id: userId, days: grantDays, kind: "bonus" }),
       });
       setOverview(data);
       setSuccess(`Granted ${grantDays} days of Pro access.`);
+      onUpdated();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Grant failed.");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const grantPermanentPro = async () => {
+    if (
+      !window.confirm(
+        "Give this user permanent FitFo Pro (creator pass)? This does not expire.",
+      )
+    ) {
+      return;
+    }
+    setBusy("pass");
+    setError(null);
+    setSuccess(null);
+    try {
+      const data = await subscriptionApi<SubscriptionOverview>("grant-pro", userId, {
+        method: "POST",
+        body: JSON.stringify({ user_id: userId, kind: "pass" }),
+      });
+      setOverview(data);
+      setSuccess(
+        data.already_had_pass
+          ? "User already has permanent FitFo Pro."
+          : "Granted permanent FitFo Pro.",
+      );
       onUpdated();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Grant failed.");
@@ -169,7 +201,7 @@ export function SubscriptionAccessPanel({
             Pro access & billing
           </h3>
           <p className="mt-1 text-sm text-text-muted">
-            Restore RevenueCat purchases into our DB or grant timed Pro if billing is stuck.
+            Restore RevenueCat purchases, give permanent Pro, or grant timed Pro days.
           </p>
         </div>
         <button
@@ -213,7 +245,7 @@ export function SubscriptionAccessPanel({
           type="button"
           onClick={() => void restorePurchases()}
           disabled={busy !== null}
-          className="inline-flex h-9 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-black disabled:opacity-60"
+          className="inline-flex h-9 items-center gap-2 rounded-lg border border-border px-4 text-sm font-semibold text-text-primary disabled:opacity-60"
         >
           {busy === "restore" ? (
             <Loader2 size={14} className="animate-spin" />
@@ -221,6 +253,25 @@ export function SubscriptionAccessPanel({
             <RefreshCw size={14} />
           )}
           Restore purchases
+        </button>
+
+        <button
+          type="button"
+          onClick={() => void grantPermanentPro()}
+          disabled={busy !== null || !!pro?.has_creator_pass}
+          className="inline-flex h-9 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-black disabled:opacity-60"
+          title={
+            pro?.has_creator_pass
+              ? "Already has permanent Pro"
+              : "Give permanent FitFo Pro"
+          }
+        >
+          {busy === "pass" ? (
+            <Loader2 size={14} className="animate-spin" />
+          ) : (
+            <ShieldCheck size={14} />
+          )}
+          {pro?.has_creator_pass ? "Has permanent Pro" : "Give permanent Pro"}
         </button>
 
         <div className="flex items-center gap-2">
@@ -247,7 +298,7 @@ export function SubscriptionAccessPanel({
             ) : (
               <ShieldCheck size={14} />
             )}
-            Grant entitlement
+            Grant days
           </button>
         </div>
       </div>

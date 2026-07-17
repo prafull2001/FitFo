@@ -18,6 +18,8 @@ import {
 } from "../../lib/coachApi";
 import { CoachLiveBroadcast } from "./CoachLiveBroadcast";
 import { CoachLiveChatPanel } from "./CoachLiveChatPanel";
+import { CoachNextCallCard } from "./CoachNextCallCard";
+import { CoachOneOnOneCallCard } from "./CoachOneOnOneCallCard";
 
 type Theme = ReturnType<typeof getTheme>;
 
@@ -103,7 +105,9 @@ export function CoachCallsScreen({ session, themeMode = "dark" }: CoachCallsScre
     <View style={styles.container}>
       <View style={[styles.header, { paddingTop: 8 }]}>
         <Text style={styles.title}>Calls</Text>
-        <Text style={styles.sub}>Go live with your clients — duo co-hosts can broadcast together.</Text>
+        <Text style={styles.sub}>
+          Call one client 1:1, or go live with your community.
+        </Text>
       </View>
 
       <ScrollView
@@ -216,6 +220,13 @@ export function CoachCallsScreen({ session, themeMode = "dark" }: CoachCallsScre
             {error ? <Text style={styles.errorText}>{error}</Text> : null}
           </View>
         )}
+
+        {!live ? (
+          <>
+            <CoachOneOnOneCallCard session={session} themeMode={themeMode} />
+            <CoachNextCallCard token={session.token} themeMode={themeMode} />
+          </>
+        ) : null}
       </ScrollView>
     </View>
   );

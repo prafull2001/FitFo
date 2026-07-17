@@ -250,16 +250,16 @@ function createStyles(mode: ThemeMode) {
     },
     eyebrow: {
       fontFamily: F.bold,
-      fontSize: 11,
-      letterSpacing: 1.2,
+      fontSize: 10,
+      letterSpacing: 1.1,
       textTransform: "uppercase",
       color: "rgba(255, 255, 255, 0.82)",
     },
     name: {
       fontFamily: F.bold,
-      fontSize: 22,
-      lineHeight: 26,
-      letterSpacing: -0.5,
+      fontSize: 16,
+      lineHeight: 20,
+      letterSpacing: -0.3,
       color: "#FFFFFF",
     },
     trailing: {

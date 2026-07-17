@@ -209,7 +209,7 @@ ROSTER_COLS = (
     "id, name, preferred_name, email, phone, status, is_founder, source, "
     "created_at, timezone, tier, assigned_coach_id, coach_id, tier_started_at, "
     "tier_changed_at, intake_completed_at, instagram_handle, goal_statement, profile_id, "
-    "coach_welcome_sent_at"
+    "coach_welcome_sent_at, check_in_interval_days"
 )
 
 # Secondary arrays the full hydrator returns — stubbed (stable shape) until ported.
@@ -356,13 +356,7 @@ def _build_jacob_nuno_canonical_maps(
         if prev is None or str(client.get("coach_id") or "") == prefer_coach_id:
             roster_by_key[key] = cid
 
-    for row in _safe_rows(
-        lambda: supa.table("coaching_clients")
-        .select("id, profile_id, email, phone, name, preferred_name, coach_id")
-        .in_("coach_id", list(jn_coach_ids))
-        .limit(500)
-        .execute()
-    ):
+    for row in _fetch_jn_sibling_rows(supa, jn_coach_ids):
         key = _client_roster_dedupe_key(row)
         canonical = roster_by_key.get(key)
         if not canonical:
@@ -779,6 +773,75 @@ def _launch_billing_by_profiles(profile_ids: List[str]) -> Dict[str, Dict[str, A
     return out
 
 
+def _fetch_roster_clients(
+    supa: Any,
+    *,
+    coach_id: str,
+    jn_coach_ids: frozenset,
+    q: Optional[str] = None,
+    page_size: int = 500,
+    max_rows: int = 5000,
+) -> List[Dict[str, Any]]:
+    """Load the full coach roster in pages (no silent 300-row cap)."""
+    out: List[Dict[str, Any]] = []
+    offset = 0
+    safe_q = None
+    if q:
+        safe_q = q.replace("%", " ").replace("_", " ").replace(",", " ").strip()
+    while offset < max_rows:
+        def page_query(start: int = offset):
+            query = supa.table("coaching_clients").select(ROSTER_COLS)
+            if jn_coach_ids:
+                query = query.in_("coach_id", list(jn_coach_ids))
+            else:
+                query = query.eq("coach_id", coach_id)
+            if safe_q:
+                query = query.or_(
+                    f"name.ilike.%{safe_q}%,preferred_name.ilike.%{safe_q}%,email.ilike.%{safe_q}%"
+                )
+            return (
+                query.order("created_at", desc=True)
+                .range(start, start + page_size - 1)
+                .execute()
+            )
+
+        rows = _safe_rows(page_query)
+        if not rows:
+            break
+        out.extend(rows)
+        if len(rows) < page_size:
+            break
+        offset += page_size
+    return out
+
+
+def _fetch_jn_sibling_rows(supa: Any, jn_coach_ids: frozenset) -> List[Dict[str, Any]]:
+    """All JN launch client rows used for alias → canonical mapping."""
+    if not jn_coach_ids:
+        return []
+    out: List[Dict[str, Any]] = []
+    page_size = 500
+    offset = 0
+    while offset < 5000:
+        def page_query(start: int = offset):
+            return (
+                supa.table("coaching_clients")
+                .select("id, profile_id, email, phone, name, preferred_name, coach_id")
+                .in_("coach_id", list(jn_coach_ids))
+                .range(start, start + page_size - 1)
+                .execute()
+            )
+
+        rows = _safe_rows(page_query)
+        if not rows:
+            break
+        out.extend(rows)
+        if len(rows) < page_size:
+            break
+        offset += page_size
+    return out
+
+
 def _dedupe_jacob_nuno_clients(
     clients: List[Dict[str, Any]], *, prefer_coach_id: str
 ) -> List[Dict[str, Any]]:
@@ -1039,22 +1102,14 @@ def get_cohort_overview(
     # ── Roster ────────────────────────────────────────────────────────────
     # Jacob & Nuno share one launch community — both coaches see the same
     # redeemed members (JN- code). Everyone else only sees their own roster.
-    def roster_query():
-        query = supa.table("coaching_clients").select(ROSTER_COLS)
-        if jn_coach and jn_coach_ids:
-            query = query.in_("coach_id", list(jn_coach_ids))
-        else:
-            query = query.eq("coach_id", coach["id"])
-        if q:
-            safe = q.replace("%", " ").replace("_", " ").replace(",", " ")
-            query = query.or_(
-                f"name.ilike.%{safe}%,preferred_name.ilike.%{safe}%,email.ilike.%{safe}%"
-            )
-        query = query.order("created_at", desc=True)
-        query = query.limit(300)
-        return query.execute()
-
-    all_clients = _safe_rows(roster_query)
+    # Paginate past Supabase's default row cap — a hard .limit(300) hid clients
+    # (and their DMs) from inbox search on large launch rosters.
+    all_clients = _fetch_roster_clients(
+        supa,
+        coach_id=str(coach["id"]),
+        jn_coach_ids=jn_coach_ids if jn_coach else frozenset(),
+        q=q,
+    )
     all_clients = [
         c for c in all_clients if c.get("status") in ("waitlist", "active", "paused")
     ]
@@ -1168,11 +1223,64 @@ def get_cohort_overview(
 
     _sort_clients_by_last_activity(all_clients, last_activity_by)
 
-    clients = (
-        all_clients[page_offset : page_offset + page_size]
-        if paginated
-        else all_clients
+    # Compute unread across the full roster before slicing the page so:
+    # 1) page-0 can pin clients with waiting DMs (parity with mobile inbox)
+    # 2) unread badges aren't limited to whoever happened to land on the page
+    # For Jacob/Nuno, messages may live on either coach_id / sibling client row.
+    dm_coach_ids = (
+        sorted(jn_coach_ids)
+        if jn_coach and jn_coach_ids
+        else [str(coach["id"])]
     )
+    dm_client_ids: List[str] = []
+    if all_ids:
+        seen_dm_ids: set[str] = set()
+        for cid in all_ids:
+            for sibling in siblings_by_canonical.get(str(cid), {str(cid)}):
+                sid = str(sibling)
+                if sid and sid not in seen_dm_ids:
+                    seen_dm_ids.add(sid)
+                    dm_client_ids.append(sid)
+            if str(cid) not in seen_dm_ids:
+                seen_dm_ids.add(str(cid))
+                dm_client_ids.append(str(cid))
+    pending_raw = (
+        _pending_direct_messages_for_coaches(dm_coach_ids, dm_client_ids)
+        if dm_client_ids
+        else {}
+    )
+    pending_all: Dict[str, Dict[str, Any]] = {}
+    for raw_cid, info in pending_raw.items():
+        canon = str(canonical_by_alias.get(raw_cid, raw_cid))
+        prev = pending_all.get(canon)
+        if not prev or str(info.get("created_at") or "") > str(prev.get("created_at") or ""):
+            pending_all[canon] = info
+
+    if paginated:
+        # Keep one stable order for every page so inbox "load all" pagination
+        # cannot skip clients (unread pinned first, then activity).
+        unread_ids = {str(cid) for cid in pending_all}
+        if unread_ids:
+            unread_first = [
+                c for c in all_clients if str(c.get("id") or "") in unread_ids
+            ]
+            unread_first.sort(
+                key=lambda c: str(
+                    (pending_all.get(str(c.get("id") or "")) or {}).get("created_at")
+                    or ""
+                ),
+                reverse=True,
+            )
+            rest = [
+                c for c in all_clients if str(c.get("id") or "") not in unread_ids
+            ]
+            ordered = unread_first + rest
+        else:
+            ordered = all_clients
+        clients = ordered[page_offset : page_offset + page_size]
+    else:
+        clients = all_clients
+
     ids = [c["id"] for c in clients]
     detail_ids = ids
 
@@ -1242,11 +1350,15 @@ def get_cohort_overview(
             if cid and cid not in private_room_by:
                 private_room_by[cid] = room["id"]
 
-    native_unread_scope = detail_ids if paginated else (all_ids or detail_ids)
-    if native_unread_scope:
-        _apply_native_direct_unread(coach["id"], native_unread_scope, unread_message_by)
+    # Apply the full-roster unread map onto the clients we return.
+    for cid in detail_ids:
+        key = str(cid)
+        if key in pending_all:
+            unread_message_by[key] = pending_all[key]
+        else:
+            unread_message_by.pop(key, None)
 
-    last_dm_by = _last_direct_message_at_by_coach(str(coach["id"]))
+    last_dm_by = _last_direct_message_at_by_coaches(dm_coach_ids)
     if canonical_by_alias:
         canonical_last_dm: Dict[str, str] = {}
         for raw_id, ts in last_dm_by.items():
@@ -1349,17 +1461,62 @@ def get_cohort_overview(
     elif jn_coach:
         presale_lead_count += _count_jacob_nuno_2on1_leads()
     now_iso = datetime.now(timezone.utc).isoformat()
-    upcoming_sessions = _safe_rows(
-        lambda: supa.table("coaching_sessions")
+    # Prefer announced community lives (coaching_live_sessions) so Today
+    # "Upcoming call" matches what clients see in Coach Hub / Live sessions.
+    live_upcoming = _safe_rows(
+        lambda: supa.table("coaching_live_sessions")
         .select(
-            "id, type, title, scheduled_for, duration_min, join_url, "
-            "recording_url, client_id, cancelled"
+            "id, title, description, scheduled_start_at, scheduled_end_at, "
+            "status, join_url"
         )
-        .gte("scheduled_for", now_iso)
-        .order("scheduled_for", desc=False)
-        .limit(50)
+        .eq("coach_id", coach["id"])
+        .eq("status", "scheduled")
+        .gte("scheduled_start_at", now_iso)
+        .order("scheduled_start_at", desc=False)
+        .limit(20)
         .execute()
     )
+    upcoming_sessions: List[Dict[str, Any]] = []
+    for row in live_upcoming:
+        start = row.get("scheduled_start_at")
+        end = row.get("scheduled_end_at")
+        duration_min = None
+        try:
+            if start and end:
+                delta = datetime.fromisoformat(str(end).replace("Z", "+00:00")) - datetime.fromisoformat(
+                    str(start).replace("Z", "+00:00")
+                )
+                mins = int(delta.total_seconds() // 60)
+                if mins > 0:
+                    duration_min = mins
+        except Exception:
+            duration_min = None
+        upcoming_sessions.append(
+            {
+                "id": row.get("id"),
+                "type": "live",
+                "title": row.get("title"),
+                "scheduled_for": start,
+                "duration_min": duration_min,
+                "join_url": row.get("join_url"),
+                "recording_url": None,
+                "client_id": None,
+                "cancelled": False,
+                "source": "live_session",
+            }
+        )
+    if not upcoming_sessions:
+        upcoming_sessions = _safe_rows(
+            lambda: supa.table("coaching_sessions")
+            .select(
+                "id, type, title, scheduled_for, duration_min, join_url, "
+                "recording_url, client_id, cancelled"
+            )
+            .gte("scheduled_for", now_iso)
+            .order("scheduled_for", desc=False)
+            .limit(50)
+            .execute()
+        )
     community_channels = _safe_rows(
         lambda: supa.table("coaching_community_channels")
         .select("id, slug, name, description, can_post_min_tier")
@@ -1602,7 +1759,7 @@ def get_client_deep_dive(coach: Dict[str, Any], client_id: str) -> Optional[Dict
         .select(
             "id, goals, primary_goal, equipment, time_per_session, "
             "sessions_per_week, experience_level, injuries, food_restrictions, "
-            "motivation, extra, completed_at"
+            "motivation, sex, extra, completed_at"
         )
         .in_("client_id", related_ids)
         .order("completed_at", desc=True)
@@ -1657,20 +1814,36 @@ def get_client_deep_dive(coach: Dict[str, Any], client_id: str) -> Optional[Dict
     }
 
 
+_CLIENT_STATUS_VALUES = frozenset({"waitlist", "active", "paused", "cancelled"})
+_CLIENT_PATCH_SELECT = (
+    "id, coach_id, name, preferred_name, email, phone, status, tier, "
+    "goal_statement, instagram_handle, timezone, check_in_interval_days, profile_id"
+)
+
+
 def update_client_settings(
     coach: Dict[str, Any],
     client_id: str,
     *,
+    name: Optional[str] = None,
+    preferred_name: Optional[str] = None,
+    email: Optional[str] = None,
+    phone: Optional[str] = None,
+    status: Optional[str] = None,
+    tier: Optional[str] = None,
+    goal_statement: Optional[str] = None,
+    instagram_handle: Optional[str] = None,
+    timezone: Optional[str] = None,
     check_in_interval_days: Optional[int] = None,
 ) -> Dict[str, Any]:
-    """Coach-scoped client settings patch. Returns the updated client row."""
+    """Coach-scoped client identity + settings patch. Returns the updated row."""
     supa = get_coaching_supabase()
     jn_ids = _jacob_nuno_coach_ids() if _is_jacob_nuno_coach(coach) else frozenset()
 
     def scoped_query():
         query = (
             supa.table("coaching_clients")
-            .select("id, coach_id, check_in_interval_days, profile_id, email, phone")
+            .select(_CLIENT_PATCH_SELECT)
             .eq("id", client_id)
         )
         if jn_ids:
@@ -1684,6 +1857,40 @@ def update_client_settings(
         raise LookupError("client_not_found")
 
     patch: Dict[str, Any] = {}
+
+    if name is not None:
+        cleaned = str(name).strip()
+        if not cleaned:
+            raise ValueError("name_required")
+        patch["name"] = cleaned[:120]
+    if preferred_name is not None:
+        cleaned = str(preferred_name).strip()
+        patch["preferred_name"] = cleaned[:80] or None
+    if email is not None:
+        cleaned = str(email).strip().lower()
+        patch["email"] = cleaned[:254] or None
+    if phone is not None:
+        cleaned = str(phone).strip()
+        patch["phone"] = cleaned[:40] or None
+    if status is not None:
+        cleaned = str(status).strip().lower()
+        if cleaned == "canceled":
+            cleaned = "cancelled"
+        if cleaned not in _CLIENT_STATUS_VALUES:
+            raise ValueError("invalid_status")
+        patch["status"] = cleaned
+    if tier is not None:
+        cleaned = str(tier).strip().lower()
+        patch["tier"] = cleaned[:64] or None
+    if goal_statement is not None:
+        cleaned = str(goal_statement).strip()
+        patch["goal_statement"] = cleaned[:500] or None
+    if instagram_handle is not None:
+        cleaned = str(instagram_handle).strip().lstrip("@")
+        patch["instagram_handle"] = cleaned[:80] or None
+    if timezone is not None:
+        cleaned = str(timezone).strip()
+        patch["timezone"] = cleaned[:64] or None
     if check_in_interval_days is not None:
         patch["check_in_interval_days"] = max(1, min(30, int(check_in_interval_days)))
 
@@ -1741,12 +1948,22 @@ def _current_program(
 
 def _last_direct_message_at_by_coach(coach_id: str, *, limit: int = 500) -> Dict[str, str]:
     """Latest native DM timestamp per client (one query, ordered by recency)."""
+    return _last_direct_message_at_by_coaches([coach_id], limit=limit)
+
+
+def _last_direct_message_at_by_coaches(
+    coach_ids: List[str], *, limit: int = 800
+) -> Dict[str, str]:
+    """Latest native DM timestamp per client across one or more coach ids."""
+    ids = sorted({str(cid) for cid in coach_ids if cid})
+    if not ids:
+        return {}
     last_at: Dict[str, str] = {}
     for row in _safe_rows(
         lambda: get_coaching_supabase()
         .table("coaching_chat_messages")
         .select("client_id, created_at")
-        .eq("coach_id", coach_id)
+        .in_("coach_id", ids)
         .eq("chat_kind", "direct")
         .not_.is_("client_id", "null")
         .order("created_at", desc=True)
@@ -1785,12 +2002,25 @@ def _pending_direct_messages(
     coach_id: str, client_ids: List[str]
 ) -> Dict[str, Dict[str, Any]]:
     """Clients whose latest native direct message is unread by the coach."""
+    return _pending_direct_messages_for_coaches([coach_id], client_ids)
+
+
+def _pending_direct_messages_for_coaches(
+    coach_ids: List[str], client_ids: List[str]
+) -> Dict[str, Dict[str, Any]]:
+    """Unread direct messages across one or more coach ids (Jacob/Nuno share)."""
+    coach_ids = sorted({str(cid) for cid in coach_ids if cid})
     client_ids = sorted({str(cid) for cid in client_ids if cid})
-    if not client_ids:
+    if not coach_ids or not client_ids:
         return {}
-    read_at_by_client = coaching_chat_store.coach_direct_thread_read_at_map(
-        coach_id, client_ids
-    )
+    read_at_by_client: Dict[str, str] = {}
+    for coach_id in coach_ids:
+        for cid, ts in coaching_chat_store.coach_direct_thread_read_at_map(
+            coach_id, client_ids
+        ).items():
+            prev = read_at_by_client.get(cid)
+            if not prev or str(ts) > str(prev):
+                read_at_by_client[cid] = str(ts)
     try:
         rows = (
             get_coaching_supabase()
@@ -1798,11 +2028,11 @@ def _pending_direct_messages(
             .select(
                 "id, client_id, sender_is_coach, content, media_url, created_at"
             )
-            .eq("coach_id", coach_id)
+            .in_("coach_id", coach_ids)
             .eq("chat_kind", "direct")
             .in_("client_id", client_ids)
             .order("created_at", desc=True)
-            .limit(400)
+            .limit(800)
             .execute()
             .data
             or []

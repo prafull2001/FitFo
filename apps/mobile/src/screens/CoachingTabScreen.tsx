@@ -251,6 +251,7 @@ export function CoachingTabScreen({
         onStartCoachingWorkout={onStartCoachingWorkout}
         onOpenPlan={() => onSectionChange("plan")}
         onOpenCoach={() => onSectionChange("coach")}
+        onOpenNutrition={() => onSectionChange("fuel")}
       />
     );
   };

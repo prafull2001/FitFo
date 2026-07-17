@@ -885,6 +885,22 @@ export function ExercisePickerSheet({
                   </View>
                 ) : null}
 
+                <Pressable
+                  onPress={handleOpenCustomCreate}
+                  style={styles.addCustomSticky}
+                >
+                  <Ionicons color={theme.colors.primary} name="add-circle-outline" size={20} />
+                  <View style={styles.optionCopy}>
+                    <Text style={styles.addCustomFooterTitle}>Add custom exercise</Text>
+                    <Text style={styles.addCustomFooterHint}>{customCreateHint}</Text>
+                  </View>
+                  {!isPro && !canCreateMoreCustom ? (
+                    <Ionicons color={theme.colors.primary} name="lock-closed" size={14} />
+                  ) : (
+                    <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={16} />
+                  )}
+                </Pressable>
+
                 <ScrollView
                   contentContainerStyle={styles.list}
                   keyboardDismissMode="on-drag"
@@ -892,19 +908,6 @@ export function ExercisePickerSheet({
                   showsVerticalScrollIndicator={false}
                   style={styles.listScroll}
                 >
-                  <Pressable onPress={handleOpenCustomCreate} style={styles.addCustomFooter}>
-                    <Ionicons color={theme.colors.primary} name="add-circle-outline" size={20} />
-                    <View style={styles.optionCopy}>
-                      <Text style={styles.addCustomFooterTitle}>Add custom exercise</Text>
-                      <Text style={styles.addCustomFooterHint}>{customCreateHint}</Text>
-                    </View>
-                    {!isPro && !canCreateMoreCustom ? (
-                      <Ionicons color={theme.colors.primary} name="lock-closed" size={14} />
-                    ) : (
-                      <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={16} />
-                    )}
-                  </Pressable>
-
                   {results.length === 0 ? (
                     <View style={styles.emptyState}>
                       <Text style={styles.emptyTitle}>No matches</Text>
@@ -1275,7 +1278,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 12,
       color: theme.colors.textMuted,
     },
-    addCustomFooter: {
+    addCustomSticky: {
       flexDirection: "row",
       alignItems: "center",
       gap: 12,
@@ -1285,7 +1288,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       backgroundColor: theme.colors.surfaceMuted,
       borderWidth: 1,
       borderColor: theme.colors.primary,
-      marginBottom: 12,
+      marginBottom: 10,
+      flexShrink: 0,
     },
     addCustomFooterTitle: {
       fontFamily: F.bold,
@@ -1378,7 +1382,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "center",
       justifyContent: "center",
       gap: 8,
-      marginTop: 4,
+      marginTop: 16,
       ...theme.shadows.primary,
     },
     primaryButtonDisabled: {

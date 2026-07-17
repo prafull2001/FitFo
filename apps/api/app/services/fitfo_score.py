@@ -217,3 +217,34 @@ def compute_fitfo_score(user_id: str) -> Dict[str, Any]:
         target_days_per_week=target,
         today=_user_local_today(user_id),
     )
+
+
+def compute_fitfo_scores_for_users(user_ids: List[str]) -> Dict[str, int]:
+    """All-time FitFo Score for many users (leaderboard ranking).
+
+    Rest days are honored via each user's ``days_per_week`` plan target — hitting
+    your own weekly target earns full plan points whether that target is 3 or 6.
+    """
+    from app.services import supabase_db
+
+    unique = list(dict.fromkeys(str(uid) for uid in user_ids if uid))
+    if not unique:
+        return {}
+
+    targets = supabase_db.fetch_days_per_week_map(unique)
+    today_by_user = supabase_db.fetch_local_today_map(unique)
+    weeks_by_user = supabase_db.fetch_fitfo_score_weeks_for_users(unique)
+
+    scores: Dict[str, int] = {}
+    for uid in unique:
+        week_rows = weeks_by_user.get(uid) or []
+        weeks = [
+            facts for row in week_rows if (facts := _parse_week_row(row)) is not None
+        ]
+        result = score_weeks(
+            weeks,
+            target_days_per_week=targets.get(uid, DEFAULT_TARGET_DAYS_PER_WEEK),
+            today=today_by_user.get(uid) or datetime.now(timezone.utc).date(),
+        )
+        scores[uid] = int(result.get("score") or 0)
+    return scores

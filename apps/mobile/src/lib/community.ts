@@ -1,0 +1,330 @@
+/**
+ * Free community API client — the app-wide social layer opened from the home FAB.
+ *
+ * Talks to the `/community/*` endpoints (apps/api/app/routers/community.py).
+ * Feed / events / membership always come from the API — no local fake posts.
+ */
+
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
+import { getApiBaseUrl } from "./api";
+
+/** ISO timestamp of the last time the user opened the community feed. */
+const COMMUNITY_LAST_SEEN_KEY = "fitfo.community.lastSeenAt";
+/** Channels that contribute to the home FAB unread badge. */
+const UNREAD_CHANNELS: ChannelKey[] = ["general", "wins"];
+/** First-open fallback window when the user has never opened community. */
+const FIRST_OPEN_LOOKBACK_MS = 14 * 24 * 60 * 60 * 1000;
+
+export type ReactionKind = "fire" | "flex" | "clap" | "strong";
+export type CommunityRole = "member" | "creator" | "coach" | "staff" | "moderator";
+export type ChannelKey =
+  | "general"
+  | "wins"
+  | "questions"
+  | "events"
+  | "getting_started";
+export type PostKind =
+  | "text"
+  | "win"
+  | "question"
+  | "progress"
+  | "workout"
+  | "pr"
+  | "announcement"
+  | "event";
+
+export const REACTION_EMOJI: Record<ReactionKind, string> = {
+  fire: "🔥",
+  flex: "💪",
+  clap: "👏",
+  strong: "💯",
+};
+
+/** One reaction per post — keep the feed simple (tap fire / “did it”). */
+export const PRIMARY_REACTIONS: ReactionKind[] = ["fire"];
+
+export interface CommunityAuthor {
+  profile_id: string | null;
+  name: string;
+  handle: string | null;
+  avatar_url: string | null;
+  role: CommunityRole;
+  verified: boolean;
+}
+
+export interface WorkoutSummary {
+  title?: string;
+  duration_min?: number;
+  volume?: number;
+  streak?: number;
+  pr?: string;
+  /**
+   * When set, the card is tappable and starts a Quick Start workout of this
+   * focus (e.g. `"full_body"` for Workout of the Day).
+   */
+  focus?: string;
+}
+
+export interface CommunityPost {
+  id: string;
+  kind: PostKind;
+  body: string | null;
+  media_urls: string[];
+  workout_summary?: WorkoutSummary | null;
+  pinned: boolean;
+  status: string;
+  author: CommunityAuthor;
+  reaction_counts: Record<ReactionKind, number>;
+  reaction_count: number;
+  my_reactions: ReactionKind[];
+  comment_count: number;
+  created_at: string;
+}
+
+export interface CommunityChannel {
+  key: ChannelKey;
+  name: string;
+  description: string | null;
+  icon: string | null;
+  is_read_only: boolean;
+  post_min_role: "member" | "staff";
+}
+
+export interface CommunityEvent {
+  id: string;
+  title: string;
+  host_names: string | null;
+  description: string | null;
+  starts_at: string | null;
+  access: "free" | "paid";
+  status: "scheduled" | "live" | "ended" | "canceled";
+  join_url: string | null;
+  replay_url: string | null;
+}
+
+export interface CommunityMe {
+  member: {
+    role: CommunityRole;
+    status: string;
+    interests: string[];
+    joined_at: string | null;
+  };
+  total_members: number;
+}
+
+export type FunnelEvent =
+  | "fab_impression"
+  | "community_opened"
+  | "joined"
+  | "engaged"
+  | "viewed_paid"
+  | "checkout_started"
+  | "converted";
+
+// ─── HTTP ──────────────────────────────────────────────────────────────────
+
+class CommunityApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "CommunityApiError";
+    this.status = status;
+  }
+}
+
+async function req<T>(
+  path: string,
+  accessToken: string | null | undefined,
+  init?: { method?: string; body?: unknown },
+): Promise<T> {
+  const res = await fetch(`${getApiBaseUrl()}${path}`, {
+    method: init?.method ?? "GET",
+    headers: {
+      "Content-Type": "application/json",
+      ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+    },
+    body: init?.body != null ? JSON.stringify(init.body) : undefined,
+  });
+  if (!res.ok) {
+    const raw = await res.text().catch(() => "");
+    let message = `HTTP ${res.status}`;
+    try {
+      message = (JSON.parse(raw).detail as string) || message;
+    } catch {
+      if (raw) message = raw;
+    }
+    throw new CommunityApiError(res.status, message);
+  }
+  return (await res.json()) as T;
+}
+
+/**
+ * Channel definitions matching the server schema. Used only when `/community/channels`
+ * is unreachable so the tab bar still renders; not a content feed.
+ */
+export const COMMUNITY_CHANNELS: CommunityChannel[] = [
+  { key: "general", name: "General", description: "Training talk from FitFo and the community feed.", icon: "chatbubbles-outline", is_read_only: true, post_min_role: "member" },
+  { key: "wins", name: "Wins", description: "Auto-celebrates PRs, volume bests, and streak milestones.", icon: "trophy-outline", is_read_only: true, post_min_role: "member" },
+];
+
+// ─── Reads ───────────────────────────────────────────────────────────────────
+
+export async function getCommunityChannels(
+  accessToken: string | null,
+): Promise<CommunityChannel[]> {
+  try {
+    const data = await req<{ channels: CommunityChannel[] }>(
+      "/community/channels",
+      accessToken,
+    );
+    return data.channels?.length ? data.channels : COMMUNITY_CHANNELS;
+  } catch {
+    return COMMUNITY_CHANNELS;
+  }
+}
+
+export async function getCommunityMe(
+  accessToken: string | null,
+): Promise<CommunityMe> {
+  return req<CommunityMe>("/community/me", accessToken);
+}
+
+export async function getCommunityFeed(
+  accessToken: string | null,
+  channel: ChannelKey,
+  limit = 40,
+): Promise<CommunityPost[]> {
+  const data = await req<{ posts: CommunityPost[] }>(
+    `/community/feed?channel=${channel}&limit=${limit}`,
+    accessToken,
+  );
+  return data.posts ?? [];
+}
+
+export async function getCommunityEvents(
+  accessToken: string | null,
+): Promise<CommunityEvent[]> {
+  const data = await req<{ events: CommunityEvent[] }>(
+    "/community/events",
+    accessToken,
+  );
+  return data.events ?? [];
+}
+
+// ─── Writes ──────────────────────────────────────────────────────────────────
+
+export async function createCommunityPost(
+  accessToken: string | null,
+  input: {
+    channel: ChannelKey;
+    kind: PostKind;
+    body: string;
+    media_urls?: string[];
+    workout_summary?: WorkoutSummary | null;
+  },
+): Promise<CommunityPost> {
+  const data = await req<{ post: CommunityPost }>("/community/posts", accessToken, {
+    method: "POST",
+    body: {
+      channel: input.channel,
+      kind: input.kind,
+      body: input.body,
+      ...(input.media_urls?.length ? { media_urls: input.media_urls } : {}),
+      ...(input.workout_summary ? { workout_summary: input.workout_summary } : {}),
+    },
+  });
+  return data.post;
+}
+
+export async function reactToCommunityPost(
+  accessToken: string | null,
+  postId: string,
+  kind: ReactionKind,
+): Promise<{
+  reacted: boolean;
+  reaction_counts: Record<ReactionKind, number>;
+  reaction_count: number;
+  my_reactions: ReactionKind[];
+}> {
+  return req("/community/posts/" + postId + "/react", accessToken, {
+    method: "POST",
+    body: { kind },
+  });
+}
+
+/** Fire-and-forget funnel tracking (FAB impression -> opened -> ... -> converted). */
+export function trackCommunity(
+  accessToken: string | null,
+  name: FunnelEvent,
+  meta: Record<string, unknown> = {},
+): void {
+  void req("/community/track", accessToken, {
+    method: "POST",
+    body: { name, meta },
+  }).catch(() => {});
+}
+
+export async function markCommunityFeedSeen(
+  at: Date = new Date(),
+): Promise<void> {
+  await AsyncStorage.setItem(COMMUNITY_LAST_SEEN_KEY, at.toISOString());
+}
+
+/**
+ * Count new General + Wins posts since the user last opened community.
+ * Excludes the viewer's own posts. Caps at 99 for the FAB badge.
+ */
+export async function fetchCommunityUnreadCount(
+  accessToken: string | null,
+  viewerProfileId?: string | null,
+): Promise<number> {
+  if (!accessToken) {
+    return 0;
+  }
+
+  let lastSeenMs = 0;
+  try {
+    const raw = await AsyncStorage.getItem(COMMUNITY_LAST_SEEN_KEY);
+    if (raw) {
+      const parsed = Date.parse(raw);
+      if (Number.isFinite(parsed)) {
+        lastSeenMs = parsed;
+      }
+    }
+  } catch {
+    // ignore storage errors — fall through to lookback window
+  }
+
+  if (lastSeenMs <= 0) {
+    lastSeenMs = Date.now() - FIRST_OPEN_LOOKBACK_MS;
+  }
+
+  const feeds = await Promise.all(
+    UNREAD_CHANNELS.map((channel) =>
+      getCommunityFeed(accessToken, channel, 40).catch(() => [] as CommunityPost[]),
+    ),
+  );
+
+  const seenIds = new Set<string>();
+  let count = 0;
+  for (const posts of feeds) {
+    for (const post of posts) {
+      if (seenIds.has(post.id)) continue;
+      seenIds.add(post.id);
+      if (
+        viewerProfileId &&
+        post.author.profile_id &&
+        post.author.profile_id === viewerProfileId
+      ) {
+        continue;
+      }
+      const created = Date.parse(post.created_at);
+      if (!Number.isFinite(created) || created <= lastSeenMs) {
+        continue;
+      }
+      count += 1;
+    }
+  }
+  return Math.min(count, 99);
+}

@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { PublicLiveCommunityAd } from "@/components/live/PublicLiveCommunityAd";
@@ -10,12 +11,18 @@ import {
   getFirstPublicCallAt,
   getOrCreateGuestId,
   guestJoinPublicLive,
+  guestLeavePublicLive,
   PUBLIC_LIVE_PAGE_COPY,
-  type PublicLiveGuestJoin,
   type PublicLiveSlug,
   type PublicLiveSlugStatus,
 } from "@/lib/publicLiveApi";
 import { SITE_LOGO_SRC } from "@/lib/siteUrls";
+
+const DEFAULT_COMMUNITY_PATH: Record<PublicLiveSlug, string> = {
+  jacob: "/coaching/jacob-and-nuno",
+  nuno: "/coaching/jacob-and-nuno",
+  "jacob-and-nuno": "/coaching/jacob-and-nuno",
+};
 
 type Phase = "idle" | "joining" | "watching" | "error";
 
@@ -55,16 +62,28 @@ export function PublicLiveWatch({
   const liveTitle =
     status.session?.title?.trim() ||
     `${status.coach_name || copy.title} is live`;
+  const communityPath =
+    status.community_path ||
+    status.session?.community_path ||
+    DEFAULT_COMMUNITY_PATH[slug];
+
+  const reportGuestLeave = useCallback(() => {
+    const sessionId = sessionIdRef.current;
+    if (!sessionId) return;
+    guestLeavePublicLive(sessionId, getOrCreateGuestId());
+  }, []);
 
   const cleanupAgora = useCallback(async () => {
     const client = clientRef.current;
     clientRef.current = null;
-    if (!client) return;
-    try {
-      client.removeAllListeners();
-      await client.leave();
-    } catch {
-      /* ignore */
+    if (client) {
+      reportGuestLeave();
+      try {
+        client.removeAllListeners();
+        await client.leave();
+      } catch {
+        /* ignore */
+      }
     }
     if (videoCellRefs.current.size) {
       for (const cell of videoCellRefs.current.values()) {
@@ -74,7 +93,7 @@ export function PublicLiveWatch({
     videoCellRefs.current.clear();
     setRemoteVideoUids([]);
     setHasRemoteVideo(false);
-  }, []);
+  }, [reportGuestLeave]);
 
   const syncRemoteVideoLayout = useCallback(async (client: AgoraClient) => {
     const users = client.remoteUsers
@@ -236,10 +255,15 @@ export function PublicLiveWatch({
   }, [refreshStatus]);
 
   useEffect(() => {
+    const onPageHide = () => {
+      reportGuestLeave();
+    };
+    window.addEventListener("pagehide", onPageHide);
     return () => {
+      window.removeEventListener("pagehide", onPageHide);
       void cleanupAgora();
     };
-  }, [cleanupAgora]);
+  }, [cleanupAgora, reportGuestLeave]);
 
   useEffect(() => {
     const client = clientRef.current;
@@ -274,17 +298,27 @@ export function PublicLiveWatch({
             {copy.title}
           </h1>
         </div>
-        <div className="flex shrink-0 -space-x-2">
-          {copy.photos.map((photo) => (
-            <Image
-              key={photo}
-              src={photo}
-              alt=""
-              width={40}
-              height={40}
-              className="h-10 w-10 rounded-full border-2 border-black object-cover"
-            />
-          ))}
+        <div className="ml-auto flex shrink-0 items-center gap-3">
+          <div className="hidden -space-x-2 sm:flex">
+            {copy.photos.map((photo) => (
+              <Image
+                key={photo}
+                src={photo}
+                alt=""
+                width={40}
+                height={40}
+                className="h-10 w-10 rounded-full border-2 border-black object-cover"
+              />
+            ))}
+          </div>
+          {communityPath ? (
+            <Link
+              href={communityPath}
+              className="rounded-full bg-primary px-4 py-2 text-sm font-bold text-black transition hover:bg-primary-bright"
+            >
+              Join community
+            </Link>
+          ) : null}
         </div>
       </header>
 

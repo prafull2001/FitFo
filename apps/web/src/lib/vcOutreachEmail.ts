@@ -73,7 +73,7 @@ export function buildOutreachEmailHtml(
       <li style="margin:0 0 6px;"><strong>22K+ users</strong></li>
       <li style="margin:0 0 6px;"><strong>$0 CAC</strong> to date</li>
       <li style="margin:0 0 6px;">Creator-led launches are already converting audiences into paid coaching/programs</li>
-      <li style="margin:0;">Early creator roster has <strong>2.7M+ followers</strong></li>
+      <li style="margin:0;">Early creator roster has <strong>2.9M+ followers</strong></li>
     </ul>
     <p style="margin:0 0 20px;">
       Would love to get you the updated deck and see if it makes sense to talk this week.

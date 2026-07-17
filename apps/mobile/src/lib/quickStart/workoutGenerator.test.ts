@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 
+import { estimateWorkoutMinutes } from "../workoutDuration";
 import {
   buildQuickStartCandidate,
   createQuickStartSignature,
   generateQuickStartWorkout,
   QUICK_START_WORKOUT_FOCUSES,
+  summarizeQuickStartWorkout,
 } from "./workoutGenerator";
 import { getQuickStartValidationErrors } from "./workoutValidation";
 
@@ -35,7 +37,8 @@ describe("Quick Start workout generator", () => {
       random: seededRandom(4),
     });
     expect(core.plan.blocks[0].exercises).toHaveLength(3);
-    expect(core.estimatedMinutes).toBe(20);
+    expect(core.estimatedMinutes).toBe(estimateWorkoutMinutes(core.plan));
+    expect(core.plan.estimated_minutes).toBe(core.estimatedMinutes);
 
     const sharms = generateQuickStartWorkout({
       workoutType: "sharms",
@@ -46,6 +49,28 @@ describe("Quick Start workout generator", () => {
     expect(exercises[0]).toMatchObject({ sets: 3, reps: 8 });
     expect(exercises.slice(1).every((exercise) => exercise.sets === 2)).toBe(true);
     expect(exercises.reduce((total, exercise) => total + (exercise.sets ?? 0), 0)).toBe(15);
+    expect(summarizeQuickStartWorkout(sharms).estimatedMinutes).toBe(
+      estimateWorkoutMinutes(sharms.plan),
+    );
+  });
+
+  it("recalculates estimated minutes when the rolled plan changes", () => {
+    const first = generateQuickStartWorkout({
+      workoutType: "upper",
+      random: seededRandom(2),
+    });
+    const second = generateQuickStartWorkout({
+      workoutType: "upper",
+      acceptedHistory: [{ signature: first.signature, acceptedAt: 1 }],
+      random: seededRandom(2),
+    });
+    expect(second.signature).not.toBe(first.signature);
+    expect(summarizeQuickStartWorkout(first).estimatedMinutes).toBe(
+      estimateWorkoutMinutes(first.plan),
+    );
+    expect(summarizeQuickStartWorkout(second).estimatedMinutes).toBe(
+      estimateWorkoutMinutes(second.plan),
+    );
   });
 
   it("creates a type-and-order signature and rejects an accepted duplicate", () => {

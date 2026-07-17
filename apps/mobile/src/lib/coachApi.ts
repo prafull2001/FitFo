@@ -58,6 +58,8 @@ export interface CoachProfile {
   brand_name: string | null;
   email: string | null;
   photo_url?: string | null;
+  /** Set when the web storefront wizard finishes; null means setup incomplete. */
+  onboarded_at?: string | null;
 }
 
 /** One client row in the coach's roster (cohort overview). */
@@ -410,6 +412,14 @@ export interface CoachFullProfile extends CoachProfile {
   calls_enabled?: boolean | null;
   calls_booking_url?: string | null;
   calls_note?: string | null;
+  onboarded_at?: string | null;
+}
+
+/** True when the coach finished the web storefront onboarding wizard. */
+export function coachHasCompletedOnboarding(
+  profile: Pick<CoachProfile, "onboarded_at"> | null | undefined,
+): boolean {
+  return Boolean(profile?.onboarded_at);
 }
 
 export interface CoachProfilePatch {
@@ -435,6 +445,24 @@ export interface CoachProfilePatch {
 export async function getMyProfile(token: string): Promise<CoachFullProfile> {
   const res = await coachRequest<{ coach: CoachFullProfile }>("/me", { token });
   return res.coach;
+}
+
+/** Refresh `/me` and persist `onboarded_at` (and other fields) into the session. */
+export async function refreshCoachProfile(token: string): Promise<CoachFullProfile> {
+  const profile = await getMyProfile(token);
+  const session = await getStoredCoachSession();
+  if (session?.token === token) {
+    await storeCoachSession(token, {
+      id: profile.id,
+      name: profile.name,
+      handle: profile.handle,
+      brand_name: profile.brand_name,
+      email: profile.email,
+      photo_url: profile.photo_url,
+      onboarded_at: profile.onboarded_at,
+    });
+  }
+  return profile;
 }
 
 /** Patch the coach's profile; returns the updated record. */
@@ -927,6 +955,7 @@ export interface CoachLiveSessionStats {
   session_id: string;
   status: string;
   audience_count: number;
+  watching_now?: number;
 }
 
 export type CoachLiveChatMessage = import("./api").CoachingLiveChatMessage;
@@ -947,6 +976,49 @@ export interface CoachLiveStart {
 
 export function getCurrentLive(token: string): Promise<CoachLiveCurrent> {
   return coachRequest<CoachLiveCurrent>("/live/current", { token });
+}
+
+export interface CoachLiveSessionRow {
+  id: string;
+  title: string | null;
+  status: string;
+  scheduled_start_at?: string | null;
+  scheduled_end_at?: string | null;
+  description?: string | null;
+}
+
+export function listCoachLiveSessions(
+  token: string,
+): Promise<{ sessions: CoachLiveSessionRow[] }> {
+  return coachRequest<{ sessions: CoachLiveSessionRow[] }>("/live-sessions", { token });
+}
+
+/** Announce an upcoming community call clients can see before go-live. */
+export function createCoachLiveSession(
+  token: string,
+  input: { title: string; scheduled_start_at: string; description?: string },
+): Promise<CoachLiveSessionRow> {
+  return coachRequest<CoachLiveSessionRow>("/live-sessions", {
+    method: "POST",
+    token,
+    body: {
+      title: input.title,
+      description: input.description,
+      scheduled_start_at: input.scheduled_start_at,
+      status: "scheduled",
+    },
+  });
+}
+
+export function updateCoachLiveSession(
+  token: string,
+  sessionId: string,
+  patch: { title?: string; scheduled_start_at?: string; status?: string },
+): Promise<CoachLiveSessionRow> {
+  return coachRequest<CoachLiveSessionRow>(
+    `/live-sessions/${encodeURIComponent(sessionId)}`,
+    { method: "PATCH", token, body: patch },
+  );
 }
 
 export function startLive(

@@ -71,11 +71,25 @@ export type AppleWatchWorkoutCommand =
   | AppleWatchEnvelope<"workout_paused", { occurredAtMs: number }>
   | AppleWatchEnvelope<"workout_resumed", { occurredAtMs: number }>
   | AppleWatchEnvelope<"rest_adjusted", { restEndAtMs: number | null }>
-  | AppleWatchEnvelope<"workout_finished", { occurredAtMs: number }>
+  | AppleWatchEnvelope<"workout_finished", {
+      occurredAtMs: number;
+      averageHeartRateBpm?: number | null;
+      maxHeartRateBpm?: number | null;
+      activeCaloriesKcal?: number | null;
+    }>
   | AppleWatchEnvelope<"workout_discarded", { occurredAtMs: number }>;
+
+export interface AppleWatchLiveMetrics {
+  sessionId: string;
+  heartRateBpm: number;
+  activeCaloriesKcal: number;
+  averageHeartRateBpm: number | null;
+  maxHeartRateBpm: number | null;
+}
 
 export type AppleWatchBridgeEvent =
   | { kind: "command"; command: AppleWatchWorkoutCommand }
+  | { kind: "metrics"; metrics: AppleWatchLiveMetrics }
   | { kind: "reachability"; reachable: boolean }
   | { kind: "activation"; activated: boolean; paired: boolean; installed: boolean }
   | { kind: "error"; code: string; message: string };
@@ -302,6 +316,26 @@ export function buildAppleWatchSnapshot(input: {
   };
 }
 
+export function isAppleWatchLiveMetrics(
+  value: unknown,
+): value is AppleWatchLiveMetrics {
+  if (!value || typeof value !== "object") return false;
+  const candidate = value as Record<string, unknown>;
+  const optionalFinite = (key: string) =>
+    candidate[key] == null ||
+    (typeof candidate[key] === "number" && Number.isFinite(candidate[key]));
+  return (
+    typeof candidate.sessionId === "string" &&
+    Boolean(candidate.sessionId) &&
+    typeof candidate.heartRateBpm === "number" &&
+    Number.isFinite(candidate.heartRateBpm) &&
+    typeof candidate.activeCaloriesKcal === "number" &&
+    Number.isFinite(candidate.activeCaloriesKcal) &&
+    optionalFinite("averageHeartRateBpm") &&
+    optionalFinite("maxHeartRateBpm")
+  );
+}
+
 export function isAppleWatchWorkoutCommand(
   value: unknown,
 ): value is AppleWatchWorkoutCommand {
@@ -334,9 +368,21 @@ export function isAppleWatchWorkoutCommand(
     case "watch_workout_started":
     case "workout_paused":
     case "workout_resumed":
-    case "workout_finished":
     case "workout_discarded":
       return isOccurredAt();
+    case "workout_finished":
+      return (
+        isOccurredAt() &&
+        (body.averageHeartRateBpm == null ||
+          (typeof body.averageHeartRateBpm === "number" &&
+            Number.isFinite(body.averageHeartRateBpm))) &&
+        (body.maxHeartRateBpm == null ||
+          (typeof body.maxHeartRateBpm === "number" &&
+            Number.isFinite(body.maxHeartRateBpm))) &&
+        (body.activeCaloriesKcal == null ||
+          (typeof body.activeCaloriesKcal === "number" &&
+            Number.isFinite(body.activeCaloriesKcal)))
+      );
     case "set_logged":
       return (
         isString("exerciseId") &&

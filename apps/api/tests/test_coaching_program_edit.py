@@ -181,5 +181,121 @@ class ExtractClientConstraintsTests(unittest.TestCase):
         self.assertEqual(ai.extract_client_constraints(None), {})
 
 
+class RepShiftDeterministicTests(unittest.TestCase):
+    def test_parse_lower_reps_by_n(self):
+        text = (
+            "lower the reps on each. just lower the reps by 4. "
+            "so if its 10-12 should be 6-8."
+        )
+        self.assertEqual(ai.parse_rep_shift_instruction(text), -4)
+
+    def test_parse_increase_reps_by_n(self):
+        self.assertEqual(ai.parse_rep_shift_instruction("increase the reps by 2"), 2)
+
+    def test_parse_rejects_structural_edits(self):
+        self.assertIsNone(
+            ai.parse_rep_shift_instruction("lower the reps by 4 and swap bench for incline")
+        )
+
+    def test_shift_rep_scheme(self):
+        self.assertEqual(ai.shift_rep_scheme("10-12", -4), "6-8")
+        self.assertEqual(ai.shift_rep_scheme("8–10", -4), "4–6")
+        self.assertEqual(ai.shift_rep_scheme("12", -4), "8")
+        self.assertEqual(ai.shift_rep_scheme("3-5", -4), "1-1")
+
+    def test_apply_rep_delta_to_weeks(self):
+        weeks = [
+            {
+                "week": 1,
+                "label": "Week 1",
+                "workouts": [
+                    {
+                        "day": 1,
+                        "name": "Push",
+                        "exercises": [
+                            {"name": "Incline DB Press", "sets": "2", "reps": "8-10"},
+                            {"name": "Pec Deck", "sets": "2", "reps": "12-15"},
+                        ],
+                    }
+                ],
+            }
+        ]
+        out = ai.apply_rep_delta_to_weeks(weeks, -4)
+        reps = [e["reps"] for e in out[0]["workouts"][0]["exercises"]]
+        self.assertEqual(reps, ["4-6", "8-11"])
+        # Original unchanged
+        self.assertEqual(weeks[0]["workouts"][0]["exercises"][0]["reps"], "8-10")
+
+    def test_loads_llm_json_repairs_trailing_commas(self):
+        raw = '{\n  "summary": "ok",\n  "weeks": [],\n}'
+        obj = ai._loads_llm_json(raw)
+        self.assertEqual(obj["summary"], "ok")
+        self.assertEqual(obj["weeks"], [])
+
+
+class PlainProgramPasteTests(unittest.TestCase):
+    SAMPLE = """\
+Monday – Push
+Incline DB Press 2x8–10
+Machine Chest Press 3x8–10
+Pec Deck 2x12–15
+Shoulder Press Machine 2x8–10
+DB Lateral Raises 3x12–15
+V-Bar Pushdown 2x10–12
+Single Arm Tricep Pushdown 2x10–12
+
+Tuesday – Pull
+Lat Pulldown 2x8–10
+T-Bar Row 2x10–12
+Seated Row 2x10–12
+Rear Delt Fly 2x12–15
+Zottman Curls 2x10–12
+Reverse Cable Curls 2x10–12
+
+Wednesday – Legs & Abs
+Smith Squat 3x8–10
+Leg Press 2x10–12
+Leg Extension 2x10–12
+Leg Curl 2x10–12
+Calf Raises 3x12–15
+Hip Abduction 2x12–15
+Cable Crunches 2x12–15
+Hanging Leg Raises 2x10–15
+
+Thursday – Chest & Back
+Incline DB Press 2x8–10
+Machine Chest Press 3x8–10
+Pec Deck 2x12–15
+Lat Pulldown 2x8–10
+T-Bar Row 2x10–12
+Seated Row 2x10–12
+
+Friday – Shoulders & Arms
+Shoulder Press Machine 3x8–10
+DB Lateral Raises 2x12–15
+Rear Delt Fly 2x12–15
+Tricep Dip Machine 2x10–12
+Single Arm Tricep Pushdown 2x10–12
+Zottman Curls 2x10–12
+Reverse Cable Curls 2x10–12
+"""
+
+    def test_parses_five_day_paste(self):
+        workouts = ai.try_parse_plain_program_text(self.SAMPLE)
+        self.assertIsNotNone(workouts)
+        assert workouts is not None
+        self.assertEqual(len(workouts), 5)
+        self.assertEqual(workouts[0]["name"], "Push")
+        self.assertEqual(workouts[2]["name"], "Legs & Abs")
+        self.assertEqual(workouts[0]["exercises"][0]["name"], "Incline DB Press")
+        self.assertEqual(workouts[0]["exercises"][0]["sets"], "2")
+        self.assertEqual(workouts[0]["exercises"][0]["reps"], "8-10")
+        self.assertEqual(sum(len(w["exercises"]) for w in workouts), 34)
+
+    def test_looks_like_pasted_program(self):
+        self.assertTrue(ai.looks_like_pasted_program(self.SAMPLE))
+        self.assertFalse(ai.looks_like_pasted_program("lower the reps by 4"))
+
+
 if __name__ == "__main__":
     unittest.main()

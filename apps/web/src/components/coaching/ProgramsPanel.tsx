@@ -13,8 +13,6 @@ import {
   Plus,
   Search,
   Trash2,
-  User,
-  Users,
   X,
 } from "lucide-react";
 
@@ -98,6 +96,25 @@ interface Draft {
 type Step = "start" | "build" | "review" | "done";
 
 const emptyExercise = (): DraftExercise => ({ name: "", sets: "", reps: "", notes: "" });
+
+/** Starter shell for coaches who want to write the program themselves. */
+function blankManualDraft(name = "New program"): Draft {
+  return {
+    id: null,
+    name,
+    description: "",
+    weeks: [
+      {
+        label: "Week 1",
+        workouts: [
+          { name: "Day 1", note: "", exercises: [emptyExercise()] },
+          { name: "Day 2", note: "", exercises: [emptyExercise()] },
+          { name: "Day 3", note: "", exercises: [emptyExercise()] },
+        ],
+      },
+    ],
+  };
+}
 
 const panelCard =
   "rounded-lg border border-border-soft bg-surface";
@@ -581,7 +598,11 @@ export function ProgramsPanel({
         setDraft(existingDraft);
         setGenWarnings([]);
         setReviewingJobId(null);
+        setReviewClientName(clientDisplayName(client));
+        clearNutritionEditorState();
+        void loadClientNutritionForEditor(client.id, clientDisplayName(client));
         setActiveWeek(0);
+        setEditorTab("workout");
         setStep("build");
         setShowScratch(true);
       }
@@ -695,6 +716,13 @@ export function ProgramsPanel({
       setDraft(generatedToDraft(result));
       setGenWarnings(result.warnings ?? []);
       setActiveWeek(0);
+      setEditorTab("workout");
+      if (programTarget === "client" && selectedClientId) {
+        const matched = clients.find((c) => c.id === selectedClientId);
+        const name = matched ? clientDisplayName(matched) : "Client";
+        setReviewClientName(name);
+        void loadClientNutritionForEditor(selectedClientId, name);
+      }
       setStep("build");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't generate the program. Try again.");
@@ -753,36 +781,80 @@ export function ProgramsPanel({
     }
   };
 
+  const applyNutritionEditorState = (
+    next: {
+      nutrition_markdown?: string | null;
+      nutrition_plan?: Record<string, unknown> | null;
+      nutrition_skeleton?: PlanReviewDetail["nutrition_skeleton"];
+      meal_plan?: PlanReviewDetail["meal_plan"];
+      meal_plan_dirty?: boolean | null;
+      meal_plan_fingerprint?: string | null;
+    },
+    clientName: string,
+  ) => {
+    setNutritionMarkdown(next.nutrition_markdown ?? "");
+    setNutritionPlan(next.nutrition_plan ?? null);
+    setNutritionSkeleton(next.nutrition_skeleton ?? null);
+    setMealPlan(next.meal_plan ?? null);
+    setMealPlanDirty(Boolean(next.meal_plan_dirty ?? true));
+    setMealPlanFingerprint(next.meal_plan_fingerprint ?? null);
+    setNutritionDocument(
+      resolveNutritionDocument(
+        null,
+        next.nutrition_markdown ?? "",
+        clientName,
+        next.nutrition_plan ?? null,
+      ),
+    );
+  };
+
+  const clearNutritionEditorState = () => {
+    setNutritionMarkdown("");
+    setNutritionPlan(null);
+    setNutritionSkeleton(null);
+    setMealPlan(null);
+    setMealPlanDirty(true);
+    setMealPlanFingerprint(null);
+    setNutritionDocument(null);
+  };
+
   const refreshPlanReviewNutrition = async () => {
     if (!reviewingJobId) return;
     try {
       const detail = await fetchPlanReview(reviewingJobId);
-      setNutritionMarkdown(detail.nutrition_markdown ?? "");
-      setNutritionPlan(detail.nutrition_plan ?? null);
-      setNutritionSkeleton(detail.nutrition_skeleton ?? null);
-      setMealPlan(detail.meal_plan ?? null);
-      setMealPlanDirty(Boolean(detail.meal_plan_dirty ?? true));
-      setMealPlanFingerprint(detail.meal_plan_fingerprint ?? null);
-      setNutritionDocument(
-        resolveNutritionDocument(
-          null,
-          detail.nutrition_markdown ?? "",
-          detail.client_name || reviewClientName || "Client",
-          detail.nutrition_plan ?? null,
-        ),
-      );
+      applyNutritionEditorState(detail, detail.client_name || reviewClientName || "Client");
     } catch {
       // Keep existing nutrition state if a quiet poll fails.
     }
   };
 
+  const loadClientNutritionForEditor = async (clientId: string, clientName: string) => {
+    try {
+      const res = await fetchClientNutritionPlan(clientId);
+      applyNutritionEditorState(res.plan, clientName);
+    } catch {
+      // Editor still works without a loaded nutrition plan.
+    }
+  };
+
   useEffect(() => {
-    if (!reviewingJobId || !mealPlanDirty) return;
+    if (!mealPlanDirty) return;
+    if (reviewingJobId) {
+      const id = window.setInterval(() => {
+        void refreshPlanReviewNutrition();
+      }, 3000);
+      return () => window.clearInterval(id);
+    }
+    if (!selectedClientId) return;
+    const clientId = selectedClientId;
+    const matched = clients.find((c) => c.id === clientId);
+    const clientName =
+      reviewClientName || (matched ? clientDisplayName(matched) : "Client");
     const id = window.setInterval(() => {
-      void refreshPlanReviewNutrition();
+      void loadClientNutritionForEditor(clientId, clientName);
     }, 3000);
     return () => window.clearInterval(id);
-  }, [reviewingJobId, mealPlanDirty]);
+  }, [reviewingJobId, mealPlanDirty, selectedClientId, reviewClientName, clients]);
 
   const openReviewRef = useRef(openReview);
   openReviewRef.current = openReview;
@@ -797,7 +869,7 @@ export function ProgramsPanel({
     if (handledInitialReviewRef.current === clientId) {
       return;
     }
-    if (reviewsLoading) {
+    if (reviewsLoading || libraryLoading) {
       return;
     }
 
@@ -807,8 +879,29 @@ export function ProgramsPanel({
       void openReviewRef.current(review.job_id).finally(() => onInitialReviewHandled?.());
       return;
     }
+    // No pending review — open their latest saved program so Update program
+    // still lands in the editor instead of a dead-end Plans home screen.
+    const section = library?.clients.find((row) => row.client_id === clientId);
+    const programId = section?.programs?.[0]?.id;
+    if (programId) {
+      void openLibraryProgram(programId).finally(() => onInitialReviewHandled?.());
+      return;
+    }
+    const client = clients.find((c) => c.id === clientId);
+    if (client) {
+      void selectClient(client).finally(() => onInitialReviewHandled?.());
+      return;
+    }
     onInitialReviewHandled?.();
-  }, [initialReviewClientId, onInitialReviewHandled, reviews, reviewsLoading]);
+  }, [
+    clients,
+    initialReviewClientId,
+    library,
+    libraryLoading,
+    onInitialReviewHandled,
+    reviews,
+    reviewsLoading,
+  ]);
 
   const approveReview = async () => {
     if (!reviewingJobId || saving) return;
@@ -922,6 +1015,10 @@ export function ProgramsPanel({
 
     setError(null);
     setReviewingJobId(null);
+    setReviewClientName(null);
+    setReviewProgramLogic(null);
+    setReviewClientContext(null);
+    clearNutritionEditorState();
     setGenWarnings([]);
     setBulkResult(null);
     setLastSaveMode(null);
@@ -939,6 +1036,10 @@ export function ProgramsPanel({
       setLoadingClient(true);
       setProgramNotes([]);
       void loadProgramNotes(clientId);
+      const section = library?.clients.find((row) => row.client_id === clientId);
+      const clientName = section?.client_name?.trim() || "Client";
+      setReviewClientName(clientName);
+      void loadClientNutritionForEditor(clientId, clientName);
       try {
         const deep = await fetchClientDeepDive(clientId);
         if (lastLoadedClientRef.current === clientId) {
@@ -1167,47 +1268,61 @@ export function ProgramsPanel({
             }
             onDeleteProgram={(programId, programName) => void deleteProgram(programId, programName)}
             onRemoveClient={(clientId, clientName) => void removeClient(clientId, clientName)}
+            headerActions={
+              <>
+                <input
+                  ref={importInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/heic,application/pdf"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => {
+                    const files = e.target.files ? Array.from(e.target.files) : [];
+                    e.target.value = "";
+                    if (files.length) void importFromPhotos(files);
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => importInputRef.current?.click()}
+                  disabled={importing}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-border-soft bg-surface px-3 py-2 text-[12.5px] font-semibold text-text-primary transition hover:border-primary/40 disabled:opacity-50"
+                >
+                  {importing ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : (
+                    <ImagePlus size={14} />
+                  )}
+                  {importing ? "Importing…" : "Import"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetFlow();
+                    setShowScratch(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-border-soft bg-surface px-3 py-2 text-[12.5px] font-semibold text-text-primary transition hover:border-primary/40"
+                >
+                  Draft with FitFo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetFlow();
+                    setDraft(blankManualDraft());
+                    setActiveWeek(0);
+                    setEditorTab("workout");
+                    setShowScratch(true);
+                    setStep("build");
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-[12.5px] font-bold text-black transition hover:bg-primary-bright"
+                >
+                  <Plus size={14} strokeWidth={2.5} />
+                  Build
+                </button>
+              </>
+            }
           />
-          <div className="flex flex-wrap items-center justify-center gap-3 border-t border-border-soft pt-5">
-            <button
-              type="button"
-              onClick={() => {
-                resetFlow();
-                setShowScratch(true);
-              }}
-              className={ghostBtn}
-            >
-              <Plus size={16} /> Build from scratch
-            </button>
-            <input
-              ref={importInputRef}
-              type="file"
-              accept="image/png,image/jpeg,image/webp,image/heic,application/pdf"
-              multiple
-              className="hidden"
-              onChange={(e) => {
-                const files = e.target.files ? Array.from(e.target.files) : [];
-                e.target.value = "";
-                if (files.length) void importFromPhotos(files);
-              }}
-            />
-            <button
-              type="button"
-              onClick={() => importInputRef.current?.click()}
-              disabled={importing}
-              className={ghostBtn}
-            >
-              {importing ? (
-                <>
-                  <Loader2 size={16} className="animate-spin" /> Importing…
-                </>
-              ) : (
-                <>
-                  <ImagePlus size={16} /> Import from photos
-                </>
-              )}
-            </button>
-          </div>
         </div>
         )
       ) : step === "start" ? (
@@ -1247,17 +1362,8 @@ export function ProgramsPanel({
           selectedClientId={selectedClientId}
           nutritionStatus={editorNutritionStatus}
           onOpenNutrition={
-            selectedClientId
-              ? () => {
-                  setShowScratch(false);
-                  setStep("start");
-                  setNutritionClient({
-                    id: selectedClientId,
-                    name: selectedClient
-                      ? clientDisplayName(selectedClient)
-                      : reviewClientName || "Client",
-                  });
-                }
+            reviewingJobId || selectedClientId
+              ? () => setEditorTab("nutrition")
               : undefined
           }
           onApplyAiWeeks={applyAiWeeks}
@@ -1287,7 +1393,7 @@ export function ProgramsPanel({
           savingPhase={savingPhase}
           editorTab={editorTab}
           onEditorTabChange={setEditorTab}
-          showNutritionTab={Boolean(reviewingJobId)}
+          showNutritionTab={Boolean(reviewingJobId || selectedClientId)}
           nutritionMarkdown={nutritionMarkdown}
           nutritionDocument={nutritionDocument}
           nutritionPlan={nutritionPlan}
@@ -1330,7 +1436,17 @@ export function ProgramsPanel({
               ),
             );
           }}
-          onPollNutritionRefresh={() => void refreshPlanReviewNutrition()}
+          onPollNutritionRefresh={() => {
+            if (reviewingJobId) {
+              void refreshPlanReviewNutrition();
+              return;
+            }
+            if (!selectedClientId) return;
+            const name =
+              reviewClientName ||
+              (selectedClient ? clientDisplayName(selectedClient) : "Client");
+            void loadClientNutritionForEditor(selectedClientId, name);
+          }}
           onReview={() => {
             if (!draft.name.trim()) {
               setError("Give the program a name.");
@@ -1604,6 +1720,7 @@ function CoachingPlansLibrary({
   onOpenNutrition,
   onDeleteProgram,
   onRemoveClient,
+  headerActions,
 }: {
   library: CoachProgramLibrary | null;
   loading: boolean;
@@ -1613,6 +1730,7 @@ function CoachingPlansLibrary({
   onOpenNutrition: (clientId: string, clientName: string) => void;
   onDeleteProgram: (programId: string, programName: string) => void;
   onRemoveClient: (clientId: string, clientName: string) => void;
+  headerActions?: ReactNode;
 }) {
   const [scope, setScope] = useState<"all" | "community" | "client">("all");
   const [query, setQuery] = useState("");
@@ -1637,11 +1755,18 @@ function CoachingPlansLibrary({
 
   return (
     <section className="space-y-3">
-      <div>
-        <h2 className="text-sm font-semibold text-text-primary">Coaching plans</h2>
-        <p className="mt-0.5 text-xs text-text-muted">
-          Workout + nutrition for each client. Templates live under Community.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-sm font-semibold text-text-primary">Coaching plans</h2>
+          <p className="mt-0.5 text-xs text-text-muted">
+            Workout + nutrition for each client. Templates live under Community.
+          </p>
+        </div>
+        {headerActions ? (
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+            {headerActions}
+          </div>
+        ) : null}
       </div>
 
       {loading && !library ? (
@@ -1929,46 +2054,43 @@ function Stepper({ step }: { step: Step }) {
   const idx = order.indexOf(step);
 
   return (
-    <div className="mb-5 flex items-center justify-center gap-3 sm:mb-6 sm:gap-4">
+    <nav className="mb-8 flex items-center gap-1 text-[13px]" aria-label="Program steps">
       {steps.map((s, i) => {
         const sIdx = order.indexOf(s.key);
         const done = idx > sIdx;
         const active = step === s.key;
         return (
-          <div key={s.key} className="flex items-center gap-3">
-            <div className="flex items-center gap-2.5">
-              <span
-                className={`flex h-[26px] w-[26px] items-center justify-center rounded-full text-[13px] font-bold ${
-                  active
-                    ? "bg-primary text-black"
-                    : done
-                      ? "border border-primary/30 bg-primary/15 text-primary-bright"
-                      : "border border-border-soft bg-surface-muted text-text-muted"
-                }`}
-              >
-                {done ? <Check size={13} strokeWidth={2.5} /> : i + 1}
-              </span>
-              <span
-                className={`text-[14.5px] ${
-                  active ? "font-bold text-text-primary" : done ? "font-medium text-text-secondary" : "font-medium text-text-muted"
-                }`}
-              >
-                {s.label}
-              </span>
-            </div>
-            {i < steps.length - 1 ? (
-              <span className="text-lg text-text-muted/50">·</span>
-            ) : null}
+          <div key={s.key} className="flex items-center gap-1">
+            {i > 0 ? <span className="mx-1.5 text-text-muted/40">/</span> : null}
+            <span
+              className={
+                active
+                  ? "font-semibold text-text-primary"
+                  : done
+                    ? "text-text-secondary"
+                    : "text-text-muted"
+              }
+            >
+              {s.label}
+            </span>
           </div>
         );
       })}
-    </div>
+    </nav>
   );
 }
 
 // ── Step 1: Launch brief wizard ────────────────────────────────────────────
 
-const BRIEF_SCREENS = ["Goal", "Training", "Equipment", "Your voice"] as const;
+const BRIEF_SCREENS = ["Goal", "Training", "Equipment", "Voice"] as const;
+
+/** Quick seeds for the Voice step — tap to drop into the coaching style field. */
+const VOICE_SEEDS = [
+  "High intensity, progressive overload, form first",
+  "Simple, sustainable, no fluff",
+  "Mind-muscle connection + tempo cues",
+  "Athlete energy — hard sets, clean reps",
+] as const;
 
 type ProgramTarget = "client" | "community";
 
@@ -2133,295 +2255,304 @@ function LaunchBriefStep(props: {
   const isCommunityProgram = programTarget === "community";
   const isClientProgram = programTarget === "client";
 
+  const briefField =
+    "w-full resize-none border-0 border-b border-border-soft bg-transparent px-0 py-2.5 text-[14px] text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary";
+  const briefBtn =
+    "inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2.5 text-[13px] font-semibold text-black transition hover:bg-primary-bright disabled:cursor-not-allowed disabled:opacity-40";
+  const briefGhost =
+    "inline-flex items-center gap-1.5 text-[13px] font-medium text-text-muted transition hover:text-text-primary disabled:opacity-30";
+
+  const isVoiceStep = sub === last;
+  const forLine =
+    selectedClient && !isCommunityProgram
+      ? `For ${clientDisplayName(selectedClient)}`
+      : isCommunityProgram
+        ? `For your whole community${communitySize > 0 ? ` · ${communitySize}` : ""}`
+        : null;
+
+  const appendVoiceSeed = (seed: string) => {
+    set("coachingStyle", brief.coachingStyle.trim() ? `${brief.coachingStyle.trim()}\n${seed}` : seed);
+  };
+
   return (
-    <div className="flex flex-col gap-5 sm:gap-6">
-      <div>
-        <h2
-          className="text-[26px] font-semibold tracking-[-0.4px] text-text-primary"
-          style={{ fontFamily: "var(--font-display)" }}
-        >
-          Build your coaching program
-        </h2>
-        <p className="mt-1 text-sm text-text-muted">
-          Answer a few questions and FitFo drafts a full multi-week program in your style.
-          {selectedClient && !isCommunityProgram
-            ? ` personalized for ${clientDisplayName(selectedClient)}.`
-            : communitySize > 0 && isCommunityProgram
-              ? ` shared with your whole community (${communitySize} member${communitySize === 1 ? "" : "s"}).`
-              : communitySize > 0
-                ? " pick a client or your whole community below."
-                : " ready to launch your paid community, even before you have a single client."}
-        </p>
-      </div>
+    <div
+      className={`relative mx-auto flex w-full flex-col gap-8 ${
+        isVoiceStep ? "max-w-2xl" : "max-w-xl"
+      }`}
+    >
+      {isVoiceStep ? (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute -inset-x-8 -top-10 h-56 bg-[radial-gradient(ellipse_at_top,_rgba(255,90,20,0.14)_0%,_transparent_65%)]"
+        />
+      ) : null}
 
-      {/* Sub-step progress */}
-      <div className="flex items-center gap-2">
-        {BRIEF_SCREENS.map((label, i) => (
-          <div key={label} className="flex flex-1 flex-col gap-1.5">
-            <span
-              className={`h-1 rounded-full transition ${
-                i <= sub ? "bg-primary" : "bg-border-soft"
-              }`}
-            />
-            <span
-              className={`text-[11px] font-semibold uppercase tracking-wide ${
-                i === sub ? "text-text-secondary" : "text-text-muted"
-              }`}
+      <div className="relative">
+        {isVoiceStep ? (
+          <>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-primary-bright">
+              Creator brain
+            </p>
+            <h2
+              className="mt-2 text-[28px] font-semibold leading-[1.15] tracking-[-0.5px] text-text-primary sm:text-[32px]"
+              style={{ fontFamily: "var(--font-display)" }}
             >
-              {label}
-            </span>
-          </div>
-        ))}
-      </div>
-
-      <div className={panelCard}>
-        {sub === 0 ? (
-          <div className="space-y-6">
-            {clients.length > 0 ? (
-              <Question
-                title="Who is this for?"
-                subtitle="Personalize for one client, or build one shared program for your whole community."
-              >
-                <div className="grid gap-2 sm:grid-cols-2">
-                  <button
-                    type="button"
-                    disabled={loadingClient || generating}
-                    onClick={onSelectCommunity}
-                    className={`flex items-center gap-3 rounded-[14px] border px-4 py-3 text-left transition ${
-                      isCommunityProgram
-                        ? "border-primary bg-primary/10"
-                        : "border-border-soft bg-bg hover:border-primary/40"
-                    } disabled:opacity-60`}
-                  >
-                    <span
-                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${
-                        isCommunityProgram
-                          ? "bg-primary text-black"
-                          : "bg-surface-muted text-text-secondary"
-                      }`}
-                    >
-                      <Users size={18} strokeWidth={2.2} />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-[14px] font-semibold text-text-primary">
-                        Whole community
-                      </span>
-                      <span className="block text-[12px] text-text-muted">
-                        One program for all {communitySize} member{communitySize === 1 ? "" : "s"}
-                      </span>
-                    </span>
-                    {isCommunityProgram ? (
-                      <Check size={16} className="shrink-0 text-primary" strokeWidth={2.5} />
-                    ) : null}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={loadingClient || generating}
-                    onClick={() => {
-                      onFocusClientTarget();
-                      setClientModalOpen(true);
-                    }}
-                    className={`flex items-center gap-3 rounded-[14px] border px-4 py-3 text-left transition ${
-                      isClientProgram
-                        ? "border-primary bg-primary/10"
-                        : "border-border-soft bg-bg hover:border-primary/40"
-                    } disabled:opacity-60`}
-                  >
-                    <span
-                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${
-                        isClientProgram
-                          ? "bg-primary text-black"
-                          : "bg-surface-muted text-text-secondary"
-                      }`}
-                    >
-                      <User size={18} strokeWidth={2.2} />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-[14px] font-semibold text-text-primary">
-                        Specific client
-                      </span>
-                      <span className="block truncate text-[12px] text-text-muted">
-                        {selectedClient && isClientProgram
-                          ? clientDisplayName(selectedClient)
-                          : "Pick from your roster"}
-                      </span>
-                    </span>
-                    {loadingClient ? (
-                      <Loader2 size={16} className="shrink-0 animate-spin text-primary" />
-                    ) : isClientProgram && selectedClientId ? (
-                      <Check size={16} className="shrink-0 text-primary" strokeWidth={2.5} />
-                    ) : null}
-                  </button>
-                </div>
-                <ProgramClientModal
-                  clients={clients}
-                  open={clientModalOpen}
-                  selectedClientId={selectedClientId}
-                  onClose={() => setClientModalOpen(false)}
-                  onSelect={(c) => {
-                    onSelectClient(c);
-                    setClientModalOpen(false);
-                  }}
-                />
-              </Question>
-            ) : null}
-            <Question
-              title="What's the goal?"
-              subtitle={
-                selectedClient && !isCommunityProgram
-                  ? "Confirm or adjust the goal for this client."
-                  : isCommunityProgram
-                    ? "The outcome this community program delivers."
-                    : "The outcome this program delivers."
-              }
-            >
-              <ChoiceGrid
-                options={GOALS}
-                value={brief.goal}
-                onChange={(v) => set("goal", v)}
-              />
-            </Question>
-            {selectedClient && !isCommunityProgram && brief.audience ? (
-              <Question
-                title="Client context"
-                subtitle="Pulled from their intake. Edit if you want the AI to see something different."
-              >
-                <textarea
-                  value={brief.audience}
-                  onChange={(e) => set("audience", e.target.value)}
-                  rows={3}
-                  className={`${fieldInput} w-full resize-none`}
-                />
-              </Question>
-            ) : isCommunityProgram ? (
-              <Question
-                title="Community context"
-                subtitle="Optional. Describe your community so the shared program fits them."
-              >
-                <textarea
-                  value={brief.audience}
-                  onChange={(e) => set("audience", e.target.value)}
-                  placeholder="e.g. Busy women 25–40 who train at home and want to lose fat without crash dieting."
-                  rows={3}
-                  className={`${fieldInput} w-full resize-none`}
-                />
-              </Question>
-            ) : clients.length === 0 ? (
-              <Question
-                title="Who is this for?"
-                subtitle="Optional. Describe your ideal client so the program fits them."
-              >
-                <textarea
-                  value={brief.audience}
-                  onChange={(e) => set("audience", e.target.value)}
-                  placeholder="e.g. Busy women 25–40 who train at home and want to lose fat without crash dieting."
-                  rows={3}
-                  className={`${fieldInput} w-full resize-none`}
-                />
-              </Question>
-            ) : null}
-          </div>
-        ) : sub === 1 ? (
-          <div className="space-y-6">
-            <Question title="Experience level" subtitle="Who you're programming for.">
-              <Chips options={EXPERIENCE} value={brief.experience} onChange={(v) => set("experience", v)} />
-            </Question>
-            <Question title="How often do they train?" subtitle="Days per week and how long the program runs.">
-              <div className="flex flex-wrap items-end gap-5">
-                <NumberStepper label="Days / week" min={1} max={7} value={brief.daysPerWeek} onChange={(n) => set("daysPerWeek", n)} />
-                <NumberStepper label="Weeks" min={1} max={16} value={brief.weeks} onChange={(n) => set("weeks", n)} />
-              </div>
-            </Question>
-            <Question title="Preferred split" subtitle="How you like to organize the training week.">
-              <Chips options={SPLITS} value={brief.split} onChange={(v) => set("split", v)} />
-            </Question>
-          </div>
-        ) : sub === 2 ? (
-          <div className="space-y-6">
-            <Question title="What equipment do they have?" subtitle="The program only uses what your clients can access.">
-              <Chips options={EQUIPMENT} value={brief.equipment} onChange={(v) => set("equipment", v)} />
-            </Question>
-            <Question title="Session length" subtitle="Roughly how long each workout should take.">
-              <Chips options={SESSION_LENGTHS} value={brief.sessionLength} onChange={(v) => set("sessionLength", v)} />
-            </Question>
-          </div>
+              Sound like you on camera.
+            </h2>
+            <p className="mt-2 max-w-md text-[14px] leading-relaxed text-text-muted">
+              Dump how you talk, a caption that hits, and your handles. FitFo writes the program in that voice.
+            </p>
+          </>
         ) : (
-          <div className="space-y-6">
-            <Question
-              title="Your coaching style"
-              subtitle="How you coach. FitFo writes the program notes in your voice."
+          <>
+            <h2
+              className="text-[22px] font-semibold tracking-[-0.35px] text-text-primary"
+              style={{ fontFamily: "var(--font-display)" }}
             >
-              <textarea
-                value={brief.coachingStyle}
-                onChange={(e) => set("coachingStyle", e.target.value)}
-                placeholder="e.g. High intensity, progressive overload, big focus on form and mind-muscle connection. I keep it simple and sustainable."
-                rows={3}
-                className={`${fieldInput} w-full resize-none`}
-              />
-            </Question>
-            <Question
-              title="Your method or content"
-              subtitle="Optional. Paste TikTok/IG captions or describe your signature method to bake it in."
-            >
-              <textarea
-                value={brief.extraNotes}
-                onChange={(e) => set("extraNotes", e.target.value)}
-                placeholder="Paste captions, notes, or describe the principles you always coach by…"
-                rows={4}
-                className={`${fieldInput} w-full resize-none`}
-              />
-            </Question>
-            <Question
-              title="Your TikTok & Instagram"
-              subtitle="Optional. Add your handles and we'll pull your content to learn your style."
-            >
-              <div className="flex flex-col gap-3 sm:flex-row">
-                <div className="flex flex-1 items-center overflow-hidden rounded-[13px] border border-border-soft bg-bg">
-                  <span className="pl-3.5 pr-1.5 text-[13px] font-medium text-text-muted">@</span>
-                  <input
-                    value={brief.instagram}
-                    onChange={(e) => set("instagram", e.target.value.replace(/^@+/, ""))}
-                    placeholder="instagram handle"
-                    autoCapitalize="none"
-                    autoCorrect="off"
-                    spellCheck={false}
-                    className="w-0 flex-1 border-none bg-transparent py-2.5 pr-3.5 text-[14px] text-text-primary outline-none placeholder:text-text-muted"
-                  />
-                </div>
-                <div className="flex flex-1 items-center overflow-hidden rounded-[13px] border border-border-soft bg-bg">
-                  <span className="pl-3.5 pr-1.5 text-[13px] font-medium text-text-muted">@</span>
-                  <input
-                    value={brief.tiktok}
-                    onChange={(e) => set("tiktok", e.target.value.replace(/^@+/, ""))}
-                    placeholder="tiktok handle"
-                    autoCapitalize="none"
-                    autoCorrect="off"
-                    spellCheck={false}
-                    className="w-0 flex-1 border-none bg-transparent py-2.5 pr-3.5 text-[14px] text-text-primary outline-none placeholder:text-text-muted"
-                  />
-                </div>
-              </div>
-            </Question>
-            <Question title="Program name" subtitle="Optional. Leave blank and AI will name it for you.">
-              <input
-                value={brief.programName}
-                onChange={(e) => set("programName", e.target.value)}
-                placeholder="e.g. The 6-Week Recomp"
-                className={`${fieldInput} w-full`}
-              />
-            </Question>
-          </div>
+              Build your coaching program
+            </h2>
+            <p className="mt-1.5 text-[13px] leading-relaxed text-text-muted">
+              {forLine ? `${forLine}.` : "A few answers. FitFo drafts the weeks."}
+            </p>
+          </>
         )}
       </div>
 
-      <div className="flex items-center justify-between gap-3 pb-2">
+      <div className="relative flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border-soft">
+        {BRIEF_SCREENS.map((label, i) => {
+          const active = i === sub;
+          const canJump = i <= sub || (i === sub + 1 && canNext);
+          return (
+            <button
+              key={label}
+              type="button"
+              disabled={!canJump}
+              onClick={() => {
+                if (canJump) setSub(i);
+              }}
+              className={`-mb-px border-b-2 pb-2.5 text-[12px] font-medium transition ${
+                active
+                  ? "border-primary text-text-primary"
+                  : "border-transparent text-text-muted hover:text-text-secondary disabled:opacity-35"
+              }`}
+            >
+              {label}
+            </button>
+          );
+        })}
+      </div>
+
+      {sub === 0 ? (
+        <div className="space-y-8">
+          {clients.length > 0 ? (
+            <Question title="Who is this for?">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={loadingClient || generating}
+                  onClick={onSelectCommunity}
+                  className={`rounded-md px-3 py-1.5 text-[13px] font-medium transition ${
+                    isCommunityProgram
+                      ? "bg-primary/15 text-primary-bright"
+                      : "text-text-muted hover:text-text-primary"
+                  } disabled:opacity-50`}
+                >
+                  Community
+                </button>
+                <button
+                  type="button"
+                  disabled={loadingClient || generating}
+                  onClick={() => {
+                    onFocusClientTarget();
+                    setClientModalOpen(true);
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[13px] font-medium transition ${
+                    isClientProgram
+                      ? "bg-primary/15 text-primary-bright"
+                      : "text-text-muted hover:text-text-primary"
+                  } disabled:opacity-50`}
+                >
+                  {loadingClient ? (
+                    <Loader2 size={13} className="animate-spin" />
+                  ) : null}
+                  {selectedClient && isClientProgram
+                    ? clientDisplayName(selectedClient)
+                    : "Client"}
+                </button>
+              </div>
+              <ProgramClientModal
+                clients={clients}
+                open={clientModalOpen}
+                selectedClientId={selectedClientId}
+                onClose={() => setClientModalOpen(false)}
+                onSelect={(c) => {
+                  onSelectClient(c);
+                  setClientModalOpen(false);
+                }}
+              />
+            </Question>
+          ) : null}
+          <Question title="Goal">
+            <ChoiceGrid
+              options={GOALS}
+              value={brief.goal}
+              onChange={(v) => set("goal", v)}
+            />
+          </Question>
+          {selectedClient && !isCommunityProgram && brief.audience ? (
+            <Question title="Client context">
+              <textarea
+                value={brief.audience}
+                onChange={(e) => set("audience", e.target.value)}
+                rows={3}
+                className={briefField}
+              />
+            </Question>
+          ) : isCommunityProgram ? (
+            <Question title="Community context">
+              <textarea
+                value={brief.audience}
+                onChange={(e) => set("audience", e.target.value)}
+                placeholder="Optional — who this community is for"
+                rows={2}
+                className={briefField}
+              />
+            </Question>
+          ) : clients.length === 0 ? (
+            <Question title="Who is this for?">
+              <textarea
+                value={brief.audience}
+                onChange={(e) => set("audience", e.target.value)}
+                placeholder="Optional — describe your ideal client"
+                rows={2}
+                className={briefField}
+              />
+            </Question>
+          ) : null}
+        </div>
+      ) : sub === 1 ? (
+        <div className="space-y-8">
+          <Question title="Experience">
+            <Chips options={EXPERIENCE} value={brief.experience} onChange={(v) => set("experience", v)} />
+          </Question>
+          <Question title="Schedule">
+            <div className="flex flex-wrap items-end gap-6">
+              <NumberStepper label="Days / week" min={1} max={7} value={brief.daysPerWeek} onChange={(n) => set("daysPerWeek", n)} />
+              <NumberStepper label="Weeks" min={1} max={16} value={brief.weeks} onChange={(n) => set("weeks", n)} />
+            </div>
+          </Question>
+          <Question title="Split">
+            <Chips options={SPLITS} value={brief.split} onChange={(v) => set("split", v)} />
+          </Question>
+        </div>
+      ) : sub === 2 ? (
+        <div className="space-y-8">
+          <Question title="Equipment">
+            <Chips options={EQUIPMENT} value={brief.equipment} onChange={(v) => set("equipment", v)} />
+          </Question>
+          <Question title="Session length">
+            <Chips options={SESSION_LENGTHS} value={brief.sessionLength} onChange={(v) => set("sessionLength", v)} />
+          </Question>
+        </div>
+      ) : (
+        <div className="relative space-y-9">
+          <div>
+            <p className="text-[12px] font-medium text-text-muted">Your handles</p>
+            <div className="mt-3 grid gap-4 sm:grid-cols-2">
+              <label className="group">
+                <span className="mb-1 block text-[11px] uppercase tracking-[0.12em] text-text-muted/80">
+                  Instagram
+                </span>
+                <span className="flex items-center gap-1 border-b border-border-soft transition focus-within:border-primary">
+                  <span className="text-[18px] font-semibold text-primary-bright">@</span>
+                  <input
+                    value={brief.instagram}
+                    onChange={(e) => set("instagram", e.target.value.replace(/^@+/, ""))}
+                    placeholder="yourhandle"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    className="w-full border-none bg-transparent py-2 text-[18px] font-semibold tracking-[-0.3px] text-text-primary outline-none placeholder:font-medium placeholder:text-text-muted/50"
+                  />
+                </span>
+              </label>
+              <label className="group">
+                <span className="mb-1 block text-[11px] uppercase tracking-[0.12em] text-text-muted/80">
+                  TikTok
+                </span>
+                <span className="flex items-center gap-1 border-b border-border-soft transition focus-within:border-primary">
+                  <span className="text-[18px] font-semibold text-primary-bright">@</span>
+                  <input
+                    value={brief.tiktok}
+                    onChange={(e) => set("tiktok", e.target.value.replace(/^@+/, ""))}
+                    placeholder="yourhandle"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    className="w-full border-none bg-transparent py-2 text-[18px] font-semibold tracking-[-0.3px] text-text-primary outline-none placeholder:font-medium placeholder:text-text-muted/50"
+                  />
+                </span>
+              </label>
+            </div>
+            <p className="mt-2 text-[12px] text-text-muted">
+              Optional — we pull your content vibe when you add them.
+            </p>
+          </div>
+
+          <div>
+            <p className="text-[12px] font-medium text-text-muted">How you sound when you coach</p>
+            <textarea
+              value={brief.coachingStyle}
+              onChange={(e) => set("coachingStyle", e.target.value)}
+              placeholder="Talk like the caption under your best video… intensity, jokes, what you always say between sets."
+              rows={4}
+              className="mt-2 w-full resize-none border-0 bg-transparent px-0 py-1 text-[16px] leading-relaxed text-text-primary outline-none placeholder:text-text-muted/55"
+            />
+            <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
+              {VOICE_SEEDS.map((seed) => (
+                <button
+                  key={seed}
+                  type="button"
+                  onClick={() => appendVoiceSeed(seed)}
+                  className="text-left text-[12px] text-text-muted underline decoration-border-soft underline-offset-4 transition hover:text-primary-bright hover:decoration-primary/50"
+                >
+                  {seed}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <p className="text-[12px] font-medium text-text-muted">Paste a caption that sounds like you</p>
+            <textarea
+              value={brief.extraNotes}
+              onChange={(e) => set("extraNotes", e.target.value)}
+              placeholder="Drop a real IG/TikTok caption, script, or the method you always preach…"
+              rows={4}
+              className="mt-2 w-full resize-none border-0 bg-transparent px-0 py-1 text-[15px] leading-relaxed text-text-primary outline-none placeholder:text-text-muted/55"
+            />
+          </div>
+
+          <div>
+            <p className="text-[12px] font-medium text-text-muted">Program title</p>
+            <input
+              value={brief.programName}
+              onChange={(e) => set("programName", e.target.value)}
+              placeholder="Leave blank — we’ll name it like a drop"
+              className="mt-1 w-full border-0 border-b border-border-soft bg-transparent px-0 py-2 text-[14px] text-text-primary outline-none transition placeholder:text-text-muted/55 focus:border-primary"
+            />
+          </div>
+        </div>
+      )}
+
+      <div className="relative flex items-center justify-between gap-3 pt-1">
         <button
           type="button"
           onClick={() => setSub((s) => Math.max(0, s - 1))}
           disabled={sub === 0 || generating}
-          className={`${ghostBtn} disabled:opacity-40`}
+          className={briefGhost}
         >
-          <ArrowLeft size={16} /> Back
+          <ArrowLeft size={14} /> Back
         </button>
 
         {sub < last ? (
@@ -2429,18 +2560,18 @@ function LaunchBriefStep(props: {
             type="button"
             onClick={() => canNext && setSub((s) => Math.min(last, s + 1))}
             disabled={!canNext}
-            className={primaryBtn}
+            className={briefBtn}
           >
-            Continue <ArrowRight size={18} strokeWidth={2.2} />
+            Continue <ArrowRight size={15} strokeWidth={2.2} />
           </button>
         ) : (
-          <button type="button" onClick={onGenerate} disabled={generating} className={primaryBtn}>
+          <button type="button" onClick={onGenerate} disabled={generating} className={briefBtn}>
             {generating ? (
               <>
-                <Loader2 size={18} className="animate-spin" /> Generating your program…
+                <Loader2 size={15} className="animate-spin" /> Writing it…
               </>
             ) : (
-              <>Generate program</>
+              <>Generate in my voice</>
             )}
           </button>
         )}
@@ -2452,16 +2583,11 @@ function LaunchBriefStep(props: {
 function Question(props: { title: string; subtitle?: string; children: ReactNode }) {
   return (
     <div>
-      <h3
-        className="text-[17px] font-semibold tracking-[-0.2px] text-text-primary"
-        style={{ fontFamily: "var(--font-display)" }}
-      >
-        {props.title}
-      </h3>
+      <h3 className="text-[13px] font-medium text-text-muted">{props.title}</h3>
       {props.subtitle ? (
-        <p className="mt-1 text-[13.5px] text-text-muted">{props.subtitle}</p>
+        <p className="mt-0.5 text-[12px] text-text-muted/80">{props.subtitle}</p>
       ) : null}
-      <div className="mt-3.5">{props.children}</div>
+      <div className="mt-2.5">{props.children}</div>
     </div>
   );
 }
@@ -2472,7 +2598,7 @@ function ChoiceGrid(props: {
   onChange: (v: string) => void;
 }) {
   return (
-    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+    <div className="flex flex-col">
       {props.options.map((opt) => {
         const selected = opt.value === props.value;
         return (
@@ -2480,19 +2606,18 @@ function ChoiceGrid(props: {
             key={opt.value || "default"}
             type="button"
             onClick={() => props.onChange(opt.value)}
-            className={`flex items-center gap-3 rounded-[14px] border px-4 py-3.5 text-left transition ${
-              selected
-                ? "border-primary/50 bg-primary/10"
-                : "border-border-soft bg-bg hover:border-primary/25"
+            className={`flex items-baseline justify-between gap-3 border-b border-border-soft/70 py-2.5 text-left transition last:border-b-0 ${
+              selected ? "text-text-primary" : "text-text-muted hover:text-text-secondary"
             }`}
           >
-            <span className="min-w-0 flex-1">
-              <span className="block text-[14.5px] font-semibold text-text-primary">{opt.label}</span>
-              {opt.hint ? (
-                <span className="block truncate text-[12.5px] text-text-muted">{opt.hint}</span>
-              ) : null}
+            <span className={`text-[14px] ${selected ? "font-semibold" : "font-medium"}`}>
+              {opt.label}
             </span>
-            {selected ? <Check size={18} className="shrink-0 text-primary" /> : null}
+            {opt.hint ? (
+              <span className={`truncate text-[12px] ${selected ? "text-text-secondary" : "text-text-muted/70"}`}>
+                {opt.hint}
+              </span>
+            ) : null}
           </button>
         );
       })}
@@ -2506,7 +2631,7 @@ function Chips(props: {
   onChange: (v: string) => void;
 }) {
   return (
-    <div className="flex flex-wrap gap-2">
+    <div className="flex flex-wrap gap-x-1 gap-y-1">
       {props.options.map((opt) => {
         const selected = opt.value === props.value;
         return (
@@ -2514,10 +2639,10 @@ function Chips(props: {
             key={opt.value || "default"}
             type="button"
             onClick={() => props.onChange(opt.value)}
-            className={`rounded-full border px-4 py-2 text-[13.5px] font-semibold transition ${
+            className={`rounded-md px-2.5 py-1.5 text-[13px] font-medium transition ${
               selected
-                ? "border-primary/50 bg-primary/15 text-primary-bright"
-                : "border-border-soft bg-bg text-text-secondary hover:border-primary/25 hover:text-text-primary"
+                ? "bg-primary/15 text-primary-bright"
+                : "text-text-muted hover:text-text-primary"
             }`}
           >
             {opt.label}
@@ -3125,9 +3250,12 @@ function BuildStep(props: {
   const exerciseDragRef = useRef<{ wi: number; di: number; ei: number } | null>(null);
   const workoutScrollRef = useRef<HTMLDivElement>(null);
   const [activeDay, setActiveDay] = useState(0);
+  /** Ignore scroll-driven activeDay updates while a tab/arrow scroll is in flight. */
+  const programmaticDayScrollRef = useRef<number | null>(null);
 
   useEffect(() => {
     setActiveDay(0);
+    programmaticDayScrollRef.current = null;
     workoutScrollRef.current?.scrollTo({ left: 0 });
   }, [wi]);
 
@@ -3135,25 +3263,49 @@ function BuildStep(props: {
     setActiveDay((d) => Math.min(d, Math.max(0, (week?.workouts.length ?? 1) - 1)));
   }, [week?.workouts.length]);
 
+  const scrollLeftForDay = (el: HTMLDivElement, di: number) => {
+    const card = el.children[di] as HTMLElement | undefined;
+    if (!card) return null;
+    // getBoundingClientRect accounts for padding/gap; offsetLeft alone overshoots
+    // and snap-mandatory then jumps to the next day.
+    return card.getBoundingClientRect().left - el.getBoundingClientRect().left + el.scrollLeft;
+  };
+
   const scrollToWorkoutDay = (di: number) => {
     const el = workoutScrollRef.current;
     if (!el) return;
-    const card = el.children[di] as HTMLElement | undefined;
-    if (card) {
-      el.scrollTo({ left: card.offsetLeft, behavior: "smooth" });
-    }
+    const left = scrollLeftForDay(el, di);
+    if (left == null) return;
+    programmaticDayScrollRef.current = di;
     setActiveDay(di);
+    el.scrollTo({ left, behavior: "smooth" });
+    window.setTimeout(() => {
+      if (programmaticDayScrollRef.current === di) {
+        programmaticDayScrollRef.current = null;
+      }
+    }, 450);
   };
 
   const onWorkoutDayScroll = () => {
     const el = workoutScrollRef.current;
     if (!el?.children.length) return;
-    const first = el.children[0] as HTMLElement;
-    const gap = 12;
-    const step = first.offsetWidth + gap;
-    if (step <= 0) return;
-    const idx = Math.round(el.scrollLeft / step);
-    setActiveDay(Math.max(0, Math.min((week?.workouts.length ?? 1) - 1, idx)));
+    if (programmaticDayScrollRef.current != null) {
+      setActiveDay(programmaticDayScrollRef.current);
+      return;
+    }
+    // Pick the card whose left edge is closest to the scroller's left edge.
+    let best = 0;
+    let bestDist = Infinity;
+    const origin = el.getBoundingClientRect().left;
+    for (let i = 0; i < el.children.length; i++) {
+      const card = el.children[i] as HTMLElement;
+      const dist = Math.abs(card.getBoundingClientRect().left - origin);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = i;
+      }
+    }
+    setActiveDay(Math.max(0, Math.min((week?.workouts.length ?? 1) - 1, best)));
   };
 
   const mealPlanReady = Boolean(mealPlan?.days?.length) && !mealPlanDirty;
@@ -3217,7 +3369,22 @@ function BuildStep(props: {
         <>
           {reviewingJobId && onNutritionStateChange ? (
             <NutritionAgentPanel
+              mode="planReview"
               jobId={reviewingJobId}
+              clientName={nutritionClientName}
+              nutritionMarkdown={nutritionMarkdown}
+              nutritionPlan={nutritionPlan}
+              nutritionSkeleton={nutritionSkeleton ?? null}
+              mealPlan={mealPlan ?? null}
+              mealPlanDirty={mealPlanDirty}
+              mealPlanFingerprint={mealPlanFingerprint}
+              onPollRefresh={onPollNutritionRefresh}
+              onStateChange={onNutritionStateChange}
+            />
+          ) : selectedClientId && onNutritionStateChange ? (
+            <NutritionAgentPanel
+              mode="clientDiet"
+              clientId={selectedClientId}
               clientName={nutritionClientName}
               nutritionMarkdown={nutritionMarkdown}
               nutritionPlan={nutritionPlan}
@@ -3242,7 +3409,9 @@ function BuildStep(props: {
               ? mealPlanReady
                 ? "Meals look ready — send Week 1 and nutrition together."
                 : "Wait for suggested meals to finish generating before you send."
-              : "Edit raw notes only when you need to change the underlying text."}
+              : selectedClientId
+                ? "Edit macros & meals here — changes save to this client's nutrition plan."
+                : "Edit raw notes only when you need to change the underlying text."}
           </div>
         </>
       ) : null}
@@ -3478,7 +3647,7 @@ function BuildStep(props: {
                     <span>Notes</span>
                     <span />
                   </div>
-                  <div className="max-h-[280px] space-y-2 overflow-y-auto px-4 py-3">
+                  <div className="space-y-2 px-4 py-3">
                     {day.exercises.map((ex, ei) => {
                       const conflict = getExerciseConflictWarning(ex.name, exerciseConflictCtx);
                       return (
@@ -3954,12 +4123,12 @@ function NumberStepper(props: {
 }) {
   return (
     <div>
-      <div className="mb-2 text-[12.5px] font-medium text-text-secondary">{props.label}</div>
-      <div className="flex w-[108px] items-center overflow-hidden rounded-[13px] border border-border-soft bg-bg">
+      <div className="mb-1.5 text-[12px] text-text-muted">{props.label}</div>
+      <div className="flex w-[96px] items-center border-b border-border-soft">
         <button
           type="button"
           onClick={() => props.onChange(clampNum(props.value - 1, props.min, props.max))}
-          className="flex h-11 w-9 shrink-0 items-center justify-center text-xl leading-none text-text-muted transition hover:text-text-primary"
+          className="flex h-9 w-7 shrink-0 items-center justify-center text-lg leading-none text-text-muted transition hover:text-text-primary"
         >
           −
         </button>
@@ -3972,12 +4141,12 @@ function NumberStepper(props: {
             const n = parseInt(e.target.value, 10);
             if (Number.isFinite(n)) props.onChange(clampNum(n, props.min, props.max));
           }}
-          className="w-0 flex-1 border-none bg-transparent text-center text-base font-semibold text-text-primary outline-none"
+          className="w-0 flex-1 border-none bg-transparent text-center text-[14px] font-semibold text-text-primary outline-none"
         />
         <button
           type="button"
           onClick={() => props.onChange(clampNum(props.value + 1, props.min, props.max))}
-          className="flex h-11 w-9 shrink-0 items-center justify-center text-xl leading-none text-text-muted transition hover:text-text-primary"
+          className="flex h-9 w-7 shrink-0 items-center justify-center text-lg leading-none text-text-muted transition hover:text-text-primary"
         >
           +
         </button>

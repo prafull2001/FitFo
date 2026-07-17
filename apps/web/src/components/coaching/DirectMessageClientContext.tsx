@@ -14,35 +14,35 @@ import {
   analyzeClientMessages,
   buildDirectMessageProfileSummary,
   buildDmNutritionTargets,
+  calculateTargetMacros,
+  CALORIE_MODE_HEADINGS,
+  CALORIE_MODE_LABELS,
+  CALORIE_MODE_ORDER,
+  calorieModeDifferenceLabel,
   deriveClientPlanStatus,
   deriveDefaultCalorieMode,
+  isCalorieTargetMode,
   type CalorieTargetMode,
+  type NutritionTargets,
 } from "@/lib/directMessageClientContext";
 import { DASHBOARD } from "./dashboard/dashboardTheme";
 import { relativeAgo } from "./dashboard/clientCells";
 
+const CALORIE_MODE_STORAGE_PREFIX = "fitfo.dm.calorieMode.";
+
 function readStoredCalorieMode(clientId: string): CalorieTargetMode | null {
   if (typeof window === "undefined") return null;
   try {
-    const raw = window.localStorage.getItem(`fitfo.dm.calorieMode.${clientId}`);
-    if (
-      raw === "hard_cut" ||
-      raw === "light_cut" ||
-      raw === "maintain" ||
-      raw === "lean_bulk" ||
-      raw === "hard_bulk"
-    ) {
-      return raw;
-    }
+    const raw = window.localStorage.getItem(`${CALORIE_MODE_STORAGE_PREFIX}${clientId}`);
+    return isCalorieTargetMode(raw) ? raw : null;
   } catch {
-    /* ignore */
+    return null;
   }
-  return null;
 }
 
 function writeStoredCalorieMode(clientId: string, mode: CalorieTargetMode) {
   try {
-    window.localStorage.setItem(`fitfo.dm.calorieMode.${clientId}`, mode);
+    window.localStorage.setItem(`${CALORIE_MODE_STORAGE_PREFIX}${clientId}`, mode);
   } catch {
     /* ignore */
   }
@@ -86,6 +86,233 @@ function ConstraintChip({ label, danger }: { label: string; danger?: boolean }) 
     >
       {label}
     </span>
+  );
+}
+
+function StatTile({ label, value }: { label: string; value: string | null | undefined }) {
+  const has = Boolean(value);
+  return (
+    <div
+      className="rounded-xl border px-1.5 py-2 text-center"
+      style={{
+        borderColor: has ? "rgba(255,90,20,0.25)" : DASHBOARD.border,
+        background: has ? "rgba(255,90,20,0.06)" : DASHBOARD.cardAlt,
+      }}
+    >
+      <p
+        className="text-[9.5px] font-bold uppercase tracking-wide"
+        style={{ color: DASHBOARD.textMuted }}
+      >
+        {label}
+      </p>
+      <p
+        className="mt-0.5 truncate text-[14px] font-bold"
+        style={{ color: has ? DASHBOARD.text : DASHBOARD.textMuted }}
+      >
+        {value || "—"}
+      </p>
+    </div>
+  );
+}
+
+const MACRO_STYLES = {
+  protein: { label: "Protein", bar: DASHBOARD.accent },
+  carbs: { label: "Carbs", bar: DASHBOARD.blue },
+  fat: { label: "Fat", bar: DASHBOARD.yellow },
+} as const;
+
+function MacroRow({
+  kind,
+  grams,
+  kcal,
+  total,
+}: {
+  kind: keyof typeof MACRO_STYLES;
+  grams: number;
+  kcal: number;
+  total: number;
+}) {
+  const style = MACRO_STYLES[kind];
+  const pct = total > 0 ? Math.min(100, Math.round((kcal / total) * 100)) : 0;
+  return (
+    <div>
+      <div className="flex items-baseline justify-between">
+        <span className="text-[12px] font-semibold" style={{ color: DASHBOARD.textSecondary }}>
+          {style.label}
+        </span>
+        <span
+          className="text-[13px] font-bold tabular-nums"
+          style={{ color: DASHBOARD.text }}
+        >
+          {grams}
+          <span className="ml-0.5 text-[11px] font-medium" style={{ color: DASHBOARD.textMuted }}>
+            g
+          </span>
+        </span>
+      </div>
+      <div
+        className="mt-1 h-1.5 overflow-hidden rounded-full"
+        style={{ background: DASHBOARD.elevated }}
+      >
+        <div
+          className="h-full rounded-full transition-[width] duration-300 ease-out"
+          style={{ width: `${pct}%`, background: style.bar }}
+        />
+      </div>
+    </div>
+  );
+}
+
+function CalorieModeControl({
+  mode,
+  onChange,
+}: {
+  mode: CalorieTargetMode;
+  onChange: (mode: CalorieTargetMode) => void;
+}) {
+  return (
+    <div
+      role="radiogroup"
+      aria-label="Calorie target mode"
+      className="flex gap-1 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    >
+      {CALORIE_MODE_ORDER.map((option) => {
+        const active = option === mode;
+        return (
+          <button
+            key={option}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            onClick={() => onChange(option)}
+            className="flex min-h-[34px] min-w-[48px] flex-1 items-center justify-center rounded-lg border px-1 py-1 text-center text-[9px] font-bold uppercase leading-[1.15] tracking-tight transition-colors"
+            style={{
+              borderColor: active ? DASHBOARD.accent : DASHBOARD.border,
+              background: active ? "rgba(255,90,20,0.15)" : DASHBOARD.cardAlt,
+              color: active ? DASHBOARD.accent : DASHBOARD.textMuted,
+            }}
+          >
+            <span className="block">
+              {CALORIE_MODE_LABELS[option].split(" ").map((word) => (
+                <span key={word} className="block">
+                  {word}
+                </span>
+              ))}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function NutritionCard({
+  targets,
+  mode,
+  onModeChange,
+}: {
+  targets: NutritionTargets | null;
+  mode: CalorieTargetMode;
+  onModeChange: (mode: CalorieTargetMode) => void;
+}) {
+  if (!targets) {
+    return (
+      <div
+        className="rounded-xl border border-dashed px-3.5 py-3 text-center"
+        style={{ borderColor: DASHBOARD.border, background: DASHBOARD.cardAlt }}
+      >
+        <p className="text-[12px] font-semibold" style={{ color: DASHBOARD.textSecondary }}>
+          Calorie targets
+        </p>
+        <p className="mt-1 text-[12px] leading-snug" style={{ color: DASHBOARD.textMuted }}>
+          Add age &amp; height from intake to calculate targets.
+        </p>
+      </div>
+    );
+  }
+
+  const days = targets.daysPerWeek;
+  const basis = [
+    "Mifflin-St Jeor",
+    days ? `${days} day${days === 1 ? "" : "s"}/wk` : null,
+    targets.sexKnown ? null : "sex est.",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  const macros = calculateTargetMacros({
+    maintenanceCalories: targets.maintenance,
+    weightLb: targets.weightLbs,
+    mode,
+  });
+  const proteinKcal = macros.proteinGrams * 4;
+  const carbsKcal = macros.carbGrams * 4;
+  const fatKcal = macros.fatGrams * 9;
+
+  return (
+    <div
+      className="overflow-hidden rounded-xl border"
+      style={{
+        borderColor: "rgba(255,90,20,0.25)",
+        background: "rgba(255,90,20,0.06)",
+      }}
+    >
+      <div className="px-3 pt-3 pb-3">
+        <CalorieModeControl mode={mode} onChange={onModeChange} />
+        <div className="mt-3 text-center">
+          <p
+            className="text-[10px] font-bold uppercase tracking-wide"
+            style={{ color: DASHBOARD.accent }}
+          >
+            {CALORIE_MODE_HEADINGS[mode]}
+          </p>
+          <p
+            className="mt-0.5 text-[24px] font-extrabold leading-none tabular-nums"
+            style={{ color: DASHBOARD.text }}
+          >
+            {macros.targetCalories.toLocaleString()}
+            <span
+              className="ml-1 text-[12px] font-semibold"
+              style={{ color: DASHBOARD.textMuted }}
+            >
+              kcal / day
+            </span>
+          </p>
+          <p
+            className="mt-1 text-[11px] font-semibold"
+            style={{ color: DASHBOARD.textSecondary }}
+          >
+            {calorieModeDifferenceLabel(mode)}
+          </p>
+          <p className="mt-0.5 text-[11px]" style={{ color: DASHBOARD.textMuted }}>
+            {basis}
+          </p>
+        </div>
+      </div>
+      <div
+        className="space-y-2.5 border-t px-3.5 py-3"
+        style={{ borderColor: "rgba(255,90,20,0.15)", background: "rgba(0,0,0,0.25)" }}
+      >
+        <MacroRow
+          kind="protein"
+          grams={macros.proteinGrams}
+          kcal={proteinKcal}
+          total={macros.targetCalories}
+        />
+        <MacroRow
+          kind="carbs"
+          grams={macros.carbGrams}
+          kcal={carbsKcal}
+          total={macros.targetCalories}
+        />
+        <MacroRow
+          kind="fat"
+          grams={macros.fatGrams}
+          kcal={fatKcal}
+          total={macros.targetCalories}
+        />
+      </div>
+    </div>
   );
 }
 
@@ -179,13 +406,6 @@ export function DirectMessageClientContext({
     return null;
   }, [analysis, planStatus, requestResolved]);
 
-  const nutritionLabel = useMemo(() => {
-    if (!targets) return "—";
-    const kcal = Math.round(targets.maintenance);
-    const protein = Math.round(targets.protein);
-    return `${kcal.toLocaleString()} kcal · ${protein}g P`;
-  }, [targets]);
-
   const workoutsLabel = useMemo(() => {
     const n = cohortClient?.workouts_this_week;
     if (n == null) return "—";
@@ -233,8 +453,6 @@ export function DirectMessageClientContext({
     },
     [clientId],
   );
-  void handleModeChange;
-  void calorieMode;
 
   const actionBtn =
     "rounded-lg border border-white/[0.08] bg-[#151517] px-2 py-2 text-[12px] font-semibold text-[#a1a1aa] transition hover:border-white/15 hover:text-[#f5f5f4]";
@@ -295,11 +513,25 @@ export function DirectMessageClientContext({
             </div>
           ) : null}
 
+          <SectionLabel>Stats</SectionLabel>
+          <div className="mb-[18px] grid grid-cols-4 gap-1.5">
+            <StatTile label="Age" value={profile.age} />
+            <StatTile label="Height" value={profile.height} />
+            <StatTile label="Weight" value={profile.weight} />
+            <StatTile label="Gender" value={profile.gender} />
+          </div>
+
           <SectionLabel>Current objective</SectionLabel>
           <div className="mb-[18px] flex flex-col gap-2">
             <Row label="Goal" value={profile.summary.goal || "—"} />
             <Row label="Phase · week" value={phaseWeek} />
-            <Row label="Nutrition target" value={nutritionLabel} />
+            <div className="pt-1">
+              <NutritionCard
+                targets={targets}
+                mode={calorieMode ?? "maintain"}
+                onModeChange={handleModeChange}
+              />
+            </div>
           </div>
 
           <SectionLabel>Current status</SectionLabel>

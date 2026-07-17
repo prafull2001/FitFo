@@ -27,12 +27,21 @@ import { F } from "../lib/fonts";
 import { getTheme, type ThemeMode } from "../theme";
 import {
   CoachApiError,
+  cancelPrivateCall,
+  endCoachPrivateCall,
   getClientDeepDive,
+  getCoachPrivateCall,
+  joinCoachPrivateCall,
+  startPrivateCall,
   updateClientSettings,
   type ClientDeepDive,
   type CohortClient,
   type CoachSession,
 } from "../lib/coachApi";
+import {
+  PrivateCallOverlay,
+  useCoachPrivateCall,
+} from "../components/calls/PrivateCallOverlay";
 
 type Row = Record<string, unknown>;
 type Tab = "intake" | "about" | "program" | "logs" | "checkins";
@@ -84,6 +93,8 @@ interface CoachClientScreenProps {
   session: CoachSession;
   client: CohortClient;
   onBack: () => void;
+  /** Open 1:1 DM with this client. */
+  onOpenChat?: (client: CohortClient) => void;
   themeMode?: ThemeMode;
   initialTab?: Tab;
 }
@@ -97,6 +108,7 @@ export function CoachClientScreen({
   session,
   client,
   onBack,
+  onOpenChat,
   themeMode = "dark",
   initialTab = "intake",
 }: CoachClientScreenProps) {
@@ -108,6 +120,18 @@ export function CoachClientScreen({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>(initialTab);
+  const isLinked = Boolean(client.profile_id);
+
+  const privateCall = useCoachPrivateCall({
+    token: session.token,
+    clientId: client.id,
+    peerLabel: client.preferred_name || client.name || "Client",
+    startPrivateCall,
+    getCall: getCoachPrivateCall,
+    cancelCall: cancelPrivateCall,
+    endCall: endCoachPrivateCall,
+    joinCall: joinCoachPrivateCall,
+  });
 
   useEffect(() => {
     setTab(initialTab);
@@ -153,6 +177,66 @@ export function CoachClientScreen({
           </Text>
         </View>
       </View>
+
+      <View style={styles.actionRow}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={isLinked ? "Call client" : "Client must link their FitFo account to call"}
+          disabled={!isLinked || privateCall.busy}
+          onPress={() => void privateCall.start("video")}
+          style={({ pressed }) => [
+            styles.actionBtnPrimary,
+            (!isLinked || privateCall.busy) ? styles.actionBtnDisabled : null,
+            pressed && isLinked ? styles.actionBtnPressed : null,
+          ]}
+        >
+          <Ionicons
+            color={isLinked ? theme.colors.background : theme.colors.textMuted}
+            name="videocam"
+            size={18}
+          />
+          <Text
+            style={[
+              styles.actionBtnPrimaryText,
+              !isLinked ? styles.actionBtnDisabledText : null,
+            ]}
+          >
+            {privateCall.busy ? "Calling…" : "Call"}
+          </Text>
+        </Pressable>
+        {onOpenChat ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Message client"
+            onPress={() => onOpenChat(client)}
+            style={({ pressed }) => [
+              styles.actionBtnSecondary,
+              pressed ? styles.actionBtnPressed : null,
+            ]}
+          >
+            <Ionicons color={theme.colors.textPrimary} name="chatbubble-outline" size={17} />
+            <Text style={styles.actionBtnSecondaryText}>Message</Text>
+          </Pressable>
+        ) : null}
+      </View>
+      {!isLinked ? (
+        <Text style={styles.actionHint}>
+          Send an access code so they can link FitFo — then you can call them here.
+        </Text>
+      ) : null}
+
+      <PrivateCallOverlay
+        busy={privateCall.busy}
+        call={privateCall.call}
+        error={privateCall.error}
+        join={privateCall.join}
+        peerLabel={name}
+        role="coach"
+        themeMode={themeMode}
+        onCancel={() => void privateCall.cancel()}
+        onDismissTerminal={privateCall.clear}
+        onEnd={() => void privateCall.end()}
+      />
 
       <View style={styles.tabs}>
         {TABS.map((t) => (
@@ -860,6 +944,47 @@ function createStyles(theme: Theme) {
     headerCopy: { flex: 1, gap: 3 },
     name: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 24, letterSpacing: -0.5 },
     headerSub: { color: colors.textSecondary, fontFamily: F.medium, fontSize: 13 },
+    actionRow: {
+      flexDirection: "row",
+      gap: 10,
+      marginTop: 16,
+      paddingHorizontal: 22,
+    },
+    actionBtnPrimary: {
+      alignItems: "center",
+      backgroundColor: colors.primary,
+      borderRadius: 12,
+      flex: 1,
+      flexDirection: "row",
+      gap: 8,
+      justifyContent: "center",
+      paddingVertical: 12,
+    },
+    actionBtnSecondary: {
+      alignItems: "center",
+      backgroundColor: colors.surfaceMuted,
+      borderColor: colors.borderSoft,
+      borderRadius: 12,
+      borderWidth: 1,
+      flex: 1,
+      flexDirection: "row",
+      gap: 8,
+      justifyContent: "center",
+      paddingVertical: 12,
+    },
+    actionBtnPressed: { opacity: 0.88 },
+    actionBtnDisabled: { backgroundColor: colors.surfaceMuted, opacity: 0.7 },
+    actionBtnPrimaryText: { color: colors.background, fontFamily: F.bold, fontSize: 15 },
+    actionBtnSecondaryText: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 15 },
+    actionBtnDisabledText: { color: colors.textMuted },
+    actionHint: {
+      color: colors.textMuted,
+      fontFamily: F.medium,
+      fontSize: 12,
+      lineHeight: 17,
+      marginTop: 8,
+      paddingHorizontal: 22,
+    },
     tabs: {
       borderBottomColor: colors.borderSoft,
       borderBottomWidth: 1,

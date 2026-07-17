@@ -161,7 +161,9 @@ export function CoachLiveBroadcast({
     const refreshStats = async () => {
       try {
         const stats = await getLiveSessionStats(coachToken, sessionId);
-        if (!cancelled) setViewers(stats.audience_count ?? 0);
+        if (!cancelled) {
+          setViewers(stats.watching_now ?? stats.audience_count ?? 0);
+        }
       } catch {
         // Non-fatal — keep the last known count.
       }

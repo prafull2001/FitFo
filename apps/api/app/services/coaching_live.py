@@ -107,24 +107,69 @@ def _uid_for(kind: str, actor_id: str) -> int:
     return uid or 1
 
 
-def _coach_display_name(coach_id: str) -> str:
+_JACOB_NUNO_HANDLES = frozenset(
+    {"jacob", "jacoboestreichercoaching", "nuno", "nunoliftz"}
+)
+
+
+def _coach_row_by_id(coach_id: str) -> Optional[Dict[str, Any]]:
+    cid = str(coach_id or "").strip()
+    if not cid:
+        return None
     try:
         rows = (
             get_coaching_supabase()
             .table("coaching_coaches")
-            .select("id, name, brand_name")
-            .eq("id", coach_id)
+            .select("id, name, brand_name, handle, photo_url")
+            .eq("id", cid)
             .limit(1)
             .execute()
             .data
             or []
         )
-        if rows:
-            coach = rows[0]
-            return coach.get("brand_name") or coach.get("name") or "Coach"
+        return rows[0] if rows else None
     except Exception:
-        pass
+        return None
+
+
+def _coach_display_name(coach_id: str) -> str:
+    coach = _coach_row_by_id(coach_id)
+    if coach:
+        return coach.get("brand_name") or coach.get("name") or "Coach"
     return "Coach"
+
+
+def community_path_for_coach(coach_id: str) -> Optional[str]:
+    """Paid community storefront path for a coach (not an instant free join).
+
+    Jacob & Nuno share the 2:1 offer page; everyone else uses their handle page
+    where checkout lives.
+    """
+    coach = _coach_row_by_id(coach_id)
+    if not coach:
+        return None
+    handle = str(coach.get("handle") or "").strip().lower().lstrip("@")
+    if not handle:
+        return None
+    if handle in _JACOB_NUNO_HANDLES:
+        return "/coaching/jacob-and-nuno"
+    return f"/{handle}"
+
+
+def _enrich_public_live_row(session: Dict[str, Any]) -> Dict[str, Any]:
+    """Attach coach identity + paid community path for public-live CTAs."""
+    row = dict(session)
+    coach_id = str(row.get("coach_id") or "")
+    coach = _coach_row_by_id(coach_id) if coach_id else None
+    handle = (
+        str(coach.get("handle") or "").strip().lower().lstrip("@") if coach else ""
+    )
+    row["coach_handle"] = handle or None
+    row["coach_name"] = (
+        (coach.get("brand_name") or coach.get("name") or "Coach") if coach else "Coach"
+    )
+    row["community_path"] = community_path_for_coach(coach_id) if coach_id else None
+    return row
 
 
 def _agora_token(channel: str, uid: int, role: str) -> Dict[str, Any]:
@@ -194,10 +239,22 @@ def _join_payload(session: Dict[str, Any], *, role: str, actor_id: str) -> Dict[
     }
 
 
-def _record_attendee(session_id: str, *, role: str, actor_id: str) -> None:
-    payload: Dict[str, Any] = {"session_id": session_id, "role": role}
+def _record_attendee(
+    session_id: str,
+    *,
+    role: str,
+    actor_id: str,
+    guest_id: Optional[str] = None,
+) -> None:
+    payload: Dict[str, Any] = {
+        "session_id": session_id,
+        "role": role,
+        "joined_at": _now().isoformat(),
+    }
     if role == "host":
         payload["coach_id"] = actor_id
+    elif guest_id:
+        payload["guest_id"] = guest_id
     else:
         payload["user_id"] = actor_id
     try:
@@ -207,35 +264,214 @@ def _record_attendee(session_id: str, *, role: str, actor_id: str) -> None:
         pass
 
 
-def _record_attendee_async(session_id: str, *, role: str, actor_id: str) -> None:
+def _record_attendee_async(
+    session_id: str,
+    *,
+    role: str,
+    actor_id: str,
+    guest_id: Optional[str] = None,
+) -> None:
     """Fire-and-forget attendance row — keeps join/token latency low under bursts."""
     threading.Thread(
         target=_record_attendee,
         args=(session_id,),
-        kwargs={"role": role, "actor_id": actor_id},
+        kwargs={"role": role, "actor_id": actor_id, "guest_id": guest_id},
         daemon=True,
     ).start()
 
 
+def _mark_attendee_left(
+    session_id: str,
+    *,
+    user_id: Optional[str] = None,
+    guest_id: Optional[str] = None,
+    coach_id: Optional[str] = None,
+) -> bool:
+    """Stamp left_at on the latest open attendance row. Returns True if updated."""
+    if not user_id and not guest_id and not coach_id:
+        return False
+    now_iso = _now().isoformat()
+    try:
+        q = (
+            get_coaching_supabase()
+            .table("coaching_live_attendees")
+            .select("id")
+            .eq("session_id", session_id)
+            .is_("left_at", "null")
+            .order("joined_at", desc=True)
+            .limit(1)
+        )
+        if user_id:
+            q = q.eq("user_id", user_id).eq("role", "audience")
+        elif guest_id:
+            q = q.eq("guest_id", guest_id).eq("role", "audience")
+        else:
+            q = q.eq("coach_id", coach_id).eq("role", "host")
+        rows = q.execute().data or []
+        if not rows:
+            return False
+        attendee_id = str(rows[0]["id"])
+        (
+            get_coaching_supabase()
+            .table("coaching_live_attendees")
+            .update({"left_at": now_iso})
+            .eq("id", attendee_id)
+            .is_("left_at", "null")
+            .execute()
+        )
+        return True
+    except Exception:
+        return False
+
+
+def leave_session_as_member(profile_id: str, session_id: str) -> Dict[str, Any]:
+    """Record that an entitled member left the webinar/live."""
+    session = _get_session(session_id)
+    if not session:
+        raise LookupError("session_not_found")
+    coach_id = str(session["coach_id"])
+    _require_live_entitlement(profile_id, coach_id)
+    left = _mark_attendee_left(session_id, user_id=profile_id)
+    return {"ok": True, "left": left, "session_id": session_id}
+
+
+def leave_public_session(profile_id: str, session_id: str) -> Dict[str, Any]:
+    """Record that a logged-in member left a public live."""
+    session = _get_session(session_id)
+    if not session:
+        raise LookupError("session_not_found")
+    _assert_public(session)
+    left = _mark_attendee_left(session_id, user_id=profile_id)
+    return {"ok": True, "left": left, "session_id": session_id}
+
+
+def leave_public_session_as_guest(session_id: str, guest_id: str) -> Dict[str, Any]:
+    """Record that a browser guest left a public webinar/live."""
+    guest = (guest_id or "").strip()
+    if not _UUID_RE.match(guest):
+        raise ValueError("invalid_guest_id")
+    session = _get_session(session_id)
+    if not session:
+        raise LookupError("session_not_found")
+    _assert_public(session)
+    left = _mark_attendee_left(session_id, guest_id=guest)
+    return {"ok": True, "left": left, "session_id": session_id}
+
+
 def audience_count(session_id: str) -> int:
-    """Distinct members who have joined this live as audience (excludes hosts)."""
+    """Distinct audience identities who have joined (members + guests)."""
     try:
         res = (
             get_coaching_supabase()
             .table("coaching_live_attendees")
-            .select("user_id")
+            .select("user_id, guest_id")
             .eq("session_id", session_id)
             .eq("role", "audience")
             .execute()
         )
-        user_ids = {
-            str(row["user_id"])
-            for row in (res.data or [])
-            if isinstance(row, dict) and row.get("user_id")
-        }
-        return len(user_ids)
+        identities: set[str] = set()
+        for row in res.data or []:
+            if not isinstance(row, dict):
+                continue
+            if row.get("user_id"):
+                identities.add(f"user:{row['user_id']}")
+            elif row.get("guest_id"):
+                identities.add(f"guest:{row['guest_id']}")
+        return len(identities)
     except Exception:
         return 0
+
+
+def watching_now_count(session_id: str) -> int:
+    """Open audience rows (joined, not yet left)."""
+    try:
+        res = (
+            get_coaching_supabase()
+            .table("coaching_live_attendees")
+            .select("id")
+            .eq("session_id", session_id)
+            .eq("role", "audience")
+            .is_("left_at", "null")
+            .execute()
+        )
+        return len(res.data or [])
+    except Exception:
+        return 0
+
+
+def _duration_seconds(joined_at: Any, left_at: Any) -> Optional[int]:
+    if not joined_at:
+        return None
+    try:
+        start = datetime.fromisoformat(str(joined_at).replace("Z", "+00:00"))
+        end = (
+            datetime.fromisoformat(str(left_at).replace("Z", "+00:00"))
+            if left_at
+            else _now()
+        )
+        if start.tzinfo is None:
+            start = start.replace(tzinfo=timezone.utc)
+        if end.tzinfo is None:
+            end = end.replace(tzinfo=timezone.utc)
+        return max(0, int((end - start).total_seconds()))
+    except Exception:
+        return None
+
+
+def list_live_attendees(coach_id: str, session_id: str) -> Dict[str, Any]:
+    """Coach roster: who joined, when, and when they left."""
+    session = _get_session(session_id)
+    if not session:
+        raise LookupError("session_not_found")
+    _assert_co_host(coach_id, session)
+
+    res = (
+        get_coaching_supabase()
+        .table("coaching_live_attendees")
+        .select("id, session_id, user_id, guest_id, coach_id, role, joined_at, left_at")
+        .eq("session_id", session_id)
+        .order("joined_at", desc=False)
+        .execute()
+    )
+    rows = res.data or []
+    attendees: List[Dict[str, Any]] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        role = str(row.get("role") or "audience")
+        user_id = str(row["user_id"]) if row.get("user_id") else None
+        guest_id = str(row["guest_id"]) if row.get("guest_id") else None
+        if role == "host":
+            display_name = _coach_display_name(str(row.get("coach_id") or coach_id))
+        elif user_id:
+            display_name = _client_display_name_for_profile(user_id) or "Member"
+        elif guest_id:
+            display_name = f"Guest {guest_id[:8]}"
+        else:
+            display_name = "Guest"
+        joined_at = row.get("joined_at")
+        left_at = row.get("left_at")
+        attendees.append(
+            {
+                "id": row.get("id"),
+                "role": role,
+                "user_id": user_id,
+                "guest_id": guest_id,
+                "display_name": display_name,
+                "joined_at": joined_at,
+                "left_at": left_at,
+                "watching": left_at is None and role == "audience",
+                "duration_seconds": _duration_seconds(joined_at, left_at),
+            }
+        )
+
+    return {
+        "session_id": session_id,
+        "status": derive_status(session),
+        "audience_count": audience_count(session_id),
+        "watching_now": watching_now_count(session_id),
+        "attendees": attendees,
+    }
 
 
 def session_watch_url(session: Dict[str, Any]) -> Optional[str]:
@@ -493,6 +729,10 @@ def create_session(coach_id: str, **fields: Any) -> Dict[str, Any]:
             payload[key] = fields[key]
     if not payload.get("title"):
         raise ValueError("title_required")
+    # Announced/upcoming calls are created with a start time and stay scheduled
+    # until the coach goes live (or cancels).
+    if payload.get("scheduled_start_at") and not payload.get("status"):
+        payload["status"] = "scheduled"
     res = get_coaching_supabase().table("coaching_live_sessions").insert(payload).execute()
     rows = res.data or []
     if not rows:
@@ -616,7 +856,7 @@ def _load_public_live_sessions(*, now: Optional[datetime] = None) -> List[Dict[s
         status = derive_status(s, now)
         if status != "live":
             continue
-        row = dict(s)
+        row = _enrich_public_live_row(s)
         row["status"] = status
         out.append(row)
     return out
@@ -680,8 +920,20 @@ def coach_scope_for_live_slug(slug: str) -> List[str]:
 def get_public_live_for_slug(slug: str) -> Dict[str, Any]:
     """Current public live for Jacob/Nuno story links — no auth."""
     scope = set(coach_scope_for_live_slug(slug))
+    key = (slug or "").strip().lower()
+    # Story links for the duo always sell into the shared paid community page.
+    community_path = (
+        "/coaching/jacob-and-nuno"
+        if key in {"jacob", "nuno", "jacob-and-nuno"}
+        else None
+    )
     if not scope:
-        return {"status": "none", "session": None, "coach_name": None}
+        return {
+            "status": "none",
+            "session": None,
+            "coach_name": None,
+            "community_path": community_path,
+        }
     for session in list_public_live_sessions():
         if str(session.get("coach_id") or "") in scope:
             coach_id = str(session.get("coach_id"))
@@ -689,8 +941,16 @@ def get_public_live_for_slug(slug: str) -> Dict[str, Any]:
                 "status": "live",
                 "session": session,
                 "coach_name": _coach_display_name(coach_id),
+                "community_path": community_path
+                or session.get("community_path")
+                or community_path_for_coach(coach_id),
             }
-    return {"status": "none", "session": None, "coach_name": None}
+    return {
+        "status": "none",
+        "session": None,
+        "coach_name": None,
+        "community_path": community_path,
+    }
 
 
 def join_public_session_as_guest(session_id: str, guest_id: str) -> Dict[str, Any]:
@@ -705,12 +965,12 @@ def join_public_session_as_guest(session_id: str, guest_id: str) -> Dict[str, An
     if derive_status(session) != "live":
         raise ValueError("session_not_live")
     actor_id = f"guest:{guest}"
-    try:
-        get_coaching_supabase().table("coaching_live_attendees").insert(
-            {"session_id": session_id, "role": "audience"}
-        ).execute()
-    except Exception:
-        pass
+    _record_attendee(
+        session_id,
+        role="audience",
+        actor_id=actor_id,
+        guest_id=guest,
+    )
     return _join_payload(session, role="audience", actor_id=actor_id)
 
 
@@ -778,6 +1038,7 @@ def end_live_session(coach_id: str, session_id: str) -> Dict[str, Any]:
             .table("coaching_live_attendees")
             .update({"left_at": now_iso})
             .eq("session_id", session_id)
+            .is_("left_at", "null")
             .execute()
         )
     except Exception:
@@ -791,7 +1052,9 @@ def current_live_for_coach(coach_id: str) -> Dict[str, Any]:
     if not session:
         return {"status": "none"}
     out = dict(session)
-    out["audience_count"] = audience_count(str(session["id"]))
+    sid = str(session["id"])
+    out["audience_count"] = audience_count(sid)
+    out["watching_now"] = watching_now_count(sid)
     return out
 
 
@@ -804,6 +1067,7 @@ def live_session_stats(coach_id: str, session_id: str) -> Dict[str, Any]:
         "session_id": session_id,
         "status": derive_status(session),
         "audience_count": audience_count(session_id),
+        "watching_now": watching_now_count(session_id),
     }
 
 

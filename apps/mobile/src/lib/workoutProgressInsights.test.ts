@@ -14,6 +14,7 @@ import {
   getComparisonDayLabel,
   getWeeklyProgressSnapshot,
   getWorkoutComparisonKey,
+  listSessionWeightPrs,
   sessionHasNewRepRecord,
 } from "./workoutProgressInsights";
 
@@ -135,6 +136,39 @@ describe("formatWeightPrMessage", () => {
         priorMaxWeightLbs: 100,
       }),
     ).toBe("New weight PR on Lat Pulldown: 112 lb × 10 reps — up from 100 lb.");
+  });
+});
+
+describe("listSessionWeightPrs", () => {
+  it("returns one PR per exercise that beat the snapshot record", () => {
+    const snapshots: LiftLatestSetSnapshot[] = [
+      {
+        exercise_key: "bench press",
+        exercise_name: "Bench Press",
+        set_position: 1,
+        weight_lbs: 200,
+        reps: 3,
+        duration_sec: null,
+        recorded_at: "2026-01-01T00:00:00.000Z",
+        personal_record_weight_lbs: 200,
+        personal_record_reps: 3,
+      },
+    ];
+    const exercises = [
+      makeExercise("Bench Press", [
+        { weight: "225", reps: "3" },
+        { weight: "205", reps: "5" },
+      ]),
+      makeExercise("Curl", [{ weight: "40", reps: "10" }]),
+    ];
+    const prs = listSessionWeightPrs(exercises, snapshots);
+    // Curl has no prior snapshot max → still listed (caller can filter first-logs).
+    expect(prs.find((pr) => pr.exerciseName === "Bench Press")?.displayWeight).toBe(
+      225,
+    );
+    expect(prs.find((pr) => pr.exerciseName === "Bench Press")?.priorMaxWeightLbs).toBe(
+      200,
+    );
   });
 });
 

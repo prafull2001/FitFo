@@ -4,12 +4,16 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Check, Search, UserPlus, Users } from "lucide-react";
 
 import {
-  fetchPublicCoaches,
   type DuoCoachConfig,
   type PublicCoachListItem,
   type StorefrontDuoConfig,
 } from "@/lib/coachingApi";
-import { coachAdminApi, type CoachDetailCoach } from "./coachAdminShared";
+import {
+  COACHES_API_BASE,
+  coachAdminApi,
+  type CoachDetailCoach,
+  type CoachSummary,
+} from "./coachAdminShared";
 
 function snapshotFromRoster(c: PublicCoachListItem): DuoCoachConfig {
   return {
@@ -41,13 +45,26 @@ export function CoachDuoPanel({ coach }: { coach: CoachDetailCoach }) {
     setLoading(true);
     setError(null);
     try {
-      const [coaches, res] = await Promise.all([
-        fetchPublicCoaches(),
+      const [adminCoaches, res] = await Promise.all([
+        coachAdminApi<CoachSummary[]>(COACHES_API_BASE),
         coachAdminApi<{ duo: StorefrontDuoConfig | null }>(
           `/api/admin/coaching/coaches/${coach.id}/duo`,
         ),
       ]);
-      setRoster(coaches.filter((c) => c.id !== coach.id));
+      setRoster(
+        adminCoaches
+          .filter((c) => c.id !== coach.id && c.active !== false)
+          .map(
+            (c): PublicCoachListItem => ({
+              id: c.id,
+              handle: c.handle,
+              name: c.name,
+              brand_name: c.brand_name,
+              avatar_url: null,
+              listed_in_discover: c.listed_in_discover,
+            }),
+          ),
+      );
       const duo = res.duo;
       if (duo) {
         setEnabled(duo.enabled !== false);

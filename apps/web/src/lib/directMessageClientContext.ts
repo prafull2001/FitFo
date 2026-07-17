@@ -188,6 +188,7 @@ export function buildDirectMessageProfileSummary(
     age: statAge(deep),
     height: statHeight(deep),
     weight: weightToday != null ? `${Math.round(weightToday)} lb` : summary.currentBodyweight,
+    gender: clientGenderLabel(deep),
     summary,
     displayName:
       cohort?.preferred_name?.trim() ||
@@ -264,10 +265,39 @@ export function numericAge(deep: ClientDeepDive | null): number | null {
   );
 }
 
-export function clientSex(deep: ClientDeepDive | null): "male" | "female" | null {
-  const raw = String(deep?.mobile?.onboarding?.sex ?? "").trim().toLowerCase();
-  if (raw === "male" || raw === "female") return raw;
+function rawClientSex(deep: ClientDeepDive | null): string | null {
+  const intake = deep?.intake as { sex?: unknown; extra?: Record<string, unknown> | null } | null | undefined;
+  const candidates = [
+    intake?.sex,
+    intake?.extra?.sex,
+    intake?.extra?.biological_sex,
+    intake?.extra?.gender,
+    deep?.mobile?.onboarding?.sex,
+  ];
+  for (const candidate of candidates) {
+    const raw = String(candidate ?? "").trim().toLowerCase();
+    if (raw) return raw;
+  }
   return null;
+}
+
+/** Sex used for Mifflin-St Jeor (male/female only). */
+export function clientSex(deep: ClientDeepDive | null): "male" | "female" | null {
+  const raw = rawClientSex(deep);
+  if (raw === "male" || raw === "m" || raw === "man") return "male";
+  if (raw === "female" || raw === "f" || raw === "woman" || raw === "women") return "female";
+  return null;
+}
+
+/** Display label for the Gender stat tile. */
+export function clientGenderLabel(deep: ClientDeepDive | null): string | null {
+  const raw = rawClientSex(deep);
+  if (!raw) return null;
+  if (raw === "male" || raw === "m" || raw === "man") return "Male";
+  if (raw === "female" || raw === "f" || raw === "woman" || raw === "women") return "Female";
+  if (raw === "prefer_not_to_say" || raw === "prefer not to say") return "Prefer not to say";
+  if (raw === "other") return "Other";
+  return raw.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
 export function numericDaysPerWeek(
@@ -358,7 +388,7 @@ export function buildDmNutritionTargets(
   });
 }
 
-// ─── Calorie-target modes (Hard Cut → Hard Bulk) ────────────────────────────
+// ─── Calorie-target modes (Cut → Bulk) ───────────────────────────────────────
 // The coach can shift the client's daily target off maintenance by a fixed
 // calorie offset (never a percentage). Protein (1 g/lb) and fat (0.3 g/lb) stay
 // fixed; carbs absorb the surplus/deficit.
@@ -387,22 +417,22 @@ export const CALORIE_MODE_ORDER: CalorieTargetMode[] = [
   "hard_bulk",
 ];
 
-/** Short two-word labels for the segmented control (rendered on two lines). */
+/** Short labels for the segmented control (rendered on two lines when needed). */
 export const CALORIE_MODE_LABELS: Record<CalorieTargetMode, string> = {
-  hard_cut: "Hard Cut",
+  hard_cut: "Cut",
   light_cut: "Light Cut",
   maintain: "Maintain",
-  lean_bulk: "Lean Bulk",
-  hard_bulk: "Hard Bulk",
+  lean_bulk: "Light Bulk",
+  hard_bulk: "Bulk",
 };
 
 /** Uppercase heading shown above the calorie number. */
 export const CALORIE_MODE_HEADINGS: Record<CalorieTargetMode, string> = {
-  hard_cut: "HARD CUT",
+  hard_cut: "CUT",
   light_cut: "LIGHT CUT",
-  maintain: "MAINTENANCE",
-  lean_bulk: "LEAN BULK",
-  hard_bulk: "HARD BULK",
+  maintain: "MAINTAIN",
+  lean_bulk: "LIGHT BULK",
+  hard_bulk: "BULK",
 };
 
 /** "500 kcal deficit" / "Maintenance target" / "250 kcal surplus" etc. */

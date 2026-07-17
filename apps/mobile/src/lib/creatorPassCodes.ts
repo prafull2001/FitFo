@@ -22,5 +22,10 @@ export function normalizeCreatorPassCode(code: string): string {
 
 export function isCreatorPassCode(code: string): boolean {
   const normalized = normalizeCreatorPassCode(code);
-  return normalized.length > 0 && passCodeSet().has(normalized);
+  if (!normalized) return false;
+  // Admin-minted Pro pass codes are PASS-XXXXXX (see admin_managed_codes).
+  if (normalized.startsWith("PASS-")) {
+    return true;
+  }
+  return passCodeSet().has(normalized);
 }

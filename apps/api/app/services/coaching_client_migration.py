@@ -1565,13 +1565,135 @@ def invite_client_by_email(
     }
 
 
+def _is_placeholder_import_email(email: str) -> bool:
+    return "@import.fitfo" in str(email or "").strip().lower()
+
+
+def issue_client_access_code(
+    coach_id: str,
+    client_id: str,
+    *,
+    email: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Mint (or reuse) a claim code for an existing unlinked roster client.
+
+    Coaches use this from the client profile when someone was imported or
+    added without a FitFo account. Idempotent — returns the same unclaimed
+    code on repeat. Emails when a real address is available (or provided).
+    """
+    from app.services import coaching_emails
+    from app.services.coaching_client import get_client_by_id
+
+    client = get_client_by_id(client_id)
+    if not client or str(client.get("coach_id") or "") != str(coach_id):
+        raise MigrationError("Client not found.")
+    if client.get("profile_id"):
+        raise MigrationError("This client already has a linked FitFo account.")
+
+    override = str(email or "").strip().lower()
+    if override and not _EMAIL_RE.match(override):
+        raise MigrationError("Enter a valid email address.")
+    if override and _is_placeholder_import_email(override):
+        raise MigrationError("Enter a real email address.")
+
+    roster_email = str(client.get("email") or "").strip().lower()
+    send_to: Optional[str] = None
+    if override:
+        send_to = override
+    elif roster_email and _EMAIL_RE.match(roster_email) and not _is_placeholder_import_email(
+        roster_email
+    ):
+        send_to = roster_email
+
+    entitlement_email = send_to or roster_email
+    if not entitlement_email or not _EMAIL_RE.match(entitlement_email):
+        seed = str(client.get("phone") or client.get("name") or client_id)
+        digest = hashlib.sha256(f"{coach_id}:{seed}".encode()).hexdigest()[:12]
+        entitlement_email = f"import+{digest}@import.fitfo"
+
+    supa = get_coaching_supabase()
+    if override and (not roster_email or _is_placeholder_import_email(roster_email)):
+        supa.table("coaching_clients").update({"email": override}).eq(
+            "id", client_id
+        ).execute()
+        roster_email = override
+
+    existing = (
+        supa.table("coaching_entitlements")
+        .select("id, claim_code, claimed_at")
+        .eq("coach_id", coach_id)
+        .eq("client_id", client_id)
+        .not_.is_("claim_code", "null")
+        .is_("claimed_at", "null")
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    if existing:
+        code = str(existing[0]["claim_code"])
+    else:
+        code = _unique_claim_code()
+        supa.table("coaching_entitlements").insert(
+            {
+                "coach_id": coach_id,
+                "client_id": client_id,
+                "email": entitlement_email,
+                "access_active": True,
+                "status": "active",
+                "claim_code": code,
+                "granted_at": "now()",
+            }
+        ).execute()
+
+    sent = False
+    if send_to:
+        sent = bool(
+            coaching_emails.send_migration_invite_email(
+                to_email=send_to,
+                client_name=str(client.get("name") or client.get("preferred_name") or ""),
+                coach_name=_coach_display(coach_id),
+                access_code=code,
+            )
+        )
+
+    return {
+        "client_id": str(client_id),
+        "email": send_to,
+        "claim_code": code,
+        "claim_code_display": _format_claim_code_display(code),
+        "email_sent": sent,
+        "already_linked": False,
+    }
+
+
+def _format_claim_code_display(code: str) -> str:
+    raw = (code or "").strip().upper().replace("-", "").replace(" ", "")
+    if len(raw) == 8:
+        return f"{raw[:4]}-{raw[4:]}"
+    return raw
+
+
+def _entitlement_email_for_row(
+    coach_id: str, row: Dict[str, Any], normalized: Dict[str, Any]
+) -> str:
+    """Real email when present; otherwise a stable placeholder for claim-code minting."""
+    email = str(normalized.get("email") or "").strip().lower()
+    if email and "@import.fitfo" not in email and _EMAIL_RE.match(email):
+        return email
+    client_id = str(row.get("client_id") or "")
+    seed = str(normalized.get("phone") or normalized.get("name") or client_id or row.get("id"))
+    digest = hashlib.sha256(f"{coach_id}:{seed}".encode()).hexdigest()[:12]
+    return f"import+{digest}@import.fitfo"
+
+
 def send_invitations(
     coach_id: str, job_id: str, *, row_ids: Optional[List[str]] = None
 ) -> Dict[str, Any]:
-    """Mint claim codes + email invites for imported rows with an email address.
+    """Mint claim codes for imported rows; email when a real address exists.
 
-    Resending regenerates nothing: rows that already have an invite_code reuse
-    it (the entitlement already exists) and just get another email.
+    Rows without email still get a code the coach can copy/share manually.
+    Resending reuses an existing invite_code (entitlement already exists).
     """
     from app.services import coaching_emails
 
@@ -1581,7 +1703,9 @@ def send_invitations(
 
     wanted = set(row_ids or [])
     sent = 0
+    minted = 0
     skipped = 0
+    codes: List[Dict[str, Any]] = []
     for row in job["rows"]:
         if wanted and str(row["id"]) not in wanted:
             continue
@@ -1589,46 +1713,93 @@ def send_invitations(
             skipped += 1
             continue
         normalized = row.get("normalized") or {}
-        email = str(normalized.get("email") or "").strip().lower()
-        if not email or "@import.fitfo" in email:
-            skipped += 1
-            continue
+        if not isinstance(normalized, dict):
+            normalized = {}
+        entitlement_email = _entitlement_email_for_row(coach_id, row, normalized)
+        can_email = (
+            "@import.fitfo" not in entitlement_email
+            and _EMAIL_RE.match(entitlement_email) is not None
+        )
+        client_name = str(normalized.get("name") or "").strip() or "Client"
 
         code = row.get("invite_code")
         if not code:
             code = _unique_claim_code()
-            supa.table("coaching_entitlements").insert(
-                {
-                    "coach_id": coach_id,
-                    "client_id": row["client_id"],
-                    "email": email,
-                    "access_active": True,
-                    "status": "active",
-                    "claim_code": code,
-                    "granted_at": "now()",
-                }
-            ).execute()
+            # Reuse an unclaimed entitlement for this client if one already exists.
+            existing = (
+                supa.table("coaching_entitlements")
+                .select("id, claim_code")
+                .eq("coach_id", coach_id)
+                .eq("client_id", row["client_id"])
+                .not_.is_("claim_code", "null")
+                .is_("claimed_at", "null")
+                .limit(1)
+                .execute()
+                .data
+                or []
+            )
+            if existing and existing[0].get("claim_code"):
+                code = existing[0]["claim_code"]
+            else:
+                supa.table("coaching_entitlements").insert(
+                    {
+                        "coach_id": coach_id,
+                        "client_id": row["client_id"],
+                        "email": entitlement_email,
+                        "access_active": True,
+                        "status": "active",
+                        "claim_code": code,
+                        "granted_at": "now()",
+                    }
+                ).execute()
+            minted += 1
 
-        ok = coaching_emails.send_migration_invite_email(
-            to_email=email,
-            client_name=str(normalized.get("name") or ""),
-            coach_name=coach,
-            access_code=code,
-        )
+        ok = False
+        if can_email:
+            ok = bool(
+                coaching_emails.send_migration_invite_email(
+                    to_email=entitlement_email,
+                    client_name=client_name,
+                    coach_name=coach,
+                    access_code=code,
+                )
+            )
+            if ok:
+                sent += 1
+
+        # Always stamp invite_code so the coach can copy codes without email.
         supa.table("coaching_migration_rows").update(
-            {"invite_code": code, **({"invited_at": "now()"} if ok else {})}
+            {
+                "invite_code": code,
+                **({"invited_at": "now()"} if ok or not can_email else {}),
+            }
         ).eq("id", row["id"]).execute()
-        if ok:
-            sent += 1
 
-    invited_total = sum(
-        1 for r in get_migration_job(coach_id, job_id)["rows"] if r.get("invited_at")
-    )
+        codes.append(
+            {
+                "row_id": str(row["id"]),
+                "client_id": str(row["client_id"]),
+                "name": client_name,
+                "email": entitlement_email if can_email else None,
+                "claim_code": code,
+                "claim_code_display": _format_claim_code_display(str(code)),
+                "email_sent": ok,
+            }
+        )
+
+    refreshed = get_migration_job(coach_id, job_id)
+    invited_total = sum(1 for r in refreshed["rows"] if r.get("invite_code"))
     supa.table("coaching_migration_jobs").update(
         {"invited_rows": invited_total, "updated_at": "now()"}
     ).eq("id", job_id).execute()
 
-    return {"sent": sent, "skipped": skipped, "invited_rows": invited_total}
+    return {
+        "sent": sent,
+        "minted": minted,
+        "skipped": skipped,
+        "invited_rows": invited_total,
+        "codes": codes,
+    }
 
 
 def _coach_display(coach_id: str) -> str:

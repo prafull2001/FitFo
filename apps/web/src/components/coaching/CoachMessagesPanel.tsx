@@ -20,6 +20,7 @@ import {
   X,
   Dumbbell,
   ListChecks,
+  Search,
 } from "lucide-react";
 import {
   ChatElement,
@@ -42,14 +43,17 @@ import {
   sendRoomMessage,
   sendRoomMessageWithMedia,
   setMemberMute,
+  suggestClientNudges,
   suggestClientReply,
   type CoachChatConfig,
   type CoachChatRoom,
   type CoachMemberMute,
   type CoachMuteDuration,
+  type CoachNudgeOption,
   type CoachRoomChatMessage,
   type CohortClient,
 } from "@/lib/coachingApi";
+import { getInactiveClients } from "@/lib/coachClientActivity";
 import { ClientRosterPicker } from "./ClientRosterPicker";
 import { CoachPrivateCallOverlay } from "@/components/calls/CoachPrivateCallOverlay";
 import { preloadPrivateCallAgora } from "@/lib/agoraPrivateCall";
@@ -77,6 +81,7 @@ import {
   messageDayKey,
 } from "@/lib/coachingChatFormat";
 import { useCoachingChatReminders } from "@/lib/coachingChatReminders";
+import { prepareChatContent } from "@/lib/chatContent";
 
 type WhopElementsHandle = ReturnType<typeof loadWhopElements>;
 
@@ -208,6 +213,7 @@ export function CoachMessagesPanel({
   const [openingDirectClientId, setOpeningDirectClientId] = useState<string | null>(null);
   const [localDmActivity, setLocalDmActivity] = useState<Map<string, string>>(() => new Map());
   const [dmFilter, setDmFilter] = useState<"waiting" | "all">("all");
+  const [dmSearch, setDmSearch] = useState("");
   const dmFilterInitialized = useRef(false);
   const { hasReminder, toggleReminder } = useCoachingChatReminders();
   const initialized = useRef(false);
@@ -340,10 +346,31 @@ export function CoachMessagesPanel({
     if (waitingCount > 0) setDmFilter("waiting");
   }, [loading, waitingCount]);
 
+  const dmSearchQuery = dmSearch.trim().toLowerCase();
+
   const visibleDirectClients = useMemo(() => {
-    if (dmFilter === "all") return directClients;
-    return directClients.filter(waitingOnYou);
-  }, [directClients, dmFilter]);
+    // Searching looks across the full roster so Waiting-on-you doesn't hide matches.
+    const pool =
+      dmSearchQuery || dmFilter === "all"
+        ? directClients
+        : directClients.filter(waitingOnYou);
+    if (!dmSearchQuery) return pool;
+    return pool.filter((client) => {
+      const name = clientDisplayName(client).toLowerCase();
+      const email = (client.email || "").toLowerCase();
+      const phone = (client.phone || "").toLowerCase();
+      return (
+        name.includes(dmSearchQuery) ||
+        email.includes(dmSearchQuery) ||
+        phone.includes(dmSearchQuery)
+      );
+    });
+  }, [directClients, dmFilter, dmSearchQuery]);
+
+  const visibleSharedRooms = useMemo(() => {
+    if (!dmSearchQuery) return sharedRooms;
+    return sharedRooms.filter((room) => room.name.toLowerCase().includes(dmSearchQuery));
+  }, [dmSearchQuery, sharedRooms]);
 
   const clearClientUnread = useCallback(
     (clientId: string) => {
@@ -523,19 +550,47 @@ export function CoachMessagesPanel({
               <MessageSquarePlus size={18} />
             </button>
           </div>
+          <label className="relative mt-3 block">
+            <Search
+              size={14}
+              className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2"
+              style={{ color: DASHBOARD.textFaint }}
+            />
+            <input
+              type="search"
+              value={dmSearch}
+              onChange={(e) => setDmSearch(e.target.value)}
+              placeholder="Search clients…"
+              className="h-9 w-full rounded-lg border border-white/[0.08] bg-[#151517] py-2 pl-8 pr-8 text-[13px] outline-none placeholder:text-[#52525b] focus:border-white/20"
+              style={{ color: DASHBOARD.text }}
+            />
+            {dmSearch.trim() ? (
+              <button
+                type="button"
+                onClick={() => setDmSearch("")}
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 transition hover:bg-white/10"
+                style={{ color: DASHBOARD.textMuted }}
+                aria-label="Clear search"
+              >
+                <X size={14} />
+              </button>
+            ) : null}
+          </label>
         </div>
 
         <div className="flex-1">
           {visibleDirectClients.length === 0 &&
-          (dmFilter === "waiting" || sharedRooms.length === 0) ? (
+          (dmFilter === "waiting" || visibleSharedRooms.length === 0) ? (
             <p className="px-4 py-8 text-center text-[13px]" style={{ color: DASHBOARD.textMuted }}>
-              {dmFilter === "waiting" && directClients.length > 0
-                ? "You're caught up — nothing waiting on you."
-                : "Setting up your coaching chats…"}
+              {dmSearchQuery
+                ? "No clients match that search."
+                : dmFilter === "waiting" && directClients.length > 0
+                  ? "You're caught up — nothing waiting on you."
+                  : "Setting up your coaching chats…"}
             </p>
           ) : (
             <>
-              {dmFilter === "all" && sharedRooms.length > 0 ? (
+              {(dmFilter === "all" || dmSearchQuery) && visibleSharedRooms.length > 0 ? (
                 <div className="border-b border-white/[0.05] py-2">
                   <p
                     className="px-4 pb-1.5 text-[11px] font-bold uppercase tracking-[0.08em]"
@@ -543,7 +598,7 @@ export function CoachMessagesPanel({
                   >
                     Community
                   </p>
-                  {sharedRooms.map((room) => {
+                  {visibleSharedRooms.map((room) => {
                     const active = room.id === activeRoomId;
                     const Icon = roomIcon(room.room_type);
                     const isStandard = STANDARD_SHARED_TYPES.has(room.room_type);
@@ -598,9 +653,12 @@ export function CoachMessagesPanel({
                 const opening = openingDirectClientId === client.id;
                 const name = clientDisplayName(client);
                 const status = inboxStatusForClient(client);
+                const unreadCount = client.unread_message_count ?? 0;
+                const unread = unreadCount > 0;
+                const reminderOn = hasReminder(client.id);
                 const preview =
                   client.pending_message_preview?.trim() ||
-                  (hasReminder(client.id) ? "Reminder set" : "No recent messages");
+                  (reminderOn ? "Reminder set" : "No recent messages");
                 const timeRaw = relativeAgo(
                   client.pending_message_at ||
                     client.last_direct_message_at ||
@@ -611,7 +669,6 @@ export function CoachMessagesPanel({
                   !timeRaw || timeRaw === "—"
                     ? ""
                     : timeRaw.replace(/ ago$/, "").replace(/^just now$/, "now");
-                const unread = (client.unread_message_count ?? 0) > 0;
                 return (
                   <button
                     key={client.id}
@@ -629,23 +686,36 @@ export function CoachMessagesPanel({
                       style={{ background: "#2a2a30" }}
                     >
                       {clientInitials(client)}
-                      {unread ? (
-                        <span
-                          className="absolute -right-0.5 -top-0.5 h-[11px] w-[11px] rounded-full border-2"
-                          style={{
-                            background: DASHBOARD.accent,
-                            borderColor: DASHBOARD.sidebarBg,
-                          }}
-                        />
-                      ) : null}
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
-                        <span
-                          className="truncate text-[13.5px] font-bold"
-                          style={{ color: DASHBOARD.text }}
-                        >
-                          {name}
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <span
+                            className="truncate text-[13.5px] font-bold"
+                            style={{ color: DASHBOARD.text }}
+                          >
+                            {name}
+                          </span>
+                          {unread ? (
+                            <span
+                              className="shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums"
+                              style={{
+                                background: DASHBOARD.accent,
+                                color: "#000",
+                              }}
+                              aria-label={`${unreadCount} unread`}
+                            >
+                              {unreadCount}
+                            </span>
+                          ) : null}
+                          {reminderOn ? (
+                            <Bell
+                              size={12}
+                              className="shrink-0 fill-current"
+                              style={{ color: DASHBOARD.yellow }}
+                              aria-label="Reminder set"
+                            />
+                          ) : null}
                         </span>
                         <span
                           className="shrink-0 text-[11px]"
@@ -876,6 +946,11 @@ function DirectClientChat({
   const [suggestError, setSuggestError] = useState(false);
   const [suggestHiddenFor, setSuggestHiddenFor] = useState<string | null>(null);
   const suggestReqFor = useRef<string | null>(null);
+  const [nudgeOptions, setNudgeOptions] = useState<CoachNudgeOption[] | null>(null);
+  const [nudgeBusy, setNudgeBusy] = useState(false);
+  const [nudgeError, setNudgeError] = useState(false);
+  const [nudgesHidden, setNudgesHidden] = useState(false);
+  const nudgeReqFor = useRef<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const draftRef = useRef<HTMLTextAreaElement | null>(null);
   const [flashMessageId, setFlashMessageId] = useState<string | null>(null);
@@ -887,6 +962,22 @@ function DirectClientChat({
   const lastMessage = messages.length ? messages[messages.length - 1] : null;
   const awaitingReplyToId =
     lastMessage && !lastMessage.author.is_coach ? lastMessage.id : null;
+  // Coach already messaged (or empty thread) — surface proactive nudge picks.
+  const waitingOnClient = !loading && !awaitingReplyToId;
+
+  const nudgeReason = useMemo(() => {
+    if (cohortClient) {
+      const [snap] = getInactiveClients([cohortClient]);
+      if (snap?.primaryReason && snap.primaryReason !== "waiting_on_you") {
+        return snap.primaryReason;
+      }
+      if (cohortClient.created_at) {
+        const age = Date.now() - new Date(cohortClient.created_at).getTime();
+        if (Number.isFinite(age) && age < 14 * 86400000) return "onboarding";
+      }
+    }
+    return waitingOnClient ? "waiting_on_reply" : "no_workouts";
+  }, [cohortClient, waitingOnClient]);
 
   const fetchSuggestion = useCallback(
     async (forId: string) => {
@@ -910,6 +1001,26 @@ function DirectClientChat({
     [clientId],
   );
 
+  const fetchNudges = useCallback(async () => {
+    const reqId = `${clientId}:${nudgeReason}`;
+    nudgeReqFor.current = reqId;
+    setNudgeBusy(true);
+    setNudgeError(false);
+    try {
+      const res = await suggestClientNudges(clientId, nudgeReason);
+      if (nudgeReqFor.current === reqId) {
+        setNudgeOptions(res.options ?? []);
+      }
+    } catch {
+      if (nudgeReqFor.current === reqId) {
+        setNudgeOptions([]);
+        setNudgeError(true);
+      }
+    } finally {
+      if (nudgeReqFor.current === reqId) setNudgeBusy(false);
+    }
+  }, [clientId, nudgeReason]);
+
   useEffect(() => {
     if (!awaitingReplyToId || loading) return;
     if (suggestHiddenFor === awaitingReplyToId) return;
@@ -917,6 +1028,19 @@ function DirectClientChat({
     if (suggestReqFor.current === awaitingReplyToId) return;
     void fetchSuggestion(awaitingReplyToId);
   }, [awaitingReplyToId, fetchSuggestion, loading, suggestHiddenFor, suggestion?.forId]);
+
+  useEffect(() => {
+    setNudgesHidden(false);
+    setNudgeOptions(null);
+    setNudgeError(false);
+    nudgeReqFor.current = null;
+  }, [clientId]);
+
+  useEffect(() => {
+    if (!waitingOnClient || nudgesHidden || loading) return;
+    if (nudgeOptions != null || nudgeBusy) return;
+    void fetchNudges();
+  }, [waitingOnClient, nudgesHidden, loading, nudgeOptions, nudgeBusy, fetchNudges]);
 
   const patchMessageLike = useCallback(
     (messageId: string, patch: Pick<CoachRoomChatMessage, "like_count" | "liked_by_me">) => {
@@ -979,7 +1103,7 @@ function DirectClientChat({
   }, [highlightMessageId, loading, messages, onHighlightHandled]);
 
   const send = useCallback(async () => {
-    const text = draft.trim();
+    const text = prepareChatContent(draft);
     if (!text || sending) return;
     const replyToMessageId = replyingTo?.id;
     const savedReply = replyingTo;
@@ -990,6 +1114,7 @@ function DirectClientChat({
       const message = await sendClientDirectMessage(clientId, text, { replyToMessageId });
       setMessages((prev) => [...prev, message]);
       setError(null);
+      setNudgesHidden(true);
       onMessageActivity?.(clientId);
     } catch (e) {
       setDraft(text);
@@ -1011,6 +1136,10 @@ function DirectClientChat({
         clientId={clientId}
         open={callOpen}
         peerLabel={clientName}
+        cohortClient={cohortClient}
+        onOpenProgram={onOpenProgram}
+        onOpenProfile={onOpenProfile}
+        onOpenCheckIns={onOpenCheckIns}
         onClose={() => setCallOpen(false)}
       />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col" style={{ background: DASHBOARD.pageBg }}>
@@ -1187,11 +1316,111 @@ function DirectClientChat({
         <ChatReplyComposeBar message={replyingTo} onClear={() => setReplyingTo(null)} />
       ) : null}
 
-      {/* Suggested reply + composer */}
+      {/* Suggested reply / nudges + composer */}
       <div
         className="shrink-0 border-t border-white/[0.08] px-[22px] py-3.5"
         style={{ background: DASHBOARD.sidebarBg }}
       >
+        {waitingOnClient && !nudgesHidden ? (
+          <div
+            className="mb-3 rounded-[10px] border px-3.5 py-[11px]"
+            style={{
+              background: "rgba(255,90,20,0.06)",
+              borderColor: "rgba(255,90,20,0.16)",
+            }}
+          >
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <p
+                className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.03em]"
+                style={{ color: DASHBOARD.accentSoft }}
+              >
+                <Sparkles size={13} />
+                Recommended nudges
+              </p>
+              <div className="flex items-center gap-0.5">
+                <button
+                  type="button"
+                  title="Refresh nudges"
+                  disabled={nudgeBusy}
+                  onClick={() => void fetchNudges()}
+                  className="rounded p-1 transition disabled:opacity-40"
+                  style={{ color: DASHBOARD.textMuted }}
+                >
+                  <RefreshCw size={13} className={nudgeBusy ? "animate-spin" : undefined} />
+                </button>
+                <button
+                  type="button"
+                  title="Dismiss nudges"
+                  onClick={() => setNudgesHidden(true)}
+                  className="rounded p-1 transition"
+                  style={{ color: DASHBOARD.textMuted }}
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            </div>
+            {nudgeBusy && !nudgeOptions?.length ? (
+              <p
+                className="inline-flex items-center gap-2 text-[13px]"
+                style={{ color: DASHBOARD.textMuted }}
+              >
+                <Loader2 className="animate-spin" size={13} />
+                Drafting nudges…
+              </p>
+            ) : nudgeError && !nudgeOptions?.length ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setNudgeOptions(null);
+                  void fetchNudges();
+                }}
+                className="text-[13px] font-medium underline-offset-2 hover:underline"
+                style={{ color: DASHBOARD.textSecondary }}
+              >
+                Couldn&apos;t draft nudges — try again
+              </button>
+            ) : (
+              <ul className="space-y-2">
+                {(nudgeOptions ?? []).map((opt) => (
+                  <li
+                    key={`${opt.label}:${opt.body.slice(0, 24)}`}
+                    className="flex items-start gap-2 rounded-lg border border-white/10 bg-black/20 px-2.5 py-2"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p
+                        className="text-[10px] font-bold uppercase tracking-wide"
+                        style={{ color: DASHBOARD.textMuted }}
+                      >
+                        {opt.label}
+                      </p>
+                      <p
+                        className="mt-0.5 whitespace-pre-wrap text-[13px] leading-relaxed"
+                        style={{ color: "#d4d4d8" }}
+                      >
+                        {opt.body}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDraft(opt.body);
+                        window.requestAnimationFrame(() => draftRef.current?.focus());
+                      }}
+                      className="shrink-0 rounded-[7px] px-2.5 py-1.5 text-[12px] font-bold"
+                      style={{
+                        background: "rgba(255,90,20,0.14)",
+                        color: DASHBOARD.accentSoft,
+                      }}
+                    >
+                      Use
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        ) : null}
+
         {awaitingReplyToId && suggestHiddenFor !== awaitingReplyToId ? (
           <div
             className="mb-3 flex items-start gap-2.5 rounded-[10px] border px-3.5 py-[11px]"
@@ -1335,7 +1564,7 @@ function DirectClientChat({
           />
           <button
             type="button"
-            disabled={!draft.trim() || sending}
+            disabled={!prepareChatContent(draft) || sending}
             onClick={() => void send()}
             className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-[13px] font-bold text-black transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
             style={{ background: DASHBOARD.accent }}
@@ -1446,7 +1675,7 @@ function NativeRoomChat({ room }: { room: CoachChatRoom }) {
   }, []);
 
   const send = useCallback(async () => {
-    const text = draft.trim();
+    const text = prepareChatContent(draft);
     if ((!text && !pendingFile) || sending) return;
     const replyToMessageId = replyingTo?.id;
     const savedReply = replyingTo;
@@ -1776,7 +2005,7 @@ function NativeRoomChat({ room }: { room: CoachChatRoom }) {
         />
         <button
           type="button"
-          disabled={(!draft.trim() && !pendingFile) || sending}
+          disabled={(!prepareChatContent(draft) && !pendingFile) || sending}
           onClick={() => void send()}
           className="inline-flex h-[42px] w-[42px] items-center justify-center rounded-xl bg-primary text-black transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
         >

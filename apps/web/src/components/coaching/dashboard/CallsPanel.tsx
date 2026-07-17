@@ -6,16 +6,20 @@ import { Video } from "lucide-react";
 import {
   deleteCoachLiveChat,
   endCoachLive,
+  fetchCoachLiveAttendees,
+  fetchCoachLiveCallNotes,
   fetchCoachLiveChat,
   fetchCoachLiveChatMutes,
-  fetchCoachLiveSessions,
   fetchCurrentCoachLive,
   joinCoachLiveAsHost,
   muteCoachLiveChatParticipant,
+  processCoachLiveNotes,
   sendCoachLiveChat,
   startCoachLive,
   unmuteCoachLiveChatParticipant,
-  updateCoachLiveSession,
+  uploadCoachLiveRecording,
+  type CoachLiveAttendee,
+  type CoachLiveCallNotes,
   type CoachLiveChatMessage,
   type CoachLiveJoin,
   type CoachLiveMuteDuration,
@@ -32,9 +36,15 @@ import {
   type CoachLiveSetupErrorInfo,
   type CoachLiveSetupStage,
 } from "@/lib/agoraCoachLive";
+import {
+  createLiveCallRecorder,
+  recordingFilename,
+  type LiveCallRecorder,
+} from "@/lib/liveCallRecorder";
 import { liveChatAuthorLabel } from "@/lib/liveChatDisplay";
 import { ToggleField } from "../coachOnboardingUi";
 import { DASHBOARD } from "./dashboardTheme";
+import { NextCallAnnounce } from "./NextCallAnnounce";
 
 type AgoraClient = import("agora-rtc-sdk-ng").IAgoraRTCClient;
 type AgoraLocalTrack = import("agora-rtc-sdk-ng").ILocalTrack;
@@ -42,15 +52,13 @@ type AgoraCameraTrack = import("agora-rtc-sdk-ng").ICameraVideoTrack;
 type AgoraRemoteUser = import("agora-rtc-sdk-ng").IAgoraRTCRemoteUser;
 
 /**
- * Calls page — go-live studio, settings, live chat moderation, and the
- * recordings/video-library list. Restyled chrome around the existing
+ * Calls page — go-live studio, settings, and live chat moderation.
  * Agora go-live wiring (unchanged): camera acquisition, room create/join,
  * publish/subscribe, and live chat moderation all still flow through
  * `@/lib/agoraCoachLive` + `coachingApi` exactly as before.
  */
 export function CallsPanel({ coachId }: { coachId: string }) {
   const [current, setCurrent] = useState<CoachLiveSession | null>(null);
-  const [recent, setRecent] = useState<CoachLiveSession[]>([]);
   const [join, setJoin] = useState<CoachLiveJoin | null>(null);
   const [title, setTitle] = useState("Live coaching");
   const [isPublicLive, setIsPublicLive] = useState(true);
@@ -67,24 +75,31 @@ export function CallsPanel({ coachId }: { coachId: string }) {
   const coHostVideoRef = useRef<HTMLDivElement | null>(null);
   const clientRef = useRef<AgoraClient | null>(null);
   const tracksRef = useRef<AgoraLocalTrack[]>([]);
+  const recorderRef = useRef<LiveCallRecorder | null>(null);
+  const [recordingActive, setRecordingActive] = useState(false);
+  const [notesRefreshKey, setNotesRefreshKey] = useState(0);
 
-  const activeSessionId = join?.session_id ?? current?.id ?? null;
+  /** Server source of truth for the one community room that is live. */
+  const liveRoomId =
+    current?.status === "live" && current.id ? current.id : null;
+  const activeSessionId = liveRoomId ?? join?.session_id ?? null;
   const isLive = phase === "live";
-  const hasServerLive = current?.status === "live";
+  const hasServerLive = Boolean(liveRoomId);
 
   const loadLiveState = useCallback(async () => {
     try {
-      const [currentPayload, sessionsPayload] = await Promise.all([
-        fetchCurrentCoachLive(),
-        fetchCoachLiveSessions(),
-      ]);
+      const currentPayload = await fetchCurrentCoachLive();
       if ("id" in currentPayload && currentPayload.status === "live") {
         setCurrent(currentPayload);
         setTitle(currentPayload.title || "Live coaching");
+        // Drop a stale local join if the live room moved.
+        setJoin((prev) =>
+          prev && prev.session_id !== currentPayload.id ? null : prev,
+        );
       } else {
         setCurrent(null);
+        setJoin(null);
       }
-      setRecent(sessionsPayload.sessions ?? []);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load live status.");
     } finally {
@@ -95,10 +110,23 @@ export function CallsPanel({ coachId }: { coachId: string }) {
   useEffect(() => {
     preloadAgoraRtc();
     void loadLiveState();
+    const pollId = window.setInterval(() => void loadLiveState(), 5000);
     return () => {
+      window.clearInterval(pollId);
       void cleanupAgora();
     };
   }, [loadLiveState]);
+
+  // Once connected, stay on the currently live room only. If it ends or switches, leave.
+  useEffect(() => {
+    if (phase !== "live") return;
+    if (liveRoomId && join?.session_id === liveRoomId) return;
+    void (async () => {
+      await cleanupAgora();
+      setJoin(null);
+      setPhase("idle");
+    })();
+  }, [liveRoomId, join?.session_id, phase]);
 
   useEffect(() => {
     if (phase !== "starting") return;
@@ -126,6 +154,16 @@ export function CallsPanel({ coachId }: { coachId: string }) {
   }, [phase]);
 
   const cleanupAgora = async () => {
+    if (recorderRef.current?.isRecording()) {
+      try {
+        await recorderRef.current.stop();
+      } catch {
+        /* ignore — end() uploads when it owns the stop */
+      }
+    }
+    recorderRef.current = null;
+    setRecordingActive(false);
+
     const tracks = tracksRef.current;
     tracksRef.current = [];
     for (const track of tracks) {
@@ -326,6 +364,15 @@ export function CallsPanel({ coachId }: { coachId: string }) {
       setStartingStep("connecting");
       await connectAgora(payload, tracks);
 
+      const recorder = createLiveCallRecorder(tracks);
+      recorderRef.current = recorder;
+      if (recorder) {
+        recorder.start();
+        setRecordingActive(true);
+      } else {
+        setRecordingActive(false);
+      }
+
       setStartingStep(null);
       setPhase("live");
       logCoachLiveSetup("info", "setup_succeeded", {
@@ -380,6 +427,13 @@ export function CallsPanel({ coachId }: { coachId: string }) {
   const start = async () => {
     await openStudio(
       async () => {
+        // Prefer joining the currently live community room over creating another.
+        const latest = await fetchCurrentCoachLive();
+        if ("id" in latest && latest.status === "live") {
+          setCurrent(latest);
+          setTitle(latest.title || "Live coaching");
+          return joinCoachLiveAsHost(latest.id);
+        }
         const payload = await startCoachLive(title.trim() || undefined, isPublicLive);
         setCurrent({
           id: payload.session_id,
@@ -396,22 +450,55 @@ export function CallsPanel({ coachId }: { coachId: string }) {
     );
   };
 
-  const reconnect = async () => {
-    if (!activeSessionId) return;
+  const joinCurrentLive = async () => {
+    if (!liveRoomId) return;
     await openStudio(async () => {
-      const payload = await joinCoachLiveAsHost(activeSessionId);
-      return payload;
+      const latest = await fetchCurrentCoachLive();
+      if (!("id" in latest) || latest.status !== "live") {
+        throw new Error("That live has already ended.");
+      }
+      setCurrent(latest);
+      setTitle(latest.title || "Live coaching");
+      return joinCoachLiveAsHost(latest.id);
     });
   };
 
   const end = async () => {
-    if (!activeSessionId || phase === "ending") return;
+    if (!liveRoomId || phase === "ending") return;
+    const sessionId = liveRoomId;
     setPhase("ending");
     setError(null);
     setErrorInfo(null);
     try {
+      let recordingBlob: Blob | null = null;
+      try {
+        recordingBlob = (await recorderRef.current?.stop()) ?? null;
+      } catch {
+        recordingBlob = null;
+      }
+      recorderRef.current = null;
+      setRecordingActive(false);
+
       await cleanupAgora();
-      await endCoachLive(activeSessionId);
+      await endCoachLive(sessionId);
+
+      if (recordingBlob && recordingBlob.size > 0) {
+        try {
+          await uploadCoachLiveRecording(
+            sessionId,
+            recordingBlob,
+            recordingFilename(recordingBlob.type || "audio/webm"),
+          );
+          setNotesRefreshKey((k) => k + 1);
+        } catch (uploadErr) {
+          setError(
+            uploadErr instanceof Error
+              ? `Live ended, but recording upload failed: ${uploadErr.message}`
+              : "Live ended, but recording upload failed.",
+          );
+        }
+      }
+
       setJoin(null);
       setCurrent(null);
       setPhase("idle");
@@ -423,7 +510,7 @@ export function CallsPanel({ coachId }: { coachId: string }) {
   };
 
   const sharedCommunityLive =
-    hasServerLive && Boolean(current?.coach_id) && current.coach_id !== coachId;
+    hasServerLive && !!current?.coach_id && current.coach_id !== coachId;
 
   return (
     <div className="mx-auto w-full max-w-[1180px] pb-16">
@@ -445,7 +532,7 @@ export function CallsPanel({ coachId }: { coachId: string }) {
                 : DASHBOARD.card,
             }}
           >
-            <div className="mb-4 flex items-center gap-2">
+            <div className="mb-4 flex flex-wrap items-center gap-2">
               <span
                 className={`h-2 w-2 rounded-full ${hasServerLive ? "bg-red-400" : ""}`}
                 style={!hasServerLive ? { background: DASHBOARD.textFaint } : undefined}
@@ -454,14 +541,22 @@ export function CallsPanel({ coachId }: { coachId: string }) {
                 className="text-[12px] font-bold tracking-wide"
                 style={{ color: hasServerLive ? "#f87171" : DASHBOARD.textMuted }}
               >
-                {hasServerLive ? "LIVE NOW" : "OFFLINE"}
+                {hasServerLive ? "Currently live" : "Offline"}
               </span>
+              {isLive && recordingActive ? (
+                <span
+                  className="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide"
+                  style={{ background: "rgba(248,113,113,0.15)", color: "#f87171" }}
+                >
+                  Recording for notes
+                </span>
+              ) : null}
             </div>
 
             <input
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              disabled={isLive}
+              disabled={isLive || hasServerLive}
               maxLength={200}
               placeholder="Stream title"
               className="mb-1 w-full bg-transparent text-[22px] font-black tracking-tight outline-none disabled:opacity-70"
@@ -484,9 +579,21 @@ export function CallsPanel({ coachId }: { coachId: string }) {
                   color: DASHBOARD.textSecondary,
                 }}
               >
-                Your co-host already opened the shared live room. Tap{" "}
-                <span style={{ color: DASHBOARD.text, fontWeight: 700 }}>Open studio</span> to
-                join as co-host — each coach uses their own camera.
+                {isLive ? (
+                  <>
+                    You&apos;re in the{" "}
+                    <span style={{ color: DASHBOARD.text, fontWeight: 700 }}>currently live</span>{" "}
+                    community room as co-host — each coach uses their own camera.
+                  </>
+                ) : (
+                  <>
+                    A community live is{" "}
+                    <span style={{ color: DASHBOARD.text, fontWeight: 700 }}>currently live</span>.
+                    Tap{" "}
+                    <span style={{ color: DASHBOARD.text, fontWeight: 700 }}>Join live</span> to
+                    enter that room as co-host — each coach uses their own camera.
+                  </>
+                )}
               </p>
             ) : null}
 
@@ -528,8 +635,8 @@ export function CallsPanel({ coachId }: { coachId: string }) {
                 <>
                   <button
                     type="button"
-                    onClick={() => void (isLive ? end() : reconnect())}
-                    disabled={phase === "starting" || phase === "ending"}
+                    onClick={() => void (isLive ? end() : joinCurrentLive())}
+                    disabled={phase === "starting" || phase === "ending" || !liveRoomId}
                     className={`inline-flex items-center gap-2 rounded-[9px] px-5 py-2.5 text-[14px] font-bold transition disabled:cursor-not-allowed disabled:opacity-50 ${
                       isLive ? "bg-red-500 text-white hover:bg-red-400" : "text-black"
                     }`}
@@ -539,20 +646,20 @@ export function CallsPanel({ coachId }: { coachId: string }) {
                     {phase === "ending"
                       ? "Ending…"
                       : phase === "starting"
-                        ? (startingButtonLabel ?? "Starting…")
+                        ? (startingButtonLabel ?? "Joining…")
                         : isLive
                           ? "End stream"
-                          : "Open studio"}
+                          : "Join live"}
                   </button>
                   {!isLive ? (
                     <button
                       type="button"
                       onClick={() => void end()}
-                      disabled={phase === "ending"}
+                      disabled={phase === "ending" || !liveRoomId}
                       className="rounded-[9px] border px-4 py-2.5 text-[14px] font-bold transition disabled:opacity-50"
                       style={{ borderColor: DASHBOARD.borderStrong, color: DASHBOARD.textSecondary }}
                     >
-                      End without opening
+                      End without joining
                     </button>
                   ) : null}
                 </>
@@ -665,273 +772,380 @@ export function CallsPanel({ coachId }: { coachId: string }) {
           </div>
 
           {activeSessionId ? (
-            <div className="mt-3.5">
+            <div className="mt-3.5 grid gap-3.5 lg:grid-cols-2">
               <CoachLiveChatPanel sessionId={activeSessionId} live={hasServerLive} />
+              <CoachLiveAttendancePanel sessionId={activeSessionId} live={hasServerLive} />
             </div>
           ) : null}
         </div>
       </div>
 
-      {!activeSessionId ? (
-        <div className="mt-8">
-          <CoachVideoLibraryPanel sessions={recent} onUpdated={() => void loadLiveState()} />
-        </div>
-      ) : null}
+      {!hasServerLive ? <NextCallAnnounce /> : null}
+
+      <PastCallNotes refreshKey={notesRefreshKey} />
     </div>
   );
 }
 
-function formatLiveSessionWhen(iso?: string | null): string | null {
-  if (!iso) {
-    return null;
-  }
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) {
-    return null;
-  }
-  try {
-    return new Intl.DateTimeFormat(undefined, {
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
-    }).format(date);
-  } catch {
-    return date.toLocaleString();
+function statusLabel(status: string | null | undefined): string {
+  switch (status) {
+    case "queued":
+      return "Queued";
+    case "transcribing":
+      return "Transcribing…";
+    case "cleaning":
+      return "Cleaning notes…";
+    case "ready":
+      return "Ready";
+    case "failed":
+      return "Failed";
+    default:
+      return "No notes yet";
   }
 }
 
-function sessionReplayUrl(session: CoachLiveSession): string {
-  return (session.replay_url || session.recording_url || "").trim();
-}
-
-function sortPastLiveSessions(sessions: CoachLiveSession[]): CoachLiveSession[] {
-  const seen = new Set<string>();
-  return sessions
-    .filter((session) => {
-      const status = (session.status || "").toLowerCase();
-      if (status === "cancelled" || status === "scheduled") {
-        return false;
-      }
-      if (!(status === "ended" || status === "replay" || Boolean(session.ended_at))) {
-        return false;
-      }
-      if (!session.id || seen.has(session.id)) {
-        return false;
-      }
-      seen.add(session.id);
-      return true;
-    })
-    .sort((a, b) => {
-      const aTime = new Date(a.ended_at || a.started_at || a.scheduled_start_at || 0).getTime();
-      const bTime = new Date(b.ended_at || b.started_at || b.scheduled_start_at || 0).getTime();
-      return bTime - aTime;
-    });
-}
-
-function liveSessionRowTitle(session: CoachLiveSession): string {
-  const raw = (session.title || "").trim();
-  const when = formatLiveSessionWhen(
-    session.ended_at || session.started_at || session.scheduled_start_at,
-  );
-  const isGeneric = !raw || /^live coaching$/i.test(raw);
-  if (isGeneric) {
-    return when ? `Coaching call · ${when}` : "Coaching call";
-  }
-  return when ? `${raw} · ${when}` : raw;
-}
-
-function CoachVideoLibraryPanel({
-  sessions,
-  onUpdated,
-}: {
-  sessions: CoachLiveSession[];
-  onUpdated: () => void;
-}) {
-  const [showAllNeedsReplay, setShowAllNeedsReplay] = useState(false);
-  const [showInLibrary, setShowInLibrary] = useState(false);
-  const past = sortPastLiveSessions(sessions);
-  const needsReplay = past.filter((session) => !sessionReplayUrl(session));
-  const inLibrary = past.filter((session) => sessionReplayUrl(session));
-  const visibleNeedsReplay = showAllNeedsReplay ? needsReplay : needsReplay.slice(0, 5);
-
-  return (
-    <div>
-      <div className="mb-3 flex items-center justify-between">
-        <h3 className="text-[14px] font-bold" style={{ color: DASHBOARD.text }}>
-          Past calls &amp; recordings
-        </h3>
-      </div>
-
-      {past.length === 0 ? (
-        <div
-          className="rounded-xl border px-5 py-6 text-sm"
-          style={{ borderColor: DASHBOARD.border, background: DASHBOARD.cardDeep, color: DASHBOARD.textSecondary }}
-        >
-          After you end a live call, paste a replay link here so members can watch anything they
-          missed.
-        </div>
-      ) : (
-        <div
-          className="overflow-hidden rounded-xl border"
-          style={{ borderColor: DASHBOARD.border, background: DASHBOARD.cardDeep }}
-        >
-          {visibleNeedsReplay.map((session) => (
-            <CoachReplayRow key={session.id} session={session} onUpdated={onUpdated} />
-          ))}
-          {needsReplay.length > 5 ? (
-            <button
-              type="button"
-              onClick={() => setShowAllNeedsReplay((open) => !open)}
-              className="w-full border-t px-5 py-3 text-left text-xs font-semibold"
-              style={{ borderColor: DASHBOARD.borderSubtle, color: DASHBOARD.accentSoft }}
-            >
-              {showAllNeedsReplay
-                ? "Show fewer"
-                : `Show all ${needsReplay.length} calls needing a link`}
-            </button>
-          ) : null}
-          {needsReplay.length === 0 ? (
-            <p className="px-5 py-4 text-sm" style={{ color: DASHBOARD.textSecondary }}>
-              All recent calls are in the library. Members can watch them in the app.
-            </p>
-          ) : null}
-          {inLibrary.length > 0 ? (
-            <>
-              <button
-                type="button"
-                onClick={() => setShowInLibrary((open) => !open)}
-                className="w-full border-t px-5 py-3 text-left text-xs font-semibold"
-                style={{ borderColor: DASHBOARD.borderSubtle, color: DASHBOARD.textMuted }}
-              >
-                {showInLibrary ? "Hide" : "Show"} {inLibrary.length} call
-                {inLibrary.length === 1 ? "" : "s"} already in library
-              </button>
-              {showInLibrary
-                ? inLibrary.map((session) => (
-                    <CoachReplayRow key={session.id} session={session} onUpdated={onUpdated} />
-                  ))
-                : null}
-            </>
-          ) : null}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function CoachReplayRow({
-  session,
-  onUpdated,
-}: {
-  session: CoachLiveSession;
-  onUpdated: () => void;
-}) {
-  const existing = sessionReplayUrl(session);
-  const [url, setUrl] = useState(existing);
-  const [editing, setEditing] = useState(!existing);
-  const [saving, setSaving] = useState(false);
+function PastCallNotes({ refreshKey }: { refreshKey: number }) {
+  const [sessions, setSessions] = useState<CoachLiveCallNotes[]>([]);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await fetchCoachLiveCallNotes(20);
+      setSessions(data.sessions || []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load call notes.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    const next = sessionReplayUrl(session);
-    setUrl(next);
-    setSaved(false);
-    setError(null);
-    setEditing(!next);
-  }, [session.id, session.replay_url, session.recording_url]);
+    void load();
+  }, [load, refreshKey]);
 
-  const save = async () => {
-    const next = url.trim();
-    if (!next) {
-      setError("Paste a replay URL first.");
-      return;
-    }
-    setSaving(true);
+  useEffect(() => {
+    const pending = sessions.some((s) =>
+      ["queued", "transcribing", "cleaning"].includes(String(s.transcript_status || "")),
+    );
+    if (!pending) return;
+    const id = window.setInterval(() => void load(), 8000);
+    return () => window.clearInterval(id);
+  }, [sessions, load]);
+
+  const retry = async (sessionId: string) => {
+    setBusyId(sessionId);
     setError(null);
-    setSaved(false);
     try {
-      await updateCoachLiveSession(session.id, { replay_url: next });
-      setSaved(true);
-      setEditing(false);
-      onUpdated();
+      await processCoachLiveNotes(sessionId);
+      await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save replay link.");
+      setError(err instanceof Error ? err.message : "Could not reprocess notes.");
     } finally {
-      setSaving(false);
+      setBusyId(null);
     }
   };
 
   return (
-    <div
-      className="flex items-center gap-4 border-t px-5 py-3.5 first:border-t-0"
-      style={{ borderColor: DASHBOARD.borderSubtle }}
-    >
-      <span
-        className="flex h-[38px] w-[52px] shrink-0 items-center justify-center rounded-lg"
-        style={{ background: DASHBOARD.elevated }}
-      >
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={DASHBOARD.textMuted} strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-          <polygon points="6 3 20 12 6 21 6 3" />
-        </svg>
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-[13.5px] font-bold" style={{ color: DASHBOARD.text }}>
-          {liveSessionRowTitle(session)}
-        </p>
-        {editing || !existing ? (
-          <div className="mt-1.5 flex flex-col gap-2 sm:flex-row">
-            <input
-              type="url"
-              value={url}
-              onChange={(e) => {
-                setUrl(e.target.value);
-                setSaved(false);
-              }}
-              placeholder="https://… replay or recording link"
-              className="min-w-0 flex-1 rounded-lg border px-3 py-1.5 text-xs outline-none"
-              style={{ borderColor: DASHBOARD.border, background: DASHBOARD.card, color: DASHBOARD.text }}
-            />
-            <button
-              type="button"
-              onClick={() => void save()}
-              disabled={saving}
-              className="shrink-0 rounded-lg px-3 py-1.5 text-xs font-bold text-black disabled:opacity-60"
-              style={{ background: DASHBOARD.accent }}
-            >
-              {saving ? "Saving…" : existing ? "Update" : "Add to library"}
-            </button>
-          </div>
-        ) : (
-          <p className="mt-0.5 truncate text-xs" style={{ color: DASHBOARD.textSecondary }}>
-            {existing}
+    <section className="mt-8">
+      <div className="mb-2.5 flex items-end justify-between gap-3">
+        <div>
+          <p
+            className="text-[12px] font-bold uppercase tracking-[0.1em]"
+            style={{ color: DASHBOARD.textFaint }}
+          >
+            Past calls & notes
           </p>
-        )}
-        {error ? <p className="mt-1.5 text-xs text-red-400">{error}</p> : null}
-        {saved ? <p className="mt-1.5 text-xs text-emerald-400">Saved — members can watch this now.</p> : null}
-      </div>
-      <span
-        className="shrink-0 rounded-md px-2.5 py-1 text-[11px] font-bold"
-        style={
-          existing
-            ? { background: DASHBOARD.greenBg, color: DASHBOARD.green }
-            : { background: DASHBOARD.yellowBg, color: DASHBOARD.yellow }
-        }
-      >
-        {existing ? "In library" : "Needs link"}
-      </span>
-      {existing && !editing ? (
+          <p className="mt-1 text-sm" style={{ color: DASHBOARD.textMuted }}>
+            We record your mic during live, transcribe it, then clean it with AI for a quick
+            summary.
+          </p>
+        </div>
         <button
           type="button"
-          onClick={() => setEditing(true)}
-          className="shrink-0 rounded-lg border px-3 py-1.5 text-xs font-semibold"
-          style={{ borderColor: DASHBOARD.borderStrong, color: DASHBOARD.text }}
+          onClick={() => void load()}
+          className="rounded-[9px] border px-3 py-1.5 text-xs font-bold"
+          style={{ borderColor: DASHBOARD.borderStrong, color: DASHBOARD.textSecondary }}
         >
-          Edit link
+          Refresh
         </button>
+      </div>
+
+      <div
+        className="rounded-2xl border p-4"
+        style={{ borderColor: DASHBOARD.border, background: DASHBOARD.card }}
+      >
+        {loading && sessions.length === 0 ? (
+          <p className="text-sm" style={{ color: DASHBOARD.textMuted }}>
+            Loading past calls…
+          </p>
+        ) : null}
+        {error ? <p className="mb-3 text-sm text-red-300">{error}</p> : null}
+        {!loading && sessions.length === 0 ? (
+          <p className="text-sm" style={{ color: DASHBOARD.textMuted }}>
+            Ended lives will show up here with summaries after you finish a stream.
+          </p>
+        ) : null}
+
+        <ul className="space-y-3">
+          {sessions.map((session) => {
+            const open = expandedId === session.id;
+            const status = String(session.transcript_status || "none");
+            const when = session.ended_at || session.started_at || session.created_at;
+            return (
+              <li
+                key={session.id}
+                className="rounded-xl border px-3.5 py-3"
+                style={{ borderColor: DASHBOARD.borderSubtle, background: DASHBOARD.elevated }}
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setExpandedId(open ? null : session.id)}
+                    className="min-w-0 flex-1 text-left"
+                  >
+                    <p className="truncate text-sm font-bold" style={{ color: DASHBOARD.text }}>
+                      {session.title || "Live coaching"}
+                    </p>
+                    <p className="mt-0.5 text-[11px]" style={{ color: DASHBOARD.textMuted }}>
+                      {when ? new Date(when).toLocaleString() : "—"} · {statusLabel(status)}
+                    </p>
+                  </button>
+                  <div className="flex flex-wrap gap-2">
+                    {session.recording_url || session.replay_url ? (
+                      <a
+                        href={session.recording_url || session.replay_url || "#"}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rounded-lg border px-2.5 py-1 text-[11px] font-semibold"
+                        style={{
+                          borderColor: DASHBOARD.borderStrong,
+                          color: DASHBOARD.textSecondary,
+                        }}
+                      >
+                        Audio
+                      </a>
+                    ) : null}
+                    {(status === "failed" || status === "none") &&
+                    (session.recording_url || session.replay_url) ? (
+                      <button
+                        type="button"
+                        disabled={busyId === session.id}
+                        onClick={() => void retry(session.id)}
+                        className="rounded-lg px-2.5 py-1 text-[11px] font-semibold text-black disabled:opacity-50"
+                        style={{ background: DASHBOARD.accent }}
+                      >
+                        {busyId === session.id ? "…" : "Generate notes"}
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+
+                {session.transcript_summary && !open ? (
+                  <p
+                    className="mt-2 line-clamp-2 text-xs leading-relaxed"
+                    style={{ color: DASHBOARD.textSecondary }}
+                  >
+                    {session.transcript_summary}
+                  </p>
+                ) : null}
+
+                {open ? (
+                  <div className="mt-3 space-y-3 border-t pt-3" style={{ borderColor: DASHBOARD.borderSubtle }}>
+                    {session.transcript_error ? (
+                      <p className="text-xs text-red-300">{session.transcript_error}</p>
+                    ) : null}
+                    {session.transcript_summary ? (
+                      <div>
+                        <p
+                          className="text-[10px] font-bold uppercase tracking-wide"
+                          style={{ color: DASHBOARD.textFaint }}
+                        >
+                          Summary
+                        </p>
+                        <p className="mt-1 text-sm leading-relaxed" style={{ color: DASHBOARD.text }}>
+                          {session.transcript_summary}
+                        </p>
+                      </div>
+                    ) : null}
+                    {(session.transcript_key_points || []).length ? (
+                      <div>
+                        <p
+                          className="text-[10px] font-bold uppercase tracking-wide"
+                          style={{ color: DASHBOARD.textFaint }}
+                        >
+                          Key points
+                        </p>
+                        <ul className="mt-1 list-disc space-y-1 pl-4 text-sm" style={{ color: DASHBOARD.textSecondary }}>
+                          {(session.transcript_key_points || []).map((point) => (
+                            <li key={point}>{point}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+                    {(session.transcript_action_items || []).length ? (
+                      <div>
+                        <p
+                          className="text-[10px] font-bold uppercase tracking-wide"
+                          style={{ color: DASHBOARD.textFaint }}
+                        >
+                          Action items
+                        </p>
+                        <ul className="mt-1 list-disc space-y-1 pl-4 text-sm" style={{ color: DASHBOARD.textSecondary }}>
+                          {(session.transcript_action_items || []).map((item) => (
+                            <li key={item}>{item}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+                    {session.transcript_clean ? (
+                      <div>
+                        <p
+                          className="text-[10px] font-bold uppercase tracking-wide"
+                          style={{ color: DASHBOARD.textFaint }}
+                        >
+                          Cleaned transcript
+                        </p>
+                        <p
+                          className="mt-1 max-h-56 overflow-y-auto whitespace-pre-wrap text-xs leading-relaxed"
+                          style={{ color: DASHBOARD.textSecondary }}
+                        >
+                          {session.transcript_clean}
+                        </p>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </section>
+  );
+}
+
+function formatAttendanceTime(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+}
+
+function formatDuration(seconds: number | null | undefined): string {
+  if (seconds == null || seconds < 0) return "—";
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  if (m <= 0) return `${s}s`;
+  return `${m}m ${s}s`;
+}
+
+function CoachLiveAttendancePanel({
+  sessionId,
+  live,
+}: {
+  sessionId: string;
+  live: boolean;
+}) {
+  const [attendees, setAttendees] = useState<CoachLiveAttendee[]>([]);
+  const [watchingNow, setWatchingNow] = useState(0);
+  const [audienceCount, setAudienceCount] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const payload = await fetchCoachLiveAttendees(sessionId);
+      setAttendees(payload.attendees ?? []);
+      setWatchingNow(payload.watching_now ?? 0);
+      setAudienceCount(payload.audience_count ?? 0);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load attendance.");
+    }
+  }, [sessionId]);
+
+  useEffect(() => {
+    void load();
+    if (!live) return;
+    const id = window.setInterval(() => void load(), 4000);
+    return () => window.clearInterval(id);
+  }, [load, live]);
+
+  const audienceRows = attendees.filter((a) => a.role === "audience");
+
+  return (
+    <div
+      className="flex min-h-[220px] flex-col rounded-2xl border"
+      style={{ borderColor: DASHBOARD.border, background: DASHBOARD.card }}
+    >
+      <div
+        className="flex items-center justify-between gap-2 border-b px-4 py-3"
+        style={{ borderColor: DASHBOARD.borderSubtle }}
+      >
+        <div>
+          <p className="text-[13px] font-bold" style={{ color: DASHBOARD.text }}>
+            Attendance
+          </p>
+          <p className="text-[11px]" style={{ color: DASHBOARD.textMuted }}>
+            {watchingNow} watching now · {audienceCount} unique joins
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => void load()}
+          className="rounded-lg border px-2.5 py-1 text-[11px] font-semibold"
+          style={{ borderColor: DASHBOARD.borderStrong, color: DASHBOARD.textSecondary }}
+        >
+          Refresh
+        </button>
+      </div>
+      {error ? (
+        <p className="px-4 py-3 text-[12px] text-red-300">{error}</p>
       ) : null}
+      <div className="max-h-[280px] flex-1 overflow-y-auto px-2 py-2">
+        {audienceRows.length === 0 ? (
+          <p className="px-2 py-6 text-center text-[12px]" style={{ color: DASHBOARD.textMuted }}>
+            No viewers yet. Join/leave times appear here as people enter the webinar.
+          </p>
+        ) : (
+          <ul className="space-y-1">
+            {audienceRows.map((row) => (
+              <li
+                key={String(row.id ?? `${row.user_id ?? row.guest_id}-${row.joined_at}`)}
+                className="flex items-start justify-between gap-2 rounded-xl px-2.5 py-2"
+                style={{ background: DASHBOARD.elevated }}
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-[13px] font-semibold" style={{ color: DASHBOARD.text }}>
+                    {row.display_name}
+                  </p>
+                  <p className="text-[11px]" style={{ color: DASHBOARD.textMuted }}>
+                    In {formatAttendanceTime(row.joined_at)}
+                    {row.left_at
+                      ? ` · Out ${formatAttendanceTime(row.left_at)}`
+                      : " · still watching"}
+                  </p>
+                </div>
+                <div className="shrink-0 text-right">
+                  <p
+                    className="text-[11px] font-bold uppercase tracking-wide"
+                    style={{ color: row.watching ? DASHBOARD.accent : DASHBOARD.textMuted }}
+                  >
+                    {row.watching ? "Live" : "Left"}
+                  </p>
+                  <p className="text-[11px]" style={{ color: DASHBOARD.textMuted }}>
+                    {formatDuration(row.duration_seconds)}
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </div>
   );
 }
@@ -950,6 +1164,9 @@ function CoachLiveChatPanel({
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  /** Stay pinned to latest unless the coach scrolls up to read history. */
+  const stickToBottomRef = useRef(true);
 
   const load = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true);
@@ -982,6 +1199,12 @@ function CoachLiveChatPanel({
     }, 3000);
     return () => window.clearInterval(id);
   }, [load, loadMutes]);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || !stickToBottomRef.current) return;
+    el.scrollTop = el.scrollHeight;
+  }, [messages.length, loading]);
 
   const MUTE_OPTIONS: { label: string; duration: CoachLiveMuteDuration }[] = [
     { label: "1 hour", duration: "1h" },
@@ -1017,6 +1240,7 @@ function CoachLiveChatPanel({
     const body = text.trim();
     if (!body || sending) return;
     setSending(true);
+    stickToBottomRef.current = true;
     try {
       const sent = await sendCoachLiveChat(sessionId, body, kind);
       setMessages((prev) => [...prev, sent]);
@@ -1059,6 +1283,13 @@ function CoachLiveChatPanel({
       </div>
 
       <div
+        ref={scrollRef}
+        onScroll={() => {
+          const el = scrollRef.current;
+          if (!el) return;
+          const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+          stickToBottomRef.current = distanceFromBottom < 80;
+        }}
         className="mt-3 max-h-64 space-y-2 overflow-y-auto rounded-xl border p-3"
         style={{ borderColor: DASHBOARD.borderSubtle, background: DASHBOARD.cardDeep }}
       >

@@ -10,7 +10,7 @@ export default {
   expo: {
     name: displayName,
     slug: "fitfo-mobile",
-    version: "3.0.5",
+    version: "3.0.6",
     orientation: "portrait",
     icon: "./assets/icon.png",
     scheme: "fitfo",
@@ -24,14 +24,14 @@ export default {
     ios: {
       supportsTablet: true,
       bundleIdentifier: "com.fitfo.mobile",
-      buildNumber: "93",
+      buildNumber: "94",
       icon: "./assets/icon.png",
       usesAppleSignIn: true,
       associatedDomains: [`applinks:${universalLinkHost}`],
       infoPlist: {
         CFBundleDisplayName: displayName,
         CFBundleName: STORE_DISPLAY_NAME,
-        CFBundleShortVersionString: "3.0.5",
+        CFBundleShortVersionString: "3.0.6",
         ITSAppUsesNonExemptEncryption: false,
         NSCameraUsageDescription:
           "Fitfo uses the camera for food barcode scanning, profile photos, and coach livestreaming.",
@@ -54,6 +54,8 @@ export default {
           "prefs",
           "calshow",
         ],
+        // Keep live audio + Picture-in-Picture going when the app backgrounds.
+        UIBackgroundModes: ["audio"],
       },
     },
     android: {
@@ -78,7 +80,7 @@ export default {
       edgeToEdgeEnabled: true,
       predictiveBackGestureEnabled: false,
       package: "com.fitfo.mobile",
-      versionCode: 103,
+      versionCode: 104,
       intentFilters: [
         {
           action: "VIEW",
@@ -137,8 +139,8 @@ export default {
       [
         "expo-video",
         {
-          supportsBackgroundPlayback: false,
-          supportsPictureInPicture: false,
+          supportsBackgroundPlayback: true,
+          supportsPictureInPicture: true,
         },
       ],
       [

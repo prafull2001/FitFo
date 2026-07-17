@@ -253,6 +253,30 @@ profile-allowlist `Depends` when you ship chat to real users.
 
 Web UI lives at `apps/web/src/app/chat`.
 
+## Livestream test environment (Agora)
+
+Coach go-live uses Agora. For local/staging testing, use a **separate** Agora
+project from production and set `AGORA_APP_ID` + `AGORA_APP_CERTIFICATE` in
+`.env`. Then:
+
+```bash
+python -m scripts.setup_livestream_test
+python -m scripts.setup_livestream_test --seed-claim
+```
+
+Full runbook: [`docs/livestream-test-environment.md`](../../docs/livestream-test-environment.md).
+
+## Hidden test coach (not in Discover)
+
+QA coach with Coach Hub login + easy claim-code minting. Requires migration
+`sql/154_coaching_coach_listed_in_discover.sql`.
+
+```bash
+python -m scripts.setup_test_coach --mint-codes 5
+```
+
+Full runbook: [`docs/test-coach-environment.md`](../../docs/test-coach-environment.md).
+
 ## Docs
 
 Interactive docs: `http://localhost:8000/docs`

@@ -121,16 +121,24 @@ def open_direct(
     profile_id: str = Depends(require_profile_id),
 ) -> Dict[str, Any]:
     try:
-        ent = coaching_entitlements.require_entitlement(profile_id, body.coach_id)
+        # Same gate as message list — duo partners + community membership.
+        ent = coaching_entitlements.require_chat_access(
+            profile_id, body.coach_id, kind="direct"
+        )
         client_id = ent.get("client_id")
+        if not client_id:
+            from app.services.coaching_client import ensure_client_for_coach
+
+            client = ensure_client_for_coach(profile_id, body.coach_id)
+            client_id = (client or {}).get("id")
         if not client_id:
             raise HTTPException(status_code=409, detail="client_not_linked")
         room = coaching_client_chat.get_or_create_direct_room(body.coach_id, client_id)
         return {"room_id": room.get("id"), "whop_channel_id": room.get("whop_channel_id")}
     except HTTPException:
         raise
-    except PermissionError:
-        raise HTTPException(status_code=403, detail="no_entitlement")
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc) or "no_entitlement") from exc
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001

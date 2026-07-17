@@ -41,6 +41,8 @@ interface TodayScreenProps {
   onOpenPlan: () => void;
   /** Check-in card + coach header route into the Coach tab. */
   onOpenCoach: () => void;
+  /** Opens Fuel for meal logging. */
+  onOpenNutrition?: () => void;
 }
 
 function greetingForNow(): string {
@@ -106,6 +108,7 @@ export function TodayScreen({
   onStartCoachingWorkout,
   onOpenPlan,
   onOpenCoach,
+  onOpenNutrition,
 }: TodayScreenProps) {
   const theme = getTheme(themeMode);
   const s = useMemo(() => createStyles(theme), [theme]);
@@ -252,7 +255,12 @@ export function TodayScreen({
           <ActivityIndicator color={theme.colors.primary} />
         </View>
       ) : rings.length ? (
-        <View style={s.ringRow}>
+        <Pressable
+          accessibilityRole={onOpenNutrition ? "button" : undefined}
+          disabled={!onOpenNutrition}
+          onPress={onOpenNutrition}
+          style={s.ringRow}
+        >
           {rings.map((item) => (
             <View key={item.key} style={s.ringCard}>
               <Ring
@@ -268,7 +276,7 @@ export function TodayScreen({
               </View>
             </View>
           ))}
-        </View>
+        </Pressable>
       ) : null}
 
       {/* Week snapshot + check-in */}

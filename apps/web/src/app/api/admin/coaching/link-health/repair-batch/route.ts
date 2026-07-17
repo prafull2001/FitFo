@@ -12,7 +12,6 @@ export async function POST(request: Request) {
   const body = await request.text();
   return proxyAdminApi("/admin/coaching/link-health/repair-batch", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
     body,
   });
 }

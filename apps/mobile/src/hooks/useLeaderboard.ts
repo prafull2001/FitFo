@@ -13,22 +13,28 @@ import type {
   LiveWorkoutLeaderboardResponse,
 } from "../types";
 
+type RankedMode = "score" | "streak";
+
 type LeaderboardData =
-  | { mode: "streak"; data: LeaderboardResponse }
+  | { mode: RankedMode; data: LeaderboardResponse }
   | { mode: "live"; data: LiveWorkoutLeaderboardResponse };
 
-const LEADERBOARD_STREAK_LIMIT = 10;
+const LEADERBOARD_RANKED_LIMIT = 10;
 /** Show everyone currently training, not just the top 10. */
 const LIVE_LEADERBOARD_LIMIT = 1000;
 
-function isOversizedStreakCache(
+function isOversizedRankedCache(
   data: LeaderboardResponse | LiveWorkoutLeaderboardResponse | null | undefined,
 ): boolean {
   return (
     data != null &&
     "entries" in data &&
-    data.entries.length > LEADERBOARD_STREAK_LIMIT
+    data.entries.length > LEADERBOARD_RANKED_LIMIT
   );
+}
+
+function isRankedMode(mode: LeaderboardMode): mode is RankedMode {
+  return mode === "score" || mode === "streak";
 }
 
 const _cache: Partial<Record<LeaderboardMode, LeaderboardData["data"] | null>> =
@@ -57,7 +63,7 @@ function fetchAndCache(
     return Promise.resolve(mock);
   }
 
-  if (mode === "streak" && isOversizedStreakCache(_cache[mode] as LeaderboardResponse)) {
+  if (isRankedMode(mode) && isOversizedRankedCache(_cache[mode] as LeaderboardResponse)) {
     delete _cache[mode];
   }
 
@@ -68,7 +74,10 @@ function fetchAndCache(
   const request =
     mode === "live"
       ? fetchLiveWorkoutLeaderboard(accessToken, { limit: LIVE_LEADERBOARD_LIMIT })
-      : fetchStreakLeaderboard(accessToken, { limit: LEADERBOARD_STREAK_LIMIT });
+      : fetchStreakLeaderboard(accessToken, {
+          limit: LEADERBOARD_RANKED_LIMIT,
+          metric: mode,
+        });
 
   const promise = request
     .then((result) => {
@@ -88,16 +97,21 @@ function invalidateMode(mode: LeaderboardMode): void {
   notifySubscribers();
 }
 
-/** Clears cache and prefetches streak ranks — used by the draggable FAB gesture. */
-export function refreshStreakLeaderboard(accessToken: string | null): void {
-  invalidateMode("streak");
+function refreshRankedMode(accessToken: string | null, mode: RankedMode): void {
+  invalidateMode(mode);
   notifySubscribers();
   if (!accessToken && !USE_DEV_MOCK_DATA) {
     return;
   }
-  void fetchAndCache(accessToken, "streak")
+  void fetchAndCache(accessToken, mode)
     .then(() => notifySubscribers())
     .catch(() => notifySubscribers());
+}
+
+/** Clears cache and prefetches score + streak ranks. */
+export function refreshStreakLeaderboard(accessToken: string | null): void {
+  refreshRankedMode(accessToken, "score");
+  refreshRankedMode(accessToken, "streak");
 }
 
 export function refreshLiveWorkoutLeaderboard(accessToken: string | null): void {
@@ -116,7 +130,7 @@ export function refreshLeaderboardCaches(accessToken: string | null): void {
   refreshLiveWorkoutLeaderboard(accessToken);
 }
 
-/** Read-through access to the in-memory streak/live leaderboard cache. */
+/** Read-through access to the in-memory score/streak/live leaderboard cache. */
 export function getCachedLeaderboard(
   mode: LeaderboardMode,
 ): LeaderboardData["data"] | null | undefined {
@@ -147,7 +161,7 @@ export function useLeaderboard(
       refreshLiveWorkoutLeaderboard(accessToken);
       return;
     }
-    refreshStreakLeaderboard(accessToken);
+    refreshRankedMode(accessToken, mode);
   }, [accessToken, mode]);
 
   useEffect(() => {
@@ -168,7 +182,10 @@ export function useLeaderboard(
 
     const modeCache = _cache[mode];
     if (modeCache !== undefined) {
-      if (mode === "streak" && isOversizedStreakCache(modeCache as LeaderboardResponse)) {
+      if (
+        isRankedMode(mode) &&
+        isOversizedRankedCache(modeCache as LeaderboardResponse)
+      ) {
         invalidateMode(mode);
       } else {
         setData(modeCache);

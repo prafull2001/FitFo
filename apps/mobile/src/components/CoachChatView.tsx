@@ -35,6 +35,7 @@ import {
   WorkoutContext,
   sendChatMessage,
 } from "../lib/chat";
+import { prepareChatContent } from "../lib/chatContent";
 import type { ChatCitation, CoachChatMessage } from "../types";
 import { F } from "../lib/fonts";
 import { buildCoachQuickPromptPool, pickCoachQuickPrompts, type CoachQuickPrompt } from "../lib/coachQuickPrompts";
@@ -229,9 +230,20 @@ export default function CoachChatView({
     void send(prompt.message);
   };
 
-  const introMessage = workout
-    ? "I'm here for this session — form, weight, swaps, whatever you need."
-    : "Hey — what can I help with today? Form, programming, recovery — ask anything or tap a starter below.";
+  const introMessage = useMemo(() => {
+    if (!workout) {
+      return "Hey. What can I help with today? Form, programming, recovery. Ask anything or tap a starter below.";
+    }
+    const exercise = workout.current_exercise_name?.trim();
+    const title = workout.title?.trim();
+    if (exercise) {
+      return `Locked in on ${exercise}. Ask me about form, load, or a swap whenever you want.`;
+    }
+    if (title) {
+      return `With you on ${title}. Hit me for form cues, weight calls, or exercise swaps.`;
+    }
+    return "I'm with you this session. Ask about form, load, or swaps anytime.";
+  }, [workout]);
 
   useEffect(() => {
     const wasActive = previousActiveRef.current;
@@ -312,7 +324,7 @@ export default function CoachChatView({
   }, [messages, pending, isActive]);
 
   const send = async (override?: string) => {
-    const trimmed = (override ?? input).trim();
+    const trimmed = prepareChatContent(override ?? input);
     if (!trimmed || pending) return;
     setError(null);
 
@@ -799,6 +811,7 @@ export default function CoachChatView({
         <View style={styles.composer}>
           <View style={styles.inputRow}>
             <TextInput
+              systemFont
               value={input}
               onChangeText={setInput}
               placeholder="Message…"
@@ -812,10 +825,10 @@ export default function CoachChatView({
             />
             <Pressable
               onPress={() => send()}
-              disabled={pending || !input.trim()}
+              disabled={pending || !prepareChatContent(input)}
               style={[
                 styles.sendButton,
-                (pending || !input.trim()) && styles.sendButtonDisabled,
+                (pending || !prepareChatContent(input)) && styles.sendButtonDisabled,
               ]}
             >
               <Ionicons name="arrow-up" size={18} color="#FFFFFF" />
@@ -1308,7 +1321,6 @@ function createStyles(theme: ReturnType<typeof getTheme>, composerBottomInset: n
       lineHeight: 20,
       maxHeight: 100,
       minHeight: 36,
-      fontFamily: F.regular,
     },
     sendButton: {
       width: 34,

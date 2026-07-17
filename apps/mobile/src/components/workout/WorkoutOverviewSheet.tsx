@@ -452,7 +452,7 @@ export default function WorkoutOverviewSheet({
                       pressed ? styles.actionBtnPressed : null,
                     ]}
                   >
-                    <Ionicons color={C.primary} name="people-outline" size={17} />
+                    <Ionicons color={C.primary} name="person-add-outline" size={17} />
                     <Text style={styles.inviteFriendsBtnText}>
                       Invite friends to train
                     </Text>

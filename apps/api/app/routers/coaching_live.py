@@ -85,6 +85,24 @@ def join_live_session(
         raise HTTPException(status_code=400, detail=f"Could not join live: {exc}") from exc
 
 
+@router.post("/live-sessions/{session_id}/leave")
+def leave_live_session(
+    session_id: str,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    """Stamp left_at when a member leaves the webinar/live."""
+    try:
+        return coaching_live.leave_session_as_member(profile_id, session_id)
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="no_entitlement")
+    except LookupError:
+        raise HTTPException(status_code=404, detail="session_not_found")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not leave live: {exc}") from exc
+
+
 @router.get("/public/live-sessions")
 def list_public_live_sessions() -> Dict[str, List[Dict[str, Any]]]:
     """Public (free) lives currently on air — no entitlement required.
@@ -119,6 +137,23 @@ def join_public_live_session(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not join live: {exc}") from exc
+
+
+@router.post("/public/live-sessions/{session_id}/leave")
+def leave_public_live_session(
+    session_id: str,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    try:
+        return coaching_live.leave_public_session(profile_id, session_id)
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="not_public")
+    except LookupError:
+        raise HTTPException(status_code=404, detail="session_not_found")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not leave live: {exc}") from exc
 
 
 @router.get("/public/live-sessions/{session_id}/chat")

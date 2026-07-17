@@ -21,6 +21,8 @@ interface WorkoutTogetherInviteSheetProps {
   workoutTitle?: string | null;
   isSubmitting?: boolean;
   onInvite: (friendUserIds: string[]) => Promise<void>;
+  /** Opens the Add Friends recommendations page. */
+  onAddFriends?: () => void;
   themeMode?: ThemeMode;
 }
 
@@ -31,6 +33,7 @@ export function WorkoutTogetherInviteSheet({
   workoutTitle = null,
   isSubmitting = false,
   onInvite,
+  onAddFriends,
   themeMode = "light",
 }: WorkoutTogetherInviteSheetProps) {
   const insets = useSafeAreaInsets();
@@ -99,52 +102,88 @@ export function WorkoutTogetherInviteSheet({
 
             <View style={styles.friendList}>
               {friends.length === 0 ? (
-                <Text style={styles.emptyFriends}>Add friends from the leaderboard first.</Text>
-              ) : (
-                friends.map((friend) => {
-                  const selected = selectedIds.includes(friend.user_id);
-                  const label =
-                    friend.username?.trim()
-                      ? `@${friend.username.replace(/^@/, "")}`
-                      : friend.full_name?.trim() || "Friend";
-                  return (
+                <View style={styles.emptyWrap}>
+                  <Text style={styles.emptyFriends}>
+                    No friends yet. Add people with FitFo Score stats, then invite them here.
+                  </Text>
+                  {onAddFriends ? (
                     <Pressable
-                      key={friend.user_id}
-                      onPress={() => toggleFriend(friend.user_id)}
-                      style={[styles.friendRow, selected ? styles.friendRowActive : null]}
+                      onPress={onAddFriends}
+                      style={({ pressed }) => [
+                        styles.findFriendsButton,
+                        pressed ? styles.primaryButtonPressed : null,
+                      ]}
                     >
-                      <Text style={styles.friendRowText}>{label}</Text>
-                      <Ionicons
-                        color={selected ? theme.colors.primary : theme.colors.textMuted}
-                        name={selected ? "checkmark-circle" : "ellipse-outline"}
-                        size={20}
-                      />
+                      <Ionicons color="#FFFFFF" name="person-add-outline" size={16} />
+                      <Text style={styles.primaryButtonText}>Find friends</Text>
                     </Pressable>
-                  );
-                })
+                  ) : null}
+                </View>
+              ) : (
+                <>
+                  {onAddFriends ? (
+                    <Pressable
+                      onPress={onAddFriends}
+                      style={({ pressed }) => [
+                        styles.addMoreRow,
+                        pressed ? styles.primaryButtonPressed : null,
+                      ]}
+                    >
+                      <Ionicons color={theme.colors.primary} name="person-add-outline" size={16} />
+                      <Text style={styles.addMoreText}>Add more friends</Text>
+                    </Pressable>
+                  ) : null}
+                  {friends.map((friend) => {
+                    const selected = selectedIds.includes(friend.user_id);
+                    const label =
+                      friend.username?.trim()
+                        ? `@${friend.username.replace(/^@/, "")}`
+                        : friend.full_name?.trim() || "Friend";
+                    return (
+                      <Pressable
+                        key={friend.user_id}
+                        onPress={() => toggleFriend(friend.user_id)}
+                        style={[styles.friendRow, selected ? styles.friendRowActive : null]}
+                      >
+                        <Text style={styles.friendRowText}>{label}</Text>
+                        <Ionicons
+                          color={selected ? theme.colors.primary : theme.colors.textMuted}
+                          name={selected ? "checkmark-circle" : "ellipse-outline"}
+                          size={20}
+                        />
+                      </Pressable>
+                    );
+                  })}
+                </>
               )}
             </View>
 
             {error ? <Text style={styles.error}>{error}</Text> : null}
 
-            <Pressable
-              disabled={isSubmitting}
-              onPress={() => void handleInvite()}
-              style={({ pressed }) => [
-                styles.primaryButton,
-                pressed ? styles.primaryButtonPressed : null,
-                !isPro ? styles.primaryButtonLocked : null,
-              ]}
-            >
-              <Ionicons color="#FFFFFF" name={isPro ? "people-outline" : "lock-closed"} size={16} />
-              <Text style={styles.primaryButtonText}>
-                {isSubmitting
-                  ? "Creating session..."
-                  : isPro
-                    ? "Start group workout"
-                    : "Unlock with Pro"}
-              </Text>
-            </Pressable>
+            {friends.length > 0 ? (
+              <Pressable
+                disabled={isSubmitting}
+                onPress={() => void handleInvite()}
+                style={({ pressed }) => [
+                  styles.primaryButton,
+                  pressed ? styles.primaryButtonPressed : null,
+                  !isPro ? styles.primaryButtonLocked : null,
+                ]}
+              >
+                <Ionicons
+                  color="#FFFFFF"
+                  name={isPro ? "person-add-outline" : "lock-closed"}
+                  size={16}
+                />
+                <Text style={styles.primaryButtonText}>
+                  {isSubmitting
+                    ? "Creating session..."
+                    : isPro
+                      ? "Start group workout"
+                      : "Unlock with Pro"}
+                </Text>
+              </Pressable>
+            ) : null}
           </ScrollView>
         </View>
       </View>
@@ -202,9 +241,32 @@ const createStyles = (
       lineHeight: 22,
     },
     friendList: { gap: 8 },
+    emptyWrap: { gap: 14 },
     emptyFriends: {
       color: theme.colors.textMuted,
       fontSize: 13,
+      lineHeight: 19,
+    },
+    findFriendsButton: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 8,
+      backgroundColor: theme.colors.primary,
+      borderRadius: 16,
+      paddingVertical: 14,
+    },
+    addMoreRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      paddingVertical: 10,
+      paddingHorizontal: 4,
+    },
+    addMoreText: {
+      color: theme.colors.primary,
+      fontSize: 14,
+      fontWeight: "700",
     },
     friendRow: {
       flexDirection: "row",

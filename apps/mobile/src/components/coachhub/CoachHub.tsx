@@ -512,6 +512,24 @@ export function CoachHub({
               />
             </View>
 
+            {onOpenNutrition ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Open Fuel nutrition"
+                onPress={onOpenNutrition}
+                style={({ pressed }) => [s.fuelRow, pressed ? s.pressed : null]}
+              >
+                <View style={s.fuelIcon}>
+                  <Ionicons name="nutrition-outline" size={18} color={theme.colors.primary} />
+                </View>
+                <View style={s.fuelCopy}>
+                  <Text style={s.fuelTitle}>Fuel</Text>
+                  <Text style={s.fuelSubtitle}>Log meals, macros, and daily targets</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color={theme.colors.textMuted} />
+              </Pressable>
+            ) : null}
+
             {isCoachTab ? (
               <View style={s.chatTileRow}>
                 {[
@@ -829,6 +847,37 @@ function createStyles(mode: ThemeMode) {
       flexDirection: "row",
       gap: COACHING_PAGE.gap,
       alignItems: "stretch",
+    },
+    fuelRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      paddingVertical: 14,
+      paddingHorizontal: COACHING_PAGE.cardPad,
+      borderRadius: COACHING_PAGE.cardRadius,
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      ...theme.shadows.card,
+    },
+    fuelIcon: {
+      width: 36,
+      height: 36,
+      borderRadius: COACHING_PAGE.iconRadius,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: mode === "dark" ? "rgba(255,140,60,0.14)" : "rgba(255,111,34,0.12)",
+    },
+    fuelCopy: { flex: 1, gap: 2 },
+    fuelTitle: {
+      fontFamily: F.bold,
+      fontSize: 15,
+      color: c.textPrimary,
+    },
+    fuelSubtitle: {
+      fontFamily: F.regular,
+      fontSize: 12,
+      color: c.textMuted,
     },
     linkList: {
       borderRadius: COACHING_PAGE.cardRadius,

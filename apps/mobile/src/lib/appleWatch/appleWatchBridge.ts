@@ -2,10 +2,14 @@ import { NativeEventEmitter, NativeModules, Platform } from "react-native";
 
 import type {
   AppleWatchBridgeEvent,
+  AppleWatchLiveMetrics,
   AppleWatchWorkoutCommand,
   AppleWatchWorkoutSnapshot,
 } from "./protocol";
-import { isAppleWatchWorkoutCommand } from "./protocol";
+import {
+  isAppleWatchLiveMetrics,
+  isAppleWatchWorkoutCommand,
+} from "./protocol";
 
 interface AppleWatchNativeModule {
   getStatus(): Promise<{
@@ -28,6 +32,59 @@ const native: AppleWatchNativeModule | undefined =
     : undefined;
 
 const emitter = native ? new NativeEventEmitter(NativeModules.AppleWatchModule) : null;
+
+function parseBridgeEvent(raw: unknown): AppleWatchBridgeEvent | null {
+  if (!raw || typeof raw !== "object") return null;
+  const event = raw as Record<string, unknown>;
+  if (event.kind === "command") {
+    if (!isAppleWatchWorkoutCommand(event.command)) return null;
+    return { kind: "command", command: event.command };
+  }
+  if (event.kind === "metrics") {
+    const metrics = event.metrics;
+    if (!isAppleWatchLiveMetrics(metrics)) return null;
+    return {
+      kind: "metrics",
+      metrics: {
+        sessionId: metrics.sessionId,
+        heartRateBpm: metrics.heartRateBpm,
+        activeCaloriesKcal: metrics.activeCaloriesKcal,
+        averageHeartRateBpm:
+          typeof metrics.averageHeartRateBpm === "number"
+            ? metrics.averageHeartRateBpm
+            : null,
+        maxHeartRateBpm:
+          typeof metrics.maxHeartRateBpm === "number"
+            ? metrics.maxHeartRateBpm
+            : null,
+      },
+    };
+  }
+  if (event.kind === "reachability" && typeof event.reachable === "boolean") {
+    return { kind: "reachability", reachable: event.reachable };
+  }
+  if (
+    event.kind === "activation" &&
+    typeof event.activated === "boolean" &&
+    typeof event.paired === "boolean" &&
+    typeof event.installed === "boolean"
+  ) {
+    return {
+      kind: "activation",
+      activated: event.activated,
+      paired: event.paired,
+      installed: event.installed,
+    };
+  }
+  if (
+    event.kind === "error" &&
+    typeof event.code === "string" &&
+    typeof event.message === "string"
+  ) {
+    return { kind: "error", code: event.code, message: event.message };
+  }
+  return null;
+}
 
 export const AppleWatchBridge = {
   isAvailable(): boolean {
@@ -64,15 +121,16 @@ export const AppleWatchBridge = {
   subscribe(listener: (event: AppleWatchBridgeEvent) => void): () => void {
     if (!emitter) return () => undefined;
     const subscription = emitter.addListener("AppleWatchEvent", (raw: unknown) => {
-      if (!raw || typeof raw !== "object") return;
-      const event = raw as AppleWatchBridgeEvent;
-      if (event.kind === "command" && !isAppleWatchWorkoutCommand(event.command)) {
-        return;
-      }
+      const event = parseBridgeEvent(raw);
+      if (!event) return;
       listener(event);
     });
     return () => subscription.remove();
   },
 };
 
-export type { AppleWatchWorkoutCommand, AppleWatchWorkoutSnapshot };
+export type {
+  AppleWatchLiveMetrics,
+  AppleWatchWorkoutCommand,
+  AppleWatchWorkoutSnapshot,
+};

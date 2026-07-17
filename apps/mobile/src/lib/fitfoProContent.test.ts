@@ -38,4 +38,11 @@ describe("fitfoProContent", () => {
     expect(ordered[1]?.id).toBe("coach");
     expect(ordered).toHaveLength(PRO_FEATURE_CARDS.length);
   });
+
+  it("includes nutrition tracking on the Pro feature list", () => {
+    expect(PRO_FEATURE_CARDS.some((card) => card.id === "nutrition")).toBe(true);
+    const pitch = getProPitch("nutrition");
+    expect(pitch.spotlightIds).toContain("nutrition");
+    expect(pitch.title.toLowerCase()).toContain("nutrition");
+  });
 });

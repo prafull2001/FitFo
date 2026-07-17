@@ -266,6 +266,123 @@ class LiveServiceTests(unittest.TestCase):
         stats = _run(db, lambda: svc.live_session_stats("coach-1", "s1"))
         self.assertEqual(stats["audience_count"], 2)
 
+    def test_member_leave_stamps_left_at(self):
+        from app.services import coaching_live as svc
+
+        db = _db([
+            {
+                "id": "s1",
+                "coach_id": "coach-1",
+                "status": "live",
+                "provider": "agora",
+                "provider_channel_id": "coach_1_live_s1",
+            }
+        ])
+        db.tables["coaching_live_attendees"] = [
+            {
+                "id": "a1",
+                "session_id": "s1",
+                "role": "audience",
+                "user_id": "prof-1",
+                "joined_at": "2026-06-24T20:00:00+00:00",
+                "left_at": None,
+            }
+        ]
+
+        out = _run(db, lambda: svc.leave_session_as_member("prof-1", "s1"))
+        self.assertTrue(out["left"])
+        self.assertIsNotNone(db.tables["coaching_live_attendees"][0]["left_at"])
+
+    def test_guest_join_and_leave_records_guest_id(self):
+        from app.services import coaching_live as svc
+
+        guest = "11111111-1111-1111-1111-111111111111"
+        session_id = "s-public-guest"
+        db = _db([
+            {
+                "id": session_id,
+                "coach_id": "coach-1",
+                "status": "live",
+                "provider": "agora",
+                "provider_channel_id": "coach_1_live_public",
+                "is_public": True,
+            }
+        ])
+
+        def join():
+            with patch(
+                "app.services.coaching_live._agora_token",
+                return_value={
+                    "app_id": "a" * 32,
+                    "token": "token",
+                    "uid": 7,
+                    "token_expires_at": "2026-06-24T22:00:00+00:00",
+                },
+            ):
+                return svc.join_public_session_as_guest(session_id, guest)
+
+        with patch.dict(
+            os.environ,
+            {"AGORA_APP_ID": "a" * 32, "AGORA_APP_CERTIFICATE": "b" * 32},
+        ):
+            _run(db, join)
+
+        self.assertEqual(db.tables["coaching_live_attendees"][0]["guest_id"], guest)
+        self.assertIsNone(db.tables["coaching_live_attendees"][0].get("left_at"))
+
+        leave = _run(
+            db, lambda: svc.leave_public_session_as_guest(session_id, guest)
+        )
+        self.assertTrue(leave["left"])
+        self.assertIsNotNone(db.tables["coaching_live_attendees"][0]["left_at"])
+
+    def test_list_live_attendees_roster(self):
+        from app.services import coaching_live as svc
+
+        db = _db([
+            {
+                "id": "s1",
+                "coach_id": "coach-1",
+                "status": "live",
+                "provider": "agora",
+                "provider_channel_id": "coach_1_live_s1",
+            }
+        ])
+        db.tables["coaching_live_attendees"] = [
+            {
+                "id": "a1",
+                "session_id": "s1",
+                "role": "audience",
+                "user_id": "prof-1",
+                "joined_at": "2026-06-24T20:00:00+00:00",
+                "left_at": None,
+            },
+            {
+                "id": "a2",
+                "session_id": "s1",
+                "role": "audience",
+                "guest_id": "22222222-2222-2222-2222-222222222222",
+                "joined_at": "2026-06-24T20:05:00+00:00",
+                "left_at": "2026-06-24T20:10:00+00:00",
+            },
+        ]
+
+        with patch(
+            "app.services.coaching_live._client_display_name_for_profile",
+            return_value="Alex",
+        ), patch(
+            "app.services.coaching_live._assert_co_host",
+            return_value=None,
+        ):
+            roster = _run(db, lambda: svc.list_live_attendees("coach-1", "s1"))
+
+        self.assertEqual(roster["watching_now"], 1)
+        self.assertEqual(roster["audience_count"], 2)
+        self.assertEqual(roster["attendees"][0]["display_name"], "Alex")
+        self.assertTrue(roster["attendees"][0]["watching"])
+        self.assertFalse(roster["attendees"][1]["watching"])
+        self.assertEqual(roster["attendees"][1]["duration_seconds"], 300)
+
     def test_live_chat_insert_and_list(self):
         from app.services import coaching_live as svc
 

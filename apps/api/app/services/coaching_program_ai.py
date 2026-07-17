@@ -17,6 +17,7 @@ in deterministic Python, not the model.
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import os
@@ -574,14 +575,7 @@ async def request_llm_program(user_prompt: str) -> dict:
     if not choices:
         raise ProgramGenerationError("OpenAI returned no choices")
     raw = ((choices[0].get("message") or {}).get("content") or "").strip()
-    if raw.startswith("```"):
-        raw = "\n".join(l for l in raw.splitlines() if not l.strip().startswith("```")).strip()
-    try:
-        obj = json.loads(raw)
-    except json.JSONDecodeError as exc:
-        raise ProgramGenerationError(f"LLM returned invalid JSON: {exc}") from exc
-    if not isinstance(obj, dict):
-        raise ProgramGenerationError(f"Expected JSON object, got {type(obj).__name__}")
+    obj = _loads_llm_json(raw)
     obj.setdefault("_model", model)
     return obj
 
@@ -612,6 +606,174 @@ def _clean_reps(value: Any) -> str:
         if cleaned:
             return cleaned[:24]
     return "10"
+
+
+_REP_SHIFT_DOWN_RE = re.compile(
+    r"(?is)\b(?:lower|decrease|reduce|drop|subtract|cut)\b.{0,48}?\breps?\b.{0,48}?\bby\s+(\d+)"
+)
+_REP_SHIFT_UP_RE = re.compile(
+    r"(?is)\b(?:raise|increase|add|bump)\b.{0,48}?\breps?\b.{0,48}?\bby\s+(\d+)"
+)
+_REP_SHIFT_STRUCTURAL_RE = re.compile(
+    r"(?i)\b(swap|replace|substitut|remove\s+exercise|add\s+exercise|delete\s+exercise|"
+    r"rename|new\s+day|change\s+the\s+split|instead\s+of)\b"
+)
+
+
+def parse_rep_shift_instruction(instruction: str) -> Optional[int]:
+    """Signed rep delta for pure “lower/raise reps by N” edits, else None."""
+    text = (instruction or "").strip()
+    if not text or _REP_SHIFT_STRUCTURAL_RE.search(text):
+        return None
+    down = _REP_SHIFT_DOWN_RE.search(text)
+    if down:
+        return -int(down.group(1))
+    up = _REP_SHIFT_UP_RE.search(text)
+    if up:
+        return int(up.group(1))
+    return None
+
+
+def shift_rep_scheme(reps: str, delta: int) -> str:
+    """Shift every integer in a rep string (e.g. ``10-12`` + -4 → ``6-8``)."""
+    raw = str(reps or "").strip()
+    if not raw or delta == 0 or not re.search(r"\d", raw):
+        return raw
+
+    def _bump(match: re.Match[str]) -> str:
+        return str(max(1, int(match.group(0)) + delta))
+
+    return re.sub(r"\d+", _bump, raw)
+
+
+def apply_rep_delta_to_weeks(
+    weeks: Sequence[Mapping[str, Any]], delta: int
+) -> list[dict]:
+    """Deep-copy weeks and shift every exercise's reps by ``delta``."""
+    out = copy.deepcopy(list(weeks))
+    for week in out:
+        if not isinstance(week, dict):
+            continue
+        for day in week.get("workouts") or []:
+            if not isinstance(day, dict):
+                continue
+            for ex in day.get("exercises") or []:
+                if not isinstance(ex, dict):
+                    continue
+                ex["reps"] = shift_rep_scheme(str(ex.get("reps") or ""), delta)
+    return out
+
+
+def _strip_json_fence(raw: str) -> str:
+    text = (raw or "").strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:json)?\s*", "", text)
+        text = re.sub(r"\s*```$", "", text)
+    return text.strip()
+
+
+def _repair_json_text(text: str) -> str:
+    """Fix common LLM JSON slip-ups (trailing commas before } / ])."""
+    return re.sub(r",(\s*[}\]])", r"\1", text)
+
+
+def _loads_llm_json(raw: str) -> dict:
+    """Parse model JSON, repairing trailing commas when needed."""
+    text = _strip_json_fence(raw)
+    try:
+        obj = json.loads(text)
+    except json.JSONDecodeError:
+        try:
+            obj = json.loads(_repair_json_text(text))
+        except json.JSONDecodeError as exc:
+            raise ProgramGenerationError(f"LLM returned invalid JSON: {exc}") from exc
+    if not isinstance(obj, dict):
+        raise ProgramGenerationError(f"Expected JSON object, got {type(obj).__name__}")
+    return obj
+
+
+_WEEKDAY_NAMES = (
+    "monday|tuesday|wednesday|thursday|friday|saturday|sunday"
+)
+_SESSION_ONLY_RE = re.compile(
+    r"^(push|pull|legs?(?:\s*(?:&|and)\s*abs)?|upper|lower|"
+    r"chest(?:\s*(?:&|and)\s*back)?|"
+    r"shoulders?(?:\s*(?:&|and)\s*arms)?)\s*$",
+    re.I,
+)
+_EXERCISE_LINE_RE = re.compile(
+    r"^(?P<name>.+?)\s+(?P<sets>\d+)\s*[x×X]\s*(?P<reps>\d+\s*[–\-—]\s*\d+|\d+)\s*$"
+)
+
+
+def _parse_day_header(line: str) -> Optional[str]:
+    """Return workout name for a day header line, or None if not a header."""
+    s = line.strip().strip("*").strip()
+    if not s:
+        return None
+    m = re.match(rf"^({_WEEKDAY_NAMES})\s*[–—\-:]\s*(.+)$", s, re.I)
+    if m:
+        session = m.group(2).strip()
+        return session or m.group(1).title()
+    m = re.match(r"^day\s*(\d+)\s*[–—\-:]*\s*(.*)$", s, re.I)
+    if m:
+        rest = (m.group(2) or "").strip()
+        return rest or f"Day {m.group(1)}"
+    if _SESSION_ONLY_RE.match(s):
+        return s
+    return None
+
+
+def _normalize_rep_token(reps: str) -> str:
+    cleaned = re.sub(r"\s+", "", str(reps or ""))
+    return cleaned.replace("–", "-").replace("—", "-")
+
+
+def try_parse_plain_program_text(text: str) -> Optional[list[dict]]:
+    """Parse ``Monday – Push`` / ``Incline DB Press 2x8–10`` pastes into workouts.
+
+    Returns a list of workout dicts (``name``, ``day``, ``exercises``) or None when
+    the text does not look like a structured training week.
+    """
+    workouts: list[dict] = []
+    current: Optional[dict] = None
+    for raw_line in (text or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        day_name = _parse_day_header(line)
+        if day_name is not None:
+            current = {"name": day_name[:120], "exercises": []}
+            workouts.append(current)
+            continue
+        match = _EXERCISE_LINE_RE.match(line)
+        if match and current is not None:
+            current["exercises"].append(
+                {
+                    "name": match.group("name").strip()[:120],
+                    "sets": match.group("sets"),
+                    "reps": _normalize_rep_token(match.group("reps")),
+                }
+            )
+    workouts = [w for w in workouts if w.get("exercises")]
+    total_exercises = sum(len(w["exercises"]) for w in workouts)
+    if len(workouts) < 2 or total_exercises < 4:
+        return None
+    for index, workout in enumerate(workouts):
+        workout["day"] = index + 1
+    return workouts
+
+
+def looks_like_pasted_program(text: str) -> bool:
+    return try_parse_plain_program_text(text) is not None
+
+
+def weeks_from_plain_program_text(text: str) -> Optional[list[dict]]:
+    """Build a one-week ``weeks`` payload from a plain-text plan paste."""
+    workouts = try_parse_plain_program_text(text)
+    if not workouts:
+        return None
+    return [{"week": 1, "label": "Week 1", "workouts": workouts}]
 
 
 def _clean_str(value: Any, *, limit: int) -> str:
@@ -1113,7 +1275,9 @@ async def request_llm_edit(user_prompt: str) -> dict:
             {"role": "user", "content": user_prompt},
         ],
         "temperature": 0.2,
-        "max_tokens": 4000,
+        # Large multi-day programs often exceed 4k tokens when rewritten whole;
+        # truncation is a common cause of trailing-comma / invalid JSON.
+        "max_tokens": 8000,
         "response_format": {"type": "json_object"},
     }
     timeout = httpx.Timeout(120.0, connect=15.0)
@@ -1138,14 +1302,7 @@ async def request_llm_edit(user_prompt: str) -> dict:
     if not choices:
         raise ProgramGenerationError("OpenAI returned no choices")
     raw = ((choices[0].get("message") or {}).get("content") or "").strip()
-    if raw.startswith("```"):
-        raw = "\n".join(l for l in raw.splitlines() if not l.strip().startswith("```")).strip()
-    try:
-        obj = json.loads(raw)
-    except json.JSONDecodeError as exc:
-        raise ProgramGenerationError(f"LLM returned invalid JSON: {exc}") from exc
-    if not isinstance(obj, dict):
-        raise ProgramGenerationError(f"Expected JSON object, got {type(obj).__name__}")
+    obj = _loads_llm_json(raw)
     obj.setdefault("_model", model)
     return obj
 
@@ -1419,6 +1576,63 @@ async def edit_program_with_instruction(
     if not current:
         raise ProgramGenerationError("The program has no weeks to edit")
 
+    # Pasted day-by-day plans (e.g. "Monday – Push" + "Bench 2x8-10") used to go
+    # through the LLM and nginx 504'd. Parse them in Python instead.
+    pasted_weeks = weeks_from_plain_program_text(instruction)
+    if pasted_weeks is not None:
+        proposed, dropped = assemble_edited_weeks(pasted_weeks, preserve_scheme=True)
+        rep_delta = parse_rep_shift_instruction(instruction)
+        if rep_delta is not None:
+            proposed = apply_rep_delta_to_weeks(proposed, rep_delta)
+        day_count = len(proposed[0].get("workouts") or []) if proposed else 0
+        summary = f"Loaded {day_count}-day plan from your pasted text."
+        if rep_delta is not None:
+            direction = "lowered" if rep_delta < 0 else "raised"
+            summary += f" Also {direction} every exercise's reps by {abs(rep_delta)}."
+        warnings = []
+        if dropped:
+            warnings.append(
+                f"{dropped} exercise{'s' if dropped != 1 else ''} weren't in the library "
+                "and were kept as plain text — double-check them."
+            )
+        for w in constraint_warnings(proposed, constraints):
+            if w not in warnings:
+                warnings.append(w)
+        diff = compute_weeks_diff(current, proposed)
+        return ProgramEditResult(
+            proposed_weeks=proposed,
+            summary=summary,
+            diff=diff,
+            warnings=warnings,
+            model="deterministic_plain_program",
+        )
+
+    # Pure “lower/raise reps by N” edits are deterministic — avoid asking the
+    # model to rewrite the whole program JSON (a common invalid-JSON failure).
+    rep_delta = parse_rep_shift_instruction(instruction)
+    if rep_delta is not None:
+        proposed = apply_rep_delta_to_weeks(current, rep_delta)
+        direction = "Lowered" if rep_delta < 0 else "Raised"
+        summary = (
+            f"{direction} every exercise's reps by {abs(rep_delta)} "
+            f"(e.g. 10-12 → {shift_rep_scheme('10-12', rep_delta)})."
+        )
+        warnings = []
+        for w in constraint_warnings(proposed, constraints):
+            warnings.append(w)
+        diff = compute_weeks_diff(current, proposed)
+        if not diff:
+            warnings.append(
+                "No structural changes were detected — the instruction may not have applied."
+            )
+        return ProgramEditResult(
+            proposed_weeks=proposed,
+            summary=summary,
+            diff=diff,
+            warnings=warnings,
+            model="deterministic_rep_shift",
+        )
+
     # Prefer the client's own equipment for candidate filtering; fall back to the
     # coarse equipment string the caller passed.
     equip_tokens: Optional[list[str]] = None
@@ -1439,10 +1653,12 @@ async def edit_program_with_instruction(
     )
     llm_obj = await request_llm_edit(user_prompt)
 
-    proposed, dropped = assemble_edited_weeks(llm_obj.get("weeks"))
+    # Preserve the model's explicit set/rep edits (e.g. coach-requested 6-8)
+    # instead of rewriting them back to the house failure-protocol buckets.
+    proposed, dropped = assemble_edited_weeks(llm_obj.get("weeks"), preserve_scheme=True)
     summary = _clean_str(llm_obj.get("summary"), limit=1000) or "Applied the requested changes."
 
-    warnings: list[str] = []
+    warnings = []
     raw_warnings = llm_obj.get("warnings")
     if isinstance(raw_warnings, list):
         warnings.extend(_clean_str(w, limit=400) for w in raw_warnings if _clean_str(w, limit=400))
@@ -1635,14 +1851,7 @@ async def request_llm_import(user_prompt: str) -> dict:
     if not choices:
         raise ProgramGenerationError("OpenAI returned no choices")
     raw = ((choices[0].get("message") or {}).get("content") or "").strip()
-    if raw.startswith("```"):
-        raw = "\n".join(l for l in raw.splitlines() if not l.strip().startswith("```")).strip()
-    try:
-        obj = json.loads(raw)
-    except json.JSONDecodeError as exc:
-        raise ProgramGenerationError(f"LLM returned invalid JSON: {exc}") from exc
-    if not isinstance(obj, dict):
-        raise ProgramGenerationError(f"Expected JSON object, got {type(obj).__name__}")
+    obj = _loads_llm_json(raw)
     obj.setdefault("_model", model)
     return obj
 
@@ -1669,6 +1878,29 @@ async def structure_program_from_text(
 
     current = _normalize_input_weeks(weeks) if weeks else []
 
+    # Fast path: OCR/paste already produced a clean day-by-day plan.
+    pasted_weeks = weeks_from_plain_program_text(text)
+    if pasted_weeks is not None and not (instruction and instruction.strip()):
+        proposed, dropped = assemble_edited_weeks(pasted_weeks, preserve_scheme=True)
+        day_count = len(proposed[0].get("workouts") or []) if proposed else 0
+        summary = f"Imported {day_count}-day plan from your text."
+        warnings: list[str] = []
+        if dropped:
+            warnings.append(
+                f"{dropped} exercise{'s' if dropped != 1 else ''} weren't in the library "
+                "and were kept as plain text — double-check them."
+            )
+        for w in constraint_warnings(proposed, constraints):
+            if w not in warnings:
+                warnings.append(w)
+        return ProgramEditResult(
+            proposed_weeks=proposed,
+            summary=summary,
+            diff=compute_weeks_diff(current, proposed),
+            warnings=warnings,
+            model="deterministic_plain_program",
+        )
+
     equip_tokens: Optional[list[str]] = None
     if constraints and constraints.get("equipment"):
         equip_tokens = cat.normalize_equipment_list(constraints["equipment"]) or None
@@ -1690,7 +1922,7 @@ async def structure_program_from_text(
     proposed, dropped = assemble_edited_weeks(llm_obj.get("weeks"), preserve_scheme=True)
     summary = _clean_str(llm_obj.get("summary"), limit=1000) or "Imported the plan from your photos."
 
-    warnings: list[str] = []
+    warnings = []
     raw_warnings = llm_obj.get("warnings")
     if isinstance(raw_warnings, list):
         warnings.extend(_clean_str(w, limit=400) for w in raw_warnings if _clean_str(w, limit=400))

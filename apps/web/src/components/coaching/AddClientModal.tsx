@@ -5,10 +5,8 @@ import {
   ArrowLeft,
   Check,
   CheckCircle2,
-  ChevronRight,
   Copy,
   FileSpreadsheet,
-  Link2,
   Loader2,
   Mail,
   Search,
@@ -151,7 +149,7 @@ export function AddClientModal({
       ? "Search by name or @username to add them instantly."
       : method === "email"
         ? "We email them a personal access code they redeem in the FitFo app."
-        : "Pick how you want to bring clients in.";
+        : "Choose one way to add them.";
 
   return (
     <div
@@ -161,78 +159,83 @@ export function AddClientModal({
       aria-labelledby="add-client-title"
     >
       <div className="flex max-h-[85vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-border-soft bg-bg shadow-2xl">
-        <div className="border-b border-border-soft px-6 py-5">
-          <div className="flex items-center gap-2.5">
+        <div className="px-6 pb-2 pt-6">
+          <div className="flex items-start gap-2.5">
             {method !== "hub" ? (
               <button
                 type="button"
                 onClick={() => openMethod("hub")}
-                className="-ml-1 rounded-md p-1 text-text-secondary hover:text-text-primary"
+                className="-ml-1 mt-0.5 rounded-md p-1 text-text-secondary hover:text-text-primary"
                 aria-label="Back"
               >
                 <ArrowLeft size={17} />
               </button>
             ) : null}
-            <div>
-              <h2 id="add-client-title" className="text-[18px] font-semibold text-text-primary">
+            <div className="min-w-0 flex-1">
+              <h2 id="add-client-title" className="text-[20px] font-semibold tracking-tight text-text-primary">
                 {headline}
               </h2>
-              <p className="mt-0.5 text-[13px] text-text-secondary">{subline}</p>
+              <p className="mt-1 text-[13.5px] leading-snug text-text-muted">{subline}</p>
             </div>
           </div>
-          {error ? <p className="mt-2 text-[13px] text-red-400">{error}</p> : null}
+          {error ? <p className="mt-3 text-[13px] text-red-400">{error}</p> : null}
         </div>
 
         {method === "hub" ? (
-          <div className="flex-1 overflow-y-auto px-4 py-4">
-            <div className="space-y-2">
-              <MethodCard
-                icon={Search}
-                title="Search FitFo"
-                description="They already use the app — add them to your roster instantly."
+          <div className="flex-1 overflow-y-auto px-6 py-6">
+            <div className="flex flex-col gap-3">
+              <button
+                type="button"
                 onClick={() => openMethod("search")}
-              />
-              <MethodCard
-                icon={Mail}
-                title="Invite by email"
-                description="No account yet — we email them an access code to join you in the app."
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-3.5 text-[15px] font-semibold text-black transition hover:bg-primary-bright"
+              >
+                <Search size={17} />
+                Search FitFo
+              </button>
+              <button
+                type="button"
                 onClick={() => openMethod("email")}
-              />
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-border-soft bg-transparent px-4 py-3.5 text-[15px] font-semibold text-text-primary transition hover:border-primary/40 hover:bg-surface"
+              >
+                <Mail size={17} />
+                Invite by email
+              </button>
               {onOpenImport ? (
-                <MethodCard
-                  icon={FileSpreadsheet}
-                  title="Import a file"
-                  description="Bring clients over from Sheets, Excel, or a client workbook PDF in one upload."
+                <button
+                  type="button"
                   onClick={() => {
                     onClose();
                     onOpenImport();
                   }}
-                />
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-[14px] font-medium text-text-secondary transition hover:text-text-primary"
+                >
+                  <FileSpreadsheet size={15} />
+                  Import a file
+                </button>
               ) : null}
             </div>
 
             {shareUrl ? (
-              <div className="mt-4 rounded-xl border border-border-soft bg-surface px-4 py-3.5">
-                <div className="flex items-center gap-2 text-[13px] font-semibold text-text-primary">
-                  <Link2 size={14} className="text-primary" />
-                  Or share your coaching link
-                </div>
-                <p className="mt-1 text-[12.5px] text-text-muted">
-                  Put it in your bio — followers buy there and land on your roster automatically.
+              <div className="mt-8 border-t border-border-soft pt-6">
+                <p className="text-[12px] font-medium uppercase tracking-[0.08em] text-text-muted">
+                  Or share your link
                 </p>
-                <button
-                  type="button"
-                  onClick={() => copy(`https://${shareUrl}`, "share")}
-                  className="mt-2.5 flex w-full items-center justify-between gap-2 rounded-lg border border-border-soft bg-bg px-3 py-2 text-left transition hover:border-primary/40"
-                >
-                  <span className="truncate text-[13px] font-medium text-text-primary">
+                <p className="mt-1.5 text-[13px] leading-snug text-text-secondary">
+                  Bio link — buyers land on your roster automatically.
+                </p>
+                <div className="mt-3.5 flex items-center gap-2">
+                  <span className="min-w-0 flex-1 truncate text-[14px] font-medium text-text-primary">
                     {shareUrl}
                   </span>
-                  <span className="inline-flex shrink-0 items-center gap-1 text-[12px] font-semibold text-primary">
-                    {copied === "share" ? <Check size={13} /> : <Copy size={13} />}
+                  <button
+                    type="button"
+                    onClick={() => copy(`https://${shareUrl}`, "share")}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-semibold text-primary transition hover:bg-primary/10"
+                  >
+                    {copied === "share" ? <Check size={14} /> : <Copy size={14} />}
                     {copied === "share" ? "Copied" : "Copy"}
-                  </span>
-                </button>
+                  </button>
+                </div>
               </div>
             ) : null}
           </div>
@@ -424,47 +427,16 @@ export function AddClientModal({
           </div>
         ) : null}
 
-        <div className="border-t border-border-soft px-6 py-4">
+        <div className="px-6 pb-5 pt-2">
           <button
             type="button"
             onClick={onClose}
-            className="w-full rounded-full border border-border-soft px-4 py-2.5 text-[14px] font-medium text-text-secondary hover:text-text-primary"
+            className="w-full py-2.5 text-[14px] font-medium text-text-muted transition hover:text-text-primary"
           >
             {invited ? "Done" : "Cancel"}
           </button>
         </div>
       </div>
     </div>
-  );
-}
-
-function MethodCard({
-  icon: Icon,
-  title,
-  description,
-  onClick,
-}: {
-  icon: typeof Search;
-  title: string;
-  description: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex w-full items-center gap-3.5 rounded-xl border border-border-soft bg-surface px-4 py-3.5 text-left transition hover:border-primary/40"
-    >
-      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-        <Icon size={18} />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block text-[14px] font-semibold text-text-primary">{title}</span>
-        <span className="mt-0.5 block text-[12.5px] leading-snug text-text-muted">
-          {description}
-        </span>
-      </span>
-      <ChevronRight size={16} className="shrink-0 text-text-muted" />
-    </button>
   );
 }

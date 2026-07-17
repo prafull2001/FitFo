@@ -10,6 +10,8 @@ import type {
   EmailLoginRequest,
   RequestPasswordResetRequest,
   RequestPasswordResetResponse,
+  FindAccountRequest,
+  FindAccountResponse,
   ResetPasswordRequest,
   EmailSignupRequest,
   PasswordSignupRequest,
@@ -977,6 +979,15 @@ export async function requestPasswordReset(
   body: RequestPasswordResetRequest,
 ): Promise<RequestPasswordResetResponse> {
   return request<RequestPasswordResetResponse>("/auth/email/request-password-reset", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function findAccount(
+  body: FindAccountRequest,
+): Promise<FindAccountResponse> {
+  return request<FindAccountResponse>("/auth/find-account", {
     method: "POST",
     body: JSON.stringify(body),
   });
@@ -2568,9 +2579,12 @@ export async function fetchLiftLatestSnapshot(
 
 export async function fetchStreakLeaderboard(
   accessToken: string,
-  options?: { limit?: number },
+  options?: { limit?: number; metric?: "score" | "streak" },
 ): Promise<LeaderboardResponse> {
-  const query = options?.limit ? `?limit=${options.limit}` : "";
+  const params = new URLSearchParams();
+  if (options?.limit) params.set("limit", String(options.limit));
+  if (options?.metric) params.set("metric", options.metric);
+  const query = params.toString() ? `?${params.toString()}` : "";
   return request<LeaderboardResponse>(`/leaderboard${query}`, {
     method: "GET",
     accessToken,
@@ -2579,9 +2593,12 @@ export async function fetchStreakLeaderboard(
 
 export async function fetchFriendsStreakLeaderboard(
   accessToken: string,
-  options?: { limit?: number },
+  options?: { limit?: number; metric?: "score" | "streak" },
 ): Promise<LeaderboardResponse> {
-  const query = options?.limit ? `?limit=${options.limit}` : "";
+  const params = new URLSearchParams();
+  if (options?.limit) params.set("limit", String(options.limit));
+  if (options?.metric) params.set("metric", options.metric);
+  const query = params.toString() ? `?${params.toString()}` : "";
   return request<LeaderboardResponse>(`/leaderboard/friends${query}`, {
     method: "GET",
     accessToken,
@@ -2591,11 +2608,14 @@ export async function fetchFriendsStreakLeaderboard(
 export async function fetchCommunityStreakLeaderboard(
   accessToken: string,
   communityId: string,
-  options?: { limit?: number },
+  options?: { limit?: number; metric?: "score" | "streak" },
 ): Promise<LeaderboardResponse> {
   const params = new URLSearchParams({ community_id: communityId });
   if (options?.limit) {
     params.set("limit", String(options.limit));
+  }
+  if (options?.metric) {
+    params.set("metric", options.metric);
   }
   return request<LeaderboardResponse>(`/leaderboard/community?${params.toString()}`, {
     method: "GET",
@@ -3095,6 +3115,89 @@ export async function createBodyWeightEntry(
   });
 }
 
+export type CardioModality =
+  | "run"
+  | "walk"
+  | "bike"
+  | "row"
+  | "elliptical"
+  | "swim"
+  | "hike"
+  | "jump_rope"
+  | "hiit"
+  | "stair_climber"
+  | "other";
+
+export interface CardioLogRecord {
+  id: string;
+  user_id: string;
+  logged_on: string;
+  modality: CardioModality | string;
+  duration_min: number;
+  distance?: number | null;
+  distance_unit?: "mi" | "km" | null;
+  intensity?: string | null;
+  calories?: number | null;
+  avg_hr?: number | null;
+  notes?: string | null;
+  created_at?: string | null;
+}
+
+export async function listCardioLogs(
+  accessToken: string,
+  limit = 60,
+): Promise<{ logs: CardioLogRecord[] }> {
+  const qs = new URLSearchParams({ limit: String(limit) });
+  return request<{ logs: CardioLogRecord[] }>(`/cardio-logs?${qs}`, {
+    method: "GET",
+    accessToken,
+  });
+}
+
+export async function createCardioLog(
+  accessToken: string,
+  body: {
+    modality: CardioModality | string;
+    durationMin: number;
+    loggedOn?: string;
+    distance?: number;
+    distanceUnit?: "mi" | "km";
+    intensity?: string;
+    calories?: number;
+    avgHr?: number;
+    notes?: string;
+    bodyWeightLbs?: number;
+  },
+): Promise<CardioLogRecord> {
+  const res = await request<{ log: CardioLogRecord }>("/cardio-logs", {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify({
+      modality: body.modality,
+      duration_min: body.durationMin,
+      logged_on: body.loggedOn,
+      distance: body.distance,
+      distance_unit: body.distanceUnit,
+      intensity: body.intensity,
+      calories: body.calories,
+      avg_hr: body.avgHr,
+      notes: body.notes,
+      body_weight_lbs: body.bodyWeightLbs,
+    }),
+  });
+  return res.log;
+}
+
+export async function deleteCardioLog(
+  accessToken: string,
+  logId: string,
+): Promise<void> {
+  await request<{ ok: boolean }>(`/cardio-logs/${encodeURIComponent(logId)}`, {
+    method: "DELETE",
+    accessToken,
+  });
+}
+
 export async function listBodyWaistEntries(
   accessToken: string,
 ): Promise<BodyWaistEntryRecord[]> {
@@ -3559,6 +3662,47 @@ export async function reactivateCoachingSubscription(
   });
 }
 
+/** Accept cancel-retention: 50% off the next coaching invoice, stay subscribed. */
+export async function acceptCoachingRetentionOffer(
+  accessToken: string,
+  opts: { entitlementId?: string; coachId?: string } = {},
+): Promise<CoachingSubscriptionState> {
+  return request<CoachingSubscriptionState>("/coaching/client/subscription/retention-offer", {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify({
+      entitlement_id: opts.entitlementId,
+      coach_id: opts.coachId,
+    }),
+  });
+}
+
+export interface CommunityInviteSummary {
+  code: string;
+  link: string;
+  coach_id: string;
+  coach_handle?: string | null;
+  reward: { percent_off: number; duration: string; label: string };
+  stats: { rewarded: number; pending: number };
+  referrals?: Array<{
+    id: string;
+    status: string;
+    created_at?: string;
+    rewarded_at?: string | null;
+  }>;
+}
+
+/** Member community invite — friends join via link, you get 50% off next month. */
+export async function fetchCommunityInvite(
+  accessToken: string,
+  coachId: string,
+): Promise<CommunityInviteSummary> {
+  const qs = new URLSearchParams({ coach_id: coachId });
+  return request<CommunityInviteSummary>(`/coaching/client/community-invite?${qs}`, {
+    accessToken,
+  });
+}
+
 export interface WeeklyCheckInQuestionnaire {
   workouts_planned?: number;
   workouts_completed?: number;
@@ -3822,6 +3966,11 @@ export interface CoachingLiveSession {
   ended_at?: string | null;
   recording_url?: string | null;
   is_public?: boolean | null;
+  /** Coach storefront handle for paid community CTA on public lives. */
+  coach_handle?: string | null;
+  coach_name?: string | null;
+  /** Site path to the coach's paid community (e.g. /gabeoreki or /coaching/jacob-and-nuno). */
+  community_path?: string | null;
 }
 
 export interface CoachingLiveQuestion {
@@ -3876,6 +4025,21 @@ export async function joinCoachLiveSession(
     `/coaching/client/live-sessions/${encodeURIComponent(sessionId)}/join`,
     { method: "POST", accessToken },
   );
+}
+
+/** Best-effort leave stamp for webinar attendance. Never throws. */
+export async function leaveCoachLiveSession(
+  accessToken: string,
+  sessionId: string,
+): Promise<void> {
+  try {
+    await request<{ ok?: boolean }>(
+      `/coaching/client/live-sessions/${encodeURIComponent(sessionId)}/leave`,
+      { method: "POST", accessToken },
+    );
+  } catch {
+    /* attendance must not block leaving */
+  }
 }
 
 export async function getLiveSessionQuestions(
@@ -3947,6 +4111,21 @@ export async function joinPublicLiveSession(
     `/coaching/client/public/live-sessions/${encodeURIComponent(sessionId)}/join`,
     { method: "POST", accessToken },
   );
+}
+
+/** Best-effort leave stamp for public live attendance. Never throws. */
+export async function leavePublicLiveSession(
+  accessToken: string,
+  sessionId: string,
+): Promise<void> {
+  try {
+    await request<{ ok?: boolean }>(
+      `/coaching/client/public/live-sessions/${encodeURIComponent(sessionId)}/leave`,
+      { method: "POST", accessToken },
+    );
+  } catch {
+    /* attendance must not block leaving */
+  }
 }
 
 export async function getPublicLiveChatMessages(

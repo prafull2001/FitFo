@@ -67,6 +67,8 @@ interface AddWorkoutModalProps {
   /** Opens the saved-library schedule flow. Kept at the top of the create sheet. */
   onScheduleWorkout?: () => void;
   onCreateManual: () => void;
+  /** Opens the cardio / conditioning log sheet (runs, bike, etc.). */
+  onLogCardio?: () => void;
   /**
    * Build a workout plan ahead of time (no live timer). Saves a draft to the
    * library and opens the plan editor so users can author exercises + sets and
@@ -196,6 +198,7 @@ export function AddWorkoutModal({
   onSubmit,
   onScheduleWorkout,
   onCreateManual,
+  onLogCardio,
   onBuildForLater,
   onJoinCommunity,
   onStartGeneratedToday,
@@ -786,6 +789,37 @@ export function AddWorkoutModal({
                           </>
                         ) : null}
                       </View>
+
+                      {!saveToLibrary && onLogCardio ? (
+                        <Pressable
+                          accessibilityLabel="Start cardio"
+                          accessibilityRole="button"
+                          onPress={() => onLogCardio()}
+                          style={({ pressed }) => [
+                            styles.cardioBottomBtn,
+                            pressed ? styles.cardioBottomBtnPressed : null,
+                          ]}
+                        >
+                          <View style={styles.cardioBottomIcon} pointerEvents="none">
+                            <Ionicons
+                              color={styles.cardioAccent.color}
+                              name="bicycle-outline"
+                              size={20}
+                            />
+                          </View>
+                          <View style={styles.cardioBottomCopy} pointerEvents="none">
+                            <Text style={styles.cardioBottomTitle}>Cardio</Text>
+                            <Text style={styles.cardioBottomSub}>
+                              Start a stopwatch. We log it for you.
+                            </Text>
+                          </View>
+                          <Ionicons
+                            color={styles.cardioAccent.color}
+                            name="chevron-forward"
+                            size={16}
+                          />
+                        </Pressable>
+                      ) : null}
                     </View>
                   </View>
                 ) : (
@@ -962,6 +996,7 @@ export function AddWorkoutModal({
                         </View>
                         <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
                       </Pressable>
+
                     </View>
 
                     {showVoiceOption && onVoiceWorkoutDraft ? (
@@ -972,6 +1007,38 @@ export function AddWorkoutModal({
                         style={styles.documentImportButton}
                         themeMode={themeMode}
                       />
+                    ) : null}
+
+                    {!saveToLibrary && onLogCardio ? (
+                      <Pressable
+                        accessibilityLabel="Start cardio"
+                        accessibilityRole="button"
+                        onPress={() => onLogCardio()}
+                        style={({ pressed }) => [
+                          styles.cardioBottomBtn,
+                          styles.cardioBottomBtnSpaced,
+                          pressed ? styles.cardioBottomBtnPressed : null,
+                        ]}
+                      >
+                        <View style={styles.cardioBottomIcon} pointerEvents="none">
+                          <Ionicons
+                            color={styles.cardioAccent.color}
+                            name="bicycle-outline"
+                            size={20}
+                          />
+                        </View>
+                        <View style={styles.cardioBottomCopy} pointerEvents="none">
+                          <Text style={styles.cardioBottomTitle}>Cardio</Text>
+                          <Text style={styles.cardioBottomSub}>
+                            Start a stopwatch. We log it for you.
+                          </Text>
+                        </View>
+                        <Ionicons
+                          color={styles.cardioAccent.color}
+                          name="chevron-forward"
+                          size={16}
+                        />
+                      </Pressable>
                     ) : null}
                   </View>
                 )}
@@ -1414,6 +1481,68 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       flex: 1,
       marginTop: 16,
       minHeight: 0,
+      gap: 12,
+      justifyContent: "flex-end",
+    },
+    cardioAccent: {
+      color: theme.mode === "dark" ? "#2DD4BF" : "#0F766E",
+    },
+    cardioBottomBtn: {
+      alignItems: "center",
+      alignSelf: "stretch",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(45, 212, 191, 0.12)"
+          : "rgba(13, 148, 136, 0.10)",
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(45, 212, 191, 0.34)"
+          : "rgba(13, 148, 136, 0.28)",
+      borderRadius: 14,
+      borderWidth: 1,
+      flexDirection: "row",
+      gap: 12,
+      minHeight: 58,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+    },
+    cardioBottomBtnSpaced: {
+      marginTop: 12,
+    },
+    cardioBottomBtnPressed: {
+      opacity: 0.88,
+      transform: [{ scale: 0.985 }],
+    },
+    cardioBottomIcon: {
+      alignItems: "center",
+      backgroundColor:
+        theme.mode === "dark"
+          ? "rgba(45, 212, 191, 0.16)"
+          : "rgba(13, 148, 136, 0.14)",
+      borderRadius: 12,
+      height: 40,
+      justifyContent: "center",
+      width: 40,
+    },
+    cardioBottomCopy: {
+      flex: 1,
+      gap: 2,
+      minWidth: 0,
+    },
+    cardioBottomTitle: {
+      color: theme.mode === "dark" ? "#5EEAD4" : "#0F766E",
+      fontFamily: F.bold,
+      fontSize: 14,
+      letterSpacing: -0.15,
+    },
+    cardioBottomSub: {
+      color:
+        theme.mode === "dark"
+          ? "rgba(153, 246, 228, 0.72)"
+          : "rgba(15, 118, 110, 0.78)",
+      fontFamily: F.medium,
+      fontSize: 12,
+      letterSpacing: -0.05,
     },
     documentImportButton: {
       backgroundColor:

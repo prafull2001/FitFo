@@ -1,0 +1,271 @@
+/**
+ * Auto-share workout PRs / notable wins / streak milestones into Community → Wins.
+ * Best-effort — never blocks finishing a workout.
+ */
+
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
+import {
+  createCommunityPost,
+  type PostKind,
+  type WorkoutSummary,
+} from "./community";
+import { getCompletedWorkoutVolume } from "./fitfo";
+import {
+  findSessionRepPr,
+  formatRepPrMessage,
+  formatWeightPrMessage,
+  getWorkoutComparisonKey,
+  listSessionWeightPrs,
+  type SessionWeightPrDetail,
+} from "./workoutProgressInsights";
+import type {
+  ActiveExercisePreview,
+  ActiveSessionPreview,
+  CompletedWorkoutRecord,
+  LiftLatestSetSnapshot,
+} from "../types";
+
+const POSTED_KEY_PREFIX = "fitfo.community.auto_win.";
+/** Celebrate early consistency, then the usual milestones. */
+const STREAK_MILESTONES = new Set([3, 5, 7, 10, 14, 21, 30, 50, 75, 100]);
+
+function formatPrChip(detail: SessionWeightPrDetail): string {
+  const unit = detail.weightUnit ?? "lb";
+  const weight =
+    unit === "kg"
+      ? Math.round(detail.displayWeight * 10) / 10
+      : Math.round(detail.displayWeight);
+  const reps = detail.reps > 0 ? `×${detail.reps}` : "";
+  return `${detail.exerciseName} ${weight}${unit === "kg" ? "kg" : ""}${reps ? ` ${reps}` : ""}`.trim();
+}
+
+function buildPrBody(weightPrs: SessionWeightPrDetail[], repPrMessage: string | null): string {
+  if (weightPrs.length === 1 && !repPrMessage) {
+    return formatWeightPrMessage(weightPrs[0]);
+  }
+
+  const lines: string[] = [];
+  if (weightPrs.length > 0) {
+    lines.push(
+      weightPrs.length === 1 ? "New PR 💪" : `${weightPrs.length} new PRs 💪`,
+    );
+    for (const pr of weightPrs.slice(0, 5)) {
+      const unit = pr.weightUnit ?? "lb";
+      const weight =
+        unit === "kg"
+          ? Math.round(pr.displayWeight * 10) / 10
+          : Math.round(pr.displayWeight);
+      const reps = pr.reps > 0 ? ` × ${pr.reps}` : "";
+      lines.push(`• ${pr.exerciseName}: ${weight} ${unit}${reps}`);
+    }
+  }
+  if (repPrMessage) {
+    if (lines.length) lines.push("");
+    lines.push(repPrMessage);
+  }
+  return lines.join("\n").trim();
+}
+
+function findVolumeWin(args: {
+  completed: CompletedWorkoutRecord;
+  priorWorkouts: readonly CompletedWorkoutRecord[];
+}): { body: string; volume: number } | null {
+  const key = getWorkoutComparisonKey(args.completed);
+  if (!key) return null;
+
+  const volume = getCompletedWorkoutVolume(args.completed.exercises ?? []);
+  if (volume < 1000) return null;
+
+  let priorBest = 0;
+  for (const workout of args.priorWorkouts) {
+    if (workout.id === args.completed.id) continue;
+    if (getWorkoutComparisonKey(workout) !== key) continue;
+    priorBest = Math.max(
+      priorBest,
+      getCompletedWorkoutVolume(workout.exercises ?? []),
+    );
+  }
+
+  if (priorBest <= 0 || volume <= priorBest) return null;
+  const deltaPct = Math.round(((volume - priorBest) / priorBest) * 100);
+  if (deltaPct < 5) return null;
+
+  const title = (args.completed.title || "this workout").trim();
+  return {
+    volume,
+    body: `Volume PR on ${title}: ${Math.round(volume).toLocaleString()} lb moved — ${deltaPct}% above your previous best.`,
+  };
+}
+
+function localDateKey(d = new Date()): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+async function alreadyPosted(key: string): Promise<boolean> {
+  try {
+    const value = await AsyncStorage.getItem(`${POSTED_KEY_PREFIX}${key}`);
+    return Boolean(value);
+  } catch {
+    return false;
+  }
+}
+
+async function markPosted(key: string): Promise<void> {
+  try {
+    await AsyncStorage.setItem(
+      `${POSTED_KEY_PREFIX}${key}`,
+      new Date().toISOString(),
+    );
+  } catch {
+    // non-fatal
+  }
+}
+
+function buildWorkoutSummary(args: {
+  completed: CompletedWorkoutRecord;
+  session: ActiveSessionPreview;
+  durationSec: number;
+  streakDays: number;
+  prChip?: string;
+}): WorkoutSummary {
+  const durationMin =
+    args.durationSec > 0
+      ? Math.max(1, Math.round(args.durationSec / 60))
+      : undefined;
+  const volume = getCompletedWorkoutVolume(args.completed.exercises ?? []);
+  return {
+    title: args.completed.title ?? args.session.title ?? undefined,
+    duration_min: durationMin,
+    volume: volume > 0 ? Math.round(volume) : undefined,
+    streak: args.streakDays > 0 ? args.streakDays : undefined,
+    pr: args.prChip,
+  };
+}
+
+export type AutoCommunityWinInput = {
+  accessToken: string;
+  session: ActiveSessionPreview;
+  completed: CompletedWorkoutRecord;
+  /** Lift snapshots from *before* this workout was saved. */
+  liftSnapshots: readonly LiftLatestSetSnapshot[];
+  priorWorkouts: readonly CompletedWorkoutRecord[];
+  streakDays: number;
+  durationSec: number;
+};
+
+/**
+ * Detect PRs / notable wins / streak milestones from a finished session and
+ * post to Wins. Streak milestones post independently of PRs so consistency
+ * still shows up on big lift days.
+ * Returns the primary post kind when something was shared, otherwise null.
+ */
+export async function shareSessionWinsToCommunity(
+  input: AutoCommunityWinInput,
+): Promise<PostKind | null> {
+  const workoutId = input.completed.id?.trim();
+  if (!workoutId || workoutId.startsWith("optimistic-")) {
+    return null;
+  }
+
+  const exercises = (input.session.exercises ?? []) as ActiveExercisePreview[];
+  // Only celebrate beating an existing record — first-ever logs aren't Wins posts.
+  const weightPrs = listSessionWeightPrs(exercises, input.liftSnapshots).filter(
+    (pr) => pr.priorMaxWeightLbs > 0,
+  );
+  const repPr = findSessionRepPr(
+    exercises,
+    input.priorWorkouts,
+    input.liftSnapshots,
+  );
+  const meaningfulRepPr =
+    repPr && repPr.priorMaxReps > 0 ? repPr : null;
+  const volumeWin = findVolumeWin({
+    completed: input.completed,
+    priorWorkouts: input.priorWorkouts,
+  });
+
+  const hasPr = weightPrs.length > 0 || Boolean(meaningfulRepPr);
+  const streakMilestone = STREAK_MILESTONES.has(input.streakDays)
+    ? input.streakDays
+    : null;
+
+  let postedKind: PostKind | null = null;
+
+  // 1) PR / volume — once per workout.
+  if ((hasPr || volumeWin) && !(await alreadyPosted(workoutId))) {
+    let kind: PostKind = "win";
+    let body = "";
+    let prChip: string | undefined;
+
+    if (hasPr) {
+      kind = "pr";
+      body = buildPrBody(
+        weightPrs,
+        meaningfulRepPr ? formatRepPrMessage(meaningfulRepPr) : null,
+      );
+      prChip = weightPrs[0]
+        ? formatPrChip(weightPrs[0])
+        : meaningfulRepPr
+          ? `${meaningfulRepPr.exerciseName} ${meaningfulRepPr.reps} reps`
+          : undefined;
+    } else if (volumeWin) {
+      kind = "win";
+      body = volumeWin.body;
+    }
+
+    if (body.trim()) {
+      try {
+        await createCommunityPost(input.accessToken, {
+          channel: "wins",
+          kind,
+          body,
+          workout_summary: buildWorkoutSummary({
+            completed: input.completed,
+            session: input.session,
+            durationSec: input.durationSec,
+            streakDays: input.streakDays,
+            prChip,
+          }),
+        });
+        await markPosted(workoutId);
+        postedKind = kind;
+      } catch {
+        // Feed may be unavailable — silent.
+      }
+    }
+  }
+
+  // 2) Streak milestone — independent of PRs (deduped per local day + length).
+  if (streakMilestone != null) {
+    const streakKey = `streak.${localDateKey()}.${streakMilestone}`;
+    if (!(await alreadyPosted(streakKey))) {
+      const body =
+        streakMilestone === 3
+          ? "3-day streak. Showing up is the hard part — keep stacking days."
+          : `${streakMilestone}-day streak locked in. Consistency is the win.`;
+      try {
+        await createCommunityPost(input.accessToken, {
+          channel: "wins",
+          kind: "win",
+          body,
+          workout_summary: buildWorkoutSummary({
+            completed: input.completed,
+            session: input.session,
+            durationSec: input.durationSec,
+            streakDays: streakMilestone,
+          }),
+        });
+        await markPosted(streakKey);
+        if (postedKind == null) postedKind = "win";
+      } catch {
+        // Feed may be unavailable — silent.
+      }
+    }
+  }
+
+  return postedKind;
+}

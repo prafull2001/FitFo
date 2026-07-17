@@ -13,6 +13,7 @@ import {
   COACHES_API_BASE,
   coachAdminApi,
   coachInitials,
+  isTestCoach,
   type CoachSummary,
 } from "@/components/admin/coachAdminShared";
 import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
@@ -74,6 +75,7 @@ export default function AdminCoachingPage() {
   const [handle, setHandle] = useState("");
   const [brand, setBrand] = useState("");
   const [password, setPassword] = useState("");
+  const [isTest, setIsTest] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const [passwordTarget, setPasswordTarget] = useState<CoachSummary | null>(null);
@@ -134,6 +136,7 @@ export default function AdminCoachingPage() {
           handle: handle.trim() || undefined,
           brand_name: brand.trim() || undefined,
           password: password.trim() || undefined,
+          listed_in_discover: !isTest,
         }),
       });
       setName("");
@@ -141,7 +144,8 @@ export default function AdminCoachingPage() {
       setHandle("");
       setBrand("");
       setPassword("");
-      setSuccess("Coach created.");
+      setIsTest(false);
+      setSuccess(isTest ? "Test coach created (hidden from Discover)." : "Coach created.");
       await refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to create coach.");
@@ -188,6 +192,25 @@ export default function AdminCoachingPage() {
         method: "PATCH",
         body: JSON.stringify({ active: !c.active }),
       });
+      await refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to update coach.");
+    }
+  };
+
+  const toggleTestCoach = async (c: CoachSummary) => {
+    setError(null);
+    const nextListed = isTestCoach(c);
+    try {
+      await api(`${COACHES_API_BASE}/${c.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ listed_in_discover: nextListed }),
+      });
+      setSuccess(
+        nextListed
+          ? `${c.name ?? c.email} is now shown in Discover.`
+          : `${c.name ?? c.email} marked as test coach (hidden from Discover).`,
+      );
       await refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to update coach.");
@@ -489,6 +512,22 @@ export default function AdminCoachingPage() {
                         autoComplete="new-password"
                       />
                     </Field>
+                    <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border-soft bg-surface-muted/50 px-3 py-2.5">
+                      <input
+                        type="checkbox"
+                        checked={isTest}
+                        onChange={(e) => setIsTest(e.target.checked)}
+                        className="mt-0.5 h-3.5 w-3.5 accent-primary"
+                      />
+                      <span>
+                        <span className="block text-[12.5px] font-semibold text-text-primary">
+                          Test coach
+                        </span>
+                        <span className="mt-0.5 block text-[11px] leading-snug text-text-muted">
+                          Hide from Discover. Can still log into Coach Hub and mint claim codes.
+                        </span>
+                      </span>
+                    </label>
                   </div>
 
                   <button
@@ -496,7 +535,7 @@ export default function AdminCoachingPage() {
                     disabled={saving || !name.trim() || !email.trim()}
                     className="mt-4 w-full rounded-lg bg-primary px-4 py-2 text-[13px] font-semibold text-black transition hover:bg-primary-bright disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    {saving ? "Creating…" : "Create coach"}
+                    {saving ? "Creating…" : isTest ? "Create test coach" : "Create coach"}
                   </button>
                 </>
               ) : (
@@ -674,24 +713,33 @@ export default function AdminCoachingPage() {
                           )}
                         </td>
                         <td className="px-4 py-3">
-                          <span className="inline-flex items-center gap-1.5 text-[12px] font-medium">
-                            <span
-                              className={`h-1.5 w-1.5 rounded-full ${
-                                c.active ? "bg-emerald-400" : "bg-border-soft"
-                              }`}
-                            />
-                            <span className={c.active ? "text-text-secondary" : "text-text-muted"}>
-                              {c.active ? "Active" : "Inactive"}
+                          <span className="inline-flex flex-wrap items-center gap-1.5 text-[12px] font-medium">
+                            <span className="inline-flex items-center gap-1.5">
+                              <span
+                                className={`h-1.5 w-1.5 rounded-full ${
+                                  c.active ? "bg-emerald-400" : "bg-border-soft"
+                                }`}
+                              />
+                              <span className={c.active ? "text-text-secondary" : "text-text-muted"}>
+                                {c.active ? "Active" : "Inactive"}
+                              </span>
                             </span>
+                            {isTestCoach(c) ? (
+                              <span className="rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-300">
+                                Test
+                              </span>
+                            ) : null}
                           </span>
                         </td>
                         <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                           <CoachActionsMenu
                             variant="icon"
                             active={c.active}
+                            isTest={isTestCoach(c)}
                             deleting={deletingId === c.id}
                             onPassword={() => openPasswordDialog(c)}
                             onToggleActive={() => void toggleActive(c)}
+                            onToggleTest={() => void toggleTestCoach(c)}
                             onDelete={() => void deleteCoach(c)}
                           />
                         </td>

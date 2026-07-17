@@ -11,7 +11,6 @@ const pbxFile = require("xcode/lib/pbxFile");
 
 const IOS_DIR = path.resolve(__dirname, "..", "ios");
 const TEMPLATE_DIR = path.resolve(__dirname, "..", "native", "apple-watch");
-const PROJECT_PATH = path.join(IOS_DIR, "FitFo.xcodeproj", "project.pbxproj");
 const MAIN_TARGET_NAME = "FitFo";
 const WATCH_TARGET_NAME = "FitFoWatchApp";
 const WATCH_DIR_NAME = "FitFoWatchApp";
@@ -32,6 +31,32 @@ const WATCH_SOURCES = [
 
 function log(message) {
   console.log(`[setup-apple-watch] ${message}`);
+}
+
+/** First existing path wins (handles FitFo vs Fitfo casing on disk). */
+function resolveExistingPath(...candidates) {
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
+function resolveProjectPath() {
+  const resolved = resolveExistingPath(
+    path.join(IOS_DIR, "FitFo.xcodeproj", "project.pbxproj"),
+    path.join(IOS_DIR, "Fitfo.xcodeproj", "project.pbxproj"),
+  );
+  if (!resolved) {
+    throw new Error(`Could not find active Expo iOS project under ${IOS_DIR}`);
+  }
+  return resolved;
+}
+
+function resolveAppDelegatePath() {
+  return resolveExistingPath(
+    path.join(IOS_DIR, MAIN_TARGET_NAME, "AppDelegate.swift"),
+    path.join(IOS_DIR, "Fitfo", "AppDelegate.swift"),
+  );
 }
 
 function unquote(value) {
@@ -57,19 +82,23 @@ function syncTemplates() {
 }
 
 function ensureAppDelegateStartup() {
-  const appDelegatePath = path.join(IOS_DIR, MAIN_TARGET_NAME, "AppDelegate.swift");
+  const appDelegatePath = resolveAppDelegatePath();
+  if (!appDelegatePath) {
+    throw new Error("Could not find AppDelegate.swift for WatchConnectivity startup.");
+  }
   const marker = "AppleWatchCoordinator.shared.start()";
   const source = fs.readFileSync(appDelegatePath, "utf8");
   if (source.includes(marker)) return;
-  const anchor = "    return super.application(application, didFinishLaunchingWithOptions: launchOptions)";
-  if (!source.includes(anchor)) {
+  const launchReturn =
+    "    return super.application(application, didFinishLaunchingWithOptions: launchOptions)";
+  if (!source.includes(launchReturn)) {
     throw new Error("Could not find AppDelegate launch return for WatchConnectivity startup.");
   }
   fs.writeFileSync(
     appDelegatePath,
-    source.replace(anchor, `    ${marker}\n\n${anchor}`),
+    source.replace(launchReturn, `    ${marker}\n\n${launchReturn}`),
   );
-  log("Configured WatchConnectivity startup in AppDelegate.");
+  log(`Configured WatchConnectivity startup in ${path.relative(IOS_DIR, appDelegatePath)}.`);
 }
 
 function findTargetByName(project, name) {
@@ -290,12 +319,25 @@ function mainTargetUuid(project) {
 }
 
 function main() {
-  if (!fs.existsSync(PROJECT_PATH)) {
-    throw new Error(`Could not find active Expo iOS project at ${PROJECT_PATH}`);
+  if (!fs.existsSync(IOS_DIR)) {
+    throw new Error(`Missing generated iOS project at ${IOS_DIR}. Run Expo prebuild first.`);
   }
+  const projectPath = resolveProjectPath();
   syncTemplates();
   ensureAppDelegateStartup();
-  const project = xcode.project(PROJECT_PATH);
+
+  const hostDir = resolveExistingPath(
+    path.join(IOS_DIR, MAIN_TARGET_NAME, HOST_MODULE_DIR),
+    path.join(IOS_DIR, "Fitfo", HOST_MODULE_DIR),
+  );
+  const watchDir = path.join(IOS_DIR, WATCH_DIR_NAME);
+  if (!hostDir || !fs.existsSync(watchDir)) {
+    throw new Error(
+      `Watch templates failed to sync (host=${hostDir || "missing"}, watch=${watchDir}).`,
+    );
+  }
+
+  const project = xcode.project(projectPath);
   project.parseSync();
   const mainTarget = findTargetByName(project, MAIN_TARGET_NAME);
   if (!mainTarget) throw new Error(`Could not find ${MAIN_TARGET_NAME} target.`);
@@ -307,7 +349,7 @@ function main() {
   };
   addHostSources(project, mainTarget);
   ensureWatchTarget(project, bundleId, developmentTeam(project), versions);
-  fs.writeFileSync(PROJECT_PATH, project.writeSync());
+  fs.writeFileSync(projectPath, project.writeSync());
   log(`Done. ${WATCH_TARGET_NAME} is embedded in the existing ${MAIN_TARGET_NAME} archive.`);
 }
 

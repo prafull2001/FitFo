@@ -1,15 +1,17 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   Pressable,
   StyleSheet,
-  TextInput,
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
-import { Text } from "../LocalizedText";
+import { Text, TextInput } from "../LocalizedText";
+import { prepareChatContent, stripObjectReplacementChars } from "../../lib/chatContent";
 import { F } from "../../lib/fonts";
 import {
   getLiveChatMessages,
@@ -34,6 +36,7 @@ interface LiveChatPanelProps {
 }
 
 const REACTIONS = ["100", "Strong", "Lets go"];
+const STICK_THRESHOLD_PX = 80;
 
 export function LiveChatPanel({
   accessToken,
@@ -46,12 +49,28 @@ export function LiveChatPanel({
   const theme = getTheme(themeMode);
   const s = createStyles(themeMode);
   const listRef = useRef<FlatList<CoachingLiveChatMessage>>(null);
+  /** Stay pinned to latest unless the viewer scrolls up to read history. */
+  const stickToBottomRef = useRef(true);
 
   const [messages, setMessages] = useState<CoachingLiveChatMessage[]>([]);
   const [text, setText] = useState("");
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const scrollToLatest = useCallback((animated = true) => {
+    if (!stickToBottomRef.current) return;
+    requestAnimationFrame(() => {
+      listRef.current?.scrollToEnd({ animated });
+    });
+  }, []);
+
+  const onScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+    const distanceFromBottom =
+      contentSize.height - contentOffset.y - layoutMeasurement.height;
+    stickToBottomRef.current = distanceFromBottom < STICK_THRESHOLD_PX;
+  }, []);
 
   const load = async (quiet = false) => {
     if (!quiet) setLoading(true);
@@ -69,6 +88,7 @@ export function LiveChatPanel({
   };
 
   useEffect(() => {
+    stickToBottomRef.current = true;
     let cancelled = false;
     const tick = async (quiet = false) => {
       if (cancelled) return;
@@ -85,14 +105,15 @@ export function LiveChatPanel({
 
   useEffect(() => {
     if (messages.length === 0) return;
-    const id = setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 80);
+    const id = setTimeout(() => scrollToLatest(true), 80);
     return () => clearTimeout(id);
-  }, [messages.length]);
+  }, [messages.length, scrollToLatest]);
 
   const send = async (message: string, messageType: "message" | "reaction" = "message") => {
-    const body = message.trim();
+    const body = prepareChatContent(message);
     if (!body || sending) return;
     setSending(true);
+    stickToBottomRef.current = true;
     try {
       const sent = isPublic
         ? await sendPublicLiveChatMessage(accessToken, sessionId, body, messageType)
@@ -100,6 +121,7 @@ export function LiveChatPanel({
       setMessages((prev) => [...prev, sent]);
       if (messageType === "message") setText("");
       setError(null);
+      setTimeout(() => scrollToLatest(true), 80);
     } catch (err) {
       if (err instanceof Error && /\bmuted\b/i.test(err.message)) {
         setError("You’ve been muted by the coach and can’t post in this chat.");
@@ -119,7 +141,7 @@ export function LiveChatPanel({
           {liveChatAuthorLabel(item)}
         </Text>
         <LinkifiedText style={s.message} linkStyle={s.messageLink}>
-          {item.message}
+          {stripObjectReplacementChars(item.message)}
         </LinkifiedText>
       </View>
     );
@@ -158,6 +180,11 @@ export function LiveChatPanel({
         renderItem={({ item }) => renderMessage(item)}
         ListEmptyComponent={empty}
         keyboardShouldPersistTaps="handled"
+        onScroll={onScroll}
+        scrollEventThrottle={16}
+        onContentSizeChange={() => {
+          if (messages.length > 0) scrollToLatest(false);
+        }}
       />
 
       {error ? <Text style={s.error}>{error}</Text> : null}
@@ -177,6 +204,7 @@ export function LiveChatPanel({
 
       <View style={s.composer}>
         <TextInput
+          systemFont
           value={text}
           onChangeText={setText}
           placeholder="Message live chat"
@@ -187,9 +215,9 @@ export function LiveChatPanel({
           editable={!sending}
         />
         <Pressable
-          disabled={sending || !text.trim()}
+          disabled={sending || !prepareChatContent(text)}
           onPress={() => void send(text)}
-          style={[s.send, sending || !text.trim() ? s.sendDisabled : null]}
+          style={[s.send, sending || !prepareChatContent(text) ? s.sendDisabled : null]}
         >
           {sending ? (
             <ActivityIndicator color="#fff" size="small" />
@@ -284,7 +312,6 @@ function createStyles(mode: ThemeMode) {
       borderRadius: 999,
       backgroundColor: c.surfaceMuted,
       paddingHorizontal: 15,
-      fontFamily: F.regular,
       fontSize: 14,
       color: c.textPrimary,
     },

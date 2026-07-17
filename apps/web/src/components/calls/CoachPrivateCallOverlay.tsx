@@ -8,6 +8,7 @@ import {
   getCoachPrivateCall,
   joinCoachPrivateCall,
   startPrivateCall,
+  type CohortClient,
   type PrivateCall,
   type PrivateCallJoin,
   type PrivateCallMediaMode,
@@ -17,23 +18,35 @@ import {
   preloadPrivateCallAgora,
   type PrivateCallAgoraSession,
 } from "@/lib/agoraPrivateCall";
+import { DirectMessageClientContext } from "@/components/coaching/DirectMessageClientContext";
 
 type Props = {
   clientId: string;
   peerLabel: string;
   open: boolean;
   mediaMode?: PrivateCallMediaMode;
+  /** Roster row when available — seeds the right-rail context panel. */
+  cohortClient?: CohortClient | null;
+  onOpenProgram?: () => void;
+  onOpenProfile?: () => void;
+  onOpenCheckIns?: () => void;
   onClose: () => void;
 };
 
 /**
  * Coach web overlay: start ring → poll → join Agora Communication on answer.
+ * Video sits on the left; the same DM client-context rail stays on the right
+ * so the coach can coach without leaving the call.
  */
 export function CoachPrivateCallOverlay({
   clientId,
   peerLabel,
   open,
   mediaMode = "video",
+  cohortClient = null,
+  onOpenProgram,
+  onOpenProfile,
+  onOpenCheckIns,
   onClose,
 }: Props) {
   const [call, setCall] = useState<PrivateCall | null>(null);
@@ -185,78 +198,124 @@ export function CoachPrivateCallOverlay({
     setCamOff(next);
   };
 
+  const navigateAndClose = useCallback(
+    (action?: () => void) => {
+      if (!action) return;
+      void (async () => {
+        if (call?.status === "active") {
+          try {
+            await endCoachPrivateCall(call.id);
+          } catch {
+            /* still leave UI */
+          }
+        } else if (call?.status === "ringing") {
+          try {
+            await cancelPrivateCall(call.id);
+          } catch {
+            /* still leave UI */
+          }
+        }
+        await reset();
+        onClose();
+        action();
+      })();
+    },
+    [call, onClose, reset],
+  );
+
   if (!open) return null;
 
   const status = call?.status || "ringing";
   const active = status === "active" && join;
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/80 p-4">
-      <div className="relative flex h-[min(720px,90vh)] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-zinc-950 text-white shadow-2xl">
-        {active ? (
-          <>
-            <div ref={remoteRef} className="relative min-h-0 flex-1 bg-black" />
-            <div
-              ref={localRef}
-              className="absolute right-4 top-4 h-36 w-28 overflow-hidden rounded-xl border border-white/20 bg-zinc-900"
-            />
-            <div className="absolute bottom-6 left-0 right-0 flex justify-center gap-3">
-              <button
-                type="button"
-                onClick={() => void toggleMute()}
-                className="rounded-full bg-white/15 px-4 py-3 text-sm"
-              >
-                {muted ? "Unmute" : "Mute"}
-              </button>
-              {mediaMode !== "audio" ? (
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/80 p-3 sm:p-4">
+      <div className="relative flex h-[min(820px,92vh)] w-full max-w-[1180px] overflow-hidden rounded-2xl bg-zinc-950 text-white shadow-2xl">
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+          {active ? (
+            <>
+              <div ref={remoteRef} className="relative min-h-0 flex-1 bg-black" />
+              <div
+                ref={localRef}
+                className="absolute right-4 top-4 h-36 w-28 overflow-hidden rounded-xl border border-white/20 bg-zinc-900"
+              />
+              <div className="pointer-events-none absolute left-4 top-4 rounded-full bg-black/50 px-3 py-1.5 text-[13px] font-medium text-white/90 backdrop-blur">
+                {peerLabel}
+              </div>
+              <div className="absolute bottom-6 left-0 right-0 flex justify-center gap-3">
                 <button
                   type="button"
-                  onClick={() => void toggleCam()}
+                  onClick={() => void toggleMute()}
                   className="rounded-full bg-white/15 px-4 py-3 text-sm"
                 >
-                  {camOff ? "Camera on" : "Camera off"}
+                  {muted ? "Unmute" : "Mute"}
                 </button>
-              ) : null}
+                {mediaMode !== "audio" ? (
+                  <button
+                    type="button"
+                    onClick={() => void toggleCam()}
+                    className="rounded-full bg-white/15 px-4 py-3 text-sm"
+                  >
+                    {camOff ? "Camera on" : "Camera off"}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void onCancel()}
+                  className="rounded-full bg-rose-600 px-5 py-3 text-sm font-semibold"
+                >
+                  End
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
+              <div className="flex h-20 w-20 items-center justify-center rounded-full bg-emerald-600 text-3xl font-bold">
+                {peerLabel.trim().charAt(0).toUpperCase() || "?"}
+              </div>
+              <div className="text-2xl font-semibold">{peerLabel}</div>
+              <div className="text-white/70">
+                {status === "ringing"
+                  ? "Calling…"
+                  : status === "declined"
+                    ? "Declined"
+                    : status === "missed"
+                      ? "No answer"
+                      : status === "canceled"
+                        ? "Canceled"
+                        : status === "ended"
+                          ? "Call ended"
+                          : status}
+              </div>
+              {error ? <div className="text-sm text-rose-300">{error}</div> : null}
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => void onCancel()}
-                className="rounded-full bg-rose-600 px-5 py-3 text-sm font-semibold"
+                className="mt-4 rounded-full bg-rose-600 px-6 py-3 text-sm font-semibold"
               >
-                End
+                {status === "ringing" ? "Cancel" : "Done"}
               </button>
             </div>
-          </>
-        ) : (
-          <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
-            <div className="flex h-20 w-20 items-center justify-center rounded-full bg-emerald-600 text-3xl font-bold">
-              {peerLabel.trim().charAt(0).toUpperCase() || "?"}
-            </div>
-            <div className="text-2xl font-semibold">{peerLabel}</div>
-            <div className="text-white/70">
-              {status === "ringing"
-                ? "Calling…"
-                : status === "declined"
-                  ? "Declined"
-                  : status === "missed"
-                    ? "No answer"
-                    : status === "canceled"
-                      ? "Canceled"
-                      : status === "ended"
-                        ? "Call ended"
-                        : status}
-            </div>
-            {error ? <div className="text-sm text-rose-300">{error}</div> : null}
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void onCancel()}
-              className="mt-4 rounded-full bg-rose-600 px-6 py-3 text-sm font-semibold"
-            >
-              {status === "ringing" ? "Cancel" : "Done"}
-            </button>
-          </div>
-        )}
+          )}
+        </div>
+
+        <div className="hidden h-full min-h-0 shrink-0 md:flex">
+          <DirectMessageClientContext
+            clientId={clientId}
+            cohortClient={cohortClient}
+            onOpenProgram={
+              onOpenProgram ? () => navigateAndClose(onOpenProgram) : undefined
+            }
+            onOpenProfile={
+              onOpenProfile ? () => navigateAndClose(onOpenProfile) : undefined
+            }
+            onOpenCheckIns={
+              onOpenCheckIns ? () => navigateAndClose(onOpenCheckIns) : undefined
+            }
+          />
+        </div>
       </div>
     </div>
   );

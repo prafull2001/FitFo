@@ -11,12 +11,17 @@ export type PublicLiveSession = {
   provider_channel_id?: string | null;
   started_at?: string | null;
   is_public?: boolean | null;
+  coach_handle?: string | null;
+  coach_name?: string | null;
+  community_path?: string | null;
 };
 
 export type PublicLiveSlugStatus = {
   status: "live" | "none" | string;
   session: PublicLiveSession | null;
   coach_name?: string | null;
+  /** Paid community storefront path (checkout) — not an instant free join. */
+  community_path?: string | null;
 };
 
 export type PublicLiveGuestJoin = {
@@ -123,6 +128,27 @@ export async function guestJoinPublicLive(
     }
   }
   throw lastError ?? new Error("Could not join live");
+}
+
+/** Best-effort leave stamp — never throws (used from cleanup / pagehide). */
+export function guestLeavePublicLive(sessionId: string, guestId: string): void {
+  if (!sessionId || !guestId) return;
+  const body = JSON.stringify({ guest_id: guestId });
+  const sameOrigin = `/api/coaching/public/live-sessions/${encodeURIComponent(sessionId)}/guest-leave`;
+  try {
+    if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
+      const blob = new Blob([body], { type: "application/json" });
+      if (navigator.sendBeacon(sameOrigin, blob)) return;
+    }
+  } catch {
+    /* fall through */
+  }
+  void fetch(sameOrigin, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body,
+    keepalive: true,
+  }).catch(() => undefined);
 }
 
 export function getOrCreateGuestId(): string {

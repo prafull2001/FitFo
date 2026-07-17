@@ -40,12 +40,12 @@ import { LinearGradient } from "expo-linear-gradient";
 
 import { AppleSignInButton } from "../components/AppleSignInButton";
 import { GoogleSignInButton } from "../components/GoogleSignInButton";
+import { FindAccountPanel } from "../components/FindAccountPanel";
 import { PhoneNumberField } from "../components/PhoneNumberField";
 import { isGoogleSignInAvailable } from "../lib/googleAuth";
 import { checkUsernameAvailability, fetchAppCommunityStats } from "../lib/api";
 import { isAppleSignInAvailable } from "../lib/appleAuth";
 import { F } from "../lib/fonts";
-import { FITFO_HELP_EMAILS, openHelpEmail } from "../lib/helpEmail";
 import { useHardwareBackHandler } from "../hooks/useHardwareBackHandler";
 import {
   isValidPhoneNumber,
@@ -98,7 +98,7 @@ function normalizeUsernameInput(value: string): string {
 }
 
 type AuthCredentialMethod = "phone" | "email" | "username";
-type EmailAuthStep = "signin" | "forgot" | "reset";
+type EmailAuthStep = "signin" | "find" | "reset";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /** Async availability check is debounced to avoid hammering the API. */
 const USERNAME_AVAILABILITY_DEBOUNCE_MS = 350;
@@ -716,14 +716,14 @@ export function AuthLandingScreen({
 
   const isPasswordSubmitting = isEmailSubmitting || isUsernameSubmitting;
   const cleanAuthUsername = normalizeUsernameInput(authUsername);
-  const showEmailForgot = credentialMethod === "email" && emailAuthStep === "forgot";
+  const showEmailFind = credentialMethod === "email" && emailAuthStep === "find";
   const showEmailReset = credentialMethod === "email" && emailAuthStep === "reset";
   const hideStandardAuthChrome =
-    !(isReviewMode && !isReviewAuthSlide) && (showEmailForgot || showEmailReset);
+    !(isReviewMode && !isReviewAuthSlide) && (showEmailFind || showEmailReset);
 
-  const openForgotPassword = useCallback(() => {
+  const openFindAccount = useCallback(() => {
     setCredentialMethod("email");
-    setEmailAuthStep("forgot");
+    setEmailAuthStep("find");
     setAuthPassword("");
     setResetPassword("");
     setResetPasswordConfirm("");
@@ -742,10 +742,8 @@ export function AuthLandingScreen({
 
   const canSubmit = isReviewMode && !isReviewAuthSlide
     ? !isSubmitting
-    : showEmailForgot
-      ? Boolean(authEmail.trim().length >= 3) &&
-        !isSubmitting &&
-        !isPasswordResetSubmitting
+    : showEmailFind
+      ? false
       : showEmailReset
         ? Boolean(
             passwordResetToken &&
@@ -1006,7 +1004,7 @@ export function AuthLandingScreen({
   };
 
   const handleAuthBack = () => {
-    if (showEmailForgot || showEmailReset) {
+    if (showEmailFind || showEmailReset) {
       setEmailAuthStep("signin");
       setResetPassword("");
       setResetPasswordConfirm("");
@@ -1101,8 +1099,7 @@ export function AuthLandingScreen({
       onCompleteReview();
       return;
     }
-                if (showEmailForgot) {
-      onRequestPasswordReset?.(authEmail.trim().toLowerCase());
+    if (showEmailFind) {
       return;
     }
     if (showEmailReset && passwordResetToken) {
@@ -1557,14 +1554,6 @@ export function AuthLandingScreen({
             goalLabel={primaryGoalLabel}
             isActive={activeIndex === 10}
           />
-          <Text
-            adjustsFontSizeToFit
-            minimumFontScale={0.85}
-            numberOfLines={1}
-            style={styles.milestoneFootnote}
-          >
-            One last step: claim your handle and save your profile.
-          </Text>
         </OnboardingMilestoneSlide>
 
         {/* 10 / HANDLE */}
@@ -1667,8 +1656,8 @@ export function AuthLandingScreen({
                     ? "Review\nYour Setup"
                     : showEmailReset
                       ? "Choose a Password"
-                      : showEmailForgot
-                        ? "Reset Password"
+                      : showEmailFind
+                        ? "Find Your Account"
                         : authMode === "login"
                           ? "Welcome Back"
                           : "Save Your Setup"}
@@ -1679,8 +1668,8 @@ export function AuthLandingScreen({
                     ? "Make any changes you want, then continue to Instagram."
                     : showEmailReset
                       ? "Enter a new password for your account."
-                      : showEmailForgot
-                        ? "Enter your email or username. If we find an account with email on file, we'll send a reset link."
+                      : showEmailFind
+                        ? "Search by email, username, phone, or name — whatever you still remember."
                         : authMode === "login"
                           ? "Log in to pick up where you left off."
                           : "Create an account so your progress syncs."}
@@ -1728,7 +1717,50 @@ export function AuthLandingScreen({
                   </>
                 ) : null}
 
-                {authMode === "signup" && !showEmailForgot && !showEmailReset ? (
+                {showEmailFind ? (
+                  <FindAccountPanel
+                    initialCountryCode={phoneCountryCode}
+                    isAppleAvailable={isAppleAvailable}
+                    isGoogleAvailable={
+                      isGoogleSignInAvailable() && Boolean(onGoogleSignIn)
+                    }
+                    onAppleSignIn={onAppleSignIn}
+                    onBack={() => {
+                      setEmailAuthStep("signin");
+                      onClearPasswordResetToken?.();
+                    }}
+                    onGoogleSignIn={onGoogleSignIn}
+                    onUseEmailPassword={(email) => {
+                      setCredentialMethod("email");
+                      setEmailAuthStep("signin");
+                      if (email) {
+                        setAuthEmail(email);
+                      }
+                      setAuthPassword("");
+                    }}
+                    onUsePhoneOtp={(phoneLocal, countryCode) => {
+                      setCredentialMethod("phone");
+                      setEmailAuthStep("signin");
+                      if (phoneLocal) {
+                        setPhoneNumber(phoneLocal);
+                      }
+                      if (countryCode) {
+                        setPhoneCountryCode(countryCode);
+                      }
+                    }}
+                    onUseUsernamePassword={(username) => {
+                      setCredentialMethod("username");
+                      setEmailAuthStep("signin");
+                      if (username) {
+                        setAuthUsername(normalizeUsernameInput(username));
+                      }
+                      setAuthPassword("");
+                    }}
+                    themeMode={themeMode}
+                  />
+                ) : (
+                  <>
+                {authMode === "signup" && !showEmailReset ? (
                   <Field
                     icon="person-outline"
                     label="Full Name"
@@ -1774,49 +1806,43 @@ export function AuthLandingScreen({
                     <>
                       <Field
                         autoCapitalize="none"
-                        autoComplete={showEmailForgot ? "username" : "email"}
+                        autoComplete="email"
                         autoCorrect={false}
-                        icon={showEmailForgot ? "person-outline" : "mail-outline"}
+                        icon="mail-outline"
                         keyboardAppearance={colors.isDark ? "dark" : "light"}
-                        keyboardType={showEmailForgot ? "default" : "email-address"}
-                        label={showEmailForgot ? "Email or username" : "Email"}
+                        keyboardType="email-address"
+                        label="Email"
                         onChangeText={(value) => setAuthEmail(value.trim())}
-                        placeholder={
-                          showEmailForgot ? "you@example.com or nwest01" : "you@example.com"
-                        }
+                        placeholder="you@example.com"
                         translatePlaceholder={false}
                         value={authEmail}
                       />
-                      {!showEmailForgot ? (
-                        <Field
-                          autoCapitalize="none"
-                          autoComplete={authMode === "signup" ? "password-new" : "password"}
-                          autoCorrect={false}
-                          icon="lock-closed-outline"
-                          keyboardAppearance={colors.isDark ? "dark" : "light"}
-                          label="Password"
-                          onChangeText={setAuthPassword}
-                          passwordRules={authMode === "signup" ? "minlength: 8;" : undefined}
-                          placeholder={
-                            authMode === "signup" ? "At least 8 characters" : "Your password"
-                          }
-                          secureTextEntry
-                          translatePlaceholder={false}
-                          value={authPassword}
-                        />
-                      ) : null}
-                      {authMode === "login" &&
-                      !showEmailForgot &&
-                      onRequestPasswordReset ? (
+                      <Field
+                        autoCapitalize="none"
+                        autoComplete={authMode === "signup" ? "password-new" : "password"}
+                        autoCorrect={false}
+                        icon="lock-closed-outline"
+                        keyboardAppearance={colors.isDark ? "dark" : "light"}
+                        label="Password"
+                        onChangeText={setAuthPassword}
+                        passwordRules={authMode === "signup" ? "minlength: 8;" : undefined}
+                        placeholder={
+                          authMode === "signup" ? "At least 8 characters" : "Your password"
+                        }
+                        secureTextEntry
+                        translatePlaceholder={false}
+                        value={authPassword}
+                      />
+                      {authMode === "login" ? (
                         <Pressable
                           accessibilityRole="button"
-                          onPress={openForgotPassword}
+                          onPress={openFindAccount}
                           style={({ pressed }) => [
                             styles.forgotPasswordBtn,
                             pressed && styles.pressed,
                           ]}
                         >
-                          <Text style={styles.forgotPasswordText}>Forgot password?</Text>
+                          <Text style={styles.forgotPasswordText}>Can&apos;t sign in?</Text>
                         </Pressable>
                       ) : null}
                     </>
@@ -1846,16 +1872,16 @@ export function AuthLandingScreen({
                       translatePlaceholder={false}
                       value={authPassword}
                     />
-                    {authMode === "login" && onRequestPasswordReset ? (
+                    {authMode === "login" ? (
                       <Pressable
                         accessibilityRole="button"
-                        onPress={openForgotPassword}
+                        onPress={openFindAccount}
                         style={({ pressed }) => [
                           styles.forgotPasswordBtn,
                           pressed && styles.pressed,
                         ]}
                       >
-                        <Text style={styles.forgotPasswordText}>Forgot password?</Text>
+                        <Text style={styles.forgotPasswordText}>Can&apos;t sign in?</Text>
                       </Pressable>
                     ) : null}
                   </>
@@ -1869,16 +1895,16 @@ export function AuthLandingScreen({
                       value={phoneNumber}
                       variant="auth"
                     />
-                    {authMode === "login" && onRequestPasswordReset ? (
+                    {authMode === "login" ? (
                       <Pressable
                         accessibilityRole="button"
-                        onPress={openForgotPassword}
+                        onPress={openFindAccount}
                         style={({ pressed }) => [
                           styles.forgotPasswordBtn,
                           pressed && styles.pressed,
                         ]}
                       >
-                        <Text style={styles.forgotPasswordText}>Forgot password?</Text>
+                        <Text style={styles.forgotPasswordText}>Can&apos;t sign in?</Text>
                       </Pressable>
                     ) : null}
                   </>
@@ -1895,7 +1921,7 @@ export function AuthLandingScreen({
                   </View>
                 ) : null}
 
-                {hideStandardAuthChrome ? (
+                {showEmailReset ? (
                   <Pressable
                     accessibilityRole="button"
                     onPress={() => {
@@ -1928,15 +1954,13 @@ export function AuthLandingScreen({
                       <Text style={styles.submitBtnText}>
                         {showEmailReset
                           ? "Updating Password"
-                          : showEmailForgot
-                            ? "Sending Link"
-                            : isReviewMode && !isReviewAuthSlide
-                              ? "Continuing"
-                              : credentialMethod !== "phone"
-                                ? authMode === "signup"
-                                  ? "Creating Account"
-                                  : "Signing In"
-                                : "Sending Code"}
+                          : isReviewMode && !isReviewAuthSlide
+                            ? "Continuing"
+                            : credentialMethod !== "phone"
+                              ? authMode === "signup"
+                                ? "Creating Account"
+                                : "Signing In"
+                              : "Sending Code"}
                       </Text>
                     </>
                   ) : (
@@ -1944,35 +1968,20 @@ export function AuthLandingScreen({
                       <Text style={styles.submitBtnText}>
                         {showEmailReset
                           ? "Update Password"
-                          : showEmailForgot
-                            ? "Send Reset Link"
-                            : isReviewMode && !isReviewAuthSlide
-                              ? "Continue"
-                              : credentialMethod !== "phone"
-                                ? authMode === "signup"
-                                  ? "Create Account"
-                                  : "Sign In"
-                                : "Send Code"}
+                          : isReviewMode && !isReviewAuthSlide
+                            ? "Continue"
+                            : credentialMethod !== "phone"
+                              ? authMode === "signup"
+                                ? "Create Account"
+                                : "Sign In"
+                              : "Send Code"}
                       </Text>
                       <Ionicons color={colors.buttonText} name="arrow-forward" size={18} />
                     </>
                   )}
                 </Pressable>
-
-                {showEmailForgot ? (
-                  <View style={styles.forgotSupportFooter}>
-                    <Text style={styles.forgotSupportText}>Can&apos;t figure out your email?</Text>
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => openHelpEmail()}
-                      style={({ pressed }) => [pressed && styles.pressed]}
-                    >
-                      <Text translate={false} style={styles.forgotSupportLink}>
-                        Contact support at {FITFO_HELP_EMAILS[0]}
-                      </Text>
-                    </Pressable>
-                  </View>
-                ) : null}
+                  </>
+                )}
 
                 {!(isReviewMode && !isReviewAuthSlide) &&
                 !hideStandardAuthChrome &&
@@ -2342,8 +2351,12 @@ function OnboardingMilestoneSlide({
 
         <View style={styles.stepHeader}>
           <Animated.Text
+            adjustsFontSizeToFit
+            minimumFontScale={0.72}
+            numberOfLines={1}
             style={[
               styles.stepTitle,
+              styles.stepTitleTight,
               { opacity: titleOpacity, transform: [{ translateY: titleY }] },
             ]}
           >
@@ -2422,13 +2435,13 @@ function ProfileAssemblyAnimation({
     const cardAnimations = cards.map((card, cardIndex) =>
       Animated.timing(card, {
         toValue: 1,
-        duration: 420,
-        delay: 180 + cardIndex * 140,
-        easing: Easing.out(Easing.back(1.2)),
+        duration: 360,
+        delay: 160 + cardIndex * 100,
+        easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
     );
-    Animated.stagger(80, cardAnimations).start();
+    Animated.stagger(60, cardAnimations).start();
   }, [cards, isActive, ringProgress]);
 
   const ringWidth = ringProgress.interpolate({
@@ -2458,26 +2471,21 @@ function ProfileAssemblyAnimation({
           const card = cards[chipIndex];
           const translateY = card.interpolate({
             inputRange: [0, 1],
-            outputRange: [28, 0],
-          });
-          const scale = card.interpolate({
-            inputRange: [0, 1],
-            outputRange: [0.92, 1],
+            outputRange: [12, 0],
           });
           return (
             <Animated.View
               key={chip.label}
               style={[
                 styles.profileAssemblyCard,
+                chipIndex < chips.length - 1 ? styles.profileAssemblyCardDivider : null,
                 {
                   opacity: card,
-                  transform: [{ translateY }, { scale }],
+                  transform: [{ translateY }],
                 },
               ]}
             >
-              <View style={styles.profileAssemblyCardIcon}>
-                <Ionicons color={colors.accent} name={chip.icon} size={18} />
-              </View>
+              <Ionicons color={colors.accent} name={chip.icon} size={16} />
               <View style={styles.profileAssemblyCardCopy}>
                 <Text style={styles.profileAssemblyCardEyebrow}>{chip.label}</Text>
                 <Text style={styles.profileAssemblyCardValue}>{chip.value}</Text>
@@ -3661,14 +3669,6 @@ function createAuthStyles(colors: AuthColors) {
     fontSize: 14,
     lineHeight: 20,
   },
-  milestoneFootnote: {
-    color: colors.textMuted,
-    fontFamily: F.medium,
-    fontSize: 13,
-    lineHeight: 19,
-    marginTop: 8,
-    textAlign: "center",
-  },
   profileAssembly: {
     gap: 16,
   },
@@ -3685,35 +3685,26 @@ function createAuthStyles(colors: AuthColors) {
     height: 6,
   },
   profileAssemblyRingLabel: {
-    color: colors.accent,
-    fontFamily: F.bold,
+    color: colors.textMuted,
+    fontFamily: F.medium,
     fontSize: 11,
-    letterSpacing: 1.4,
+    letterSpacing: 1.2,
     textAlign: "center",
     textTransform: "uppercase",
   },
   profileAssemblyCards: {
-    gap: 10,
-    marginTop: 4,
+    marginTop: 8,
   },
   profileAssemblyCard: {
     alignItems: "center",
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
-    borderRadius: 4,
-    borderWidth: 1,
     flexDirection: "row",
     gap: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 14,
+    paddingVertical: 12,
+    paddingHorizontal: 2,
   },
-  profileAssemblyCardIcon: {
-    alignItems: "center",
-    backgroundColor: colors.accentSoft,
-    borderRadius: 4,
-    height: 40,
-    justifyContent: "center",
-    width: 40,
+  profileAssemblyCardDivider: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
   },
   profileAssemblyCardCopy: {
     flex: 1,
@@ -3721,17 +3712,17 @@ function createAuthStyles(colors: AuthColors) {
   },
   profileAssemblyCardEyebrow: {
     color: colors.textMuted,
-    fontFamily: F.bold,
+    fontFamily: F.medium,
     fontSize: 10,
-    letterSpacing: 1.2,
+    letterSpacing: 1.1,
     textTransform: "uppercase",
   },
   profileAssemblyCardValue: {
     color: colors.text,
-    fontFamily: F.black,
-    fontSize: 16,
-    letterSpacing: -0.3,
-    lineHeight: 21,
+    fontFamily: F.medium,
+    fontSize: 15,
+    letterSpacing: -0.2,
+    lineHeight: 20,
   },
   footer: {
     flexDirection: "row",
@@ -5621,27 +5612,6 @@ function createAuthStyles(colors: AuthColors) {
     color: colors.accent,
     fontFamily: F.semiBold,
     fontSize: 13,
-  },
-  forgotSupportFooter: {
-    alignItems: "center",
-    gap: 6,
-    marginTop: 8,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-  },
-  forgotSupportText: {
-    color: colors.textMuted,
-    fontFamily: F.medium,
-    fontSize: 13,
-    textAlign: "center",
-  },
-  forgotSupportLink: {
-    color: colors.accent,
-    fontFamily: F.semiBold,
-    fontSize: 13,
-    textAlign: "center",
-    textDecorationLine: "underline",
   },
   backToSignInBtn: {
     alignItems: "center",

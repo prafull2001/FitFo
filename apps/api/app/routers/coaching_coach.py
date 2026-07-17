@@ -20,8 +20,10 @@ from app.services import (
     coaching_creator_brain,
     coaching_nutrition_service,
     coaching_program_notes,
+    coaching_nurture_drafts,
     coaching_reply_suggest,
     coaching_live,
+    coaching_live_notes,
     coaching_plan_delivery,
     coaching_program_ai,
     coaching_programs,
@@ -90,6 +92,10 @@ class PlanReviewRegenerateRequest(BaseModel):
 
 class OutreachSuggestRequest(BaseModel):
     reason: str = Field(default="no_workouts", max_length=40)
+
+
+class NurtureDraftBodyRequest(BaseModel):
+    body: Optional[str] = Field(default=None, max_length=2000)
 
 
 class ProgramGenerateRequest(BaseModel):
@@ -181,7 +187,24 @@ class InviteClientRequest(BaseModel):
     name: Optional[str] = Field(default=None, max_length=200)
 
 
+class ClientAccessCodeRequest(BaseModel):
+    """Optional real email to send the access code to (imported clients often lack one)."""
+
+    email: Optional[str] = Field(default=None, max_length=320)
+
+
 class ClientSettingsPatch(BaseModel):
+    """Coach-editable client roster fields (identity + coaching meta)."""
+
+    name: Optional[str] = Field(default=None, max_length=120)
+    preferred_name: Optional[str] = Field(default=None, max_length=80)
+    email: Optional[str] = Field(default=None, max_length=254)
+    phone: Optional[str] = Field(default=None, max_length=40)
+    status: Optional[str] = Field(default=None, max_length=32)
+    tier: Optional[str] = Field(default=None, max_length=64)
+    goal_statement: Optional[str] = Field(default=None, max_length=500)
+    instagram_handle: Optional[str] = Field(default=None, max_length=80)
+    timezone: Optional[str] = Field(default=None, max_length=64)
     check_in_interval_days: Optional[int] = Field(default=None, ge=1, le=30)
 
 
@@ -255,6 +278,13 @@ class CoachSelfUpdateRequest(BaseModel):
     calls_enabled: Optional[bool] = None
     calls_booking_url: Optional[str] = Field(default=None, max_length=500)
     calls_note: Optional[str] = Field(default=None, max_length=280)
+    # Webinar landing (fitfo.app/<handle>/webinar) — empty strings clear text/date.
+    webinar_enabled: Optional[bool] = None
+    webinar_title: Optional[str] = Field(default=None, max_length=200)
+    webinar_description: Optional[str] = Field(default=None, max_length=4000)
+    webinar_starts_at: Optional[str] = Field(default=None, max_length=40)
+    webinar_location: Optional[str] = Field(default=None, max_length=500)
+    webinar_cta_label: Optional[str] = Field(default=None, max_length=80)
 
 
 class CoachOnboardingRequest(BaseModel):
@@ -336,6 +366,8 @@ _COACH_PROFILE_SELECT = (
     "instagram_url, tiktok_url, youtube_url, website_url, legal_name, proof_line, "
     "years_training, years_coaching, clients_helped, ideal_client, presale_enabled, "
     "launch_at, calls_enabled, calls_booking_url, calls_note, "
+    "webinar_enabled, webinar_title, webinar_description, webinar_starts_at, "
+    "webinar_location, webinar_cta_label, "
     "onboarded_at, created_at"
 )
 
@@ -346,6 +378,12 @@ _COACH_PROFILE_OPTIONAL_COLS = (
     "calls_enabled",
     "calls_booking_url",
     "calls_note",
+    "webinar_enabled",
+    "webinar_title",
+    "webinar_description",
+    "webinar_starts_at",
+    "webinar_location",
+    "webinar_cta_label",
 )
 
 _COACH_PROFILE_KEYS = [k.strip() for k in _COACH_PROFILE_SELECT.split(",")]
@@ -536,7 +574,12 @@ def update_me(
     body: CoachSelfUpdateRequest,
     coach: Dict[str, Any] = Depends(require_coach),
 ) -> Dict[str, Any]:
-    patch = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None}
+    # Keep falsey booleans (presale_enabled=False turns live checkout back on).
+    raw = body.model_dump(exclude_unset=True)
+    patch: Dict[str, Any] = {}
+    for key, value in raw.items():
+        if key in {"presale_enabled", "calls_enabled", "webinar_enabled"} or value is not None:
+            patch[key] = value
     if "name" in patch:
         patch["name"] = str(patch["name"]).strip()
     if "email" in patch:
@@ -571,6 +614,16 @@ def update_me(
     if "launch_at" in patch:
         # Empty string clears the date (back to phone-waitlist presale).
         patch["launch_at"] = str(patch["launch_at"]).strip() or None
+    if "webinar_title" in patch:
+        patch["webinar_title"] = str(patch["webinar_title"]).strip() or None
+    if "webinar_description" in patch:
+        patch["webinar_description"] = str(patch["webinar_description"]).strip() or None
+    if "webinar_starts_at" in patch:
+        patch["webinar_starts_at"] = str(patch["webinar_starts_at"]).strip() or None
+    if "webinar_location" in patch:
+        patch["webinar_location"] = str(patch["webinar_location"]).strip() or None
+    if "webinar_cta_label" in patch:
+        patch["webinar_cta_label"] = str(patch["webinar_cta_label"]).strip() or None
     if not patch:
         raise HTTPException(status_code=400, detail="No fields to update.")
     try:
@@ -1098,6 +1151,26 @@ class StorefrontDuoRequest(BaseModel):
     coaches: List[DuoCoachIn] = Field(default_factory=list)
 
 
+@router.get("/me/partner-coaches")
+def list_partner_coaches(
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Roster for picking co-coaches on a community page.
+
+    Includes test coaches hidden from Discover. Excludes the signed-in coach.
+    """
+    try:
+        coaches = coaching_public.list_partner_pick_coaches()
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to list coaches: {exc}"
+        ) from exc
+    me = str(coach.get("id") or "")
+    return {
+        "coaches": [c for c in coaches if str(c.get("id") or "") != me],
+    }
+
+
 @router.get("/me/duo")
 def get_my_duo(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]:
     """The signed-in coach's storefront duo/community config (or null).
@@ -1105,6 +1178,10 @@ def get_my_duo(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]
     Also surfaces `partner_of` when this coach is a member of *another* coach's
     equal community: their dashboard then reflects the community read-only since
     the owner manages the page.
+
+    ``partner_candidates`` is the full co-coach picker roster (includes test
+    coaches; does not collapse Discover duos) so the Hub builder does not depend
+    on a separate round-trip to ``/me/partner-coaches``.
     """
     try:
         res = (
@@ -1130,7 +1207,21 @@ def get_my_duo(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]
             partner_of = None
     except Exception:
         partner_of = None
-    return {"duo": row.get("storefront_duo"), "partner_of": partner_of}
+    me = str(coach.get("id") or "")
+    partner_candidates: List[Dict[str, Any]] = []
+    try:
+        partner_candidates = [
+            c
+            for c in coaching_public.list_partner_pick_coaches()
+            if str(c.get("id") or "") != me
+        ]
+    except Exception:
+        partner_candidates = []
+    return {
+        "duo": row.get("storefront_duo"),
+        "partner_of": partner_of,
+        "partner_candidates": partner_candidates,
+    }
 
 
 @router.put("/me/duo")
@@ -1475,13 +1566,27 @@ def mark_my_notifications_read(
 
 @router.post("/me/auto-welcome")
 def coach_auto_welcome(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]:
-    """Send personal welcome DMs for any recent clients still missing one."""
-    from app.services import coaching_welcome
+    """Catch up join-nurture drafts for recent clients (never auto-sends)."""
+    from app.services import coaching_nurture_drafts
 
     try:
-        return coaching_welcome.send_pending_welcomes(str(coach["id"]))
+        result = coaching_nurture_drafts.ensure_pending_for_recent_clients(coach)
+        # Keep legacy response shape for older clients of this endpoint.
+        return {"sent": 0, "client_ids": [], "queued": result.get("queued", 0)}
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.get("/me/nurture-drafts")
+def list_nurture_drafts(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]:
+    """Pending personalized join messages for the coach to edit/send."""
+    from app.services import coaching_nurture_drafts
+
+    try:
+        drafts = coaching_nurture_drafts.list_pending_for_coach(str(coach["id"]))
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"drafts": drafts}
 
 
 @router.get("/me/launch-calendar")
@@ -2464,6 +2569,27 @@ def invite_client(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
+@router.post("/clients/{client_id}/access-code")
+def issue_client_access_code(
+    client_id: str,
+    body: ClientAccessCodeRequest = Body(default_factory=ClientAccessCodeRequest),
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Mint or reuse an access code so an unlinked client can claim their roster slot."""
+    from app.services import coaching_client_migration
+
+    try:
+        return coaching_client_migration.issue_client_access_code(
+            str(coach["id"]),
+            client_id,
+            email=body.email,
+        )
+    except coaching_client_migration.MigrationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
 @router.get("/profiles/search")
 def search_profiles(
     q: str = Query(default=""),
@@ -2514,16 +2640,18 @@ def patch_client_settings(
     body: ClientSettingsPatch,
     coach: Dict[str, Any] = Depends(require_coach),
 ) -> Dict[str, Any]:
-    """Update coach-scoped client settings (e.g. check-in cadence)."""
+    """Update coach-scoped client identity and coaching settings."""
     try:
         client = coaching_cohort.update_client_settings(
             coach,
             client_id,
-            check_in_interval_days=body.check_in_interval_days,
+            **body.model_dump(exclude_unset=True),
         )
         return {"client": client}
     except LookupError:
         raise HTTPException(status_code=404, detail="client_not_found")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
@@ -2951,6 +3079,113 @@ async def suggest_client_outreach(
         raise HTTPException(status_code=503, detail="suggestion_unavailable") from exc
 
 
+@router.post("/clients/{client_id}/messages/suggest-nudges")
+async def suggest_client_nudges(
+    client_id: str,
+    body: OutreachSuggestRequest = Body(default=OutreachSuggestRequest()),
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Several personalized nudge drafts for the coach to pick from (never auto-sends)."""
+    if not coach_suggest_reply_limiter.check(
+        str(coach["id"]), limit=20, window_seconds=60.0
+    ):
+        raise HTTPException(status_code=429, detail="Too many suggestions — give it a moment.")
+    try:
+        return await coaching_reply_suggest.suggest_nudge_options(
+            coach, client_id, reason=body.reason
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=404, detail="client_not_found") from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=503, detail="suggestion_unavailable") from exc
+
+
+@router.post("/clients/{client_id}/nurture-drafts/regenerate")
+async def regenerate_nurture_drafts(
+    client_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Regenerate personalized join nurture drafts for a client (never auto-sends)."""
+    if not coach_suggest_reply_limiter.check(
+        str(coach["id"]), limit=10, window_seconds=60.0
+    ):
+        raise HTTPException(status_code=429, detail="Too many suggestions — give it a moment.")
+    try:
+        drafts = await coaching_nurture_drafts.generate_join_drafts(
+            coach, client_id, force=True
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=404, detail="client_not_found") from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=503, detail="suggestion_unavailable") from exc
+    return {"drafts": [coaching_nurture_drafts.format_draft(d) for d in drafts]}
+
+
+@router.post("/nurture-drafts/{draft_id}/send")
+def send_nurture_draft(
+    draft_id: str,
+    body: NurtureDraftBodyRequest = Body(default=NurtureDraftBodyRequest()),
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Send one pending nurture draft as a coach DM."""
+    try:
+        draft = coaching_nurture_drafts.send_draft(
+            str(coach["id"]), draft_id, body=body.body
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="draft_not_found") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc) or "invalid_draft") from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=404, detail="client_not_found") from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"Could not send message: {exc}") from exc
+    return {"draft": draft}
+
+
+@router.post("/nurture-drafts/{draft_id}/dismiss")
+def dismiss_nurture_draft(
+    draft_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Dismiss one pending nurture draft without sending."""
+    try:
+        draft = coaching_nurture_drafts.dismiss_draft(str(coach["id"]), draft_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="draft_not_found") from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"draft": draft}
+
+
+@router.patch("/nurture-drafts/{draft_id}")
+def patch_nurture_draft(
+    draft_id: str,
+    body: NurtureDraftBodyRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Edit the body of a pending nurture draft before sending."""
+    if body.body is None:
+        raise HTTPException(status_code=400, detail="empty_body")
+    try:
+        draft = coaching_nurture_drafts.update_draft_body(
+            str(coach["id"]), draft_id, body.body
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="draft_not_found") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc) or "invalid_draft") from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"draft": draft}
+
+
 @router.post("/clients/{client_id}/link")
 def link_client(
     client_id: str,
@@ -3158,6 +3393,113 @@ def end_live_stream(
         raise HTTPException(status_code=400, detail=f"Could not end live: {exc}") from exc
 
 
+@router.get("/live-call-notes")
+def list_live_call_notes(
+    limit: int = Query(default=30, ge=1, le=100),
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Past community lives with transcript/summary status for the coach dashboard."""
+    try:
+        return {
+            "sessions": coaching_live_notes.list_coach_call_notes(
+                str(coach["id"]), limit=limit
+            )
+        }
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Could not list call notes: {exc}") from exc
+
+
+@router.get("/live-sessions/{session_id}/notes")
+def get_live_session_notes(
+    session_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    try:
+        return coaching_live_notes.get_session_notes(str(coach["id"]), session_id)
+    except coaching_live_notes.LiveNotesError as exc:
+        status_code = 404 if exc.code == "session_not_found" else 400
+        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+    except LookupError:
+        raise HTTPException(status_code=404, detail="session_not_found")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.post("/live-sessions/{session_id}/recording")
+async def upload_live_session_recording(
+    session_id: str,
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(...),
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Upload coach-side live audio, store recording_url, queue transcript + LLM notes."""
+    try:
+        coaching_live_notes.get_session_notes(str(coach["id"]), session_id)
+    except coaching_live_notes.LiveNotesError as exc:
+        raise HTTPException(
+            status_code=404 if exc.code == "session_not_found" else 400,
+            detail=str(exc),
+        ) from exc
+    except LookupError:
+        raise HTTPException(status_code=404, detail="session_not_found")
+
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Recording was empty.")
+    content_type = (file.content_type or "audio/webm").split(";", 1)[0].strip()
+    try:
+        url = supabase_db.upload_live_recording_bytes(
+            str(coach["id"]),
+            session_id,
+            raw,
+            content_type=content_type,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    try:
+        coaching_live.update_session(
+            str(coach["id"]), session_id, recording_url=url, replay_url=url
+        )
+        coaching_live_notes.mark_queued(session_id)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="session_not_found")
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not save recording: {exc}") from exc
+
+    background_tasks.add_task(coaching_live_notes.process_session, session_id)
+    return {
+        "session_id": session_id,
+        "recording_url": url,
+        "transcript_status": "queued",
+    }
+
+
+@router.post("/live-sessions/{session_id}/process-notes")
+async def process_live_session_notes(
+    session_id: str,
+    background_tasks: BackgroundTasks,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Re-run (or start) transcription + LLM cleanup for an existing recording_url."""
+    try:
+        notes = coaching_live_notes.get_session_notes(str(coach["id"]), session_id)
+    except coaching_live_notes.LiveNotesError as exc:
+        raise HTTPException(
+            status_code=404 if exc.code == "session_not_found" else 400,
+            detail=str(exc),
+        ) from exc
+    if not notes.get("recording_url") and not notes.get("replay_url"):
+        raise HTTPException(status_code=400, detail="no_recording")
+    coaching_live_notes.mark_queued(session_id)
+    background_tasks.add_task(coaching_live_notes.process_session, session_id)
+    return {"session_id": session_id, "transcript_status": "queued"}
+
+
 @router.get("/live-sessions/{session_id}/stats")
 def live_session_stats(
     session_id: str,
@@ -3171,6 +3513,26 @@ def live_session_stats(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Could not load live stats: {exc}") from exc
+
+
+@router.get("/live-sessions/{session_id}/attendees")
+def list_live_attendees(
+    session_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Who joined the webinar/live and when they left."""
+    try:
+        return coaching_live.list_live_attendees(str(coach["id"]), session_id)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="session_not_found")
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="not_co_host")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Could not load attendees: {exc}"
+        ) from exc
 
 
 @router.get("/live-sessions/{session_id}/chat")

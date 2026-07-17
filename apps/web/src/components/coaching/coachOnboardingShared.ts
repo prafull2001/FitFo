@@ -184,8 +184,9 @@ export const COACHING_LEVELS = [
 export const INCLUDES_OPTIONS = [
   "Workout plan", "Exercise videos", "Sets and reps", "Rest times", "Workout logging",
   "Progression targets", "Form notes", "Weekly check-ins", "Coach messages",
-  "Coach broadcasts", "Nutrition guidance", "Grocery list", "Supplement guidance",
-  "Community access", "Form checks", "Program updates", "Sample workout",
+  "Coach broadcasts", "Nutrition tracking", "Nutrition guidance", "Grocery list",
+  "Supplement guidance", "Community access", "Form checks", "Program updates",
+  "Sample workout",
 ] as const;
 
 export const INCLUDES_GROUPS = [
@@ -197,7 +198,10 @@ export const INCLUDES_GROUPS = [
     label: "Tracking & coaching",
     items: ["Workout logging", "Weekly check-ins", "Coach messages", "Coach broadcasts", "Form checks", "Program updates"],
   },
-  { label: "Nutrition",  items: ["Nutrition guidance", "Grocery list", "Supplement guidance"] },
+  {
+    label: "Nutrition",
+    items: ["Nutrition tracking", "Nutrition guidance", "Grocery list", "Supplement guidance"],
+  },
   { label: "Community",  items: ["Community access"] },
 ] as const satisfies readonly { label: string; items: readonly string[] }[];
 

@@ -46,13 +46,6 @@ export function estimateWorkoutMinutes(
   if (!plan?.blocks?.length) {
     return null;
   }
-  if (
-    plan.estimated_minutes != null &&
-    Number.isFinite(plan.estimated_minutes) &&
-    plan.estimated_minutes > 0
-  ) {
-    return Math.round(plan.estimated_minutes);
-  }
 
   let totalSeconds = 0;
   let exerciseCount = 0;
@@ -64,9 +57,20 @@ export function estimateWorkoutMinutes(
     }
   }
 
-  if (exerciseCount === 0) {
-    return null;
+  // Prefer a live estimate from sets / reps / rest so rolls and edits update
+  // the displayed time. Fall back to a baked-in value only when the plan has
+  // no exercise detail.
+  if (exerciseCount > 0) {
+    return Math.max(1, Math.round(totalSeconds / 60));
   }
 
-  return Math.max(1, Math.round(totalSeconds / 60));
+  if (
+    plan.estimated_minutes != null &&
+    Number.isFinite(plan.estimated_minutes) &&
+    plan.estimated_minutes > 0
+  ) {
+    return Math.round(plan.estimated_minutes);
+  }
+
+  return null;
 }

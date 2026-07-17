@@ -12,6 +12,7 @@ function entry(
     avatar_url: null,
     current_streak_days: 0,
     longest_streak_days: 0,
+    fitfo_score: 0,
     total_workouts: 0,
     is_current_user: false,
     is_live: false,

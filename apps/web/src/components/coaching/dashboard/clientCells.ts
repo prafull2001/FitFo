@@ -58,7 +58,12 @@ function readString(c: CohortClient, keys: string[]): string | null {
 
 /** Client goal, only when the roster payload actually carries one. */
 export function goalLabel(c: CohortClient): string {
-  const raw = readString(c, ["primary_goal", "goal", "goal_summary"]);
+  const raw = readString(c, [
+    "goal_statement",
+    "primary_goal",
+    "goal",
+    "goal_summary",
+  ]);
   if (!raw) return "—";
   return formatIntakeGoal(raw) ?? raw.replace(/[_-]+/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase());
 }

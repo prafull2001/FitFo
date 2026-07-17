@@ -8,6 +8,7 @@ check-in) that the coach dashboard already reads.
 
 from __future__ import annotations
 
+import os
 from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -16,7 +17,7 @@ from app.services import client_training_profile, coaching_plan_delivery, coachi
 
 CLIENT_COLS = (
     "id, coach_id, name, preferred_name, email, status, tier, profile_id, "
-    "baseline, schedule, intake_completed_at, created_at"
+    "baseline, schedule, intake_completed_at, source, created_at"
 )
 
 _RELEASED_EMAIL_SUFFIX = "@released.fitfo.local"
@@ -698,6 +699,172 @@ def ensure_client_for_profile(profile_id: str) -> Optional[Dict[str, Any]]:
             return client
 
     return get_client_by_profile(profile_id)
+
+
+# Stable platform coach for FitFo Pro self-serve nutrition (see sql/156_…).
+_FITFO_PRO_NUTRITION_COACH_ID = "a1000000-0000-4000-8000-0000000000f1"
+_FITFO_PRO_NUTRITION_COACH_HANDLE = "fitfo-pro"
+_FITFO_PRO_NUTRITION_COACH_EMAIL = "pro-nutrition@fitfo.app"
+
+
+def _ensure_fitfo_pro_nutrition_coach_row() -> Optional[str]:
+    """Insert/activate the platform FitFo Pro coach used for self-serve Fuel."""
+    base = {
+        "id": _FITFO_PRO_NUTRITION_COACH_ID,
+        "email": _FITFO_PRO_NUTRITION_COACH_EMAIL,
+        "name": "FitFo Pro",
+        "handle": _FITFO_PRO_NUTRITION_COACH_HANDLE,
+        "timezone": "America/Los_Angeles",
+        "active": True,
+    }
+    # Prefer hiding from Discover; fall back if column isn't migrated yet.
+    payloads = [
+        {**base, "listed_in_discover": False},
+        base,
+    ]
+    for payload in payloads:
+        try:
+            get_coaching_supabase().table("coaching_coaches").upsert(
+                payload,
+                on_conflict="email",
+            ).execute()
+            return _FITFO_PRO_NUTRITION_COACH_ID
+        except Exception:
+            try:
+                get_coaching_supabase().table("coaching_coaches").upsert(
+                    payload,
+                    on_conflict="id",
+                ).execute()
+                return _FITFO_PRO_NUTRITION_COACH_ID
+            except Exception:
+                continue
+    return None
+
+
+def _hide_fitfo_pro_from_discover(coach_id: str) -> None:
+    """Best-effort: keep the platform Pro coach out of Discover."""
+    try:
+        get_coaching_supabase().table("coaching_coaches").update(
+            {"listed_in_discover": False}
+        ).eq("id", coach_id).execute()
+    except Exception:
+        pass
+
+
+def resolve_fitfo_pro_nutrition_coach_id() -> Optional[str]:
+    """Return the platform coach id used as roster owner for Pro nutrition."""
+    override = (os.environ.get("FITFO_PRO_NUTRITION_COACH_ID") or "").strip()
+    if override:
+        _hide_fitfo_pro_from_discover(override)
+        return override
+    try:
+        by_id = (
+            get_coaching_supabase()
+            .table("coaching_coaches")
+            .select("id")
+            .eq("id", _FITFO_PRO_NUTRITION_COACH_ID)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        if by_id:
+            coach_id = str(by_id[0]["id"])
+            _hide_fitfo_pro_from_discover(coach_id)
+            return coach_id
+        by_handle = (
+            get_coaching_supabase()
+            .table("coaching_coaches")
+            .select("id")
+            .eq("handle", _FITFO_PRO_NUTRITION_COACH_HANDLE)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        if by_handle:
+            coach_id = str(by_handle[0]["id"])
+            _hide_fitfo_pro_from_discover(coach_id)
+            return coach_id
+        by_email = (
+            get_coaching_supabase()
+            .table("coaching_coaches")
+            .select("id")
+            .eq("email", _FITFO_PRO_NUTRITION_COACH_EMAIL)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        if by_email:
+            coach_id = str(by_email[0]["id"])
+            _hide_fitfo_pro_from_discover(coach_id)
+            return coach_id
+    except Exception:
+        pass
+    return _ensure_fitfo_pro_nutrition_coach_row()
+
+
+def _profile_has_paid_coaching(profile_id: str) -> bool:
+    try:
+        from app.services.coaching_entitlements import get_active_entitlements
+
+        return bool(get_active_entitlements(profile_id))
+    except Exception:
+        return False
+
+
+def ensure_nutrition_client_for_profile(profile_id: str) -> Optional[Dict[str, Any]]:
+    """Roster row for nutrition APIs — coaching members, or FitFo Pro self-serve.
+
+    Paid coaching keeps their coach roster row. FitFo Pro (without paid coaching)
+    gets a lightweight client under the platform ``fitfo-pro`` coach so Fuel
+    reuses the same tables without looking like a coach relationship.
+    """
+    try:
+        from app.services import fitfo_pro_access
+        from app.services.supabase_db import get_profile_by_id
+
+        profile = get_profile_by_id(profile_id) or {"id": profile_id}
+        has_pro = fitfo_pro_access.profile_has_fitfo_pro_access(profile)
+    except Exception:
+        has_pro = False
+        profile = {"id": profile_id}
+
+    paid_coaching = _profile_has_paid_coaching(profile_id)
+    if paid_coaching:
+        client = ensure_client_for_profile(profile_id)
+        if client:
+            return client
+
+    if has_pro:
+        coach_id = resolve_fitfo_pro_nutrition_coach_id()
+        if coach_id:
+            # Prefer an existing Pro self-serve row when present.
+            existing_pro = get_client_by_profile(profile_id, coach_id=coach_id)
+            if existing_pro:
+                return existing_pro
+            linked = ensure_client_for_coach(profile_id, coach_id)
+            if linked:
+                if str(linked.get("source") or "") != "fitfo_pro":
+                    try:
+                        get_coaching_supabase().table("coaching_clients").update(
+                            {"source": "fitfo_pro", "status": "active"}
+                        ).eq("id", linked["id"]).execute()
+                        linked = {
+                            **linked,
+                            "source": "fitfo_pro",
+                            "status": "active",
+                        }
+                    except Exception:
+                        pass
+                return linked
+
+    # Community / legacy roster fallback (coaching Fuel tab).
+    client = ensure_client_for_profile(profile_id)
+    if client:
+        return client
+    return None
 
 
 def _adoptable_ghost(
@@ -1535,7 +1702,12 @@ def preview_claim_code(profile_id: str, code: str) -> Dict[str, Any]:
     }
 
 
-def claim_entitlement(profile_id: str, code: str) -> Dict[str, Any]:
+def claim_entitlement(
+    profile_id: str,
+    code: str,
+    *,
+    invite_code: Optional[str] = None,
+) -> Dict[str, Any]:
     """Redeem a claim code: attach the entitlement to this FitFo profile and
     create/link the coach's roster row (coaching_clients). Idempotent for the
     same profile."""
@@ -1553,7 +1725,7 @@ def claim_entitlement(profile_id: str, code: str) -> Dict[str, Any]:
         supa.table("coaching_entitlements")
         .select(
             "id, coach_id, offer_id, profile_id, client_id, access_active, email, "
-            "community_id, status"
+            "community_id, status, community_invite_code"
         )
         .eq("claim_code", normalized)
         .limit(1)
@@ -1578,7 +1750,23 @@ def claim_entitlement(profile_id: str, code: str) -> Dict[str, Any]:
             raise PermissionError("code_already_claimed")
 
     coach_id = entitlement.get("coach_id")
-    attach_entitlement_to_profile(entitlement, profile_id)
+    if invite_code and not entitlement.get("community_invite_code"):
+        try:
+            from app.services import coaching_community_invites
+
+            coaching_community_invites.stamp_entitlement_invite(
+                entitlement_id=str(entitlement["id"]),
+                invite_code=invite_code,
+            )
+            entitlement["community_invite_code"] = (
+                coaching_community_invites.normalize_invite_code(invite_code)
+            )
+        except Exception:  # noqa: BLE001
+            pass
+
+    attach_entitlement_to_profile(
+        entitlement, profile_id, invite_code=invite_code
+    )
     coaching_dev_access.maybe_seed_after_dev_claim(profile_id, code, coach_id)
     return {"claimed": True, "coach": _coach_public(coach_id)}
 
@@ -1596,7 +1784,10 @@ def _profile_exists(profile_id: str) -> bool:
 
 
 def attach_entitlement_to_profile(
-    entitlement: Dict[str, Any], profile_id: str
+    entitlement: Dict[str, Any],
+    profile_id: str,
+    *,
+    invite_code: Optional[str] = None,
 ) -> Optional[str]:
     """Link an entitlement to a FitFo profile and ensure a coaching_clients row.
 
@@ -1724,10 +1915,25 @@ def attach_entitlement_to_profile(
             pass
 
         try:
-            from app.services import coaching_welcome
+            from app.services import coaching_nurture_drafts
 
             if client_id:
-                coaching_welcome.auto_welcome_client(str(coach_id), str(client_id))
+                # Personalized join DMs for the coach to approve — never auto-sent.
+                coaching_nurture_drafts.enqueue_join_drafts(
+                    str(coach_id), str(client_id)
+                )
+        except Exception:  # noqa: BLE001
+            pass
+
+        try:
+            from app.services import coaching_community_invites
+
+            # Friend joined via a member's ?invite= → referrer gets 50% next month.
+            coaching_community_invites.qualify_and_reward(
+                referred_profile_id=profile_id,
+                entitlement=entitlement,
+                invite_code=invite_code,
+            )
         except Exception:  # noqa: BLE001
             pass
 
@@ -1910,7 +2116,7 @@ def create_client_for_coach(
         pass
 
     try:
-        from app.services import coaching_notifications, coaching_welcome
+        from app.services import coaching_notifications, coaching_nurture_drafts
 
         coaching_notifications.notify_coach_new_client(
             coach_id=str(coach_id),
@@ -1918,7 +2124,7 @@ def create_client_for_coach(
             client_name=row.get("name"),
             client_email=row.get("email"),
         )
-        coaching_welcome.auto_welcome_client(str(coach_id), str(row["id"]))
+        coaching_nurture_drafts.enqueue_join_drafts(str(coach_id), str(row["id"]))
     except Exception:  # noqa: BLE001
         pass
 

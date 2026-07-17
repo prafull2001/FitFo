@@ -262,7 +262,8 @@ def insert_message(
         "client_id": client_id if kind == "direct" else None,
         "sender_is_coach": bool(sender_is_coach),
         "sender_client_id": None if sender_is_coach else sender_client_id,
-        "content": (content or "").strip(),
+        # Strip U+FFFC — Genmoji/stickers become object-replacement in TextInput.
+        "content": (content or "").replace("\ufffc", "").strip(),
         "media_url": media_url,
         "media_type": media_type,
         "media_filename": media_filename,

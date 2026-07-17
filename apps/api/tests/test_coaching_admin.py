@@ -115,10 +115,48 @@ class CoachingAdminTests(unittest.TestCase):
         self.assertTrue(body["has_password"])
         self.assertNotIn("password_hash", body)  # never leaked
         self.assertEqual(body["email"], "jacob@x.com")  # normalized
+        self.assertTrue(body.get("listed_in_discover", True))
         # stored hash is a PBKDF2 string, not the raw password
         stored = self.store["last_insert"]["password_hash"]
         self.assertTrue(stored.startswith("pbkdf2:"))
         self.assertNotIn("secret123", stored)
+
+    def test_create_hidden_test_coach(self):
+        resp = self.client.post(
+            "/admin/coaching/coaches",
+            json={
+                "name": "FitFo Test",
+                "email": "test-coach@fitfo.app",
+                "handle": "fitfotest",
+                "password": "secret123",
+                "listed_in_discover": False,
+            },
+        )
+        self.assertEqual(resp.status_code, 201)
+        self.assertFalse(resp.json()["listed_in_discover"])
+        self.assertFalse(self.store["last_insert"]["listed_in_discover"])
+
+    def test_mark_existing_coach_as_test(self):
+        self.store["rows"] = [
+            {
+                "id": "c1",
+                "name": "Jacob",
+                "email": "j@x.com",
+                "handle": "jacob",
+                "active": True,
+                "listed_in_discover": True,
+                "created_at": "2026-01-01T00:00:00Z",
+                "password_hash": "pbkdf2:x",
+                "passcode_hash": None,
+            }
+        ]
+        resp = self.client.patch(
+            "/admin/coaching/coaches/c1",
+            json={"listed_in_discover": False},
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(self.store["last_update"]["listed_in_discover"])
+        self.assertFalse(resp.json()["listed_in_discover"])
 
     def test_set_password(self):
         resp = self.client.post(

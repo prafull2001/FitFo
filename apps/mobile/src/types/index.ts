@@ -623,6 +623,38 @@ export interface RequestPasswordResetResponse {
   message: string;
 }
 
+export type FindAccountChannel = "auto" | "email" | "username" | "phone" | "name";
+
+export interface FindAccountRequest {
+  query: string;
+  channel?: FindAccountChannel;
+  country_code?: string;
+}
+
+export interface FindAccountPath {
+  method: string;
+  action: string;
+  label: string;
+  detail?: string | null;
+}
+
+export interface FindAccountMatch {
+  matched_via: string;
+  username?: string | null;
+  username_exact?: string | null;
+  name_hint?: string | null;
+  avatar_url?: string | null;
+  paths: FindAccountPath[];
+}
+
+export interface FindAccountResponse {
+  ok: boolean;
+  found: boolean;
+  matched_via?: string | null;
+  matches: FindAccountMatch[];
+  message: string;
+}
+
 export interface ResetPasswordRequest {
   token: string;
   password: string;
@@ -1215,7 +1247,7 @@ export interface LiftLatestSetSnapshot {
   personal_record_recorded_at?: string | null;
 }
 
-/** One ranked row on the social streak leaderboard (GET /leaderboard). */
+/** One ranked row on the FitFo Score leaderboard (GET /leaderboard). */
 export interface LeaderboardEntry {
   rank: number;
   user_id: string;
@@ -1225,6 +1257,8 @@ export interface LeaderboardEntry {
   current_streak_days: number;
   longest_streak_days: number;
   total_workouts: number;
+  /** All-time FitFo Score — primary rank metric (rest days via plan target). */
+  fitfo_score?: number;
   is_current_user?: boolean;
   last_workout_id?: string | null;
   last_workout_title?: string | null;
@@ -1256,7 +1290,7 @@ export interface LiveWorkoutLeaderboardResponse {
   current_user_entry?: LiveWorkoutLeaderboardEntry | null;
 }
 
-export type LeaderboardMode = "streak" | "live";
+export type LeaderboardMode = "score" | "streak" | "live";
 export type LeaderboardScope = "global" | "friends";
 export type FriendRelationshipStatus =
   | "none"

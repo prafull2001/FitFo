@@ -11,6 +11,7 @@ import {
   CoachDetailPanel,
   coachAdminApi,
   coachInitials,
+  isTestCoach,
   uploadCoachAdminAvatar,
   type CoachDetail,
   type CoachSummary,
@@ -100,6 +101,26 @@ export default function AdminCoachDetailPage() {
     }
   };
 
+  const toggleTestCoach = async () => {
+    if (!coach) return;
+    setError(null);
+    const nextListed = isTestCoach(coach);
+    try {
+      await coachAdminApi(`${COACHES_API_BASE}/${coach.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ listed_in_discover: nextListed }),
+      });
+      setSuccess(
+        nextListed
+          ? "Coach will show in Discover."
+          : "Marked as test coach — hidden from Discover.",
+      );
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to update coach.");
+    }
+  };
+
   const deleteCoach = async () => {
     if (!coach) return;
     if (
@@ -177,6 +198,17 @@ export default function AdminCoachDetailPage() {
                 </button>
                 <button
                   type="button"
+                  onClick={() => void toggleTestCoach()}
+                  className={`rounded-lg border px-3 py-2 text-xs font-medium transition ${
+                    isTestCoach(coach)
+                      ? "border-amber-500/40 bg-amber-500/10 text-amber-300 hover:bg-amber-500/15"
+                      : "border-border-soft text-text-secondary hover:border-primary/40 hover:text-text-primary"
+                  }`}
+                >
+                  {isTestCoach(coach) ? "Show in Discover" : "Mark as test coach"}
+                </button>
+                <button
+                  type="button"
                   disabled={deleting}
                   onClick={() => void deleteCoach()}
                   className="rounded-lg border border-red-500/30 px-3 py-2 text-xs font-medium text-red-300 transition hover:border-red-400/50 hover:bg-red-500/10 disabled:opacity-50"
@@ -251,6 +283,7 @@ export default function AdminCoachDetailPage() {
                   <p className="text-sm text-text-muted">
                     {coach?.active ? "Active" : "Inactive"}
                     {coach?.has_password ? " · Password set" : " · No password"}
+                    {coach && isTestCoach(coach) ? " · Test coach (hidden from Discover)" : ""}
                   </p>
                 </div>
               </div>

@@ -459,7 +459,7 @@ class ClientChatRouterTests(unittest.TestCase):
 
     def test_direct_open_returns_room(self):
         with patch(
-            "app.routers.coaching_client_chat.coaching_entitlements.require_entitlement",
+            "app.routers.coaching_client_chat.coaching_entitlements.require_chat_access",
             return_value={"id": "ent-1", "client_id": "client-1"},
         ), patch(
             "app.routers.coaching_client_chat.coaching_client_chat.get_or_create_direct_room",

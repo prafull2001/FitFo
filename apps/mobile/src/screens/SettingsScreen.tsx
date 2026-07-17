@@ -19,6 +19,7 @@ import { CalendarSyncCard } from "../components/CalendarSyncCard";
 import { CalendarSettingsScreen } from "./CalendarSettingsScreen";
 import { useEntitlements } from "../context/EntitlementsContext";
 import { DeleteAccountConfirmModal } from "../components/DeleteAccountConfirmModal";
+import { ManageProCreatorCodeModal } from "../components/ManageProCreatorCodeModal";
 import { SignInMethodsModal } from "../components/SignInMethodsModal";
 import { UsernameEditModal } from "../components/profile/UsernameEditModal";
 import { WorkoutImportModal } from "../components/WorkoutImportModal";
@@ -56,6 +57,8 @@ interface SettingsScreenProps {
   /** Opens calendar sync settings immediately when Settings mounts. */
   openCalendarSettingsOnMount?: boolean;
   onCalendarSettingsOpened?: () => void;
+  /** Refresh Pro entitlements after an admin Pro code is redeemed. */
+  onProCodeRedeemed?: () => void | Promise<void>;
 }
 
 type SettingsRowProps = {
@@ -246,6 +249,7 @@ export function SettingsScreen({
   onWorkoutsImported,
   openCalendarSettingsOnMount = false,
   onCalendarSettingsOpened,
+  onProCodeRedeemed,
 }: SettingsScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
   const topInset = useScreenTopInset(4);
@@ -262,6 +266,7 @@ export function SettingsScreen({
   const [isSignInMethodsOpen, setIsSignInMethodsOpen] = useState(false);
   const [isWorkoutImportOpen, setIsWorkoutImportOpen] = useState(false);
   const [isCalendarSettingsOpen, setIsCalendarSettingsOpen] = useState(false);
+  const [isRedeemProOpen, setIsRedeemProOpen] = useState(false);
   const [recoveryTipsNotificationsEnabled, setRecoveryTipsNotificationsEnabledState] =
     useState(true);
   const [languageChangeError, setLanguageChangeError] = useState<string | null>(
@@ -507,12 +512,23 @@ export function SettingsScreen({
           />
 
           <SettingsRow
-            divider={Boolean(onManageSubscription)}
+            divider
             icon="mail-outline"
             onPress={handleSuggestFeatures}
             themeMode={themeMode}
             title="Suggest features"
           />
+
+          {accessToken ? (
+            <SettingsRow
+              divider={Boolean(onManageSubscription)}
+              icon="ticket-outline"
+              onPress={() => setIsRedeemProOpen(true)}
+              themeMode={themeMode}
+              title="Redeem Pro"
+              value={isPro ? "You have Pro" : "Enter an admin Pro code"}
+            />
+          ) : null}
 
           {onManageSubscription ? (
             <SettingsRow
@@ -695,6 +711,19 @@ export function SettingsScreen({
           onImported={() => onWorkoutsImported?.()}
           themeMode={themeMode}
           visible={isWorkoutImportOpen}
+        />
+      ) : null}
+
+      {accessToken ? (
+        <ManageProCreatorCodeModal
+          accessToken={accessToken}
+          onClose={() => setIsRedeemProOpen(false)}
+          onRedeemed={async () => {
+            await onProCodeRedeemed?.();
+          }}
+          themeMode={themeMode}
+          variant="pro"
+          visible={isRedeemProOpen}
         />
       ) : null}
     </>

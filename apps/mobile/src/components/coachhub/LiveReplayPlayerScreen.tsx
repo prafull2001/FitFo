@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { Linking, Pressable, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { useKeepAwake } from "expo-keep-awake";
 import { VideoView, useVideoPlayer } from "expo-video";
 
 import { Text } from "../LocalizedText";
@@ -76,6 +77,7 @@ export function LiveReplayPlayerScreen({
 }
 
 function InlineReplayVideo({ uri, style }: { uri: string; style: object }) {
+  useKeepAwake("fitfo-live-replay");
   const player = useVideoPlayer(uri, (instance) => {
     instance.loop = false;
   });
@@ -102,6 +104,8 @@ function InlineReplayVideo({ uri, style }: { uri: string; style: object }) {
       nativeControls
       contentFit="contain"
       allowsFullscreen
+      allowsPictureInPicture
+      startsPictureInPictureAutomatically
     />
   );
 }

@@ -5,7 +5,7 @@ import { Loader2 } from "lucide-react";
 
 import { startCoachingCheckout } from "@/lib/coachingApi";
 import { trackCheckoutStarted } from "@/lib/analytics";
-import { readReferralCode } from "@/lib/referralTracking";
+import { readCommunityInviteCode, readReferralCode } from "@/lib/referralTracking";
 import { trackReferralFormStep } from "@/lib/referralSessionTracking";
 import { CoachingCheckoutForm } from "@/components/coaching/CoachingCheckoutForm";
 import {
@@ -113,6 +113,8 @@ export function PresaleReserveCheckout({
         phone: e164,
         name: trimmedName,
         audienceQuiz,
+        referralCode: readReferralCode() ?? undefined,
+        communityInviteCode: readCommunityInviteCode() ?? undefined,
       });
       setSession({
         clientSecret: res.client_secret,
@@ -136,6 +138,25 @@ export function PresaleReserveCheckout({
             {reservingFor ? `${reservingFor}'s` : "this"} coaching group
           </span>
           . Charged today. Access unlocks right after checkout.
+        </>
+      ) : depositCents > 0 ? (
+        <>
+          Early access for{" "}
+          <span className="font-semibold text-text-primary">
+            {reservingFor ? `${reservingFor}'s` : "this"} coaching group
+          </span>
+          . {todayLabel}
+          {launchWhen ? (
+            <>
+              {" "}
+              — full coaching unlocks{" "}
+              <span className="font-semibold text-text-primary">{launchWhen}</span>.
+            </>
+          ) : (
+            <>.</>
+          )}{" "}
+          We email your access code the moment you pay so you can get in now and
+          get started.
         </>
       ) : (
         <>
@@ -305,7 +326,7 @@ export function PresaleReserveCheckout({
         {starting ? (
           <Loader2 size={20} className="animate-spin" />
         ) : depositAmountLabel ? (
-          `Pay ${depositAmountLabel} · reserve spot`
+          `Pay ${depositAmountLabel} · get early access`
         ) : (
           "Save card · $0 today"
         )}

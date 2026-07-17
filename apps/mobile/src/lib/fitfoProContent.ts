@@ -26,7 +26,8 @@ export type UpgradePromptKey =
   | "body_progress"
   | "friend_challenges"
   | "friend_limit"
-  | "workout_together";
+  | "workout_together"
+  | "nutrition";
 
 export type ProFeatureId =
   | "imports"
@@ -34,7 +35,8 @@ export type ProFeatureId =
   | "coach"
   | "programs"
   | "progress"
-  | "library";
+  | "library"
+  | "nutrition";
 
 type IoniconName = keyof typeof Ionicons.glyphMap;
 
@@ -98,6 +100,13 @@ export const PRO_FEATURE_CARDS: readonly ProFeatureCard[] = [
     title: "Unlimited saved library",
     description: "Keep every import, custom workout, and coach plan in one place.",
   },
+  {
+    id: "nutrition",
+    icon: "nutrition-outline",
+    title: "Nutrition tracking",
+    description:
+      "Log meals, hit macros, and track fuel the same way coached athletes do in FitFo.",
+  },
 ] as const;
 
 export const FREE_VS_PRO_ROWS: readonly FreeVsProRow[] = [
@@ -105,6 +114,7 @@ export const FREE_VS_PRO_ROWS: readonly FreeVsProRow[] = [
   { label: "AI coach", free: "Limited", pro: "Unlimited" },
   { label: "Recovery", free: "None", pro: "Recovery map" },
   { label: "Logs", free: "None", pro: "History + charts" },
+  { label: "Nutrition tracking", free: "—", pro: "Meals + macros" },
   { label: "Coach programs", free: "1 week", pro: "All weeks" },
   { label: "Scheduling", free: "1 plan", pro: "Full calendar" },
   { label: "Calendar sync", free: "—", pro: "Phone calendar" },
@@ -343,6 +353,15 @@ const PRO_PITCHES: Record<UpgradePromptKey, ProPitch> = {
     highlightBody:
       "See exactly what set everyone is on, follow their pace, and keep a group chat open while you lift.",
     spotlightIds: ["progress", "structure"],
+  },
+  nutrition: {
+    title: "Track nutrition with Pro",
+    subtitle:
+      "Log meals and macros with the same Fuel flow coached athletes use — targets, food search, and daily progress.",
+    highlightTitle: "Nutrition tracking",
+    highlightBody:
+      "Hit protein and calorie goals, reuse saved meals, and see your day fill in as you eat.",
+    spotlightIds: ["nutrition", "progress"],
   },
 };
 

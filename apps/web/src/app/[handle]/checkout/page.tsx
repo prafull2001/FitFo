@@ -29,6 +29,7 @@ function formatPrice(cents: number, currency: string): string {
 
 const INCLUDED = [
   "Personalized programming built for your goals",
+  "Nutrition tracking inside the FitFo app",
   "Regular check-ins and progress tracking",
   "Direct messaging with your coach",
   "Everything delivered inside the FitFo app",

@@ -355,6 +355,17 @@ export interface CoachStorefront {
   presale_display_in?: number;
   /** Soft fill target (50 → 100 → +100). */
   presale_spot_cap?: number;
+  /** Per-handle webinar RSVP landing (fitfo.app/<handle>/webinar). */
+  webinar?: CoachWebinarPublic | null;
+}
+
+export interface CoachWebinarPublic {
+  enabled: boolean;
+  title?: string | null;
+  description?: string | null;
+  starts_at?: string | null;
+  location?: string | null;
+  cta_label?: string | null;
 }
 
 /** One coach shown in a storefront duo/community (render-time snapshot). */
@@ -394,11 +405,24 @@ export interface PublicCoachListItem {
   avatar_url: string | null;
   specialty?: string | null;
   tagline?: string | null;
+  /** false = test coach (hidden from Discover, still pickable as co-coach). */
+  listed_in_discover?: boolean | null;
 }
 
-/** All publicly-listed coaches — used to pick partners for a community page. */
+/** Discover-listed coaches only (excludes test coaches). */
 export async function fetchPublicCoaches(): Promise<PublicCoachListItem[]> {
   const res = await request<{ coaches: PublicCoachListItem[] }>("/coaches");
+  return res.coaches ?? [];
+}
+
+/**
+ * Partner picker roster for community / 2-on-1 pages.
+ * Includes test coaches (hidden from Discover). Coach auth required.
+ */
+export async function fetchPartnerPickCoaches(): Promise<PublicCoachListItem[]> {
+  const res = await request<{ coaches: PublicCoachListItem[] }>("/me/partner-coaches", {
+    auth: "coach",
+  });
   return res.coaches ?? [];
 }
 
@@ -420,6 +444,11 @@ export interface MyStorefrontDuo {
   duo: StorefrontDuoConfig | null;
   /** Set when the coach is a partner in someone else's equal community. */
   partnerOf: CommunityMembership | null;
+  /**
+   * Full co-coach picker roster (includes test coaches; no Discover duo collapse).
+   * Prefer this over `/coaches` for Hub community builders.
+   */
+  partnerCandidates: PublicCoachListItem[];
 }
 
 /** The signed-in coach's saved community config + any community they belong to. */
@@ -427,8 +456,13 @@ export async function fetchMyStorefrontDuo(): Promise<MyStorefrontDuo> {
   const res = await request<{
     duo: StorefrontDuoConfig | null;
     partner_of?: CommunityMembership | null;
+    partner_candidates?: PublicCoachListItem[];
   }>("/me/duo", { auth: "coach" });
-  return { duo: res.duo ?? null, partnerOf: res.partner_of ?? null };
+  return {
+    duo: res.duo ?? null,
+    partnerOf: res.partner_of ?? null,
+    partnerCandidates: res.partner_candidates ?? [],
+  };
 }
 
 /** Save the storefront duo/community config for the signed-in coach. */
@@ -707,6 +741,7 @@ export async function startCoachingCheckout(
     name?: string;
     fitfoUsername?: string;
     referralCode?: string;
+    communityInviteCode?: string;
     audienceQuiz?: Partial<Record<string, string>>;
   },
 ): Promise<{ session_id: string; client_secret: string; publishable_key: string }> {
@@ -721,6 +756,7 @@ export async function startCoachingCheckout(
         name: opts?.name,
         fitfo_username: opts?.fitfoUsername,
         referral_code: opts?.referralCode,
+        community_invite_code: opts?.communityInviteCode,
         audience_quiz: opts?.audienceQuiz,
       },
     },
@@ -1217,6 +1253,26 @@ export function suggestClientOutreach(
   );
 }
 
+export interface CoachNudgeOption {
+  label: string;
+  body: string;
+}
+
+/** Several personalized nudge drafts for the coach to pick from (never auto-sends). */
+export function suggestClientNudges(
+  clientId: string,
+  reason = "no_workouts",
+): Promise<{ options: CoachNudgeOption[]; reason?: string }> {
+  return request<{ options: CoachNudgeOption[]; reason?: string }>(
+    `/clients/${encodeURIComponent(clientId)}/messages/suggest-nudges`,
+    {
+      method: "POST",
+      auth: "coach",
+      body: { reason },
+    },
+  );
+}
+
 /** Post to a client's direct thread as the coach. */
 export async function sendClientDirectMessage(
   clientId: string,
@@ -1388,6 +1444,12 @@ export interface CoachProfile {
   calls_enabled?: boolean | null;
   calls_booking_url?: string | null;
   calls_note?: string | null;
+  webinar_enabled?: boolean | null;
+  webinar_title?: string | null;
+  webinar_description?: string | null;
+  webinar_starts_at?: string | null;
+  webinar_location?: string | null;
+  webinar_cta_label?: string | null;
   onboarded_at?: string | null;
   created_at?: string | null;
 }
@@ -1415,6 +1477,13 @@ export interface CoachProfileUpdate {
   calls_enabled?: boolean;
   calls_booking_url?: string;
   calls_note?: string;
+  webinar_enabled?: boolean;
+  webinar_title?: string;
+  webinar_description?: string;
+  /** ISO 8601. Empty string clears. */
+  webinar_starts_at?: string;
+  webinar_location?: string;
+  webinar_cta_label?: string;
 }
 
 // ─── Coach presale (self-serve, from the coach dashboard) ────────────────
@@ -2099,6 +2168,10 @@ export interface CohortClient {
   status: string | null;
   tier: string | null;
   created_at: string | null;
+  timezone?: string | null;
+  instagram_handle?: string | null;
+  goal_statement?: string | null;
+  check_in_interval_days?: number | null;
   coach_welcome_sent_at?: string | null;
   last_activity_at: string | null;
   hit_yesterday: boolean;
@@ -2435,6 +2508,8 @@ export interface ClientIntakeResponse {
   injuries?: string | null;
   food_restrictions?: string[] | string | null;
   motivation?: string | null;
+  /** Biological sex from coaching intake (used for BMR + Gender tile). */
+  sex?: string | null;
   extra?: {
     goal_detail?: string | null;
     goal_timeframe?: string | null;
@@ -2564,12 +2639,62 @@ export function fetchCohort(params?: {
   return request<CohortOverview>(`/me-cohort${suffix}`, { auth: "coach" });
 }
 
-/** Catch up auto-welcome DMs for recent clients still missing one. */
-export function sendAutoWelcome(): Promise<{ sent: number; client_ids: string[] }> {
-  return request<{ sent: number; client_ids: string[] }>("/me/auto-welcome", {
+/** Catch up join-nurture draft generation for recent clients (never auto-sends). */
+export function sendAutoWelcome(): Promise<{ sent: number; client_ids: string[]; queued?: number }> {
+  return request<{ sent: number; client_ids: string[]; queued?: number }>("/me/auto-welcome", {
     auth: "coach",
     method: "POST",
   });
+}
+
+export interface NurtureDraft {
+  id: string;
+  coach_id: string;
+  client_id: string;
+  kind: string;
+  kind_label?: string | null;
+  sequence_index: number;
+  body: string;
+  status: "pending" | "sent" | "dismissed" | string;
+  focus?: string[];
+  generated_at?: string | null;
+  sent_at?: string | null;
+  client_name?: string | null;
+}
+
+/** Pending personalized join messages waiting for coach approve/send. */
+export function listNurtureDrafts(): Promise<{ drafts: NurtureDraft[] }> {
+  return request<{ drafts: NurtureDraft[] }>("/me/nurture-drafts", { auth: "coach" });
+}
+
+export function sendNurtureDraft(
+  draftId: string,
+  body?: string,
+): Promise<{ draft: NurtureDraft }> {
+  return request<{ draft: NurtureDraft }>(
+    `/nurture-drafts/${encodeURIComponent(draftId)}/send`,
+    {
+      auth: "coach",
+      method: "POST",
+      body: JSON.stringify(body != null ? { body } : {}),
+    },
+  );
+}
+
+export function dismissNurtureDraft(draftId: string): Promise<{ draft: NurtureDraft }> {
+  return request<{ draft: NurtureDraft }>(
+    `/nurture-drafts/${encodeURIComponent(draftId)}/dismiss`,
+    { auth: "coach", method: "POST" },
+  );
+}
+
+export function regenerateNurtureDrafts(
+  clientId: string,
+): Promise<{ drafts: NurtureDraft[] }> {
+  return request<{ drafts: NurtureDraft[] }>(
+    `/clients/${encodeURIComponent(clientId)}/nurture-drafts/regenerate`,
+    { auth: "coach", method: "POST" },
+  );
 }
 
 export async function completeLaunchCalendarTask(taskId: string): Promise<LaunchCalendar> {
@@ -2604,7 +2729,27 @@ export interface CoachLiveSession {
   replay_url?: string | null;
   recording_url?: string | null;
   is_public?: boolean | null;
+  transcript_status?:
+    | "none"
+    | "queued"
+    | "transcribing"
+    | "cleaning"
+    | "ready"
+    | "failed"
+    | string
+    | null;
+  transcript_raw?: string | null;
+  transcript_clean?: string | null;
+  transcript_summary?: string | null;
+  transcript_key_points?: string[] | null;
+  transcript_action_items?: string[] | null;
+  transcript_error?: string | null;
+  transcript_processed_at?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
 }
+
+export type CoachLiveCallNotes = CoachLiveSession;
 
 export interface CoachLiveJoin {
   session_id: string;
@@ -2639,6 +2784,26 @@ export function fetchCurrentCoachLive(): Promise<CoachLiveSession | { status: "n
   return request<CoachLiveSession | { status: "none" }>("/live/current", { auth: "coach" });
 }
 
+/** Announce an upcoming community call clients can see before you go live. */
+export function createCoachLiveSession(input: {
+  title: string;
+  description?: string;
+  scheduled_start_at: string;
+  scheduled_end_at?: string;
+}): Promise<CoachLiveSession> {
+  return request<CoachLiveSession>("/live-sessions", {
+    auth: "coach",
+    method: "POST",
+    body: {
+      title: input.title,
+      description: input.description,
+      scheduled_start_at: input.scheduled_start_at,
+      scheduled_end_at: input.scheduled_end_at,
+      status: "scheduled",
+    },
+  });
+}
+
 export function updateCoachLiveSession(
   sessionId: string,
   patch: {
@@ -2648,6 +2813,8 @@ export function updateCoachLiveSession(
     recording_url?: string;
     join_url?: string;
     status?: string;
+    scheduled_start_at?: string;
+    scheduled_end_at?: string;
   },
 ): Promise<CoachLiveSession> {
   return request<CoachLiveSession>(`/live-sessions/${encodeURIComponent(sessionId)}`, {
@@ -2676,6 +2843,108 @@ export function endCoachLive(sessionId: string): Promise<CoachLiveSession> {
   return request<CoachLiveSession>(`/live-sessions/${encodeURIComponent(sessionId)}/end`, {
     auth: "coach",
     method: "POST",
+  });
+}
+
+export function fetchCoachLiveCallNotes(
+  limit = 30,
+): Promise<{ sessions: CoachLiveCallNotes[] }> {
+  return request<{ sessions: CoachLiveCallNotes[] }>(
+    `/live-call-notes?limit=${encodeURIComponent(String(limit))}`,
+    { auth: "coach" },
+  );
+}
+
+export function fetchCoachLiveSessionNotes(
+  sessionId: string,
+): Promise<CoachLiveCallNotes> {
+  return request<CoachLiveCallNotes>(
+    `/live-sessions/${encodeURIComponent(sessionId)}/notes`,
+    { auth: "coach" },
+  );
+}
+
+/** Upload coach-side live audio; server queues Whisper + LLM cleanup. */
+export async function uploadCoachLiveRecording(
+  sessionId: string,
+  blob: Blob,
+  filename = "live-recording.webm",
+): Promise<{ session_id: string; recording_url: string; transcript_status: string }> {
+  const token = getCoachToken();
+  const form = new FormData();
+  form.append("file", blob, filename);
+  const res = await fetch(
+    coachingRequestUrl(`/live-sessions/${encodeURIComponent(sessionId)}/recording`),
+    {
+      method: "POST",
+      credentials: "include",
+      headers: token ? { "X-Coach-Token": token } : {},
+      body: form,
+    },
+  );
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    let message = `HTTP ${res.status}`;
+    try {
+      message = JSON.parse(text).detail || message;
+    } catch {
+      if (text) message = text;
+    }
+    throw new CoachingApiError(res.status, message);
+  }
+  return (await res.json()) as {
+    session_id: string;
+    recording_url: string;
+    transcript_status: string;
+  };
+}
+
+export function processCoachLiveNotes(
+  sessionId: string,
+): Promise<{ session_id: string; transcript_status: string }> {
+  return request<{ session_id: string; transcript_status: string }>(
+    `/live-sessions/${encodeURIComponent(sessionId)}/process-notes`,
+    { auth: "coach", method: "POST" },
+  );
+}
+
+export interface CoachLiveAttendee {
+  id?: string;
+  role: "host" | "audience" | string;
+  user_id?: string | null;
+  guest_id?: string | null;
+  display_name: string;
+  joined_at?: string | null;
+  left_at?: string | null;
+  watching?: boolean;
+  duration_seconds?: number | null;
+}
+
+export interface CoachLiveAttendeesPayload {
+  session_id: string;
+  status: string;
+  audience_count: number;
+  watching_now: number;
+  attendees: CoachLiveAttendee[];
+}
+
+export function fetchCoachLiveAttendees(
+  sessionId: string,
+): Promise<CoachLiveAttendeesPayload> {
+  return request<CoachLiveAttendeesPayload>(
+    `/live-sessions/${encodeURIComponent(sessionId)}/attendees`,
+    { auth: "coach" },
+  );
+}
+
+export function fetchCoachLiveStats(sessionId: string): Promise<{
+  session_id: string;
+  status: string;
+  audience_count: number;
+  watching_now?: number;
+}> {
+  return request(`/live-sessions/${encodeURIComponent(sessionId)}/stats`, {
+    auth: "coach",
   });
 }
 
@@ -3098,9 +3367,23 @@ export async function unlinkClientProfile(clientId: string): Promise<void> {
   if (!res.ok) throw new CoachingApiError(res.status, "Failed to unlink");
 }
 
+export interface ClientProfilePatch {
+  name?: string;
+  preferred_name?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  status?: string | null;
+  tier?: string | null;
+  goal_statement?: string | null;
+  instagram_handle?: string | null;
+  timezone?: string | null;
+  check_in_interval_days?: number;
+}
+
+/** Patch coach-editable client identity + coaching settings. */
 export function updateClientSettings(
   clientId: string,
-  patch: { check_in_interval_days?: number },
+  patch: ClientProfilePatch,
 ): Promise<{ client: Record<string, unknown> }> {
   return request(`/clients/${encodeURIComponent(clientId)}`, {
     auth: "coach",
@@ -3745,6 +4028,31 @@ export function inviteClientByEmail(input: {
   );
 }
 
+export interface ClientAccessCodeResult {
+  client_id: string;
+  email: string | null;
+  claim_code: string;
+  claim_code_display: string;
+  email_sent: boolean;
+  already_linked: boolean;
+}
+
+/** Mint or reuse an access code for an unlinked roster client. Optionally
+ * email it (and save the address when the roster still has a placeholder). */
+export function issueClientAccessCode(
+  clientId: string,
+  opts?: { email?: string },
+): Promise<ClientAccessCodeResult> {
+  return request<ClientAccessCodeResult>(
+    `/clients/${encodeURIComponent(clientId)}/access-code`,
+    {
+      auth: "coach",
+      method: "POST",
+      body: { email: opts?.email?.trim() || undefined },
+    },
+  );
+}
+
 // ─── Spreadsheet client migrations (roster import wizard) ────────────────
 
 export type MigrationRowStatus =
@@ -3931,12 +4239,30 @@ export function commitClientMigration(jobId: string): Promise<MigrationJob> {
   );
 }
 
-/** Email claim-code invites to imported rows (optionally a subset by row id). */
+export interface MigrationInviteCode {
+  row_id: string;
+  client_id: string;
+  name: string;
+  email: string | null;
+  claim_code: string;
+  claim_code_display: string;
+  email_sent: boolean;
+}
+
+export interface MigrationInviteResult {
+  sent: number;
+  minted: number;
+  skipped: number;
+  invited_rows: number;
+  codes: MigrationInviteCode[];
+}
+
+/** Mint claim codes for imported rows; email when an address exists. */
 export function sendMigrationInvitations(
   jobId: string,
   rowIds?: string[],
-): Promise<{ sent: number; skipped: number; invited_rows: number }> {
-  return request<{ sent: number; skipped: number; invited_rows: number }>(
+): Promise<MigrationInviteResult> {
+  return request<MigrationInviteResult>(
     `/migrations/${encodeURIComponent(jobId)}/invitations`,
     {
       auth: "coach",

@@ -37,6 +37,12 @@ struct WorkoutView: View {
       }
     }
     .onChange(of: snapshot?.currentSetId) { _, _ in seedInputs() }
+    .onChange(of: workout.heartRate) { _, _ in
+      connectivity.sendMetrics(workout.metricsPayload)
+    }
+    .onChange(of: workout.activeCalories) { _, _ in
+      connectivity.sendMetrics(workout.metricsPayload)
+    }
     .confirmationDialog("End this workout?", isPresented: $showingEndConfirmation) {
       Button("Finish workout") { finishWorkout() }
       Button("Discard workout", role: .destructive) { discardWorkout() }
@@ -230,11 +236,22 @@ struct WorkoutView: View {
   }
 
   private func finishWorkout() {
-    guard snapshot != nil else { return }
-    workout.finish()
-    connectivity.send(.workoutFinished, payload: [
+    guard let snapshot else { return }
+    connectivity.sendMetrics(workout.metricsPayload, force: true)
+    var payload: [String: Any] = [
       "occurredAtMs": Date().timeIntervalSince1970 * 1_000,
-    ])
+    ]
+    if workout.averageHeartRate > 0 {
+      payload["averageHeartRateBpm"] = workout.averageHeartRate
+    }
+    if workout.maxHeartRate > 0 {
+      payload["maxHeartRateBpm"] = workout.maxHeartRate
+    }
+    if workout.activeCalories > 0 {
+      payload["activeCaloriesKcal"] = workout.activeCalories
+    }
+    workout.finish(title: snapshot.title)
+    connectivity.send(.workoutFinished, payload: payload)
   }
 
   private func discardWorkout() {

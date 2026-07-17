@@ -6,9 +6,12 @@ final class WatchConnectivityManager: NSObject, ObservableObject {
   @Published private(set) var snapshot: WatchWorkoutSnapshot?
   @Published private(set) var phoneReachable = false
   @Published private(set) var lastError: String?
+  /// Set when the phone clears the active snapshot so the Watch can end HK.
+  @Published private(set) var clearGeneration = 0
 
   private let session = WCSession.default
   private let snapshotDefaultsKey = "fitfo.watch.activeSnapshot"
+  private var lastMetricsSentAt = Date.distantPast
 
   override init() {
     super.init()
@@ -36,6 +39,21 @@ final class WatchConnectivityManager: NSObject, ObservableObject {
     }
   }
 
+  /// Live HR/calories for the phone UI. Best-effort only — never queued durably.
+  func sendMetrics(_ payload: [String: Any], force: Bool = false) {
+    guard let snapshot, session.isReachable else { return }
+    let now = Date()
+    if !force, now.timeIntervalSince(lastMetricsSentAt) < 2 { return }
+    lastMetricsSentAt = now
+    var body = payload
+    body["sessionId"] = snapshot.sessionId
+    session.sendMessage(
+      ["kind": "metrics", "metrics": body],
+      replyHandler: nil,
+      errorHandler: { _ in }
+    )
+  }
+
   private func queueDurable(_ message: [String: Any], after error: Error) {
     session.transferUserInfo(message)
     Task { @MainActor in
@@ -50,6 +68,7 @@ final class WatchConnectivityManager: NSObject, ObservableObject {
       if clearedSessionId == nil || clearedSessionId == snapshot?.sessionId {
         snapshot = nil
         UserDefaults.standard.removeObject(forKey: snapshotDefaultsKey)
+        clearGeneration += 1
       }
       return
     }

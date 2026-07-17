@@ -1,6 +1,6 @@
 /** Coach playbook — personal welcome is sent automatically in chat. */
 
-export const PERSONAL_WELCOME_HEADLINE = "New clients get welcomed automatically";
+export const PERSONAL_WELCOME_HEADLINE = "New clients get personalized welcome drafts";
 
 export const PERSONAL_WELCOME_NOTE =
   "When someone joins, they get a personal welcome in chat — no copy/paste needed.";

@@ -248,18 +248,21 @@ export function CheckoutSuccess({
           className="mt-5 text-[24px] font-bold tracking-[-0.03em] text-text-primary"
           style={{ fontFamily: "var(--font-display)" }}
         >
-          You&apos;re locked in
+          {depositLabel ? "You're in — get started" : "You're locked in"}
         </h1>
         <p className="mt-3 text-[15px] leading-relaxed text-text-secondary">
-          Your spot with {brandName} is reserved
           {depositLabel ? (
             <>
-              . We charged a {depositLabel} deposit today
-              {launchWhen ? `, and your founding rate starts ${launchWhen}` : ""}.
+              Early access with {brandName} is unlocked. We charged a {depositLabel}{" "}
+              deposit today
+              {launchWhen
+                ? `, and full coaching starts ${launchWhen}`
+                : ""}.
             </>
           ) : (
             <>
-              . Your card is saved at the founding rate
+              Your spot with {brandName} is reserved. Your card is saved at the
+              founding rate
               {launchWhen ? ` and you won't be charged until ${launchWhen}` : ""}.
             </>
           )}
@@ -267,11 +270,18 @@ export function CheckoutSuccess({
         {accessCode ? (
           <div className="mt-6 rounded-2xl border border-primary/30 bg-primary/5 p-5 text-left">
             <p className="text-[12px] font-semibold uppercase tracking-[0.14em] text-text-muted">
-              Join the presale lounge
+              Get in now
             </p>
             <p className="mt-2 text-[13px] leading-relaxed text-text-secondary">
-              Open FitFo now to meet other founding members. Your full coaching program
-              unlocks{launchWhen ? ` on ${launchWhen}` : " at launch"}.
+              {depositLabel
+                ? `Use your access code in FitFo to get started today. Meet other founding members now${
+                    launchWhen
+                      ? ` — full coaching unlocks ${launchWhen}.`
+                      : "."
+                  }`
+                : `Open FitFo now to meet other founding members. Your full coaching program unlocks${
+                    launchWhen ? ` on ${launchWhen}` : " at launch"
+                  }.`}
             </p>
             <p className="mt-4 select-all font-mono text-[24px] font-bold tracking-[0.16em] text-text-primary">
               {accessCode}
@@ -280,7 +290,7 @@ export function CheckoutSuccess({
               href={buildRedeemAppUrl(accessCode)}
               className="mt-4 inline-flex h-11 w-full items-center justify-center rounded-full bg-primary px-6 text-[14px] font-semibold text-black"
             >
-              Claim in the FitFo app
+              Get started in FitFo
             </a>
           </div>
         ) : null}
@@ -289,9 +299,14 @@ export function CheckoutSuccess({
             What happens next
           </p>
           <ol className="mt-3 space-y-2.5 text-[13px] leading-relaxed text-text-secondary">
-            <li>1. We&apos;ll email you a confirmation with your access code.</li>
             <li>
-              2. Join the presale lounge in FitFo and meet other founding members.
+              1.{" "}
+              {accessCode
+                ? "We emailed your access code — open FitFo and enter it to get in now."
+                : "We'll email you a confirmation with your access code."}
+            </li>
+            <li>
+              2. Get started in early access and meet other founding members.
             </li>
             <li>
               3. When coaching opens

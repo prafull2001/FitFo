@@ -114,6 +114,7 @@ class ScheduleProgramRequest(BaseModel):
 
 class ClaimRequest(BaseModel):
     code: str = Field(..., min_length=4, max_length=24)
+    invite_code: Optional[str] = Field(default=None, max_length=24)
 
 
 class CheckinRequest(BaseModel):
@@ -161,6 +162,11 @@ class CancelSubscriptionRequest(BaseModel):
 
 
 class ReactivateSubscriptionRequest(BaseModel):
+    entitlement_id: Optional[str] = None
+    coach_id: Optional[str] = None
+
+
+class RetentionOfferRequest(BaseModel):
     entitlement_id: Optional[str] = None
     coach_id: Optional[str] = None
 
@@ -265,7 +271,9 @@ def claim_coaching(
 ) -> Dict[str, Any]:
     """Redeem a coaching claim code to link this account to the coach + offer."""
     try:
-        return coaching_client.claim_entitlement(profile_id, body.code)
+        return coaching_client.claim_entitlement(
+            profile_id, body.code, invite_code=body.invite_code
+        )
     except ValueError:
         raise HTTPException(status_code=400, detail="code_required")
     except LookupError:
@@ -589,9 +597,7 @@ def get_nutrition(
 ) -> Dict[str, Any]:
     """Daily targets, today's logged meals + totals, and any weekly meal plan."""
     try:
-        client = coaching_client.get_client_by_profile(profile_id)
-        if not client:
-            raise HTTPException(status_code=403, detail="not_linked")
+        client = _require_linked_client(profile_id)
         return coaching_nutrition_service.get_client_nutrition(str(client["id"]), on_date=on_date)
     except HTTPException:
         raise
@@ -608,9 +614,7 @@ def log_nutrition(
 ) -> Dict[str, Any]:
     """Record a food/meal entry for the day."""
     try:
-        client = coaching_client.get_client_by_profile(profile_id)
-        if not client:
-            raise HTTPException(status_code=403, detail="not_linked")
+        client = _require_linked_client(profile_id)
         entry = coaching_nutrition_service.log_meal(
             str(client["id"]), body.model_dump(exclude_none=True)
         )
@@ -634,9 +638,7 @@ def log_nutrition_batch(
 ) -> Dict[str, Any]:
     """Record many food entries in one request (multi-item meals / copy yesterday)."""
     try:
-        client = coaching_client.get_client_by_profile(profile_id)
-        if not client:
-            raise HTTPException(status_code=403, detail="not_linked")
+        client = _require_linked_client(profile_id)
         logs = coaching_nutrition_service.log_meals_batch(
             str(client["id"]),
             [entry.model_dump(exclude_none=True) for entry in body.entries],
@@ -660,9 +662,7 @@ def update_nutrition_log(
 ) -> Dict[str, Any]:
     """Update one of the caller's logged meals in place."""
     try:
-        client = coaching_client.get_client_by_profile(profile_id)
-        if not client:
-            raise HTTPException(status_code=403, detail="not_linked")
+        client = _require_linked_client(profile_id)
         entry = coaching_nutrition_service.update_log(
             str(client["id"]), log_id, body.model_dump(exclude_none=True)
         )
@@ -684,9 +684,7 @@ def delete_nutrition_log(
 ) -> Dict[str, Any]:
     """Delete one of the caller's logged meals."""
     try:
-        client = coaching_client.get_client_by_profile(profile_id)
-        if not client:
-            raise HTTPException(status_code=403, detail="not_linked")
+        client = _require_linked_client(profile_id)
         deleted = coaching_nutrition_service.delete_log(str(client["id"]), log_id)
         if not deleted:
             raise HTTPException(status_code=404, detail="log_not_found")
@@ -782,9 +780,7 @@ def update_nutrition_targets(
     profile_id: str = Depends(require_profile_id),
 ) -> Dict[str, Any]:
     try:
-        client = coaching_client.get_client_by_profile(profile_id)
-        if not client:
-            raise HTTPException(status_code=403, detail="not_linked")
+        client = _require_linked_client(profile_id)
         targets = coaching_nutrition_service.update_targets(
             str(client["id"]), body.model_dump(exclude_none=True)
         )
@@ -798,9 +794,9 @@ def update_nutrition_targets(
 
 
 def _require_linked_client(profile_id: str) -> Dict[str, Any]:
-    """Nutrition features are for coaching clients only — not the general app."""
+    """Nutrition for coaching members, or FitFo Pro self-serve Fuel access."""
     try:
-        client = coaching_client.get_client_by_profile(profile_id)
+        client = coaching_client.ensure_nutrition_client_for_profile(profile_id)
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     if not client:
@@ -848,9 +844,7 @@ def log_nutrition_water(
     profile_id: str = Depends(require_profile_id),
 ) -> Dict[str, Any]:
     try:
-        client = coaching_client.get_client_by_profile(profile_id)
-        if not client:
-            raise HTTPException(status_code=403, detail="not_linked")
+        client = _require_linked_client(profile_id)
         water = coaching_nutrition_service.add_water(
             str(client["id"]),
             glasses_delta=body.glasses_delta,
@@ -871,9 +865,7 @@ def sync_nutrition_steps(
     profile_id: str = Depends(require_profile_id),
 ) -> Dict[str, Any]:
     try:
-        client = coaching_client.get_client_by_profile(profile_id)
-        if not client:
-            raise HTTPException(status_code=403, detail="not_linked")
+        client = _require_linked_client(profile_id)
         steps = coaching_nutrition_service.sync_steps(
             str(client["id"]),
             body.steps,
@@ -895,9 +887,7 @@ async def nutrition_ai_assist(
     profile_id: str = Depends(require_profile_id),
 ) -> Dict[str, Any]:
     try:
-        client = coaching_client.get_client_by_profile(profile_id)
-        if not client:
-            raise HTTPException(status_code=403, detail="not_linked")
+        client = _require_linked_client(profile_id)
         client_id = str(client["id"])
         context = coaching_nutrition_service.build_ai_context(client_id)
         mode = (body.mode or "ask").strip().lower()
@@ -1033,9 +1023,7 @@ def generate_nutrition_meal_plan(
 ) -> Dict[str, Any]:
     """Kick off (best-effort) weekly meal-plan generation via fitfo-planner."""
     try:
-        client = coaching_client.get_client_by_profile(profile_id)
-        if not client:
-            raise HTTPException(status_code=403, detail="not_linked")
+        client = _require_linked_client(profile_id)
         client_id = str(client["id"])
         result = coaching_nutrition_service.generate_meal_plan(client_id)
         if result.get("status") == "local":
@@ -1325,6 +1313,60 @@ def reactivate_my_subscription(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Could not reactivate subscription: {exc}") from exc
+
+
+@router.post("/subscription/retention-offer")
+def accept_retention_offer(
+    body: RetentionOfferRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    """Stay subscribed with 50% off the next coaching invoice (cancel retention)."""
+    try:
+        return coaching_subscription.apply_retention_discount(
+            profile_id,
+            entitlement_id=body.entitlement_id,
+            coach_id=body.coach_id,
+        )
+    except AmbiguousSubscriptionError:
+        raise HTTPException(status_code=409, detail="multiple_subscriptions")
+    except LookupError:
+        raise HTTPException(status_code=409, detail="no_subscription")
+    except StripeNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502, detail=f"Could not apply retention offer: {exc}"
+        ) from exc
+
+
+@router.get("/community-invite")
+def get_community_invite(
+    coach_id: str = Query(..., min_length=1),
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    """Shareable community invite — friends join, you get 50% off next month."""
+    from app.services import coaching_community_invites
+
+    try:
+        # Retry any stuck rewards if this member now has a Stripe subscription.
+        coaching_community_invites.retry_pending_rewards_for_profile(profile_id)
+        invite = coaching_community_invites.get_or_create_invite(
+            profile_id, coach_id=coach_id
+        )
+        invite["referrals"] = coaching_community_invites.list_my_referrals(
+            profile_id, coach_id=coach_id
+        )
+        return invite
+    except coaching_community_invites.CommunityInviteError as exc:
+        raise HTTPException(status_code=400, detail=exc.code) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502, detail=f"Could not load community invite: {exc}"
+        ) from exc
 
 
 @router.post("/testimonials", status_code=201)

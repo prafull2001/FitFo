@@ -109,10 +109,6 @@ export function ClientsPanel({
 
   return (
     <div className="mx-auto w-full max-w-[1360px] pb-16">
-      <p className="mb-4 text-[13.5px]" style={{ color: DASHBOARD.textMuted }}>
-        Who&apos;s doing well, who&apos;s struggling, and what to do next — sorted by urgency.
-      </p>
-
       {hasMoreClients ? (
         <p className="mb-3 text-[12px]" style={{ color: DASHBOARD.textFaint }}>
           Counts reflect loaded clients ({clients.length} of {totalClients})

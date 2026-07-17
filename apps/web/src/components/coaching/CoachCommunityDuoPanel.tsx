@@ -8,6 +8,7 @@ import {
   declineCommunityInvite,
   fetchMyCommunityInvites,
   fetchMyStorefrontDuo,
+  fetchPartnerPickCoaches,
   fetchPublicCoaches,
   leaveCommunityMembership,
   saveMyStorefrontDuo,
@@ -103,12 +104,26 @@ export function CoachCommunityDuoPanel({
     setLoading(true);
     setError(null);
     try {
-      const [coaches, mine, myInvites] = await Promise.all([
-        fetchPublicCoaches(),
+      const [mine, myInvites, partnerPick] = await Promise.all([
         fetchMyStorefrontDuo(),
         fetchMyCommunityInvites(),
+        fetchPartnerPickCoaches().catch(() => [] as PublicCoachListItem[]),
       ]);
-      setRoster(coaches.filter((c) => c.id !== coach.id));
+      // Prefer /me/duo.partner_candidates (includes test + duo partners). Fall
+      // back to /me/partner-coaches, then Discover public list on older APIs.
+      const fromDuo = mine.partnerCandidates ?? [];
+      let nextRoster =
+        fromDuo.length > 0
+          ? fromDuo
+          : partnerPick.length > 0
+            ? partnerPick
+            : [];
+      if (nextRoster.length === 0) {
+        nextRoster = (await fetchPublicCoaches().catch(() => [])).filter(
+          (c) => c.id !== coach.id,
+        );
+      }
+      setRoster(nextRoster);
       setInvites(myInvites.filter((i) => i.owner_id !== coach.id));
       setPartnerOf(mine.partnerOf ?? null);
       const duo = mine.duo;
@@ -303,7 +318,7 @@ export function CoachCommunityDuoPanel({
           {partners.length ? "No more coaches to add." : "No other coaches found."}
         </p>
       ) : (
-        <div className="mt-2 max-h-44 space-y-1.5 overflow-y-auto pr-1">
+        <div className="mt-2 max-h-72 space-y-1.5 overflow-y-auto pr-1">
           {filtered.map((c) => (
             <button
               key={c.id}
@@ -327,8 +342,15 @@ export function CoachCommunityDuoPanel({
                 )}
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-semibold text-text-primary">
-                  {c.brand_name || c.name}
+                <span className="flex items-center gap-1.5">
+                  <span className="block truncate text-sm font-semibold text-text-primary">
+                    {c.brand_name || c.name}
+                  </span>
+                  {c.listed_in_discover === false ? (
+                    <span className="shrink-0 rounded border border-amber-500/30 bg-amber-500/10 px-1 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-amber-300">
+                      Test
+                    </span>
+                  ) : null}
                 </span>
                 <span className="block truncate text-xs text-text-muted">
                   {c.handle ? `@${c.handle}` : c.specialty || ""}
