@@ -320,12 +320,13 @@ export async function coachLogin(
 /** The coach dashboard hydrator — coach + enriched client roster + stats. */
 export function getCohort(
   token: string,
-  opts?: { limit?: number; offset?: number; q?: string },
+  opts?: { limit?: number; offset?: number; q?: string; with_leads?: boolean },
 ): Promise<CohortOverview> {
   const params = new URLSearchParams();
   if (opts?.q?.trim()) params.set("q", opts.q.trim());
   if (opts?.limit != null && opts.limit > 0) params.set("limit", String(opts.limit));
   if (opts?.offset != null && opts.offset > 0) params.set("offset", String(opts.offset));
+  if (opts?.with_leads === false) params.set("with_leads", "false");
   const suffix = params.toString() ? `?${params.toString()}` : "";
   return coachRequest<CohortOverview>(`/me-cohort${suffix}`, { token });
 }

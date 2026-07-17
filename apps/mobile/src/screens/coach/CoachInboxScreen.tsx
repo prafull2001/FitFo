@@ -38,11 +38,16 @@ const ROOM_TYPE_ORDER: Record<CoachChatRoom["room_type"], number> = {
 
 function sortRooms(rooms: CoachChatRoom[]): CoachChatRoom[] {
   return [...rooms].sort((a, b) => {
-    const orderDiff = (ROOM_TYPE_ORDER[a.room_type] ?? 99) - (ROOM_TYPE_ORDER[b.room_type] ?? 99);
+    const orderDiff =
+      (ROOM_TYPE_ORDER[a.room_type] ?? 99) - (ROOM_TYPE_ORDER[b.room_type] ?? 99);
     if (orderDiff !== 0) return orderDiff;
-    return a.name.localeCompare(b.name);
+    return String(a.name || "").localeCompare(String(b.name || ""));
   });
 }
+
+/** Page size for inbox roster — unpaginated me-cohort times out on large lists. */
+const INBOX_PAGE_SIZE = 100;
+const INBOX_MAX_PAGES = 50;
 
 function roomIcon(roomType: CoachChatRoom["room_type"]): IoniconName {
   if (roomType === "announcement") return "megaphone-outline";
@@ -101,25 +106,57 @@ export function CoachInboxScreen({
         setLoading(true);
       }
       setError(null);
+
+      // Rooms/config first so the inbox isn't blocked by a heavy roster call.
+      const [chatConfig, chatRooms] = await Promise.all([
+        fetchCoachChatConfig(session.token).catch(() => ({
+          enabled: false,
+          can_create_rooms: false,
+        })),
+        listCoachChatRooms(session.token).catch(() => ({ rooms: [] as CoachChatRoom[] })),
+      ]);
+      setChatEnabled(chatConfig.enabled);
+      const shared = (chatRooms.rooms ?? []).filter(
+        (r) => r.room_type !== "private" && !r.archived_at,
+      );
+      setRooms(sortRooms(shared));
+      hasLoadedOnce.current = true;
+      setLoading(false);
+
+      // Page the roster like web inbox — a single unpaginated me-cohort often
+      // times out on Jacob/Nuno-scale lists and left this screen stuck/empty.
       try {
-        const [cohort, chatConfig, chatRooms] = await Promise.all([
-          getCohort(session.token),
-          fetchCoachChatConfig(session.token).catch(() => ({ enabled: false, can_create_rooms: false })),
-          listCoachChatRooms(session.token).catch(() => ({ rooms: [] as CoachChatRoom[] })),
-        ]);
-        setClients(cohort.clients ?? []);
-        setChatEnabled(chatConfig.enabled);
-        // Shared rooms may not have a Whop channel yet (it's provisioned lazily
-        // on first open), so don't require whop_channel_id here.
-        const shared = (chatRooms.rooms ?? []).filter(
-          (r) => r.room_type !== "private" && !r.archived_at,
-        );
-        setRooms(sortRooms(shared));
+        const merged: CohortClient[] = [];
+        const seen = new Set<string>();
+        let offset = 0;
+        let hasMore = true;
+        let page = 0;
+        while (hasMore && page < INBOX_MAX_PAGES) {
+          page += 1;
+          const cohort = await getCohort(session.token, {
+            limit: INBOX_PAGE_SIZE,
+            offset,
+            with_leads: false,
+          });
+          for (const client of cohort.clients ?? []) {
+            if (seen.has(client.id)) continue;
+            seen.add(client.id);
+            merged.push(client);
+          }
+          hasMore = Boolean(cohort.clients_pagination?.has_more);
+          offset = merged.length;
+          if ((cohort.clients?.length ?? 0) < INBOX_PAGE_SIZE) {
+            hasMore = false;
+          }
+          // Paint progressively so DMs appear without waiting for every page.
+          setClients([...merged]);
+        }
       } catch (err) {
-        setError(err instanceof CoachApiError ? err.message : "Couldn't load messages.");
+        // Keep community rooms visible if the roster page fails.
+        if (shared.length === 0) {
+          setError(err instanceof CoachApiError ? err.message : "Couldn't load messages.");
+        }
       } finally {
-        hasLoadedOnce.current = true;
-        setLoading(false);
         setRefreshing(false);
       }
     },

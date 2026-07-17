@@ -343,19 +343,8 @@ def notify_new_chat_message(
         )
         return
 
-    # General / Ask: same community fan-out, still respects per-channel mute.
-    for profile_id in _community_member_profile_ids(
-        coach_id, exclude_profile_id=sender_profile_id
-    ):
-        _push_to_profile(
-            profile_id,
-            title=title,
-            body=body,
-            coach_id=coach_id,
-            chat_kind=kind,
-            message_id=message_id,
-        )
-
+    # General / Ask (community chat): no member fan-out pushes — too noisy.
+    # Only notify the coach when a member posts so questions still surface.
     if not sender_is_coach:
         coach_profile_id = _coach_profile_id(coach_id)
         if coach_profile_id and str(coach_profile_id) != str(sender_profile_id or ""):

@@ -1968,7 +1968,7 @@ export function SavedWorkoutsScreen({
                   pressed ? styles.bentoPressed : null,
                 ]}
               >
-                <Ionicons color={theme.colors.textPrimary} name="settings-outline" size={19} />
+                <Ionicons color={theme.colors.textPrimary} name="settings-outline" size={22} />
               </Pressable>
             ) : null}
             {onOpenNotifications ? (
@@ -1989,7 +1989,7 @@ export function SavedWorkoutsScreen({
                 pressed ? styles.bentoPressed : null,
               ]}
             >
-              <Ionicons color={theme.colors.primaryBright} name="add" size={20} />
+              <Ionicons color={theme.colors.primaryBright} name="add" size={24} />
             </Pressable>
           </View>
         </View>
@@ -2333,13 +2333,13 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     headerActions: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 6,
+      gap: 8,
       paddingTop: 0,
     },
     headerIconButton: {
-      width: 34,
-      height: 34,
-      borderRadius: 10,
+      width: 42,
+      height: 42,
+      borderRadius: 12,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: theme.colors.surface,
@@ -2351,9 +2351,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       ...theme.shadows.softCard,
     },
     headerScheduleButton: {
-      width: 34,
-      height: 34,
-      borderRadius: 10,
+      width: 42,
+      height: 42,
+      borderRadius: 12,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor:

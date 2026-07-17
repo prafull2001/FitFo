@@ -137,6 +137,56 @@ class AnnouncementPushTests(unittest.TestCase):
 
         self.assertEqual(ids, ["prof-a"])
 
+    def test_general_does_not_fan_out_to_community(self):
+        from app.services import coaching_chat_notifications as svc
+
+        db = FakeSupabase(
+            {
+                "coaching_coaches": [
+                    {
+                        "id": "coach-1",
+                        "name": "Coach",
+                        "brand_name": "Coach",
+                        "profile_id": "prof-coach",
+                    }
+                ],
+                "coaching_clients": [
+                    {
+                        "id": "c1",
+                        "coach_id": "coach-1",
+                        "profile_id": "prof-a",
+                        "status": "active",
+                    }
+                ],
+            }
+        )
+        sent: list[dict] = []
+
+        with patch(
+            "app.services.coaching_chat_notifications.get_coaching_supabase",
+            return_value=db,
+        ), patch(
+            "app.services.coaching_public.community_member_coach_ids",
+            return_value=["coach-1"],
+        ), patch.object(
+            svc,
+            "_push_to_profile",
+            side_effect=lambda *a, **k: sent.append(k or {}),
+        ), patch.object(
+            svc,
+            "_push_announcement_to_community",
+            side_effect=AssertionError("should not fan out general"),
+        ):
+            svc.notify_new_chat_message(
+                coach_id="coach-1",
+                chat_kind="general",
+                author_name="Coach",
+                content="hey everyone",
+                sender_is_coach=True,
+            )
+
+        self.assertEqual(sent, [])
+
 
 if __name__ == "__main__":
     unittest.main()

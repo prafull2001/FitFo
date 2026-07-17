@@ -37,7 +37,7 @@ export function NotificationBellButton({
       <Ionicons
         color={theme.colors.textPrimary}
         name="notifications-outline"
-        size={compact ? 19 : 22}
+        size={compact ? 22 : 24}
       />
       {badgeLabel ? (
         <View style={styles.badge}>
@@ -53,9 +53,9 @@ export function NotificationBellButton({
 const createStyles = (theme: ReturnType<typeof getTheme>, compact: boolean) =>
   StyleSheet.create({
     button: {
-      width: compact ? 34 : 40,
-      height: compact ? 34 : 40,
-      borderRadius: compact ? 10 : 12,
+      width: compact ? 42 : 44,
+      height: compact ? 42 : 44,
+      borderRadius: compact ? 12 : 13,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: theme.colors.surface,
@@ -71,10 +71,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>, compact: boolean) =>
     },
     badge: {
       position: "absolute",
-      top: compact ? 4 : 6,
-      right: compact ? 4 : 6,
-      width: compact ? 12 : 14,
-      height: compact ? 12 : 14,
+      top: compact ? 5 : 6,
+      right: compact ? 5 : 6,
+      width: compact ? 13 : 14,
+      height: compact ? 13 : 14,
       borderRadius: 999,
       // Surface-colored ring separates the dot from the bell glyph so the
       // orange reads clearly against either theme.
@@ -83,8 +83,8 @@ const createStyles = (theme: ReturnType<typeof getTheme>, compact: boolean) =>
       justifyContent: "center",
     },
     badgeInner: {
-      width: compact ? 8 : 10,
-      height: compact ? 8 : 10,
+      width: compact ? 9 : 10,
+      height: compact ? 9 : 10,
       borderRadius: 999,
       backgroundColor: theme.colors.primary,
     },
