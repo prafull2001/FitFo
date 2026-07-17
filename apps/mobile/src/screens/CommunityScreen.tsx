@@ -18,7 +18,6 @@ import {
   FitFoModal,
   useScreenTopInset,
   useScreenBottomInset,
-  useScreenInsets,
 } from "../lib/appInsets";
 import { largestCoachCommunityName } from "../lib/coachDiscoverUtils";
 import {
@@ -238,11 +237,11 @@ export function CommunityScreen({
     <View
       style={[
         styles.screen,
-        { paddingTop: screenTopInset, paddingBottom: screenBottomInset },
+        { paddingBottom: screenBottomInset },
       ]}
     >
-      {/* Header */}
-      <View style={[styles.header, { paddingTop: Math.max(insets.top, 12) }]}>
+      {/* Header — single status-bar inset (modal uses reserveSystemChrome={false}). */}
+      <View style={[styles.header, { paddingTop: screenTopInset }]}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Close community"
@@ -714,7 +713,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flexDirection: "row",
       alignItems: "center",
       paddingHorizontal: 8,
-      paddingBottom: 6,
       paddingBottom: 4,
     },
     headerBtn: {
