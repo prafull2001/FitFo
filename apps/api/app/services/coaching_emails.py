@@ -180,39 +180,74 @@ def _email_avatar_group(
 
 
 def _fitfo_cta(href: str, label: str) -> str:
+    """Full-width CTA button (table-safe; nest only inside a cell, never as a sibling <tr>)."""
     url = _html.escape(href, quote=True)
     text = _html.escape(label)
+    # Bulletproof button: bgcolor + full-width <a> so Gmail/Outlook don't shrink to content.
     return f"""
-        <tr><td style="padding:36px 32px 0 32px;">
-          <a href="{url}" style="display:inline-block;background:{_BRAND_ORANGE};color:{_BRAND_CTA_TEXT};
-             text-decoration:none;font-weight:800;font-size:15px;padding:14px 28px;
-             border-radius:999px;letter-spacing:-0.2px;">{text}</a>
-        </td></tr>"""
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
+               style="width:100%;border-collapse:collapse;">
+          <tr>
+            <td align="center" bgcolor="{_BRAND_ORANGE}"
+                style="background:{_BRAND_ORANGE};border-radius:14px;padding:0;">
+              <a href="{url}"
+                 style="display:block;width:100%;box-sizing:border-box;text-align:center;
+                        background:{_BRAND_ORANGE};color:{_BRAND_CTA_TEXT};text-decoration:none;
+                        font-weight:800;font-size:17px;line-height:1.25;padding:18px 28px;
+                        border-radius:14px;letter-spacing:-0.2px;">{text}</a>
+            </td>
+          </tr>
+        </table>"""
 
 
 def _fitfo_body_paragraph(text: str) -> str:
     return (
-        f'<p style="margin:14px 0 0 0;font-size:15px;line-height:1.65;color:{_BRAND_TEXT_SECONDARY};">'
+        f'<p style="margin:16px 0 0 0;font-size:15px;line-height:1.65;color:{_BRAND_TEXT_SECONDARY};">'
         f"{text}</p>"
     )
 
 
 def _fitfo_body_html(html_fragment: str) -> str:
     return (
-        f'<div style="margin:14px 0 0 0;font-size:15px;line-height:1.65;color:{_BRAND_TEXT_SECONDARY};">'
-        f"{html_fragment}</div>"
+        f'<p style="margin:16px 0 0 0;font-size:15px;line-height:1.65;color:{_BRAND_TEXT_SECONDARY};">'
+        f"{html_fragment}</p>"
     )
+
+
+def _fitfo_code_card(code: str, *, label: str = "Your access code") -> str:
+    safe_code = _html.escape(code)
+    safe_label = _html.escape(label)
+    return f"""
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
+               style="margin:24px 0 0 0;border-collapse:collapse;">
+          <tr>
+            <td style="padding:18px 20px;border-radius:14px;background:rgba(255,90,20,0.10);
+                       border:1px solid rgba(255,90,20,0.28);">
+              <p style="margin:0 0 8px 0;font-size:11px;font-weight:800;letter-spacing:0.14em;
+                        text-transform:uppercase;color:{_BRAND_ORANGE_BRIGHT};">{safe_label}</p>
+              <p style="margin:0;font-family:SFMono-Regular,Menlo,Consolas,monospace;font-size:26px;
+                        line-height:1.2;font-weight:800;letter-spacing:0.14em;color:{_BRAND_TEXT};">
+                {safe_code}
+              </p>
+            </td>
+          </tr>
+        </table>"""
 
 
 def _fitfo_footer(footer_text: str) -> str:
     safe = _html.escape(footer_text)
     footer_logo_url = f"{_BRAND_SITE}/fitfo-email-footer.png"
-    logo = _email_img(footer_logo_url, alt="FitFo", width=76)
+    logo = _email_img(footer_logo_url, alt="FitFo", width=96)
     return f"""
-        <tr><td style="padding:28px 32px 28px 32px;border-top:1px solid {_BRAND_CARD_BORDER};">
-          <div style="margin:0 0 10px 0;">{logo}</div>
-          <p style="margin:0;font-size:12px;line-height:1.6;color:{_BRAND_TEXT_MUTED};">{safe}</p>
-        </td></tr>"""
+        <tr>
+          <td align="center" style="padding:28px 32px 32px 32px;border-top:1px solid {_BRAND_CARD_BORDER};">
+            <table role="presentation" cellpadding="0" cellspacing="0" align="center"
+                   style="margin:0 auto 14px auto;border-collapse:collapse;">
+              <tr><td align="center" style="padding:0;">{logo}</td></tr>
+            </table>
+            <p style="margin:0;font-size:12px;line-height:1.6;color:{_BRAND_TEXT_MUTED};text-align:center;">{safe}</p>
+          </td>
+        </tr>"""
 
 
 def _fitfo_email_shell(
@@ -227,10 +262,14 @@ def _fitfo_email_shell(
 ) -> str:
     eyebrow_esc = _html.escape(eyebrow)
     title_esc = _html.escape(title)
-    cta_block = _fitfo_cta(cta_href, cta_label) if cta_href and cta_label else ""
-    body_bottom_pad = "20px" if cta_block else "0"
+    cta_inner = _fitfo_cta(cta_href, cta_label) if cta_href and cta_label else ""
+    cta_block = (
+        f'<tr><td style="padding:28px 32px 0 32px;">{cta_inner}</td></tr>'
+        if cta_inner
+        else ""
+    )
     post_cta_block = (
-        f'<tr><td style="padding:24px 32px 8px 32px;">{post_cta_html}</td></tr>'
+        f'<tr><td style="padding:18px 32px 0 32px;">{post_cta_html}</td></tr>'
         if post_cta_html
         else ""
     )
@@ -244,18 +283,18 @@ def _fitfo_email_shell(
   <meta name="supported-color-schemes" content="dark"/>
 </head>
 <body style="margin:0;padding:0;background:{_BRAND_BG};font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:{_BRAND_BG};padding:40px 16px;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:{_BRAND_BG};padding:28px 16px;">
     <tr><td align="center">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
-             style="max-width:520px;background:{_BRAND_CARD};border-radius:20px;overflow:hidden;border:1px solid {_BRAND_CARD_BORDER};">
+             style="width:100%;max-width:560px;background:{_BRAND_CARD};border-radius:20px;overflow:hidden;border:1px solid {_BRAND_CARD_BORDER};">
         <tr><td style="height:4px;background:linear-gradient(90deg,{_BRAND_ORANGE},{_BRAND_ORANGE_BRIGHT});font-size:0;line-height:0;">&nbsp;</td></tr>
         <tr><td align="center" style="padding:32px 32px 0 32px;">
           {_LOGO_IMG}
         </td></tr>
-        <tr><td style="padding:20px 32px {body_bottom_pad} 32px;">
+        <tr><td style="padding:22px 32px 4px 32px;">
           <p style="margin:0;font-size:11px;font-weight:700;letter-spacing:0.18em;
                     text-transform:uppercase;color:{_BRAND_ORANGE_BRIGHT};">{eyebrow_esc}</p>
-          <h1 style="margin:10px 0 0 0;font-size:26px;line-height:1.2;font-weight:800;letter-spacing:-0.03em;color:{_BRAND_TEXT};">
+          <h1 style="margin:10px 0 0 0;font-size:28px;line-height:1.2;font-weight:800;letter-spacing:-0.03em;color:{_BRAND_TEXT};">
             {title_esc}
           </h1>
           {body_html}
@@ -708,25 +747,20 @@ def send_reservation_confirmation(
             f"{charge_line}, and your full coaching program unlocks the moment that payment goes through."
         )
 
-    code_block = ""
     cleaned_code = (access_code or "").strip()
+    redeem_url = (
+        f"{_BRAND_SITE}/app/redeem?code={quote(cleaned_code)}" if cleaned_code else None
+    )
+    code_block = ""
     if cleaned_code:
-        redeem_url = f"{_BRAND_SITE}/app/redeem?code={quote(cleaned_code)}"
-        code_esc = _html.escape(cleaned_code)
         code_block = (
             _fitfo_body_html(
                 "<strong style=\"color:"
                 + _BRAND_TEXT
-                + ';">Get early access now</strong> — enter your code in FitFo, '
-                "get in, and get started with other founding members today."
+                + ';">Get early access now.</strong> Enter your code in FitFo, '
+                "get in, and start with other founding members today."
             )
-            + _fitfo_body_html(
-                f'Your access code: <strong style="font-family:monospace;letter-spacing:0.12em;color:{_BRAND_TEXT};">{code_esc}</strong>'
-            )
-            + _fitfo_cta(redeem_url, "Get started in FitFo")
-            + _fitfo_body_html(
-                "Or open the FitFo app, go to <strong>Coaching</strong>, and enter your code."
-            )
+            + _fitfo_code_card(cleaned_code)
         )
 
     html = _fitfo_email_shell(
@@ -743,6 +777,13 @@ def send_reservation_confirmation(
             )
             + charge_html
             + code_block
+        ),
+        cta_href=redeem_url or _BRAND_APP_URL,
+        cta_label="Get started in FitFo",
+        post_cta_html=(
+            _fitfo_body_html(
+                "Or open the FitFo app, go to <strong>Coaching</strong>, and enter your code."
+            )
             + _fitfo_body_html(
                 "Need to cancel? You can cancel anytime before launch by emailing "
                 f'<a href="mailto:support@fitfo.app" style="color:{_BRAND_ORANGE_BRIGHT};text-decoration:none;">support@fitfo.app</a>.'
@@ -754,7 +795,7 @@ def send_reservation_confirmation(
     try:
         email_send.send_email(
             to=buyer_email,
-            subject=f"Early access — get in now with {coach_label}",
+            subject=f"Early access: get in now with {coach_label}",
             html=html,
             from_email=(coach.get("from_email") or None),
         )
