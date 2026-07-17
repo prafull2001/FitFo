@@ -69,6 +69,12 @@ class AdminUserStreakTests(unittest.TestCase):
         )
         self.assertEqual(missing, [])
 
+    def test_admin_streak_workout_plan_includes_blocks(self) -> None:
+        plan = admin_user_streak.ADMIN_STREAK_WORKOUT_PLAN
+        self.assertIn("blocks", plan)
+        self.assertEqual(plan["blocks"], [])
+        self.assertEqual(plan["workout_type"], "admin_streak_restore")
+
 
 if __name__ == "__main__":
     unittest.main()

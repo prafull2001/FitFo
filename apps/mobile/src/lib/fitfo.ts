@@ -636,8 +636,8 @@ function inferGroupsFromExerciseNameForTitle(name: string): MuscleGroup[] {
 }
 
 function getExerciseNames(plan: WorkoutPlan): string[] {
-  return plan.blocks.flatMap((block) =>
-    block.exercises
+  return (plan.blocks ?? []).flatMap((block) =>
+    (block.exercises ?? [])
       .map((exercise) => asString(exercise.name))
       .filter((name): name is string => Boolean(name)),
   );
@@ -723,8 +723,8 @@ function formatFocusWithCreator(
 }
 
 function getPrimaryExerciseName(plan: WorkoutPlan): string | null {
-  for (const block of plan.blocks) {
-    for (const exercise of block.exercises) {
+  for (const block of plan.blocks ?? []) {
+    for (const exercise of block.exercises ?? []) {
       const name = asString(exercise.name);
       if (name) {
         return name;
@@ -1246,7 +1246,7 @@ export function createActiveSessionFromCompletedWorkout(
     record.workout_plan?.notes?.trim() ||
     "Practice session restarted from your log.";
 
-  if (record.workout_plan && record.workout_plan.blocks.length > 0) {
+  if ((record.workout_plan?.blocks?.length ?? 0) > 0 && record.workout_plan) {
     return createActiveSessionFromPlan(record.workout_plan, {
       description: sentenceCase(description) || description,
       sourceJobId: record.job_id,
@@ -1327,7 +1327,7 @@ export function createRoutinePreviewFromCompletedWorkout(
   });
   const meta = getCompletedWorkoutMeta(record);
   const plan =
-    record.workout_plan && record.workout_plan.blocks.length > 0
+    (record.workout_plan?.blocks?.length ?? 0) > 0
       ? record.workout_plan
       : record.exercises.length > 0
         ? workoutPlanFromCompletedExercises(title, record.exercises)
