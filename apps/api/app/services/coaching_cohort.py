@@ -422,7 +422,18 @@ def _enrich_solo_presale_card_holds(
     rows still need the entitlement lookup so the coach roster can show Card
     down / On hold / Paid. Match by email, stripe_customer_id, then buyer_phone.
     """
-    solo = [l for l in leads if l.get("kind") == "presale"]
+    try:
+        from app.services.coaching_public import is_live_rsvp_source
+    except Exception:
+
+        def is_live_rsvp_source(_source: Any) -> bool:  # type: ignore[misc]
+            return False
+
+    solo = [
+        l
+        for l in leads
+        if l.get("kind") == "presale" and not is_live_rsvp_source(l.get("source"))
+    ]
     if not solo:
         return
     try:
@@ -508,20 +519,18 @@ def _enrich_solo_presale_card_holds(
 
 
 def _presale_leads_count(coach_id: str) -> int:
+    """Card-reserve / waitlist signups only — excludes live-stream RSVPs."""
     try:
-        from app.services.coaching_public import community_member_coach_ids
-
-        ids = community_member_coach_ids(coach_id)
-        if not ids:
-            return 0
-        result = (
-            get_coaching_supabase()
-            .table("coaching_presale_leads")
-            .select("id", count="exact")
-            .in_("coach_id", ids)
-            .execute()
+        from app.services.coaching_public import (
+            fetch_community_presale_leads,
+            is_live_rsvp_source,
         )
-        return int(result.count or 0)
+
+        return sum(
+            1
+            for row in fetch_community_presale_leads(coach_id)
+            if not is_live_rsvp_source(row.get("source"))
+        )
     except Exception:
         return 0
 
@@ -1453,12 +1462,30 @@ def get_cohort_overview(
                 exc_info=True,
             )
             presale_rows = []
-        presale_lead_count = len(presale_rows)
+        try:
+            from app.services.coaching_public import is_live_rsvp_source
+        except Exception:
+
+            def is_live_rsvp_source(_source: Any) -> bool:  # type: ignore[misc]
+                return False
+
+        # Live RSVPs stay on the roster as their own kind — not card-down / waitlist.
+        presale_lead_count = sum(
+            1 for row in presale_rows if not is_live_rsvp_source(row.get("source"))
+        )
         leads = [
             {
                 **row,
-                "kind": "presale",
-                "status": "presale",
+                "kind": (
+                    "live_rsvp"
+                    if is_live_rsvp_source(row.get("source"))
+                    else "presale"
+                ),
+                "status": (
+                    "live_rsvp"
+                    if is_live_rsvp_source(row.get("source"))
+                    else "presale"
+                ),
             }
             for row in presale_rows
         ]
@@ -1604,7 +1631,8 @@ def get_cohort_overview(
         )
 
     if with_leads or not paginated:
-        lead_total = len(leads)
+        # Live RSVPs are roster-visible but not coaching waitlist / card-down leads.
+        lead_total = sum(1 for l in leads if l.get("kind") != "live_rsvp")
     else:
         lead_total = presale_lead_count + len(leads)
     client_count = total_clients + lead_total

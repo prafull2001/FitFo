@@ -32,6 +32,7 @@ class _Query:
         self._filters: List[tuple] = []
         self._limit: Optional[int] = None
         self._order: Optional[tuple] = None
+        self._range: Optional[tuple] = None
 
     # builders -------------------------------------------------------------
     def select(self, *_a, **_k) -> "_Query":
@@ -67,6 +68,10 @@ class _Query:
         self._filters.append(("__isnull__", col))
         return self
 
+    @property
+    def not_(self) -> "_NotProxy":
+        return _NotProxy(self)
+
     def in_(self, col: str, vals: List[Any]) -> "_Query":
         self._filters.append(("__in__", col, list(vals)))
         return self
@@ -80,6 +85,11 @@ class _Query:
         self._limit = n
         return self
 
+    def range(self, start: int, end: int) -> "_Query":
+        # PostgREST range is inclusive on both ends.
+        self._range = (int(start), int(end))
+        return self
+
     # execution ------------------------------------------------------------
     def _rows(self) -> List[Dict[str, Any]]:
         return self.db.tables.setdefault(self.name, [])
@@ -88,6 +98,9 @@ class _Query:
         for item in self._filters:
             if item[0] == "__isnull__":
                 if row.get(item[1]) is not None:
+                    return False
+            elif item[0] == "__notnull__":
+                if row.get(item[1]) is None:
                     return False
             elif item[0] == "__in__":
                 if row.get(item[1]) not in item[2]:
@@ -110,6 +123,9 @@ class _Query:
                     )
                 except TypeError:
                     pass  # unsortable mixed types — keep insertion order
+            if self._range is not None:
+                start, end = self._range
+                rows = rows[start : end + 1]
             if self._limit is not None:
                 rows = rows[: self._limit]
             return _Result([dict(r) for r in rows])
@@ -162,6 +178,17 @@ class _Query:
             return _Result(stored)
 
         return _Result([])
+
+
+class _NotProxy:
+    """Supports ``query.not_.is_(col, "null")`` -> keep rows where col is set."""
+
+    def __init__(self, query: "_Query"):
+        self._query = query
+
+    def is_(self, col: str, _val: Any) -> "_Query":
+        self._query._filters.append(("__notnull__", col))
+        return self._query
 
 
 class FakeSupabase:

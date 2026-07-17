@@ -5,6 +5,7 @@ import {
   ImagePlus,
   Inbox,
   LineChart,
+  Megaphone,
   Sun,
   Users,
   Video,
@@ -55,6 +56,7 @@ export function buildNavSections(opts: {
       badgeTone: "accent",
     },
     { key: "calls", label: "Calls", icon: Video },
+    { key: "webinars", label: "Webinar follow-ups", icon: Megaphone },
   ];
 
   const tools: NavItem[] = [
@@ -88,6 +90,7 @@ export const VIEW_TITLES: Record<DashboardView, string> = {
   clients: "Clients",
   plans: "Plans",
   calls: "Calls",
+  webinars: "Webinar follow-ups",
   brain: "Brain",
   growth: "Growth",
   materials: "Materials",

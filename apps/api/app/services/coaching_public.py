@@ -789,13 +789,25 @@ PRESALE_SPOT_MID = 100
 PRESALE_SPOT_STEP = 100
 
 
+# Live-stream RSVP landing (fitfo.app/<handle>/webinar). Not a card-reserve
+# or coaching waitlist signup — keep separate from "card down" / spot counters.
+LIVE_RSVP_SOURCES = frozenset({"webinar", "live", "live_stream", "live-rsvp"})
+
+
+def is_live_rsvp_source(source: Optional[str]) -> bool:
+    return str(source or "").strip().lower() in LIVE_RSVP_SOURCES
+
+
 def public_presale_in_count(coach_id: str) -> int:
-    """People reserved / on the waitlist for storefront scarcity (deduped by phone)."""
+    """People reserved / on the waitlist for storefront scarcity (deduped by phone).
+
+    Live-stream RSVPs are excluded — they are not coaching card-down spots.
+    """
     try:
         leads = fetch_community_presale_leads(coach_id)
     except Exception:
         return 0
-    return len(leads)
+    return sum(1 for lead in leads if not is_live_rsvp_source(lead.get("source")))
 
 
 def marketing_presale_in_display(count: int) -> int:

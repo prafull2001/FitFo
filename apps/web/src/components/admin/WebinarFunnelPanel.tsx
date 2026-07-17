@@ -246,7 +246,7 @@ export function WebinarFunnelPanel() {
               message: message.trim(),
               dry_run: dryRun,
               only_pending: onlyPending,
-              source: "webinar",
+              source: "live",
               webinar_audience: audience,
               session_id: sessionId || null,
             }),

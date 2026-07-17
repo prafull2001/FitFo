@@ -38,6 +38,7 @@ import {
 } from "../../lib/coachingChatNotifications";
 import { isCoachingChatMuted, setCoachingChatMuted } from "../../lib/coachingChatMute";
 import { HubScreenHeader } from "./HubScreenHeader";
+import { WebinarFollowupActions } from "./WebinarFollowupActions";
 import { ChatMediaPickerModal, type ChatMediaSource } from "./ChatMediaPickerModal";
 import {
   ChatMeetingButton,
@@ -468,6 +469,12 @@ export function NativeCoachChatScreen({
                       )
                     ) : null}
                   </View>
+                  <WebinarFollowupActions
+                    message={message}
+                    accessToken={accessToken}
+                    themeMode={themeMode}
+                    onResponded={() => void load(true)}
+                  />
                   <View style={[s.messageMetaRow, mine ? s.messageMetaRowMine : null]}>
                     <Text style={[s.timestamp, mine ? s.timestampMine : null]}>
                       {formatTime(message.created_at)}

@@ -277,6 +277,35 @@ class SoloPresaleScarcityTests(unittest.TestCase):
         ):
             self.assertEqual(public_presale_in_count("coach-jesse"), 60)
 
+    def test_presale_in_count_excludes_live_rsvp_sources(self):
+        from app.services.coaching_public import public_presale_in_count
+
+        leads = [
+            {
+                "id": "waitlist-1",
+                "coach_id": "coach-jesse",
+                "phone": "+15551110001",
+                "source": "storefront_reserve",
+            },
+            {
+                "id": "live-1",
+                "coach_id": "coach-jesse",
+                "phone": "+15551110002",
+                "source": "live",
+            },
+            {
+                "id": "webinar-1",
+                "coach_id": "coach-jesse",
+                "phone": "+15551110003",
+                "source": "webinar",
+            },
+        ]
+        with patch(
+            "app.services.coaching_public.fetch_community_presale_leads",
+            return_value=leads,
+        ):
+            self.assertEqual(public_presale_in_count("coach-jesse"), 1)
+
     def test_presale_stats_returns_none_for_unknown_handle(self):
         from app.services.coaching_public import get_presale_stats
 

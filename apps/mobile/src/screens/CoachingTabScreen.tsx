@@ -452,6 +452,7 @@ export function CoachingTabScreen({
           forceOpen
           onboardingPrefill={onboarding}
           themeMode={themeMode}
+          onGoToHub={onBackToWorkouts}
         />
       </View>
     );

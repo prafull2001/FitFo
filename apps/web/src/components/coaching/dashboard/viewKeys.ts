@@ -4,6 +4,7 @@ export type DashboardView =
   | "clients"
   | "plans"
   | "calls"
+  | "webinars"
   | "brain"
   | "growth"
   | "materials"
@@ -18,6 +19,9 @@ const LEGACY: Record<string, DashboardView> = {
   programs: "plans",
   plans: "plans",
   calls: "calls",
+  webinars: "webinars",
+  "webinar-followups": "webinars",
+  followups: "webinars",
   brain: "brain",
   growth: "growth",
   materials: "materials",

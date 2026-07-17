@@ -1070,7 +1070,29 @@ def end_live_session(coach_id: str, session_id: str) -> Dict[str, Any]:
     except Exception:
         pass
     _invalidate_live_caches(session_id)
+    # Attendance is now finalized (status ended + open rows stamped) — kick off
+    # the automated attendee follow-up campaign. Feature-flag + idempotency are
+    # enforced inside the job, so a duplicate end event cannot double-send.
+    _enqueue_webinar_followup(session_id)
     return rows[0]
+
+
+def _enqueue_webinar_followup(session_id: str) -> None:
+    """Fire-and-forget the webinar follow-up campaign after a session ends."""
+
+    def _run() -> None:
+        try:
+            from app.services import webinar_followup
+
+            webinar_followup.process_session_completion(session_id)
+        except Exception:
+            import logging
+
+            logging.getLogger(__name__).exception(
+                "webinar followup enqueue failed session=%s", session_id
+            )
+
+    threading.Thread(target=_run, daemon=True).start()
 
 
 def current_live_for_coach(coach_id: str) -> Dict[str, Any]:

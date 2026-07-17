@@ -191,6 +191,11 @@ def _message_payload(message: Dict[str, Any]) -> Dict[str, Any]:
     }
     if author.get("client_id"):
         payload["author"]["client_id"] = str(author["client_id"])
+    # Interactive message state (e.g. webinar follow-up buttons) — clients render
+    # from this, never from parsing content.
+    metadata = message.get("metadata")
+    if metadata:
+        payload["metadata"] = metadata
     return payload
 
 

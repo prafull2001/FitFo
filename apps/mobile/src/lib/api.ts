@@ -4223,6 +4223,25 @@ export interface CoachingChatAttachment {
   filename?: string;
 }
 
+export interface WebinarFollowupAction {
+  id: string;
+  label: string;
+}
+
+/**
+ * Structured, interactive message payload. Currently only webinar follow-up DMs
+ * use it. Clients render from this — never from parsing message content.
+ */
+export interface WebinarFollowupMetadata {
+  type: "webinar_followup";
+  campaign_id: string;
+  recipient_id: string;
+  live_session_id: string;
+  state: "awaiting_response" | "interested" | "not_interested";
+  actions?: WebinarFollowupAction[];
+  offer_action?: WebinarFollowupAction;
+}
+
 export interface CoachingChatMessage {
   id: string;
   content: string;
@@ -4236,6 +4255,40 @@ export interface CoachingChatMessage {
   };
   like_count?: number;
   liked_by_me?: boolean;
+  metadata?: WebinarFollowupMetadata | Record<string, unknown>;
+}
+
+export interface WebinarFollowupOfferResolved {
+  id: string;
+  slug: string;
+  name: string;
+  offer_type: string;
+  amount_cents: number;
+  currency: string;
+  deeplink: string | null;
+}
+
+/** Submit a structured webinar follow-up button response (idempotent server-side). */
+export async function respondWebinarFollowup(
+  accessToken: string,
+  recipientId: string,
+  response: "interested" | "not_interested",
+): Promise<{ recipient: Record<string, unknown>; already_responded: boolean }> {
+  return request(
+    `/coaching/webinar-followup/${encodeURIComponent(recipientId)}/respond`,
+    { method: "POST", accessToken, body: JSON.stringify({ response }) },
+  );
+}
+
+/** Record a "View coaching" CTA click; returns the server-resolved offer. */
+export async function recordWebinarFollowupOfferClick(
+  accessToken: string,
+  recipientId: string,
+): Promise<{ offer: WebinarFollowupOfferResolved | null; attribution: Record<string, unknown> }> {
+  return request(
+    `/coaching/webinar-followup/${encodeURIComponent(recipientId)}/offer-click`,
+    { method: "POST", accessToken },
+  );
 }
 
 export interface CoachingChatMessagesResponse {

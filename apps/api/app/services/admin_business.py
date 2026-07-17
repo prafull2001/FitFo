@@ -10,6 +10,7 @@ from app.services.admin_revenuecat_metrics import get_revenuecat_business_metric
 from app.services.admin_stripe_metrics import get_stripe_business_metrics
 from app.services.coaching_2on1_blast import list_leads as list_2on1_leads
 from app.services.coaching_db import fetch_all_rows, get_coaching_supabase
+from app.services.coaching_public import is_live_rsvp_source
 
 LEAD_MRR_CENTS = 10_000  # $100/mo per lead (launch offer)
 _JACOB_NUNO_SOURCE = "jacob-and-nuno"
@@ -136,6 +137,8 @@ def _close_stage_2on1(row: Mapping[str, Any]) -> str:
 
 
 def _close_stage_presale(row: Mapping[str, Any]) -> str:
+    if is_live_rsvp_source(row.get("source")):
+        return "live_rsvp"
     if row.get("_is_paid") or row.get("launch_paid_at"):
         return "paid"
     if row.get("card_saved_at"):
@@ -170,23 +173,45 @@ def _lead_row(
     kind: str,
     coach: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
-    paid = bool(row.get("launch_paid_at")) if kind == "2on1" else bool(row.get("_is_paid"))
-    stage = _close_stage_2on1(row) if kind == "2on1" else _close_stage_presale(row)
+    is_live = kind == "live_rsvp" or is_live_rsvp_source(row.get("source"))
+    paid = (
+        False
+        if is_live
+        else (
+            bool(row.get("launch_paid_at"))
+            if kind == "2on1"
+            else bool(row.get("_is_paid"))
+        )
+    )
+    stage = (
+        "live_rsvp"
+        if is_live
+        else (_close_stage_2on1(row) if kind == "2on1" else _close_stage_presale(row))
+    )
     source = (row.get("source") or "").strip() or None
+    if is_live:
+        offer_label = "Live RSVP"
+    elif source:
+        offer_label = source.replace("_", " ").replace("-", " ").title()
+    elif kind == "2on1":
+        offer_label = "2:1 Launch"
+    else:
+        offer_label = "Presale"
     return {
         "id": row.get("id"),
-        "kind": kind,
+        "kind": "live_rsvp" if is_live else kind,
         "coach_id": coach.get("id") if coach else None,
         "coach_name": (coach or {}).get("brand_name") or (coach or {}).get("name"),
         "coach_handle": (coach or {}).get("handle"),
         "source": source,
-        "offer_label": source.replace("_", " ").replace("-", " ").title() if source else ("2:1 Launch" if kind == "2on1" else "Presale"),
+        "offer_label": offer_label,
         "name": row.get("name"),
         "phone": row.get("phone"),
         "email": row.get("email"),
         "created_at": row.get("created_at"),
         "notified_at": row.get("notified_at"),
-        "card_saved_at": row.get("card_saved_at"),
+        # Never surface card-down on live-stream RSVPs.
+        "card_saved_at": None if is_live else row.get("card_saved_at"),
         "pipeline_status": row.get("pipeline_status"),
         "texted_in_at": row.get("texted_in_at"),
         "last_inbound_at": row.get("last_inbound_at"),
@@ -195,12 +220,12 @@ def _lead_row(
         "launch_opened_at": row.get("launch_opened_at"),
         "ios_clicked_at": row.get("ios_clicked_at"),
         "android_clicked_at": row.get("android_clicked_at"),
-        "launch_paid_at": row.get("launch_paid_at"),
+        "launch_paid_at": None if is_live else row.get("launch_paid_at"),
         "community_access_code": row.get("community_access_code"),
         "code_redeemed_at": row.get("code_redeemed_at"),
         "close_stage": stage,
         "is_paid": paid,
-        "pipeline_mrr_cents": 0 if paid else LEAD_MRR_CENTS,
+        "pipeline_mrr_cents": 0 if (paid or is_live) else LEAD_MRR_CENTS,
         "collected_mrr_cents": LEAD_MRR_CENTS if paid else 0,
         "_priority": _close_priority(stage, paid=paid),
     }
@@ -374,6 +399,9 @@ def get_business_overview() -> Dict[str, Any]:
     matched_active_ent_ids: set[str] = set()
     for row in presale_rows:
         coach = coach_by_id.get(row.get("coach_id"))
+        if is_live_rsvp_source(row.get("source")):
+            leads.append(_lead_row(row, kind="live_rsvp", coach=coach))
+            continue
         enriched = dict(row)
         email = str(row.get("email") or "").strip().lower()
         coach_id = str(row.get("coach_id") or "")
@@ -443,10 +471,11 @@ def get_business_overview() -> Dict[str, Any]:
         lead.pop("_priority", None)
         lead.pop("_entitlement_id", None)
 
-    paid_leads = sum(1 for l in leads if l.get("is_paid"))
-    open_leads = len(leads) - paid_leads
+    closable_leads = [l for l in leads if l.get("kind") != "live_rsvp"]
+    paid_leads = sum(1 for l in closable_leads if l.get("is_paid"))
+    open_leads = len(closable_leads) - paid_leads
     collected_mrr = paid_leads * LEAD_MRR_CENTS
-    projected_mrr = len(leads) * LEAD_MRR_CENTS
+    projected_mrr = len(closable_leads) * LEAD_MRR_CENTS
     pipeline_mrr = open_leads * LEAD_MRR_CENTS
 
     gmv_cents, platform_fee_cents, net_cents, txn_count, gross_by_coach = _counts_paid_gross(
@@ -455,6 +484,8 @@ def get_business_overview() -> Dict[str, Any]:
 
     # Waitlist rows stamped at Checkout without a matching entitlement email.
     for row in presale_rows:
+        if is_live_rsvp_source(row.get("source")):
+            continue
         cid = row.get("coach_id")
         if not cid:
             continue
@@ -470,6 +501,8 @@ def get_business_overview() -> Dict[str, Any]:
 
     presale_by_coach: Dict[str, int] = defaultdict(int)
     for row in presale_rows:
+        if is_live_rsvp_source(row.get("source")):
+            continue
         cid = row.get("coach_id")
         if cid:
             presale_by_coach[str(cid)] += 1

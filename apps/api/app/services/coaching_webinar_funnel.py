@@ -7,11 +7,16 @@ from typing import Any, Dict, List, Mapping, Optional, Set
 
 from app.services.coaching_db import get_coaching_supabase
 from app.services.coaching_live import _get_session, derive_status, list_live_attendees
-from app.services.coaching_public import community_member_coach_ids, fetch_community_presale_leads
+from app.services.coaching_public import (
+    community_member_coach_ids,
+    fetch_community_presale_leads,
+    is_live_rsvp_source,
+)
 from app.services.supabase_db import get_profile_by_id, get_profile_by_phone
 
 _LOG = logging.getLogger(__name__)
 
+# Back-compat alias — live landing historically used source=webinar.
 WEBINAR_SOURCE = "webinar"
 
 
@@ -21,7 +26,7 @@ def _normalize_phone(value: Any) -> str:
 
 def _webinar_signups(coach_id: str) -> List[Mapping[str, Any]]:
     rows = fetch_community_presale_leads(coach_id)
-    return [r for r in rows if str(r.get("source") or "").strip().lower() == WEBINAR_SOURCE]
+    return [r for r in rows if is_live_rsvp_source(r.get("source"))]
 
 
 def _audience_attendees(session_id: str, coach_id: str) -> List[Mapping[str, Any]]:

@@ -74,6 +74,7 @@ from app.routers import (
     user_custom_exercises,
     voice_workouts,
     webhooks,
+    webinar_followup,
     whop_webhooks,
     workout_groups,
     workout_posts,
@@ -217,6 +218,7 @@ app.include_router(resend_webhooks.router)
 app.include_router(sendblue_webhooks.router)
 app.include_router(telnyx_webhooks.router)
 app.include_router(revenuecat.router)
+app.include_router(webinar_followup.router)
 # Whop webhook receiver, exposed at both /webhooks/whop (existing convention)
 # and /api/v1/webhooks/whop (path requested for the Whop dashboard).
 app.include_router(whop_webhooks.router)
