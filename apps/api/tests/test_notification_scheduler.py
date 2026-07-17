@@ -107,7 +107,7 @@ class TrialPreChargeReminderTests(unittest.TestCase):
             ),
             patch.object(
                 notification_scheduler,
-                "list_expo_push_tokens_for_user",
+                "list_expo_push_tokens_for_user_delivery",
                 self.recorder.list_tokens,
             ),
             patch.object(
@@ -264,7 +264,7 @@ class TrialConvertedConfirmationTests(unittest.TestCase):
             ),
             patch.object(
                 notification_scheduler,
-                "list_expo_push_tokens_for_user",
+                "list_expo_push_tokens_for_user_delivery",
                 self.recorder.list_tokens,
             ),
             patch.object(

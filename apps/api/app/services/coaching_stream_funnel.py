@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Mapping, Optional
 from app.services import expo_push, fitfo_pro_access, notification_events, subscription_state
 from app.services.coaching_db import get_coaching_supabase
 from app.services.push_send_window import is_local_daytime
-from app.services.supabase_db import get_profile_by_id, list_expo_push_tokens_for_user, get_profile_timezone
+from app.services.supabase_db import get_profile_by_id, list_expo_push_tokens_for_user_delivery, get_profile_timezone
 
 _LOG = logging.getLogger(__name__)
 
@@ -141,7 +141,7 @@ def _send_offer_push(
     if not is_local_daytime(moment=now, timezone_name=profile_tz):
         return False
 
-    tokens = list_expo_push_tokens_for_user(user_id)
+    tokens = list_expo_push_tokens_for_user_delivery(user_id)
     data: Dict[str, Any] = {
         "kind": kind,
         "deepLink": DEEP_LINK_SUBSCRIBE,

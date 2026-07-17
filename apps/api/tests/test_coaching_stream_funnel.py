@@ -27,7 +27,7 @@ class CoachingStreamFunnelTests(unittest.TestCase):
             ),
             patch.object(
                 coaching_stream_funnel,
-                "list_expo_push_tokens_for_user",
+                "list_expo_push_tokens_for_user_delivery",
                 return_value=["ExponentPushToken[abc]"],
             ),
             patch.object(coaching_stream_funnel.expo_push, "send_push") as send_push,
@@ -69,7 +69,7 @@ class CoachingStreamFunnelTests(unittest.TestCase):
             ),
             patch.object(
                 coaching_stream_funnel,
-                "list_expo_push_tokens_for_user",
+                "list_expo_push_tokens_for_user_delivery",
                 return_value=["ExponentPushToken[abc]"],
             ),
             patch.object(coaching_stream_funnel.expo_push, "send_push") as send_push,

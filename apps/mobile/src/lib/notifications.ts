@@ -1331,6 +1331,7 @@ export async function notifyWorkoutReady(
 
   try {
     return await Notifications.scheduleNotificationAsync({
+      identifier: `fitfo-ingestion-ready-${args.jobId}`,
       content: {
         title: copy.title,
         body: copy.body,

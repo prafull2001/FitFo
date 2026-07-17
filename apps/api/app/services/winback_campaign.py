@@ -15,7 +15,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional
 from app.services import expo_push, subscription_state
 from app.services.supabase_db import (
     list_churned_winback_user_ids,
-    list_expo_push_tokens_for_user,
+    list_expo_push_tokens_for_user_delivery,
     list_user_ids_with_push_tokens,
 )
 
@@ -63,7 +63,7 @@ def _send_v2_launch_notifications(
             skipped_already_sent += 1
             continue
 
-        tokens = list_expo_push_tokens_for_user(user_id)
+        tokens = list_expo_push_tokens_for_user_delivery(user_id)
         if not tokens:
             skipped_no_tokens += 1
             if not dry_run and notification_log_available:

@@ -409,7 +409,6 @@ import {
   cancelPostWorkoutRecoveryReminders,
   cancelRestCompleteCue,
   INGESTION_READY_NOTIFICATION_KIND,
-  notifyWorkoutReady,
   notifyCoachingPlansWelcome,
   markCoachingPlansWelcomePending,
   isCoachingPlansWelcomePending,
@@ -2586,11 +2585,8 @@ export default function App() {
             jobId,
           }),
         );
-        void notifyWorkoutReady({
-          title: latestImportedRoutine.title,
-          creatorHandle,
-          jobId,
-        });
+        // OS alert comes from the server Expo push on job complete; inbox only here
+        // so we don't double-notify with a local banner on top of the remote push.
       }
       return;
     }

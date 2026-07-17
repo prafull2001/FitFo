@@ -59,13 +59,20 @@ export function useWorkoutGroup(options: {
     return () => clearInterval(intervalId);
   }, [accessToken, enabled, groupId, refresh]);
 
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+
   useEffect(() => {
-    if (!accessToken || !groupId || !session || !enabled) {
+    if (!accessToken || !groupId || !enabled) {
       return;
     }
 
     const syncPresence = () => {
-      const payload = buildActiveWorkoutPresencePayload(session);
+      const currentSession = sessionRef.current;
+      if (!currentSession) {
+        return;
+      }
+      const payload = buildActiveWorkoutPresencePayload(currentSession);
       void updateWorkoutGroupPresence(accessToken, groupId, {
         current_exercise_name: payload.current_exercise_name ?? null,
         current_set_number: payload.current_set_number ?? null,
@@ -78,7 +85,7 @@ export function useWorkoutGroup(options: {
     syncPresence();
     const intervalId = setInterval(syncPresence, GROUP_PRESENCE_MS);
     return () => clearInterval(intervalId);
-  }, [accessToken, enabled, groupId, session]);
+  }, [accessToken, enabled, groupId]);
 
   const sendMessage = useCallback(
     async (body: string) => {

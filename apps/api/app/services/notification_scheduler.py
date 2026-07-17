@@ -27,7 +27,7 @@ from app.services.engagement_scheduler import fire_engagement_notifications
 from app.services.push_send_window import is_local_daytime
 from app.services.coaching_stream_funnel import fire_coaching_stream_followups
 from app.services.sms_missed_day_nudge import fire_sms_engagement_notifications
-from app.services.supabase_db import get_profile_timezone, list_expo_push_tokens_for_user
+from app.services.supabase_db import get_profile_timezone, list_expo_push_tokens_for_user_delivery
 
 _LOG = logging.getLogger(__name__)
 
@@ -142,7 +142,7 @@ def fire_trial_pre_charge_reminders() -> int:
         ):
             continue
 
-        tokens = list_expo_push_tokens_for_user(user_id)
+        tokens = list_expo_push_tokens_for_user_delivery(user_id)
         if not tokens:
             _LOG.info("pre_charge skip user=%s — no push tokens", user_id)
             # Still log so we don't reconsider this trial repeatedly with no tokens.
@@ -203,7 +203,7 @@ def fire_trial_converted_confirmations() -> int:
         ):
             continue
 
-        tokens = list_expo_push_tokens_for_user(user_id)
+        tokens = list_expo_push_tokens_for_user_delivery(user_id)
         if not tokens:
             subscription_state.insert_notification_log(
                 user_id=user_id,

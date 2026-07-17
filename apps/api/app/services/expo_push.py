@@ -68,6 +68,9 @@ def send_push(
     if not tokens:
         return None
 
+    # Same token twice shouldn't happen, but never double-send if it does.
+    tokens = list(dict.fromkeys(tokens))
+
     if _push_disabled():
         _LOG.info("Expo push disabled (DISABLE_EXPO_PUSH); skipping %s", log_label)
         return None

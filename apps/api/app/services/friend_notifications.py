@@ -108,8 +108,8 @@ def _send_to_recipients(
 ) -> None:
     if not recipient_ids:
         return
-    token_map = supabase_db.list_expo_push_tokens_for_users(recipient_ids)
-    tokens = [token for tokens in token_map.values() for token in tokens]
+    token_map = supabase_db.list_primary_expo_push_tokens_for_users(recipient_ids)
+    tokens = list(token_map.values())
     if not tokens:
         return
     for offset in range(0, len(tokens), _PUSH_CHUNK):
