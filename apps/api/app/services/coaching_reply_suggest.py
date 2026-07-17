@@ -51,7 +51,7 @@ def _client_row(client_id: str) -> Optional[Dict[str, Any]]:
     rows = (
         get_coaching_supabase()
         .table("coaching_clients")
-        .select("id, name, first_name, last_name, email, status, profile_id")
+        .select("id, name, preferred_name, email, status, profile_id")
         .eq("id", client_id)
         .limit(1)
         .execute()
@@ -106,10 +106,8 @@ def build_client_context(client_id: str) -> Dict[str, Any]:
     context: Dict[str, Any] = {}
     client = _safe(lambda: _client_row(client_id), "client")
     if client:
-        name = client.get("name") or " ".join(
-            str(part) for part in (client.get("first_name"), client.get("last_name")) if part
-        )
-        context["client_name"] = (name or "").strip() or None
+        name = client.get("preferred_name") or client.get("name")
+        context["client_name"] = (str(name).strip() if name else "") or None
 
     intake = _safe(lambda: _latest_intake(client_id), "intake")
     if intake:
@@ -276,7 +274,7 @@ async def suggest_outreach(
     except Exception as exc:  # noqa: BLE001
         _LOG.info("outreach suggest fell back to template: %s", exc)
 
-    row = _client_row(client_id) or {}
+    row = _safe(lambda: _client_row(client_id), "client") or {}
     template = _fallback_outreach_message(
         {"preferred_name": row.get("preferred_name"), "name": row.get("name") or client_name},
         safe_reason,
@@ -397,7 +395,7 @@ async def suggest_nudge_options(
 
     safe_reason = reason if reason in _OUTREACH_REASON_LABELS else "no_workouts"
     context = build_client_context(client_id)
-    row = _client_row(client_id) or {}
+    row = _safe(lambda: _client_row(client_id), "client") or {}
 
     payload = {
         "outreach_reason": _OUTREACH_REASON_LABELS[safe_reason],
