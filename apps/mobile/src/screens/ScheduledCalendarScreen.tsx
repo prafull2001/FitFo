@@ -12,6 +12,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { WorkoutCard, getBrandAccent } from "../components/WorkoutCard";
 import { getWorkoutEventContextFromRoutine } from "../lib/activationAnalytics";
 import { formatScheduleTimeMinutes } from "../lib/scheduleTime";
+import { useScreenTopInset } from "../lib/appInsets";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import {
   CALENDAR_DAYS_BACK,
@@ -53,6 +54,7 @@ export function ScheduledCalendarScreen({
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const accent = getBrandAccent(theme);
+  const topInset = useScreenTopInset(8);
   const tabBarScrollPad = useTabBarScrollPadding();
   const { width: screenWidth } = useWindowDimensions();
   const calendarStripRef = useRef<ScrollView | null>(null);
@@ -168,7 +170,10 @@ export function ScheduledCalendarScreen({
   return (
     <ScrollView
       style={styles.container}
-      contentContainerStyle={[styles.content, { paddingBottom: tabBarScrollPad }]}
+      contentContainerStyle={[
+        styles.content,
+        { paddingTop: topInset, paddingBottom: tabBarScrollPad },
+      ]}
       showsVerticalScrollIndicator={false}
     >
       <View style={styles.headerRow}>

@@ -11,11 +11,10 @@ import {
 } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Ionicons } from "@expo/vector-icons";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Text } from "../components/LocalizedText";
 import { useCoachingCoaches } from "../hooks/useCoachingCoaches";
-import { useDeviceInsets } from "../lib/appInsets";
+import { useDeviceInsets, useScreenTopInset } from "../lib/appInsets";
 import { largestCoachCommunityName } from "../lib/coachDiscoverUtils";
 import {
   COMMUNITY_CHANNELS,
@@ -104,7 +103,7 @@ export function CommunityScreen({
 }: CommunityScreenProps) {
   const theme = getTheme(themeMode);
   const styles = useMemo(() => createStyles(theme), [theme]);
-  const insets = useSafeAreaInsets();
+  const topInset = useScreenTopInset(4);
 
   const [channels, setChannels] = useState<CommunityChannel[]>(() =>
     visibleCommunityChannels(COMMUNITY_CHANNELS),
@@ -221,7 +220,7 @@ export function CommunityScreen({
   }, [openUpgrade, showGettingStarted, styles, theme]);
 
   return (
-    <View style={[styles.screen, { paddingTop: insets.top }]}>
+    <View style={[styles.screen, { paddingTop: topInset }]}>
       {/* Header */}
       <View style={styles.header}>
         <Pressable

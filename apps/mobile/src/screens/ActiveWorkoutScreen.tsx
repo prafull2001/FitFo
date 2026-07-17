@@ -327,9 +327,9 @@ export function ActiveWorkoutScreen({
   const { isPro, promptUpgrade } = useEntitlements();
   const coachDisplayName = "Coach";
   const topInset = useScreenTopInset(0);
-  // Android draws under the system nav bar (OS-enforced edge-to-edge on API 35+),
-  // so reserve that strip as dead space here — otherwise the card's Log/Skip/Back
-  // buttons sit under the gesture bar. iOS handled by the app-root SafeAreaView.
+  // Android edge-to-edge draws under the system nav bar (API 35+), so reserve
+  // that strip here — otherwise the card's Log/Skip/Back buttons sit under the
+  // gesture bar.
   const androidBottomInset = Platform.OS === "android" ? insets.bottom : 0;
   const preferredWeightUnit: "lb" | "kg" = weightUnitForSystem(unitSystem);
 

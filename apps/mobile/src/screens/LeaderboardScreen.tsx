@@ -27,6 +27,7 @@ import { getBrandAccent } from "../components/WorkoutCard";
 import { useChallenges } from "../hooks/useChallenges";
 import { useFriendRequests } from "../hooks/useFriendRequests";
 import { useLeaderboard } from "../hooks/useLeaderboard";
+import { useScreenTopInset } from "../lib/appInsets";
 import { fetchFriendsStreakLeaderboard, fetchReferralSummary, type ReferralSummary } from "../lib/api";
 import { formatElapsedDuration, formatLiveExerciseDetail, interpolateLiveElapsedSeconds } from "../lib/activeWorkoutPresence";
 import { resolveLiveHopInPreview } from "../lib/liveHopIn";
@@ -1479,6 +1480,7 @@ export function LeaderboardScreen({
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const accent = getBrandAccent(theme);
+  const topInset = useScreenTopInset(8);
   const scope: LeaderboardScope = "global";
   const [mode, setMode] = useState<LeaderboardMode>("streak");
   const rankedMetric: "score" | "streak" =
@@ -1757,7 +1759,7 @@ export function LeaderboardScreen({
   }, [mode, refresh]);
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { paddingTop: topInset }]}>
       <View {...(sheetDrag?.panHandlers ?? {})} style={styles.sheetDragZone}>
         <View style={styles.headerRow}>
           {onClose ? (

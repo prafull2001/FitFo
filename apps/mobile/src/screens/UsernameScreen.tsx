@@ -14,6 +14,7 @@ import { Text, TextInput } from "../components/LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
 import { checkUsername } from "../lib/api";
+import { useScreenTopInset } from "../lib/appInsets";
 import { getTheme, type ThemeMode } from "../theme";
 
 interface UsernameScreenProps {
@@ -81,6 +82,7 @@ export function UsernameScreen({
 }: UsernameScreenProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
+  const topInset = useScreenTopInset(12);
   const [username, setUsername] = useState("");
   const [availability, setAvailability] = useState<
     "checking" | "available" | "taken" | "error" | null
@@ -133,7 +135,7 @@ export function UsernameScreen({
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === "ios" ? "padding" : undefined}
-      style={styles.root}
+      style={[styles.root, { paddingTop: topInset }]}
     >
       <View style={styles.card}>
         <View style={styles.iconShell}>

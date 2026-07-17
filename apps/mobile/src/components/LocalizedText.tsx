@@ -79,8 +79,7 @@ function localizeNode(
 }
 
 function mergeSatoshiFontStyle(style: StyleProp<TextStyle>) {
-  const fontStyle = resolveTextFontStyle(style);
-  return fontStyle ? [fontStyle, style] : style;
+  return resolveTextFontStyle(style);
 }
 
 export function Text({

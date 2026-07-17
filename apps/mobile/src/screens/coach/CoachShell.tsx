@@ -88,7 +88,7 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
   const insets = useSafeAreaInsets();
   // Coach surface has no per-screen top handling — pad the shell once so every
   // tab and overlay (dashboard, programs, inbox, client, chat) clears the
-  // status bar on iOS. Android's root SafeAreaView already pads top.
+  // status bar. Android edge-to-edge uses the same per-screen inset helpers.
   const topInset = useScreenTopInset(12);
   const isDark = theme.mode === "dark";
   const sideInset = Math.max(12, Math.min(28, Math.round(width * 0.055)));

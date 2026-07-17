@@ -7,17 +7,14 @@ import { resolveStatusBarInset, useDeviceInsets } from "./appInsets";
 const HUB_HEADER_TOP_GAP = 12;
 
 /**
- * Workouts hub is edge-to-edge on iOS (root SafeAreaView does not pad top),
- * so header content pads below the status bar there. On Android the root
- * SafeAreaView already clears the status bar — only the visual gap remains,
- * otherwise the header double-pads.
+ * Workouts hub header clears the status bar on every platform — the root
+ * SafeAreaView only pads horizontal edges, so each screen owns vertical inset.
  */
 export function useHubHeaderLayout(): {
   headerPaddingTop: number;
 } {
   const deviceInsets = useDeviceInsets();
-  const statusBarInset =
-    Platform.OS === "ios" ? resolveStatusBarInset(deviceInsets.top) : 0;
+  const statusBarInset = resolveStatusBarInset(deviceInsets.top);
   return {
     headerPaddingTop: statusBarInset + HUB_HEADER_TOP_GAP,
   };
@@ -97,8 +94,8 @@ export function useBottomNavFabBounds(fabSize: number): {
   /** Resting spot above the hub bottom panel curve — drag still snaps to maxY. */
   const defaultLift = 6;
 
-  // FAB lives in the tab shell: full-height on iOS (no root top inset), but on
-  // Android the root SafeAreaView consumes both status bar and nav bar.
+  // FAB lives in the tab shell. Vertical bounds account for status + nav bars on
+  // Android edge-to-edge; iOS only subtracts the home-indicator inset here.
   const containerHeight =
     windowHeight -
     (Platform.OS === "android"
