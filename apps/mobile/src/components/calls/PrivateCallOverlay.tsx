@@ -1,4 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  View,
+} from "react-native";
 import { useScreenTopInset, useScreenBottomInset, FitFoModal } from "../../lib/appInsets";
 import { Ionicons } from "@expo/vector-icons";
 

@@ -22,6 +22,7 @@ import {
   StyleSheet,
   View,
 } from "react-native";
+import { FitFoModal } from "../lib/appInsets";
 import { Text, TextInput } from "./LocalizedText";
 import { BlurView } from "expo-blur";
 import { Ionicons } from "@expo/vector-icons";
