@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CalendarClock, Check, Loader2, X } from "lucide-react";
+import { CalendarClock, Check, Loader2, Megaphone, X } from "lucide-react";
 
 import {
   createCoachLiveSession,
@@ -55,7 +55,7 @@ function pickNextScheduled(sessions: CoachLiveSession[]): CoachLiveSession | nul
 }
 
 /**
- * Clean announce card for the next community call.
+ * Prominent announce card for the next community call.
  * Clients see this in Coach Hub / Live sessions once scheduled.
  */
 export function NextCallAnnounce() {
@@ -84,6 +84,7 @@ export function NextCallAnnounce() {
   }, [load]);
 
   const whenLabel = useMemo(() => formatWhen(next?.scheduled_start_at), [next?.scheduled_start_at]);
+  const isScheduledView = Boolean(next && !editing);
 
   const announce = async () => {
     const start = new Date(whenLocal);
@@ -141,10 +142,14 @@ export function NextCallAnnounce() {
   if (loading) {
     return (
       <div
-        className="mt-6 flex items-center gap-2 rounded-2xl border px-4 py-4 text-sm"
-        style={{ borderColor: DASHBOARD.border, background: DASHBOARD.card, color: DASHBOARD.textMuted }}
+        className="mt-6 flex items-center gap-2 rounded-2xl border px-5 py-5 text-sm"
+        style={{
+          borderColor: "rgba(255,90,20,0.35)",
+          background: DASHBOARD.accentMutedBg,
+          color: DASHBOARD.textMuted,
+        }}
       >
-        <Loader2 size={16} className="animate-spin" />
+        <Loader2 size={16} className="animate-spin" style={{ color: DASHBOARD.accent }} />
         Loading next call…
       </div>
     );
@@ -152,40 +157,93 @@ export function NextCallAnnounce() {
 
   return (
     <div
-      className="mt-6 rounded-2xl border p-5"
-      style={{ borderColor: DASHBOARD.border, background: DASHBOARD.card }}
+      className="relative mt-6 overflow-hidden rounded-2xl border p-5 sm:p-6"
+      style={{
+        borderColor: isScheduledView
+          ? "rgba(52,211,153,0.35)"
+          : "rgba(255,90,20,0.45)",
+        background: isScheduledView
+          ? "linear-gradient(145deg, rgba(52,211,153,0.10) 0%, #151517 42%, #151517 100%)"
+          : "linear-gradient(145deg, rgba(255,90,20,0.18) 0%, #1a1210 38%, #151517 100%)",
+        boxShadow: isScheduledView
+          ? "0 0 0 1px rgba(52,211,153,0.08), 0 12px 40px rgba(0,0,0,0.35)"
+          : "0 0 0 1px rgba(255,90,20,0.12), 0 12px 40px rgba(255,90,20,0.12)",
+      }}
     >
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <p
-            className="text-[11px] font-bold uppercase tracking-wide"
-            style={{ color: DASHBOARD.textFaint }}
+      <div
+        className="pointer-events-none absolute -right-8 -top-10 h-36 w-36 rounded-full blur-3xl"
+        style={{
+          background: isScheduledView
+            ? "rgba(52,211,153,0.18)"
+            : "rgba(255,90,20,0.28)",
+        }}
+      />
+
+      <div className="relative flex items-start gap-3.5">
+        <div
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl"
+          style={{
+            background: isScheduledView ? DASHBOARD.greenBg : DASHBOARD.accentMutedBg,
+            color: isScheduledView ? DASHBOARD.green : DASHBOARD.accent,
+          }}
+        >
+          {isScheduledView ? <CalendarClock size={22} /> : <Megaphone size={22} />}
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <p
+              className="text-[11px] font-bold uppercase tracking-[0.14em]"
+              style={{ color: isScheduledView ? DASHBOARD.green : DASHBOARD.accentSoft }}
+            >
+              {isScheduledView ? "Scheduled" : "Action needed"}
+            </p>
+            {!isScheduledView ? (
+              <span
+                className="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide"
+                style={{
+                  background: DASHBOARD.accentTagBg,
+                  color: DASHBOARD.accentSoft,
+                }}
+              >
+                Clients waiting
+              </span>
+            ) : null}
+          </div>
+          <h3
+            className="mt-1 text-[20px] font-bold leading-tight tracking-tight sm:text-[22px]"
+            style={{ color: DASHBOARD.text }}
           >
-            Next call
-          </p>
-          <p className="mt-1 text-sm" style={{ color: DASHBOARD.textSecondary }}>
-            Announce a time so clients know when to show up.
+            {isScheduledView ? "Next community call" : "Announce your next call"}
+          </h3>
+          <p className="mt-1.5 text-[13.5px] leading-snug" style={{ color: DASHBOARD.textSecondary }}>
+            {isScheduledView
+              ? "Clients see this time on Coach Hub and Live sessions."
+              : "Pick a time. Clients get a clear next call to show up for."}
           </p>
         </div>
-        <CalendarClock size={18} style={{ color: DASHBOARD.accent }} />
       </div>
 
       {error ? (
-        <p className="mt-3 text-sm text-red-400">{error}</p>
+        <p className="relative mt-4 text-sm text-red-400">{error}</p>
       ) : null}
 
-      {next && !editing ? (
-        <div className="mt-4">
-          <p className="text-[17px] font-bold" style={{ color: DASHBOARD.text }}>
-            {next.title?.trim() || "Community call"}
-          </p>
-          <p className="mt-1 text-sm font-semibold" style={{ color: DASHBOARD.accent }}>
-            {whenLabel}
-          </p>
-          <p className="mt-2 text-[12.5px]" style={{ color: DASHBOARD.textMuted }}>
-            Clients see this on Coach Hub and Live sessions.
-          </p>
-          <div className="mt-4 flex flex-wrap gap-2">
+      {isScheduledView && next ? (
+        <div className="relative mt-5">
+          <div
+            className="rounded-xl border px-4 py-4"
+            style={{
+              borderColor: "rgba(52,211,153,0.22)",
+              background: "rgba(0,0,0,0.28)",
+            }}
+          >
+            <p className="text-[17px] font-bold" style={{ color: DASHBOARD.text }}>
+              {next.title?.trim() || "Community call"}
+            </p>
+            <p className="mt-1 text-[15px] font-bold" style={{ color: DASHBOARD.green }}>
+              {whenLabel}
+            </p>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
             <button
               type="button"
               onClick={() => {
@@ -197,7 +255,7 @@ export function NextCallAnnounce() {
                 );
                 setEditing(true);
               }}
-              className="rounded-[9px] border px-3.5 py-2 text-[13px] font-bold"
+              className="rounded-[10px] border px-3.5 py-2.5 text-[13px] font-bold"
               style={{
                 borderColor: DASHBOARD.borderStrong,
                 background: DASHBOARD.elevated,
@@ -210,7 +268,7 @@ export function NextCallAnnounce() {
               type="button"
               disabled={saving}
               onClick={() => void cancel()}
-              className="inline-flex items-center gap-1.5 rounded-[9px] border px-3.5 py-2 text-[13px] font-bold text-red-300 transition hover:border-red-400/40 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-[10px] border px-3.5 py-2.5 text-[13px] font-bold text-red-300 transition hover:border-red-400/40 disabled:opacity-50"
               style={{ borderColor: DASHBOARD.borderStrong }}
             >
               <X size={14} />
@@ -219,63 +277,65 @@ export function NextCallAnnounce() {
           </div>
         </div>
       ) : (
-        <div className="mt-4 space-y-3">
-          <div>
-            <label
-              className="mb-1 block text-[12px] font-medium"
-              style={{ color: DASHBOARD.textMuted }}
-            >
-              Title
-            </label>
-            <input
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              maxLength={200}
-              placeholder="Community call"
-              className="w-full rounded-xl border px-3.5 py-2.5 text-sm outline-none"
-              style={{
-                borderColor: DASHBOARD.borderStrong,
-                background: DASHBOARD.elevated,
-                color: DASHBOARD.text,
-              }}
-            />
+        <div className="relative mt-5 space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label
+                className="mb-1.5 block text-[12px] font-bold uppercase tracking-wide"
+                style={{ color: DASHBOARD.textSecondary }}
+              >
+                Title
+              </label>
+              <input
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                maxLength={200}
+                placeholder="Community call"
+                className="w-full rounded-xl border px-3.5 py-3 text-[15px] font-medium outline-none"
+                style={{
+                  borderColor: "rgba(255,90,20,0.28)",
+                  background: "rgba(0,0,0,0.35)",
+                  color: DASHBOARD.text,
+                }}
+              />
+            </div>
+            <div>
+              <label
+                className="mb-1.5 block text-[12px] font-bold uppercase tracking-wide"
+                style={{ color: DASHBOARD.textSecondary }}
+              >
+                When
+              </label>
+              <input
+                type="datetime-local"
+                value={whenLocal}
+                onChange={(e) => setWhenLocal(e.target.value)}
+                className="w-full rounded-xl border px-3.5 py-3 text-[15px] font-medium outline-none"
+                style={{
+                  borderColor: "rgba(255,90,20,0.28)",
+                  background: "rgba(0,0,0,0.35)",
+                  color: DASHBOARD.text,
+                  colorScheme: "dark",
+                }}
+              />
+            </div>
           </div>
-          <div>
-            <label
-              className="mb-1 block text-[12px] font-medium"
-              style={{ color: DASHBOARD.textMuted }}
-            >
-              When
-            </label>
-            <input
-              type="datetime-local"
-              value={whenLocal}
-              onChange={(e) => setWhenLocal(e.target.value)}
-              className="w-full rounded-xl border px-3.5 py-2.5 text-sm outline-none"
-              style={{
-                borderColor: DASHBOARD.borderStrong,
-                background: DASHBOARD.elevated,
-                color: DASHBOARD.text,
-                colorScheme: "dark",
-              }}
-            />
-          </div>
-          <div className="flex flex-wrap gap-2 pt-1">
+          <div className="flex flex-col gap-2 pt-1 sm:flex-row">
             <button
               type="button"
               disabled={saving}
               onClick={() => void announce()}
-              className="inline-flex items-center gap-2 rounded-[9px] px-4 py-2.5 text-[13px] font-bold text-black transition disabled:opacity-50"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3.5 text-[15px] font-bold text-black transition hover:brightness-110 disabled:opacity-50 sm:flex-1"
               style={{ background: DASHBOARD.accent }}
             >
-              {saving ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />}
+              {saving ? <Loader2 size={17} className="animate-spin" /> : <Check size={17} />}
               {next ? "Update call" : "Announce call"}
             </button>
             {editing ? (
               <button
                 type="button"
                 onClick={() => setEditing(false)}
-                className="rounded-[9px] border px-3.5 py-2.5 text-[13px] font-bold"
+                className="rounded-xl border px-4 py-3.5 text-[13px] font-bold sm:w-auto"
                 style={{
                   borderColor: DASHBOARD.borderStrong,
                   color: DASHBOARD.textSecondary,

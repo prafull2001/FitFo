@@ -92,6 +92,7 @@ export function CoachNextCallCard({
   }, [load]);
 
   const whenLabel = useMemo(() => formatWhen(next?.scheduled_start_at), [next?.scheduled_start_at]);
+  const isScheduledView = Boolean(next && !editing);
 
   const onPick = (_: DateTimePickerEvent, date?: Date) => {
     if (Platform.OS === "android") setShowPicker(false);
@@ -159,27 +160,52 @@ export function CoachNextCallCard({
 
   if (loading) {
     return (
-      <View style={s.card}>
+      <View style={[s.card, s.cardNeedsAction]}>
         <ActivityIndicator color={theme.colors.primary} />
       </View>
     );
   }
 
   return (
-    <View style={s.card}>
-      <View style={s.head}>
-        <Ionicons color={theme.colors.primary} name="calendar-outline" size={18} />
-        <Text style={s.headTitle}>Next call</Text>
+    <View style={[s.card, isScheduledView ? s.cardScheduled : s.cardNeedsAction]}>
+      <View style={s.headRow}>
+        <View style={[s.iconBadge, isScheduledView ? s.iconBadgeScheduled : null]}>
+          <Ionicons
+            color={isScheduledView ? theme.colors.success : theme.colors.primary}
+            name={isScheduledView ? "calendar" : "megaphone"}
+            size={20}
+          />
+        </View>
+        <View style={s.headCopy}>
+          <View style={s.badgeRow}>
+            <Text style={[s.eyebrow, isScheduledView ? s.eyebrowScheduled : null]}>
+              {isScheduledView ? "SCHEDULED" : "ACTION NEEDED"}
+            </Text>
+            {!isScheduledView ? (
+              <View style={s.waitingPill}>
+                <Text style={s.waitingPillText}>CLIENTS WAITING</Text>
+              </View>
+            ) : null}
+          </View>
+          <Text style={s.headTitle}>
+            {isScheduledView ? "Next community call" : "Announce your next call"}
+          </Text>
+          <Text style={s.sub}>
+            {isScheduledView
+              ? "Clients see this time on Coach Hub and Live sessions."
+              : "Pick a time. Clients get a clear next call to show up for."}
+          </Text>
+        </View>
       </View>
-      <Text style={s.sub}>Announce a time so clients know when to show up.</Text>
 
       {error ? <Text style={s.error}>{error}</Text> : null}
 
-      {next && !editing ? (
+      {isScheduledView && next ? (
         <>
-          <Text style={s.title}>{next.title?.trim() || "Community call"}</Text>
-          <Text style={s.when}>{whenLabel}</Text>
-          <Text style={s.hint}>Clients see this on Coach Hub and Live sessions.</Text>
+          <View style={s.scheduledBox}>
+            <Text style={s.title}>{next.title?.trim() || "Community call"}</Text>
+            <Text style={s.whenScheduled}>{whenLabel}</Text>
+          </View>
           <View style={s.row}>
             <Pressable
               onPress={() => {
@@ -201,7 +227,7 @@ export function CoachNextCallCard({
         </>
       ) : (
         <>
-          <Text style={s.label}>Title</Text>
+          <Text style={s.label}>TITLE</Text>
           <TextInput
             systemFont
             value={title}
@@ -210,7 +236,7 @@ export function CoachNextCallCard({
             placeholderTextColor={theme.colors.textMuted}
             style={s.input}
           />
-          <Text style={s.label}>When</Text>
+          <Text style={s.label}>WHEN</Text>
           {Platform.OS === "android" ? (
             <Pressable onPress={() => setShowPicker(true)} style={s.input}>
               <Text style={s.whenPick}>{formatWhen(when.toISOString())}</Text>
@@ -252,52 +278,107 @@ function createStyles(mode: ThemeMode) {
   const c = theme.colors;
   return StyleSheet.create({
     card: {
-      backgroundColor: c.surface,
-      borderColor: c.borderSoft,
-      borderRadius: 4,
-      borderWidth: 1,
-      gap: 10,
+      borderRadius: 16,
+      borderWidth: 1.5,
+      gap: 12,
       marginTop: 16,
       padding: 18,
     },
-    head: { alignItems: "center", flexDirection: "row", gap: 8 },
-    headTitle: { color: c.textPrimary, fontFamily: F.bold, fontSize: 15 },
+    cardNeedsAction: {
+      backgroundColor: "rgba(255, 90, 20, 0.10)",
+      borderColor: "rgba(255, 90, 20, 0.45)",
+    },
+    cardScheduled: {
+      backgroundColor: "rgba(52, 211, 153, 0.08)",
+      borderColor: "rgba(52, 211, 153, 0.35)",
+    },
+    headRow: { alignItems: "flex-start", flexDirection: "row", gap: 12 },
+    iconBadge: {
+      alignItems: "center",
+      backgroundColor: "rgba(255, 90, 20, 0.16)",
+      borderRadius: 12,
+      height: 44,
+      justifyContent: "center",
+      width: 44,
+    },
+    iconBadgeScheduled: {
+      backgroundColor: "rgba(52, 211, 153, 0.16)",
+    },
+    headCopy: { flex: 1, gap: 4, minWidth: 0 },
+    badgeRow: { alignItems: "center", flexDirection: "row", flexWrap: "wrap", gap: 6 },
+    eyebrow: {
+      color: c.primary,
+      fontFamily: F.bold,
+      fontSize: 11,
+      letterSpacing: 0.8,
+    },
+    eyebrowScheduled: {
+      color: c.success,
+    },
+    waitingPill: {
+      backgroundColor: "rgba(255, 90, 20, 0.18)",
+      borderRadius: 999,
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+    },
+    waitingPillText: {
+      color: c.primaryBright ?? c.primary,
+      fontFamily: F.bold,
+      fontSize: 10,
+      letterSpacing: 0.5,
+    },
+    headTitle: {
+      color: c.textPrimary,
+      fontFamily: F.bold,
+      fontSize: 18,
+      letterSpacing: -0.3,
+      lineHeight: 22,
+    },
     sub: { color: c.textSecondary, fontFamily: F.regular, fontSize: 13, lineHeight: 18 },
-    title: { color: c.textPrimary, fontFamily: F.bold, fontSize: 17, marginTop: 4 },
-    when: { color: c.primary, fontFamily: F.bold, fontSize: 14 },
-    hint: { color: c.textMuted, fontFamily: F.regular, fontSize: 12 },
+    scheduledBox: {
+      backgroundColor: "rgba(0,0,0,0.28)",
+      borderColor: "rgba(52, 211, 153, 0.22)",
+      borderRadius: 12,
+      borderWidth: 1,
+      gap: 4,
+      padding: 14,
+    },
+    title: { color: c.textPrimary, fontFamily: F.bold, fontSize: 17 },
+    whenScheduled: { color: c.success, fontFamily: F.bold, fontSize: 15 },
     label: {
       color: c.textSecondary,
       fontFamily: F.bold,
-      fontSize: 12,
-      letterSpacing: 0.3,
-      marginTop: 4,
+      fontSize: 11,
+      letterSpacing: 0.6,
+      marginTop: 2,
     },
     input: {
-      backgroundColor: c.surfaceMuted,
-      borderRadius: 4,
+      backgroundColor: "rgba(0,0,0,0.35)",
+      borderColor: "rgba(255, 90, 20, 0.28)",
+      borderRadius: 12,
+      borderWidth: 1,
       color: c.textPrimary,
       fontFamily: F.medium,
       fontSize: 15,
-      minHeight: 46,
+      minHeight: 48,
       justifyContent: "center",
-      paddingHorizontal: 12,
+      paddingHorizontal: 14,
     },
     whenPick: { color: c.textPrimary, fontFamily: F.medium, fontSize: 15 },
-    row: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 4 },
+    row: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 2 },
     primaryBtn: {
       alignItems: "center",
       backgroundColor: c.primary,
-      borderRadius: 4,
+      borderRadius: 12,
       justifyContent: "center",
-      minHeight: 48,
+      minHeight: 52,
       marginTop: 4,
     },
     primaryText: { color: c.background, fontFamily: F.black, fontSize: 15 },
     secondaryBtn: {
       alignItems: "center",
       borderColor: c.borderSoft,
-      borderRadius: 4,
+      borderRadius: 12,
       borderWidth: 1,
       justifyContent: "center",
       minHeight: 44,
@@ -307,7 +388,7 @@ function createStyles(mode: ThemeMode) {
     dangerBtn: {
       alignItems: "center",
       borderColor: c.error,
-      borderRadius: 4,
+      borderRadius: 12,
       borderWidth: 1,
       justifyContent: "center",
       minHeight: 44,
