@@ -337,11 +337,29 @@ def bulk_assign(
     }
 
 
+def _is_phone_like_label(value: str) -> bool:
+    """True when a stored 'name' is really a phone (common for waitlist leads)."""
+    text = (value or "").strip()
+    if not text:
+        return False
+    digits = "".join(ch for ch in text if ch.isdigit())
+    if len(digits) < 7 or len(digits) > 15:
+        return False
+    compact = "".join(ch for ch in text if ch not in " ()-+.")
+    return compact.isdigit() and (len(digits) / max(1, len(text.replace(" ", "")))) >= 0.7
+
+
 def _client_display_name(row: Mapping[str, Any]) -> str:
-    for key in ("preferred_name", "name", "email"):
+    for key in ("preferred_name", "name"):
         value = str(row.get(key) or "").strip()
-        if value:
+        if value and not _is_phone_like_label(value):
             return value
+    email = str(row.get("email") or "").strip()
+    if email:
+        local = email.split("@", 1)[0].strip()
+        if local and not _is_phone_like_label(local):
+            return local.replace(".", " ").replace("_", " ").replace("+", " ")
+        return email
     return "Client"
 
 

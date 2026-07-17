@@ -64,6 +64,7 @@ import { NutritionAgentPanel, type NutritionAgentStateChange } from "./Nutrition
 import { NutritionPlanDocumentView } from "./NutritionPlanDocumentView";
 import { resolveNutritionDocument, type NutritionDocument } from "@/lib/nutritionDocument";
 import { formatIntakeGoal } from "@/lib/clientIntakeDisplay";
+import { normalizeClientDisplayName } from "@/lib/clientDisplayName";
 
 // ── Draft model ─────────────────────────────────────────────────────────
 interface DraftExercise {
@@ -304,8 +305,17 @@ const emptyBrief = (): Brief => ({
   programName: "",
 });
 
-function clientDisplayName(c: { preferred_name?: string | null; name?: string | null; email?: string | null }): string {
-  return c.preferred_name?.trim() || c.name?.trim() || c.email?.trim() || "Client";
+function clientDisplayName(c: {
+  preferred_name?: string | null;
+  name?: string | null;
+  email?: string | null;
+  phone?: string | null;
+}): string {
+  return normalizeClientDisplayName(c);
+}
+
+function displayClientLabel(raw: string | null | undefined): string {
+  return normalizeClientDisplayName({ name: raw });
 }
 
 function mapIntakeGoal(primary?: string | null): string {
@@ -1554,7 +1564,7 @@ function PlanReviewQueue({
               <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-semibold text-text-primary">
-                  {review.client_name}
+                  {displayClientLabel(review.client_name)}
                   {review.needs_human_review ? (
                     <span className="ml-2 rounded-md bg-surface-muted px-1.5 py-0.5 text-[10px] font-medium text-text-secondary">
                       Needs attention
@@ -1571,7 +1581,7 @@ function PlanReviewQueue({
                   disabled={actionsLocked}
                   onClick={() => onDismiss(review.job_id)}
                   className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border-soft text-text-muted transition hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-40"
-                  aria-label={`Delete ${review.client_name}'s plan`}
+                  aria-label={`Delete ${displayClientLabel(review.client_name)}'s plan`}
                 >
                   <Trash2 size={14} />
                 </button>
@@ -1996,9 +2006,9 @@ function buildProgramLibraryRows(
         createdLabel: formatProgramCreatedAt(program.created_at),
         status: program.status || "draft",
         scope: "client",
-        assigneeLabel: section.client_name,
+        assigneeLabel: displayClientLabel(section.client_name),
         clientId: section.client_id,
-        clientName: section.client_name,
+        clientName: displayClientLabel(section.client_name),
         nutrition,
       });
     }
@@ -3512,27 +3522,21 @@ function BuildStep(props: {
 
         {week ? (
           <>
-            <div className="flex items-center justify-between pt-0.5">
-              <h3
-                className="text-[17px] font-semibold leading-tight text-text-primary"
-                style={{ fontFamily: "var(--font-display)" }}
-              >
-                {stripEmDash(week.label) || `Week ${wi + 1}`}
-              </h3>
             {draft.weeks.length > 1 ? (
-              <button
-                type="button"
-                onClick={() =>
-                  mutate((d) => {
-                    d.weeks.splice(wi, 1);
-                  })
-                }
-                className="inline-flex items-center gap-1.5 text-[13px] text-text-muted transition hover:text-red-400"
-              >
-                <Trash2 size={14} /> Remove week
-              </button>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() =>
+                    mutate((d) => {
+                      d.weeks.splice(wi, 1);
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 text-[13px] text-text-muted transition hover:text-red-400"
+                >
+                  <Trash2 size={14} /> Remove week
+                </button>
+              </div>
             ) : null}
-          </div>
 
           <div className="space-y-3">
             {week.workouts.length > 1 ? (

@@ -1,5 +1,6 @@
 import type { CohortClient } from "@/lib/coachingApi";
 import { formatIntakeGoal } from "@/lib/clientIntakeDisplay";
+import { normalizeClientDisplayName } from "@/lib/clientDisplayName";
 
 import { DASHBOARD } from "./dashboardTheme";
 import { clientHealth } from "./health";
@@ -11,8 +12,11 @@ const MS_MINUTE = 60_000;
 const MS_HOUR = MS_MINUTE * 60;
 const MS_DAY = MS_HOUR * 24;
 
-export function clientDisplayName(c: Pick<CohortClient, "preferred_name" | "name">): string {
-  return c.preferred_name?.trim() || c.name?.trim() || "Client";
+export function clientDisplayName(
+  c: Pick<CohortClient, "preferred_name" | "name"> &
+    Partial<Pick<CohortClient, "email" | "phone">>,
+): string {
+  return normalizeClientDisplayName(c);
 }
 
 export function clientInitials(c: Pick<CohortClient, "preferred_name" | "name">): string {

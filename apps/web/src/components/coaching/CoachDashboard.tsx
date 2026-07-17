@@ -29,6 +29,7 @@ import { AddClientModal } from "./AddClientModal";
 import { ImportClientsWizard } from "./ImportClientsWizard";
 import { CoachLoginScreen } from "./CoachLoginScreen";
 import { findRosterClientMatch, applyWelcomeSentToClients } from "@/lib/coachPersonalWelcome";
+import { normalizeClientDisplayName } from "@/lib/clientDisplayName";
 import { ClientNurturePanel } from "./ClientNurturePanel";
 import { ClientOutreachPanel } from "./ClientOutreachPanel";
 
@@ -119,8 +120,13 @@ function sameInstant(a: string | null | undefined, b: string | null | undefined)
   return Number.isFinite(left) && Number.isFinite(right) && left === right;
 }
 
-function clientLabel(c: { preferred_name?: string | null; name?: string | null }): string {
-  return c.preferred_name || c.name || "Unnamed";
+function clientLabel(c: {
+  preferred_name?: string | null;
+  name?: string | null;
+  email?: string | null;
+  phone?: string | null;
+}): string {
+  return normalizeClientDisplayName({ ...c, fallback: "Unnamed" });
 }
 
 function sortClientsByLastActivity(clients: CohortClient[]): CohortClient[] {

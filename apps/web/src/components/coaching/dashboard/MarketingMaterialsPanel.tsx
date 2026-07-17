@@ -26,9 +26,10 @@ type MacrosDraft = {
   fat: number;
 };
 
-type OverlayStyle = "card" | "pills" | "minimal";
+type OverlayStyle = "sleek" | "stack" | "minimal";
 
 const ACCENT = DASHBOARD.accent;
+const LOGO_SRC = "/vector-no-bg.png";
 
 function clampInt(value: string, fallback = 0): number {
   const n = Math.round(Number(value));
@@ -61,22 +62,82 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
-function drawRoundedRect(
+/** Resolve the site Satoshi stack (next/font) for canvas text. */
+function satoshiFamily(): string {
+  if (typeof document === "undefined") return "Satoshi, sans-serif";
+  const raw = getComputedStyle(document.documentElement)
+    .getPropertyValue("--font-sans")
+    .trim();
+  // CSS vars often look like: __satoshi_abc123, __satoshi_Fallback_abc123
+  const first = raw.split(",")[0]?.trim().replace(/^["']|["']$/g, "");
+  return first ? `"${first}", Satoshi, ui-sans-serif, system-ui, sans-serif` : "Satoshi, sans-serif";
+}
+
+async function ensureSatoshiReady(): Promise<string> {
+  const family = satoshiFamily();
+  if (typeof document !== "undefined" && document.fonts?.ready) {
+    try {
+      await document.fonts.ready;
+      // Warm the weights we draw with.
+      await Promise.allSettled([
+        document.fonts.load(`400 16px ${family}`),
+        document.fonts.load(`500 16px ${family}`),
+        document.fonts.load(`700 16px ${family}`),
+        document.fonts.load(`900 16px ${family}`),
+      ]);
+    } catch {
+      // Fall through — browser will use the next available face.
+    }
+  }
+  return family;
+}
+
+function truncateToWidth(
   ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+): string {
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  const ellipsis = "…";
+  let lo = 0;
+  let hi = text.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (ctx.measureText(text.slice(0, mid) + ellipsis).width <= maxWidth) lo = mid;
+    else hi = mid - 1;
+  }
+  return text.slice(0, lo).trimEnd() + ellipsis;
+}
+
+function drawFitFoMark(
+  ctx: CanvasRenderingContext2D,
+  logo: HTMLImageElement | null,
   x: number,
   y: number,
-  w: number,
-  h: number,
-  r: number,
+  size: number,
+  family: string,
 ) {
-  const radius = Math.min(r, w / 2, h / 2);
-  ctx.beginPath();
-  ctx.moveTo(x + radius, y);
-  ctx.arcTo(x + w, y, x + w, y + h, radius);
-  ctx.arcTo(x + w, y + h, x, y + h, radius);
-  ctx.arcTo(x, y + h, x, y, radius);
-  ctx.arcTo(x, y, x + w, y, radius);
-  ctx.closePath();
+  const markSize = size;
+  if (logo) {
+    ctx.drawImage(logo, x, y, markSize, markSize);
+  } else {
+    // Fallback chevron mark if the asset fails to load.
+    ctx.strokeStyle = ACCENT;
+    ctx.lineWidth = Math.max(2, markSize * 0.14);
+    ctx.lineCap = "square";
+    ctx.beginPath();
+    ctx.moveTo(x + markSize * 0.18, y + markSize * 0.72);
+    ctx.lineTo(x + markSize * 0.42, y + markSize * 0.42);
+    ctx.lineTo(x + markSize * 0.55, y + markSize * 0.58);
+    ctx.lineTo(x + markSize * 0.82, y + markSize * 0.28);
+    ctx.stroke();
+  }
+  const textX = x + markSize + Math.round(markSize * 0.28);
+  const textY = y + markSize * 0.72;
+  ctx.fillStyle = "#ffffff";
+  ctx.font = `700 ${Math.round(markSize * 0.52)}px ${family}`;
+  ctx.textAlign = "left";
+  ctx.fillText("FitFo", textX, textY);
 }
 
 async function composeMarketingImage(opts: {
@@ -85,11 +146,17 @@ async function composeMarketingImage(opts: {
   brandName: string;
   style: OverlayStyle;
 }): Promise<Blob> {
-  const img = await loadImage(opts.imageUrl);
+  const family = await ensureSatoshiReady();
+  const [img, logo] = await Promise.all([
+    loadImage(opts.imageUrl),
+    loadImage(LOGO_SRC).catch(() => null),
+  ]);
+
   const maxSide = 1440;
   const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
   const width = Math.round(img.width * scale);
   const height = Math.round(img.height * scale);
+  const short = Math.min(width, height);
 
   const canvas = document.createElement("canvas");
   canvas.width = width;
@@ -98,140 +165,139 @@ async function composeMarketingImage(opts: {
   if (!ctx) throw new Error("Canvas unavailable");
 
   ctx.drawImage(img, 0, 0, width, height);
+  ctx.textBaseline = "alphabetic";
 
-  const pad = Math.round(Math.min(width, height) * 0.045);
+  const pad = Math.round(short * 0.055);
   const brand = opts.brandName.trim() || "FitFo";
   const meal = opts.macros.mealName.trim() || "Meal";
 
-  // Soft bottom fade so the overlay reads on any photo
-  const fadeH = Math.round(height * 0.38);
+  // Soft bottom veil — no hard card.
+  const fadeH = Math.round(height * (opts.style === "minimal" ? 0.32 : 0.42));
   const fade = ctx.createLinearGradient(0, height - fadeH, 0, height);
   fade.addColorStop(0, "rgba(0,0,0,0)");
-  fade.addColorStop(0.45, "rgba(0,0,0,0.35)");
-  fade.addColorStop(1, "rgba(0,0,0,0.78)");
+  fade.addColorStop(0.4, "rgba(0,0,0,0.28)");
+  fade.addColorStop(1, "rgba(0,0,0,0.72)");
   ctx.fillStyle = fade;
   ctx.fillRect(0, height - fadeH, width, fadeH);
 
-  if (opts.style === "pills") {
-    const pillH = Math.round(Math.min(width, height) * 0.07);
-    const gap = Math.round(pillH * 0.22);
-    const pills = [
-      { label: "CAL", value: `${opts.macros.calories}`, accent: true },
-      { label: "P", value: `${opts.macros.protein}g` },
-      { label: "C", value: `${opts.macros.carbs}g` },
-      { label: "F", value: `${opts.macros.fat}g` },
-    ];
-    const pillW = Math.round((width - pad * 2 - gap * 3) / 4);
-    const y = height - pad - pillH;
+  // Top-left FitFo lockup
+  const markSize = Math.round(short * 0.048);
+  drawFitFoMark(ctx, logo, pad, pad, markSize, family);
 
-    ctx.font = `700 ${Math.round(pillH * 0.28)}px system-ui, sans-serif`;
-    ctx.fillStyle = "rgba(255,255,255,0.85)";
-    ctx.fillText(meal, pad, y - Math.round(pillH * 0.45));
+  const macros = [
+    { label: "cal", value: String(opts.macros.calories) },
+    { label: "protein", value: `${opts.macros.protein}g` },
+    { label: "carbs", value: `${opts.macros.carbs}g` },
+    { label: "fat", value: `${opts.macros.fat}g` },
+  ];
 
-    pills.forEach((p, i) => {
-      const x = pad + i * (pillW + gap);
-      drawRoundedRect(ctx, x, y, pillW, pillH, pillH / 2);
-      ctx.fillStyle = p.accent ? ACCENT : "rgba(20,20,22,0.82)";
-      ctx.fill();
-      if (!p.accent) {
-        ctx.strokeStyle = "rgba(255,255,255,0.14)";
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-      }
-      ctx.fillStyle = p.accent ? "#fff" : "rgba(255,255,255,0.55)";
-      ctx.font = `700 ${Math.round(pillH * 0.22)}px system-ui, sans-serif`;
-      ctx.textAlign = "center";
-      ctx.fillText(p.label, x + pillW / 2, y + pillH * 0.32);
-      ctx.fillStyle = "#fff";
-      ctx.font = `800 ${Math.round(pillH * 0.36)}px system-ui, sans-serif`;
-      ctx.fillText(p.value, x + pillW / 2, y + pillH * 0.72);
+  if (opts.style === "stack") {
+    // Big calorie left, P/C/F stacked right — still typography-only.
+    const valueSize = Math.round(short * 0.11);
+    const labelSize = Math.round(short * 0.028);
+    const baseY = height - pad;
+
+    ctx.fillStyle = ACCENT;
+    ctx.font = `500 ${Math.round(labelSize * 0.95)}px ${family}`;
+    ctx.fillText(brand.toUpperCase(), pad, baseY - valueSize - Math.round(short * 0.09));
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = `700 ${Math.round(short * 0.038)}px ${family}`;
+    const mealMax = width - pad * 2;
+    ctx.fillText(
+      truncateToWidth(ctx, meal, mealMax),
+      pad,
+      baseY - valueSize - Math.round(short * 0.035),
+    );
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = `900 ${valueSize}px ${family}`;
+    ctx.fillText(String(opts.macros.calories), pad, baseY);
+    const calW = ctx.measureText(String(opts.macros.calories)).width;
+    ctx.fillStyle = "rgba(255,255,255,0.55)";
+    ctx.font = `500 ${labelSize}px ${family}`;
+    ctx.fillText("cal", pad + calW + Math.round(short * 0.018), baseY - Math.round(valueSize * 0.12));
+
+    const rightX = width - pad;
+    const rowGap = Math.round(short * 0.038);
+    [
+      { l: "protein", v: `${opts.macros.protein}g` },
+      { l: "carbs", v: `${opts.macros.carbs}g` },
+      { l: "fat", v: `${opts.macros.fat}g` },
+    ].forEach((row, i) => {
+      const y = baseY - (2 - i) * rowGap;
+      ctx.textAlign = "right";
+      ctx.fillStyle = "#ffffff";
+      ctx.font = `700 ${Math.round(short * 0.036)}px ${family}`;
+      ctx.fillText(row.v, rightX, y);
+      ctx.fillStyle = "rgba(255,255,255,0.5)";
+      ctx.font = `500 ${Math.round(short * 0.022)}px ${family}`;
+      ctx.fillText(row.l, rightX, y - Math.round(short * 0.032));
     });
     ctx.textAlign = "left";
   } else if (opts.style === "minimal") {
-    const blockH = Math.round(Math.min(width, height) * 0.16);
-    const y = height - pad - blockH;
-    ctx.fillStyle = "#fff";
-    ctx.font = `800 ${Math.round(blockH * 0.42)}px system-ui, sans-serif`;
-    ctx.fillText(`${opts.macros.calories}`, pad, y + blockH * 0.42);
-    ctx.fillStyle = ACCENT;
-    ctx.font = `700 ${Math.round(blockH * 0.2)}px system-ui, sans-serif`;
-    ctx.fillText("CAL", pad + ctx.measureText(`${opts.macros.calories}`).width + 10, y + blockH * 0.4);
+    const baseY = height - pad;
+    const calSize = Math.round(short * 0.12);
 
-    ctx.fillStyle = "rgba(255,255,255,0.9)";
-    ctx.font = `700 ${Math.round(blockH * 0.22)}px system-ui, sans-serif`;
-    const line = `P ${opts.macros.protein}g   C ${opts.macros.carbs}g   F ${opts.macros.fat}g`;
-    ctx.fillText(line, pad, y + blockH * 0.78);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = `900 ${calSize}px ${family}`;
+    ctx.fillText(String(opts.macros.calories), pad, baseY - Math.round(short * 0.055));
 
     ctx.fillStyle = "rgba(255,255,255,0.55)";
-    ctx.font = `600 ${Math.round(blockH * 0.16)}px system-ui, sans-serif`;
+    ctx.font = `500 ${Math.round(short * 0.026)}px ${family}`;
+    const line = `${opts.macros.protein}p  ·  ${opts.macros.carbs}c  ·  ${opts.macros.fat}f`;
+    ctx.fillText(line, pad, baseY);
+
     ctx.textAlign = "right";
-    ctx.fillText(brand, width - pad, y + blockH * 0.78);
+    ctx.fillStyle = "rgba(255,255,255,0.7)";
+    ctx.font = `500 ${Math.round(short * 0.026)}px ${family}`;
+    ctx.fillText(brand, width - pad, baseY);
     ctx.textAlign = "left";
   } else {
-    // Default: glass card
-    const cardH = Math.round(Math.min(width, height) * 0.22);
-    const cardW = width - pad * 2;
-    const cardX = pad;
-    const cardY = height - pad - cardH;
-    const radius = Math.round(cardH * 0.18);
+    // Default sleek: type on fade, hairline macro row, logo already top-left.
+    const baseY = height - pad;
+    const titleSize = Math.round(short * 0.042);
+    const valueSize = Math.round(short * 0.055);
+    const labelSize = Math.round(short * 0.022);
+    const brandSize = Math.round(short * 0.024);
 
-    drawRoundedRect(ctx, cardX, cardY, cardW, cardH, radius);
-    ctx.fillStyle = "rgba(12,12,14,0.78)";
-    ctx.fill();
-    ctx.strokeStyle = "rgba(255,255,255,0.12)";
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-
-    // Accent bar
     ctx.fillStyle = ACCENT;
-    drawRoundedRect(ctx, cardX, cardY, Math.round(cardH * 0.08), cardH, radius);
-    ctx.fill();
+    ctx.font = `500 ${brandSize}px ${family}`;
+    ctx.fillText(brand.toUpperCase(), pad, baseY - valueSize - titleSize - Math.round(short * 0.055));
 
-    const innerPad = Math.round(cardH * 0.18);
-    const textX = cardX + Math.round(cardH * 0.18);
-    ctx.fillStyle = ACCENT;
-    ctx.font = `700 ${Math.round(cardH * 0.14)}px system-ui, sans-serif`;
-    ctx.fillText(brand.toUpperCase(), textX, cardY + innerPad + Math.round(cardH * 0.08));
+    ctx.fillStyle = "#ffffff";
+    ctx.font = `700 ${titleSize}px ${family}`;
+    ctx.fillText(
+      truncateToWidth(ctx, meal, width - pad * 2),
+      pad,
+      baseY - valueSize - Math.round(short * 0.028),
+    );
 
-    ctx.fillStyle = "#fff";
-    ctx.font = `800 ${Math.round(cardH * 0.22)}px system-ui, sans-serif`;
-    ctx.fillText(meal, textX, cardY + innerPad + Math.round(cardH * 0.34));
-
-    const macrosY = cardY + cardH - innerPad;
-    const cols = [
-      { label: "CAL", value: String(opts.macros.calories) },
-      { label: "PROTEIN", value: `${opts.macros.protein}g` },
-      { label: "CARBS", value: `${opts.macros.carbs}g` },
-      { label: "FAT", value: `${opts.macros.fat}g` },
-    ];
-    const colW = (cardW - textX + cardX - innerPad) / cols.length;
-    cols.forEach((c, i) => {
-      const x = textX + i * colW;
+    // Macro row
+    const colW = (width - pad * 2) / macros.length;
+    macros.forEach((m, i) => {
+      const x = pad + i * colW;
       ctx.fillStyle = "rgba(255,255,255,0.45)";
-      ctx.font = `700 ${Math.round(cardH * 0.11)}px system-ui, sans-serif`;
-      ctx.fillText(c.label, x, macrosY - Math.round(cardH * 0.22));
-      ctx.fillStyle = i === 0 ? ACCENT : "#fff";
-      ctx.font = `800 ${Math.round(cardH * 0.2)}px system-ui, sans-serif`;
-      ctx.fillText(c.value, x, macrosY);
+      ctx.font = `500 ${labelSize}px ${family}`;
+      ctx.fillText(m.label, x, baseY - Math.round(valueSize * 0.85));
+      ctx.fillStyle = "#ffffff";
+      ctx.font = `900 ${valueSize}px ${family}`;
+      ctx.fillText(m.value, x, baseY);
+
+      if (i > 0) {
+        ctx.strokeStyle = "rgba(255,255,255,0.14)";
+        ctx.lineWidth = 1;
+        const lineX = x - Math.round(short * 0.018);
+        ctx.beginPath();
+        ctx.moveTo(lineX, baseY - valueSize);
+        ctx.lineTo(lineX, baseY);
+        ctx.stroke();
+      }
     });
   }
 
-  // Small FitFo mark top-right
-  const badgePad = Math.round(pad * 0.85);
-  ctx.fillStyle = "rgba(0,0,0,0.45)";
-  const badgeLabel = "FitFo";
-  ctx.font = `700 ${Math.round(Math.min(width, height) * 0.028)}px system-ui, sans-serif`;
-  const bw = ctx.measureText(badgeLabel).width + badgePad * 1.6;
-  const bh = Math.round(Math.min(width, height) * 0.055);
-  drawRoundedRect(ctx, width - pad - bw, pad, bw, bh, bh / 2);
-  ctx.fill();
-  ctx.fillStyle = "#fff";
-  ctx.textAlign = "center";
-  ctx.fillText(badgeLabel, width - pad - bw / 2, pad + bh * 0.68);
-  ctx.textAlign = "left";
-
   const blob = await new Promise<Blob | null>((resolve) =>
-    canvas.toBlob(resolve, "image/jpeg", 0.92),
+    canvas.toBlob(resolve, "image/jpeg", 0.94),
   );
   if (!blob) throw new Error("Could not export image");
   return blob;
@@ -246,7 +312,7 @@ export function MarketingMaterialsPanel({
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [macros, setMacros] = useState<MacrosDraft | null>(null);
-  const [style, setStyle] = useState<OverlayStyle>("card");
+  const [style, setStyle] = useState<OverlayStyle>("sleek");
   const [note, setNote] = useState("");
   const [analyzing, setAnalyzing] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -559,8 +625,8 @@ export function MarketingMaterialsPanel({
               <div className="mt-2 grid grid-cols-3 gap-2">
                 {(
                   [
-                    ["card", "Card"],
-                    ["pills", "Pills"],
+                    ["sleek", "Sleek"],
+                    ["stack", "Stack"],
                     ["minimal", "Minimal"],
                   ] as const
                 ).map(([id, label]) => (

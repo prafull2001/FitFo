@@ -1286,22 +1286,11 @@ def generate_plan_draft(job: Mapping[str, Any], *, now: datetime) -> Dict[str, A
     try:
         from app.services import coaching_notifications
 
-        client = (
-            get_coaching_supabase()
-            .table("coaching_clients")
-            .select("name, preferred_name, email")
-            .eq("id", job["client_id"])
-            .limit(1)
-            .execute()
-            .data
-            or []
-        )
-        client_name = ""
-        if client:
-            c = client[0]
-            client_name = (c.get("preferred_name") or c.get("name") or c.get("email") or "").strip()
+        client_name = _client_name_for(str(job["client_id"]))
         coaching_notifications.notify_coach_plan_needs_review(
-            coach_id=str(job["coach_id"]), client_id=str(job["client_id"]), client_name=client_name
+            coach_id=str(job["coach_id"]),
+            client_id=str(job["client_id"]),
+            client_name=client_name,
         )
     except Exception:  # noqa: BLE001
         pass
@@ -1627,6 +1616,17 @@ def dismiss_plan_review(
     ).eq("id", job_id).execute()
 
 
+def _is_phone_like_label(value: str) -> bool:
+    text = (value or "").strip()
+    if not text:
+        return False
+    digits = "".join(ch for ch in text if ch.isdigit())
+    if len(digits) < 7 or len(digits) > 15:
+        return False
+    compact = "".join(ch for ch in text if ch not in " ()-+.")
+    return compact.isdigit() and (len(digits) / max(1, len(text.replace(" ", "")))) >= 0.7
+
+
 def _client_name_for(client_id: str) -> str:
     rows = (
         get_coaching_supabase().table("coaching_clients")
@@ -1636,7 +1636,17 @@ def _client_name_for(client_id: str) -> str:
     if not rows:
         return "Client"
     c = rows[0]
-    return (c.get("preferred_name") or c.get("name") or c.get("email") or "Client").strip()
+    for key in ("preferred_name", "name"):
+        value = str(c.get(key) or "").strip()
+        if value and not _is_phone_like_label(value):
+            return value
+    email = str(c.get("email") or "").strip()
+    if email:
+        local = email.split("@", 1)[0].strip()
+        if local and not _is_phone_like_label(local):
+            return local.replace(".", " ").replace("_", " ").replace("+", " ")
+        return email
+    return "Client"
 
 
 def _program_counts(program: Mapping[str, Any]) -> tuple[int, int, int]:
