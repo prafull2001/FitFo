@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -48,6 +48,10 @@ interface ManageProCreatorCodeModalProps {
   themeMode?: ThemeMode;
   /** Settings / admin Pro redeem copy. Default keeps Manage Pro wording. */
   variant?: "creator" | "pro";
+  /** Pre-fill the input when opened from a push deep link. */
+  initialCode?: string | null;
+  /** When true, attempt redemption as soon as the modal opens with initialCode. */
+  autoApplyInitialCode?: boolean;
 }
 
 export function ManageProCreatorCodeModal({
@@ -57,6 +61,8 @@ export function ManageProCreatorCodeModal({
   onRedeemed,
   themeMode = "dark",
   variant = "creator",
+  initialCode = null,
+  autoApplyInitialCode = false,
 }: ManageProCreatorCodeModalProps) {
   const posthog = usePostHog();
   const theme = getTheme(themeMode);
@@ -65,10 +71,12 @@ export function ManageProCreatorCodeModal({
   const [codeInput, setCodeInput] = useState("");
   const [state, setState] = useState<CreatorCodeState>({ kind: "idle" });
   const busy = state.kind === "validating";
+  const autoAppliedRef = useRef<string | null>(null);
 
   const reset = useCallback(() => {
     setCodeInput("");
     setState({ kind: "idle" });
+    autoAppliedRef.current = null;
   }, []);
 
   const handleClose = useCallback(() => {
@@ -80,7 +88,7 @@ export function ManageProCreatorCodeModal({
   }, [busy, onClose, reset]);
 
   const handleApply = useCallback(async () => {
-    const code = codeInput.trim();
+    const code = (codeInput.trim() || (initialCode || "").trim());
     if (!code || busy) {
       return;
     }
@@ -168,7 +176,30 @@ export function ManageProCreatorCodeModal({
             : "Could not apply that creator code. Try again.",
       });
     }
-  }, [accessToken, busy, codeInput, onRedeemed, posthog, variant]);
+  }, [accessToken, busy, codeInput, initialCode, onRedeemed, posthog, variant]);
+
+  useEffect(() => {
+    if (!visible) {
+      return;
+    }
+    const prefill = (initialCode || "").trim();
+    if (prefill) {
+      setCodeInput(prefill);
+      setState({ kind: "idle" });
+    }
+  }, [initialCode, visible]);
+
+  useEffect(() => {
+    if (!visible || !autoApplyInitialCode || busy) {
+      return;
+    }
+    const prefill = (initialCode || "").trim();
+    if (!prefill || autoAppliedRef.current === prefill) {
+      return;
+    }
+    autoAppliedRef.current = prefill;
+    void handleApply();
+  }, [autoApplyInitialCode, busy, handleApply, initialCode, visible]);
 
   return (
     <Modal

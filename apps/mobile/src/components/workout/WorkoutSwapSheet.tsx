@@ -25,6 +25,8 @@ const C = darkColors;
 interface WorkoutSwapSheetProps {
   exercise: ActiveExercisePreview | null;
   swapContext: SwapContext;
+  /** Prefill search when opened from a coach swap suggestion. */
+  initialQuery?: string | null;
   onClose: () => void;
   onSwap: (exerciseId: string, nextName: string) => void;
   onDislike?: (exerciseId: string) => void;
@@ -34,6 +36,7 @@ interface WorkoutSwapSheetProps {
 export default function WorkoutSwapSheet({
   exercise,
   swapContext,
+  initialQuery = null,
   onClose,
   onSwap,
   onDislike,
@@ -46,7 +49,7 @@ export default function WorkoutSwapSheet({
 
   useEffect(() => {
     if (exercise) {
-      setQuery("");
+      setQuery((initialQuery ?? "").trim());
       Animated.spring(slideAnim, {
         toValue: 0,
         useNativeDriver: true,
@@ -54,7 +57,7 @@ export default function WorkoutSwapSheet({
         friction: 11,
       }).start();
     }
-  }, [exercise?.id]);
+  }, [exercise?.id, initialQuery]);
 
   const recommendations = useMemo(() => {
     if (!exercise) return [];

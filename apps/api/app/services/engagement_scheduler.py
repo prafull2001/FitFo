@@ -21,7 +21,7 @@ from app.services.engagement_notifications import (
 from app.services.push_send_window import is_local_daytime
 from app.services.supabase_db import (
     get_profile_timezone,
-    list_expo_push_tokens_for_user,
+    list_expo_push_tokens_for_user_delivery,
     list_profile_ids_created_between,
     list_user_ids_with_push_tokens,
 )
@@ -94,7 +94,7 @@ def _send_engagement_message(
     if not is_local_daytime(moment=now, timezone_name=profile_tz):
         return False
 
-    tokens = list_expo_push_tokens_for_user(user_id)
+    tokens = list_expo_push_tokens_for_user_delivery(user_id)
     if not tokens:
         _record_send(
             user_id=user_id,

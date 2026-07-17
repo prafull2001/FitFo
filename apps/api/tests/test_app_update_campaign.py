@@ -81,7 +81,7 @@ class AppUpdateCampaignTests(unittest.TestCase):
             ),
             patch.object(
                 app_update_campaign,
-                "list_expo_push_tokens_for_user",
+                "list_expo_push_tokens_for_user_delivery",
                 self.recorder.list_tokens,
             ),
             patch.object(

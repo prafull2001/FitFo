@@ -79,7 +79,7 @@ class V2LaunchCampaignTests(unittest.TestCase):
             ),
             patch.object(
                 winback_campaign,
-                "list_expo_push_tokens_for_user",
+                "list_expo_push_tokens_for_user_delivery",
                 self.recorder.list_tokens,
             ),
             patch.object(

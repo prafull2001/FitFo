@@ -242,6 +242,7 @@ import {
   syncDeviceTimezone,
   syncRevenueCatUser,
   logRevenueCatSyncError,
+  recordNotificationOpen,
   updateCompletedWorkout,
   updateSavedWorkout,
   updateScheduledWorkout,
@@ -408,7 +409,6 @@ import {
   cancelPostWorkoutRecoveryReminders,
   cancelRestCompleteCue,
   INGESTION_READY_NOTIFICATION_KIND,
-  notifyWorkoutReady,
   notifyCoachingPlansWelcome,
   markCoachingPlansWelcomePending,
   isCoachingPlansWelcomePending,
@@ -424,6 +424,8 @@ import {
   TRIAL_PRE_CHARGE_NOTIFICATION_KIND,
   V2_LAUNCH_WINBACK_NOTIFICATION_KIND,
   V2_LAUNCH_BROADCAST_NOTIFICATION_KIND,
+  COACHING_FIRST_STREAM_NOTIFICATION_KIND,
+  COACHING_ONE_WEEK_NOTIFICATION_KIND,
   ENGAGEMENT_NOTIFICATION_KIND,
   COACHING_PLANS_WELCOME_NOTIFICATION_KIND,
   FRIEND_LIVE_NOTIFICATION_KIND,
@@ -1277,6 +1279,8 @@ export default function App() {
   const [isManageProPlansVisible, setIsManageProPlansVisible] = useState(false);
   const [isManageProCreatorCodeVisible, setIsManageProCreatorCodeVisible] =
     useState(false);
+  const [creatorCodePrefill, setCreatorCodePrefill] = useState<string | null>(null);
+  const [autoApplyCreatorCode, setAutoApplyCreatorCode] = useState(false);
   const [isCancelRetentionVisible, setIsCancelRetentionVisible] = useState(false);
   const [pendingCancelReason, setPendingCancelReason] =
     useState<CancelReasonId | null>(null);
@@ -2161,6 +2165,35 @@ export default function App() {
     [isPro, isProEntitlementLoading, posthog],
   );
 
+  const handleCoachingStreamOfferFromNotification = useCallback(
+    (data: Record<string, unknown>) => {
+      const kind = typeof data.kind === "string" ? data.kind : "";
+      const promoCode =
+        typeof data.promoCode === "string" ? data.promoCode.trim().toUpperCase() : "";
+      if (accessToken && kind) {
+        void recordNotificationOpen(accessToken, {
+          kind,
+          promo_code: promoCode || null,
+        }).catch(() => undefined);
+      }
+      posthog.capture("notification_opened", {
+        kind,
+        promo_code: promoCode || undefined,
+      });
+      if (isPro || isProEntitlementLoading) {
+        return;
+      }
+      if (promoCode) {
+        setCreatorCodePrefill(promoCode);
+        setAutoApplyCreatorCode(kind === COACHING_ONE_WEEK_NOTIFICATION_KIND);
+        setIsManageProCreatorCodeVisible(true);
+      }
+      setHasSeenTrialExplainer(false);
+      openUpgradePrompt("generic");
+    },
+    [accessToken, isPro, isProEntitlementLoading, openUpgradePrompt, posthog],
+  );
+
   const handleDismissPostPaywallWelcome = useCallback(async () => {
     const userId = currentUser?.id;
     setIsPostPaywallWelcomeVisible(false);
@@ -2552,11 +2585,8 @@ export default function App() {
             jobId,
           }),
         );
-        void notifyWorkoutReady({
-          title: latestImportedRoutine.title,
-          creatorHandle,
-          jobId,
-        });
+        // OS alert comes from the server Expo push on job complete; inbox only here
+        // so we don't double-notify with a local banner on top of the remote push.
       }
       return;
     }
@@ -2985,6 +3015,14 @@ export default function App() {
         setHasSeenTrialExplainer(false);
         return;
       }
+      if (
+        raw?.kind === COACHING_FIRST_STREAM_NOTIFICATION_KIND ||
+        raw?.kind === COACHING_ONE_WEEK_NOTIFICATION_KIND
+      ) {
+        handledImportLaunchNotificationRef.current = true;
+        handleCoachingStreamOfferFromNotification(raw);
+        return;
+      }
       if (raw?.kind === ENGAGEMENT_NOTIFICATION_KIND) {
         handledImportLaunchNotificationRef.current = true;
         const screen =
@@ -3044,6 +3082,7 @@ export default function App() {
     currentUser?.id,
     handleReopenImportFromNotification,
     handleEngagementFromNotification,
+    handleCoachingStreamOfferFromNotification,
     openCoachingChatFromNotification,
     openLiveFromNotification,
     openPrivateCallFromNotification,
@@ -3088,6 +3127,15 @@ export default function App() {
           data?.kind === V2_LAUNCH_BROADCAST_NOTIFICATION_KIND
         ) {
           setHasSeenTrialExplainer(false);
+          return;
+        }
+        if (
+          data?.kind === COACHING_FIRST_STREAM_NOTIFICATION_KIND ||
+          data?.kind === COACHING_ONE_WEEK_NOTIFICATION_KIND
+        ) {
+          handleCoachingStreamOfferFromNotification(
+            data as Record<string, unknown>,
+          );
           return;
         }
         if (data?.kind === ENGAGEMENT_NOTIFICATION_KIND) {
@@ -3141,6 +3189,7 @@ export default function App() {
   }, [
     handleReopenImportFromNotification,
     handleEngagementFromNotification,
+    handleCoachingStreamOfferFromNotification,
     openCoachingChatFromNotification,
     openLiveFromNotification,
     openPrivateCallFromNotification,
@@ -7950,6 +7999,53 @@ export default function App() {
     [finalizeAuthSession],
   );
 
+  const handleEmailLoginWithCode = useCallback(
+    async (email: string) => {
+      const cleaned = email.trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleaned)) {
+        setAuthError("Enter a valid email to receive a sign-in code.");
+        return;
+      }
+
+      setAuthSubmittingMode("email");
+      setAuthError(null);
+      setAuthNotice(null);
+
+      try {
+        const response = await sendEmailOtp({
+          email: cleaned,
+          intent: "login",
+        });
+        setPendingOtpChallenge({
+          intent: "login",
+          phone: response.email,
+          countryCode: null,
+          fullName: null,
+          sentAt: Date.now(),
+          channel: "email",
+        });
+        setAuthMode("otp");
+        setAuthNotice(response.message);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) {
+          setAuthError(
+            "Email code sign-in isn't available right now. Use your password instead.",
+          );
+          return;
+        }
+        reportAuthError(
+          error,
+          "Unable to send a sign-in code.",
+          setAuthError,
+          () => setIsServerUnavailableModalVisible(true),
+        );
+      } finally {
+        setAuthSubmittingMode(null);
+      }
+    },
+    [],
+  );
+
   const handleRequestPasswordReset = useCallback(async (emailOrUsername: string) => {
     setAuthSubmittingMode("password_reset_request");
     setAuthError(null);
@@ -10550,6 +10646,7 @@ export default function App() {
               onCreateAccount={handleCreateAccount}
               onLogin={handleLogin}
               onEmailLogin={handleEmailLogin}
+              onEmailLoginWithCode={handleEmailLoginWithCode}
               onEmailSignup={handleEmailSignup}
               onRequestPasswordReset={handleRequestPasswordReset}
               onResetPassword={handleResetPassword}
@@ -10966,6 +11063,7 @@ export default function App() {
             onCreateAccount={handleCreateAccount}
             onLogin={handleLogin}
             onEmailLogin={handleEmailLogin}
+            onEmailLoginWithCode={handleEmailLoginWithCode}
             onEmailSignup={handleEmailSignup}
             onRequestPasswordReset={handleRequestPasswordReset}
             onResetPassword={handleResetPassword}
@@ -11029,10 +11127,18 @@ export default function App() {
 
       <ManageProCreatorCodeModal
         accessToken={accessToken}
-        onClose={() => setIsManageProCreatorCodeVisible(false)}
+        autoApplyInitialCode={autoApplyCreatorCode}
+        initialCode={creatorCodePrefill}
+        onClose={() => {
+          setIsManageProCreatorCodeVisible(false);
+          setCreatorCodePrefill(null);
+          setAutoApplyCreatorCode(false);
+        }}
         onRedeemed={async () => {
           await handleCreatorPassRedeemed();
           void revenueCat.refreshCustomerInfo();
+          setCreatorCodePrefill(null);
+          setAutoApplyCreatorCode(false);
         }}
         themeMode={themeMode}
         visible={isManageProCreatorCodeVisible}

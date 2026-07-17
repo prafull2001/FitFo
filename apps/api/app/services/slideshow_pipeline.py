@@ -226,7 +226,7 @@ async def _run_slideshow_parsing(
 
     supabase_db.update_ingestion_job(job_id, status="complete")
     try:
-        tokens = supabase_db.list_expo_push_tokens_for_user(user_id)
+        tokens = supabase_db.list_expo_push_tokens_for_user_delivery(user_id)
         source_url = (
             str(job_row.get("source_url") or "").strip()
             if isinstance(job_row, dict)

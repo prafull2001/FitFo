@@ -1,6 +1,5 @@
-import React, { useState, useRef, useEffect, useCallback } from "react";
+import React, { useRef, useEffect, useMemo } from "react";
 import {
-  AppState,
   View,
   Pressable,
   StyleSheet,
@@ -8,6 +7,7 @@ import {
 } from "react-native";
 import { Text } from "../LocalizedText";
 import { useDeviceInsets } from "../../lib/appInsets";
+import { useWallClockTick } from "../../hooks/useWallClockTick";
 import { hapticRestComplete } from "../../lib/haptics";
 import Svg, { Circle } from "react-native-svg";
 import { Ionicons } from "@expo/vector-icons";
@@ -47,13 +47,6 @@ interface WorkoutRestOverlayProps {
   onAdjustRest?: (deltaSeconds: number) => void;
 }
 
-type TimerSnapshot = {
-  endAtMs: number;
-  targetSeconds: number;
-  isWorkoutPaused: boolean;
-  pausedAtWallMs: number | null;
-};
-
 export default function WorkoutRestOverlay({
   targetSeconds,
   startedAtMs: _startedAtMs,
@@ -70,116 +63,56 @@ export default function WorkoutRestOverlay({
 }: WorkoutRestOverlayProps) {
   const insets = useDeviceInsets();
   const onDoneRef = useRef(onDone);
-  const timerRef = useRef<TimerSnapshot>({
-    endAtMs,
-    targetSeconds,
-    isWorkoutPaused,
-    pausedAtWallMs,
-  });
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const hasAutoEndedRef = useRef(false);
   const prevEndAtRef = useRef(endAtMs);
-  const [remaining, setRemaining] = useState(0);
-  const [elapsed, setElapsed] = useState(0);
 
   onDoneRef.current = onDone;
-  timerRef.current = {
-    endAtMs,
-    targetSeconds,
-    isWorkoutPaused,
-    pausedAtWallMs,
-  };
 
   const isRestTimerPaused = isWorkoutPaused && pausedAtWallMs != null;
-
-  const readTimer = useCallback(() => {
-    const {
-      endAtMs: activeEndAtMs,
-      targetSeconds: activeTargetSeconds,
-      isWorkoutPaused: workoutPaused,
-      pausedAtWallMs: pauseWallMs,
-    } = timerRef.current;
-    const restPaused = workoutPaused && pauseWallMs != null;
-    const nowMs = resolveRestTimerNowMs(Date.now(), {
-      isPaused: restPaused,
-      pausedAtWallMs: pauseWallMs,
+  const restNowMs = useWallClockTick({
+    intervalMs: TICK_MS,
+    enabled: !isRestTimerPaused,
+    pinnedMs:
+      isRestTimerPaused && pausedAtWallMs != null ? pausedAtWallMs : undefined,
+  });
+  const { remaining, elapsed } = useMemo(() => {
+    const effectiveNow = resolveRestTimerNowMs(restNowMs, {
+      isPaused: isRestTimerPaused,
+      pausedAtWallMs,
     });
-    const nextRemaining = computeRestRemainingSeconds(activeEndAtMs, nowMs);
-    const nextElapsed = computeRestElapsedSeconds(
-      activeTargetSeconds,
-      activeEndAtMs,
-      nowMs,
-    );
-    return { remaining: nextRemaining, elapsed: nextElapsed };
-  }, []);
-
-  const stopInterval = useCallback(() => {
-    if (intervalRef.current) {
-      clearInterval(intervalRef.current);
-      intervalRef.current = null;
-    }
-  }, []);
-
-  const tick = useCallback(() => {
-    const { remaining: nextRemaining, elapsed: nextElapsed } = readTimer();
-    setRemaining(nextRemaining);
-    setElapsed(nextElapsed);
-
-    if (nextRemaining <= 0 && !hasAutoEndedRef.current) {
-      hasAutoEndedRef.current = true;
-      stopInterval();
-      hapticRestComplete();
-      onDoneRef.current();
-    }
-  }, [readTimer, stopInterval]);
-
-  const startInterval = useCallback(() => {
-    stopInterval();
-    tick();
-    intervalRef.current = setInterval(tick, TICK_MS);
-  }, [stopInterval, tick]);
+    return {
+      remaining: computeRestRemainingSeconds(endAtMs, effectiveNow),
+      elapsed: computeRestElapsedSeconds(
+        targetSeconds,
+        endAtMs,
+        effectiveNow,
+      ),
+    };
+  }, [
+    endAtMs,
+    isRestTimerPaused,
+    pausedAtWallMs,
+    restNowMs,
+    targetSeconds,
+  ]);
 
   // Sync countdown when rest is extended; only reopen auto-end if time was added back.
   useEffect(() => {
     const extended = endAtMs > prevEndAtRef.current;
     prevEndAtRef.current = endAtMs;
-
-    const { remaining } = readTimer();
-    if (remaining > 0 || extended) {
+    if (extended || remaining > 0) {
       hasAutoEndedRef.current = false;
     }
-    tick();
-  }, [endAtMs, targetSeconds, tick, readTimer]);
+  }, [endAtMs, remaining]);
 
   useEffect(() => {
-    const handleAppStateChange = (nextState: string) => {
-      if (nextState !== "active") {
-        return;
-      }
-      tick();
-      const pause = timerRef.current;
-      if (!pause.isWorkoutPaused || pause.pausedAtWallMs == null) {
-        startInterval();
-      }
-    };
-
-    const appStateSub = AppState.addEventListener("change", handleAppStateChange);
-
-    if (isRestTimerPaused) {
-      stopInterval();
-      return () => {
-        stopInterval();
-        appStateSub.remove();
-      };
+    if (remaining > 0 || hasAutoEndedRef.current) {
+      return;
     }
-
-    startInterval();
-
-    return () => {
-      stopInterval();
-      appStateSub.remove();
-    };
-  }, [isRestTimerPaused, startInterval, stopInterval, tick]);
+    hasAutoEndedRef.current = true;
+    hapticRestComplete();
+    onDoneRef.current();
+  }, [remaining]);
 
   const pct = Math.min(1, elapsed / Math.max(1, targetSeconds));
   const dashOffset = CIRCUMFERENCE * (1 - pct);

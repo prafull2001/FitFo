@@ -276,7 +276,7 @@ def confirm_visual_blocks(
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
     try:
-        tokens = supabase_db.list_expo_push_tokens_for_user(user_id)
+        tokens = supabase_db.list_expo_push_tokens_for_user_delivery(user_id)
         source_url = str(row.get("source_url") or "").strip() or None
         expo_push.send_ingestion_ready_to_tokens(
             expo_push_tokens=tokens,

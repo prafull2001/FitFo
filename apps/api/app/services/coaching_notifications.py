@@ -38,9 +38,9 @@ def _push_to_profile(profile_id: str, *, title: str, body: str, data: Dict[str, 
     """Best-effort Expo push to a FitFo profile's devices (no-op if none)."""
     try:
         from app.services import expo_push
-        from app.services.supabase_db import list_expo_push_tokens_for_user
+        from app.services.supabase_db import list_expo_push_tokens_for_user_delivery
 
-        tokens = list_expo_push_tokens_for_user(profile_id)
+        tokens = list_expo_push_tokens_for_user_delivery(profile_id)
         if not tokens:
             return
         expo_push.send_push(
@@ -149,24 +149,24 @@ def notify_live_started(
     try:
         if is_public:
             from app.services.supabase_db import (
-                list_expo_push_tokens_for_users,
+                list_primary_expo_push_tokens_for_users,
                 list_user_ids_with_push_tokens,
             )
 
             push_title = f"{coach_label} is live"
             push_body = session_title
             user_ids = list_user_ids_with_push_tokens()
-            token_map = list_expo_push_tokens_for_users(user_ids)
-            tokens = [tok for toks in token_map.values() for tok in toks]
+            token_map = list_primary_expo_push_tokens_for_users(user_ids)
+            tokens = list(token_map.values())
             _push_to_tokens(tokens, title=push_title, body=push_body, data=data)
         else:
-            from app.services.supabase_db import list_expo_push_tokens_for_users
+            from app.services.supabase_db import list_primary_expo_push_tokens_for_users
 
             push_title = f"{coach_label} is live"
             push_body = session_title
             profile_ids = _active_client_profile_ids(coach_id)
-            token_map = list_expo_push_tokens_for_users(profile_ids)
-            tokens = [tok for toks in token_map.values() for tok in toks]
+            token_map = list_primary_expo_push_tokens_for_users(profile_ids)
+            tokens = list(token_map.values())
             _push_to_tokens(tokens, title=push_title, body=push_body, data=data)
     except Exception as exc:  # noqa: BLE001 - never fail the caller
         _LOG.info("notify_live_started skipped (%s): %s", coach_id, exc)

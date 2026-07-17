@@ -19,6 +19,8 @@ const TRIAL_PRE_CHARGE_NOTIFICATION_KIND = "trial-pre-charge-48h";
 const TRIAL_CONVERTED_NOTIFICATION_KIND = "trial-converted";
 const V2_LAUNCH_WINBACK_NOTIFICATION_KIND = "v2-launch-winback";
 const V2_LAUNCH_BROADCAST_NOTIFICATION_KIND = "v2-launch-broadcast";
+const COACHING_FIRST_STREAM_NOTIFICATION_KIND = "coaching-first-stream-coaching20";
+const COACHING_ONE_WEEK_NOTIFICATION_KIND = "coaching-stream-1week-offer";
 const COACHING_LOG_REMINDER_NOTIFICATION_KIND = "coaching-log-reminder";
 const COACHING_PLANS_WELCOME_NOTIFICATION_KIND = "coaching-plans-welcome";
 
@@ -239,6 +241,20 @@ export function inboxItemFromPushPayload(args: {
       title: title || "New in Fitfo",
       body: body || "New in Fitfo — check it out.",
       action: { type: "tab", tab: "saved" },
+    };
+  }
+
+  if (
+    kind === COACHING_FIRST_STREAM_NOTIFICATION_KIND ||
+    kind === COACHING_ONE_WEEK_NOTIFICATION_KIND
+  ) {
+    return {
+      id: `coaching-stream-${kind}`,
+      dedupeKey: kind,
+      category: "system",
+      title: title || "Thanks for joining your first stream",
+      body: body || "Open for a special offer on FitFo Pro.",
+      action: { type: "settings" },
     };
   }
 

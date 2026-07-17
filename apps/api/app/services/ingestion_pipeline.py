@@ -455,7 +455,7 @@ async def _run_parsing(job_id: str, *, video_path: Path | None = None) -> None:
 
     supabase_db.update_ingestion_job(job_id, status="complete")
     try:
-        tokens = supabase_db.list_expo_push_tokens_for_user(user_id)
+        tokens = supabase_db.list_expo_push_tokens_for_user_delivery(user_id)
         src = (
             str(job_row.get("source_url") or "").strip()
             if isinstance(job_row, dict)

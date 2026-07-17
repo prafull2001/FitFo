@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { AdminPageHeader, ADMIN_PAGE_MAIN_CLASS } from "@/components/admin/AdminPageHeader";
 import { TwoOnOnePresaleBlast } from "@/components/admin/TwoOnOnePresaleBlast";
+import { WebinarFunnelPanel } from "@/components/admin/WebinarFunnelPanel";
 
 const NOTIFICATIONS_API = "/api/admin/notifications";
 
@@ -203,6 +204,8 @@ export default function AdminNotificationsPage() {
       </section>
 
       <TwoOnOnePresaleBlast />
+
+      <WebinarFunnelPanel />
     </main>
   );
 }

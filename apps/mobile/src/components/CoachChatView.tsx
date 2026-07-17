@@ -58,7 +58,7 @@ export interface CoachChatViewProps {
   onOpenSuggestFeatures?: () => void;
   /** Pass when the parent already handles safe-area insets (e.g. inside a Modal where insets report 0). */
   composerBottomInsetOverride?: number;
-  /** Apply a coach-suggested exercise swap to the active workout. */
+  /** Open the catalog swap sheet for a coach-suggested replacement. */
   onApplySwap?: (exerciseName: string) => void;
 }
 
@@ -422,16 +422,10 @@ export default function CoachChatView({
   const handleApplySwapSuggestion = (messageIndex: number, exerciseName: string) => {
     if (!onApplySwap) return;
     onApplySwap(exerciseName);
-    setMessages((prev) =>
-      prev.map((message, idx) =>
-        idx === messageIndex
-          ? { ...message, swapApplied: true }
-          : message,
-      ),
-    );
-    posthog.capture("coach_swap_applied", {
+    posthog.capture("coach_swap_suggestion_opened", {
       exercise_name: exerciseName,
       from_exercise_name: workoutRef.current?.current_exercise_name ?? null,
+      message_index: messageIndex,
     });
   };
 
@@ -719,7 +713,7 @@ export default function CoachChatView({
                   >
                     {swapApplied
                       ? `Substituted · ${message.swapExerciseName}`
-                      : `Substitute · ${message.swapExerciseName}`}
+                      : `Pick substitute · ${message.swapExerciseName}`}
                   </Text>
                 </Pressable>
               </AssistantMessageShell>

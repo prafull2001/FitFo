@@ -193,6 +193,7 @@ interface AuthLandingScreenProps {
   onLogin: (phone: PhoneAuthInput) => void;
   onEmailSignup?: (fullName: string, email: string, password: string) => void;
   onEmailLogin?: (email: string, password: string) => void;
+  onEmailLoginWithCode?: (email: string) => void;
   onRequestPasswordReset?: (email: string) => void;
   onResetPassword?: (token: string, password: string) => void;
   passwordResetToken?: string | null;
@@ -374,6 +375,7 @@ export function AuthLandingScreen({
   onLogin,
   onEmailSignup,
   onEmailLogin,
+  onEmailLoginWithCode,
   onRequestPasswordReset,
   onResetPassword,
   passwordResetToken = null,
@@ -732,6 +734,20 @@ export function AuthLandingScreen({
     setResetPasswordConfirm("");
     onClearPasswordResetToken?.();
   }, [onClearPasswordResetToken]);
+
+  const handleReceiveEmailCode = useCallback(() => {
+    const email = authEmail.trim().toLowerCase();
+    if (!EMAIL_RE.test(email)) {
+      return;
+    }
+    onEmailLoginWithCode?.(email);
+  }, [authEmail, onEmailLoginWithCode]);
+
+  const canReceiveEmailCode =
+    authMode === "login" &&
+    Boolean(onEmailLoginWithCode) &&
+    EMAIL_RE.test(authEmail.trim().toLowerCase()) &&
+    !isEmailSubmitting;
 
   useEffect(() => {
     if (!passwordResetToken) {
@@ -1839,16 +1855,41 @@ export function AuthLandingScreen({
                         value={authPassword}
                       />
                       {authMode === "login" ? (
-                        <Pressable
-                          accessibilityRole="button"
-                          onPress={openFindAccount}
-                          style={({ pressed }) => [
-                            styles.forgotPasswordBtn,
-                            pressed && styles.pressed,
-                          ]}
-                        >
-                          <Text style={styles.forgotPasswordText}>Can&apos;t sign in?</Text>
-                        </Pressable>
+                        <View style={styles.forgotPasswordRow}>
+                          {onEmailLoginWithCode ? (
+                            <Pressable
+                              accessibilityRole="button"
+                              disabled={!canReceiveEmailCode}
+                              onPress={handleReceiveEmailCode}
+                              style={({ pressed }) => [
+                                styles.forgotPasswordBtn,
+                                styles.forgotPasswordBtnInline,
+                                !canReceiveEmailCode && styles.forgotPasswordBtnDisabled,
+                                pressed && canReceiveEmailCode && styles.pressed,
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.forgotPasswordText,
+                                  !canReceiveEmailCode && styles.forgotPasswordTextDisabled,
+                                ]}
+                              >
+                                Receive code via email
+                              </Text>
+                            </Pressable>
+                          ) : null}
+                          <Pressable
+                            accessibilityRole="button"
+                            onPress={openFindAccount}
+                            style={({ pressed }) => [
+                              styles.forgotPasswordBtn,
+                              styles.forgotPasswordBtnInline,
+                              pressed && styles.pressed,
+                            ]}
+                          >
+                            <Text style={styles.forgotPasswordText}>Can&apos;t sign in?</Text>
+                          </Pressable>
+                        </View>
                       ) : null}
                     </>
                   )
@@ -5613,10 +5654,30 @@ function createAuthStyles(colors: AuthColors) {
     marginTop: -4,
     paddingVertical: 4,
   },
+  forgotPasswordBtnInline: {
+    alignSelf: "auto",
+    marginBottom: 0,
+    marginTop: 0,
+  },
+  forgotPasswordBtnDisabled: {
+    opacity: 0.45,
+  },
+  forgotPasswordRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 12,
+    justifyContent: "space-between",
+    marginBottom: 4,
+    marginTop: -4,
+  },
   forgotPasswordText: {
     color: colors.accent,
     fontFamily: F.semiBold,
     fontSize: 13,
+  },
+  forgotPasswordTextDisabled: {
+    opacity: 0.75,
   },
   backToSignInBtn: {
     alignItems: "center",

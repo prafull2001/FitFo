@@ -60,9 +60,27 @@ def get_audience(coach_id: str) -> PresaleBlastAudience:
 
 
 def _fetch_leads(
-    coach_id: str, *, only_pending: bool, limit: Optional[int]
+    coach_id: str,
+    *,
+    only_pending: bool,
+    limit: Optional[int],
+    source: Optional[str] = None,
+    webinar_audience: Optional[str] = None,
+    session_id: Optional[str] = None,
 ) -> List[Mapping[str, Any]]:
-    rows = fetch_community_presale_leads(coach_id)
+    if webinar_audience:
+        from app.services import coaching_webinar_funnel
+
+        rows = coaching_webinar_funnel.resolve_webinar_blast_leads(
+            coach_id=coach_id,
+            session_id=session_id,
+            audience=webinar_audience,
+        )
+    else:
+        rows = fetch_community_presale_leads(coach_id)
+        if source:
+            needle = source.strip().lower()
+            rows = [r for r in rows if str(r.get("source") or "").strip().lower() == needle]
     if only_pending:
         rows = [r for r in rows if not r.get("notified_at")]
     if limit is not None:
@@ -71,9 +89,24 @@ def _fetch_leads(
 
 
 def count_candidates(
-    coach_id: str, *, only_pending: bool, limit: Optional[int]
+    coach_id: str,
+    *,
+    only_pending: bool,
+    limit: Optional[int],
+    source: Optional[str] = None,
+    webinar_audience: Optional[str] = None,
+    session_id: Optional[str] = None,
 ) -> int:
-    return len(_fetch_leads(coach_id, only_pending=only_pending, limit=limit))
+    return len(
+        _fetch_leads(
+            coach_id,
+            only_pending=only_pending,
+            limit=limit,
+            source=source,
+            webinar_audience=webinar_audience,
+            session_id=session_id,
+        )
+    )
 
 
 def _personalize(message: str, name: Optional[str]) -> str:
@@ -89,9 +122,19 @@ def run_blast(
     message: str,
     only_pending: bool,
     limit: Optional[int],
+    source: Optional[str] = None,
+    webinar_audience: Optional[str] = None,
+    session_id: Optional[str] = None,
 ) -> int:
     """Text every targeted lead and stamp ``notified_at``. Best-effort."""
-    leads = _fetch_leads(coach_id, only_pending=only_pending, limit=limit)
+    leads = _fetch_leads(
+        coach_id,
+        only_pending=only_pending,
+        limit=limit,
+        source=source,
+        webinar_audience=webinar_audience,
+        session_id=session_id,
+    )
     if not leads:
         _LOG.info("presale-blast: no leads coach=%s", coach_id)
         return 0

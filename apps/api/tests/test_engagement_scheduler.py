@@ -43,7 +43,7 @@ class EngagementSchedulerTests(unittest.TestCase):
             ),
             patch.object(
                 engagement_scheduler,
-                "list_expo_push_tokens_for_user",
+                "list_expo_push_tokens_for_user_delivery",
                 return_value=["ExponentPushToken[test]"],
             ),
             patch.object(engagement_scheduler, "_already_sent", return_value=False),
@@ -122,7 +122,7 @@ class EngagementSchedulerTests(unittest.TestCase):
             ),
             patch.object(
                 engagement_scheduler,
-                "list_expo_push_tokens_for_user",
+                "list_expo_push_tokens_for_user_delivery",
                 return_value=[],
             ),
             patch.object(engagement_scheduler, "_already_sent", return_value=False),

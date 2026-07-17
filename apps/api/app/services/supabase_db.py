@@ -459,6 +459,35 @@ def upsert_expo_push_token(
     if timezone:
         update_profile_timezone(user_id, timezone)
 
+    prune_expo_push_tokens_for_user(user_id)
+
+
+def prune_expo_push_tokens_for_user(user_id: str, *, keep: int = 2) -> None:
+    """Drop stale device tokens so one alert doesn't fan out to old reinstall tokens."""
+    uid = str(user_id or "").strip()
+    if not uid:
+        return
+    keep_count = max(1, int(keep))
+    supa = get_supabase()
+    result = (
+        supa.table("user_push_tokens")
+        .select("id")
+        .eq("user_id", uid)
+        .order("updated_at", desc=True)
+        .execute()
+    )
+    rows = result.data or []
+    if len(rows) <= keep_count:
+        return
+    stale_ids = [
+        str(row["id"])
+        for row in rows[keep_count:]
+        if row.get("id") is not None
+    ]
+    if not stale_ids:
+        return
+    supa.table("user_push_tokens").delete().in_("id", stale_ids).execute()
+
 
 def update_profile_timezone(user_id: str, timezone_name: str) -> None:
     """Persist the user's IANA timezone for local-time push scheduling."""
@@ -539,6 +568,12 @@ def list_expo_push_tokens_for_user(user_id: str) -> List[str]:
         if isinstance(t, str) and t.strip():
             out.append(t.strip())
     return out
+
+
+def list_expo_push_tokens_for_user_delivery(user_id: str) -> List[str]:
+    """Primary device token for one-time alerts (avoids duplicate stale tokens)."""
+    token = list_primary_expo_push_token_for_user(user_id)
+    return [token] if token else []
 
 
 def list_primary_expo_push_token_for_user(user_id: str) -> Optional[str]:

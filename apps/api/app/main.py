@@ -22,6 +22,7 @@ from app.routers import (
     admin_pipeline,
     admin_power_users,
     admin_referrals,
+    admin_sms,
     admin_vc_outreach,
     coaching_admin,
     coaching_billing,
@@ -61,6 +62,7 @@ from app.routers import (
     jobs,
     leaderboard,
     lift_history,
+    notification_events,
     referrals,
     revenuecat,
     resend_webhooks,
@@ -68,6 +70,7 @@ from app.routers import (
     scheduled_workouts,
     sendblue_webhooks,
     status_public,
+    telnyx_webhooks,
     user_custom_exercises,
     voice_workouts,
     webhooks,
@@ -154,6 +157,7 @@ app.include_router(health.router)
 app.include_router(app_config.router)
 app.include_router(auth.router)
 app.include_router(billing.router)
+app.include_router(notification_events.router)
 app.include_router(exercises.router)
 app.include_router(ingest.router)
 app.include_router(instagram.router)
@@ -205,11 +209,13 @@ app.include_router(admin_business.router)
 app.include_router(admin_referrals.router)
 app.include_router(admin_costs.router)
 app.include_router(admin_notifications.router)
+app.include_router(admin_sms.router)
 app.include_router(admin_vc_outreach.router)
 app.include_router(chat.router)
 app.include_router(webhooks.router)
 app.include_router(resend_webhooks.router)
 app.include_router(sendblue_webhooks.router)
+app.include_router(telnyx_webhooks.router)
 app.include_router(revenuecat.router)
 # Whop webhook receiver, exposed at both /webhooks/whop (existing convention)
 # and /api/v1/webhooks/whop (path requested for the Whop dashboard).

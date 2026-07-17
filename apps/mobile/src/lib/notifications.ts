@@ -1167,6 +1167,10 @@ export const TRIAL_CONVERTED_NOTIFICATION_KIND = "trial-converted";
 export const V2_LAUNCH_WINBACK_NOTIFICATION_KIND = "v2-launch-winback";
 /** V2 launch broadcast to all users with push tokens — tap re-opens trial explainer. */
 export const V2_LAUNCH_BROADCAST_NOTIFICATION_KIND = "v2-launch-broadcast";
+/** First coaching livestream view — 20% off with COACHING20. */
+export const COACHING_FIRST_STREAM_NOTIFICATION_KIND = "coaching-first-stream-coaching20";
+/** Follow-up ~2 days after COACHING20 tap with no purchase — $1 week with COACHING1W. */
+export const COACHING_ONE_WEEK_NOTIFICATION_KIND = "coaching-stream-1week-offer";
 /** Server-driven onboarding drip + idle re-engagement pushes. */
 export const ENGAGEMENT_NOTIFICATION_KIND = "engagement";
 /** One-time local nudge after first app unlock — coaching plans from creators. */
@@ -1327,6 +1331,7 @@ export async function notifyWorkoutReady(
 
   try {
     return await Notifications.scheduleNotificationAsync({
+      identifier: `fitfo-ingestion-ready-${args.jobId}`,
       content: {
         title: copy.title,
         body: copy.body,

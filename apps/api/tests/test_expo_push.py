@@ -54,6 +54,22 @@ class ExpoPushSendTests(unittest.TestCase):
             )
         post.assert_not_called()
 
+    def test_dedupes_identical_tokens(self) -> None:
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.json.return_value = {"data": [{"status": "ok", "id": "id-1"}]}
+        token = "ExponentPushToken[abc]"
+        with patch("app.services.expo_push.httpx.post", return_value=mock_resp) as post:
+            expo_push.send_push(
+                expo_push_tokens=[token, token, token],
+                title="Hi",
+                body="There",
+                data={"kind": "test"},
+            )
+        body = post.call_args.kwargs["json"]
+        self.assertEqual(len(body), 1)
+        self.assertEqual(body[0]["to"], token)
+
     def test_posts_messages(self) -> None:
         mock_resp = MagicMock()
         mock_resp.status_code = 200

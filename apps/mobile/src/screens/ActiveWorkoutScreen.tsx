@@ -18,11 +18,13 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
+import { usePostHog } from "posthog-react-native";
 import { Text } from "../components/LocalizedText";
 import { useScreenTopInset } from "../lib/appInsets";
 
 import CoachSheet from "../components/CoachSheet";
 import { useHardwareBackHandler } from "../hooks/useHardwareBackHandler";
+import { useWallClockTick } from "../hooks/useWallClockTick";
 import { useEntitlements } from "../context/EntitlementsContext";
 import { canAddWorkoutExercise } from "../lib/freemium";
 import type { CoachChatMessage } from "../types";
@@ -30,6 +32,7 @@ import { ExercisePickerSheet } from "../components/ExercisePickerSheet";
 import { F } from "../lib/fonts";
 import { DEFAULT_REST_BETWEEN_SETS_SEC, formatWeightForLiftHint } from "../lib/fitfo";
 import { countLoggedSetsInSession } from "../lib/activeSessionStorage";
+import { getWorkoutElapsedSeconds } from "../lib/workoutTimer";
 import { LiveWorkoutActivity } from "../lib/liveWorkoutActivity";
 import { hapticSelection, hapticSetLogged } from "../lib/haptics";
 import {
@@ -84,6 +87,7 @@ import {
   requestCoachSetRecommendation,
   resolveCoachSetRecommendationIntent,
 } from "../lib/coachSetRecommendation";
+import { matchCatalogExercise } from "../lib/exerciseSubstitutions";
 import {
   resolveSuggestedNextSetForWorkoutSet,
   type SuggestedNextSet,
@@ -314,6 +318,7 @@ export function ActiveWorkoutScreen({
   workoutGroupId = null,
   watchHeartRateBpm = null,
 }: ActiveWorkoutScreenProps) {
+  const posthog = usePostHog();
   const insets = useSafeAreaInsets();
   const { isPro, promptUpgrade } = useEntitlements();
   const coachDisplayName = "Coach";
@@ -375,6 +380,7 @@ export function ActiveWorkoutScreen({
   const [exerciseMenuExerciseId, setExerciseMenuExerciseId] = useState<string | null>(null);
   const [warmUpExerciseId, setWarmUpExerciseId] = useState<string | null>(null);
   const [swappingExerciseId, setSwappingExerciseId] = useState<string | null>(null);
+  const [swapInitialQuery, setSwapInitialQuery] = useState<string | null>(null);
   const [showOverview, setShowOverview] = useState(false);
   const [isExercisePickerVisible, setIsExercisePickerVisible] = useState(false);
   const [showFinish, setShowFinish] = useState(false);
@@ -385,7 +391,6 @@ export function ActiveWorkoutScreen({
   const [coachOpen, setCoachOpen] = useState(false);
   const [weightScanVisible, setWeightScanVisible] = useState(false);
   const [plateCalculatorVisible, setPlateCalculatorVisible] = useState(false);
-  const [elapsed, setElapsed] = useState(0);
   const [isPaused, setIsPaused] = useState(
     () => session.workoutPausedAtWallMs != null,
   );
@@ -402,20 +407,47 @@ export function ActiveWorkoutScreen({
     () => session.workoutPausedAccumulatorMs ?? 0,
   );
 
+  const workoutNowMs = useWallClockTick({
+    intervalMs: 1000,
+    enabled: pausedAtWallMs == null,
+    pinnedMs: pausedAtWallMs ?? undefined,
+  });
+  const elapsed = useMemo(
+    () =>
+      getWorkoutElapsedSeconds(
+        {
+          startedAt: session.startedAt,
+          workoutPausedAtWallMs: pausedAtWallMs,
+          workoutPausedAccumulatorMs: pausedAccumulatorMs,
+        },
+        workoutNowMs,
+      ),
+    [
+      pausedAccumulatorMs,
+      pausedAtWallMs,
+      session.startedAt,
+      workoutNowMs,
+    ],
+  );
+
   // ── Derived ─────────────────────────────────────────────────────────────────
   const naturalCursor = useMemo(() => findCursor(exercises), [exercises]);
   const cursor = viewCursor ?? naturalCursor;
   const stack = useMemo(() => buildStack(exercises, cursor), [exercises, cursor]);
   const progress = useMemo(() => countProgress(exercises), [exercises]);
-  const { group, sendMessage, isSending: isGroupChatSending } = useWorkoutGroup({
-    accessToken,
-    groupId: workoutGroupId,
-    session: {
+  const groupSession = useMemo(
+    () => ({
       ...session,
       exercises,
       workoutPausedAtWallMs: pausedAtWallMs,
       workoutPausedAccumulatorMs: pausedAccumulatorMs,
-    },
+    }),
+    [exercises, pausedAccumulatorMs, pausedAtWallMs, session],
+  );
+  const { group, sendMessage, isSending: isGroupChatSending } = useWorkoutGroup({
+    accessToken,
+    groupId: workoutGroupId,
+    session: groupSession,
     userId,
     enabled: Boolean(workoutGroupId),
   });
@@ -438,9 +470,15 @@ export function ActiveWorkoutScreen({
 
   // Keep pause clock aligned when the parent session is reconciled from disk.
   useEffect(() => {
-    setIsPaused(session.workoutPausedAtWallMs != null);
-    setPausedAtWallMs(session.workoutPausedAtWallMs ?? null);
-    setPausedAccumulatorMs(session.workoutPausedAccumulatorMs ?? 0);
+    const nextPausedAtWallMs = session.workoutPausedAtWallMs ?? null;
+    const nextPausedAccumulatorMs = session.workoutPausedAccumulatorMs ?? 0;
+    setIsPaused(nextPausedAtWallMs != null);
+    setPausedAtWallMs((current) =>
+      current === nextPausedAtWallMs ? current : nextPausedAtWallMs,
+    );
+    setPausedAccumulatorMs((current) =>
+      current === nextPausedAccumulatorMs ? current : nextPausedAccumulatorMs,
+    );
   }, [
     session.workoutPausedAccumulatorMs,
     session.workoutPausedAtWallMs,
@@ -538,37 +576,6 @@ export function ActiveWorkoutScreen({
     pausedAccumulatorMs,
     pausedAtWallMs,
   ]);
-
-  // ── Elapsed workout timer ───────────────────────────────────────────────────
-  // While paused, freeze elapsed at the moment of the pause so the clock can
-  // pick up exactly where it left off when the user resumes.
-  useEffect(() => {
-    const startedAt = session.startedAt;
-    const update = () => {
-      const reference = pausedAtWallMs ?? Date.now();
-      setElapsed(
-        Math.max(
-          0,
-          Math.floor((reference - startedAt - pausedAccumulatorMs) / 1000),
-        ),
-      );
-    };
-    update();
-    if (pausedAtWallMs != null) {
-      // Paused — no need to keep ticking.
-      return;
-    }
-    const id = setInterval(update, 1000);
-    const appStateSub = AppState.addEventListener("change", (nextState) => {
-      if (nextState === "active") {
-        update();
-      }
-    });
-    return () => {
-      clearInterval(id);
-      appStateSub.remove();
-    };
-  }, [session.startedAt, pausedAtWallMs, pausedAccumulatorMs]);
 
   // ── Pause toggle ───────────────────────────────────────────────────────────
   // Capturing pausedAtWallMs lets us add the pause duration to
@@ -1211,11 +1218,15 @@ export function ActiveWorkoutScreen({
     [dislikedExercises, exercises, session.workoutPlan],
   );
 
-  const openSwapSheet = useCallback((exerciseId: string) => {
-    setEditingExerciseId(null);
-    setExerciseMenuExerciseId(null);
-    setSwappingExerciseId(exerciseId);
-  }, []);
+  const openSwapSheet = useCallback(
+    (exerciseId: string, initialQuery?: string | null) => {
+      setEditingExerciseId(null);
+      setExerciseMenuExerciseId(null);
+      setSwapInitialQuery(initialQuery ?? null);
+      setSwappingExerciseId(exerciseId);
+    },
+    [],
+  );
 
   const handleRemoveExercise = useCallback((exerciseId: string) => {
     hapticSelection();
@@ -1279,20 +1290,43 @@ export function ActiveWorkoutScreen({
     [accessToken, exercises, openSwapSheet, userId],
   );
 
-  const handleSwapExercise = useCallback((exerciseId: string, nextName: string) => {
-    setExercises((prev) => applyExerciseSwap(prev, exerciseId, nextName));
-    setSwappingExerciseId(null);
-  }, []);
+  const handleSwapExercise = useCallback(
+    (exerciseId: string, nextName: string) => {
+      const trimmed = nextName.trim();
+      if (!trimmed) {
+        setSwappingExerciseId(null);
+        setSwapInitialQuery(null);
+        return;
+      }
+      const catalogMatch = matchCatalogExercise(trimmed);
+      const resolvedName = catalogMatch?.name ?? trimmed;
+      setExercises((prev) => applyExerciseSwap(prev, exerciseId, resolvedName));
+      setSwappingExerciseId(null);
+      setSwapInitialQuery(null);
+      setCoachMessages((prev) =>
+        prev.map((message) =>
+          message.swapExerciseName && !message.swapApplied
+            ? { ...message, swapApplied: true }
+            : message,
+        ),
+      );
+      posthog.capture("coach_swap_applied", {
+        exercise_name: resolvedName,
+        matched_catalog: Boolean(catalogMatch),
+      });
+    },
+    [posthog],
+  );
 
   const handleCoachApplySwap = useCallback(
-    (nextName: string) => {
+    (suggestedName: string) => {
       const exerciseIndex = cursor?.exerciseIndex;
       if (exerciseIndex == null) return;
       const exercise = exercises[exerciseIndex];
       if (!exercise) return;
-      handleSwapExercise(exercise.id, nextName);
+      openSwapSheet(exercise.id, suggestedName);
     },
-    [cursor?.exerciseIndex, exercises, handleSwapExercise],
+    [cursor?.exerciseIndex, exercises, openSwapSheet],
   );
 
   const handleBrowseExercises = useCallback(() => {
@@ -1758,8 +1792,12 @@ export function ActiveWorkoutScreen({
       {swappingExercise ? (
         <WorkoutSwapSheet
           exercise={swappingExercise}
+          initialQuery={swapInitialQuery}
           swapContext={swapContext}
-          onClose={() => setSwappingExerciseId(null)}
+          onClose={() => {
+            setSwappingExerciseId(null);
+            setSwapInitialQuery(null);
+          }}
           onSwap={handleSwapExercise}
           onDislike={handleDislikeExercise}
           onEdit={(id) => {

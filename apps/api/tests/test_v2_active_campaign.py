@@ -81,7 +81,7 @@ class V2ActiveCampaignTests(unittest.TestCase):
             ),
             patch.object(
                 v2_active_campaign,
-                "list_expo_push_tokens_for_user",
+                "list_expo_push_tokens_for_user_delivery",
                 self.recorder.list_tokens,
             ),
             patch.object(
