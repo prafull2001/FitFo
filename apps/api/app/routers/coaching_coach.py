@@ -3686,6 +3686,8 @@ class LiveSessionRequest(BaseModel):
     status: Optional[str] = Field(default=None, max_length=20)
     join_url: Optional[str] = Field(default=None, max_length=1000)
     replay_url: Optional[str] = Field(default=None, max_length=1000)
+    # community (false) = clients only; app (true) = whole FitFo app
+    is_public: bool = Field(default=False)
 
 
 class LiveSessionUpdate(BaseModel):
@@ -3697,6 +3699,7 @@ class LiveSessionUpdate(BaseModel):
     join_url: Optional[str] = Field(default=None, max_length=1000)
     replay_url: Optional[str] = Field(default=None, max_length=1000)
     recording_url: Optional[str] = Field(default=None, max_length=1000)
+    is_public: Optional[bool] = None
 
 
 class LiveStartRequest(BaseModel):
@@ -3755,7 +3758,23 @@ def create_live_session(
     coach: Dict[str, Any] = Depends(require_coach),
 ) -> Dict[str, Any]:
     try:
-        return coaching_live.create_session(str(coach["id"]), **body.model_dump(exclude_none=True))
+        session = coaching_live.create_session(
+            str(coach["id"]), **body.model_dump(exclude_none=True)
+        )
+        # Best-effort announce push — never block create.
+        try:
+            from app.services import coaching_notifications
+
+            coaching_notifications.notify_live_scheduled(
+                coach_id=str(coach["id"]),
+                session_id=str(session.get("id") or ""),
+                title=session.get("title"),
+                scheduled_start_at=session.get("scheduled_start_at"),
+                is_public=bool(session.get("is_public")),
+            )
+        except Exception:
+            pass
+        return session
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except SupabaseNotConfiguredError as exc:

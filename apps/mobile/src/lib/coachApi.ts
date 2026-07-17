@@ -986,6 +986,7 @@ export interface CoachLiveSessionRow {
   scheduled_start_at?: string | null;
   scheduled_end_at?: string | null;
   description?: string | null;
+  is_public?: boolean | null;
 }
 
 export function listCoachLiveSessions(
@@ -994,10 +995,15 @@ export function listCoachLiveSessions(
   return coachRequest<{ sessions: CoachLiveSessionRow[] }>("/live-sessions", { token });
 }
 
-/** Announce an upcoming community call clients can see before go-live. */
+/** Announce an upcoming call. `is_public` = whole FitFo app; otherwise community. */
 export function createCoachLiveSession(
   token: string,
-  input: { title: string; scheduled_start_at: string; description?: string },
+  input: {
+    title: string;
+    scheduled_start_at: string;
+    description?: string;
+    is_public?: boolean;
+  },
 ): Promise<CoachLiveSessionRow> {
   return coachRequest<CoachLiveSessionRow>("/live-sessions", {
     method: "POST",
@@ -1006,6 +1012,7 @@ export function createCoachLiveSession(
       title: input.title,
       description: input.description,
       scheduled_start_at: input.scheduled_start_at,
+      is_public: Boolean(input.is_public),
       status: "scheduled",
     },
   });
@@ -1014,7 +1021,12 @@ export function createCoachLiveSession(
 export function updateCoachLiveSession(
   token: string,
   sessionId: string,
-  patch: { title?: string; scheduled_start_at?: string; status?: string },
+  patch: {
+    title?: string;
+    scheduled_start_at?: string;
+    status?: string;
+    is_public?: boolean;
+  },
 ): Promise<CoachLiveSessionRow> {
   return coachRequest<CoachLiveSessionRow>(
     `/live-sessions/${encodeURIComponent(sessionId)}`,

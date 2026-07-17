@@ -3168,12 +3168,13 @@ export function fetchCurrentCoachLive(): Promise<CoachLiveSession | { status: "n
   return request<CoachLiveSession | { status: "none" }>("/live/current", { auth: "coach" });
 }
 
-/** Announce an upcoming community call clients can see before you go live. */
+/** Announce an upcoming call. `is_public` = whole FitFo app; otherwise community. */
 export function createCoachLiveSession(input: {
   title: string;
   description?: string;
   scheduled_start_at: string;
   scheduled_end_at?: string;
+  is_public?: boolean;
 }): Promise<CoachLiveSession> {
   return request<CoachLiveSession>("/live-sessions", {
     auth: "coach",
@@ -3183,6 +3184,7 @@ export function createCoachLiveSession(input: {
       description: input.description,
       scheduled_start_at: input.scheduled_start_at,
       scheduled_end_at: input.scheduled_end_at,
+      is_public: Boolean(input.is_public),
       status: "scheduled",
     },
   });
@@ -3199,6 +3201,7 @@ export function updateCoachLiveSession(
     status?: string;
     scheduled_start_at?: string;
     scheduled_end_at?: string;
+    is_public?: boolean;
   },
 ): Promise<CoachLiveSession> {
   return request<CoachLiveSession>(`/live-sessions/${encodeURIComponent(sessionId)}`, {

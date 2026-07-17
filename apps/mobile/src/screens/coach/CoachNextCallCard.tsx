@@ -73,6 +73,7 @@ export function CoachNextCallCard({
   const [error, setError] = useState<string | null>(null);
   const [title, setTitle] = useState("Community call");
   const [when, setWhen] = useState(defaultStart);
+  const [audience, setAudience] = useState<"community" | "app">("community");
   const [showPicker, setShowPicker] = useState(Platform.OS === "ios");
 
   const load = useCallback(async () => {
@@ -105,6 +106,7 @@ export function CoachNextCallCard({
       return;
     }
     const cleanTitle = title.trim() || "Community call";
+    const isPublic = audience === "app";
     setSaving(true);
     setError(null);
     try {
@@ -114,6 +116,7 @@ export function CoachNextCallCard({
             title: cleanTitle,
             scheduled_start_at: when.toISOString(),
             status: "scheduled",
+            is_public: isPublic,
           }),
         );
       } else {
@@ -121,6 +124,7 @@ export function CoachNextCallCard({
           await createCoachLiveSession(token, {
             title: cleanTitle,
             scheduled_start_at: when.toISOString(),
+            is_public: isPublic,
           }),
         );
       }
@@ -134,7 +138,7 @@ export function CoachNextCallCard({
 
   const cancel = () => {
     if (!next?.id) return;
-    Alert.alert("Cancel this call?", "Clients will no longer see it.", [
+    Alert.alert("Cancel this call?", "It will no longer show for the selected audience.", [
       { text: "Keep", style: "cancel" },
       {
         text: "Cancel call",
@@ -147,6 +151,7 @@ export function CoachNextCallCard({
               setNext(null);
               setEditing(false);
               setWhen(defaultStart());
+              setAudience("community");
             } catch (err) {
               setError(err instanceof CoachApiError ? err.message : "Couldn’t cancel.");
             } finally {
@@ -188,12 +193,14 @@ export function CoachNextCallCard({
             ) : null}
           </View>
           <Text style={s.headTitle}>
-            {isScheduledView ? "Next community call" : "Announce your next call"}
+            {isScheduledView ? "Next call" : "Announce your next call"}
           </Text>
           <Text style={s.sub}>
             {isScheduledView
-              ? "Clients see this time on Coach Hub and Live sessions."
-              : "Pick a time. Clients get a clear next call to show up for."}
+              ? next?.is_public
+                ? "Shown app-wide. Anyone on FitFo can see this time."
+                : "Shown to your community on Coach Hub and Live sessions."
+              : "Pick a time and who should see it."}
           </Text>
         </View>
       </View>
@@ -205,6 +212,9 @@ export function CoachNextCallCard({
           <View style={s.scheduledBox}>
             <Text style={s.title}>{next.title?.trim() || "Community call"}</Text>
             <Text style={s.whenScheduled}>{whenLabel}</Text>
+            <Text style={s.audienceMeta}>
+              {next.is_public ? "Whole app" : "Community only"}
+            </Text>
           </View>
           <View style={s.row}>
             <Pressable
@@ -213,6 +223,7 @@ export function CoachNextCallCard({
                 setWhen(
                   next.scheduled_start_at ? new Date(next.scheduled_start_at) : defaultStart(),
                 );
+                setAudience(next.is_public ? "app" : "community");
                 setEditing(true);
                 setShowPicker(Platform.OS === "ios");
               }}
@@ -251,6 +262,29 @@ export function CoachNextCallCard({
               themeVariant={themeMode === "dark" ? "dark" : "light"}
             />
           ) : null}
+          <Text style={s.label}>ANNOUNCE TO</Text>
+          <View style={s.audienceRow}>
+            {(
+              [
+                { id: "community" as const, label: "Community", hint: "Clients only" },
+                { id: "app" as const, label: "Whole app", hint: "Everyone on FitFo" },
+              ] as const
+            ).map((opt) => {
+              const active = audience === opt.id;
+              return (
+                <Pressable
+                  key={opt.id}
+                  onPress={() => setAudience(opt.id)}
+                  style={[s.audienceBtn, active ? s.audienceBtnActive : null]}
+                >
+                  <Text style={[s.audienceLabel, active ? s.audienceLabelActive : null]}>
+                    {opt.label}
+                  </Text>
+                  <Text style={s.audienceHint}>{opt.hint}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
           <Pressable
             disabled={saving}
             onPress={() => void announce()}
@@ -345,6 +379,41 @@ function createStyles(mode: ThemeMode) {
     },
     title: { color: c.textPrimary, fontFamily: F.bold, fontSize: 17 },
     whenScheduled: { color: c.success, fontFamily: F.bold, fontSize: 15 },
+    audienceMeta: {
+      color: c.textSecondary,
+      fontFamily: F.medium,
+      fontSize: 12,
+      marginTop: 2,
+    },
+    audienceRow: { flexDirection: "row", gap: 8 },
+    audienceBtn: {
+      backgroundColor: "rgba(0,0,0,0.28)",
+      borderColor: c.borderSoft,
+      borderRadius: 12,
+      borderWidth: 1,
+      flex: 1,
+      gap: 2,
+      paddingHorizontal: 12,
+      paddingVertical: 12,
+    },
+    audienceBtnActive: {
+      backgroundColor: "rgba(255, 90, 20, 0.14)",
+      borderColor: "rgba(255, 90, 20, 0.55)",
+    },
+    audienceLabel: {
+      color: c.textPrimary,
+      fontFamily: F.bold,
+      fontSize: 14,
+    },
+    audienceLabelActive: {
+      color: c.primaryBright ?? c.primary,
+    },
+    audienceHint: {
+      color: c.textMuted,
+      fontFamily: F.regular,
+      fontSize: 11,
+      marginTop: 2,
+    },
     label: {
       color: c.textSecondary,
       fontFamily: F.bold,

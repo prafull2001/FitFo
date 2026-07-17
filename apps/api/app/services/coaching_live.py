@@ -719,6 +719,7 @@ def summary_for_coach(coach_id: str, *, now: Optional[datetime] = None) -> Dict[
             "joinUrl": s.get("join_url"),
             "replayUrl": session_watch_url(s),
             "provider": s.get("provider"),
+            "isPublic": bool(s.get("is_public")),
         }
 
     live = [s for st, s in enriched if st == "live"]

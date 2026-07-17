@@ -120,6 +120,44 @@ def _push_to_tokens(tokens: List[str], *, title: str, body: str, data: Dict[str,
         _LOG.info("coaching live push skipped: %s", exc)
 
 
+def _format_scheduled_when(iso: Optional[str]) -> str:
+    if not iso:
+        return ""
+    try:
+        from datetime import datetime, timezone
+
+        raw = str(iso).strip().replace("Z", "+00:00")
+        dt = datetime.fromisoformat(raw)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        utc = dt.astimezone(timezone.utc)
+        # Short UTC stamp for push bodies (clients show local time in-app).
+        return f"{utc.strftime('%b')} {utc.day} · {utc.strftime('%I:%M %p').lstrip('0')} UTC"
+    except Exception:
+        return ""
+
+
+def _fan_out_live_push(
+    *,
+    coach_id: str,
+    is_public: bool,
+    title: str,
+    body: str,
+    data: Dict[str, Any],
+) -> None:
+    from app.services.supabase_db import list_primary_expo_push_tokens_for_users
+
+    if is_public:
+        from app.services.supabase_db import list_user_ids_with_push_tokens
+
+        user_ids = list_user_ids_with_push_tokens()
+        token_map = list_primary_expo_push_tokens_for_users(user_ids)
+    else:
+        profile_ids = _active_client_profile_ids(coach_id)
+        token_map = list_primary_expo_push_tokens_for_users(profile_ids)
+    _push_to_tokens(list(token_map.values()), title=title, body=body, data=data)
+
+
 def notify_live_started(
     *,
     coach_id: str,
@@ -147,29 +185,55 @@ def notify_live_started(
     }
 
     try:
-        if is_public:
-            from app.services.supabase_db import (
-                list_primary_expo_push_tokens_for_users,
-                list_user_ids_with_push_tokens,
-            )
-
-            push_title = f"{coach_label} is live"
-            push_body = session_title
-            user_ids = list_user_ids_with_push_tokens()
-            token_map = list_primary_expo_push_tokens_for_users(user_ids)
-            tokens = list(token_map.values())
-            _push_to_tokens(tokens, title=push_title, body=push_body, data=data)
-        else:
-            from app.services.supabase_db import list_primary_expo_push_tokens_for_users
-
-            push_title = f"{coach_label} is live"
-            push_body = session_title
-            profile_ids = _active_client_profile_ids(coach_id)
-            token_map = list_primary_expo_push_tokens_for_users(profile_ids)
-            tokens = list(token_map.values())
-            _push_to_tokens(tokens, title=push_title, body=push_body, data=data)
+        _fan_out_live_push(
+            coach_id=coach_id,
+            is_public=bool(is_public),
+            title=f"{coach_label} is live",
+            body=session_title,
+            data=data,
+        )
     except Exception as exc:  # noqa: BLE001 - never fail the caller
         _LOG.info("notify_live_started skipped (%s): %s", coach_id, exc)
+
+
+def notify_live_scheduled(
+    *,
+    coach_id: str,
+    session_id: str,
+    title: Optional[str] = None,
+    scheduled_start_at: Optional[str] = None,
+    is_public: bool = False,
+) -> None:
+    """Push when a coach announces an upcoming call.
+
+    Same audience rules as go-live: community clients, or the whole app when
+    ``is_public``. Best-effort.
+    """
+    if not coach_id or not session_id:
+        return
+
+    coach_label = _coach_name(coach_id)
+    session_title = (title or "").strip() or "Community call"
+    when = _format_scheduled_when(scheduled_start_at)
+    push_body = f"{session_title} · {when}" if when else session_title
+    data: Dict[str, Any] = {
+        "type": "coaching_live",
+        "kind": "coaching-live-scheduled",
+        "sessionId": session_id,
+        "coachId": coach_id,
+        "isPublic": bool(is_public),
+    }
+
+    try:
+        _fan_out_live_push(
+            coach_id=coach_id,
+            is_public=bool(is_public),
+            title=f"{coach_label} announced a call",
+            body=push_body,
+            data=data,
+        )
+    except Exception as exc:  # noqa: BLE001 - never fail the caller
+        _LOG.info("notify_live_scheduled skipped (%s): %s", coach_id, exc)
 
 
 def create_notification(

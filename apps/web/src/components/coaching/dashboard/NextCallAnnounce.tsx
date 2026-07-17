@@ -28,6 +28,20 @@ function defaultStartLocal(): string {
   return toLocalInputValue(d);
 }
 
+/** Short zone label for a date in the browser's local timezone (e.g. EST, CST, EDT). */
+function localTimezoneAbbr(date: Date = new Date()): string {
+  try {
+    const part = new Intl.DateTimeFormat(undefined, {
+      timeZoneName: "short",
+    })
+      .formatToParts(date)
+      .find((p) => p.type === "timeZoneName")?.value;
+    return part?.trim() || "";
+  } catch {
+    return "";
+  }
+}
+
 function formatWhen(iso: string | null | undefined): string {
   if (!iso) return "—";
   const d = new Date(iso);
@@ -38,6 +52,7 @@ function formatWhen(iso: string | null | undefined): string {
     day: "numeric",
     hour: "numeric",
     minute: "2-digit",
+    timeZoneName: "short",
   });
 }
 
@@ -54,9 +69,11 @@ function pickNextScheduled(sessions: CoachLiveSession[]): CoachLiveSession | nul
   return upcoming[0]?.s ?? null;
 }
 
+type AnnounceAudience = "community" | "app";
+
 /**
- * Prominent announce card for the next community call.
- * Clients see this in Coach Hub / Live sessions once scheduled.
+ * Prominent announce card for the next call.
+ * Audience: community clients only, or the whole FitFo app.
  */
 export function NextCallAnnounce() {
   const [next, setNext] = useState<CoachLiveSession | null>(null);
@@ -66,6 +83,7 @@ export function NextCallAnnounce() {
   const [error, setError] = useState<string | null>(null);
   const [title, setTitle] = useState("Community call");
   const [whenLocal, setWhenLocal] = useState(defaultStartLocal);
+  const [audience, setAudience] = useState<AnnounceAudience>("community");
 
   const load = useCallback(async () => {
     try {
@@ -84,6 +102,10 @@ export function NextCallAnnounce() {
   }, [load]);
 
   const whenLabel = useMemo(() => formatWhen(next?.scheduled_start_at), [next?.scheduled_start_at]);
+  const whenTzAbbr = useMemo(() => {
+    const d = whenLocal ? new Date(whenLocal) : new Date();
+    return localTimezoneAbbr(Number.isNaN(d.getTime()) ? new Date() : d);
+  }, [whenLocal]);
   const isScheduledView = Boolean(next && !editing);
 
   const announce = async () => {
@@ -97,6 +119,7 @@ export function NextCallAnnounce() {
       return;
     }
     const cleanTitle = title.trim() || "Community call";
+    const isPublic = audience === "app";
     setSaving(true);
     setError(null);
     try {
@@ -105,12 +128,14 @@ export function NextCallAnnounce() {
           title: cleanTitle,
           scheduled_start_at: start.toISOString(),
           status: "scheduled",
+          is_public: isPublic,
         });
         setNext(updated);
       } else {
         const created = await createCoachLiveSession({
           title: cleanTitle,
           scheduled_start_at: start.toISOString(),
+          is_public: isPublic,
         });
         setNext(created);
       }
@@ -124,7 +149,12 @@ export function NextCallAnnounce() {
 
   const cancel = async () => {
     if (!next?.id) return;
-    if (!window.confirm("Cancel this upcoming call? Clients will no longer see it.")) return;
+    if (
+      !window.confirm(
+        "Cancel this upcoming call? It will no longer show for the selected audience.",
+      )
+    )
+      return;
     setSaving(true);
     setError(null);
     try {
@@ -132,6 +162,7 @@ export function NextCallAnnounce() {
       setNext(null);
       setEditing(false);
       setWhenLocal(defaultStartLocal());
+      setAudience("community");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not cancel the call.");
     } finally {
@@ -213,12 +244,14 @@ export function NextCallAnnounce() {
             className="mt-1 text-[20px] font-bold leading-tight tracking-tight sm:text-[22px]"
             style={{ color: DASHBOARD.text }}
           >
-            {isScheduledView ? "Next community call" : "Announce your next call"}
+            {isScheduledView ? "Next call" : "Announce your next call"}
           </h3>
           <p className="mt-1.5 text-[13.5px] leading-snug" style={{ color: DASHBOARD.textSecondary }}>
             {isScheduledView
-              ? "Clients see this time on Coach Hub and Live sessions."
-              : "Pick a time. Clients get a clear next call to show up for."}
+              ? next?.is_public
+                ? "Shown app-wide. Anyone on FitFo can see this time."
+                : "Shown to your community on Coach Hub and Live sessions."
+              : "Pick a time and who should see it."}
           </p>
         </div>
       </div>
@@ -242,6 +275,9 @@ export function NextCallAnnounce() {
             <p className="mt-1 text-[15px] font-bold" style={{ color: DASHBOARD.green }}>
               {whenLabel}
             </p>
+            <p className="mt-1.5 text-[12px] font-semibold" style={{ color: DASHBOARD.textSecondary }}>
+              {next.is_public ? "Whole app" : "Community only"}
+            </p>
           </div>
           <div className="mt-3 flex flex-wrap gap-2">
             <button
@@ -253,6 +289,7 @@ export function NextCallAnnounce() {
                     ? toLocalInputValue(new Date(next.scheduled_start_at))
                     : defaultStartLocal(),
                 );
+                setAudience(next.is_public ? "app" : "community");
                 setEditing(true);
               }}
               className="rounded-[10px] border px-3.5 py-2.5 text-[13px] font-bold"
@@ -301,10 +338,21 @@ export function NextCallAnnounce() {
             </div>
             <div>
               <label
-                className="mb-1.5 block text-[12px] font-bold uppercase tracking-wide"
+                className="mb-1.5 flex items-center justify-between gap-2 text-[12px] font-bold uppercase tracking-wide"
                 style={{ color: DASHBOARD.textSecondary }}
               >
-                When
+                <span>When</span>
+                {whenTzAbbr ? (
+                  <span
+                    className="rounded-md px-1.5 py-0.5 text-[10px] font-bold tracking-wide"
+                    style={{
+                      background: DASHBOARD.accentTagBg,
+                      color: DASHBOARD.accentSoft,
+                    }}
+                  >
+                    {whenTzAbbr}
+                  </span>
+                ) : null}
               </label>
               <input
                 type="datetime-local"
@@ -318,8 +366,66 @@ export function NextCallAnnounce() {
                   colorScheme: "dark",
                 }}
               />
+              {whenTzAbbr ? (
+                <p className="mt-1.5 text-[11.5px]" style={{ color: DASHBOARD.textMuted }}>
+                  Time is in your local timezone ({whenTzAbbr}).
+                </p>
+              ) : null}
             </div>
           </div>
+
+          <div>
+            <p
+              className="mb-1.5 text-[12px] font-bold uppercase tracking-wide"
+              style={{ color: DASHBOARD.textSecondary }}
+            >
+              Announce to
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              {(
+                [
+                  {
+                    id: "community" as const,
+                    label: "Community",
+                    hint: "Your clients only",
+                  },
+                  {
+                    id: "app" as const,
+                    label: "Whole app",
+                    hint: "Everyone on FitFo",
+                  },
+                ] as const
+              ).map((opt) => {
+                const active = audience === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setAudience(opt.id)}
+                    className="rounded-xl border px-3.5 py-3 text-left transition"
+                    style={{
+                      borderColor: active
+                        ? "rgba(255,90,20,0.55)"
+                        : DASHBOARD.borderStrong,
+                      background: active
+                        ? "rgba(255,90,20,0.14)"
+                        : "rgba(0,0,0,0.28)",
+                      color: DASHBOARD.text,
+                    }}
+                  >
+                    <span className="block text-[14px] font-bold">{opt.label}</span>
+                    <span
+                      className="mt-0.5 block text-[11.5px]"
+                      style={{ color: DASHBOARD.textMuted }}
+                    >
+                      {opt.hint}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="flex flex-col gap-2 pt-1 sm:flex-row">
             <button
               type="button"
