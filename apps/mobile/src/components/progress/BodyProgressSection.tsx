@@ -126,11 +126,12 @@ function MiniTrendChart({
   };
 
   const chart = useMemo(() => {
-    if (!width || series.points.length === 0) {
+    const seriesPoints = series?.points ?? [];
+    if (!width || seriesPoints.length === 0) {
       return null;
     }
 
-    const values = series.points.map((point) => point.value);
+    const values = seriesPoints.map((point) => point.value);
     const ticks = buildChartTicks(values);
     const yMin = ticks[0] ?? Math.min(...values);
     const yMax = ticks[ticks.length - 1] ?? Math.max(...values);
@@ -140,11 +141,11 @@ function MiniTrendChart({
     const plotW = width - padX * 2;
     const plotH = height - padY * 2;
 
-    const coords = series.points.map((point, index) => {
+    const coords = seriesPoints.map((point, index) => {
       const x =
-        series.points.length === 1
+        seriesPoints.length === 1
           ? padX + plotW / 2
-          : padX + (index / (series.points.length - 1)) * plotW;
+          : padX + (index / (seriesPoints.length - 1)) * plotW;
       const y = padY + plotH - ((point.value - yMin) / yRange) * plotH;
       return { x, y };
     });
@@ -157,9 +158,9 @@ function MiniTrendChart({
     } L ${coords[0]?.x ?? padX} ${padY + plotH} Z`;
 
     return { coords, linePath, areaPath, yMin, yMax };
-  }, [height, series.points, width]);
+  }, [height, series?.points, width]);
 
-  if (!series.points.length) {
+  if (!(series?.points?.length)) {
     return (
       <View style={[styles.emptyChart, { borderColor: theme.colors.borderSoft }]}>
         <View
@@ -240,13 +241,16 @@ export function BodyProgressSection({
   const weightUnitText = weightUnitLabel(weightUnit, true);
 
   const resolvedHeightInches = resolveAthleteHeightInches(profile) ?? heightInches;
+  const safeWeightEntries = weightEntries ?? [];
+  const safeGoals = goals ?? [];
+
   const effectiveWeightEntries = useMemo(
-    () => augmentWeightEntriesWithProfile(weightEntries, profile),
-    [profile, weightEntries],
+    () => augmentWeightEntriesWithProfile(safeWeightEntries, profile),
+    [profile, safeWeightEntries],
   );
   const profileMetrics = useMemo(
-    () => resolveAthleteBodyMetrics(profile, weightEntries),
-    [profile, weightEntries],
+    () => resolveAthleteBodyMetrics(profile, safeWeightEntries),
+    [profile, safeWeightEntries],
   );
 
   const weightSeries = useMemo(
@@ -265,26 +269,37 @@ export function BodyProgressSection({
       ? profileMetrics.bmi
       : activeSeriesLbs.current;
 
-  const chartSeries = useMemo(() => {
+  // MetricTrendSeries only has `points` (not `values`). Convert lbs → display unit
+  // for the chart when the athlete uses kg.
+  const chartSeries = useMemo((): MetricTrendSeries => {
+    const points = activeSeriesLbs.points ?? [];
     if (selectedMetric !== "weight" || weightUnit === "lb") {
-      return activeSeriesLbs;
+      return {
+        points,
+        current: activeSeriesLbs.current ?? null,
+        delta30d: activeSeriesLbs.delta30d ?? null,
+      };
     }
     return {
-      ...activeSeriesLbs,
-      values: activeSeriesLbs.values.map((value) =>
-        displayWeightFromLbs(value, weightUnit),
-      ),
-      points: activeSeriesLbs.points.map((point) => ({
+      points: points.map((point) => ({
         ...point,
         value: displayWeightFromLbs(point.value, weightUnit),
       })),
+      current:
+        activeSeriesLbs.current == null
+          ? null
+          : displayWeightFromLbs(activeSeriesLbs.current, weightUnit),
+      delta30d:
+        activeSeriesLbs.delta30d == null
+          ? null
+          : displayWeightFromLbs(activeSeriesLbs.delta30d, weightUnit),
     };
   }, [activeSeriesLbs, selectedMetric, weightUnit]);
 
   const goalProgress = buildGoalProgress(
     selectedMetric,
     activeCurrent,
-    getGoalByMetric(goals, selectedMetric),
+    getGoalByMetric(safeGoals, selectedMetric),
   );
 
   const workoutsToCheckin = workoutsUntilNextCheckin(completedWorkoutCount);
@@ -315,7 +330,7 @@ export function BodyProgressSection({
       <Text style={cardStyles.subtitle}>
         Next check-in in {workoutsToCheckin} workout
         {workoutsToCheckin === 1 ? "" : "s"} (every {BODY_MEASUREMENT_CHECKIN_INTERVAL}).
-        {profileMetrics.weightSource === "profile" && weightEntries.length === 0
+        {profileMetrics.weightSource === "profile" && safeWeightEntries.length === 0
           ? " Using your fitness profile weight until you log a measurement."
           : null}
       </Text>

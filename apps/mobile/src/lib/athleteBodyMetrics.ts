@@ -88,17 +88,18 @@ export function resolveAthleteBodyMetrics(
  * profile when they have not logged weight yet (matches Progress charts).
  */
 export function augmentWeightEntriesWithProfile(
-  weightEntries: readonly BodyWeightEntryRecord[],
+  weightEntries: readonly BodyWeightEntryRecord[] | null | undefined,
   profile?: UserProfile | null,
 ): BodyWeightEntryRecord[] {
+  const entries = weightEntries ?? [];
   const onboarding = profile?.onboarding;
   if (!onboarding || !isPlausibleWeightLbs(onboarding.weight_lbs)) {
-    return [...weightEntries];
+    return [...entries];
   }
 
-  const hasOnboardingPoint = weightEntries.some((entry) => entry.source === "onboarding");
+  const hasOnboardingPoint = entries.some((entry) => entry.source === "onboarding");
   if (hasOnboardingPoint) {
-    return [...weightEntries];
+    return [...entries];
   }
 
   const syntheticEntry: BodyWeightEntryRecord = {
@@ -115,7 +116,7 @@ export function augmentWeightEntriesWithProfile(
     updated_at: onboarding.updated_at,
   };
 
-  return [...weightEntries, syntheticEntry].sort(
+  return [...entries, syntheticEntry].sort(
     (left, right) =>
       new Date(left.recorded_at).getTime() - new Date(right.recorded_at).getTime(),
   );

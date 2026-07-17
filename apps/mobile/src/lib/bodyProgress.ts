@@ -56,8 +56,8 @@ export function formatBmi(value: number | null | undefined): string {
   return value.toFixed(1);
 }
 
-function sortByRecordedAt<T extends { recorded_at: string }>(rows: T[]): T[] {
-  return [...rows].sort(
+function sortByRecordedAt<T extends { recorded_at: string }>(rows: T[] | null | undefined): T[] {
+  return [...(rows ?? [])].sort(
     (left, right) =>
       new Date(left.recorded_at).getTime() - new Date(right.recorded_at).getTime(),
   );
@@ -128,10 +128,10 @@ export function buildBmiTrendSeries(
 }
 
 export function getGoalByMetric(
-  goals: BodyProgressGoalRecord[],
+  goals: BodyProgressGoalRecord[] | null | undefined,
   metric: BodyProgressMetric,
 ): BodyProgressGoalRecord | null {
-  return goals.find((goal) => goal.metric === metric) ?? null;
+  return (goals ?? []).find((goal) => goal.metric === metric) ?? null;
 }
 
 export function buildGoalProgress(
