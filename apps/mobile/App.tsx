@@ -2470,15 +2470,15 @@ export default function App() {
           if (storedLogged <= currentLogged) {
             return current;
           }
+          // Adopt only the newer logged sets from disk. The live timer state
+          // (pause/freeze/accumulator) in `current` is authoritative — never
+          // coalesce with `??`, because `null` here means "running"/"unfrozen",
+          // a meaningful value that stale disk state must not overwrite.
           return {
             ...stored,
-            hubTimerFrozenWallMs:
-              current.hubTimerFrozenWallMs ?? stored.hubTimerFrozenWallMs,
-            workoutPausedAtWallMs:
-              current.workoutPausedAtWallMs ?? stored.workoutPausedAtWallMs,
-            workoutPausedAccumulatorMs:
-              current.workoutPausedAccumulatorMs ??
-              stored.workoutPausedAccumulatorMs,
+            hubTimerFrozenWallMs: current.hubTimerFrozenWallMs,
+            workoutPausedAtWallMs: current.workoutPausedAtWallMs,
+            workoutPausedAccumulatorMs: current.workoutPausedAccumulatorMs,
           };
         });
       });
