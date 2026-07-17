@@ -1174,7 +1174,7 @@ function webinarPublicUrl(handle: string | null | undefined): string | null {
   return `${SITE_URL.replace(/\/$/, "")}/${clean}/webinar`;
 }
 
-/** Self-serve webinar landing: fitfo.app/<handle>/webinar with phone RSVP. */
+/** Self-serve live-stream RSVP landing: fitfo.app/<handle>/webinar. */
 function CoachWebinarSettings({
   coach,
   onSaved,
@@ -1228,7 +1228,7 @@ function CoachWebinarSettings({
       setLocation(updated.webinar_location || "");
       setCtaLabel(updated.webinar_cta_label || "");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not update webinar.");
+      setError(e instanceof Error ? e.message : "Could not update live page.");
     } finally {
       setBusy(false);
     }
@@ -1241,7 +1241,7 @@ function CoachWebinarSettings({
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
-      window.prompt("Copy your webinar link:", publicUrl);
+      window.prompt("Copy your live link:", publicUrl);
     }
   };
 
@@ -1305,15 +1305,15 @@ function CoachWebinarSettings({
               className="mt-1 text-[17px] font-bold tracking-tight"
               style={{ color: DASHBOARD.text }}
             >
-              Webinar page
+              Live stream page
             </h3>
             <p
               className="mt-1 max-w-md text-[13px] leading-snug"
               style={{ color: DASHBOARD.textSecondary }}
             >
               {enabled
-                ? "People RSVP with their phone on this link. Drop it in your bio."
-                : "Turn on to publish a signup page next to your coaching link."}
+                ? "People RSVP with their phone, then you text the stream link. Drop it in your bio."
+                : "Turn on to publish a live signup page next to your coaching link."}
             </p>
           </div>
         </div>
@@ -1322,7 +1322,7 @@ function CoachWebinarSettings({
           type="button"
           role="switch"
           aria-checked={enabled}
-          aria-label={enabled ? "Turn webinar page off" : "Turn webinar page on"}
+          aria-label={enabled ? "Turn live page off" : "Turn live page on"}
           disabled={busy}
           onClick={() => void save({ webinar_enabled: !enabled })}
           className="relative h-7 w-12 shrink-0 rounded-full transition disabled:opacity-50"
@@ -1395,7 +1395,7 @@ function CoachWebinarSettings({
             </div>
           ) : (
             <p className="text-[13px]" style={{ color: DASHBOARD.textMuted }}>
-              Set a handle in your profile to get your webinar link.
+              Set a handle in your profile to get your live link.
             </p>
           )}
 
@@ -1414,7 +1414,7 @@ function CoachWebinarSettings({
                 if ((title || "") === (coach.webinar_title || "")) return;
                 void save({ webinar_title: title });
               }}
-              placeholder="e.g. Free training webinar"
+              placeholder="e.g. Live with me — Q&A"
               className={fieldCls}
               style={fieldStyle}
             />
@@ -1436,7 +1436,7 @@ function CoachWebinarSettings({
                 if ((description || "") === (coach.webinar_description || "")) return;
                 void save({ webinar_description: description });
               }}
-              placeholder="What people will learn, who it's for…"
+              placeholder="What you'll cover, who it's for…"
               className={`${fieldCls} resize-y`}
               style={fieldStyle}
             />

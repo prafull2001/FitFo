@@ -32,6 +32,7 @@ class CheckoutRequest(BaseModel):
     email: Optional[str] = Field(default=None, max_length=320)
     referral_code: Optional[str] = Field(default=None, max_length=24)
     community_invite_code: Optional[str] = Field(default=None, max_length=24)
+    discount_code: Optional[str] = Field(default=None, max_length=24)
 
 
 class CoachingCheckoutRequest(BaseModel):
@@ -54,7 +55,23 @@ class CoachingCheckoutRequest(BaseModel):
     fitfo_username: Optional[str] = Field(default=None, max_length=40)
     referral_code: Optional[str] = Field(default=None, max_length=24)
     community_invite_code: Optional[str] = Field(default=None, max_length=24)
+    discount_code: Optional[str] = Field(default=None, max_length=24)
     audience_quiz: Optional[Dict[str, str]] = None
+
+
+def _resolve_checkout_discount(
+    coach_id: str, raw_code: Optional[str]
+) -> Optional[Dict[str, Any]]:
+    if not raw_code or not str(raw_code).strip():
+        return None
+    from app.services import coaching_promo
+
+    try:
+        return coaching_promo.resolve_discount_for_checkout(coach_id, raw_code)
+    except ValueError as exc:
+        detail = str(exc)
+        status = 404 if detail == "discount_not_found" else 409
+        raise HTTPException(status_code=status, detail=detail) from exc
 
 
 def _first(result) -> Optional[Dict[str, Any]]:
@@ -268,6 +285,22 @@ def create_checkout(body: CheckoutRequest) -> Dict[str, str]:
     return_url = f"{base}/{handle}/success?session_id={{CHECKOUT_SESSION_ID}}"
     cancel_url = f"{base}/{handle}?checkout=cancelled"
 
+    discount = _resolve_checkout_discount(str(offer["coach_id"]), body.discount_code)
+    meta: Dict[str, str] = {
+        "coach_id": str(offer["coach_id"]),
+        "offer_id": str(offer["id"]),
+        "offer_type": str(offer["offer_type"]),
+    }
+    if body.referral_code and body.referral_code.strip():
+        meta["referral_code"] = body.referral_code.strip().upper()
+    if body.community_invite_code and body.community_invite_code.strip():
+        meta["community_invite_code"] = body.community_invite_code.strip().upper()
+    if discount:
+        meta["discount_code"] = str(discount["code"])
+        meta["promo_code_id"] = str(discount["id"])
+        meta["discount_coupon_id"] = str(discount["stripe_coupon_id"])
+        meta["discount_pct"] = str(discount["discount_pct"])
+
     try:
         session = stripe_billing.create_checkout_session(
             offer=offer,
@@ -275,24 +308,11 @@ def create_checkout(body: CheckoutRequest) -> Dict[str, str]:
             success_url=return_url,
             cancel_url=cancel_url,
             return_url=return_url,
-            metadata={
-                "coach_id": str(offer["coach_id"]),
-                "offer_id": str(offer["id"]),
-                "offer_type": str(offer["offer_type"]),
-                **(
-                    {"referral_code": body.referral_code.strip().upper()}
-                    if body.referral_code and body.referral_code.strip()
-                    else {}
-                ),
-                **(
-                    {
-                        "community_invite_code": body.community_invite_code.strip().upper()
-                    }
-                    if body.community_invite_code and body.community_invite_code.strip()
-                    else {}
-                ),
-            },
+            metadata=meta,
             embedded=True,
+            discount_coupon_id=(
+                str(discount["stripe_coupon_id"]) if discount else None
+            ),
         )
     except stripe_billing.StripeNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -369,6 +389,13 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
     if body.community_invite_code and body.community_invite_code.strip():
         metadata["community_invite_code"] = body.community_invite_code.strip().upper()
 
+    discount = _resolve_checkout_discount(str(coach["id"]), body.discount_code)
+    if discount:
+        metadata["discount_code"] = str(discount["code"])
+        metadata["promo_code_id"] = str(discount["id"])
+        metadata["discount_coupon_id"] = str(discount["stripe_coupon_id"])
+        metadata["discount_pct"] = str(discount["discount_pct"])
+
     cleaned_phone = (body.phone or "").strip()
     cleaned_name = (body.name or "").strip()
     if cleaned_phone:
@@ -439,6 +466,13 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
             embedded=True,
             trial_end=trial_end,
             deposit_cents=deposit_cents if trial_end is not None else None,
+            # Live sale: apply coupon on Checkout. Presale reserve applies it when
+            # the launch subscription is created (see create_presale_reserve_subscription).
+            discount_coupon_id=(
+                str(discount["stripe_coupon_id"])
+                if discount and trial_end is None
+                else None
+            ),
         )
     except stripe_billing.StripeNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc

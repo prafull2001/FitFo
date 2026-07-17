@@ -362,19 +362,32 @@ export function searchCatalogExercises(
   const norm = normalizeName(query);
   if (!norm) return [];
 
-  return CATALOG.filter((entry) => {
-    if (isExcluded(entry.name, context.excludeNames)) return false;
+  return CATALOG.map((entry) => {
+    if (isExcluded(entry.name, context.excludeNames)) {
+      return null;
+    }
     const haystack = normalizeName(
       [entry.name, ...(entry.aliases ?? [])].join(" "),
     );
-    return haystack.includes(norm) || tokenOverlap(norm, haystack) >= 0.5;
-  })
-    .slice(0, 8)
-    .map((entry) => ({
+    const score = Math.max(
+      haystack.includes(norm) ? 1 : 0,
+      tokenOverlap(norm, haystack),
+      // Prefer exact / prefix name hits over loose alias overlap.
+      normalizeName(entry.name).startsWith(norm) ? 0.95 : 0,
+    );
+    if (score < 0.45) return null;
+    return {
       name: entry.name,
       reason: `${entry.coarseGroup.charAt(0).toUpperCase()}${entry.coarseGroup.slice(1)} · ${formatEquipmentLabel(entry.equipment)}`,
-      score: tokenOverlap(norm, normalizeName(entry.name)),
-    }));
+      score,
+    } satisfies SwapRecommendation;
+  })
+    .filter((item): item is SwapRecommendation => item != null)
+    .sort(
+      (left, right) =>
+        right.score - left.score || left.name.localeCompare(right.name),
+    )
+    .slice(0, 12);
 }
 
 export type PickerMuscleFilter = PickerMuscleGroup | "all";

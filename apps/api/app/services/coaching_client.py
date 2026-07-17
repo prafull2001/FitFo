@@ -1216,16 +1216,33 @@ def complete_workout(
 
     try:
         from app.services import coaching_notifications
+        from app.services.coaching_cohort import (
+            _jacob_nuno_coach_ids,
+            _preferred_client_id_for_coach,
+        )
 
         display = client.get("preferred_name") or client.get("name") or "Client"
         workout_label = name or (f"Day {day}" if day else "workout")
-        coaching_notifications.notify_coach_workout_completed(
-            coach_id=str(client.get("coach_id")),
-            client_id=client_id,
-            client_name=str(display),
-            workout_name=str(workout_label),
-            log_count=len(log_rows),
-        )
+        primary_coach_id = str(client.get("coach_id") or "")
+        coach_ids = {primary_coach_id} if primary_coach_id else set()
+        jn_ids = _jacob_nuno_coach_ids()
+        if jn_ids and primary_coach_id in jn_ids:
+            coach_ids.update(jn_ids)
+        pushed_profiles: set[str] = set()
+        for notify_coach_id in coach_ids:
+            roster_client_id = _preferred_client_id_for_coach(
+                notify_coach_id, client_id
+            )
+            coaching_notifications.notify_coach_workout_completed(
+                coach_id=notify_coach_id,
+                client_id=roster_client_id,
+                client_name=str(display),
+                workout_name=str(workout_label),
+                log_count=len(log_rows),
+                push=coaching_notifications.should_push_to_coach_profile(
+                    notify_coach_id, already_pushed=pushed_profiles
+                ),
+            )
     except Exception:  # noqa: BLE001
         pass
 

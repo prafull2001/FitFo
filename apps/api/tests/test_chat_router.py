@@ -176,7 +176,7 @@ class ChatRouterTests(unittest.IsolatedAsyncioTestCase):
         ):
             await chat.chat(body, profile_id="user-1")
 
-        list_completed.assert_called_once_with("user-1")
+        list_completed.assert_called_once_with("user-1", limit=60)
         kwargs = answer_mock.await_args.kwargs
         context = kwargs["recovery_context"]
         self.assertTrue(context.available)

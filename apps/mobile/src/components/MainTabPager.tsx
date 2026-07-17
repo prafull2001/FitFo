@@ -144,5 +144,8 @@ const styles = StyleSheet.create({
   },
   page: {
     flex: 1,
+    // Keep absolute glows/shadows from the offscreen Coaching page from
+    // painting over Workouts (and vice versa) when both tabs stay mounted.
+    overflow: "hidden",
   },
 });

@@ -11,10 +11,18 @@ import {
 
 const STORAGE_KEY = "fitfo.coaching_referral_code";
 const COMMUNITY_INVITE_STORAGE_KEY = "fitfo.community_invite_code";
+const DISCOUNT_STORAGE_KEY = "fitfo.coaching_discount_code";
 
 export function normalizeReferralCode(raw: string | null | undefined): string | null {
   const trimmed = (raw || "").trim().toUpperCase();
   if (!trimmed || !/^[A-Z0-9]{4,24}$/.test(trimmed)) return null;
+  return trimmed;
+}
+
+/** Coach discount links allow 3–24 chars (same charset as referrals). */
+export function normalizeDiscountCode(raw: string | null | undefined): string | null {
+  const trimmed = (raw || "").trim().toUpperCase();
+  if (!trimmed || !/^[A-Z0-9]{3,24}$/.test(trimmed)) return null;
   return trimmed;
 }
 
@@ -72,6 +80,29 @@ export function readReferralCode(): string | null {
   }
 }
 
+export function saveDiscountCode(code: string | null | undefined): void {
+  const normalized = normalizeDiscountCode(code);
+  if (typeof window === "undefined") return;
+  try {
+    if (normalized) {
+      window.localStorage.setItem(DISCOUNT_STORAGE_KEY, normalized);
+    } else {
+      window.localStorage.removeItem(DISCOUNT_STORAGE_KEY);
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+export function readDiscountCode(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return normalizeDiscountCode(window.localStorage.getItem(DISCOUNT_STORAGE_KEY));
+  } catch {
+    return null;
+  }
+}
+
 export function captureReferralFromSearch(search: string): string | null {
   const params = new URLSearchParams(search.startsWith("?") ? search : `?${search}`);
   const code = normalizeReferralCode(params.get("ref"));
@@ -84,6 +115,12 @@ export function captureReferralFromSearch(search: string): string | null {
   );
   if (invite) {
     saveCommunityInviteCode(invite);
+  }
+  const discount = normalizeDiscountCode(
+    params.get("discount") || params.get("promo"),
+  );
+  if (discount) {
+    saveDiscountCode(discount);
   }
   return code;
 }

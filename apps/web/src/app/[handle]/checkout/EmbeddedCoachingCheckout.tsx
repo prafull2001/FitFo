@@ -7,7 +7,11 @@ import { startCoachingCheckout } from "@/lib/coachingApi";
 import { trackCheckoutStarted } from "@/lib/analytics";
 import { CoachingCheckoutForm } from "@/components/coaching/CoachingCheckoutForm";
 import { CaptureReferralParam } from "@/components/coaching/CaptureReferralParam";
-import { readCommunityInviteCode, readReferralCode } from "@/lib/referralTracking";
+import {
+  readCommunityInviteCode,
+  readDiscountCode,
+  readReferralCode,
+} from "@/lib/referralTracking";
 import { trackReferralFormStep } from "@/lib/referralSessionTracking";
 
 function isValidEmail(value: string): boolean {
@@ -53,6 +57,7 @@ export function EmbeddedCoachingCheckout({
         email: trimmed,
         referralCode: readReferralCode() ?? undefined,
         communityInviteCode: readCommunityInviteCode() ?? undefined,
+        discountCode: readDiscountCode() ?? undefined,
       });
       setSession({
         clientSecret: res.client_secret,

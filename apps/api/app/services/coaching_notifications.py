@@ -269,8 +269,14 @@ def notify_coach_workout_completed(
     client_name: str,
     workout_name: str,
     log_count: int,
+    push: bool = True,
 ) -> None:
-    """Tell the coach their client finished a program workout."""
+    """Tell the coach their client finished a program workout.
+
+    ``push`` can be False when the caller is fanning out to multiple coach rows
+    that share one FitFo profile (e.g. Jacob/Nuno handle aliases) so the phone
+    only buzzes once.
+    """
     if not coach_id:
         return
     title = f"{client_name} finished a workout"
@@ -286,14 +292,15 @@ def notify_coach_workout_completed(
         body=body,
         link_path="/coaching/dashboard",
     )
-    profile_id = _coach_profile_id(coach_id)
-    if profile_id:
-        _push_to_profile(
-            profile_id,
-            title=title,
-            body=body,
-            data={"type": "coaching_workout_completed", "client_id": client_id},
-        )
+    if push:
+        profile_id = _coach_profile_id(coach_id)
+        if profile_id:
+            _push_to_profile(
+                profile_id,
+                title=title,
+                body=body,
+                data={"type": "coaching_workout_completed", "client_id": client_id},
+            )
     _enqueue_reply_drafts(
         coach_id=coach_id,
         client_id=client_id,
@@ -308,8 +315,13 @@ def notify_coach_weekly_checkin(
     client_id: str,
     client_name: str,
     weight: Optional[float] = None,
+    push: bool = True,
 ) -> None:
-    """Client submitted a weekly check-in — alert the coach."""
+    """Client submitted a weekly check-in — alert the coach.
+
+    ``push`` can be False when fanning out to multiple coach rows that share
+    one FitFo profile so the same alert is not delivered 3–4 times.
+    """
     if not coach_id:
         return
     name = (client_name or "").strip() or "A client"
@@ -327,20 +339,34 @@ def notify_coach_weekly_checkin(
         body=body,
         link_path="/coaching/dashboard",
     )
-    profile_id = _coach_profile_id(coach_id)
-    if profile_id:
-        _push_to_profile(
-            profile_id,
-            title=title,
-            body=body,
-            data={"type": "coaching_weekly_checkin", "client_id": client_id},
-        )
+    if push:
+        profile_id = _coach_profile_id(coach_id)
+        if profile_id:
+            _push_to_profile(
+                profile_id,
+                title=title,
+                body=body,
+                data={"type": "coaching_weekly_checkin", "client_id": client_id},
+            )
     _enqueue_reply_drafts(
         coach_id=coach_id,
         client_id=client_id,
         kind="checkin",
         event={"weight": weight, "client_name": name},
     )
+
+
+def should_push_to_coach_profile(
+    coach_id: str, *, already_pushed: set[str]
+) -> bool:
+    """True once per FitFo profile across a multi-coach fan-out."""
+    profile_id = _coach_profile_id(coach_id)
+    if not profile_id:
+        return False
+    if profile_id in already_pushed:
+        return False
+    already_pushed.add(profile_id)
+    return True
 
 
 def notify_coach_plan_needs_review(

@@ -12,6 +12,33 @@ async function load(handle: string): Promise<CoachStorefront | null> {
   }
 }
 
+/** Public copy — treat as a normal live stream, not a webinar. */
+function resolveLiveLandingTitle(
+  raw: string | null | undefined,
+  brandName: string,
+): string {
+  const t = (raw || "").trim();
+  if (!t || /^free\s+webinar\s+with\b/i.test(t) || /^webinar\s+with\b/i.test(t)) {
+    return `Live with ${brandName}`;
+  }
+  return t.replace(/\bwebinars?\b/gi, "live stream").replace(/\s+/g, " ").trim();
+}
+
+function resolveLiveLandingDescription(
+  raw: string | null | undefined,
+  fallbackPromise: string | null | undefined,
+  brandName: string,
+): string {
+  const t = (raw || "").trim();
+  if (!t) {
+    return (
+      (fallbackPromise || "").trim() ||
+      `Save your spot for ${brandName}'s live stream.`
+    );
+  }
+  return t.replace(/\bwebinars?\b/gi, "live stream").replace(/\s+/g, " ").trim();
+}
+
 export async function generateMetadata({
   params,
 }: {
@@ -24,13 +51,12 @@ export async function generateMetadata({
     return { title: "Not found", robots: { index: false } };
   }
 
-  const title =
-    (webinar.title || "").trim() ||
-    `Free webinar with ${store.brand_name}`;
-  const description =
-    (webinar.description || "").trim() ||
-    store.public_profile.one_line_promise ||
-    `Save your spot for ${store.brand_name}'s free webinar.`;
+  const title = resolveLiveLandingTitle(webinar.title, store.brand_name);
+  const description = resolveLiveLandingDescription(
+    webinar.description,
+    store.public_profile.one_line_promise,
+    store.brand_name,
+  );
   const sharePhoto =
     store.share_photo_url || store.public_profile.profile_photo_url;
 
@@ -56,9 +82,10 @@ export default async function CreatorWebinarPage({
   if (!store || !webinar?.enabled) notFound();
 
   const profile = store.public_profile;
-  const title =
-    (webinar.title || "").trim() ||
-    `Free webinar with ${store.brand_name}`;
+  const title = resolveLiveLandingTitle(webinar.title, store.brand_name);
+  const description = (webinar.description || "").trim()
+    ? resolveLiveLandingDescription(webinar.description, null, store.brand_name)
+    : null;
 
   return (
     <WebinarLanding
@@ -71,7 +98,7 @@ export default async function CreatorWebinarPage({
       profilePhotoUrl={profile.profile_photo_url}
       socialLinks={profile.social_links || undefined}
       title={title}
-      description={webinar.description}
+      description={description}
       startsAt={webinar.starts_at}
       location={webinar.location}
       ctaLabel={webinar.cta_label}

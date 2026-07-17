@@ -1968,14 +1968,21 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     sectionTapText: { fontFamily: F.black, fontSize: 14, color: c.primary },
 
     // ── welcome ──
-    welcomeWrap: { flex: 1, justifyContent: "flex-end", paddingHorizontal: 24, paddingBottom: 40, paddingTop: 80 },
+    welcomeWrap: {
+      flex: 1,
+      justifyContent: "flex-end",
+      paddingHorizontal: 24,
+      paddingBottom: 40,
+      paddingTop: 80,
+      overflow: "hidden",
+    },
     glow: {
       position: "absolute",
-      top: -60,
-      left: -80,
-      width: 360,
-      height: 360,
-      borderRadius: 180,
+      top: -40,
+      left: -40,
+      width: 280,
+      height: 280,
+      borderRadius: 140,
       backgroundColor: hexToRgba(theme.colors.primary, 0.12),
     },
     coachAvatar: {
@@ -2007,7 +2014,14 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     welcomeBulletText: { flex: 1, fontFamily: F.medium, fontSize: 14, color: c.textSecondary },
 
     // ── done ──
-    doneWrap: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 32, paddingBottom: 40 },
+    doneWrap: {
+      flex: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingHorizontal: 32,
+      paddingBottom: 40,
+      overflow: "hidden",
+    },
     doneCheck: {
       width: 88,
       height: 88,

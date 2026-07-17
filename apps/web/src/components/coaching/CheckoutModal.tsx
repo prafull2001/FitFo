@@ -7,6 +7,11 @@ import {
   startCoachingCheckout,
   type StorefrontOffer,
 } from "@/lib/coachingApi";
+import {
+  readCommunityInviteCode,
+  readDiscountCode,
+  readReferralCode,
+} from "@/lib/referralTracking";
 import { CoachingCheckoutForm } from "@/components/coaching/CoachingCheckoutForm";
 
 function isValidEmail(value: string): boolean {
@@ -39,9 +44,20 @@ export function CheckoutModal({ offer, coaching, brandName, onClose }: CheckoutM
       setLoading(true);
       setError(null);
       try {
+        const referralCode = readReferralCode() ?? undefined;
+        const communityInviteCode = readCommunityInviteCode() ?? undefined;
+        const discountCode = readDiscountCode() ?? undefined;
         const res = coaching
-          ? await startCoachingCheckout(coaching.handle, { email: buyerEmail })
-          : await startCheckout(offer!.id);
+          ? await startCoachingCheckout(coaching.handle, {
+              email: buyerEmail,
+              referralCode,
+              communityInviteCode,
+              discountCode,
+            })
+          : await startCheckout(offer!.id, buyerEmail, referralCode, {
+              communityInviteCode,
+              discountCode,
+            });
         setSession({
           clientSecret: res.client_secret,
           publishableKey: res.publishable_key,

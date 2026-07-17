@@ -348,6 +348,7 @@ def create_checkout_session(
     trial_end: Optional[int] = None,
     customer: Optional[str] = None,
     deposit_cents: Optional[int] = None,
+    discount_coupon_id: Optional[str] = None,
 ) -> Dict[str, str]:
     """Create a Checkout Session on FitFo's OWN (platform) Stripe account.
 
@@ -500,6 +501,13 @@ def create_checkout_session(
     elif customer_email:
         common["customer_email"] = customer_email
 
+    # Percent-off coach discount links. Skip on setup/deposit reserve sessions —
+    # those charge $0 (or a small deposit); the coupon is applied when the
+    # launch subscription is created instead.
+    coupon = (discount_coupon_id or "").strip()
+    if coupon and common.get("mode") not in ("setup",) and not trial_end:
+        common["discounts"] = [{"coupon": coupon}]
+
     params = {k: v for k, v in common.items() if v is not None}
     session = stripe.checkout.Session.create(**params)
     out: Dict[str, str] = {"id": session.id}
@@ -535,6 +543,7 @@ def create_presale_reserve_subscription(
     billing_interval: str,
     product_name: str,
     metadata: Mapping[str, str],
+    discount_coupon_id: Optional[str] = None,
 ) -> str:
     """Create a trialing subscription after a presale setup checkout completes.
 
@@ -569,6 +578,9 @@ def create_presale_reserve_subscription(
             }
         ],
     }
+    coupon = (discount_coupon_id or metadata.get("discount_coupon_id") or "").strip()
+    if coupon:
+        params["discounts"] = [{"coupon": coupon}]
     sub = stripe.Subscription.create(**params)
     return str(sub.id)
 
@@ -1058,6 +1070,58 @@ def coaching_community_invite_coupon_id() -> str:
         name="Invite reward — 50% off next month",
         env_names=("COACHING_COMMUNITY_INVITE_COUPON_ID",),
     )
+
+
+def ensure_coach_discount_coupon(
+    *, percent_off: int, duration_months: Optional[int]
+) -> str:
+    """Create-or-retrieve a reusable Stripe coupon for coach discount links.
+
+    ``duration_months``: None = forever, 1 = first invoice only, N = first N months.
+    """
+    pct = int(percent_off)
+    if pct < 1 or pct > 100:
+        raise ValueError("invalid_discount_pct")
+
+    stripe = _stripe()
+    if duration_months is None:
+        coupon_id = f"fitfo_coach_pct{pct}_forever"
+        create_kwargs: Dict[str, Any] = {
+            "id": coupon_id,
+            "percent_off": pct,
+            "duration": "forever",
+            "name": f"Coach discount {pct}% forever",
+        }
+    else:
+        months = int(duration_months)
+        if months <= 1:
+            coupon_id = f"fitfo_coach_pct{pct}_once"
+            create_kwargs = {
+                "id": coupon_id,
+                "percent_off": pct,
+                "duration": "once",
+                "name": f"Coach discount {pct}% first month",
+            }
+        else:
+            coupon_id = f"fitfo_coach_pct{pct}_m{months}"
+            create_kwargs = {
+                "id": coupon_id,
+                "percent_off": pct,
+                "duration": "repeating",
+                "duration_in_months": months,
+                "name": f"Coach discount {pct}% × {months} mo",
+            }
+
+    try:
+        stripe.Coupon.retrieve(coupon_id)
+        return coupon_id
+    except Exception:
+        pass
+    try:
+        stripe.Coupon.create(**create_kwargs)
+    except Exception:
+        stripe.Coupon.retrieve(coupon_id)
+    return coupon_id
 
 
 def _discount_coupon_id(item: Any) -> Optional[str]:

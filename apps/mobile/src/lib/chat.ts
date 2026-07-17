@@ -137,28 +137,63 @@ export class ChatApiError extends Error {
   }
 }
 
+/** Client-side ceiling so the coach UI can't sit on "One sec…" forever. */
+const CHAT_REQUEST_TIMEOUT_MS = 45_000;
+
 export async function sendChatMessage(
   body: ChatRequestBody,
   accessToken?: string | null,
 ): Promise<ChatResponse> {
-  const res = await fetch(`${API_BASE}/chat`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-    },
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) {
-    const raw = await res.text().catch(() => "");
-    let message = `HTTP ${res.status}`;
-    try {
-      const parsed = JSON.parse(raw);
-      message = parsed.detail || message;
-    } catch {
-      if (raw) message = raw;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), CHAT_REQUEST_TIMEOUT_MS);
+
+  // Drop empty / invalid turns so FastAPI history validation doesn't 422.
+  const history = (body.history ?? [])
+    .map((turn) => ({
+      role: turn.role,
+      content: (turn.content || "").trim(),
+    }))
+    .filter(
+      (turn) =>
+        (turn.role === "user" || turn.role === "assistant") &&
+        turn.content.length > 0,
+    )
+    .slice(-20);
+
+  try {
+    const res = await fetch(`${API_BASE}/chat`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+      },
+      body: JSON.stringify({ ...body, history }),
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      const raw = await res.text().catch(() => "");
+      let message = `HTTP ${res.status}`;
+      try {
+        const parsed = JSON.parse(raw);
+        message = parsed.detail || message;
+      } catch {
+        if (raw) message = raw;
+      }
+      throw new ChatApiError(res.status, message);
     }
-    throw new ChatApiError(res.status, message);
+    return (await res.json()) as ChatResponse;
+  } catch (exc) {
+    if (
+      exc instanceof Error &&
+      (exc.name === "AbortError" || /aborted/i.test(exc.message))
+    ) {
+      throw new ChatApiError(
+        504,
+        "Coach is taking too long. Try again in a moment.",
+      );
+    }
+    throw exc;
+  } finally {
+    clearTimeout(timeoutId);
   }
-  return (await res.json()) as ChatResponse;
 }

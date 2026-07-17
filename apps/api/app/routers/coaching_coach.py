@@ -1361,6 +1361,117 @@ def delete_my_presale_lead(
         raise HTTPException(status_code=400, detail=f"Could not delete lead: {exc}") from exc
 
 
+@router.get("/me/discount-links")
+def list_my_discount_links(
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """List coach-created percent-off discount links for the storefront."""
+    from app.services import coaching_promo
+
+    handle = (coach.get("handle") or "").strip()
+    try:
+        items = coaching_promo.list_discount_links(coach["id"], handle=handle)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to load discount links: {exc}"
+        ) from exc
+    return {"items": items}
+
+
+class DiscountLinkCreateRequest(BaseModel):
+    code: str = Field(..., min_length=3, max_length=24)
+    discount_pct: int = Field(..., ge=1, le=90)
+    # 1 = first month only; omit/null = forever; 2–36 = first N months
+    discount_duration_months: Optional[int] = Field(default=1, ge=1, le=36)
+    max_uses: Optional[int] = Field(default=None, ge=1, le=100_000)
+    expires_at: Optional[str] = Field(default=None, max_length=40)
+    notes: Optional[str] = Field(default=None, max_length=500)
+    forever: bool = False
+
+
+@router.post("/me/discount-links")
+def create_my_discount_link(
+    body: DiscountLinkCreateRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Create a shareable discount link: fitfo.app/<handle>?discount=CODE."""
+    from app.services import coaching_promo, stripe_billing
+
+    if not stripe_billing.is_configured():
+        raise HTTPException(
+            status_code=503,
+            detail="Stripe is not configured — discount links need billing.",
+        )
+    handle = (coach.get("handle") or "").strip()
+    if not handle:
+        raise HTTPException(status_code=400, detail="handle_required")
+
+    duration = None if body.forever else body.discount_duration_months
+    try:
+        item = coaching_promo.create_discount_link(
+            coach["id"],
+            handle=handle,
+            code=body.code,
+            discount_pct=body.discount_pct,
+            discount_duration_months=duration,
+            max_uses=body.max_uses,
+            expires_at=body.expires_at,
+            notes=body.notes,
+        )
+    except ValueError as exc:
+        detail = str(exc)
+        status = 409 if detail == "code_already_exists" else 400
+        raise HTTPException(status_code=status, detail=detail) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        _LOG.exception("create discount link failed coach=%s", coach.get("id"))
+        raise HTTPException(
+            status_code=500, detail=f"Could not create discount link: {exc}"
+        ) from exc
+    return {"item": item}
+
+
+@router.post("/me/discount-links/{promo_id}/deactivate")
+def deactivate_my_discount_link(
+    promo_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    from app.services import coaching_promo
+
+    handle = (coach.get("handle") or "").strip()
+    try:
+        item = coaching_promo.set_discount_link_active(
+            coach["id"], promo_id, active=False, handle=handle
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"item": item}
+
+
+@router.post("/me/discount-links/{promo_id}/activate")
+def activate_my_discount_link(
+    promo_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    from app.services import coaching_promo
+
+    handle = (coach.get("handle") or "").strip()
+    try:
+        item = coaching_promo.set_discount_link_active(
+            coach["id"], promo_id, active=True, handle=handle
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"item": item}
+
+
 @router.post("/me/presale/charge-launch")
 def charge_my_presale_launch(
     background_tasks: BackgroundTasks,

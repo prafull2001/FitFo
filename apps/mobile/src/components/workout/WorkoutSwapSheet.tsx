@@ -16,6 +16,7 @@ import { darkColors } from "../../theme";
 import { F } from "../../lib/fonts";
 import {
   getExerciseSwapRecommendations,
+  matchCatalogExercise,
   searchCatalogExercises,
   type SwapContext,
 } from "../../lib/exerciseSubstitutions";
@@ -76,11 +77,33 @@ export default function WorkoutSwapSheet({
 
   if (!exercise) return null;
 
-  const applyCustom = () => {
-    const trimmed = query.trim();
-    if (!trimmed) return;
-    onSwap(exercise.id, trimmed);
+  const trimmedQuery = query.trim();
+  const topMatch = recommendations[0] ?? null;
+  const exactCatalogMatch = trimmedQuery
+    ? matchCatalogExercise(trimmedQuery)
+    : null;
+  const confirmCatalogName =
+    exactCatalogMatch?.name ?? topMatch?.name ?? null;
+
+  const applyCatalogConfirm = () => {
+    if (!confirmCatalogName) return;
+    onSwap(exercise.id, confirmCatalogName);
     onClose();
+  };
+
+  const applyCustom = () => {
+    if (!trimmedQuery) return;
+    onSwap(exercise.id, trimmedQuery);
+    onClose();
+  };
+
+  const handleSubmitEditing = () => {
+    if (confirmCatalogName) {
+      applyCatalogConfirm();
+      return;
+    }
+    // No catalog hit — keep keyboard Done from silently inventing a custom
+    // name; user can tap the explicit custom action below.
   };
 
   return (
@@ -109,7 +132,7 @@ export default function WorkoutSwapSheet({
                   {exercise.name}
                 </Text>
                 <Text style={styles.sheetHint}>
-                  Pick a replacement. Sets and rest carry over.
+                  Pick a replacement from our library. Sets and rest carry over.
                 </Text>
               </View>
               <Pressable onPress={onClose} style={styles.closeBtn} hitSlop={8}>
@@ -138,21 +161,26 @@ export default function WorkoutSwapSheet({
                 ref={inputRef}
                 value={query}
                 onChangeText={setQuery}
-                placeholder="Search or type a custom exercise"
+                placeholder="Search our exercise library"
                 placeholderTextColor={C.textMuted}
                 style={styles.searchInput}
                 returnKeyType="done"
-                onSubmitEditing={applyCustom}
+                onSubmitEditing={handleSubmitEditing}
               />
-              {query.trim() ? (
-                <Pressable onPress={applyCustom} style={styles.useCustomBtn} hitSlop={6}>
-                  <Text style={styles.useCustomBtnText}>Use</Text>
+              {trimmedQuery && confirmCatalogName ? (
+                <Pressable
+                  accessibilityLabel={`Use ${confirmCatalogName}`}
+                  onPress={applyCatalogConfirm}
+                  style={styles.useCatalogBtn}
+                  hitSlop={6}
+                >
+                  <Ionicons color="#fff" name="checkmark" size={18} />
                 </Pressable>
               ) : null}
             </View>
 
             <Text style={styles.sectionLabel}>
-              {query.trim() ? "SEARCH RESULTS" : "RECOMMENDED SWAPS"}
+              {trimmedQuery ? "SEARCH RESULTS" : "RECOMMENDED SWAPS"}
             </Text>
 
             <ScrollView
@@ -163,9 +191,10 @@ export default function WorkoutSwapSheet({
             >
               {recommendations.length === 0 ? (
                 <View style={styles.emptyState}>
-                  <Text style={styles.emptyTitle}>No matches yet</Text>
+                  <Text style={styles.emptyTitle}>No library matches</Text>
                   <Text style={styles.emptyBody}>
-                    Type a name above and tap Use to swap anyway.
+                    Try another search, or use your typed name as a custom
+                    exercise below.
                   </Text>
                 </View>
               ) : (
@@ -192,6 +221,22 @@ export default function WorkoutSwapSheet({
                 ))
               )}
             </ScrollView>
+
+            {trimmedQuery &&
+            (!confirmCatalogName ||
+              confirmCatalogName.toLowerCase() !== trimmedQuery.toLowerCase()) ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Use custom exercise ${trimmedQuery}`}
+                onPress={applyCustom}
+                style={styles.customLink}
+              >
+                <Ionicons color={C.textMuted} name="create-outline" size={16} />
+                <Text style={styles.customLinkText}>
+                  Use “{trimmedQuery}” as custom
+                </Text>
+              </Pressable>
+            ) : null}
 
             {onEdit ? (
               <Pressable
@@ -318,16 +363,13 @@ const styles = StyleSheet.create({
     padding: 0,
     minWidth: 0,
   },
-  useCustomBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+  useCatalogBtn: {
+    width: 32,
+    height: 32,
     borderRadius: 999,
     backgroundColor: C.primary,
-  },
-  useCustomBtnText: {
-    fontFamily: F.bold,
-    fontSize: 12,
-    color: "#fff",
+    alignItems: "center",
+    justifyContent: "center",
   },
   sectionLabel: {
     fontFamily: F.bold,
@@ -395,12 +437,25 @@ const styles = StyleSheet.create({
     marginTop: 4,
     textAlign: "center",
   },
+  customLink: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    marginTop: 4,
+    paddingVertical: 10,
+  },
+  customLinkText: {
+    fontFamily: F.medium,
+    fontSize: 13,
+    color: C.textMuted,
+  },
   editLink: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
-    marginTop: 10,
+    marginTop: 2,
     paddingVertical: 10,
   },
   editLinkText: {

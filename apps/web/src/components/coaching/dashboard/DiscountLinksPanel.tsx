@@ -1,0 +1,294 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { Check, Copy, Link2, Plus } from "lucide-react";
+
+import {
+  activateDiscountLink,
+  createDiscountLink,
+  deactivateDiscountLink,
+  listDiscountLinks,
+  type CoachDiscountLink,
+} from "@/lib/coachingApi";
+
+import { DASHBOARD } from "./dashboardTheme";
+
+function durationLabel(link: CoachDiscountLink): string {
+  const months = link.discount_duration_months;
+  if (months == null) return "Forever";
+  if (months <= 1) return "First month";
+  return `First ${months} months`;
+}
+
+export function DiscountLinksPanel() {
+  const [items, setItems] = useState<CoachDiscountLink[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [code, setCode] = useState("");
+  const [pct, setPct] = useState(20);
+  const [duration, setDuration] = useState<"1" | "3" | "forever">("1");
+  const [maxUses, setMaxUses] = useState("");
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const reload = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await listDiscountLinks();
+      setItems(res.items ?? []);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not load discount links.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  const onCreate = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await createDiscountLink({
+        code: code.trim().toUpperCase(),
+        discount_pct: pct,
+        forever: duration === "forever",
+        discount_duration_months: duration === "forever" ? null : Number(duration),
+        max_uses: maxUses.trim() ? Number(maxUses) : null,
+      });
+      setItems((prev) => [res.item, ...prev]);
+      setCode("");
+      setMaxUses("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not create link.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const copyUrl = async (link: CoachDiscountLink) => {
+    if (!link.url) return;
+    try {
+      await navigator.clipboard.writeText(link.url);
+      setCopiedId(link.id);
+      window.setTimeout(() => setCopiedId(null), 1600);
+    } catch {
+      window.prompt("Copy discount link:", link.url);
+    }
+  };
+
+  const toggleActive = async (link: CoachDiscountLink) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = link.active
+        ? await deactivateDiscountLink(link.id)
+        : await activateDiscountLink(link.id);
+      setItems((prev) => prev.map((row) => (row.id === link.id ? res.item : row)));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not update link.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section
+      className="mb-3.5 overflow-hidden rounded-xl border"
+      style={{ borderColor: DASHBOARD.border, background: DASHBOARD.cardAlt }}
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3 px-5 py-4">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <Link2 size={15} style={{ color: DASHBOARD.accentSoft }} />
+            <h3 className="text-[14px] font-bold" style={{ color: DASHBOARD.text }}>
+              Discount links
+            </h3>
+          </div>
+          <p className="mt-1 text-[12.5px]" style={{ color: DASHBOARD.textMuted }}>
+            Share a link — buyers get percent off coaching when they check out.
+          </p>
+        </div>
+      </div>
+
+      <div
+        className="space-y-3 border-t px-5 py-4"
+        style={{ borderColor: DASHBOARD.border }}
+      >
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end">
+          <label className="block min-w-[140px] flex-1">
+            <span
+              className="text-[11px] font-semibold uppercase tracking-wide"
+              style={{ color: DASHBOARD.textFaint }}
+            >
+              Code
+            </span>
+            <input
+              value={code}
+              onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))}
+              placeholder="SUMMER20"
+              maxLength={24}
+              className="mt-1 h-9 w-full rounded border px-3 text-[13px] outline-none"
+              style={{
+                borderColor: DASHBOARD.borderStrong,
+                background: DASHBOARD.elevated,
+                color: DASHBOARD.text,
+              }}
+            />
+          </label>
+          <label className="block w-[88px]">
+            <span
+              className="text-[11px] font-semibold uppercase tracking-wide"
+              style={{ color: DASHBOARD.textFaint }}
+            >
+              % off
+            </span>
+            <input
+              type="number"
+              min={1}
+              max={90}
+              value={pct}
+              onChange={(e) => setPct(Number(e.target.value) || 1)}
+              className="mt-1 h-9 w-full rounded border px-3 text-[13px] outline-none"
+              style={{
+                borderColor: DASHBOARD.borderStrong,
+                background: DASHBOARD.elevated,
+                color: DASHBOARD.text,
+              }}
+            />
+          </label>
+          <label className="block min-w-[140px]">
+            <span
+              className="text-[11px] font-semibold uppercase tracking-wide"
+              style={{ color: DASHBOARD.textFaint }}
+            >
+              Applies
+            </span>
+            <select
+              value={duration}
+              onChange={(e) => setDuration(e.target.value as "1" | "3" | "forever")}
+              className="mt-1 h-9 w-full rounded border px-3 text-[13px] outline-none"
+              style={{
+                borderColor: DASHBOARD.borderStrong,
+                background: DASHBOARD.elevated,
+                color: DASHBOARD.text,
+              }}
+            >
+              <option value="1">First month</option>
+              <option value="3">First 3 months</option>
+              <option value="forever">Forever</option>
+            </select>
+          </label>
+          <label className="block w-[100px]">
+            <span
+              className="text-[11px] font-semibold uppercase tracking-wide"
+              style={{ color: DASHBOARD.textFaint }}
+            >
+              Max uses
+            </span>
+            <input
+              value={maxUses}
+              onChange={(e) => setMaxUses(e.target.value.replace(/\D/g, ""))}
+              placeholder="∞"
+              className="mt-1 h-9 w-full rounded border px-3 text-[13px] outline-none"
+              style={{
+                borderColor: DASHBOARD.borderStrong,
+                background: DASHBOARD.elevated,
+                color: DASHBOARD.text,
+              }}
+            />
+          </label>
+          <button
+            type="button"
+            disabled={busy || code.trim().length < 3}
+            onClick={() => void onCreate()}
+            className="inline-flex h-9 items-center gap-1.5 rounded px-3.5 text-[13px] font-bold disabled:opacity-40"
+            style={{ background: DASHBOARD.accent, color: "#000" }}
+          >
+            <Plus size={14} />
+            Create link
+          </button>
+        </div>
+
+        {error ? (
+          <p className="text-[13px]" style={{ color: DASHBOARD.red }}>
+            {error}
+          </p>
+        ) : null}
+
+        {loading ? (
+          <p className="text-[13px]" style={{ color: DASHBOARD.textMuted }}>
+            Loading…
+          </p>
+        ) : items.length === 0 ? (
+          <p className="text-[13px]" style={{ color: DASHBOARD.textMuted }}>
+            No discount links yet. Create one to share with leads or on socials.
+          </p>
+        ) : (
+          <ul className="divide-y" style={{ borderColor: DASHBOARD.borderSubtle }}>
+            {items.map((link) => (
+              <li
+                key={link.id}
+                className="flex flex-wrap items-center gap-3 py-3"
+                style={{ borderColor: DASHBOARD.borderSubtle }}
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="text-[13px] font-semibold" style={{ color: DASHBOARD.text }}>
+                    {link.code}{" "}
+                    <span style={{ color: DASHBOARD.accentSoft }}>
+                      · {link.discount_pct}% off
+                    </span>
+                  </p>
+                  <p className="mt-0.5 truncate text-[11.5px]" style={{ color: DASHBOARD.textFaint }}>
+                    {durationLabel(link)}
+                    {" · "}
+                    {link.used_count}
+                    {link.max_uses != null ? `/${link.max_uses}` : ""} used
+                    {!link.active ? " · Off" : ""}
+                  </p>
+                  {link.url ? (
+                    <p className="mt-0.5 truncate text-[11px]" style={{ color: DASHBOARD.textMuted }}>
+                      {link.url.replace(/^https?:\/\//, "")}
+                    </p>
+                  ) : null}
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={!link.url}
+                    onClick={() => void copyUrl(link)}
+                    className="inline-flex h-8 items-center gap-1.5 rounded border px-2.5 text-[12px] font-bold"
+                    style={{
+                      borderColor: DASHBOARD.borderStrong,
+                      background: DASHBOARD.elevated,
+                      color: DASHBOARD.text,
+                    }}
+                  >
+                    {copiedId === link.id ? <Check size={12} /> : <Copy size={12} />}
+                    {copiedId === link.id ? "Copied" : "Copy"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void toggleActive(link)}
+                    className="h-8 rounded border px-2.5 text-[12px] font-semibold"
+                    style={{
+                      borderColor: DASHBOARD.borderStrong,
+                      color: link.active ? DASHBOARD.textMuted : DASHBOARD.green,
+                    }}
+                  >
+                    {link.active ? "Turn off" : "Turn on"}
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </section>
+  );
+}

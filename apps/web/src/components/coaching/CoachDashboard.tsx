@@ -91,7 +91,7 @@ const LEAD_SOURCE_LABELS: Record<string, string> = {
   sms: "SMS",
   manual: "Manual",
   referral: "Referral",
-  webinar: "Webinar",
+  webinar: "Live",
 };
 
 function formatLeadSource(raw: string | null | undefined): string | null {

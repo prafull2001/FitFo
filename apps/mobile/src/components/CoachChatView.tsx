@@ -329,34 +329,48 @@ export default function CoachChatView({
     setError(null);
 
     const newUser: CoachChatMessage = { role: "user", content: trimmed };
-    const updated = [...messages, newUser];
-    setMessages(updated);
+    const historySnapshot = messages;
+    setMessages((prev) => [...prev, newUser]);
     setInput("");
     setPending(true);
-    posthog.capture("coach_message_sent", { message_index: updated.length - 1, has_workout_context: Boolean(workoutRef.current) });
+    posthog.capture("coach_message_sent", {
+      message_index: historySnapshot.length,
+      has_workout_context: Boolean(workoutRef.current),
+    });
 
-    const history: ChatTurn[] = messages.map((m) => ({
-      role: m.role,
-      content: m.content,
-    }));
+    const history: ChatTurn[] = historySnapshot
+      .filter(
+        (m) =>
+          (m.role === "user" || m.role === "assistant") &&
+          m.variant !== "feature_feedback" &&
+          Boolean(m.content?.trim()),
+      )
+      .map((m) => ({
+        role: m.role,
+        content: m.content.trim(),
+      }));
 
     let lifetimeUserMessageCount = 0;
-    if (userId) {
-      try {
-        lifetimeUserMessageCount =
-          await incrementCoachLifetimeUserMessageCount(userId);
-      } catch {
-        lifetimeUserMessageCount = updated.filter((m) => m.role === "user").length;
-      }
-    }
-
     try {
-      const result = await sendChatMessage({
-        message: trimmed,
-        history,
-        workout: workoutRef.current ?? undefined,
-        top_k: 8,
-      }, accessToken);
+      if (userId) {
+        try {
+          lifetimeUserMessageCount =
+            await incrementCoachLifetimeUserMessageCount(userId);
+        } catch {
+          lifetimeUserMessageCount =
+            historySnapshot.filter((m) => m.role === "user").length + 1;
+        }
+      }
+
+      const result = await sendChatMessage(
+        {
+          message: trimmed,
+          history,
+          workout: workoutRef.current ?? undefined,
+          top_k: 8,
+        },
+        accessToken,
+      );
       const assistantReply: CoachChatMessage = {
         role: "assistant",
         content: sanitizeCoachText(result.answer),
@@ -380,7 +394,7 @@ export default function CoachChatView({
         try {
           feedbackTrigger = await shouldInjectCoachFeatureFeedback({
             userId,
-            messages: updated,
+            messages: [...historySnapshot, newUser],
             userMessage: trimmed,
             lifetimeUserMessageCount,
           });
@@ -401,11 +415,19 @@ export default function CoachChatView({
         });
       }
 
-      setMessages([...updated, ...nextMessages]);
+      // Append onto latest state so in-flight set-recs aren't wiped.
+      setMessages((prev) => [...prev, ...nextMessages]);
     } catch (exc) {
       if (exc instanceof ChatApiError) {
-        if (exc.status === 402) {
-          setError(exc.message || "Coach access is unavailable right now.");
+        if (exc.status === 402 || exc.status === 403) {
+          setError(
+            exc.message ||
+              "FitFo Pro is required for AI Coach. Upgrade to keep chatting.",
+          );
+          return;
+        }
+        if (exc.status === 504) {
+          setError(exc.message || "Coach is taking too long. Try again.");
           return;
         }
         setError(exc.message);

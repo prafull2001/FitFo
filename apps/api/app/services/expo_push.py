@@ -76,6 +76,8 @@ def send_push(
         return None
 
     payload_data: dict[str, Any] = dict(data or {})
+    # Collapse duplicate deliveries of the same logical alert on iOS.
+    collapse_id = _collapse_id_for_payload(payload_data)
     messages = [
         {
             "to": t,
@@ -83,6 +85,7 @@ def send_push(
             "body": body,
             "sound": "default",
             "data": payload_data,
+            **({"collapseId": collapse_id} if collapse_id else {}),
         }
         for t in tokens
     ]
@@ -107,22 +110,59 @@ def send_push(
         except Exception:
             _LOG.debug("Expo push response not JSON for %s", log_label)
             return None
-        # Surface per-token errors so DeviceNotRegistered etc. are visible in logs.
+        # Surface per-token errors; drop DeviceNotRegistered so next send is clean.
         receipts = parsed.get("data") if isinstance(parsed, dict) else None
         if isinstance(receipts, list):
-            for item in receipts:
+            stale_tokens: list[str] = []
+            for idx, item in enumerate(receipts):
                 if not isinstance(item, dict):
                     continue
-                if item.get("status") == "error":
-                    _LOG.warning(
-                        "Expo push ticket error %s: %s",
-                        log_label,
-                        item.get("message") or item,
-                    )
+                if item.get("status") != "error":
+                    continue
+                _LOG.warning(
+                    "Expo push ticket error %s: %s",
+                    log_label,
+                    item.get("message") or item,
+                )
+                details = item.get("details")
+                err_code = (
+                    details.get("error")
+                    if isinstance(details, dict)
+                    else None
+                )
+                if err_code == "DeviceNotRegistered" and idx < len(tokens):
+                    stale_tokens.append(tokens[idx])
+            if stale_tokens:
+                _drop_stale_expo_tokens(stale_tokens)
         return parsed if isinstance(parsed, dict) else None
     except httpx.HTTPError as exc:
         _LOG.warning("Expo push request failed %s: %s", log_label, exc)
         return None
+
+
+def _collapse_id_for_payload(data: Mapping[str, Any]) -> Optional[str]:
+    """Stable iOS collapse id so duplicate sends replace each other."""
+    kind = data.get("type") or data.get("kind")
+    if not isinstance(kind, str) or not kind.strip():
+        return None
+    parts = [kind.strip()]
+    for key in ("client_id", "jobId", "message_id", "friendUserId"):
+        val = data.get(key)
+        if isinstance(val, str) and val.strip():
+            parts.append(val.strip())
+            break
+    collapse = ":".join(parts)
+    return collapse[:64] if collapse else None
+
+
+def _drop_stale_expo_tokens(tokens: list[str]) -> None:
+    try:
+        from app.services.supabase_db import delete_expo_push_token
+
+        for token in tokens:
+            delete_expo_push_token(token)
+    except Exception:  # noqa: BLE001
+        _LOG.debug("stale Expo token cleanup failed", exc_info=True)
 
 
 def creator_label_from_source_url(url: str | None) -> str | None:

@@ -15,6 +15,7 @@ opt-in for now. Flip to a profile-allowlist `Depends` when you want to ship
 chat to real users.
 """
 
+import asyncio
 import logging
 import os
 from typing import Optional
@@ -27,6 +28,11 @@ from app.services import ai_coach_selection, corpus_chat, fitfo_pro_access, reco
 
 
 _log = logging.getLogger(__name__)
+
+# Recovery map only needs recent history; unbounded select("*") can stall /chat.
+_CHAT_RECOVERY_WORKOUT_LIMIT = 60
+# Embed + retrieve + LLM should finish well under this; fail instead of hanging the app.
+_CHAT_ANSWER_TIMEOUT_SEC = 55.0
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 
@@ -375,9 +381,14 @@ async def chat(
     history = [
         corpus_chat.ChatTurn(role=turn.role, content=turn.content)
         for turn in body.history
+        if (turn.content or "").strip()
     ]
     try:
-        completed_workouts = supabase_db.list_completed_workouts(profile_id)
+        completed_workouts = await asyncio.to_thread(
+            supabase_db.list_completed_workouts,
+            profile_id,
+            limit=_CHAT_RECOVERY_WORKOUT_LIMIT,
+        )
         recovery_context = recovery_map.build_prompt_context(completed_workouts)
     except Exception as exc:  # noqa: BLE001
         _log.warning(
@@ -390,17 +401,26 @@ async def chat(
         )
 
     try:
-        result = await corpus_chat.answer(
-            body.message,
-            history=history,
-            creator_id=creator_id,
-            coach_name=coach_name,
-            muscle_groups=body.muscle_groups,
-            goals=body.goals,
-            workout=_coerce_workout(body.workout),
-            recovery_context=recovery_context,
-            top_k=body.top_k,
+        result = await asyncio.wait_for(
+            corpus_chat.answer(
+                body.message,
+                history=history,
+                creator_id=creator_id,
+                coach_name=coach_name,
+                muscle_groups=body.muscle_groups,
+                goals=body.goals,
+                workout=_coerce_workout(body.workout),
+                recovery_context=recovery_context,
+                top_k=body.top_k,
+            ),
+            timeout=_CHAT_ANSWER_TIMEOUT_SEC,
         )
+    except asyncio.TimeoutError as exc:
+        _log.warning("[chat] timed out after %.0fs profile_id=%s", _CHAT_ANSWER_TIMEOUT_SEC, profile_id)
+        raise HTTPException(
+            status_code=504,
+            detail="Coach is taking too long. Try again in a moment.",
+        ) from exc
     except corpus_chat.ChatError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001

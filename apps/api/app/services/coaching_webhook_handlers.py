@@ -497,6 +497,28 @@ def _grant_from_session(session: Mapping[str, Any]) -> None:
             invite_code=metadata.get("community_invite_code")
             or metadata.get("invite_code"),
         )
+        promo_id = (metadata.get("promo_code_id") or "").strip()
+        if promo_id and first_fulfillment:
+            try:
+                from app.services import coaching_promo
+
+                coaching_promo.record_promo_redemption(
+                    promo_code_id=promo_id,
+                    client_email=payload.get("email"),
+                    tier_at_redemption=str(metadata.get("offer_type") or "coaching"),
+                    metadata={
+                        "discount_code": metadata.get("discount_code"),
+                        "discount_pct": metadata.get("discount_pct"),
+                        "stripe_checkout_session_id": session_id,
+                    },
+                )
+            except Exception as exc:  # noqa: BLE001
+                _LOG.warning(
+                    "promo redemption failed session=%s promo=%s: %s",
+                    session_id,
+                    promo_id,
+                    exc,
+                )
 
     # A reservation has not unlocked coaching yet — skip the launch receipt.
     # Optional deposit is ledgered below; monthly coaching money lands on launch.

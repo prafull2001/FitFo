@@ -1,7 +1,6 @@
 "use client";
 
 import Image from "next/image";
-import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { PublicLiveCommunityAd } from "@/components/live/PublicLiveCommunityAd";
@@ -312,12 +311,14 @@ export function PublicLiveWatch({
             ))}
           </div>
           {communityPath ? (
-            <Link
+            <a
               href={communityPath}
-              className="rounded-full bg-primary px-4 py-2 text-sm font-bold text-black transition hover:bg-primary-bright"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-black transition hover:bg-primary-bright"
             >
-              Join community
-            </Link>
+              Join now
+            </a>
           ) : null}
         </div>
       </header>
@@ -410,17 +411,43 @@ export function PublicLiveWatch({
                 </p>
               </div>
             ) : null}
+
+            {isLive && communityPath ? (
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/80 via-black/40 to-transparent px-4 pb-4 pt-12">
+                <a
+                  href={communityPath}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="pointer-events-auto flex w-full items-center justify-center rounded-lg bg-primary px-5 py-3.5 text-center text-base font-bold text-black shadow-lg transition hover:bg-primary-bright"
+                >
+                  Join now
+                </a>
+                <p className="pointer-events-none mt-2 text-center text-[11px] text-white/70">
+                  Opens checkout — stream keeps playing here
+                </p>
+              </div>
+            ) : null}
           </div>
 
-          <div className="space-y-4 border-t border-border-soft p-5">
+          <div className="space-y-3 border-t border-border-soft p-5">
+            {isLive && communityPath ? (
+              <a
+                href={communityPath}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex w-full items-center justify-center rounded-lg bg-primary px-5 py-3.5 text-center text-base font-bold text-black transition hover:bg-primary-bright"
+              >
+                Join now — buy community
+              </a>
+            ) : null}
             {isLive ? (
               <button
                 type="button"
                 onClick={() => status.session?.id && void connectViewer(status.session.id)}
                 disabled={phase === "joining"}
-                className="w-full rounded-2xl bg-primary px-5 py-3.5 text-center text-base font-bold text-white transition hover:bg-primary-bright disabled:opacity-60"
+                className="w-full rounded-lg border border-border-soft bg-surface-muted px-5 py-3 text-center text-sm font-semibold text-text-primary transition hover:border-primary/40 disabled:opacity-60"
               >
-                {phase === "watching" ? "Rejoin stream" : "Join live free"}
+                {phase === "watching" ? "Rejoin stream" : "Watch live free"}
               </button>
             ) : showLaunchCountdown ? (
               <p className="text-center text-xs leading-relaxed text-text-muted">
@@ -431,7 +458,7 @@ export function PublicLiveWatch({
               <button
                 type="button"
                 onClick={() => void refreshStatus()}
-                className="w-full rounded-2xl border border-border-soft bg-surface-muted px-5 py-3.5 text-center text-base font-semibold text-text-primary transition hover:border-primary/40"
+                className="w-full rounded-lg border border-border-soft bg-surface-muted px-5 py-3.5 text-center text-base font-semibold text-text-primary transition hover:border-primary/40"
               >
                 Check again
               </button>
@@ -443,7 +470,10 @@ export function PublicLiveWatch({
           </div>
         </section>
 
-        <PublicLiveCommunityAd initialMemberCount={initialMemberCount} />
+        <PublicLiveCommunityAd
+          communityPath={communityPath}
+          initialMemberCount={initialMemberCount}
+        />
       </div>
     </main>
   );

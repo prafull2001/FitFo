@@ -362,6 +362,12 @@ export function LiveStreamViewerScreen({
     [isPublic, session.community_path, session.coach_handle],
   );
 
+  const openJoinNow = useCallback(() => {
+    if (!communityUrl) return;
+    // Opens checkout outside the app so Agora stays connected to the live.
+    void Linking.openURL(communityUrl);
+  }, [communityUrl]);
+
   return (
     <View style={s.container}>
       <HubScreenHeader
@@ -371,11 +377,9 @@ export function LiveStreamViewerScreen({
         rightAction={
           communityUrl
             ? {
-                label: "Join community",
-                accessibilityLabel: "Join this coach's community",
-                onPress: () => {
-                  void Linking.openURL(communityUrl);
-                },
+                label: "Join now",
+                accessibilityLabel: "Join now — buy community",
+                onPress: openJoinNow,
               }
             : undefined
         }
@@ -435,6 +439,16 @@ export function LiveStreamViewerScreen({
             >
               <Ionicons name="tablet-landscape-outline" size={15} color="#fff" />
               <Text style={s.pipButtonText}>Pop out</Text>
+            </Pressable>
+          ) : null}
+          {communityUrl && !liveEnded ? (
+            <Pressable
+              onPress={openJoinNow}
+              style={s.joinNowButton}
+              accessibilityRole="button"
+              accessibilityLabel="Join now — buy community"
+            >
+              <Text style={s.joinNowButtonText}>Join now</Text>
             </Pressable>
           ) : null}
           {liveEnded ? (
@@ -553,7 +567,7 @@ function createStyles(mode: ThemeMode) {
       flexDirection: "row",
       alignItems: "center",
       gap: 5,
-      borderRadius: 999,
+      borderRadius: 8,
       backgroundColor: "rgba(0,0,0,0.62)",
       paddingHorizontal: 10,
       paddingVertical: 5,
@@ -562,6 +576,25 @@ function createStyles(mode: ThemeMode) {
       color: "#fff",
       fontFamily: F.semiBold,
       fontSize: 12,
+    },
+    joinNowButton: {
+      position: "absolute",
+      left: 10,
+      right: 10,
+      bottom: 10,
+      minHeight: 44,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: 8,
+      backgroundColor: c.primary,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+    },
+    joinNowButtonText: {
+      color: "#000",
+      fontFamily: F.bold,
+      fontSize: 15,
+      letterSpacing: -0.2,
     },
     pipHint: {
       marginTop: 4,

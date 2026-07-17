@@ -462,7 +462,20 @@ def upsert_expo_push_token(
     prune_expo_push_tokens_for_user(user_id)
 
 
-def prune_expo_push_tokens_for_user(user_id: str, *, keep: int = 2) -> None:
+def delete_expo_push_token(expo_push_token: str) -> None:
+    """Remove a dead Expo token (e.g. DeviceNotRegistered) from all users."""
+    token = (expo_push_token or "").strip()
+    if not token:
+        return
+    try:
+        get_supabase().table("user_push_tokens").delete().eq(
+            "expo_push_token", token
+        ).execute()
+    except Exception:
+        _LOG.debug("delete_expo_push_token failed", exc_info=True)
+
+
+def prune_expo_push_tokens_for_user(user_id: str, *, keep: int = 1) -> None:
     """Drop stale device tokens so one alert doesn't fan out to old reinstall tokens."""
     uid = str(user_id or "").strip()
     if not uid:

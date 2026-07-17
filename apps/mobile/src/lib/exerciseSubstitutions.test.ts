@@ -146,4 +146,13 @@ describe("searchCatalogExercises", () => {
     const recs = searchCatalogExercises("curl");
     expect(recs.some((item) => item.name.includes("Curl"))).toBe(true);
   });
+
+  it("ranks stronger name matches before loose ones", () => {
+    const recs = searchCatalogExercises("bench press");
+    expect(recs.length).toBeGreaterThan(0);
+    expect(recs[0]?.name.toLowerCase()).toContain("bench");
+    const scores = recs.map((item) => item.score);
+    const sorted = [...scores].sort((a, b) => b - a);
+    expect(scores).toEqual(sorted);
+  });
 });

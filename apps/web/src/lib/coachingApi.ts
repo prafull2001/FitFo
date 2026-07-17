@@ -714,6 +714,7 @@ export async function startCheckout(
   offerId: string,
   email?: string,
   referralCode?: string,
+  opts?: { communityInviteCode?: string; discountCode?: string },
 ): Promise<{ session_id: string; client_secret: string; publishable_key: string }> {
   return request<{ session_id: string; client_secret: string; publishable_key: string }>(
     "/checkout",
@@ -723,6 +724,8 @@ export async function startCheckout(
         offer_id: offerId,
         email,
         referral_code: referralCode,
+        community_invite_code: opts?.communityInviteCode,
+        discount_code: opts?.discountCode,
       },
     },
   );
@@ -742,6 +745,7 @@ export async function startCoachingCheckout(
     fitfoUsername?: string;
     referralCode?: string;
     communityInviteCode?: string;
+    discountCode?: string;
     audienceQuiz?: Partial<Record<string, string>>;
   },
 ): Promise<{ session_id: string; client_secret: string; publishable_key: string }> {
@@ -757,9 +761,64 @@ export async function startCoachingCheckout(
         fitfo_username: opts?.fitfoUsername,
         referral_code: opts?.referralCode,
         community_invite_code: opts?.communityInviteCode,
+        discount_code: opts?.discountCode,
         audience_quiz: opts?.audienceQuiz,
       },
     },
+  );
+}
+
+export interface CoachDiscountLink {
+  id: string;
+  code: string;
+  kind: string;
+  discount_pct: number | null;
+  discount_duration_months: number | null;
+  max_uses: number | null;
+  used_count: number;
+  active: boolean;
+  expires_at: string | null;
+  notes: string | null;
+  created_at: string | null;
+  url: string | null;
+}
+
+export function listDiscountLinks(): Promise<{ items: CoachDiscountLink[] }> {
+  return request<{ items: CoachDiscountLink[] }>("/me/discount-links", {
+    auth: "coach",
+  });
+}
+
+export function createDiscountLink(input: {
+  code: string;
+  discount_pct: number;
+  discount_duration_months?: number | null;
+  forever?: boolean;
+  max_uses?: number | null;
+  notes?: string | null;
+}): Promise<{ item: CoachDiscountLink }> {
+  return request<{ item: CoachDiscountLink }>("/me/discount-links", {
+    auth: "coach",
+    method: "POST",
+    body: input,
+  });
+}
+
+export function deactivateDiscountLink(
+  promoId: string,
+): Promise<{ item: CoachDiscountLink }> {
+  return request<{ item: CoachDiscountLink }>(
+    `/me/discount-links/${encodeURIComponent(promoId)}/deactivate`,
+    { auth: "coach", method: "POST" },
+  );
+}
+
+export function activateDiscountLink(
+  promoId: string,
+): Promise<{ item: CoachDiscountLink }> {
+  return request<{ item: CoachDiscountLink }>(
+    `/me/discount-links/${encodeURIComponent(promoId)}/activate`,
+    { auth: "coach", method: "POST" },
   );
 }
 

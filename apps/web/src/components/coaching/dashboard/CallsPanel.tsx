@@ -1109,7 +1109,7 @@ function CoachLiveAttendancePanel({
       <div className="max-h-[280px] flex-1 overflow-y-auto px-2 py-2">
         {audienceRows.length === 0 ? (
           <p className="px-2 py-6 text-center text-[12px]" style={{ color: DASHBOARD.textMuted }}>
-            No viewers yet. Join/leave times appear here as people enter the webinar.
+            No viewers yet. Join/leave times appear here as people enter the live.
           </p>
         ) : (
           <ul className="space-y-1">

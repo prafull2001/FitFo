@@ -728,6 +728,9 @@ def submit(
         jn_ids = _jacob_nuno_coach_ids()
         if jn_ids and str(client_row.get("coach_id") or "") in jn_ids:
             coach_ids.update(jn_ids)
+        # Inbox row per coach account; push once per linked FitFo profile so
+        # Jacob/Nuno handle aliases don't buzz the same phone 3–4 times.
+        pushed_profiles: set[str] = set()
         for notify_coach_id in coach_ids:
             roster_client_id = _preferred_client_id_for_coach(notify_coach_id, client_id)
             coaching_notifications.notify_coach_weekly_checkin(
@@ -735,6 +738,9 @@ def submit(
                 client_id=roster_client_id,
                 client_name=cname,
                 weight=weight,
+                push=coaching_notifications.should_push_to_coach_profile(
+                    notify_coach_id, already_pushed=pushed_profiles
+                ),
             )
     except Exception:  # noqa: BLE001
         pass

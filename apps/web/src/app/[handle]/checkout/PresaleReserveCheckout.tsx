@@ -5,7 +5,11 @@ import { Loader2 } from "lucide-react";
 
 import { startCoachingCheckout } from "@/lib/coachingApi";
 import { trackCheckoutStarted } from "@/lib/analytics";
-import { readCommunityInviteCode, readReferralCode } from "@/lib/referralTracking";
+import {
+  readCommunityInviteCode,
+  readDiscountCode,
+  readReferralCode,
+} from "@/lib/referralTracking";
 import { trackReferralFormStep } from "@/lib/referralSessionTracking";
 import { CoachingCheckoutForm } from "@/components/coaching/CoachingCheckoutForm";
 import {
@@ -115,6 +119,7 @@ export function PresaleReserveCheckout({
         audienceQuiz,
         referralCode: readReferralCode() ?? undefined,
         communityInviteCode: readCommunityInviteCode() ?? undefined,
+        discountCode: readDiscountCode() ?? undefined,
       });
       setSession({
         clientSecret: res.client_secret,

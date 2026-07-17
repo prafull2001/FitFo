@@ -7,6 +7,7 @@ import type { CohortLead, CohortOverview } from "@/lib/coachingApi";
 import { chargePresaleLaunch } from "@/lib/coachingApi";
 import { leadHasCardOnFile, leadPaymentOnHold } from "@/lib/coaching2on1Launch";
 
+import { DiscountLinksPanel } from "./DiscountLinksPanel";
 import { DASHBOARD } from "./dashboardTheme";
 
 function leadLabel(l: CohortLead): string {
@@ -285,6 +286,8 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
           </div>
         ))}
       </div>
+
+      <DiscountLinksPanel />
 
       <div className="overflow-hidden rounded-xl border" style={{ borderColor: DASHBOARD.border, background: DASHBOARD.cardAlt }}>
         <div className="min-w-[720px] overflow-x-auto">

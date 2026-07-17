@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import Image from "next/image";
 import { ArrowRight, Calendar, Check, Copy, MapPin } from "lucide-react";
 
 import { joinPresale } from "@/lib/coachingApi";
@@ -13,6 +14,7 @@ import {
   APP_STORE_URL,
   OPEN_APP_WEB_PATH,
   PLAY_STORE_URL,
+  SITE_FULL_LOGO_SRC,
 } from "@/lib/siteUrls";
 import {
   CoachBrandPanel,
@@ -145,7 +147,7 @@ export function WebinarLanding({
           bio={bio}
           profilePhotoUrl={profilePhotoUrl}
           socialLinks={socialLinks}
-          badgeLabel="Webinar"
+          badgeLabel="Live"
         />
       </div>
 
@@ -153,8 +155,19 @@ export function WebinarLanding({
         <div className="mx-auto flex w-full max-w-md flex-col px-1">
           {status === "done" ? (
             <div className="space-y-4">
-              <div className="rounded-2xl border border-primary/25 bg-primary/8 p-6">
-                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/20 text-primary">
+              <div className="flex flex-col items-center text-center">
+                <Image
+                  src={SITE_FULL_LOGO_SRC}
+                  alt="FitFo"
+                  width={168}
+                  height={48}
+                  className="h-11 w-auto"
+                  priority
+                />
+              </div>
+
+              <div className="rounded-2xl border border-primary/25 bg-primary/8 p-6 text-center">
+                <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-primary/20 text-primary">
                   <Check size={20} strokeWidth={3} />
                 </div>
                 <h2
@@ -164,7 +177,7 @@ export function WebinarLanding({
                   You&apos;re in
                 </h2>
                 <p className="mt-2 text-[14px] leading-relaxed text-text-secondary">
-                  {firstName} will text you with the webinar details
+                  {firstName} will text you the link to join
                   {whenLabel ? ` before ${whenLabel}` : ""}.
                 </p>
               </div>
@@ -180,8 +193,8 @@ export function WebinarLanding({
                   One month free
                 </h3>
                 <p className="mt-2 text-[13.5px] leading-relaxed text-text-secondary">
-                  Download the FitFo app, then redeem this code for a free month
-                  of FitFo Pro.
+                  Download FitFo now, then redeem this code for a free month of
+                  FitFo Pro.
                 </p>
                 <div className="mt-4 flex items-center gap-2">
                   <p className="min-w-0 flex-1 select-all rounded-xl border border-primary/25 bg-primary/10 px-3.5 py-3 font-mono text-[22px] font-bold tracking-[0.18em] text-text-primary">
@@ -207,7 +220,17 @@ export function WebinarLanding({
                   </button>
                 </div>
                 <p className="mt-3 text-[12px] text-text-muted">
-                  In the app: Profile → Manage Pro → Redeem code.
+                  In FitFo: Profile → Manage Pro → Redeem code.
+                </p>
+              </div>
+
+              <div className="space-y-2 text-center">
+                <p className="text-[15px] font-bold text-text-primary">
+                  Download FitFo to redeem your free month
+                </p>
+                <p className="text-[13px] leading-relaxed text-text-secondary">
+                  Get the FitFo app on your phone, open it, and redeem the code
+                  above.
                 </p>
               </div>
 
@@ -216,21 +239,27 @@ export function WebinarLanding({
                 onClick={() => trackIosClicked({ page: "creator_webinar", handle })}
                 className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#ff5a14] px-4 py-3.5 text-[16px] font-bold text-white shadow-[0_16px_44px_-14px_rgba(255,90,20,.9)] transition hover:brightness-110"
               >
-                Download the app
+                Download FitFo
                 <ArrowRight size={18} />
               </a>
               <div className="flex gap-2">
                 <a
                   href={APP_STORE_URL}
                   onClick={() => trackIosClicked({ page: "creator_webinar", handle })}
-                  className="flex flex-1 items-center justify-center rounded-xl border border-border-soft bg-surface-muted px-3 py-2.5 text-[13px] font-semibold text-text-secondary transition hover:text-text-primary"
+                  className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-border-soft bg-surface-muted px-3 py-3 text-[13px] font-semibold text-text-primary transition hover:border-primary/35"
                 >
+                  <span className="inline-flex h-5 w-[15px] shrink-0 items-center justify-center text-text-primary">
+                    <AppleLogo className="h-full w-full" />
+                  </span>
                   App Store
                 </a>
                 <a
                   href={PLAY_STORE_URL}
-                  className="flex flex-1 items-center justify-center rounded-xl border border-border-soft bg-surface-muted px-3 py-2.5 text-[13px] font-semibold text-text-secondary transition hover:text-text-primary"
+                  className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-border-soft bg-surface-muted px-3 py-3 text-[13px] font-semibold text-text-primary transition hover:border-primary/35"
                 >
+                  <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center text-text-primary">
+                    <GooglePlayLogo className="h-full w-full" />
+                  </span>
                   Google Play
                 </a>
               </div>
@@ -238,7 +267,7 @@ export function WebinarLanding({
           ) : (
             <>
               <p className="text-[12px] font-bold uppercase tracking-[0.18em] text-primary">
-                Free webinar
+                Live stream
               </p>
               <h1
                 className="mt-2 text-[32px] font-bold leading-[1.05] tracking-[-0.02em] text-text-primary sm:text-[36px]"
@@ -285,6 +314,32 @@ export function WebinarLanding({
         </div>
       </CoachRightPanel>
     </main>
+  );
+}
+
+function AppleLogo({ className }: { className?: string }) {
+  return (
+    <svg
+      aria-hidden
+      viewBox="0 0 15 18"
+      className={`block shrink-0 overflow-visible ${className ?? ""}`}
+      fill="currentColor"
+    >
+      <path d="M12.5 9.5c0-2.4 2-3.6 2.1-3.7-1.1-1.7-2.9-1.9-3.5-1.9-1.5-.2-2.9.9-3.7.9-.8 0-1.9-.9-3.2-.9C2.6 4 1 5 .2 6.5c-1.7 3-.4 7.4 1.2 9.8.8 1.2 1.7 2.5 3 2.4 1.2 0 1.7-.8 3.2-.8s1.9.8 3.2.8c1.3 0 2.2-1.2 3-2.4.9-1.4 1.3-2.7 1.3-2.8-.1 0-2.5-1-2.6-4zM10.1 2.3c.7-.8 1.1-1.9 1-3-1 0-2.1.6-2.8 1.5-.6.7-1.2 1.9-1 2.9 1.1.1 2.1-.6 2.8-1.4z" />
+    </svg>
+  );
+}
+
+function GooglePlayLogo({ className }: { className?: string }) {
+  return (
+    <svg
+      aria-hidden
+      viewBox="0 0 24 24"
+      className={`block shrink-0 overflow-visible ${className ?? ""}`}
+      fill="currentColor"
+    >
+      <path d="M3.609 1.814L13.792 12 3.609 22.186a1.204 1.204 0 0 1-.209-.124 1.163 1.163 0 0 1-.4-.936V2.874a1.163 1.163 0 0 1 .609-1.06zM16.066 12.707l2.974 1.717-11.434 6.623 8.46-8.34zm3.237-3.824l-2.974-1.717-3.303 3.258 3.303 3.258 2.974-1.717c.548-.317.548-1.11 0-1.427zM16.066 11.293L7.606 2.953l11.434 6.623-2.974 1.717z" />
+    </svg>
   );
 }
 
@@ -358,7 +413,7 @@ function SignupFields({
         {status !== "loading" ? <ArrowRight size={16} /> : null}
       </button>
       <p className="text-center text-[12px] text-text-muted">
-        Free to join. No payment now.
+        Free to join. We&apos;ll text you the link.
       </p>
 
       {countryOpen ? (
