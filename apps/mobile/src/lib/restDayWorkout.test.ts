@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   isRealCompletedWorkout,
   isRestDayWorkout,
+  shouldShowLogRestDayButton,
 } from "./restDayWorkout";
 import { getStreakDays, getTotalWorkouts } from "./stats";
 
@@ -79,5 +80,42 @@ describe("restDayWorkout", () => {
     expect(getStreakDays(workouts as never)).toBe(2);
     expect(getTotalWorkouts(workouts as never)).toBe(1);
     expect(isRealCompletedWorkout(workouts[0] as never)).toBe(false);
+  });
+});
+
+describe("shouldShowLogRestDayButton", () => {
+  const visibleArgs = {
+    isViewingToday: true,
+    streakDays: 3,
+    hasCompletedToday: false,
+    hasActiveWorkout: false,
+  };
+
+  it("shows when viewing today with an active streak and empty day", () => {
+    expect(shouldShowLogRestDayButton(visibleArgs)).toBe(true);
+  });
+
+  it("hides when not viewing today", () => {
+    expect(
+      shouldShowLogRestDayButton({ ...visibleArgs, isViewingToday: false }),
+    ).toBe(false);
+  });
+
+  it("hides when streak is zero", () => {
+    expect(
+      shouldShowLogRestDayButton({ ...visibleArgs, streakDays: 0 }),
+    ).toBe(false);
+  });
+
+  it("hides when something is already completed today", () => {
+    expect(
+      shouldShowLogRestDayButton({ ...visibleArgs, hasCompletedToday: true }),
+    ).toBe(false);
+  });
+
+  it("hides when a workout is in progress", () => {
+    expect(
+      shouldShowLogRestDayButton({ ...visibleArgs, hasActiveWorkout: true }),
+    ).toBe(false);
   });
 });

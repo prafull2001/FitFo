@@ -15,3 +15,17 @@ export function isRealCompletedWorkout(workout: CompletedWorkoutRecord): boolean
   if (wtype && NON_WORKOUT_TYPES.has(wtype)) return false;
   return true;
 }
+
+export function shouldShowLogRestDayButton(args: {
+  isViewingToday: boolean;
+  streakDays: number;
+  hasCompletedToday: boolean;
+  hasActiveWorkout: boolean;
+}): boolean {
+  return (
+    args.isViewingToday &&
+    args.streakDays > 0 &&
+    !args.hasCompletedToday &&
+    !args.hasActiveWorkout
+  );
+}

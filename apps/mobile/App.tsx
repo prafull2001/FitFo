@@ -204,6 +204,7 @@ import {
   createBodyWeightEntry,
   createBodyWaistEntry,
   createCompletedWorkout,
+  createRestDayWorkout,
   createIngestionJob,
   claimCoaching,
   createScheduledWorkout,
@@ -8700,6 +8701,13 @@ export default function App() {
     setIsActiveWorkoutVisible(true);
   }, [activeSession]);
 
+  const handleLogRestDay = useCallback(async () => {
+    if (!accessToken) return;
+    const row = await createRestDayWorkout(accessToken);
+    setCompletedWorkouts((current) => dedupeCompletedWorkouts([row, ...current]));
+    refreshStreakLeaderboard(accessToken);
+  }, [accessToken]);
+
   const handleEndWorkoutFromHub = useCallback(() => {
     if (!activeSession) {
       return;
@@ -9664,6 +9672,7 @@ export default function App() {
           onRemoveWorkout={handleRemoveSavedWorkout}
           onOpenCompletedSession={handleOpenCompletedWorkout}
           onResumeWorkout={handleResumeActiveWorkout}
+          onLogRestDay={handleLogRestDay}
           onDiscardWorkout={handleDiscardActiveWorkout}
           onEndWorkout={handleEndWorkoutFromHub}
           onSwapWorkout={handleSwapActiveWorkout}
