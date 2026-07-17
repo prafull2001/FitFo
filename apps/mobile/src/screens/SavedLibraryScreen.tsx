@@ -30,7 +30,7 @@ import {
   isManualWorkoutInProgress,
 } from "../lib/fitfo";
 import { getWorkoutImage } from "../lib/workoutImages";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useScreenTopInset, useScreenBottomInset } from "../lib/appInsets";
 import {
   MUSCLE_GROUPS,
   MUSCLE_GROUP_LABELS,
@@ -623,9 +623,10 @@ export function SavedLibraryScreen({
   starterDemoTitle,
   themeMode = "light",
 }: SavedLibraryScreenProps) {
-  const insets = useSafeAreaInsets();
-  const scrollBottomPad = Math.max(insets.bottom, 24);
-  const topSectionPaddingTop = Math.max(insets.top, 12);
+  const screenTopInset = useScreenTopInset(12);
+  const screenBottomInset = useScreenBottomInset(24);
+  const scrollBottomPad = screenBottomInset;
+  const topSectionPaddingTop = screenTopInset;
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const accent = getBrandAccent(theme);

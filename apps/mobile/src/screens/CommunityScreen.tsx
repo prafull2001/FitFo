@@ -13,7 +13,7 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../components/LocalizedText";
 import { useCoachingCoaches } from "../hooks/useCoachingCoaches";
-import { FitFoModal, useScreenInsets } from "../lib/appInsets";
+import { FitFoModal, useScreenTopInset, useScreenBottomInset, useScreenInsets } from "../lib/appInsets";
 import { largestCoachCommunityName } from "../lib/coachDiscoverUtils";
 import {
   COMMUNITY_CHANNELS,
@@ -102,6 +102,8 @@ export function CommunityScreen({
 }: CommunityScreenProps) {
   const theme = getTheme(themeMode);
   const styles = useMemo(() => createStyles(theme), [theme]);
+  const screenTopInset = useScreenTopInset(4);
+  const screenBottomInset = useScreenBottomInset(12);
 
   const [channels, setChannels] = useState<CommunityChannel[]>(() =>
     visibleCommunityChannels(COMMUNITY_CHANNELS),
@@ -218,7 +220,12 @@ export function CommunityScreen({
   }, [openUpgrade, showGettingStarted, styles, theme]);
 
   return (
-    <View style={styles.screen}>
+    <View
+      style={[
+        styles.screen,
+        { paddingTop: screenTopInset, paddingBottom: screenBottomInset },
+      ]}
+    >
       {/* Header */}
       <View style={styles.header}>
         <Pressable
@@ -600,7 +607,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "center",
       paddingHorizontal: 8,
       paddingBottom: 4,
-      paddingTop: 2,
     },
     headerBtn: {
       width: 40,

@@ -87,6 +87,7 @@ export function LogCardioModal({
 
   const startedAtRef = useRef<number | null>(null);
   const tickRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const isMountedRef = useRef(true);
 
   const clearTick = useCallback(() => {
     if (tickRef.current) {
@@ -117,7 +118,13 @@ export function LogCardioModal({
     setSavedLog(null);
   }, [visible, clearTick]);
 
-  useEffect(() => () => clearTick(), [clearTick]);
+  useEffect(
+    () => () => {
+      isMountedRef.current = false;
+      clearTick();
+    },
+    [clearTick],
+  );
 
   const start = useCallback(() => {
     setError(null);
@@ -150,10 +157,14 @@ export function LogCardioModal({
         intensity: "moderate",
         bodyWeightLbs: bodyWeightLbs ?? undefined,
       });
+      if (!isMountedRef.current) return;
       setSavedLog(log);
       setPhase("done");
       onSaved?.(log);
     } catch (e: unknown) {
+      // Modal closed mid-save: don't restart the tick (it would leak, since the
+      // unmount cleanup already ran) or setState on an unmounted component.
+      if (!isMountedRef.current) return;
       setPhase("running");
       if (startedAtRef.current != null) {
         tickRef.current = setInterval(() => {

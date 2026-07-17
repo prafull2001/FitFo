@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   AiCoachApiError,
@@ -13,6 +13,7 @@ export function useAiCoachSelection(
   const [selection, setSelection] = useState<AiCoachSelection | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const mountedRef = useRef(true);
 
   const reload = useCallback(async () => {
     if (!enabled || !accessToken) {
@@ -25,20 +26,29 @@ export function useAiCoachSelection(
     setError(null);
     try {
       const row = await fetchAiCoachSelection(accessToken);
-      setSelection(row);
+      if (mountedRef.current) setSelection(row);
     } catch (err) {
       const message =
         err instanceof AiCoachApiError ? err.message : "Could not load AI coach.";
-      setError(message);
-      setSelection(null);
+      if (mountedRef.current) {
+        setError(message);
+        setSelection(null);
+      }
     } finally {
-      setLoading(false);
+      if (mountedRef.current) setLoading(false);
     }
   }, [accessToken, enabled]);
 
   useEffect(() => {
     void reload();
   }, [reload]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   return {
     selection,

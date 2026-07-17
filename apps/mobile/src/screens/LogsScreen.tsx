@@ -22,9 +22,8 @@ import {
 import { HubDetailBackNav } from "../components/HubDetailBackNav";
 import { ProLock } from "../components/ProLock";
 import { useEntitlements } from "../context/EntitlementsContext";
-import { useScreenTopInset } from "../lib/appInsets";
+import { useScreenTopInset, useScreenBottomInset } from "../lib/appInsets";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StrengthProgressionSection } from "./ProgressChartsScreen";
 import { BodyProgressSection } from "../components/progress/BodyProgressSection";
 import { COACHING_PAGE } from "../components/coaching/coachingTabStyles";
@@ -110,11 +109,11 @@ export function LogsScreen({
   const isPageVariant = variant === "page";
   const isHubOverlayVariant = isModalVariant || isPageVariant;
   const { isPro, promptUpgrade } = useEntitlements();
-  const insets = useSafeAreaInsets();
   const screenTopInset = useScreenTopInset(onBack ? 12 : 8);
+  const screenBottomInset = useScreenBottomInset(24);
   const topInset = isModalVariant ? 24 : screenTopInset;
   const tabBarScrollPad = useTabBarScrollPadding();
-  const scrollBottomPad = onBack ? Math.max(insets.bottom, 24) : tabBarScrollPad;
+  const scrollBottomPad = onBack ? screenBottomInset : tabBarScrollPad;
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [progressTab, setProgressTab] = useState<"body" | "strength">("body");
   const headlineBreath = useRef(new Animated.Value(0)).current;

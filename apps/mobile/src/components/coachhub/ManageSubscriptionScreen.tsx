@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Linking,
@@ -92,6 +92,7 @@ export function ManageSubscriptionScreen({
   const [invite, setInvite] = useState<CommunityInviteSummary | null>(null);
   const [inviteLoading, setInviteLoading] = useState(false);
   const [inviteCopied, setInviteCopied] = useState(false);
+  const inviteCopiedTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const discountedPriceLabel =
     sub?.priceCents != null
@@ -116,6 +117,8 @@ export function ManageSubscriptionScreen({
     void loadInvite();
   }, [loadInvite]);
 
+  useEffect(() => () => clearTimeout(inviteCopiedTimeout.current), []);
+
   const shareInvite = useCallback(async () => {
     if (!invite) return;
     const message = `Join me in ${coachName}'s community on FitFo — use my link and I get 50% off next month. ${invite.link}`;
@@ -130,7 +133,8 @@ export function ManageSubscriptionScreen({
     if (!invite) return;
     await Clipboard.setStringAsync(invite.link);
     setInviteCopied(true);
-    setTimeout(() => setInviteCopied(false), 1600);
+    clearTimeout(inviteCopiedTimeout.current);
+    inviteCopiedTimeout.current = setTimeout(() => setInviteCopied(false), 1600);
   }, [invite]);
 
   const doCancel = async () => {

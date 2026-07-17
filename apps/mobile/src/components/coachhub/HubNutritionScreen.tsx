@@ -14,7 +14,7 @@ import Svg, { Circle } from "react-native-svg";
 
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
-import { useScreenTopInset, FitFoModal } from "../../lib/appInsets";
+import { useScreenTopInset, useScreenBottomInset, FitFoModal } from "../../lib/appInsets";
 import { getTheme, type ThemeMode } from "../../theme";
 import { useAppleHealth } from "../../hooks/useAppleHealth";
 import { useCoachingBottomNavHeight } from "../../lib/tabBarLayout";
@@ -241,7 +241,8 @@ export function HubNutritionScreen({
   const appleHealth = useAppleHealth();
   const isProExperience = experience === "pro";
   const isStandalone = Boolean(onBack) && !embedded;
-  const standaloneTopInset = useScreenTopInset(isStandalone ? 8 : 0);
+  const screenTopInset = useScreenTopInset(isStandalone ? 8 : 4);
+  const screenBottomInset = useScreenBottomInset(16);
   // Modal is window-absolute; lift it by the in-flow coaching tab bar so the
   // speed-dial lines up with the in-screen + FAB (which sits above that bar).
   const modalFabBottom = useCoachingBottomNavHeight() + FAB_BOTTOM;
@@ -487,11 +488,13 @@ export function HubNutritionScreen({
   const todayPlanDay: NutritionMealPlanDay | null =
     planDays.find((d) => d.day === weekdayKeyFromIso(today)) ?? null;
   // Leave room for the bottom FAB so meal rows aren't covered.
-  const scrollBottomPad = FAB_BOTTOM + FAB_SIZE + 24;
+  const fabBottom = embedded ? FAB_BOTTOM : FAB_BOTTOM + Math.max(screenBottomInset - 16, 0);
+  const scrollBottomPad =
+    FAB_BOTTOM + FAB_SIZE + 24 + (isStandalone ? screenBottomInset : 0);
 
   if (loading) {
     return (
-      <View style={s.center}>
+      <View style={[s.center, { paddingTop: screenTopInset, paddingBottom: screenBottomInset }]}>
         <ActivityIndicator color={c.primary} />
         <Text style={s.loadingText}>Loading nutrition…</Text>
       </View>
@@ -504,6 +507,7 @@ export function HubNutritionScreen({
         contentContainerStyle={[
           s.content,
           embedded ? s.contentEmbedded : null,
+          isStandalone ? s.contentStandalone : null,
           { paddingBottom: scrollBottomPad },
         ]}
         showsVerticalScrollIndicator={false}
@@ -528,7 +532,7 @@ export function HubNutritionScreen({
   return (
     <View style={s.screen}>
       {onBack ? (
-        <View style={[s.backBar, { paddingTop: standaloneTopInset }]}>
+        <View style={[s.backBar, { paddingTop: screenTopInset }]}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Back"
@@ -738,7 +742,7 @@ export function HubNutritionScreen({
       </ScrollView>
 
       {undoLog ? (
-        <View style={[s.undoBar, { bottom: FAB_BOTTOM + FAB_SIZE + 12 }]}>
+        <View style={[s.undoBar, { bottom: fabBottom + FAB_SIZE + 12 }]}>
           <Text style={s.undoText}>Meal removed</Text>
           <Pressable accessibilityRole="button" onPress={() => void undoDelete()}>
             <Text style={s.undoAction}>Undo</Text>
@@ -753,7 +757,7 @@ export function HubNutritionScreen({
           onPress={openFabMenu}
           style={({ pressed }) => [
             s.fab,
-            { bottom: FAB_BOTTOM },
+            { bottom: fabBottom },
             fabMenuOpen ? s.fabHidden : null,
             pressed ? s.fabPressed : null,
           ]}
@@ -1100,7 +1104,6 @@ const createStyles = (mode: ThemeMode) => {
     screen: { flex: 1 },
     backBar: {
       paddingHorizontal: 20,
-      paddingTop: COACHING_PAGE.padTop,
       paddingBottom: 10,
     },
     backBtn: {
@@ -1121,7 +1124,7 @@ const createStyles = (mode: ThemeMode) => {
       paddingTop: COACHING_PAGE.padTop,
       gap: COACHING_PAGE.gap,
     },
-    contentEmbedded: { paddingTop: 0 },
+    contentEmbedded: { paddingTop: 4 },
     contentStandalone: {
       paddingHorizontal: 20,
       paddingTop: 14,

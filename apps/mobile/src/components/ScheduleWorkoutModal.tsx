@@ -15,7 +15,7 @@ import {
 } from "react-native";
 import { Text } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
-import { useScreenTopInset, FitFoModal } from "../lib/appInsets";
+import { useScreenTopInset, useScreenBottomInset, FitFoModal } from "../lib/appInsets";
 import { useEntitlements } from "../context/EntitlementsContext";
 import { ensureCalendarSyncReady } from "../lib/calendarSyncService";
 
@@ -167,6 +167,7 @@ export function ScheduleWorkoutModal({
   const styles = createStyles(theme);
   const accent = getBrandAccent(theme);
   const topInset = useScreenTopInset(0);
+  const bottomInset = useScreenBottomInset(16);
   const { isPro } = useEntitlements();
   const calendarEnsureRanRef = useRef(false);
   const isReschedule = initialTarget?.mode === "reschedule";
@@ -746,7 +747,7 @@ export function ScheduleWorkoutModal({
             <View
               style={[
                 styles.footer,
-                { paddingBottom: Math.max(insets.bottom, 16) },
+                { paddingBottom: bottomInset },
               ]}
             >
               <Pressable

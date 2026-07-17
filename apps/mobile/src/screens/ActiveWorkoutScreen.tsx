@@ -25,6 +25,7 @@ import { useScreenTopInset } from "../lib/appInsets";
 import CoachSheet from "../components/CoachSheet";
 import { useHardwareBackHandler } from "../hooks/useHardwareBackHandler";
 import { useWallClockTick } from "../hooks/useWallClockTick";
+import { monotonicNowMs } from "../lib/monotonicClock";
 import { useEntitlements } from "../context/EntitlementsContext";
 import { canAddWorkoutExercise } from "../lib/freemium";
 import type { CoachChatMessage } from "../types";
@@ -252,11 +253,14 @@ function deriveLiveActivityProgress(
   const nextSetCandidate = currentSetIndex + 1;
   const nextSet = nextSetCandidate < totalSets ? nextSetCandidate + 1 : null;
 
-  const isResting = isRestTimerActive(restEndAtMs, Date.now(), {
+  const isResting = isRestTimerActive(restEndAtMs, monotonicNowMs(), {
     isPaused,
     pausedAtWallMs,
   });
-  const restEndAt = isResting ? restEndAtMs : null;
+  // A Live Activity counts down to a fixed wall-clock deadline and cannot be
+  // frozen, so while the workout is paused we ship no deadline — otherwise the
+  // OS would keep ticking toward a now-stale timestamp and show 00:00/negative.
+  const restEndAt = isResting && !isPaused ? restEndAtMs : null;
 
   return {
     exerciseName: active.name,
@@ -541,7 +545,7 @@ export function ActiveWorkoutScreen({
       isPaused: pausedAtWallMs != null,
       pausedAtWallMs,
     };
-    if (!isRestTimerActive(endAtMs, Date.now(), pauseOptions)) {
+    if (!isRestTimerActive(endAtMs, monotonicNowMs(), pauseOptions)) {
       setRestState(null);
       return;
     }
@@ -549,7 +553,7 @@ export function ActiveWorkoutScreen({
     if (!nextCursor) return;
     setRestState((current) => {
       if (current?.endAtMs === endAtMs) return current;
-      const effectiveNow = resolveRestTimerNowMs(Date.now(), pauseOptions);
+      const effectiveNow = resolveRestTimerNowMs(monotonicNowMs(), pauseOptions);
       const targetSeconds =
         current?.targetSeconds ??
         Math.max(1, computeRestRemainingSeconds(endAtMs, effectiveNow));
@@ -600,7 +604,7 @@ export function ActiveWorkoutScreen({
     setIsPaused(false);
     setPausedAtWallMs((wallMs) => {
       if (wallMs != null) {
-        const delta = Math.max(0, Date.now() - wallMs);
+        const delta = Math.max(0, monotonicNowMs() - wallMs);
         setPausedAccumulatorMs((accum) => accum + delta);
         setRestState((current) => {
           if (!current) {
@@ -637,7 +641,7 @@ export function ActiveWorkoutScreen({
         return current;
       }
       const restPaused = isPaused && pausedAtWallMs != null;
-      const nowMs = resolveRestTimerNowMs(Date.now(), {
+      const nowMs = resolveRestTimerNowMs(monotonicNowMs(), {
         isPaused: restPaused,
         pausedAtWallMs,
       });
@@ -681,7 +685,7 @@ export function ActiveWorkoutScreen({
         resumeWorkoutClock();
       }
       restPeriodIdRef.current += 1;
-      const startedAt = Date.now();
+      const startedAt = monotonicNowMs();
       setRestState({
         targetSeconds: exerciseRestSeconds,
         startedAt,
@@ -696,7 +700,7 @@ export function ActiveWorkoutScreen({
   const togglePause = useCallback(() => {
     setIsPaused((prev) => {
       const next = !prev;
-      const now = Date.now();
+      const now = monotonicNowMs();
       if (next) {
         setPausedAtWallMs(now);
       } else {
@@ -1660,7 +1664,6 @@ export function ActiveWorkoutScreen({
           startedAtMs={restState.startedAt}
           endAtMs={restState.endAtMs}
           targetSeconds={restState.targetSeconds}
-          nowMs={workoutNowMs}
           exerciseName={restExerciseName}
           nextSetLabel={restNextSetLabel}
           isWorkoutPaused={isPaused}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -40,6 +40,8 @@ function TaskCard({
 }) {
   const [open, setOpen] = useState(task.status === "due_today" || task.status === "overdue");
   const [copied, setCopied] = useState(false);
+  const copiedTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(copiedTimeout.current), []);
   const done = task.status === "done";
   const accent =
     task.status === "due_today"
@@ -141,7 +143,8 @@ function TaskCard({
                       try {
                         await Clipboard.setStringAsync(task.caption!);
                         setCopied(true);
-                        setTimeout(() => setCopied(false), 1500);
+                        clearTimeout(copiedTimeout.current);
+                        copiedTimeout.current = setTimeout(() => setCopied(false), 1500);
                       } catch {
                         /* ignore */
                       }

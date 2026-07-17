@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Platform,
@@ -40,6 +40,7 @@ export function ReferralScreen({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const copiedTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -56,6 +57,8 @@ export function ReferralScreen({
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => () => clearTimeout(copiedTimeout.current), []);
 
   const shareMessage = summary
     ? `Train with me on Fitfo — use my code ${summary.code} and we both get a free month of Pro. ${summary.link}`
@@ -74,7 +77,8 @@ export function ReferralScreen({
     if (!summary) return;
     await Clipboard.setStringAsync(summary.code);
     setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+    clearTimeout(copiedTimeout.current);
+    copiedTimeout.current = setTimeout(() => setCopied(false), 1800);
   }, [summary]);
 
   return (

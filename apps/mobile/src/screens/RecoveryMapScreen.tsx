@@ -36,8 +36,7 @@ import {
 } from "../lib/customProgram";
 import { formatScheduleDateLabel } from "../lib/scheduleTime";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
-import { useScreenTopInset, FitFoModal } from "../lib/appInsets";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useScreenTopInset, useScreenBottomInset, FitFoModal } from "../lib/appInsets";
 import {
   RECOVERY_MUSCLES,
   RECOVERY_MUSCLE_LABELS,
@@ -127,12 +126,12 @@ export function RecoveryMapScreen({
   themeMode = "light",
   variant = "default",
 }: RecoveryMapScreenProps) {
-  const insets = useSafeAreaInsets();
   const tabBarScrollPad = useTabBarScrollPadding();
   const isPageVariant = variant === "page";
   const isHubOverlayVariant = variant === "modal" || isPageVariant;
   const screenTopInset = useScreenTopInset(onBack ? 12 : 8);
-  const scrollBottomPad = onBack ? Math.max(insets.bottom, 24) : tabBarScrollPad;
+  const screenBottomInset = useScreenBottomInset(24);
+  const scrollBottomPad = onBack ? screenBottomInset : tabBarScrollPad;
   const contentTopInset = onBack
     ? isPageVariant
       ? screenTopInset

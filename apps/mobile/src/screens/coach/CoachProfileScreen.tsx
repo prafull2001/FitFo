@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -49,6 +49,7 @@ export function CoachProfileScreen({ session, onSignOut, themeMode = "dark" }: C
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const savedTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const [form, setForm] = useState<CoachProfilePatch>({});
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
@@ -75,6 +76,8 @@ export function CoachProfileScreen({ session, onSignOut, themeMode = "dark" }: C
     void load();
   }, [load]);
 
+  useEffect(() => () => clearTimeout(savedTimeout.current), []);
+
   const save = async () => {
     setSaving(true);
     setError(null);
@@ -82,7 +85,8 @@ export function CoachProfileScreen({ session, onSignOut, themeMode = "dark" }: C
     try {
       await updateMyProfile(session.token, normalize(form));
       setSaved(true);
-      setTimeout(() => setSaved(false), 2000);
+      clearTimeout(savedTimeout.current);
+      savedTimeout.current = setTimeout(() => setSaved(false), 2000);
     } catch (err) {
       setError(err instanceof CoachApiError ? err.message : "Couldn’t save your changes.");
     } finally {

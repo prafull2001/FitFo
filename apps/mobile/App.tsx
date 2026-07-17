@@ -2372,6 +2372,14 @@ export default function App() {
 
   const restorePersistedActiveSession = useCallback((userId: string) => {
     void getStoredActiveSession(userId).then((restored) => {
+      // Clear a rest-complete notification orphaned by a force-quit / discard
+      // mid-rest. If this session is genuinely still resting, ActiveWorkoutScreen
+      // re-schedules it on mount, so only cancel when nothing is actively resting.
+      const restEndAtMs = restored?.restEndAtMs ?? null;
+      const stillResting = restEndAtMs != null && restEndAtMs > Date.now();
+      if (!stillResting) {
+        void cancelRestCompleteCue();
+      }
       if (!restored) {
         // Empty disk must not wipe a live in-memory session (race with auth
         // re-apply mid-workout). Only hydrate when storage has data.
@@ -10841,6 +10849,7 @@ export default function App() {
                   animationType="slide"
                   onRequestClose={() => setIsCommunityVisible(false)}
                   presentationStyle="fullScreen"
+                  reserveSystemChrome={false}
                   visible={isCommunityVisible}
                 >
                   <CommunityScreen
