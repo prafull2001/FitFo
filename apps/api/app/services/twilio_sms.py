@@ -4,6 +4,9 @@ Separate from ``twilio_verify`` (which is OTP/Verify only). Used for one-off
 marketing/launch blasts — e.g. texting the 2:1 coaching presale list that the
 program is live.
 
+Disabled by default. Set ``TWILIO_SMS_ENABLED=1`` plus a sender to turn
+Programmable Messaging back on. OTP stays on ``twilio_verify`` regardless.
+
 Sender resolution (first match wins):
   * TWILIO_MESSAGING_SERVICE_SID — a Messaging Service (recommended; handles
     number pools, opt-out, and compliance).
@@ -31,6 +34,8 @@ from app.services.twilio_verify import (
 
 logger = logging.getLogger(__name__)
 
+_ENABLED_VALUES = frozenset({"1", "true", "yes", "on"})
+
 
 def _load_env_if_missing() -> None:
     creds_ok = bool(
@@ -45,6 +50,12 @@ def _load_env_if_missing() -> None:
         return
     root = Path(__file__).resolve().parents[2]
     load_dotenv(root / ".env", override=False)
+
+
+def _sms_enabled() -> bool:
+    """Programmable Messaging kill switch (off unless explicitly enabled)."""
+    _load_env_if_missing()
+    return (os.environ.get("TWILIO_SMS_ENABLED") or "").strip().lower() in _ENABLED_VALUES
 
 
 @lru_cache
@@ -74,7 +85,9 @@ def _sender_kwargs() -> dict[str, str]:
 
 
 def sms_configured() -> bool:
-    """True when both credentials and a sender are configured."""
+    """True when Messaging is enabled and credentials + sender are configured."""
+    if not _sms_enabled():
+        return False
     try:
         _client()
         _sender_kwargs()
@@ -85,6 +98,11 @@ def sms_configured() -> bool:
 
 def send_sms(*, to: str, body: str):
     """Send a single SMS. Raises on Twilio errors (caller decides retry/skip)."""
+    if not _sms_enabled():
+        raise TwilioNotConfiguredError(
+            "Twilio Programmable Messaging is disabled. "
+            "Set TWILIO_SMS_ENABLED=1 to send SMS."
+        )
     sender = _sender_kwargs()
     try:
         return _client().messages.create(to=to, body=body, **sender)

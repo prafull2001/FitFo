@@ -842,8 +842,8 @@ def send_coach_presale_blast(
         raise HTTPException(
             status_code=503,
             detail=(
-                "Twilio SMS is not configured. Set TWILIO_MESSAGING_SERVICE_SID "
-                "or TWILIO_SMS_FROM on the API."
+                "Twilio SMS is not configured. Set TWILIO_SMS_ENABLED=1 and "
+                "TWILIO_MESSAGING_SERVICE_SID or TWILIO_SMS_FROM on the API."
             ),
         )
 

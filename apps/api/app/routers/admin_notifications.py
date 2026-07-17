@@ -405,8 +405,9 @@ def send_2on1_presale(
         raise HTTPException(
             status_code=503,
             detail=(
-                "Twilio SMS is not configured. Set TWILIO_MESSAGING_SERVICE_SID "
-                "or TWILIO_SMS_FROM (plus TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN)."
+                "Twilio SMS is not configured. Set TWILIO_SMS_ENABLED=1 and "
+                "TWILIO_MESSAGING_SERVICE_SID or TWILIO_SMS_FROM "
+                "(plus TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN)."
             ),
         )
 

@@ -53,8 +53,12 @@ Twilio Console → **Usage summary**. Expect roughly:
 | Product | Typical FitFo use |
 |---------|-------------------|
 | **Verify** | App signup/login OTP (~$0.05/attempt) |
-| **Programmable Messaging** | Coaching presale / admin SMS blasts — **not** OTP |
+| **Programmable Messaging** | Coaching blasts / missed-day nudges — **off unless** `TWILIO_SMS_ENABLED=1` |
 | **Authy** | **Not used by FitFo** — investigate if this line appears |
+
+Programmable Messaging is kill-switched in `twilio_sms.py` (defaults off). OTP
+is unaffected. To re-enable blasts: set `TWILIO_SMS_ENABLED=1` and a sender
+(`TWILIO_MESSAGING_SERVICE_SID` or `TWILIO_SMS_FROM`), then restart the API.
 
 Red flags:
 
