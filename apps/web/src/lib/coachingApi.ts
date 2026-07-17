@@ -561,6 +561,43 @@ export type PresaleSpotStats = {
   full: boolean;
 };
 
+export type LandingDiscountPreview = {
+  handle: string;
+  code: string;
+  discount_pct: number;
+  discount_duration_months: number | null;
+};
+
+/** Public preview for ?discount=CODE on coach landing pages. */
+export async function previewLandingDiscount(
+  handle: string,
+  code: string,
+): Promise<LandingDiscountPreview | null> {
+  const encodedHandle = encodeURIComponent(handle);
+  const encodedCode = encodeURIComponent(code.trim());
+  const urls =
+    typeof window !== "undefined"
+      ? [
+          `/api/coaching/public/${encodedHandle}/discount?code=${encodedCode}`,
+          `${COACHING_API_BASE}/public/${encodedHandle}/discount?code=${encodedCode}`,
+        ]
+      : [`${COACHING_API_BASE}/public/${encodedHandle}/discount?code=${encodedCode}`];
+
+  for (const url of urls) {
+    try {
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) {
+        if (res.status === 404 || res.status === 409) return null;
+        continue;
+      }
+      return (await res.json()) as LandingDiscountPreview;
+    } catch {
+      /* try next URL */
+    }
+  }
+  return null;
+}
+
 /** Live signup counter for a coach presale page (e.g. 56 / 100). */
 export async function fetchPresaleStats(handle: string): Promise<PresaleSpotStats> {
   const encoded = encodeURIComponent(handle);
@@ -4617,5 +4654,81 @@ export function sendMigrationInvitations(
       body: { row_ids: rowIds ?? null },
       timeoutMs: AI_REQUEST_TIMEOUT_MS,
     },
+  );
+}
+
+// ─── Webinar follow-up DMs (coach dashboard) ─────────────────────────────
+export type WebinarCampaignSummary = {
+  id: string;
+  live_session_id: string;
+  webinar_title: string | null;
+  webinar_date: string | null;
+  status: string;
+  eligible_count: number;
+  sent_count: number;
+  failed_count: number;
+  awaiting_response_count: number;
+  interested_count: number;
+  not_interested_count: number;
+  offer_click_count: number;
+  conversion_count: number;
+  interest_rate: number;
+  click_through_rate: number;
+  conversion_rate: number;
+};
+
+export type WebinarRecipient = {
+  id: string;
+  client_user_id: string;
+  client_name: string;
+  client_avatar_url: string | null;
+  dm_thread_id: string | null;
+  delivery_status: "pending" | "sent" | "failed";
+  response_status: "awaiting_response" | "interested" | "not_interested";
+  responded_at: string | null;
+  offer_clicked: boolean;
+  offer_clicked_at: string | null;
+  converted: boolean;
+  converted_at: string | null;
+  error_code: string | null;
+  error_details: string | null;
+};
+
+export type WebinarRecipientFilter =
+  | "all"
+  | "awaiting_response"
+  | "interested"
+  | "not_interested"
+  | "clicked_offer"
+  | "converted"
+  | "failed_delivery";
+
+export async function fetchWebinarCampaigns(): Promise<WebinarCampaignSummary[]> {
+  const data = await request<{ campaigns: WebinarCampaignSummary[] }>(
+    "/webinar-followups",
+    { auth: "coach" },
+  );
+  return data.campaigns ?? [];
+}
+
+export async function fetchWebinarCampaignRecipients(
+  campaignId: string,
+  opts: { filter?: WebinarRecipientFilter; limit?: number; offset?: number } = {},
+): Promise<{ campaign: WebinarCampaignSummary; recipients: WebinarRecipient[] }> {
+  const filter = opts.filter ?? "all";
+  const limit = opts.limit ?? 50;
+  const offset = opts.offset ?? 0;
+  return request(
+    `/webinar-followups/${encodeURIComponent(campaignId)}/recipients?filter=${filter}&limit=${limit}&offset=${offset}`,
+    { auth: "coach" },
+  );
+}
+
+export async function retryWebinarCampaignFailed(
+  campaignId: string,
+): Promise<{ status: string; sent_count: number; failed_count: number }> {
+  return request(
+    `/webinar-followups/${encodeURIComponent(campaignId)}/retry`,
+    { auth: "coach", method: "POST" },
   );
 }

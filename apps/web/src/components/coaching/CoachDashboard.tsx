@@ -62,6 +62,7 @@ import { ClientsPanel } from "./dashboard/ClientsPanel";
 import { PlansPanel } from "./dashboard/PlansPanel";
 import { InboxPanel } from "./dashboard/InboxPanel";
 import { CallsPanel } from "./dashboard/CallsPanel";
+import { WebinarFollowupsPanel } from "./dashboard/WebinarFollowupsPanel";
 import { ClientDrawer } from "./dashboard/ClientDrawer";
 import { clientHealth } from "./dashboard/health";
 import { nextAction } from "./dashboard/clientCells";
@@ -957,6 +958,7 @@ export function CoachDashboard() {
             ? "h-full"
             : view === "plans" ||
                 view === "calls" ||
+                view === "webinars" ||
                 view === "brain" ||
                 view === "growth" ||
                 view === "materials"
@@ -1125,6 +1127,8 @@ export function CoachDashboard() {
           />
         ) : view === "calls" ? (
           <CallsPanel coachId={overview.coach.id} />
+        ) : view === "webinars" ? (
+          <WebinarFollowupsPanel onOpenThread={() => setView("inbox")} />
         ) : view === "brain" ? (
           <BrainPanel enabled={creatorBrainEnabled} />
         ) : view === "growth" ? (

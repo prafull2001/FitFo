@@ -1,0 +1,326 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Send } from "lucide-react";
+
+import {
+  fetchWebinarCampaigns,
+  fetchWebinarCampaignRecipients,
+  retryWebinarCampaignFailed,
+  type WebinarCampaignSummary,
+  type WebinarRecipient,
+  type WebinarRecipientFilter,
+} from "@/lib/coachingApi";
+import { DASHBOARD } from "./dashboardTheme";
+
+/**
+ * "Webinar follow-ups" — where coaches review structured campaign responses
+ * (who's interested, awaiting, declined, clicked, converted, or failed) without
+ * reading every DM thread. Separate from normal DM conversations.
+ */
+export function WebinarFollowupsPanel({
+  onOpenThread,
+}: {
+  onOpenThread?: (threadId: string) => void;
+}) {
+  const [campaigns, setCampaigns] = useState<WebinarCampaignSummary[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [recipients, setRecipients] = useState<WebinarRecipient[]>([]);
+  const [filter, setFilter] = useState<WebinarRecipientFilter>("all");
+  const [loading, setLoading] = useState(true);
+  const [recipientsLoading, setRecipientsLoading] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadCampaigns = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const rows = await fetchWebinarCampaigns();
+      setCampaigns(rows);
+      setSelectedId((prev) => prev ?? rows[0]?.id ?? null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to load campaigns");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadCampaigns();
+  }, [loadCampaigns]);
+
+  const loadRecipients = useCallback(
+    async (campaignId: string, nextFilter: WebinarRecipientFilter) => {
+      setRecipientsLoading(true);
+      try {
+        const data = await fetchWebinarCampaignRecipients(campaignId, {
+          filter: nextFilter,
+        });
+        setRecipients(data.recipients);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Failed to load recipients");
+      } finally {
+        setRecipientsLoading(false);
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (selectedId) void loadRecipients(selectedId, filter);
+  }, [selectedId, filter, loadRecipients]);
+
+  const selected = useMemo(
+    () => campaigns.find((c) => c.id === selectedId) ?? null,
+    [campaigns, selectedId],
+  );
+
+  const handleRetry = useCallback(async () => {
+    if (!selectedId) return;
+    setRetrying(true);
+    try {
+      await retryWebinarCampaignFailed(selectedId);
+      await loadCampaigns();
+      await loadRecipients(selectedId, filter);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Retry failed");
+    } finally {
+      setRetrying(false);
+    }
+  }, [selectedId, filter, loadCampaigns, loadRecipients]);
+
+  if (loading) {
+    return <div className="p-6 text-sm text-[#a1a1aa]">Loading webinar follow-ups…</div>;
+  }
+
+  if (campaigns.length === 0) {
+    return (
+      <div className="p-6">
+        <h2 className="text-lg font-bold text-[#f5f5f4]">Webinar follow-ups</h2>
+        <p className="mt-2 text-sm text-[#a1a1aa]">
+          No follow-up campaigns yet. Enable “Automatically follow up with attendees”
+          when you schedule a live session — a campaign is created after the webinar ends.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-4 p-6">
+      <div>
+        <h2 className="text-lg font-bold text-[#f5f5f4]">Webinar follow-ups</h2>
+        <p className="text-[13px] text-[#71717a]">
+          Structured attendee responses to your post-webinar DM.
+        </p>
+      </div>
+
+      {error ? (
+        <div
+          className="rounded-lg px-3 py-2 text-[13px]"
+          style={{ background: DASHBOARD.redBg, color: DASHBOARD.red }}
+        >
+          {error}
+        </div>
+      ) : null}
+
+      {/* Campaign summary cards */}
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {campaigns.map((c) => (
+          <button
+            key={c.id}
+            onClick={() => setSelectedId(c.id)}
+            className="rounded-xl border p-4 text-left transition"
+            style={{
+              background: c.id === selectedId ? DASHBOARD.elevated : DASHBOARD.card,
+              borderColor: c.id === selectedId ? DASHBOARD.accent : DASHBOARD.border,
+            }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="truncate text-[14px] font-bold text-[#f5f5f4]">
+                {c.webinar_title || "Webinar"}
+              </span>
+              <StatusPill status={c.status} />
+            </div>
+            <div className="mt-1 text-[11px] text-[#71717a]">
+              {c.webinar_date ? new Date(c.webinar_date).toLocaleDateString() : "—"}
+            </div>
+            <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+              <Stat label="Sent" value={c.sent_count} />
+              <Stat label="Interested" value={c.interested_count} tone="green" />
+              <Stat label="Converted" value={c.conversion_count} tone="blue" />
+            </div>
+            <div className="mt-2 grid grid-cols-3 gap-2 text-center">
+              <Stat label="Awaiting" value={c.awaiting_response_count} />
+              <Stat label="Clicks" value={c.offer_click_count} />
+              <Stat label="Failed" value={c.failed_count} tone={c.failed_count ? "red" : undefined} />
+            </div>
+            <div className="mt-2 text-[11px] text-[#71717a]">
+              Interest {pct(c.interest_rate)} · CTR {pct(c.click_through_rate)} · Conv{" "}
+              {pct(c.conversion_rate)}
+            </div>
+          </button>
+        ))}
+      </div>
+
+      {/* Recipient table */}
+      {selected ? (
+        <div className="rounded-xl border" style={{ borderColor: DASHBOARD.border, background: DASHBOARD.card }}>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b p-3" style={{ borderColor: DASHBOARD.border }}>
+            <div className="flex flex-wrap gap-1.5">
+              {FILTERS.map((f) => (
+                <button
+                  key={f.key}
+                  onClick={() => setFilter(f.key)}
+                  className="rounded-full px-3 py-1 text-[12px] font-semibold"
+                  style={{
+                    background: filter === f.key ? DASHBOARD.accentMutedBg : DASHBOARD.grayBg,
+                    color: filter === f.key ? DASHBOARD.accent : DASHBOARD.textSecondary,
+                  }}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+            {selected.failed_count > 0 ? (
+              <button
+                onClick={handleRetry}
+                disabled={retrying}
+                className="inline-flex items-center gap-1.5 rounded-[9px] px-3 py-1.5 text-[12px] font-bold disabled:opacity-60"
+                style={{ background: DASHBOARD.accent, color: "#000" }}
+              >
+                <Send size={13} /> {retrying ? "Retrying…" : `Retry ${selected.failed_count} failed`}
+              </button>
+            ) : null}
+          </div>
+
+          {recipientsLoading ? (
+            <div className="p-6 text-sm text-[#a1a1aa]">Loading…</div>
+          ) : recipients.length === 0 ? (
+            <div className="p-6 text-sm text-[#71717a]">No attendees match this filter.</div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[720px] text-left text-[13px]">
+                <thead>
+                  <tr className="text-[11px] uppercase tracking-wide text-[#71717a]">
+                    <th className="px-3 py-2 font-semibold">Client</th>
+                    <th className="px-3 py-2 font-semibold">Delivery</th>
+                    <th className="px-3 py-2 font-semibold">Response</th>
+                    <th className="px-3 py-2 font-semibold">Clicked</th>
+                    <th className="px-3 py-2 font-semibold">Converted</th>
+                    <th className="px-3 py-2 font-semibold">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {recipients.map((r) => (
+                    <tr key={r.id} className="border-t" style={{ borderColor: DASHBOARD.borderSubtle }}>
+                      <td className="px-3 py-2">
+                        <div className="flex items-center gap-2">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          {r.client_avatar_url ? (
+                            <img src={r.client_avatar_url} alt="" className="h-6 w-6 rounded-full object-cover" />
+                          ) : (
+                            <div className="h-6 w-6 rounded-full" style={{ background: DASHBOARD.grayBg }} />
+                          )}
+                          <span className="text-[#f5f5f4]">{r.client_name}</span>
+                        </div>
+                      </td>
+                      <td className="px-3 py-2"><DeliveryPill status={r.delivery_status} error={r.error_details} /></td>
+                      <td className="px-3 py-2"><ResponsePill status={r.response_status} at={r.responded_at} /></td>
+                      <td className="px-3 py-2 text-[#a1a1aa]">{r.offer_clicked ? "✓" : "—"}</td>
+                      <td className="px-3 py-2 text-[#a1a1aa]">{r.converted ? "✓" : "—"}</td>
+                      <td className="px-3 py-2">
+                        {r.dm_thread_id && onOpenThread ? (
+                          <button
+                            onClick={() => onOpenThread(r.dm_thread_id!)}
+                            className="rounded-[7px] px-2 py-1 text-[12px] font-semibold"
+                            style={{ background: DASHBOARD.grayBg, color: DASHBOARD.textSecondary }}
+                          >
+                            Open DM
+                          </button>
+                        ) : (
+                          <span className="text-[#52525b]">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+const FILTERS: { key: WebinarRecipientFilter; label: string }[] = [
+  { key: "all", label: "All" },
+  { key: "awaiting_response", label: "Awaiting" },
+  { key: "interested", label: "Interested" },
+  { key: "not_interested", label: "Not interested" },
+  { key: "clicked_offer", label: "Clicked offer" },
+  { key: "converted", label: "Converted" },
+  { key: "failed_delivery", label: "Failed" },
+];
+
+function pct(v: number): string {
+  return `${Math.round((v || 0) * 100)}%`;
+}
+
+function Stat({ label, value, tone }: { label: string; value: number; tone?: "green" | "blue" | "red" }) {
+  const color =
+    tone === "green" ? DASHBOARD.green : tone === "blue" ? DASHBOARD.blue : tone === "red" ? DASHBOARD.red : DASHBOARD.text;
+  return (
+    <div>
+      <div className="text-[15px] font-bold" style={{ color }}>{value}</div>
+      <div className="text-[10px] uppercase tracking-wide text-[#71717a]">{label}</div>
+    </div>
+  );
+}
+
+function StatusPill({ status }: { status: string }) {
+  const map: Record<string, [string, string]> = {
+    completed: [DASHBOARD.greenBg, DASHBOARD.green],
+    sending: [DASHBOARD.blueBg, DASHBOARD.blue],
+    preparing: [DASHBOARD.blueBg, DASHBOARD.blue],
+    scheduled: [DASHBOARD.grayBg, DASHBOARD.textSecondary],
+    partially_failed: [DASHBOARD.yellowBg, DASHBOARD.yellow],
+    failed: [DASHBOARD.redBg, DASHBOARD.red],
+    disabled: [DASHBOARD.grayBg, DASHBOARD.textMuted],
+  };
+  const [bg, color] = map[status] ?? [DASHBOARD.grayBg, DASHBOARD.textSecondary];
+  return (
+    <span className="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase" style={{ background: bg, color }}>
+      {status.replace(/_/g, " ")}
+    </span>
+  );
+}
+
+function DeliveryPill({ status, error }: { status: string; error: string | null }) {
+  const map: Record<string, [string, string]> = {
+    sent: [DASHBOARD.greenBg, DASHBOARD.green],
+    pending: [DASHBOARD.grayBg, DASHBOARD.textSecondary],
+    failed: [DASHBOARD.redBg, DASHBOARD.red],
+  };
+  const [bg, color] = map[status] ?? [DASHBOARD.grayBg, DASHBOARD.textSecondary];
+  return (
+    <span title={error ?? undefined} className="rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ background: bg, color }}>
+      {status}
+    </span>
+  );
+}
+
+function ResponsePill({ status, at }: { status: string; at: string | null }) {
+  const map: Record<string, [string, string]> = {
+    interested: [DASHBOARD.greenBg, DASHBOARD.green],
+    not_interested: [DASHBOARD.grayBg, DASHBOARD.textSecondary],
+    awaiting_response: [DASHBOARD.yellowBg, DASHBOARD.yellow],
+  };
+  const [bg, color] = map[status] ?? [DASHBOARD.grayBg, DASHBOARD.textSecondary];
+  return (
+    <span title={at ?? undefined} className="rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ background: bg, color }}>
+      {status.replace(/_/g, " ")}
+    </span>
+  );
+}

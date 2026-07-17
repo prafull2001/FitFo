@@ -291,6 +291,21 @@ def _auto_link_purchase(
             ent_row[0] if ent_row else {"id": entitlement_id, "coach_id": coach_id, "email": email},
             resolved_id,
         )
+        # Webinar follow-up conversion attribution: if this buyer clicked a
+        # follow-up "View coaching" CTA for this coach/offer, mark them
+        # converted. Derived server-side, so it can't be forged. Best-effort.
+        try:
+            from app.services import webinar_followup
+
+            ent = ent_row[0] if ent_row else {}
+            webinar_followup.attribute_conversion_for_purchase(
+                coach_id=coach_id or ent.get("coach_id"),
+                offer_id=ent.get("offer_id"),
+                profile_id=resolved_id,
+                membership_id=entitlement_id,
+            )
+        except Exception:  # noqa: BLE001 - attribution never fails the webhook
+            _LOG.debug("webinar followup attribution skipped", exc_info=True)
     except Exception as exc:  # noqa: BLE001 - never fail the webhook on link errors
         _LOG.warning("auto-link after checkout failed (%s): %s", entitlement_id, exc)
 

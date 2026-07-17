@@ -49,7 +49,7 @@ def _mark_likes_table_missing(exc: BaseException) -> None:
 
 _MESSAGE_SELECT = (
     "id, coach_id, chat_kind, client_id, sender_is_coach, sender_client_id, "
-    "content, media_url, media_type, media_filename, created_at"
+    "content, media_url, media_type, media_filename, metadata, created_at"
 )
 
 DEFAULT_MESSAGE_LIMIT = 200
@@ -255,6 +255,7 @@ def insert_message(
     media_url: Optional[str] = None,
     media_type: Optional[str] = None,
     media_filename: Optional[str] = None,
+    metadata: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     payload: Dict[str, Any] = {
         "coach_id": coach_id,
@@ -267,6 +268,9 @@ def insert_message(
         "media_url": media_url,
         "media_type": media_type,
         "media_filename": media_filename,
+        # Structured payload for interactive messages (e.g. webinar follow-up
+        # buttons). Null for plain messages; identified by metadata->>'type'.
+        "metadata": metadata,
     }
     rows = (
         get_coaching_supabase()
@@ -372,16 +376,20 @@ def to_chat_messages(
             if sender_client_id:
                 user["client_id"] = sender_client_id
 
-        out.append(
-            {
-                "id": str(row.get("id") or ""),
-                "content": str(row.get("content") or ""),
-                "created_at": row.get("created_at"),
-                "message_type": message_type,
-                "attachments": attachments,
-                "user": user,
-            }
-        )
+        item = {
+            "id": str(row.get("id") or ""),
+            "content": str(row.get("content") or ""),
+            "created_at": row.get("created_at"),
+            "message_type": message_type,
+            "attachments": attachments,
+            "user": user,
+        }
+        # Pass through structured metadata (interactive webinar follow-up, etc.)
+        # so clients can render buttons/state without parsing text.
+        metadata = row.get("metadata")
+        if metadata:
+            item["metadata"] = metadata
+        out.append(item)
     return out
 
 
