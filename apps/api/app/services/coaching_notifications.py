@@ -121,25 +121,33 @@ def _push_to_tokens(tokens: List[str], *, title: str, body: str, data: Dict[str,
 
 
 def _format_scheduled_when(iso: Optional[str]) -> str:
-    """Human push time in US Eastern (e.g. ``9PM EST`` / ``9PM EDT``)."""
+    """Human push time in US Eastern (e.g. ``tmr 9PM EST``, ``tonight 9PM EST``)."""
     if not iso:
         return ""
     try:
-        from datetime import datetime, timezone
+        from datetime import datetime, timedelta, timezone
         from zoneinfo import ZoneInfo
 
+        et = ZoneInfo("America/New_York")
         raw = str(iso).strip().replace("Z", "+00:00")
         dt = datetime.fromisoformat(raw)
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=timezone.utc)
-        eastern = dt.astimezone(ZoneInfo("America/New_York"))
+        eastern = dt.astimezone(et)
         hour = eastern.strftime("%I").lstrip("0") or "12"
         minute = eastern.minute
         ampm = eastern.strftime("%p")
         # Drop :00 for clean copy ("9PM EST"); keep minutes otherwise ("9:30PM EST").
         clock = f"{hour}{ampm}" if minute == 0 else f"{hour}:{eastern.strftime('%M')}{ampm}"
-        # Always label EST in push copy (US Eastern wall clock).
-        return f"{clock} EST"
+        time_bit = f"{clock} EST"
+
+        today = datetime.now(et).date()
+        day = eastern.date()
+        if day == today:
+            return f"tonight {time_bit}" if eastern.hour >= 17 else f"today {time_bit}"
+        if day == today + timedelta(days=1):
+            return f"tmr {time_bit}"
+        return f"{eastern.strftime('%b')} {eastern.day} · {time_bit}"
     except Exception:
         return ""
 
