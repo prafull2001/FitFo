@@ -1615,6 +1615,14 @@ export function deletePresaleLead(leadId: string): Promise<{ ok: boolean }> {
   });
 }
 
+export interface PresaleCardRepairLink {
+  entitlement_id?: string;
+  email?: string | null;
+  phone?: string | null;
+  name?: string | null;
+  url?: string | null;
+}
+
 export interface PresaleChargeLaunchResult {
   dry_run: boolean;
   kind?: "solo" | "2on1" | string;
@@ -1633,6 +1641,8 @@ export interface PresaleChargeLaunchResult {
   card_declined?: number;
   failed?: number;
   errors?: string[];
+  /** Setup Checkout URLs for buyers whose deposit card was never saved. */
+  card_links?: PresaleCardRepairLink[];
   note?: string;
 }
 

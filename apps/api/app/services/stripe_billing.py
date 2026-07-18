@@ -415,12 +415,14 @@ def create_checkout_session(
                 "deposit_cents": str(deposit),
             }
         )
+        # Deposit reserves MUST save the card for the launch charge. Managed
+        # Payments forbids payment_intent_data.setup_future_usage, which is
+        # exactly what makes a deposit PaymentIntent reusable — so deposit
+        # sessions run WITHOUT Managed Payments. $0 setup mode can keep MP.
         if deposit > 0:
             deposit_product: Dict[str, Any] = {
                 "name": f"{product_data.get('name') or 'Coaching'} — reservation deposit",
             }
-            if managed_payments_enabled():
-                deposit_product["tax_code"] = managed_payments_tax_code()
             deposit_label = _format_deposit_dollars(deposit)
             common = {
                 "mode": "payment",
@@ -436,26 +438,25 @@ def create_checkout_session(
                 ],
                 "metadata": reserve_meta,
                 "billing_address_collection": "required",
-            }
-            # Managed Payments rejects custom_text; copy lives on our UI instead.
-            if not managed_payments_enabled():
-                common["custom_text"] = {
+                "payment_intent_data": {"setup_future_usage": "off_session"},
+                "custom_text": {
                     "submit": {
                         "message": f"Pay {deposit_label} today · full rate at launch"
                     },
-                }
+                },
+            }
         else:
             common = {
                 "mode": "setup",
                 "metadata": reserve_meta,
                 "billing_address_collection": "required",
             }
-            if not managed_payments_enabled():
+            if managed_payments_enabled():
+                common["managed_payments"] = {"enabled": True}
+            else:
                 common["custom_text"] = {
                     "submit": {"message": "Save card · $0 today"},
                 }
-        if managed_payments_enabled():
-            common["managed_payments"] = {"enabled": True}
     else:
         common = {
             "line_items": [{"price_data": price_data, "quantity": 1}],
@@ -500,6 +501,10 @@ def create_checkout_session(
         common["customer"] = customer
     elif customer_email:
         common["customer_email"] = customer_email
+        # Deposit payment mode: always create a Customer so setup_future_usage
+        # can attach the card. (customer_creation is payment-mode only.)
+        if trial_end is not None and common.get("mode") == "payment":
+            common["customer_creation"] = "always"
 
     # Percent-off coach discount links. Skip on setup/deposit reserve sessions —
     # those charge $0 (or a small deposit); the coupon is applied when the
@@ -531,6 +536,121 @@ def create_setup_checkout_session(
     it routes to setup mode automatically.
     """
     raise ValueError("setup_checkout_unsupported_use_trial_subscription")
+
+
+def attach_payment_method_to_customer(
+    customer_id: str,
+    payment_method_id: str,
+) -> bool:
+    """Attach a PaymentMethod to a Customer and set it as the invoice default.
+
+    Returns False when Stripe rejects the attach (common for deposit PIs that
+    were charged without ``setup_future_usage`` — those cards are not reusable).
+    """
+    customer_id = (customer_id or "").strip()
+    payment_method_id = (payment_method_id or "").strip()
+    if not customer_id or not payment_method_id:
+        return False
+    try:
+        stripe = _stripe()
+    except StripeNotConfiguredError:
+        return False
+    try:
+        pm = stripe.PaymentMethod.retrieve(payment_method_id)
+        pm_customer = _stripe_resource_id(
+            pm.get("customer") if isinstance(pm, dict) else getattr(pm, "customer", None)
+        )
+        if pm_customer and pm_customer != customer_id:
+            _LOG.info(
+                "PM %s already on different customer %s (want %s)",
+                payment_method_id,
+                pm_customer,
+                customer_id,
+            )
+            return False
+        if not pm_customer:
+            stripe.PaymentMethod.attach(payment_method_id, customer=customer_id)
+        stripe.Customer.modify(
+            customer_id,
+            invoice_settings={"default_payment_method": payment_method_id},
+        )
+        return True
+    except Exception as exc:  # noqa: BLE001
+        _LOG.info(
+            "attach PM failed customer=%s pm=%s: %s",
+            customer_id,
+            payment_method_id,
+            exc,
+        )
+        return False
+
+
+def ensure_customer_default_payment_method(
+    customer_id: str,
+    *,
+    subscription: Optional[Mapping[str, Any]] = None,
+    checkout_session_id: Optional[str] = None,
+) -> Optional[str]:
+    """Resolve a card, attach it to the customer if needed, set as default."""
+    pm_id = resolve_customer_payment_method(
+        customer_id,
+        subscription=subscription,
+        checkout_session_id=checkout_session_id,
+    )
+    if not pm_id:
+        return None
+    if attach_payment_method_to_customer(customer_id, pm_id):
+        return pm_id
+    # Already on customer as default, or attach failed — only return if listable.
+    try:
+        stripe = _stripe()
+        methods = stripe.PaymentMethod.list(customer=customer_id, type="card", limit=5)
+        for method in methods.data or []:
+            attached = _stripe_resource_id(method)
+            if attached == pm_id:
+                return pm_id
+            if attached:
+                attach_payment_method_to_customer(customer_id, attached)
+                return attached
+    except Exception as exc:  # noqa: BLE001
+        _LOG.info("ensure default PM list failed (%s): %s", customer_id, exc)
+    return None
+
+
+def create_customer_card_setup_session(
+    *,
+    customer_id: str,
+    return_url: str,
+    metadata: Mapping[str, str],
+    customer_email: Optional[str] = None,
+) -> str:
+    """Hosted Checkout setup link so a buyer can re-save their card ($0).
+
+    Used to repair deposit buyers whose card was never attached to the Customer.
+    """
+    stripe = _stripe()
+    cid = (customer_id or "").strip()
+    if not cid:
+        raise ValueError("customer_required")
+    success = return_url
+    sep = "&" if "?" in success else "?"
+    params: Dict[str, Any] = {
+        "mode": "setup",
+        "customer": cid,
+        "success_url": f"{success}{sep}card=saved",
+        "cancel_url": return_url,
+        "metadata": dict(metadata),
+        "billing_address_collection": "required",
+    }
+    if managed_payments_enabled():
+        params["managed_payments"] = {"enabled": True}
+    # customer already set — do not also pass customer_email.
+    _ = customer_email
+    session = stripe.checkout.Session.create(**params)
+    url = getattr(session, "url", None) or (session.get("url") if isinstance(session, dict) else None)
+    if not url:
+        raise ValueError("setup_session_missing_url")
+    return str(url)
 
 
 def create_presale_reserve_subscription(
@@ -902,37 +1022,6 @@ def resolve_customer_payment_method(
         _LOG.info("payment method list failed (%s): %s", customer_id, exc)
 
     return None
-
-
-def ensure_customer_default_payment_method(
-    customer_id: str,
-    *,
-    subscription: Optional[Mapping[str, Any]] = None,
-    checkout_session_id: Optional[str] = None,
-) -> Optional[str]:
-    """Resolve a card and set it as the customer's default for invoicing."""
-    pm_id = resolve_customer_payment_method(
-        customer_id,
-        subscription=subscription,
-        checkout_session_id=checkout_session_id,
-    )
-    if not pm_id:
-        return None
-    try:
-        stripe = _stripe()
-        stripe.Customer.modify(
-            customer_id,
-            invoice_settings={"default_payment_method": pm_id},
-        )
-    except Exception as exc:  # noqa: BLE001
-        _LOG.info(
-            "default PM stamp failed customer=%s pm=%s: %s",
-            customer_id,
-            pm_id,
-            exc,
-        )
-        return pm_id
-    return pm_id
 
 
 def create_2on1_presale_subscription(

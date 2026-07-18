@@ -193,7 +193,7 @@ def test_solo_charge_launch_recreates_missing_subscription():
         "app.services.stripe_billing.normalize_stripe_customer_id",
         side_effect=lambda v: v,
     ), patch(
-        "app.services.stripe_billing.resolve_customer_payment_method",
+        "app.services.stripe_billing.ensure_customer_default_payment_method",
         return_value="pm_1",
     ), patch(
         "app.services.stripe_billing.create_presale_reserve_subscription",
@@ -250,7 +250,7 @@ def test_solo_charge_launch_recreates_canceled_subscription():
         "app.services.stripe_billing.retrieve_subscription",
         return_value=canceled,
     ), patch(
-        "app.services.stripe_billing.resolve_customer_payment_method",
+        "app.services.stripe_billing.ensure_customer_default_payment_method",
         return_value="pm_1",
     ), patch(
         "app.services.stripe_billing.cancel_immediate_subscription",
@@ -267,6 +267,64 @@ def test_solo_charge_launch_recreates_canceled_subscription():
     assert result["charged"] == 1
     assert result["recreated"] == 1
     cancel_sub.assert_called_once_with("sub_canceled")
+
+
+def test_solo_charge_launch_mints_card_link_when_no_reusable_pm():
+    ents = [
+        {
+            "id": "ent-4",
+            "coach_id": "coach-1",
+            "email": "tudor@test.com",
+            "status": "reserved",
+            "granted_at": None,
+            "created_at": "2026-07-17T00:00:00+00:00",
+            "stripe_customer_id": "cus_tudor",
+            "stripe_subscription_id": None,
+            "stripe_checkout_session_id": "cs_dep",
+            "buyer_phone": "+15550001111",
+        },
+    ]
+
+    with patch(
+        "app.services.coaching_public.get_coaching_supabase",
+        return_value=_FakeSupabase(ents),
+    ), patch(
+        "app.services.coaching_public.community_member_coach_ids",
+        return_value=["coach-1"],
+    ), patch(
+        "app.services.coaching_public._solo_coach_charge_offer",
+        return_value=(10000, "usd", "Coaching with Jesse"),
+    ), patch(
+        "app.services.coaching_public._solo_coach_handle",
+        return_value="jesse",
+    ), patch(
+        "app.services.stripe_billing.is_configured",
+        return_value=True,
+    ), patch(
+        "app.services.stripe_billing.normalize_stripe_subscription_id",
+        side_effect=lambda v: v,
+    ), patch(
+        "app.services.stripe_billing.normalize_stripe_customer_id",
+        side_effect=lambda v: v,
+    ), patch(
+        "app.services.stripe_billing.ensure_customer_default_payment_method",
+        return_value=None,
+    ), patch(
+        "app.services.stripe_billing.create_customer_card_setup_session",
+        return_value="https://checkout.stripe.com/c/pay/cs_repair",
+    ) as mint_link:
+        from app.services.coaching_public import charge_solo_presale_launch_subscriptions
+
+        result = charge_solo_presale_launch_subscriptions(
+            "coach-1", limit=50, dry_run=False
+        )
+
+    assert result["charged"] == 0
+    assert result["no_payment_method"] == 1
+    assert len(result["card_links"]) == 1
+    assert result["card_links"][0]["url"] == "https://checkout.stripe.com/c/pay/cs_repair"
+    assert result["card_links"][0]["phone"] == "+15550001111"
+    mint_link.assert_called_once()
 
 
 def test_coach_charge_launch_route_requires_auth():

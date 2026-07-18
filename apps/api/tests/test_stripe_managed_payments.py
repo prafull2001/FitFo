@@ -89,7 +89,8 @@ def test_create_checkout_session_presale_reserve_uses_setup_mode():
     assert "custom_text" not in kwargs
 
 
-def test_create_checkout_session_presale_deposit_uses_payment_mode():
+def test_create_checkout_session_presale_deposit_saves_card_without_managed_payments():
+    """Deposit + Managed Payments cannot use setup_future_usage — MP must be off."""
     fake_session = SimpleNamespace(id="cs_test_dep", client_secret="sec_dep", url=None)
     mock_stripe = MagicMock()
     mock_stripe.checkout.Session.create.return_value = fake_session
@@ -116,36 +117,15 @@ def test_create_checkout_session_presale_deposit_uses_payment_mode():
 
     kwargs = mock_stripe.checkout.Session.create.call_args.kwargs
     assert kwargs["mode"] == "payment"
-    assert kwargs["managed_payments"] == {"enabled": True}
+    assert "managed_payments" not in kwargs
     assert kwargs["line_items"][0]["price_data"]["unit_amount"] == 100
     assert kwargs["metadata"]["deposit_cents"] == "100"
     assert kwargs["metadata"]["reserve_amount_cents"] == "9900"
-    assert "custom_text" not in kwargs
-
-
-def test_presale_setup_without_managed_payments_keeps_custom_text():
-    fake_session = SimpleNamespace(id="cs_test_ct", client_secret="sec_ct", url=None)
-    mock_stripe = MagicMock()
-    mock_stripe.checkout.Session.create.return_value = fake_session
-
-    with (
-        patch.object(stripe_billing, "_stripe", return_value=mock_stripe),
-        patch.object(stripe_billing, "managed_payments_enabled", return_value=False),
-    ):
-        stripe_billing.create_checkout_session(
-            offer=_offer(),
-            customer_email="buyer@example.com",
-            success_url="https://fitfo.app/ok",
-            cancel_url="https://fitfo.app/cancel",
-            metadata={"offer_id": "off_ct", "reserve": "true"},
-            embedded=True,
-            trial_end=1_800_000_000,
-            deposit_cents=100,
-        )
-
-    kwargs = mock_stripe.checkout.Session.create.call_args.kwargs
-    assert "managed_payments" not in kwargs
+    assert kwargs["payment_intent_data"] == {"setup_future_usage": "off_session"}
+    assert kwargs["customer_creation"] == "always"
     assert "Pay $1 today" in kwargs["custom_text"]["submit"]["message"]
+    # No MP tax_code on deposit product when MP is off.
+    assert "tax_code" not in kwargs["line_items"][0]["price_data"]["product_data"]
 
 
 def test_presale_deposit_cents_for_jesse_only():
