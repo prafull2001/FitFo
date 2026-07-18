@@ -300,6 +300,28 @@ def _enqueue_first_stream_offer(user_id: str) -> None:
     enqueue_first_stream_offer(user_id)
 
 
+def _enqueue_live_outreach(session_id: str, profile_id: str, *, role: str) -> None:
+    """During-live welcome DM when session id is listed in LIVE_OUTREACH_SESSION_IDS."""
+    try:
+        from app.services import coaching_live_outreach
+
+        coaching_live_outreach.maybe_enqueue_join_outreach(
+            session_id, profile_id, role=role
+        )
+    except Exception:
+        pass
+
+
+def _enqueue_live_outreach_poll(session_id: str) -> None:
+    """Start during-live outreach polling when a configured session goes live."""
+    try:
+        from app.services import coaching_live_outreach
+
+        coaching_live_outreach.maybe_enqueue_session_live_poll(session_id)
+    except Exception:
+        pass
+
+
 def _mark_attendee_left(
     session_id: str,
     *,
@@ -800,6 +822,7 @@ def start_live_session(
             if rows:
                 existing = rows[0]
         _record_attendee(str(existing["id"]), role="host", actor_id=coach_id)
+        _enqueue_live_outreach_poll(str(existing["id"]))
         return _join_payload(existing, role="host", actor_id=coach_id)
 
     provider = _provider()
@@ -838,6 +861,7 @@ def start_live_session(
         )
     except Exception:
         pass
+    _enqueue_live_outreach_poll(session_id)
     return _join_payload(session, role="host", actor_id=coach_id)
 
 
@@ -862,6 +886,7 @@ def join_session_as_member(profile_id: str, session_id: str) -> Dict[str, Any]:
         _require_live_entitlement(profile_id, str(session["coach_id"]))
     first_stream = _is_first_audience_stream(profile_id)
     _record_attendee_async(session_id, role="audience", actor_id=profile_id)
+    _enqueue_live_outreach(session_id, profile_id, role="audience")
     if first_stream:
         _enqueue_first_stream_offer(profile_id)
     return _join_payload(session, role="audience", actor_id=profile_id)
@@ -917,6 +942,7 @@ def join_public_session(profile_id: str, session_id: str) -> Dict[str, Any]:
         raise ValueError("session_not_live")
     first_stream = _is_first_audience_stream(profile_id)
     _record_attendee_async(session_id, role="audience", actor_id=profile_id)
+    _enqueue_live_outreach(session_id, profile_id, role="audience")
     if first_stream:
         _enqueue_first_stream_offer(profile_id)
     return _join_payload(session, role="audience", actor_id=profile_id)
@@ -1202,6 +1228,10 @@ def update_session(coach_id: str, session_id: str, **fields: Any) -> Dict[str, A
             patch[key] = fields[key]
     if not patch:
         raise ValueError("no_fields")
+    if (patch.get("status") or "").lower() == "live":
+        existing = session if session.get("started_at") else _get_session(session_id) or session
+        if not patch.get("started_at") and not existing.get("started_at"):
+            patch["started_at"] = _now().isoformat()
     patch["updated_at"] = _now().isoformat()
     res = (
         get_coaching_supabase()
@@ -1214,6 +1244,8 @@ def update_session(coach_id: str, session_id: str, **fields: Any) -> Dict[str, A
     if not rows:
         raise LookupError("session_not_found")
     row = rows[0]
+    if (patch.get("status") or "").lower() == "live":
+        _enqueue_live_outreach_poll(session_id)
     if patch.get("scheduled_start_at") or (
         (patch.get("status") or "").lower() == "scheduled"
     ):
