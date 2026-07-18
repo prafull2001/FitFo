@@ -100,11 +100,14 @@ def _active_client_profile_ids(coach_id: str) -> List[str]:
     return out
 
 
-def _push_to_tokens(tokens: List[str], *, title: str, body: str, data: Dict[str, Any]) -> None:
-    """Best-effort Expo push to raw tokens, chunked to Expo's per-request cap."""
+def _push_to_tokens(tokens: List[str], *, title: str, body: str, data: Dict[str, Any]) -> int:
+    """Best-effort Expo push to raw tokens, chunked to Expo's per-request cap.
+
+    Returns how many tokens were submitted to Expo (0 if nothing sent).
+    """
     clean = [t for t in tokens if t and str(t).strip()]
     if not clean:
-        return
+        return 0
     try:
         from app.services import expo_push
 
@@ -116,8 +119,10 @@ def _push_to_tokens(tokens: List[str], *, title: str, body: str, data: Dict[str,
                 data=data,
                 log_label="coaching-live",
             )
+        return len(clean)
     except Exception as exc:  # noqa: BLE001 - never fail the caller
         _LOG.info("coaching live push skipped: %s", exc)
+        return 0
 
 
 def _format_scheduled_when(iso: Optional[str]) -> str:
@@ -159,7 +164,8 @@ def _fan_out_live_push(
     title: str,
     body: str,
     data: Dict[str, Any],
-) -> None:
+) -> Dict[str, int]:
+    """Fan out a live push. Returns ``{recipients, tokens}`` counts."""
     from app.services.supabase_db import list_primary_expo_push_tokens_for_users
 
     if is_public:
@@ -170,7 +176,9 @@ def _fan_out_live_push(
     else:
         profile_ids = _active_client_profile_ids(coach_id)
         token_map = list_primary_expo_push_tokens_for_users(profile_ids)
-    _push_to_tokens(list(token_map.values()), title=title, body=body, data=data)
+    tokens = list(token_map.values())
+    sent = _push_to_tokens(tokens, title=title, body=body, data=data)
+    return {"recipients": len(token_map), "tokens": sent}
 
 
 def notify_live_started(
@@ -258,10 +266,16 @@ def notify_live_reannounce(
     title: Optional[str] = None,
     scheduled_start_at: Optional[str] = None,
     is_public: bool = False,
-) -> None:
-    """Re-send a short “call tonight” push for an already-scheduled session."""
+) -> Dict[str, Any]:
+    """Re-send a short “call tonight” push for an already-scheduled session.
+
+    Returns fan-out counts. Uses a distinct kind + no collapse id so devices
+    show a new alert instead of silently replacing the original announce.
+    """
     if not coach_id or not session_id:
-        return
+        return {"recipients": 0, "tokens": 0, "is_public": bool(is_public)}
+
+    from datetime import datetime, timezone
 
     coach_label = _coach_name(coach_id)
     session_title = (title or "").strip() or f"{coach_label}'s community"
@@ -271,23 +285,35 @@ def notify_live_reannounce(
     push_body = when if when else coach_label
     data: Dict[str, Any] = {
         "type": "coaching_live",
-        "kind": "coaching-live-scheduled",
+        "kind": "coaching-live-reannounce",
         "sessionId": session_id,
         "coachId": coach_id,
         "isPublic": bool(is_public),
         "reannounce": True,
+        # Busts Expo/iOS collapse with the original scheduled announce.
+        "reannounceAt": datetime.now(timezone.utc).isoformat(),
     }
 
     try:
-        _fan_out_live_push(
+        counts = _fan_out_live_push(
             coach_id=coach_id,
             is_public=bool(is_public),
             title=push_title,
             body=push_body,
             data=data,
         )
+        _LOG.info(
+            "notify_live_reannounce coach=%s session=%s public=%s recipients=%s tokens=%s",
+            coach_id,
+            session_id,
+            bool(is_public),
+            counts.get("recipients"),
+            counts.get("tokens"),
+        )
+        return {**counts, "is_public": bool(is_public)}
     except Exception as exc:  # noqa: BLE001 - never fail the caller
-        _LOG.info("notify_live_reannounce skipped (%s): %s", coach_id, exc)
+        _LOG.warning("notify_live_reannounce skipped (%s): %s", coach_id, exc)
+        return {"recipients": 0, "tokens": 0, "is_public": bool(is_public)}
 
 
 def create_notification(

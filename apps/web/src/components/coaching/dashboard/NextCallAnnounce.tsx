@@ -82,6 +82,7 @@ export function NextCallAnnounce() {
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState(false);
   const [reannounced, setReannounced] = useState(false);
+  const [reannounceNote, setReannounceNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [title, setTitle] = useState("Community call");
   const [whenLocal, setWhenLocal] = useState(defaultStartLocal);
@@ -177,10 +178,17 @@ export function NextCallAnnounce() {
     setSaving(true);
     setError(null);
     setReannounced(false);
+    setReannounceNote(null);
     try {
-      await reannounceCoachLiveSession(next.id);
+      const result = await reannounceCoachLiveSession(next.id);
+      const n = result.recipients ?? result.tokens ?? 0;
+      const scope = result.is_public ? "FitFo users" : "community clients";
+      setReannounceNote(`Sent to ${n} ${scope}`);
       setReannounced(true);
-      window.setTimeout(() => setReannounced(false), 2500);
+      window.setTimeout(() => {
+        setReannounced(false);
+        setReannounceNote(null);
+      }, 4000);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not reannounce the call.");
     } finally {
@@ -337,7 +345,7 @@ export function NextCallAnnounce() {
               ) : (
                 <Megaphone size={14} />
               )}
-              {reannounced ? "Sent" : "Reannounce"}
+              {reannounced ? reannounceNote || "Sent" : "Reannounce"}
             </button>
             <button
               type="button"

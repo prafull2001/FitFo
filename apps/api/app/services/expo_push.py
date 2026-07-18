@@ -141,12 +141,26 @@ def send_push(
 
 
 def _collapse_id_for_payload(data: Mapping[str, Any]) -> Optional[str]:
-    """Stable iOS collapse id so duplicate sends replace each other."""
+    """Stable iOS/Android collapse id so duplicate sends replace each other.
+
+    Reannounces set ``reannounceAt`` so each send is a fresh alert (same
+    sessionId would otherwise replace the original announce silently).
+    """
+    # Explicit opt-out for one-shot re-blasts.
+    if data.get("reannounce") is True or data.get("skipCollapse"):
+        return None
     kind = data.get("type") or data.get("kind")
     if not isinstance(kind, str) or not kind.strip():
         return None
     parts = [kind.strip()]
-    for key in ("client_id", "jobId", "message_id", "friendUserId"):
+    for key in (
+        "client_id",
+        "jobId",
+        "message_id",
+        "friendUserId",
+        "sessionId",
+        "reannounceAt",
+    ):
         val = data.get(key)
         if isinstance(val, str) and val.strip():
             parts.append(val.strip())

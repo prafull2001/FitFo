@@ -1081,11 +1081,23 @@ export function updateCoachLiveSession(
 export function reannounceCoachLiveSession(
   token: string,
   sessionId: string,
-): Promise<{ ok: boolean; session_id: string }> {
-  return coachRequest<{ ok: boolean; session_id: string }>(
-    `/live-sessions/${encodeURIComponent(sessionId)}/reannounce`,
-    { method: "POST", token },
-  );
+): Promise<{
+  ok: boolean;
+  session_id: string;
+  recipients?: number;
+  tokens?: number;
+  is_public?: boolean;
+}> {
+  return coachRequest<{
+    ok: boolean;
+    session_id: string;
+    recipients?: number;
+    tokens?: number;
+    is_public?: boolean;
+  }>(`/live-sessions/${encodeURIComponent(sessionId)}/reannounce`, {
+    method: "POST",
+    token,
+  });
 }
 
 export function startLive(

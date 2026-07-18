@@ -3330,11 +3330,23 @@ export function updateCoachLiveSession(
 /** Re-send the “Call tonight” push for a scheduled session. */
 export function reannounceCoachLiveSession(
   sessionId: string,
-): Promise<{ ok: boolean; session_id: string }> {
-  return request<{ ok: boolean; session_id: string }>(
-    `/live-sessions/${encodeURIComponent(sessionId)}/reannounce`,
-    { auth: "coach", method: "POST" },
-  );
+): Promise<{
+  ok: boolean;
+  session_id: string;
+  recipients?: number;
+  tokens?: number;
+  is_public?: boolean;
+}> {
+  return request<{
+    ok: boolean;
+    session_id: string;
+    recipients?: number;
+    tokens?: number;
+    is_public?: boolean;
+  }>(`/live-sessions/${encodeURIComponent(sessionId)}/reannounce`, {
+    auth: "coach",
+    method: "POST",
+  });
 }
 
 export function startCoachLive(title?: string, isPublic = false): Promise<CoachLiveJoin> {

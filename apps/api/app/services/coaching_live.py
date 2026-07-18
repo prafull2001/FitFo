@@ -1163,14 +1163,32 @@ def reannounce_session(coach_id: str, session_id: str) -> Dict[str, Any]:
         raise ValueError("session_not_scheduled")
     from app.services import coaching_notifications
 
-    coaching_notifications.notify_live_reannounce(
+    is_public = bool(session.get("is_public"))
+    result = coaching_notifications.notify_live_reannounce(
         coach_id=coach_id,
         session_id=str(session.get("id") or session_id),
         title=session.get("title"),
         scheduled_start_at=session.get("scheduled_start_at"),
-        is_public=bool(session.get("is_public")),
+        is_public=is_public,
     )
-    return {"ok": True, "session_id": str(session.get("id") or session_id)}
+    recipients = int(result.get("recipients") or 0)
+    tokens = int(result.get("tokens") or 0)
+    if tokens <= 0:
+        raise ValueError(
+            "No push tokens found — nobody received the reannounce. "
+            + (
+                "This call is community-only; announce to the whole app if you want every FitFo user."
+                if not is_public
+                else "Check that users have notification permission."
+            )
+        )
+    return {
+        "ok": True,
+        "session_id": str(session.get("id") or session_id),
+        "is_public": is_public,
+        "recipients": recipients,
+        "tokens": tokens,
+    }
 
 
 def update_session(coach_id: str, session_id: str, **fields: Any) -> Dict[str, Any]:

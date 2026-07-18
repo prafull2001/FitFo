@@ -73,6 +73,7 @@ export function CoachNextCallCard({
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState(false);
   const [reannounced, setReannounced] = useState(false);
+  const [reannounceNote, setReannounceNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [title, setTitle] = useState("Community call");
   const [when, setWhen] = useState(defaultStart);
@@ -172,10 +173,17 @@ export function CoachNextCallCard({
     setSaving(true);
     setError(null);
     setReannounced(false);
+    setReannounceNote(null);
     try {
-      await reannounceCoachLiveSession(token, next.id);
+      const result = await reannounceCoachLiveSession(token, next.id);
+      const n = result.recipients ?? result.tokens ?? 0;
+      const scope = result.is_public ? "app users" : "clients";
+      setReannounceNote(`Sent to ${n} ${scope}`);
       setReannounced(true);
-      setTimeout(() => setReannounced(false), 2500);
+      setTimeout(() => {
+        setReannounced(false);
+        setReannounceNote(null);
+      }, 4000);
     } catch (err) {
       setError(err instanceof CoachApiError ? err.message : "Couldn’t reannounce.");
     } finally {
@@ -257,7 +265,7 @@ export function CoachNextCallCard({
               style={s.reannounceBtn}
             >
               <Text style={s.reannounceText}>
-                {reannounced ? "Sent" : "Reannounce"}
+                {reannounced ? reannounceNote || "Sent" : "Reannounce"}
               </Text>
             </Pressable>
             <Pressable disabled={saving} onPress={cancel} style={s.dangerBtn}>
