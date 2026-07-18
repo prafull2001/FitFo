@@ -1,0 +1,5329 @@
+Program Agent V2 — Step 3.5A Review Bundle
+========================================================================
+
+1. FULL CONTENTS: apps/api/app/services/program_agent_v2_exercise_catalog.py
+------------------------------------------------------------------------
+"""Program Agent V2 Step 3.5A — curated hypertrophy exercise library.
+
+Isolated from the live voice-workout catalog in ``exercise_catalog.py``.
+Does not select exercises for programs, call models, or touch live generation.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from enum import Enum
+from functools import lru_cache
+from pathlib import Path
+from typing import Collection, Iterable, Mapping, Sequence
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+_SNAKE = re.compile(r"^[a-z][a-z0-9_]*$")
+_DATA_PATH = (
+    Path(__file__).resolve().parents[1] / "data" / "program_agent_v2_exercises.json"
+)
+
+# Canonical role IDs planned for Step 4 (defined locally; no Step 4 import).
+V2_ROLE_IDS: frozenset[str] = frozenset(
+    {
+        "primary_horizontal_press",
+        "primary_vertical_press",
+        "primary_horizontal_pull",
+        "primary_vertical_pull",
+        "primary_squat",
+        "primary_hinge",
+        "secondary_horizontal_press",
+        "secondary_vertical_press",
+        "secondary_horizontal_pull",
+        "secondary_vertical_pull",
+        "secondary_squat",
+        "secondary_hinge",
+        "single_leg_knee_dominant",
+        "hip_extension",
+        "chest_isolation",
+        "biceps_supinated_isolation",
+        "biceps_neutral_isolation",
+        "triceps_pressdown_isolation",
+        "triceps_overhead_isolation",
+        "quad_isolation",
+        "hamstring_isolation",
+        "trap_isolation",
+        "lateral_delt_isolation",
+        "rear_delt_isolation",
+        "calf_isolation",
+        "hip_adduction_isolation",
+        "hip_abduction_isolation",
+        "core_flexion",
+        "core_anti_extension",
+    }
+)
+
+PRIMARY_COMPOUND_ROLES: frozenset[str] = frozenset(
+    {
+        "primary_horizontal_press",
+        "primary_vertical_press",
+        "primary_horizontal_pull",
+        "primary_vertical_pull",
+        "primary_squat",
+        "primary_hinge",
+    }
+)
+
+ISOLATION_ROLES: frozenset[str] = frozenset(
+    {
+        "chest_isolation",
+        "biceps_supinated_isolation",
+        "biceps_neutral_isolation",
+        "triceps_pressdown_isolation",
+        "triceps_overhead_isolation",
+        "quad_isolation",
+        "hamstring_isolation",
+        "trap_isolation",
+        "lateral_delt_isolation",
+        "rear_delt_isolation",
+        "calf_isolation",
+        "hip_adduction_isolation",
+        "hip_abduction_isolation",
+        "core_flexion",
+        "core_anti_extension",
+    }
+)
+
+V2_EQUIPMENT_TOKENS: frozenset[str] = frozenset(
+    {
+        "barbell",
+        "dumbbell",
+        "cable",
+        "machine",
+        "smith_machine",
+        "ez_bar",
+        "bench",
+        "pull_up_bar",
+        "dip_station",
+        "bodyweight",
+        "kettlebell",
+        "resistance_band",
+        "ab_wheel",
+    }
+)
+
+_EQUIPMENT_ALIASES: dict[str, str] = {
+    "db": "dumbbell",
+    "dumbbells": "dumbbell",
+    "bb": "barbell",
+    "barbells": "barbell",
+    "cables": "cable",
+    "machines": "machine",
+    "smith": "smith_machine",
+    "smith machine": "smith_machine",
+    "ez bar": "ez_bar",
+    "ez-bar": "ez_bar",
+    "pull-up bar": "pull_up_bar",
+    "pullup bar": "pull_up_bar",
+    "dip bars": "dip_station",
+    "dip station": "dip_station",
+    "body weight": "bodyweight",
+    "bands": "resistance_band",
+    "resistance band": "resistance_band",
+    "full_commercial_gym": "machine",  # expanded in filter helper
+    "full_gym": "machine",
+}
+
+FULL_GYM_EQUIPMENT: frozenset[str] = frozenset(
+    {
+        "barbell",
+        "dumbbell",
+        "cable",
+        "machine",
+        "smith_machine",
+        "ez_bar",
+        "bench",
+        "pull_up_bar",
+        "dip_station",
+        "kettlebell",
+        "resistance_band",
+        "ab_wheel",
+        "bodyweight",
+    }
+)
+
+
+class MovementType(str, Enum):
+    COMPOUND = "compound"
+    ISOLATION = "isolation"
+
+
+class Stability(str, Enum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+
+class Loadability(str, Enum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+
+class ProgressionQuality(str, Enum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+
+class FatigueCost(str, Enum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+
+class SetupCost(str, Enum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+
+class SkillRequirement(str, Enum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+
+class LengthenedBias(str, Enum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+    NEUTRAL = "neutral"
+
+
+class QualityTier(str, Enum):
+    PRIMARY = "primary"
+    SECONDARY = "secondary"
+    NICHE = "niche"
+
+
+class JacobRepRange(str, Enum):
+    COMPOUND = "3-6"
+    ACCESSORY = "6-8"
+    SMALL_MUSCLE = "6-10"
+
+
+def normalize_name(value: str) -> str:
+    s = str(value or "").strip().lower()
+    s = re.sub(r"[^a-z0-9]+", " ", s)
+    return " ".join(s.split())
+
+
+def normalize_equipment_token(raw: object) -> str:
+    s = str(raw or "").strip().lower().replace("-", "_").replace(" ", "_")
+    while "__" in s:
+        s = s.replace("__", "_")
+    if s in V2_EQUIPMENT_TOKENS:
+        return s
+    spaced = str(raw or "").strip().lower()
+    if spaced in _EQUIPMENT_ALIASES:
+        return _EQUIPMENT_ALIASES[spaced]
+    underscored = spaced.replace(" ", "_").replace("-", "_")
+    if underscored in _EQUIPMENT_ALIASES:
+        return _EQUIPMENT_ALIASES[underscored]
+    return s if s in V2_EQUIPMENT_TOKENS else ""
+
+
+def expand_equipment_filter(equipment: Collection[str]) -> frozenset[str]:
+    tokens: set[str] = set()
+    for item in equipment:
+        key = str(item or "").strip().lower()
+        if key in {"full_commercial_gym", "full_gym", "commercial_gym"}:
+            tokens |= set(FULL_GYM_EQUIPMENT)
+            continue
+        tok = normalize_equipment_token(item)
+        if tok:
+            tokens.add(tok)
+    return frozenset(tokens)
+
+
+class ExerciseDefinition(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    id: str
+    name: str = Field(min_length=1, max_length=120)
+    aliases: tuple[str, ...] = ()
+    primary_muscles: tuple[str, ...] = Field(min_length=1)
+    secondary_muscles: tuple[str, ...] = ()
+    movement_family: str = Field(min_length=1)
+    compatible_roles: tuple[str, ...] = Field(min_length=1)
+    equipment: tuple[str, ...] = Field(min_length=1)
+    movement_type: MovementType
+    unilateral: bool
+    stability: Stability
+    loadability: Loadability
+    progression_quality: ProgressionQuality
+    fatigue_cost: FatigueCost
+    setup_cost: SetupCost
+    skill_requirement: SkillRequirement
+    lengthened_bias: LengthenedBias
+    pain_trigger_tags: tuple[str, ...] = ()
+    default_rep_range: JacobRepRange
+    quality_tier: QualityTier
+    notes: str = ""
+
+    @field_validator("id")
+    @classmethod
+    def _id(cls, v: str) -> str:
+        token = str(v or "").strip()
+        if not token or not _SNAKE.fullmatch(token):
+            raise ValueError("id must be non-empty snake_case")
+        return token
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v: str) -> str:
+        text = str(v or "").strip()
+        if not text:
+            raise ValueError("name must be non-empty")
+        return text
+
+    @field_validator("aliases", mode="before")
+    @classmethod
+    def _aliases(cls, v: object) -> tuple[str, ...]:
+        if v is None:
+            return ()
+        if not isinstance(v, (list, tuple)):
+            raise ValueError("aliases must be a list of strings")
+        out: list[str] = []
+        seen: set[str] = set()
+        for item in v:
+            if not isinstance(item, str):
+                raise ValueError("aliases must contain only strings")
+            text = item.strip()
+            if not text:
+                continue
+            key = normalize_name(text)
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            out.append(text)
+        return tuple(out)
+
+    @field_validator(
+        "primary_muscles",
+        "secondary_muscles",
+        "pain_trigger_tags",
+        mode="before",
+    )
+    @classmethod
+    def _muscle_lists(cls, v: object) -> tuple[str, ...]:
+        if v is None:
+            return ()
+        if not isinstance(v, (list, tuple)):
+            raise ValueError("must be a list of strings")
+        out: list[str] = []
+        seen: set[str] = set()
+        for item in v:
+            if not isinstance(item, str):
+                raise ValueError("muscle/tag lists must contain only strings")
+            token = item.strip().lower().replace(" ", "_").replace("-", "_")
+            if not token or token in seen:
+                continue
+            if not _SNAKE.fullmatch(token):
+                raise ValueError(f"invalid token {token!r}")
+            seen.add(token)
+            out.append(token)
+        return tuple(out)
+
+    @field_validator("movement_family")
+    @classmethod
+    def _family(cls, v: str) -> str:
+        token = str(v or "").strip().lower().replace(" ", "_").replace("-", "_")
+        if not token or not _SNAKE.fullmatch(token):
+            raise ValueError("movement_family must be snake_case")
+        return token
+
+    @field_validator("compatible_roles", mode="before")
+    @classmethod
+    def _roles(cls, v: object) -> tuple[str, ...]:
+        if not isinstance(v, (list, tuple)) or not v:
+            raise ValueError("compatible_roles must be a non-empty list")
+        out: list[str] = []
+        seen: set[str] = set()
+        for item in v:
+            if not isinstance(item, str):
+                raise ValueError("compatible_roles must contain only strings")
+            token = item.strip()
+            if token in seen:
+                continue
+            if token not in V2_ROLE_IDS:
+                raise ValueError(f"unrecognized role_id: {token}")
+            seen.add(token)
+            out.append(token)
+        if not out:
+            raise ValueError("compatible_roles must be non-empty")
+        return tuple(out)
+
+    @field_validator("equipment", mode="before")
+    @classmethod
+    def _equipment(cls, v: object) -> tuple[str, ...]:
+        if not isinstance(v, (list, tuple)) or not v:
+            raise ValueError("equipment must be a non-empty list")
+        out: list[str] = []
+        seen: set[str] = set()
+        for item in v:
+            tok = normalize_equipment_token(item)
+            if not tok:
+                raise ValueError(f"unrecognized equipment token: {item!r}")
+            if tok in seen:
+                continue
+            seen.add(tok)
+            out.append(tok)
+        return tuple(out)
+
+    @field_validator("notes", mode="before")
+    @classmethod
+    def _notes(cls, v: object) -> str:
+        if v is None:
+            return ""
+        if not isinstance(v, str):
+            raise ValueError("notes must be a string")
+        return v.strip()
+
+    @model_validator(mode="after")
+    def _tier_and_rep_rules(self) -> ExerciseDefinition:
+        name_key = normalize_name(self.name)
+        cleaned_aliases = tuple(
+            a for a in self.aliases if normalize_name(a) != name_key
+        )
+        if cleaned_aliases != self.aliases:
+            object.__setattr__(self, "aliases", cleaned_aliases)
+
+        if self.quality_tier == QualityTier.PRIMARY:
+            if self.skill_requirement == SkillRequirement.HIGH:
+                raise ValueError(
+                    f"{self.id}: primary-tier exercises cannot be high-skill"
+                )
+            if self.progression_quality == ProgressionQuality.LOW:
+                raise ValueError(
+                    f"{self.id}: primary-tier exercises cannot have low progression quality"
+                )
+
+        roles = set(self.compatible_roles)
+        if roles & PRIMARY_COMPOUND_ROLES:
+            if self.default_rep_range != JacobRepRange.COMPOUND:
+                raise ValueError(
+                    f"{self.id}: primary compound roles require default_rep_range 3-6"
+                )
+        if self.movement_type == MovementType.ISOLATION:
+            if self.default_rep_range == JacobRepRange.COMPOUND:
+                raise ValueError(
+                    f"{self.id}: isolation exercises must not default to 3-6"
+                )
+        if roles <= ISOLATION_ROLES and self.default_rep_range == JacobRepRange.COMPOUND:
+            raise ValueError(
+                f"{self.id}: isolation-only roles must not default to 3-6"
+            )
+        return self
+
+
+def _load_raw_records() -> list[dict]:
+    raw = json.loads(_DATA_PATH.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict) or not isinstance(raw.get("exercises"), list):
+        raise ValueError("program_agent_v2_exercises.json must contain exercises[]")
+    return list(raw["exercises"])
+
+
+@lru_cache(maxsize=1)
+def _catalog_tuple() -> tuple[ExerciseDefinition, ...]:
+    records = _load_raw_records()
+    return tuple(ExerciseDefinition.model_validate(row) for row in records)
+
+
+@lru_cache(maxsize=1)
+def _by_id() -> dict[str, ExerciseDefinition]:
+    return {ex.id: ex for ex in _catalog_tuple()}
+
+
+@lru_cache(maxsize=1)
+def _by_role() -> dict[str, tuple[ExerciseDefinition, ...]]:
+    buckets: dict[str, list[ExerciseDefinition]] = {r: [] for r in sorted(V2_ROLE_IDS)}
+    for ex in _catalog_tuple():
+        for role in ex.compatible_roles:
+            buckets[role].append(ex)
+    return {k: tuple(v) for k, v in buckets.items()}
+
+
+def get_v2_exercise(exercise_id: str) -> ExerciseDefinition:
+    """Return a single V2 exercise by id. Raises KeyError if unknown."""
+    key = str(exercise_id or "").strip()
+    entry = _by_id().get(key)
+    if entry is None:
+        raise KeyError(f"unknown V2 exercise id: {key!r}")
+    return entry
+
+
+def list_v2_exercises() -> tuple[ExerciseDefinition, ...]:
+    """Return the full immutable V2 catalog."""
+    return _catalog_tuple()
+
+
+def list_v2_exercises_for_role(role_id: str) -> tuple[ExerciseDefinition, ...]:
+    role = str(role_id or "").strip()
+    if role not in V2_ROLE_IDS:
+        raise ValueError(f"unrecognized role_id: {role}")
+    return _by_role().get(role, ())
+
+
+def list_v2_exercises_for_equipment(
+    equipment: Collection[str],
+) -> tuple[ExerciseDefinition, ...]:
+    """Exercises whose required equipment is a subset of the available set."""
+    available = expand_equipment_filter(equipment)
+    if not available:
+        return ()
+    return tuple(
+        ex for ex in _catalog_tuple() if set(ex.equipment).issubset(available)
+    )
+
+
+def validate_v2_exercise_catalog() -> list[str]:
+    """Return human-readable validation issues (empty = healthy)."""
+    issues: list[str] = []
+    try:
+        catalog = list_v2_exercises()
+    except Exception as exc:  # noqa: BLE001 — surface load/parse errors
+        return [f"catalog failed to load: {exc}"]
+
+    ids = [ex.id for ex in catalog]
+    if len(ids) != len(set(ids)):
+        issues.append("duplicate exercise ids")
+
+    names = [normalize_name(ex.name) for ex in catalog]
+    if len(names) != len(set(names)):
+        issues.append("duplicate normalized exercise names")
+
+    # Alias collisions: same normalized alias mapping to multiple exercise ids.
+    alias_owners: dict[str, str] = {}
+    for ex in catalog:
+        keys = {normalize_name(ex.name), *(normalize_name(a) for a in ex.aliases)}
+        for key in keys:
+            if not key:
+                continue
+            prev = alias_owners.get(key)
+            if prev and prev != ex.id:
+                issues.append(
+                    f"alias/name collision {key!r} between {prev} and {ex.id}"
+                )
+            else:
+                alias_owners[key] = ex.id
+
+    for role in sorted(V2_ROLE_IDS):
+        count = len(list_v2_exercises_for_role(role))
+        if count < 3:
+            issues.append(f"role {role} has only {count} candidates (need ≥ 3)")
+
+    # Full-gym primary roles should have multiple primary-tier candidates.
+    full = expand_equipment_filter(["full_commercial_gym"])
+    for role in sorted(PRIMARY_COMPOUND_ROLES):
+        primaries = [
+            ex
+            for ex in list_v2_exercises_for_role(role)
+            if ex.quality_tier == QualityTier.PRIMARY
+            and set(ex.equipment).issubset(full)
+        ]
+        if len(primaries) < 2:
+            issues.append(
+                f"role {role} has only {len(primaries)} full-gym primary-tier candidates"
+            )
+
+    if any("handstand" in normalize_name(ex.name) for ex in catalog):
+        issues.append("handstand push-up must not exist in V2 catalog")
+    if any(ex.id == "handstand_push_up" for ex in catalog):
+        issues.append("handstand_push_up id must not exist in V2 catalog")
+
+    return issues
+
+
+def reload_v2_exercise_catalog() -> None:
+    """Clear caches (tests only)."""
+    _catalog_tuple.cache_clear()
+    _by_id.cache_clear()
+    _by_role.cache_clear()
+
+
+2. FULL CONTENTS: apps/api/app/data/program_agent_v2_exercises.json
+------------------------------------------------------------------------
+{
+  "version": "program_agent_v2_exercises_v1",
+  "description": "Curated hypertrophy exercise library for Program Agent V2 (Step 3.5A).",
+  "exercise_count": 121,
+  "exercises": [
+    {
+      "id": "bb_bench_press",
+      "name": "Barbell Bench Press",
+      "aliases": [
+        "bench press",
+        "flat bench press"
+      ],
+      "primary_muscles": [
+        "chest"
+      ],
+      "secondary_muscles": [
+        "triceps",
+        "front_delts"
+      ],
+      "movement_family": "horizontal_press",
+      "compatible_roles": [
+        "primary_horizontal_press"
+      ],
+      "equipment": [
+        "barbell",
+        "bench"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "high",
+      "setup_cost": "medium",
+      "skill_requirement": "medium",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [
+        "shoulder"
+      ],
+      "default_rep_range": "3-6",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "smith_bench_press",
+      "name": "Smith Bench Press",
+      "aliases": [
+        "smith machine bench press",
+        "smith flat press"
+      ],
+      "primary_muscles": [
+        "chest"
+      ],
+      "secondary_muscles": [
+        "triceps",
+        "front_delts"
+      ],
+      "movement_family": "horizontal_press",
+      "compatible_roles": [
+        "primary_horizontal_press",
+        "secondary_horizontal_press"
+      ],
+      "equipment": [
+        "smith_machine",
+        "bench"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "high",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "3-6",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "db_bench_press",
+      "name": "Dumbbell Bench Press",
+      "aliases": [
+        "db bench press",
+        "flat dumbbell press"
+      ],
+      "primary_muscles": [
+        "chest"
+      ],
+      "secondary_muscles": [
+        "triceps",
+        "front_delts"
+      ],
+      "movement_family": "horizontal_press",
+      "compatible_roles": [
+        "primary_horizontal_press",
+        "secondary_horizontal_press"
+      ],
+      "equipment": [
+        "dumbbell",
+        "bench"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "3-6",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "machine_chest_press",
+      "name": "Machine Chest Press",
+      "aliases": [
+        "chest press machine",
+        "seated chest press"
+      ],
+      "primary_muscles": [
+        "chest"
+      ],
+      "secondary_muscles": [
+        "triceps",
+        "front_delts"
+      ],
+      "movement_family": "horizontal_press",
+      "compatible_roles": [
+        "primary_horizontal_press",
+        "secondary_horizontal_press"
+      ],
+      "equipment": [
+        "machine"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "high",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "3-6",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "incline_smith_press",
+      "name": "Incline Smith Press",
+      "aliases": [
+        "smith incline press",
+        "incline smith bench"
+      ],
+      "primary_muscles": [
+        "chest"
+      ],
+      "secondary_muscles": [
+        "front_delts",
+        "triceps"
+      ],
+      "movement_family": "incline_press",
+      "compatible_roles": [
+        "primary_horizontal_press",
+        "secondary_horizontal_press"
+      ],
+      "equipment": [
+        "smith_machine",
+        "bench"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "high",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "3-6",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "incline_db_press",
+      "name": "Incline Dumbbell Press",
+      "aliases": [
+        "incline db press"
+      ],
+      "primary_muscles": [
+        "chest"
+      ],
+      "secondary_muscles": [
+        "front_delts",
+        "triceps"
+      ],
+      "movement_family": "incline_press",
+      "compatible_roles": [
+        "secondary_horizontal_press"
+      ],
+      "equipment": [
+        "dumbbell",
+        "bench"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-8",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "incline_machine_press",
+      "name": "Incline Machine Press",
+      "aliases": [],
+      "primary_muscles": [
+        "chest"
+      ],
+      "secondary_muscles": [
+        "front_delts",
+        "triceps"
+      ],
+      "movement_family": "incline_press",
+      "compatible_roles": [
+        "secondary_horizontal_press"
+      ],
+      "equipment": [
+        "machine"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "high",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-8",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "incline_bb_press",
+      "name": "Incline Barbell Press",
+      "aliases": [
+        "incline bench press"
+      ],
+      "primary_muscles": [
+        "chest"
+      ],
+      "secondary_muscles": [
+        "front_delts",
+        "triceps"
+      ],
+      "movement_family": "incline_press",
+      "compatible_roles": [
+        "secondary_horizontal_press"
+      ],
+      "equipment": [
+        "barbell",
+        "bench"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "medium",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [
+        "shoulder"
+      ],
+      "default_rep_range": "6-8",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "cable_fly",
+      "name": "Cable Fly",
+      "aliases": [
+        "cable crossover",
+        "cable chest fly"
+      ],
+      "primary_muscles": [
+        "chest"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "chest_fly",
+      "compatible_roles": [
+        "chest_isolation"
+      ],
+      "equipment": [
+        "cable"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "high",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "low_cable_fly",
+      "name": "Low-to-High Cable Fly",
+      "aliases": [],
+      "primary_muscles": [
+        "chest"
+      ],
+      "secondary_muscles": [
+        "front_delts"
+      ],
+      "movement_family": "chest_fly",
+      "compatible_roles": [
+        "chest_isolation"
+      ],
+      "equipment": [
+        "cable"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "high",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "pec_deck",
+      "name": "Pec Deck",
+      "aliases": [
+        "pec deck fly",
+        "machine fly"
+      ],
+      "primary_muscles": [
+        "chest"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "chest_fly",
+      "compatible_roles": [
+        "chest_isolation"
+      ],
+      "equipment": [
+        "machine"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "high",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "high",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "assisted_chest_dip",
+      "name": "Assisted Chest Dip",
+      "aliases": [
+        "assisted dip"
+      ],
+      "primary_muscles": [
+        "chest"
+      ],
+      "secondary_muscles": [
+        "triceps",
+        "front_delts"
+      ],
+      "movement_family": "dip",
+      "compatible_roles": [
+        "secondary_horizontal_press"
+      ],
+      "equipment": [
+        "machine",
+        "dip_station"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "medium",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-8",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "weighted_chest_dip",
+      "name": "Weighted Chest Dip",
+      "aliases": [
+        "chest dip",
+        "weighted dip"
+      ],
+      "primary_muscles": [
+        "chest"
+      ],
+      "secondary_muscles": [
+        "triceps",
+        "front_delts"
+      ],
+      "movement_family": "dip",
+      "compatible_roles": [
+        "secondary_horizontal_press"
+      ],
+      "equipment": [
+        "dip_station"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "high",
+      "progression_quality": "medium",
+      "fatigue_cost": "high",
+      "setup_cost": "low",
+      "skill_requirement": "medium",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [
+        "shoulder"
+      ],
+      "default_rep_range": "6-8",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "chest_supported_machine_row",
+      "name": "Chest-Supported Machine Row",
+      "aliases": [
+        "chest supported row",
+        "supported machine row"
+      ],
+      "primary_muscles": [
+        "upper_back",
+        "lats"
+      ],
+      "secondary_muscles": [
+        "biceps",
+        "rear_delts"
+      ],
+      "movement_family": "horizontal_pull",
+      "compatible_roles": [
+        "primary_horizontal_pull",
+        "secondary_horizontal_pull"
+      ],
+      "equipment": [
+        "machine"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "high",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "3-6",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "chest_supported_db_row",
+      "name": "Chest-Supported Dumbbell Row",
+      "aliases": [
+        "supported db row",
+        "chest supported db row"
+      ],
+      "primary_muscles": [
+        "upper_back",
+        "lats"
+      ],
+      "secondary_muscles": [
+        "biceps",
+        "rear_delts"
+      ],
+      "movement_family": "horizontal_pull",
+      "compatible_roles": [
+        "primary_horizontal_pull",
+        "secondary_horizontal_pull"
+      ],
+      "equipment": [
+        "dumbbell",
+        "bench"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "high",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "3-6",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "single_arm_cable_row",
+      "name": "Single-Arm Cable Row",
+      "aliases": [
+        "one arm cable row"
+      ],
+      "primary_muscles": [
+        "lats",
+        "upper_back"
+      ],
+      "secondary_muscles": [
+        "biceps"
+      ],
+      "movement_family": "horizontal_pull",
+      "compatible_roles": [
+        "secondary_horizontal_pull"
+      ],
+      "equipment": [
+        "cable"
+      ],
+      "movement_type": "compound",
+      "unilateral": true,
+      "stability": "medium",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-8",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "seated_cable_row",
+      "name": "Seated Cable Row",
+      "aliases": [
+        "cable row",
+        "seated row"
+      ],
+      "primary_muscles": [
+        "upper_back",
+        "lats"
+      ],
+      "secondary_muscles": [
+        "biceps"
+      ],
+      "movement_family": "horizontal_pull",
+      "compatible_roles": [
+        "primary_horizontal_pull",
+        "secondary_horizontal_pull"
+      ],
+      "equipment": [
+        "cable"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "high",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "3-6",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "upper_back_cable_row",
+      "name": "Upper-Back Biased Cable Row",
+      "aliases": [],
+      "primary_muscles": [
+        "upper_back"
+      ],
+      "secondary_muscles": [
+        "rear_delts",
+        "biceps"
+      ],
+      "movement_family": "horizontal_pull",
+      "compatible_roles": [
+        "secondary_horizontal_pull"
+      ],
+      "equipment": [
+        "cable"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-8",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "lat_biased_cable_row",
+      "name": "Lat-Biased Cable Row",
+      "aliases": [],
+      "primary_muscles": [
+        "lats"
+      ],
+      "secondary_muscles": [
+        "biceps",
+        "upper_back"
+      ],
+      "movement_family": "horizontal_pull",
+      "compatible_roles": [
+        "secondary_horizontal_pull"
+      ],
+      "equipment": [
+        "cable"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "medium",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-8",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "neutral_grip_pulldown",
+      "name": "Neutral-Grip Pulldown",
+      "aliases": [
+        "neutral pulldown"
+      ],
+      "primary_muscles": [
+        "lats"
+      ],
+      "secondary_muscles": [
+        "biceps",
+        "upper_back"
+      ],
+      "movement_family": "vertical_pull",
+      "compatible_roles": [
+        "primary_vertical_pull",
+        "secondary_vertical_pull"
+      ],
+      "equipment": [
+        "cable",
+        "machine"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "high",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "3-6",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "wide_grip_pulldown",
+      "name": "Wide-Grip Pulldown",
+      "aliases": [
+        "lat pulldown"
+      ],
+      "primary_muscles": [
+        "lats"
+      ],
+      "secondary_muscles": [
+        "biceps",
+        "upper_back"
+      ],
+      "movement_family": "vertical_pull",
+      "compatible_roles": [
+        "primary_vertical_pull",
+        "secondary_vertical_pull"
+      ],
+      "equipment": [
+        "cable",
+        "machine"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "high",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "3-6",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "single_arm_lat_pulldown",
+      "name": "Single-Arm Lat Pulldown",
+      "aliases": [
+        "one arm pulldown"
+      ],
+      "primary_muscles": [
+        "lats"
+      ],
+      "secondary_muscles": [
+        "biceps"
+      ],
+      "movement_family": "vertical_pull",
+      "compatible_roles": [
+        "secondary_vertical_pull"
+      ],
+      "equipment": [
+        "cable",
+        "machine"
+      ],
+      "movement_type": "compound",
+      "unilateral": true,
+      "stability": "medium",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "high",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-8",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "assisted_pull_up",
+      "name": "Assisted Pull-Up",
+      "aliases": [
+        "assisted pullup"
+      ],
+      "primary_muscles": [
+        "lats"
+      ],
+      "secondary_muscles": [
+        "biceps",
+        "upper_back"
+      ],
+      "movement_family": "vertical_pull",
+      "compatible_roles": [
+        "primary_vertical_pull",
+        "secondary_vertical_pull"
+      ],
+      "equipment": [
+        "machine",
+        "pull_up_bar"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "high",
+      "setup_cost": "low",
+      "skill_requirement": "medium",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "3-6",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "machine_pullover",
+      "name": "Machine Pullover",
+      "aliases": [],
+      "primary_muscles": [
+        "lats"
+      ],
+      "secondary_muscles": [
+        "chest"
+      ],
+      "movement_family": "pullover",
+      "compatible_roles": [
+        "secondary_vertical_pull"
+      ],
+      "equipment": [
+        "machine"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "high",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "high",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "cable_pullover",
+      "name": "Cable Pullover",
+      "aliases": [
+        "straight arm pulldown"
+      ],
+      "primary_muscles": [
+        "lats"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "pullover",
+      "compatible_roles": [
+        "secondary_vertical_pull"
+      ],
+      "equipment": [
+        "cable"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "high",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "t_bar_row",
+      "name": "T-Bar Row",
+      "aliases": [],
+      "primary_muscles": [
+        "upper_back",
+        "lats"
+      ],
+      "secondary_muscles": [
+        "biceps"
+      ],
+      "movement_family": "horizontal_pull",
+      "compatible_roles": [
+        "secondary_horizontal_pull"
+      ],
+      "equipment": [
+        "barbell",
+        "machine"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "high",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-8",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "smith_bent_over_row",
+      "name": "Smith Bent-Over Row",
+      "aliases": [
+        "smith row"
+      ],
+      "primary_muscles": [
+        "upper_back",
+        "lats"
+      ],
+      "secondary_muscles": [
+        "biceps"
+      ],
+      "movement_family": "horizontal_pull",
+      "compatible_roles": [
+        "secondary_horizontal_pull"
+      ],
+      "equipment": [
+        "smith_machine"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "high",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-8",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "bb_bent_over_row",
+      "name": "Barbell Bent-Over Row",
+      "aliases": [
+        "barbell row",
+        "bent over row"
+      ],
+      "primary_muscles": [
+        "upper_back",
+        "lats"
+      ],
+      "secondary_muscles": [
+        "biceps",
+        "rear_delts"
+      ],
+      "movement_family": "horizontal_pull",
+      "compatible_roles": [
+        "primary_horizontal_pull"
+      ],
+      "equipment": [
+        "barbell"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "high",
+      "setup_cost": "low",
+      "skill_requirement": "medium",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "3-6",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "single_arm_db_row",
+      "name": "Single-Arm Dumbbell Row",
+      "aliases": [
+        "one arm dumbbell row"
+      ],
+      "primary_muscles": [
+        "lats",
+        "upper_back"
+      ],
+      "secondary_muscles": [
+        "biceps"
+      ],
+      "movement_family": "horizontal_pull",
+      "compatible_roles": [
+        "secondary_horizontal_pull"
+      ],
+      "equipment": [
+        "dumbbell",
+        "bench"
+      ],
+      "movement_type": "compound",
+      "unilateral": true,
+      "stability": "medium",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-8",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "machine_high_row",
+      "name": "Machine High Row",
+      "aliases": [],
+      "primary_muscles": [
+        "upper_back"
+      ],
+      "secondary_muscles": [
+        "rear_delts",
+        "biceps"
+      ],
+      "movement_family": "horizontal_pull",
+      "compatible_roles": [
+        "secondary_horizontal_pull"
+      ],
+      "equipment": [
+        "machine"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "high",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-8",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "lat_pulldown_machine",
+      "name": "Lat Pulldown Machine",
+      "aliases": [],
+      "primary_muscles": [
+        "lats"
+      ],
+      "secondary_muscles": [
+        "biceps"
+      ],
+      "movement_family": "vertical_pull",
+      "compatible_roles": [
+        "secondary_vertical_pull"
+      ],
+      "equipment": [
+        "machine"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "high",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-8",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "barbell_shrug",
+      "name": "Barbell Shrug",
+      "aliases": [],
+      "primary_muscles": [
+        "traps"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "shrug",
+      "compatible_roles": [
+        "trap_isolation"
+      ],
+      "equipment": [
+        "barbell"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "dumbbell_shrug",
+      "name": "Dumbbell Shrug",
+      "aliases": [],
+      "primary_muscles": [
+        "traps"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "shrug",
+      "compatible_roles": [
+        "trap_isolation"
+      ],
+      "equipment": [
+        "dumbbell"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "high",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "smith_shrug",
+      "name": "Smith Shrug",
+      "aliases": [],
+      "primary_muscles": [
+        "traps"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "shrug",
+      "compatible_roles": [
+        "trap_isolation"
+      ],
+      "equipment": [
+        "smith_machine"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "high",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "cable_shrug",
+      "name": "Cable Shrug",
+      "aliases": [],
+      "primary_muscles": [
+        "traps"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "shrug",
+      "compatible_roles": [
+        "trap_isolation"
+      ],
+      "equipment": [
+        "cable"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "machine_shoulder_press",
+      "name": "Machine Shoulder Press",
+      "aliases": [],
+      "primary_muscles": [
+        "front_delts"
+      ],
+      "secondary_muscles": [
+        "triceps",
+        "lateral_delts"
+      ],
+      "movement_family": "vertical_press",
+      "compatible_roles": [
+        "primary_vertical_press",
+        "secondary_vertical_press"
+      ],
+      "equipment": [
+        "machine"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "high",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [
+        "shoulder"
+      ],
+      "default_rep_range": "3-6",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "smith_shoulder_press",
+      "name": "Smith Shoulder Press",
+      "aliases": [
+        "smith overhead press"
+      ],
+      "primary_muscles": [
+        "front_delts"
+      ],
+      "secondary_muscles": [
+        "triceps",
+        "lateral_delts"
+      ],
+      "movement_family": "vertical_press",
+      "compatible_roles": [
+        "primary_vertical_press",
+        "secondary_vertical_press"
+      ],
+      "equipment": [
+        "smith_machine"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "high",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [
+        "shoulder"
+      ],
+      "default_rep_range": "3-6",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "db_shoulder_press",
+      "name": "Dumbbell Shoulder Press",
+      "aliases": [
+        "db ohp"
+      ],
+      "primary_muscles": [
+        "front_delts"
+      ],
+      "secondary_muscles": [
+        "triceps",
+        "lateral_delts"
+      ],
+      "movement_family": "vertical_press",
+      "compatible_roles": [
+        "primary_vertical_press",
+        "secondary_vertical_press"
+      ],
+      "equipment": [
+        "dumbbell"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "medium",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [
+        "shoulder"
+      ],
+      "default_rep_range": "3-6",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "seated_bb_overhead_press",
+      "name": "Seated Barbell Overhead Press",
+      "aliases": [],
+      "primary_muscles": [
+        "front_delts"
+      ],
+      "secondary_muscles": [
+        "triceps"
+      ],
+      "movement_family": "vertical_press",
+      "compatible_roles": [
+        "secondary_vertical_press"
+      ],
+      "equipment": [
+        "barbell",
+        "bench"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "medium",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [
+        "shoulder"
+      ],
+      "default_rep_range": "6-8",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "cable_lateral_raise",
+      "name": "Cable Lateral Raise",
+      "aliases": [],
+      "primary_muscles": [
+        "lateral_delts"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "lateral_raise",
+      "compatible_roles": [
+        "lateral_delt_isolation"
+      ],
+      "equipment": [
+        "cable"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "high",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "cuffed_cable_lateral_raise",
+      "name": "Cuffed Cable Lateral Raise",
+      "aliases": [
+        "cuff lateral raise"
+      ],
+      "primary_muscles": [
+        "lateral_delts"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "lateral_raise",
+      "compatible_roles": [
+        "lateral_delt_isolation"
+      ],
+      "equipment": [
+        "cable"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "medium",
+      "skill_requirement": "low",
+      "lengthened_bias": "high",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "leaning_cable_lateral_raise",
+      "name": "Leaning Cable Lateral Raise",
+      "aliases": [],
+      "primary_muscles": [
+        "lateral_delts"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "lateral_raise",
+      "compatible_roles": [
+        "lateral_delt_isolation"
+      ],
+      "equipment": [
+        "cable"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "high",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "machine_lateral_raise",
+      "name": "Machine Lateral Raise",
+      "aliases": [],
+      "primary_muscles": [
+        "lateral_delts"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "lateral_raise",
+      "compatible_roles": [
+        "lateral_delt_isolation"
+      ],
+      "equipment": [
+        "machine"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "high",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "db_lateral_raise",
+      "name": "Dumbbell Lateral Raise",
+      "aliases": [
+        "lateral raise"
+      ],
+      "primary_muscles": [
+        "lateral_delts"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "lateral_raise",
+      "compatible_roles": [
+        "lateral_delt_isolation"
+      ],
+      "equipment": [
+        "dumbbell"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "low",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "reverse_pec_deck",
+      "name": "Reverse Pec Deck",
+      "aliases": [
+        "rear delt machine"
+      ],
+      "primary_muscles": [
+        "rear_delts"
+      ],
+      "secondary_muscles": [
+        "upper_back"
+      ],
+      "movement_family": "rear_delt_fly",
+      "compatible_roles": [
+        "rear_delt_isolation"
+      ],
+      "equipment": [
+        "machine"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "high",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "cable_rear_delt_fly",
+      "name": "Cable Rear-Delt Fly",
+      "aliases": [
+        "cable reverse fly"
+      ],
+      "primary_muscles": [
+        "rear_delts"
+      ],
+      "secondary_muscles": [
+        "upper_back"
+      ],
+      "movement_family": "rear_delt_fly",
+      "compatible_roles": [
+        "rear_delt_isolation"
+      ],
+      "equipment": [
+        "cable"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "high",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "face_pull",
+      "name": "Face Pull",
+      "aliases": [],
+      "primary_muscles": [
+        "rear_delts"
+      ],
+      "secondary_muscles": [
+        "upper_back",
+        "traps"
+      ],
+      "movement_family": "face_pull",
+      "compatible_roles": [
+        "rear_delt_isolation"
+      ],
+      "equipment": [
+        "cable"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "db_rear_delt_fly",
+      "name": "Dumbbell Rear-Delt Fly",
+      "aliases": [
+        "rear delt fly"
+      ],
+      "primary_muscles": [
+        "rear_delts"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "rear_delt_fly",
+      "compatible_roles": [
+        "rear_delt_isolation"
+      ],
+      "equipment": [
+        "dumbbell"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "low",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "bayesian_cable_curl",
+      "name": "Bayesian Cable Curl",
+      "aliases": [
+        "bayesian curl"
+      ],
+      "primary_muscles": [
+        "biceps"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "curl",
+      "compatible_roles": [
+        "biceps_supinated_isolation"
+      ],
+      "equipment": [
+        "cable"
+      ],
+      "movement_type": "isolation",
+      "unilateral": true,
+      "stability": "medium",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "high",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-8",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "machine_preacher_curl",
+      "name": "Machine Preacher Curl",
+      "aliases": [],
+      "primary_muscles": [
+        "biceps"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "curl",
+      "compatible_roles": [
+        "biceps_supinated_isolation"
+      ],
+      "equipment": [
+        "machine"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "high",
+      "loadability": "medium",
+      "progression_quality": "high",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-8",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "single_arm_preacher_curl",
+      "name": "Single-Arm Preacher Curl",
+      "aliases": [],
+      "primary_muscles": [
+        "biceps"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "curl",
+      "compatible_roles": [
+        "biceps_supinated_isolation"
+      ],
+      "equipment": [
+        "dumbbell",
+        "bench"
+      ],
+      "movement_type": "isolation",
+      "unilateral": true,
+      "stability": "medium",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-8",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "incline_db_curl",
+      "name": "Incline Dumbbell Curl",
+      "aliases": [],
+      "primary_muscles": [
+        "biceps"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "curl",
+      "compatible_roles": [
+        "biceps_supinated_isolation"
+      ],
+      "equipment": [
+        "dumbbell",
+        "bench"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "high",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-8",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "cable_curl",
+      "name": "Cable Curl",
+      "aliases": [],
+      "primary_muscles": [
+        "biceps"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "curl",
+      "compatible_roles": [
+        "biceps_supinated_isolation"
+      ],
+      "equipment": [
+        "cable"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-8",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "db_curl",
+      "name": "Dumbbell Curl",
+      "aliases": [
+        "dumbbell curl"
+      ],
+      "primary_muscles": [
+        "biceps"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "curl",
+      "compatible_roles": [
+        "biceps_supinated_isolation"
+      ],
+      "equipment": [
+        "dumbbell"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-8",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "ez_bar_curl",
+      "name": "EZ-Bar Curl",
+      "aliases": [
+        "ez curl",
+        "barbell curl"
+      ],
+      "primary_muscles": [
+        "biceps"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "curl",
+      "compatible_roles": [
+        "biceps_supinated_isolation"
+      ],
+      "equipment": [
+        "ez_bar"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-8",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "hammer_curl",
+      "name": "Hammer Curl",
+      "aliases": [],
+      "primary_muscles": [
+        "brachialis",
+        "brachioradialis"
+      ],
+      "secondary_muscles": [
+        "biceps"
+      ],
+      "movement_family": "hammer_curl",
+      "compatible_roles": [
+        "biceps_neutral_isolation"
+      ],
+      "equipment": [
+        "dumbbell"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-8",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "cross_body_hammer_curl",
+      "name": "Cross-Body Hammer Curl",
+      "aliases": [
+        "pinwheel curl"
+      ],
+      "primary_muscles": [
+        "brachialis",
+        "brachioradialis"
+      ],
+      "secondary_muscles": [
+        "biceps"
+      ],
+      "movement_family": "hammer_curl",
+      "compatible_roles": [
+        "biceps_neutral_isolation"
+      ],
+      "equipment": [
+        "dumbbell"
+      ],
+      "movement_type": "isolation",
+      "unilateral": true,
+      "stability": "medium",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-8",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "rope_hammer_curl",
+      "name": "Rope Hammer Curl",
+      "aliases": [],
+      "primary_muscles": [
+        "brachialis",
+        "brachioradialis"
+      ],
+      "secondary_muscles": [
+        "biceps"
+      ],
+      "movement_family": "hammer_curl",
+      "compatible_roles": [
+        "biceps_neutral_isolation"
+      ],
+      "equipment": [
+        "cable"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-8",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "ez_bar_reverse_curl",
+      "name": "EZ-Bar Reverse Curl",
+      "aliases": [],
+      "primary_muscles": [
+        "brachioradialis"
+      ],
+      "secondary_muscles": [
+        "biceps"
+      ],
+      "movement_family": "reverse_curl",
+      "compatible_roles": [
+        "biceps_neutral_isolation"
+      ],
+      "equipment": [
+        "ez_bar"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "straight_bar_pushdown",
+      "name": "Straight-Bar Cable Pushdown",
+      "aliases": [
+        "tricep pushdown",
+        "cable pushdown"
+      ],
+      "primary_muscles": [
+        "triceps"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "pressdown",
+      "compatible_roles": [
+        "triceps_pressdown_isolation"
+      ],
+      "equipment": [
+        "cable"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "medium",
+      "progression_quality": "high",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-8",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "rope_pushdown",
+      "name": "Rope Pushdown",
+      "aliases": [],
+      "primary_muscles": [
+        "triceps"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "pressdown",
+      "compatible_roles": [
+        "triceps_pressdown_isolation"
+      ],
+      "equipment": [
+        "cable"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-8",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "single_arm_cable_pushdown",
+      "name": "Single-Arm Cable Pushdown",
+      "aliases": [
+        "one arm pushdown"
+      ],
+      "primary_muscles": [
+        "triceps"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "pressdown",
+      "compatible_roles": [
+        "triceps_pressdown_isolation"
+      ],
+      "equipment": [
+        "cable"
+      ],
+      "movement_type": "isolation",
+      "unilateral": true,
+      "stability": "medium",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-8",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "single_arm_overhead_cable_extension",
+      "name": "Single-Arm Overhead Cable Extension",
+      "aliases": [
+        "single arm overhead tricep extension"
+      ],
+      "primary_muscles": [
+        "triceps"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "overhead_extension",
+      "compatible_roles": [
+        "triceps_overhead_isolation"
+      ],
+      "equipment": [
+        "cable"
+      ],
+      "movement_type": "isolation",
+      "unilateral": true,
+      "stability": "medium",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "high",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-8",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "dual_rope_overhead_extension",
+      "name": "Dual-Rope Overhead Cable Extension",
+      "aliases": [
+        "overhead rope extension"
+      ],
+      "primary_muscles": [
+        "triceps"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "overhead_extension",
+      "compatible_roles": [
+        "triceps_overhead_isolation"
+      ],
+      "equipment": [
+        "cable"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "high",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-8",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "cross_body_cable_extension",
+      "name": "Cross-Body Cable Extension",
+      "aliases": [],
+      "primary_muscles": [
+        "triceps"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "extension",
+      "compatible_roles": [
+        "triceps_pressdown_isolation"
+      ],
+      "equipment": [
+        "cable"
+      ],
+      "movement_type": "isolation",
+      "unilateral": true,
+      "stability": "medium",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-8",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "skull_crusher",
+      "name": "Skull Crusher",
+      "aliases": [
+        "lying tricep extension"
+      ],
+      "primary_muscles": [
+        "triceps"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "extension",
+      "compatible_roles": [
+        "triceps_overhead_isolation"
+      ],
+      "equipment": [
+        "ez_bar",
+        "bench"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "medium",
+      "lengthened_bias": "high",
+      "pain_trigger_tags": [
+        "elbow"
+      ],
+      "default_rep_range": "6-8",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "jm_press",
+      "name": "JM Press",
+      "aliases": [],
+      "primary_muscles": [
+        "triceps"
+      ],
+      "secondary_muscles": [
+        "chest"
+      ],
+      "movement_family": "close_grip_press",
+      "compatible_roles": [
+        "triceps_pressdown_isolation",
+        "secondary_horizontal_press"
+      ],
+      "equipment": [
+        "barbell",
+        "bench"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "high",
+      "progression_quality": "medium",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "medium",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-8",
+      "quality_tier": "secondary",
+      "notes": "Hybrid press/extension; secondary option."
+    },
+    {
+      "id": "close_grip_smith_press",
+      "name": "Close-Grip Smith Press",
+      "aliases": [],
+      "primary_muscles": [
+        "triceps"
+      ],
+      "secondary_muscles": [
+        "chest",
+        "front_delts"
+      ],
+      "movement_family": "close_grip_press",
+      "compatible_roles": [
+        "secondary_horizontal_press",
+        "triceps_pressdown_isolation"
+      ],
+      "equipment": [
+        "smith_machine",
+        "bench"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "high",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-8",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "assisted_tricep_dip",
+      "name": "Assisted Tricep Dip",
+      "aliases": [],
+      "primary_muscles": [
+        "triceps"
+      ],
+      "secondary_muscles": [
+        "chest",
+        "front_delts"
+      ],
+      "movement_family": "dip",
+      "compatible_roles": [
+        "secondary_horizontal_press"
+      ],
+      "equipment": [
+        "machine",
+        "dip_station"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "medium",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-8",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "overhead_db_extension",
+      "name": "Overhead Dumbbell Tricep Extension",
+      "aliases": [],
+      "primary_muscles": [
+        "triceps"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "overhead_extension",
+      "compatible_roles": [
+        "triceps_overhead_isolation"
+      ],
+      "equipment": [
+        "dumbbell"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "medium",
+      "lengthened_bias": "high",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-8",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "back_squat",
+      "name": "Barbell Back Squat",
+      "aliases": [
+        "back squat"
+      ],
+      "primary_muscles": [
+        "quads"
+      ],
+      "secondary_muscles": [
+        "glutes",
+        "hamstrings"
+      ],
+      "movement_family": "squat",
+      "compatible_roles": [
+        "primary_squat"
+      ],
+      "equipment": [
+        "barbell"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "high",
+      "setup_cost": "medium",
+      "skill_requirement": "medium",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [
+        "knee",
+        "lower_back"
+      ],
+      "default_rep_range": "3-6",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "front_squat",
+      "name": "Barbell Front Squat",
+      "aliases": [
+        "front squat"
+      ],
+      "primary_muscles": [
+        "quads"
+      ],
+      "secondary_muscles": [
+        "glutes"
+      ],
+      "movement_family": "squat",
+      "compatible_roles": [
+        "primary_squat",
+        "secondary_squat"
+      ],
+      "equipment": [
+        "barbell"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "high",
+      "setup_cost": "medium",
+      "skill_requirement": "medium",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [
+        "knee",
+        "wrist"
+      ],
+      "default_rep_range": "3-6",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "smith_squat",
+      "name": "Smith Squat",
+      "aliases": [
+        "smith machine squat"
+      ],
+      "primary_muscles": [
+        "quads"
+      ],
+      "secondary_muscles": [
+        "glutes"
+      ],
+      "movement_family": "squat",
+      "compatible_roles": [
+        "primary_squat",
+        "secondary_squat"
+      ],
+      "equipment": [
+        "smith_machine"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "high",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "high",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [
+        "knee"
+      ],
+      "default_rep_range": "3-6",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "hack_squat",
+      "name": "Hack Squat",
+      "aliases": [],
+      "primary_muscles": [
+        "quads"
+      ],
+      "secondary_muscles": [
+        "glutes"
+      ],
+      "movement_family": "squat",
+      "compatible_roles": [
+        "primary_squat",
+        "secondary_squat"
+      ],
+      "equipment": [
+        "machine"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "high",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "high",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [
+        "knee"
+      ],
+      "default_rep_range": "3-6",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "pendulum_squat",
+      "name": "Pendulum Squat",
+      "aliases": [],
+      "primary_muscles": [
+        "quads"
+      ],
+      "secondary_muscles": [
+        "glutes"
+      ],
+      "movement_family": "squat",
+      "compatible_roles": [
+        "primary_squat",
+        "secondary_squat"
+      ],
+      "equipment": [
+        "machine"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "high",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "high",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "high",
+      "pain_trigger_tags": [
+        "knee"
+      ],
+      "default_rep_range": "3-6",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "leg_press",
+      "name": "Leg Press",
+      "aliases": [],
+      "primary_muscles": [
+        "quads"
+      ],
+      "secondary_muscles": [
+        "glutes"
+      ],
+      "movement_family": "leg_press",
+      "compatible_roles": [
+        "primary_squat",
+        "secondary_squat"
+      ],
+      "equipment": [
+        "machine"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "high",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "high",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [
+        "knee",
+        "lower_back"
+      ],
+      "default_rep_range": "3-6",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "smith_front_squat",
+      "name": "Smith Front Squat",
+      "aliases": [],
+      "primary_muscles": [
+        "quads"
+      ],
+      "secondary_muscles": [
+        "glutes"
+      ],
+      "movement_family": "squat",
+      "compatible_roles": [
+        "secondary_squat"
+      ],
+      "equipment": [
+        "smith_machine"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "high",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "high",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [
+        "knee"
+      ],
+      "default_rep_range": "6-8",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "goblet_squat",
+      "name": "Goblet Squat",
+      "aliases": [],
+      "primary_muscles": [
+        "quads"
+      ],
+      "secondary_muscles": [
+        "glutes"
+      ],
+      "movement_family": "squat",
+      "compatible_roles": [
+        "secondary_squat"
+      ],
+      "equipment": [
+        "dumbbell"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "high",
+      "progression_quality": "medium",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-8",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "bulgarian_split_squat",
+      "name": "Bulgarian Split Squat",
+      "aliases": [
+        "rear foot elevated split squat"
+      ],
+      "primary_muscles": [
+        "quads"
+      ],
+      "secondary_muscles": [
+        "glutes"
+      ],
+      "movement_family": "split_squat",
+      "compatible_roles": [
+        "single_leg_knee_dominant",
+        "secondary_squat"
+      ],
+      "equipment": [
+        "dumbbell",
+        "bench"
+      ],
+      "movement_type": "compound",
+      "unilateral": true,
+      "stability": "medium",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "high",
+      "setup_cost": "medium",
+      "skill_requirement": "medium",
+      "lengthened_bias": "high",
+      "pain_trigger_tags": [
+        "knee"
+      ],
+      "default_rep_range": "6-8",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "reverse_lunge",
+      "name": "Reverse Lunge",
+      "aliases": [],
+      "primary_muscles": [
+        "quads"
+      ],
+      "secondary_muscles": [
+        "glutes"
+      ],
+      "movement_family": "lunge",
+      "compatible_roles": [
+        "single_leg_knee_dominant"
+      ],
+      "equipment": [
+        "dumbbell"
+      ],
+      "movement_type": "compound",
+      "unilateral": true,
+      "stability": "medium",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "medium",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [
+        "knee"
+      ],
+      "default_rep_range": "6-8",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "walking_lunge_db",
+      "name": "Dumbbell Walking Lunge",
+      "aliases": [
+        "walking lunge"
+      ],
+      "primary_muscles": [
+        "quads"
+      ],
+      "secondary_muscles": [
+        "glutes"
+      ],
+      "movement_family": "lunge",
+      "compatible_roles": [
+        "single_leg_knee_dominant"
+      ],
+      "equipment": [
+        "dumbbell"
+      ],
+      "movement_type": "compound",
+      "unilateral": true,
+      "stability": "medium",
+      "loadability": "high",
+      "progression_quality": "medium",
+      "fatigue_cost": "high",
+      "setup_cost": "low",
+      "skill_requirement": "medium",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [
+        "knee"
+      ],
+      "default_rep_range": "6-8",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "step_up",
+      "name": "Dumbbell Step-Up",
+      "aliases": [
+        "step up"
+      ],
+      "primary_muscles": [
+        "quads"
+      ],
+      "secondary_muscles": [
+        "glutes"
+      ],
+      "movement_family": "step_up",
+      "compatible_roles": [
+        "single_leg_knee_dominant"
+      ],
+      "equipment": [
+        "dumbbell",
+        "bench"
+      ],
+      "movement_type": "compound",
+      "unilateral": true,
+      "stability": "medium",
+      "loadability": "high",
+      "progression_quality": "medium",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "medium",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [
+        "knee"
+      ],
+      "default_rep_range": "6-8",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "leg_extension",
+      "name": "Leg Extension",
+      "aliases": [],
+      "primary_muscles": [
+        "quads"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "leg_extension",
+      "compatible_roles": [
+        "quad_isolation"
+      ],
+      "equipment": [
+        "machine"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "high",
+      "loadability": "medium",
+      "progression_quality": "high",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "high",
+      "pain_trigger_tags": [
+        "knee"
+      ],
+      "default_rep_range": "6-10",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "sissy_squat_machine",
+      "name": "Sissy Squat Machine",
+      "aliases": [],
+      "primary_muscles": [
+        "quads"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "leg_extension",
+      "compatible_roles": [
+        "quad_isolation"
+      ],
+      "equipment": [
+        "machine"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "medium",
+      "lengthened_bias": "high",
+      "pain_trigger_tags": [
+        "knee"
+      ],
+      "default_rep_range": "6-10",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "spanish_squat",
+      "name": "Spanish Squat",
+      "aliases": [],
+      "primary_muscles": [
+        "quads"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "leg_extension",
+      "compatible_roles": [
+        "quad_isolation"
+      ],
+      "equipment": [
+        "resistance_band"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "low",
+      "progression_quality": "low",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "medium",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "niche",
+      "notes": ""
+    },
+    {
+      "id": "hip_thrust",
+      "name": "Barbell Hip Thrust",
+      "aliases": [
+        "hip thrust",
+        "bb hip thrust"
+      ],
+      "primary_muscles": [
+        "glutes"
+      ],
+      "secondary_muscles": [
+        "hamstrings"
+      ],
+      "movement_family": "hip_extension",
+      "compatible_roles": [
+        "hip_extension"
+      ],
+      "equipment": [
+        "barbell",
+        "bench"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "medium",
+      "setup_cost": "medium",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-8",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "glute_bridge",
+      "name": "Barbell Glute Bridge",
+      "aliases": [],
+      "primary_muscles": [
+        "glutes"
+      ],
+      "secondary_muscles": [
+        "hamstrings"
+      ],
+      "movement_family": "hip_extension",
+      "compatible_roles": [
+        "hip_extension"
+      ],
+      "equipment": [
+        "barbell",
+        "bench"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "high",
+      "progression_quality": "medium",
+      "fatigue_cost": "medium",
+      "setup_cost": "medium",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-8",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "cable_kickback",
+      "name": "Cable Kickback",
+      "aliases": [
+        "glute kickback"
+      ],
+      "primary_muscles": [
+        "glutes"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "hip_extension",
+      "compatible_roles": [
+        "hip_extension"
+      ],
+      "equipment": [
+        "cable"
+      ],
+      "movement_type": "isolation",
+      "unilateral": true,
+      "stability": "medium",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "db_hip_thrust",
+      "name": "Dumbbell Hip Thrust",
+      "aliases": [],
+      "primary_muscles": [
+        "glutes"
+      ],
+      "secondary_muscles": [
+        "hamstrings"
+      ],
+      "movement_family": "hip_extension",
+      "compatible_roles": [
+        "hip_extension"
+      ],
+      "equipment": [
+        "dumbbell",
+        "bench"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "high",
+      "progression_quality": "medium",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-8",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "hip_abduction_machine",
+      "name": "Hip Abduction Machine",
+      "aliases": [
+        "hip abduction"
+      ],
+      "primary_muscles": [
+        "abductors"
+      ],
+      "secondary_muscles": [
+        "glutes"
+      ],
+      "movement_family": "hip_abduction",
+      "compatible_roles": [
+        "hip_abduction_isolation"
+      ],
+      "equipment": [
+        "machine"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "high",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "cable_hip_abduction",
+      "name": "Cable Hip Abduction",
+      "aliases": [],
+      "primary_muscles": [
+        "abductors"
+      ],
+      "secondary_muscles": [
+        "glutes"
+      ],
+      "movement_family": "hip_abduction",
+      "compatible_roles": [
+        "hip_abduction_isolation"
+      ],
+      "equipment": [
+        "cable"
+      ],
+      "movement_type": "isolation",
+      "unilateral": true,
+      "stability": "medium",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "band_hip_abduction",
+      "name": "Band Hip Abduction",
+      "aliases": [],
+      "primary_muscles": [
+        "abductors"
+      ],
+      "secondary_muscles": [
+        "glutes"
+      ],
+      "movement_family": "hip_abduction",
+      "compatible_roles": [
+        "hip_abduction_isolation"
+      ],
+      "equipment": [
+        "resistance_band"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "low",
+      "progression_quality": "low",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "niche",
+      "notes": ""
+    },
+    {
+      "id": "hip_adduction_machine",
+      "name": "Hip Adduction Machine",
+      "aliases": [
+        "hip adduction"
+      ],
+      "primary_muscles": [
+        "adductors"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "hip_adduction",
+      "compatible_roles": [
+        "hip_adduction_isolation"
+      ],
+      "equipment": [
+        "machine"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "high",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "cable_hip_adduction",
+      "name": "Cable Hip Adduction",
+      "aliases": [],
+      "primary_muscles": [
+        "adductors"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "hip_adduction",
+      "compatible_roles": [
+        "hip_adduction_isolation"
+      ],
+      "equipment": [
+        "cable"
+      ],
+      "movement_type": "isolation",
+      "unilateral": true,
+      "stability": "medium",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "copenhagen_adductor",
+      "name": "Copenhagen Adductor Hold",
+      "aliases": [],
+      "primary_muscles": [
+        "adductors"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "hip_adduction",
+      "compatible_roles": [
+        "hip_adduction_isolation"
+      ],
+      "equipment": [
+        "bench",
+        "bodyweight"
+      ],
+      "movement_type": "isolation",
+      "unilateral": true,
+      "stability": "medium",
+      "loadability": "low",
+      "progression_quality": "low",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "medium",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "niche",
+      "notes": ""
+    },
+    {
+      "id": "romanian_deadlift",
+      "name": "Barbell Romanian Deadlift",
+      "aliases": [
+        "rdl",
+        "romanian deadlift"
+      ],
+      "primary_muscles": [
+        "hamstrings"
+      ],
+      "secondary_muscles": [
+        "glutes",
+        "lower_back"
+      ],
+      "movement_family": "hinge",
+      "compatible_roles": [
+        "primary_hinge",
+        "secondary_hinge"
+      ],
+      "equipment": [
+        "barbell"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "high",
+      "setup_cost": "low",
+      "skill_requirement": "medium",
+      "lengthened_bias": "high",
+      "pain_trigger_tags": [
+        "lower_back",
+        "hamstring"
+      ],
+      "default_rep_range": "3-6",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "smith_romanian_deadlift",
+      "name": "Smith Romanian Deadlift",
+      "aliases": [
+        "smith rdl"
+      ],
+      "primary_muscles": [
+        "hamstrings"
+      ],
+      "secondary_muscles": [
+        "glutes"
+      ],
+      "movement_family": "hinge",
+      "compatible_roles": [
+        "primary_hinge",
+        "secondary_hinge"
+      ],
+      "equipment": [
+        "smith_machine"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "high",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "high",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "high",
+      "pain_trigger_tags": [
+        "lower_back"
+      ],
+      "default_rep_range": "3-6",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "db_romanian_deadlift",
+      "name": "Dumbbell Romanian Deadlift",
+      "aliases": [
+        "db rdl"
+      ],
+      "primary_muscles": [
+        "hamstrings"
+      ],
+      "secondary_muscles": [
+        "glutes"
+      ],
+      "movement_family": "hinge",
+      "compatible_roles": [
+        "primary_hinge",
+        "secondary_hinge"
+      ],
+      "equipment": [
+        "dumbbell"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "high",
+      "pain_trigger_tags": [],
+      "default_rep_range": "3-6",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "conventional_deadlift",
+      "name": "Barbell Conventional Deadlift",
+      "aliases": [
+        "deadlift",
+        "conventional deadlift"
+      ],
+      "primary_muscles": [
+        "hamstrings",
+        "glutes"
+      ],
+      "secondary_muscles": [
+        "upper_back",
+        "traps",
+        "lower_back"
+      ],
+      "movement_family": "hinge",
+      "compatible_roles": [
+        "primary_hinge"
+      ],
+      "equipment": [
+        "barbell"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "high",
+      "setup_cost": "medium",
+      "skill_requirement": "medium",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [
+        "lower_back"
+      ],
+      "default_rep_range": "3-6",
+      "quality_tier": "secondary",
+      "notes": "High systemic fatigue; RDL often preferred for hypertrophy defaults."
+    },
+    {
+      "id": "seated_leg_curl",
+      "name": "Seated Leg Curl",
+      "aliases": [],
+      "primary_muscles": [
+        "hamstrings"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "leg_curl",
+      "compatible_roles": [
+        "hamstring_isolation"
+      ],
+      "equipment": [
+        "machine"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "high",
+      "loadability": "medium",
+      "progression_quality": "high",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "high",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "lying_leg_curl",
+      "name": "Lying Leg Curl",
+      "aliases": [
+        "leg curl",
+        "prone leg curl"
+      ],
+      "primary_muscles": [
+        "hamstrings"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "leg_curl",
+      "compatible_roles": [
+        "hamstring_isolation"
+      ],
+      "equipment": [
+        "machine"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "high",
+      "loadability": "medium",
+      "progression_quality": "high",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "single_leg_leg_curl",
+      "name": "Single-Leg Leg Curl",
+      "aliases": [],
+      "primary_muscles": [
+        "hamstrings"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "leg_curl",
+      "compatible_roles": [
+        "hamstring_isolation"
+      ],
+      "equipment": [
+        "machine"
+      ],
+      "movement_type": "isolation",
+      "unilateral": true,
+      "stability": "high",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "nordic_curl",
+      "name": "Nordic Curl",
+      "aliases": [],
+      "primary_muscles": [
+        "hamstrings"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "nordic",
+      "compatible_roles": [
+        "hamstring_isolation"
+      ],
+      "equipment": [
+        "bodyweight",
+        "bench"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "low",
+      "progression_quality": "low",
+      "fatigue_cost": "high",
+      "setup_cost": "medium",
+      "skill_requirement": "high",
+      "lengthened_bias": "high",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "niche",
+      "notes": "Niche eccentric option; not a default hypertrophy candidate."
+    },
+    {
+      "id": "back_extension",
+      "name": "Back Extension",
+      "aliases": [
+        "hyperextension"
+      ],
+      "primary_muscles": [
+        "hamstrings",
+        "glutes"
+      ],
+      "secondary_muscles": [
+        "lower_back"
+      ],
+      "movement_family": "hinge",
+      "compatible_roles": [
+        "secondary_hinge",
+        "hip_extension"
+      ],
+      "equipment": [
+        "machine"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "medium",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "good_morning",
+      "name": "Barbell Good Morning",
+      "aliases": [],
+      "primary_muscles": [
+        "hamstrings"
+      ],
+      "secondary_muscles": [
+        "glutes",
+        "lower_back"
+      ],
+      "movement_family": "hinge",
+      "compatible_roles": [
+        "secondary_hinge"
+      ],
+      "equipment": [
+        "barbell"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "high",
+      "setup_cost": "low",
+      "skill_requirement": "medium",
+      "lengthened_bias": "high",
+      "pain_trigger_tags": [
+        "lower_back"
+      ],
+      "default_rep_range": "6-8",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "cable_pull_through",
+      "name": "Cable Pull-Through",
+      "aliases": [],
+      "primary_muscles": [
+        "glutes",
+        "hamstrings"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "hinge",
+      "compatible_roles": [
+        "secondary_hinge",
+        "hip_extension"
+      ],
+      "equipment": [
+        "cable"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "high",
+      "progression_quality": "medium",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-8",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "standing_calf_raise",
+      "name": "Standing Calf Raise",
+      "aliases": [
+        "calf raise"
+      ],
+      "primary_muscles": [
+        "calves"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "calf_raise",
+      "compatible_roles": [
+        "calf_isolation"
+      ],
+      "equipment": [
+        "machine"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "high",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "seated_calf_raise",
+      "name": "Seated Calf Raise",
+      "aliases": [],
+      "primary_muscles": [
+        "calves"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "calf_raise",
+      "compatible_roles": [
+        "calf_isolation"
+      ],
+      "equipment": [
+        "machine"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "high",
+      "loadability": "medium",
+      "progression_quality": "high",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "calf_press",
+      "name": "Calf Press",
+      "aliases": [],
+      "primary_muscles": [
+        "calves"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "calf_raise",
+      "compatible_roles": [
+        "calf_isolation"
+      ],
+      "equipment": [
+        "machine"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "high",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "single_leg_calf_raise",
+      "name": "Single-Leg Calf Raise",
+      "aliases": [],
+      "primary_muscles": [
+        "calves"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "calf_raise",
+      "compatible_roles": [
+        "calf_isolation"
+      ],
+      "equipment": [
+        "machine",
+        "bodyweight"
+      ],
+      "movement_type": "isolation",
+      "unilateral": true,
+      "stability": "medium",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "smith_calf_raise",
+      "name": "Smith Calf Raise",
+      "aliases": [],
+      "primary_muscles": [
+        "calves"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "calf_raise",
+      "compatible_roles": [
+        "calf_isolation"
+      ],
+      "equipment": [
+        "smith_machine"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "high",
+      "loadability": "high",
+      "progression_quality": "high",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "cable_crunch",
+      "name": "Cable Crunch",
+      "aliases": [],
+      "primary_muscles": [
+        "abs"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "crunch",
+      "compatible_roles": [
+        "core_flexion"
+      ],
+      "equipment": [
+        "cable"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "medium",
+      "progression_quality": "high",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "machine_crunch",
+      "name": "Machine Crunch",
+      "aliases": [],
+      "primary_muscles": [
+        "abs"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "crunch",
+      "compatible_roles": [
+        "core_flexion"
+      ],
+      "equipment": [
+        "machine"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "high",
+      "loadability": "medium",
+      "progression_quality": "high",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "hanging_leg_raise",
+      "name": "Hanging Leg Raise",
+      "aliases": [],
+      "primary_muscles": [
+        "abs"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "leg_raise",
+      "compatible_roles": [
+        "core_flexion"
+      ],
+      "equipment": [
+        "pull_up_bar"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "low",
+      "progression_quality": "medium",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "medium",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "reverse_crunch",
+      "name": "Reverse Crunch",
+      "aliases": [],
+      "primary_muscles": [
+        "abs"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "crunch",
+      "compatible_roles": [
+        "core_flexion"
+      ],
+      "equipment": [
+        "bodyweight",
+        "bench"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "low",
+      "progression_quality": "low",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "ab_wheel_rollout",
+      "name": "Ab Wheel Rollout",
+      "aliases": [
+        "ab wheel"
+      ],
+      "primary_muscles": [
+        "abs"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "rollout",
+      "compatible_roles": [
+        "core_anti_extension"
+      ],
+      "equipment": [
+        "ab_wheel"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "low",
+      "progression_quality": "medium",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "medium",
+      "lengthened_bias": "high",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "stability_ball_rollout",
+      "name": "Stability Ball Rollout",
+      "aliases": [],
+      "primary_muscles": [
+        "abs"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "rollout",
+      "compatible_roles": [
+        "core_anti_extension"
+      ],
+      "equipment": [
+        "bodyweight"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "low",
+      "progression_quality": "low",
+      "fatigue_cost": "medium",
+      "setup_cost": "low",
+      "skill_requirement": "medium",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "dead_bug",
+      "name": "Dead Bug",
+      "aliases": [],
+      "primary_muscles": [
+        "abs"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "anti_extension",
+      "compatible_roles": [
+        "core_anti_extension"
+      ],
+      "equipment": [
+        "bodyweight"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "low",
+      "progression_quality": "low",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "secondary",
+      "notes": ""
+    },
+    {
+      "id": "plank",
+      "name": "Plank",
+      "aliases": [],
+      "primary_muscles": [
+        "abs"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "anti_extension",
+      "compatible_roles": [
+        "core_anti_extension"
+      ],
+      "equipment": [
+        "bodyweight"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "low",
+      "progression_quality": "low",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "niche",
+      "notes": ""
+    },
+    {
+      "id": "cable_anti_extension_press",
+      "name": "Cable Anti-Extension Press",
+      "aliases": [
+        "pallof press"
+      ],
+      "primary_muscles": [
+        "abs"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "anti_extension",
+      "compatible_roles": [
+        "core_anti_extension"
+      ],
+      "equipment": [
+        "cable"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "primary",
+      "notes": ""
+    },
+    {
+      "id": "decline_sit_up",
+      "name": "Decline Sit-Up",
+      "aliases": [],
+      "primary_muscles": [
+        "abs"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "crunch",
+      "compatible_roles": [
+        "core_flexion"
+      ],
+      "equipment": [
+        "bench",
+        "bodyweight"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "low",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [],
+      "default_rep_range": "6-10",
+      "quality_tier": "secondary",
+      "notes": ""
+    }
+  ]
+}
+
+
+3. FULL CONTENTS: apps/api/tests/test_program_agent_v2_exercise_catalog.py
+------------------------------------------------------------------------
+"""Program Agent V2 Step 3.5A — curated hypertrophy exercise library."""
+
+from __future__ import annotations
+
+import json
+import unittest
+from pathlib import Path
+
+from app.data import exercise_catalog as legacy_catalog
+from app.services import program_agent_v2_exercise_catalog as v2cat
+
+_ROOT = Path(__file__).resolve().parents[1]
+_JSON = _ROOT / "app" / "data" / "program_agent_v2_exercises.json"
+_AUDIT = Path(__file__).resolve().parent / "fixtures" / "program_agent_v2_legacy_exercise_audit.json"
+_LEGACY_FILE = _ROOT / "app" / "data" / "exercise_catalog.py"
+
+
+class ProgramAgentV2ExerciseCatalogTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        v2cat.reload_v2_exercise_catalog()
+
+    def test_json_loads_successfully(self):
+        raw = json.loads(_JSON.read_text(encoding="utf-8"))
+        self.assertIn("exercises", raw)
+        self.assertGreaterEqual(len(raw["exercises"]), 90)
+        self.assertLessEqual(len(raw["exercises"]), 140)
+
+    def test_every_record_validates(self):
+        catalog = v2cat.list_v2_exercises()
+        self.assertTrue(catalog)
+        self.assertEqual(v2cat.validate_v2_exercise_catalog(), [])
+
+    def test_ids_are_unique(self):
+        ids = [ex.id for ex in v2cat.list_v2_exercises()]
+        self.assertEqual(len(ids), len(set(ids)))
+
+    def test_names_are_unique(self):
+        names = [v2cat.normalize_name(ex.name) for ex in v2cat.list_v2_exercises()]
+        self.assertEqual(len(names), len(set(names)))
+
+    def test_aliases_are_normalized(self):
+        for ex in v2cat.list_v2_exercises():
+            seen = {v2cat.normalize_name(ex.name)}
+            for alias in ex.aliases:
+                key = v2cat.normalize_name(alias)
+                self.assertTrue(key, ex.id)
+                self.assertNotIn(key, seen)
+                seen.add(key)
+
+    def test_every_exercise_has_compatible_roles(self):
+        for ex in v2cat.list_v2_exercises():
+            self.assertGreaterEqual(len(ex.compatible_roles), 1, ex.id)
+            for role in ex.compatible_roles:
+                self.assertIn(role, v2cat.V2_ROLE_IDS)
+
+    def test_every_role_has_at_least_three_exercises(self):
+        for role in sorted(v2cat.V2_ROLE_IDS):
+            candidates = v2cat.list_v2_exercises_for_role(role)
+            self.assertGreaterEqual(len(candidates), 3, role)
+
+    def test_every_equipment_value_recognized(self):
+        for ex in v2cat.list_v2_exercises():
+            for tok in ex.equipment:
+                self.assertIn(tok, v2cat.V2_EQUIPMENT_TOKENS, f"{ex.id}:{tok}")
+
+    def test_rep_ranges_follow_jacob_protocol(self):
+        allowed = {r.value for r in v2cat.JacobRepRange}
+        for ex in v2cat.list_v2_exercises():
+            self.assertIn(ex.default_rep_range.value, allowed, ex.id)
+            if ex.movement_type == v2cat.MovementType.ISOLATION:
+                self.assertNotEqual(ex.default_rep_range, v2cat.JacobRepRange.COMPOUND, ex.id)
+            if set(ex.compatible_roles) & v2cat.PRIMARY_COMPOUND_ROLES:
+                self.assertEqual(ex.default_rep_range, v2cat.JacobRepRange.COMPOUND, ex.id)
+
+    def test_primary_tier_progression_quality(self):
+        for ex in v2cat.list_v2_exercises():
+            if ex.quality_tier == v2cat.QualityTier.PRIMARY:
+                self.assertNotEqual(
+                    ex.progression_quality, v2cat.ProgressionQuality.LOW, ex.id
+                )
+
+    def test_primary_tier_not_high_skill(self):
+        for ex in v2cat.list_v2_exercises():
+            if ex.quality_tier == v2cat.QualityTier.PRIMARY:
+                self.assertNotEqual(
+                    ex.skill_requirement, v2cat.SkillRequirement.HIGH, ex.id
+                )
+
+    def test_catalog_is_json_serializable(self):
+        payload = [ex.model_dump(mode="json") for ex in v2cat.list_v2_exercises()]
+        encoded = json.dumps(payload)
+        self.assertIsInstance(encoded, str)
+        self.assertIn("chest_supported_machine_row", encoded)
+
+    def test_registry_cannot_be_mutated_globally(self):
+        before = v2cat.list_v2_exercises()
+        first_id = before[0].id
+        mutable = list(before)
+        mutable.clear()
+        after = v2cat.list_v2_exercises()
+        self.assertEqual(len(after), len(before))
+        self.assertEqual(after[0].id, first_id)
+        with self.assertRaises(Exception):
+            after[0].id = "mutated"  # type: ignore[misc]
+
+    def test_unknown_exercise_id_raises(self):
+        with self.assertRaises(KeyError):
+            v2cat.get_v2_exercise("definitely_not_a_real_exercise")
+
+    def test_role_filtering_works(self):
+        rows = v2cat.list_v2_exercises_for_role("lateral_delt_isolation")
+        self.assertGreaterEqual(len(rows), 3)
+        self.assertTrue(all("lateral_delt_isolation" in ex.compatible_roles for ex in rows))
+        with self.assertRaises(ValueError):
+            v2cat.list_v2_exercises_for_role("not_a_role")
+
+    def test_equipment_filtering_works(self):
+        cable_only = v2cat.list_v2_exercises_for_equipment(["cable"])
+        self.assertTrue(cable_only)
+        self.assertTrue(all(set(ex.equipment).issubset({"cable"}) for ex in cable_only))
+        full = v2cat.list_v2_exercises_for_equipment(["full_commercial_gym"])
+        self.assertGreater(len(full), len(cable_only))
+
+    def test_single_arm_overhead_cable_triceps_extension_exists(self):
+        ex = v2cat.get_v2_exercise("single_arm_overhead_cable_extension")
+        self.assertIn("triceps", ex.primary_muscles)
+        self.assertIn("triceps_overhead_isolation", ex.compatible_roles)
+
+    def test_single_arm_cable_pushdown_exists(self):
+        ex = v2cat.get_v2_exercise("single_arm_cable_pushdown")
+        self.assertIn("triceps_pressdown_isolation", ex.compatible_roles)
+
+    def test_bayesian_cable_curl_exists(self):
+        ex = v2cat.get_v2_exercise("bayesian_cable_curl")
+        self.assertIn("biceps_supinated_isolation", ex.compatible_roles)
+
+    def test_chest_supported_machine_row_exists(self):
+        ex = v2cat.get_v2_exercise("chest_supported_machine_row")
+        self.assertIn("primary_horizontal_pull", ex.compatible_roles)
+
+    def test_machine_lateral_raise_exists(self):
+        ex = v2cat.get_v2_exercise("machine_lateral_raise")
+        self.assertIn("lateral_delt_isolation", ex.compatible_roles)
+
+    def test_hack_squat_and_pendulum_squat_exist(self):
+        self.assertEqual(v2cat.get_v2_exercise("hack_squat").id, "hack_squat")
+        self.assertEqual(v2cat.get_v2_exercise("pendulum_squat").id, "pendulum_squat")
+
+    def test_handstand_push_up_does_not_exist(self):
+        ids = {ex.id for ex in v2cat.list_v2_exercises()}
+        self.assertNotIn("handstand_push_up", ids)
+        for ex in v2cat.list_v2_exercises():
+            self.assertNotIn("handstand", v2cat.normalize_name(ex.name))
+
+    def test_legacy_catalog_remains_unchanged(self):
+        # File content fingerprint of the live catalog module data section.
+        text = _LEGACY_FILE.read_text(encoding="utf-8")
+        self.assertIn('ExerciseEntry("bb_bench_press"', text)
+        self.assertIn('ExerciseEntry("push_up"', text)
+        # Runtime catalog still serves the legacy 72-entry set.
+        legacy = legacy_catalog.get_catalog()
+        self.assertEqual(len(legacy), 72)
+        self.assertIsNotNone(legacy_catalog.get_by_id("bb_bench_press"))
+        self.assertIsNotNone(legacy_catalog.get_by_id("push_up"))
+        # V2 module must not re-export or replace the legacy catalog object.
+        self.assertIsNot(v2cat.list_v2_exercises(), legacy)
+
+    def test_audit_covers_every_legacy_entry_exactly_once(self):
+        audit = json.loads(_AUDIT.read_text(encoding="utf-8"))
+        entries = audit["entries"]
+        legacy_ids = [e.id for e in legacy_catalog.get_catalog()]
+        audit_ids = [row["legacy_id"] for row in entries]
+        self.assertEqual(sorted(audit_ids), sorted(legacy_ids))
+        self.assertEqual(len(audit_ids), len(set(audit_ids)))
+        self.assertEqual(len(audit_ids), 72)
+        allowed = {"keep", "rename", "replace", "omit_from_v2"}
+        for row in entries:
+            self.assertIn(row["recommendation"], allowed)
+            self.assertTrue(row["reason"])
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+4. FULL CONTENTS: apps/api/tests/fixtures/program_agent_v2_legacy_exercise_audit.json
+------------------------------------------------------------------------
+{
+  "version": "2026-07-17",
+  "description": "Legacy exercise_catalog.py \u2192 V2 hypertrophy library audit. Legacy catalog unchanged.",
+  "legacy_count": 72,
+  "entries": [
+    {
+      "legacy_id": "bb_bench_press",
+      "legacy_name": "Barbell Bench Press",
+      "recommendation": "keep",
+      "proposed_v2_id": "bb_bench_press",
+      "reason": "Core hypertrophy horizontal press."
+    },
+    {
+      "legacy_id": "db_bench_press",
+      "legacy_name": "Dumbbell Bench Press",
+      "recommendation": "keep",
+      "proposed_v2_id": "db_bench_press",
+      "reason": "Stable dumbbell press retained."
+    },
+    {
+      "legacy_id": "incline_bb_press",
+      "legacy_name": "Incline Barbell Press",
+      "recommendation": "keep",
+      "proposed_v2_id": "incline_bb_press",
+      "reason": "Retained as secondary incline option."
+    },
+    {
+      "legacy_id": "incline_db_press",
+      "legacy_name": "Incline Dumbbell Press",
+      "recommendation": "keep",
+      "proposed_v2_id": "incline_db_press",
+      "reason": "High-value incline press."
+    },
+    {
+      "legacy_id": "decline_db_press",
+      "legacy_name": "Decline Dumbbell Press",
+      "recommendation": "omit_from_v2",
+      "proposed_v2_id": null,
+      "reason": "Redundant with flat/incline pressing for default hypertrophy templates."
+    },
+    {
+      "legacy_id": "smith_bench_press",
+      "legacy_name": "Smith Machine Bench Press",
+      "recommendation": "rename",
+      "proposed_v2_id": "smith_bench_press",
+      "reason": "Kept with shorter V2 display name."
+    },
+    {
+      "legacy_id": "smith_incline_bench_press",
+      "legacy_name": "Smith Machine Incline Bench Press",
+      "recommendation": "rename",
+      "proposed_v2_id": "incline_smith_press",
+      "reason": "Renamed to incline_smith_press for consistency."
+    },
+    {
+      "legacy_id": "smith_squat",
+      "legacy_name": "Smith Machine Squat",
+      "recommendation": "rename",
+      "proposed_v2_id": "smith_squat",
+      "reason": "Retained as stable squat option."
+    },
+    {
+      "legacy_id": "smith_shoulder_press",
+      "legacy_name": "Smith Machine Shoulder Press",
+      "recommendation": "rename",
+      "proposed_v2_id": "smith_shoulder_press",
+      "reason": "Retained as stable vertical press."
+    },
+    {
+      "legacy_id": "smith_bent_over_row",
+      "legacy_name": "Smith Machine Bent-Over Row",
+      "recommendation": "rename",
+      "proposed_v2_id": "smith_bent_over_row",
+      "reason": "Retained as secondary horizontal pull."
+    },
+    {
+      "legacy_id": "single_arm_db_row",
+      "legacy_name": "Single-Arm Dumbbell Row",
+      "recommendation": "keep",
+      "proposed_v2_id": "single_arm_db_row",
+      "reason": "Useful unilateral row."
+    },
+    {
+      "legacy_id": "single_arm_lateral_raise",
+      "legacy_name": "Single-Arm Lateral Raise",
+      "recommendation": "replace",
+      "proposed_v2_id": "cable_lateral_raise",
+      "reason": "Prefer cable/machine laterals for progression; DB single-arm raise omitted as default."
+    },
+    {
+      "legacy_id": "db_fly",
+      "legacy_name": "Dumbbell Fly",
+      "recommendation": "omit_from_v2",
+      "proposed_v2_id": null,
+      "reason": "Inferior progression/stability vs cable fly and pec deck for defaults."
+    },
+    {
+      "legacy_id": "cable_fly",
+      "legacy_name": "Cable Fly",
+      "recommendation": "keep",
+      "proposed_v2_id": "cable_fly",
+      "reason": "Primary chest isolation."
+    },
+    {
+      "legacy_id": "pec_deck",
+      "legacy_name": "Pec Deck",
+      "recommendation": "keep",
+      "proposed_v2_id": "pec_deck",
+      "reason": "Stable machine chest isolation."
+    },
+    {
+      "legacy_id": "machine_chest_press",
+      "legacy_name": "Machine Chest Press",
+      "recommendation": "keep",
+      "proposed_v2_id": "machine_chest_press",
+      "reason": "High-value machine press."
+    },
+    {
+      "legacy_id": "push_up",
+      "legacy_name": "Push-Up",
+      "recommendation": "omit_from_v2",
+      "proposed_v2_id": null,
+      "reason": "Bodyweight default not preferred for full-gym hypertrophy programming."
+    },
+    {
+      "legacy_id": "chest_dip",
+      "legacy_name": "Chest Dip",
+      "recommendation": "replace",
+      "proposed_v2_id": "assisted_chest_dip",
+      "reason": "Prefer assisted/weighted machine-friendly dip variants."
+    },
+    {
+      "legacy_id": "deadlift",
+      "legacy_name": "Barbell Deadlift",
+      "recommendation": "rename",
+      "proposed_v2_id": "conventional_deadlift",
+      "reason": "Renamed; demoted from default hinge vs RDL."
+    },
+    {
+      "legacy_id": "romanian_deadlift",
+      "legacy_name": "Romanian Deadlift",
+      "recommendation": "rename",
+      "proposed_v2_id": "romanian_deadlift",
+      "reason": "Primary hinge for hypertrophy."
+    },
+    {
+      "legacy_id": "bent_over_row",
+      "legacy_name": "Bent-Over Barbell Row",
+      "recommendation": "rename",
+      "proposed_v2_id": "bb_bent_over_row",
+      "reason": "Retained but secondary to chest-supported rows."
+    },
+    {
+      "legacy_id": "db_row",
+      "legacy_name": "Dumbbell Row",
+      "recommendation": "replace",
+      "proposed_v2_id": "single_arm_db_row",
+      "reason": "Merged into single-arm dumbbell row entry."
+    },
+    {
+      "legacy_id": "seated_cable_row",
+      "legacy_name": "Seated Cable Row",
+      "recommendation": "keep",
+      "proposed_v2_id": "seated_cable_row",
+      "reason": "Primary horizontal pull."
+    },
+    {
+      "legacy_id": "lat_pulldown",
+      "legacy_name": "Lat Pulldown",
+      "recommendation": "replace",
+      "proposed_v2_id": "wide_grip_pulldown",
+      "reason": "Split into grip-specific pulldown variants."
+    },
+    {
+      "legacy_id": "pull_up",
+      "legacy_name": "Pull-Up",
+      "recommendation": "replace",
+      "proposed_v2_id": "assisted_pull_up",
+      "reason": "Skill/bodyweight default replaced by assisted machine pull-up."
+    },
+    {
+      "legacy_id": "chin_up",
+      "legacy_name": "Chin-Up",
+      "recommendation": "omit_from_v2",
+      "proposed_v2_id": null,
+      "reason": "Redundant with assisted pull-up / pulldown options for defaults."
+    },
+    {
+      "legacy_id": "t_bar_row",
+      "legacy_name": "T-Bar Row",
+      "recommendation": "keep",
+      "proposed_v2_id": "t_bar_row",
+      "reason": "Secondary horizontal pull."
+    },
+    {
+      "legacy_id": "face_pull",
+      "legacy_name": "Face Pull",
+      "recommendation": "keep",
+      "proposed_v2_id": "face_pull",
+      "reason": "Rear-delt / upper-back accessory."
+    },
+    {
+      "legacy_id": "back_extension",
+      "legacy_name": "Back Extension",
+      "recommendation": "keep",
+      "proposed_v2_id": "back_extension",
+      "reason": "Secondary hinge/hip extension option."
+    },
+    {
+      "legacy_id": "barbell_shrug",
+      "legacy_name": "Barbell Shrug",
+      "recommendation": "keep",
+      "proposed_v2_id": "barbell_shrug",
+      "reason": "Trap isolation."
+    },
+    {
+      "legacy_id": "overhead_press",
+      "legacy_name": "Overhead Press",
+      "recommendation": "replace",
+      "proposed_v2_id": "seated_bb_overhead_press",
+      "reason": "Seated/machine/Smith preferred over standing OHP default."
+    },
+    {
+      "legacy_id": "db_shoulder_press",
+      "legacy_name": "Dumbbell Shoulder Press",
+      "recommendation": "keep",
+      "proposed_v2_id": "db_shoulder_press",
+      "reason": "Primary vertical press option."
+    },
+    {
+      "legacy_id": "arnold_press",
+      "legacy_name": "Arnold Press",
+      "recommendation": "omit_from_v2",
+      "proposed_v2_id": null,
+      "reason": "Novelty rotation pattern; redundant with standard DB press."
+    },
+    {
+      "legacy_id": "lateral_raise",
+      "legacy_name": "Lateral Raise",
+      "recommendation": "rename",
+      "proposed_v2_id": "db_lateral_raise",
+      "reason": "Retained as secondary; cables/machines preferred."
+    },
+    {
+      "legacy_id": "front_raise",
+      "legacy_name": "Front Raise",
+      "recommendation": "omit_from_v2",
+      "proposed_v2_id": null,
+      "reason": "Front delts usually covered by pressing; poor default isolation choice."
+    },
+    {
+      "legacy_id": "rear_delt_fly",
+      "legacy_name": "Rear Delt Fly",
+      "recommendation": "rename",
+      "proposed_v2_id": "db_rear_delt_fly",
+      "reason": "Retained as secondary behind machine/cable options."
+    },
+    {
+      "legacy_id": "cable_lateral_raise",
+      "legacy_name": "Cable Lateral Raise",
+      "recommendation": "keep",
+      "proposed_v2_id": "cable_lateral_raise",
+      "reason": "Primary lateral delt isolation."
+    },
+    {
+      "legacy_id": "upright_row",
+      "legacy_name": "Upright Row",
+      "recommendation": "omit_from_v2",
+      "proposed_v2_id": null,
+      "reason": "Shoulder-impingement risk and redundant with laterals/shrugs."
+    },
+    {
+      "legacy_id": "machine_shoulder_press",
+      "legacy_name": "Machine Shoulder Press",
+      "recommendation": "keep",
+      "proposed_v2_id": "machine_shoulder_press",
+      "reason": "Primary vertical press."
+    },
+    {
+      "legacy_id": "barbell_curl",
+      "legacy_name": "Barbell Curl",
+      "recommendation": "replace",
+      "proposed_v2_id": "ez_bar_curl",
+      "reason": "EZ-bar preferred for wrist comfort."
+    },
+    {
+      "legacy_id": "db_curl",
+      "legacy_name": "Dumbbell Curl",
+      "recommendation": "keep",
+      "proposed_v2_id": "db_curl",
+      "reason": "Secondary biceps option."
+    },
+    {
+      "legacy_id": "hammer_curl",
+      "legacy_name": "Hammer Curl",
+      "recommendation": "keep",
+      "proposed_v2_id": "hammer_curl",
+      "reason": "Neutral-grip arm isolation."
+    },
+    {
+      "legacy_id": "preacher_curl",
+      "legacy_name": "Preacher Curl",
+      "recommendation": "replace",
+      "proposed_v2_id": "machine_preacher_curl",
+      "reason": "Machine/single-arm preacher preferred for stability."
+    },
+    {
+      "legacy_id": "concentration_curl",
+      "legacy_name": "Concentration Curl",
+      "recommendation": "omit_from_v2",
+      "proposed_v2_id": null,
+      "reason": "Redundant with preacher/incline lengthened options."
+    },
+    {
+      "legacy_id": "cable_curl",
+      "legacy_name": "Cable Curl",
+      "recommendation": "keep",
+      "proposed_v2_id": "cable_curl",
+      "reason": "Useful cable biceps option."
+    },
+    {
+      "legacy_id": "tricep_pushdown",
+      "legacy_name": "Tricep Pushdown",
+      "recommendation": "rename",
+      "proposed_v2_id": "straight_bar_pushdown",
+      "reason": "Split into attachment-specific pushdowns."
+    },
+    {
+      "legacy_id": "overhead_tricep_extension",
+      "legacy_name": "Overhead Tricep Extension",
+      "recommendation": "replace",
+      "proposed_v2_id": "single_arm_overhead_cable_extension",
+      "reason": "Prefer cable overhead variants with clearer resistance profiles."
+    },
+    {
+      "legacy_id": "skull_crusher",
+      "legacy_name": "Skull Crusher",
+      "recommendation": "keep",
+      "proposed_v2_id": "skull_crusher",
+      "reason": "Secondary lengthened triceps option."
+    },
+    {
+      "legacy_id": "tricep_dip",
+      "legacy_name": "Tricep Dip",
+      "recommendation": "replace",
+      "proposed_v2_id": "assisted_tricep_dip",
+      "reason": "Assisted/machine dip preferred as default."
+    },
+    {
+      "legacy_id": "tricep_kickback",
+      "legacy_name": "Tricep Kickback",
+      "recommendation": "omit_from_v2",
+      "proposed_v2_id": null,
+      "reason": "Poor loadability and progression quality."
+    },
+    {
+      "legacy_id": "close_grip_bench",
+      "legacy_name": "Close-Grip Bench Press",
+      "recommendation": "replace",
+      "proposed_v2_id": "close_grip_smith_press",
+      "reason": "Smith close-grip preferred for stability as default."
+    },
+    {
+      "legacy_id": "back_squat",
+      "legacy_name": "Barbell Back Squat",
+      "recommendation": "keep",
+      "proposed_v2_id": "back_squat",
+      "reason": "Primary squat pattern."
+    },
+    {
+      "legacy_id": "front_squat",
+      "legacy_name": "Front Squat",
+      "recommendation": "keep",
+      "proposed_v2_id": "front_squat",
+      "reason": "Quad-biased squat option."
+    },
+    {
+      "legacy_id": "leg_press",
+      "legacy_name": "Leg Press",
+      "recommendation": "keep",
+      "proposed_v2_id": "leg_press",
+      "reason": "High-value machine squat pattern."
+    },
+    {
+      "legacy_id": "hack_squat",
+      "legacy_name": "Hack Squat",
+      "recommendation": "keep",
+      "proposed_v2_id": "hack_squat",
+      "reason": "High-value machine squat."
+    },
+    {
+      "legacy_id": "goblet_squat",
+      "legacy_name": "Goblet Squat",
+      "recommendation": "keep",
+      "proposed_v2_id": "goblet_squat",
+      "reason": "Secondary squat for lighter/home contexts."
+    },
+    {
+      "legacy_id": "bulgarian_split_squat",
+      "legacy_name": "Bulgarian Split Squat",
+      "recommendation": "keep",
+      "proposed_v2_id": "bulgarian_split_squat",
+      "reason": "Primary single-leg knee-dominant."
+    },
+    {
+      "legacy_id": "walking_lunge",
+      "legacy_name": "Walking Lunge",
+      "recommendation": "rename",
+      "proposed_v2_id": "walking_lunge_db",
+      "reason": "Retained as secondary single-leg option."
+    },
+    {
+      "legacy_id": "leg_extension",
+      "legacy_name": "Leg Extension",
+      "recommendation": "keep",
+      "proposed_v2_id": "leg_extension",
+      "reason": "Primary quad isolation."
+    },
+    {
+      "legacy_id": "leg_curl",
+      "legacy_name": "Leg Curl",
+      "recommendation": "replace",
+      "proposed_v2_id": "lying_leg_curl",
+      "reason": "Split into seated/lying/single-leg curl variants."
+    },
+    {
+      "legacy_id": "nordic_curl",
+      "legacy_name": "Nordic Curl",
+      "recommendation": "keep",
+      "proposed_v2_id": "nordic_curl",
+      "reason": "Kept as niche, not default."
+    },
+    {
+      "legacy_id": "hip_thrust",
+      "legacy_name": "Hip Thrust",
+      "recommendation": "rename",
+      "proposed_v2_id": "hip_thrust",
+      "reason": "Primary hip extension."
+    },
+    {
+      "legacy_id": "calf_raise",
+      "legacy_name": "Calf Raise",
+      "recommendation": "replace",
+      "proposed_v2_id": "standing_calf_raise",
+      "reason": "Split into standing/seated/press variants."
+    },
+    {
+      "legacy_id": "hip_adduction",
+      "legacy_name": "Hip Adduction",
+      "recommendation": "rename",
+      "proposed_v2_id": "hip_adduction_machine",
+      "reason": "Retained machine adduction."
+    },
+    {
+      "legacy_id": "hip_abduction",
+      "legacy_name": "Hip Abduction",
+      "recommendation": "rename",
+      "proposed_v2_id": "hip_abduction_machine",
+      "reason": "Retained machine abduction."
+    },
+    {
+      "legacy_id": "step_up",
+      "legacy_name": "Step-Up",
+      "recommendation": "keep",
+      "proposed_v2_id": "step_up",
+      "reason": "Secondary single-leg option."
+    },
+    {
+      "legacy_id": "plank",
+      "legacy_name": "Plank",
+      "recommendation": "keep",
+      "proposed_v2_id": "plank",
+      "reason": "Kept as niche anti-extension."
+    },
+    {
+      "legacy_id": "hanging_leg_raise",
+      "legacy_name": "Hanging Leg Raise",
+      "recommendation": "keep",
+      "proposed_v2_id": "hanging_leg_raise",
+      "reason": "Secondary core flexion."
+    },
+    {
+      "legacy_id": "cable_crunch",
+      "legacy_name": "Cable Crunch",
+      "recommendation": "keep",
+      "proposed_v2_id": "cable_crunch",
+      "reason": "Primary loadable core flexion."
+    },
+    {
+      "legacy_id": "crunch",
+      "legacy_name": "Crunch",
+      "recommendation": "omit_from_v2",
+      "proposed_v2_id": null,
+      "reason": "Bodyweight crunch inferior to cable/machine crunch for progressive overload."
+    },
+    {
+      "legacy_id": "russian_twist",
+      "legacy_name": "Russian Twist",
+      "recommendation": "omit_from_v2",
+      "proposed_v2_id": null,
+      "reason": "Rotation/conditioning oriented; not a default hypertrophy core slot."
+    },
+    {
+      "legacy_id": "ab_wheel",
+      "legacy_name": "Ab Wheel Rollout",
+      "recommendation": "rename",
+      "proposed_v2_id": "ab_wheel_rollout",
+      "reason": "Retained anti-extension option."
+    }
+  ]
+}
+
+
+5. PYTEST — V2 exercise catalog
+------------------------------------------------------------------------
+$ pytest apps/api/tests/test_program_agent_v2_exercise_catalog.py -q
+.........................                                                [100%]
+25 passed in 0.07s
+
+
+6. PYTEST — legacy exercise catalog tests
+------------------------------------------------------------------------
+$ pytest apps/api/tests/test_exercise_catalog.py apps/api/tests/test_exercise_catalog_db.py -q
+...................................                                      [100%]
+35 passed in 0.49s
+
+
+7. GENERATED SUMMARY
+------------------------------------------------------------------------
+total_v2_exercise_count: 121
+
+counts_by_primary_muscle:
+  lats: 16
+  quads: 15
+  chest: 13
+  hamstrings: 11
+  triceps: 11
+  abs: 10
+  upper_back: 10
+  biceps: 7
+  glutes: 7
+  calves: 5
+  lateral_delts: 5
+  brachioradialis: 4
+  front_delts: 4
+  rear_delts: 4
+  traps: 4
+  abductors: 3
+  adductors: 3
+  brachialis: 3
+
+counts_by_compatible_role:
+  biceps_neutral_isolation: 4
+  biceps_supinated_isolation: 7
+  calf_isolation: 5
+  chest_isolation: 3
+  core_anti_extension: 5
+  core_flexion: 5
+  hamstring_isolation: 4
+  hip_abduction_isolation: 3
+  hip_adduction_isolation: 3
+  hip_extension: 6
+  lateral_delt_isolation: 5
+  primary_hinge: 4
+  primary_horizontal_press: 5
+  primary_horizontal_pull: 4
+  primary_squat: 6
+  primary_vertical_press: 3
+  primary_vertical_pull: 3
+  quad_isolation: 3
+  rear_delt_isolation: 4
+  secondary_hinge: 6
+  secondary_horizontal_press: 12
+  secondary_horizontal_pull: 10
+  secondary_squat: 8
+  secondary_vertical_press: 4
+  secondary_vertical_pull: 7
+  single_leg_knee_dominant: 4
+  trap_isolation: 4
+  triceps_overhead_isolation: 4
+  triceps_pressdown_isolation: 6
+
+counts_by_quality_tier:
+  niche: 5
+  primary: 65
+  secondary: 51
+
+roles_with_fewer_than_5_candidates:
+  biceps_neutral_isolation: 4
+  chest_isolation: 3
+  hamstring_isolation: 4
+  hip_abduction_isolation: 3
+  hip_adduction_isolation: 3
+  primary_hinge: 4
+  primary_horizontal_pull: 4
+  primary_vertical_press: 3
+  primary_vertical_pull: 3
+  quad_isolation: 3
+  rear_delt_isolation: 4
+  secondary_vertical_press: 4
+  single_leg_knee_dominant: 4
+  trap_isolation: 4
+  triceps_overhead_isolation: 4
+
+roles_with_fewer_than_3_primary_tier_candidates:
+  chest_isolation: 2
+  core_anti_extension: 2
+  core_flexion: 2
+  hip_abduction_isolation: 1
+  hip_adduction_isolation: 1
+  hip_extension: 1
+  primary_vertical_pull: 2
+  quad_isolation: 1
+  single_leg_knee_dominant: 2
+  triceps_overhead_isolation: 2
+
+legacy_audit_recommendation_counts:
+  keep: 32
+  rename: 16
+  replace: 13
+  omit_from_v2: 11
+  total: 72
+
+
+8. GIT DIFF --STAT (Step 3.5 files)
+------------------------------------------------------------------------
+### Tracked Step 3.5-related changes (if any)
+
+### Untracked Step 3.5 files (new-file status)
+?? apps/api/app/data/program_agent_v2_exercises.json
+?? apps/api/app/services/program_agent_v2_exercise_catalog.py
+?? apps/api/scripts/_gen_v2_exercise_catalog.py
+?? apps/api/tests/fixtures/program_agent_v2_legacy_exercise_audit.json
+?? apps/api/tests/test_program_agent_v2_exercise_catalog.py
+
+### New-file diff stats (lines added via --no-index /dev/null)
+ .../services/program_agent_v2_exercise_catalog.py  | 545 +++++++++++++++++++++
+ 1 file changed, 545 insertions(+)
+ .../api/app/data/program_agent_v2_exercises.json   | 3937 ++++++++++++++++++++
+ 1 file changed, 3937 insertions(+)
+ .../test_program_agent_v2_exercise_catalog.py      | 184 +++++++++++++++++++++
+ 1 file changed, 184 insertions(+)
+ .../program_agent_v2_legacy_exercise_audit.json    | 511 +++++++++++++++++++++
+ 1 file changed, 511 insertions(+)
+ .../api/scripts/_gen_v2_exercise_catalog.py        | 805 +++++++++++++++++++++
+ 1 file changed, 805 insertions(+)

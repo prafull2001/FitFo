@@ -21,6 +21,7 @@ from app.routers import (
     admin_notifications,
     admin_pipeline,
     admin_power_users,
+    admin_program_agent_v2,
     admin_referrals,
     admin_sms,
     admin_vc_outreach,
@@ -33,6 +34,8 @@ from app.routers import (
     coaching_migrations,
     coaching_live,
     coaching_private_calls,
+    coaching_program_agent_v2,
+    coaching_program_agent_v2_memory,
     coaching_public,
     coaching_referral,
     admin_user_recovery,
@@ -181,6 +184,9 @@ app.include_router(coaching_client.router)
 app.include_router(coaching_client_chat.router)
 app.include_router(coaching_live.router)
 app.include_router(coaching_private_calls.router)
+app.include_router(coaching_program_agent_v2.router)
+app.include_router(coaching_program_agent_v2.client_router)
+app.include_router(coaching_program_agent_v2_memory.router)
 app.include_router(creator_workouts.router)
 app.include_router(lift_history.router)
 app.include_router(leaderboard.router)
@@ -202,6 +208,7 @@ app.include_router(admin_user_recovery.router)
 app.include_router(admin_user_streak.router)
 app.include_router(admin_user_subscription.router)
 app.include_router(admin_users.router)
+app.include_router(admin_program_agent_v2.router)
 app.include_router(admin_audience.router)
 app.include_router(admin_power_users.router)
 app.include_router(admin_codes.router)

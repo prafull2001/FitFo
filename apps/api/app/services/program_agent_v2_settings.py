@@ -1,0 +1,41 @@
+"""Program Agent V2 feature flags — read from environment with safe defaults."""
+
+from __future__ import annotations
+
+import os
+
+_MEMORY_FLAG = "PROGRAM_AGENT_V2_MEMORY_ENABLED"
+_LIFECYCLE_FLAG = "PROGRAM_AGENT_V2_LIFECYCLE_ENABLED"
+_GENERATION_FLAG = "PROGRAM_AGENT_V2_NEXT_WEEK_GENERATION_ENABLED"
+
+
+def _truthy(raw: str | None) -> bool:
+    return (raw or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def memory_enabled_from_settings() -> bool:
+    return _truthy(os.environ.get(_MEMORY_FLAG))
+
+
+def lifecycle_enabled_from_settings() -> bool:
+    return _truthy(os.environ.get(_LIFECYCLE_FLAG))
+
+
+def next_week_generation_enabled_from_settings() -> bool:
+    return _truthy(os.environ.get(_GENERATION_FLAG))
+
+
+def resolve_lifecycle_db_url() -> str | None:
+    for key in ("SUPABASE_DB_URL", "DATABASE_URL", "POSTGRES_URL"):
+        value = (os.environ.get(key) or "").strip()
+        if value:
+            return value
+    return None
+
+
+__all__ = [
+    "lifecycle_enabled_from_settings",
+    "memory_enabled_from_settings",
+    "next_week_generation_enabled_from_settings",
+    "resolve_lifecycle_db_url",
+]

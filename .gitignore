@@ -25,7 +25,9 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.venv
 .venv/
+venv
 venv/
 
 # build outputs (generic)

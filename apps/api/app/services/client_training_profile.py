@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Mapping, Optional
+from typing import Any, Mapping, Optional, Sequence
 
 # Canonical enum values (see spec). Inputs are normalized to these.
 _GOALS = {
@@ -48,6 +48,11 @@ PROFILE_EXTRA_KEYS: tuple[str, ...] = (
     # Preference fields the dynamic program builder reads.
     "preferred_exercises", "disliked_exercises", "body_focus_areas",
     "motivation", "goal_detail",
+    # Program Agent V2 intake enrichment (optional; legacy intakes omit these).
+    "pain_severity_score", "pain_triggers", "pain_trend",
+    "split_change_preference",
+    "consecutive_days_ok", "day_time_limits", "most_reliable_days",
+    "recent_working_sets",
 )
 
 _CONSISTENCY_VALUES = {
@@ -55,6 +60,48 @@ _CONSISTENCY_VALUES = {
     "five_plus_per_week", "inconsistent_restart",
 }
 PAIN_SEVERITY_VALUES = ("mild", "moderate", "severe")
+PAIN_TREND_VALUES = frozenset({"improving", "stable", "worsening"})
+PAIN_TRIGGER_VALUES = frozenset({
+    "squatting_deep_knee_bend",
+    "lunging",
+    "hip_hinging",
+    "running_or_jumping",
+    "horizontal_pressing",
+    "overhead_pressing",
+    "pulling",
+    "curls_or_extensions",
+    "other",
+})
+_PAIN_TRIGGER_ALIASES = {
+    "squatting": "squatting_deep_knee_bend",
+    "squatting_/_deep_knee_bend": "squatting_deep_knee_bend",
+    "deep_knee_bend": "squatting_deep_knee_bend",
+    "lunge": "lunging",
+    "hip_hinge": "hip_hinging",
+    "hinging": "hip_hinging",
+    "running": "running_or_jumping",
+    "jumping": "running_or_jumping",
+    "running_/_jumping": "running_or_jumping",
+    "horizontal_press": "horizontal_pressing",
+    "overhead_press": "overhead_pressing",
+    "pull": "pulling",
+    "curls": "curls_or_extensions",
+    "extensions": "curls_or_extensions",
+    "curls_/_extensions": "curls_or_extensions",
+}
+SPLIT_CHANGE_PREFERENCE_VALUES = frozenset({
+    "no_current_split", "keep_exactly", "improve_structure", "replace_completely",
+})
+_WEEKDAY_SLUGS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+_WEEKDAY_ALIASES = {
+    "monday": "mon", "mon": "mon",
+    "tuesday": "tue", "tue": "tue",
+    "wednesday": "wed", "wed": "wed",
+    "thursday": "thu", "thu": "thu",
+    "friday": "fri", "fri": "fri",
+    "saturday": "sat", "sat": "sat",
+    "sunday": "sun", "sun": "sun",
+}
 
 
 @dataclass
@@ -117,6 +164,341 @@ def _normalize_pain_severity(raw: object, pain_flags: tuple[str, ...]) -> dict:
         f, s = _norm(flag), _norm(severity)
         if f in pain_flags and s in PAIN_SEVERITY_VALUES:
             out[f] = s
+    return out
+
+
+def _merge_pain_severity(extra: Mapping[str, Any], pain_flags: tuple[str, ...]) -> dict:
+    """Prefer explicit categorical severity; fill gaps from 1–10 scores."""
+    sev = _normalize_pain_severity(extra.get("pain_severity"), pain_flags)
+    scores = normalize_pain_severity_score(extra.get("pain_severity_score"), pain_flags)
+    for flag, score in scores.items():
+        if flag not in sev:
+            sev[flag] = _score_to_severity_bucket(score)
+    return sev
+
+
+def dedupe_string_list(raw: object, *, limit: int | None = None) -> list[str]:
+    """Trim, drop empties, dedupe case-insensitively, preserve first-seen order."""
+    if not isinstance(raw, (list, tuple)):
+        if isinstance(raw, str) and raw.strip():
+            raw = [raw]
+        else:
+            return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in raw:
+        token = str(item or "").strip()
+        if not token:
+            continue
+        key = token.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(token)
+        if limit is not None and len(out) >= limit:
+            break
+    return out
+
+
+def normalize_weekday(raw: object) -> str:
+    """Normalize a weekday token to mon|tue|…|sun, or '' if invalid."""
+    s = _norm(raw).replace(" ", "_")
+    if s in _WEEKDAY_ALIASES:
+        return _WEEKDAY_ALIASES[s]
+    if s[:3] in _WEEKDAY_SLUGS:
+        return s[:3]
+    return ""
+
+
+def _normalize_pain_trigger(raw: object) -> str:
+    s = _norm(raw).replace(" ", "_").replace("/", "_").replace("-", "_")
+    while "__" in s:
+        s = s.replace("__", "_")
+    if s in PAIN_TRIGGER_VALUES:
+        return s
+    return _PAIN_TRIGGER_ALIASES.get(s, "")
+
+
+def _score_to_severity_bucket(score: int) -> str:
+    if score <= 3:
+        return "mild"
+    if score <= 6:
+        return "moderate"
+    return "severe"
+
+
+def normalize_pain_severity_score(raw: object, pain_flags: tuple[str, ...]) -> dict[str, int]:
+    """Map pain area -> integer 1–10; reject out-of-range and unknown areas."""
+    if not isinstance(raw, Mapping):
+        return {}
+    out: dict[str, int] = {}
+    for flag, score in raw.items():
+        f = _norm(flag)
+        if f not in pain_flags or f == "none":
+            continue
+        try:
+            n = int(score)
+        except (TypeError, ValueError):
+            continue
+        if 1 <= n <= 10:
+            out[f] = n
+    return out
+
+
+def normalize_pain_triggers(
+    raw: object, pain_flags: tuple[str, ...]
+) -> dict[str, list[str]]:
+    if not isinstance(raw, Mapping):
+        return {}
+    out: dict[str, list[str]] = {}
+    for flag, triggers in raw.items():
+        f = _norm(flag)
+        if f not in pain_flags or f == "none":
+            continue
+        cleaned = [
+            t for t in (_normalize_pain_trigger(x) for x in (triggers if isinstance(triggers, (list, tuple)) else []))
+            if t
+        ]
+        # dedupe preserving order
+        seen: set[str] = set()
+        uniq = [t for t in cleaned if not (t in seen or seen.add(t))]
+        if uniq:
+            out[f] = uniq
+    return out
+
+
+def normalize_pain_trend(raw: object, pain_flags: tuple[str, ...]) -> dict[str, str]:
+    if not isinstance(raw, Mapping):
+        return {}
+    out: dict[str, str] = {}
+    for flag, trend in raw.items():
+        f, t = _norm(flag), _norm(trend)
+        if f in pain_flags and f != "none" and t in PAIN_TREND_VALUES:
+            out[f] = t
+    return out
+
+
+def normalize_split_change_preference(raw: object) -> str:
+    s = _norm(raw)
+    return s if s in SPLIT_CHANGE_PREFERENCE_VALUES else ""
+
+
+def keep_current_split_from_preference(preference: str, legacy_keep: object) -> bool:
+    """Map split_change_preference → keep_current_split; fall back to legacy yes/true."""
+    pref = normalize_split_change_preference(preference)
+    if pref == "keep_exactly":
+        return True
+    if pref in {"improve_structure", "replace_completely", "no_current_split"}:
+        return False
+    return str(legacy_keep or "").lower() in {"yes", "true", "1"}
+
+
+def normalize_day_time_limits(
+    raw: object, available_days: tuple[str, ...]
+) -> dict[str, int]:
+    """Weekday slug → minutes; only for selected available days."""
+    if not isinstance(raw, Mapping):
+        return {}
+    allowed = {normalize_weekday(d) for d in available_days}
+    allowed.discard("")
+    out: dict[str, int] = {}
+    for day, minutes in raw.items():
+        slug = normalize_weekday(day)
+        if not slug or slug not in allowed:
+            continue
+        try:
+            m = int(minutes)
+        except (TypeError, ValueError):
+            continue
+        if 15 <= m <= 150:
+            out[slug] = m
+    return out
+
+
+def normalize_most_reliable_days(
+    raw: object, available_days: tuple[str, ...]
+) -> list[str]:
+    allowed = {normalize_weekday(d) for d in available_days}
+    allowed.discard("")
+    out: list[str] = []
+    seen: set[str] = set()
+    if not isinstance(raw, (list, tuple)):
+        return []
+    for item in raw:
+        slug = normalize_weekday(item)
+        if slug and slug in allowed and slug not in seen:
+            seen.add(slug)
+            out.append(slug)
+    return out
+
+
+def normalize_recent_working_sets(raw: object) -> list[dict[str, Any]]:
+    """Up to five recent working-set rows; require exactly two positive reps."""
+    if not isinstance(raw, (list, tuple)):
+        return []
+    out: list[dict[str, Any]] = []
+    for row in raw:
+        if not isinstance(row, Mapping):
+            continue
+        name = str(row.get("exercise_name") or "").strip()
+        eid = str(row.get("exercise_id") or "").strip() or None
+        if not name and not eid:
+            continue
+        try:
+            weight = float(row.get("weight"))
+        except (TypeError, ValueError):
+            continue
+        if weight < 0:
+            continue
+        unit = _norm(row.get("unit"))
+        if unit not in {"lb", "kg"}:
+            continue
+        reps_raw = row.get("set_reps")
+        # Exactly two reps — do not silently accept longer lists.
+        if not isinstance(reps_raw, (list, tuple)) or len(reps_raw) != 2:
+            continue
+        try:
+            r1, r2 = int(reps_raw[0]), int(reps_raw[1])
+        except (TypeError, ValueError):
+            continue
+        if r1 < 1 or r2 < 1 or r1 > 100 or r2 > 100:
+            continue
+        entry: dict[str, Any] = {
+            "exercise_name": name or eid or "",
+            "weight": weight,
+            "unit": unit,
+            "set_reps": [r1, r2],
+        }
+        if eid:
+            entry["exercise_id"] = eid
+        out.append(entry)
+        if len(out) >= 5:
+            break
+    return out
+
+
+def normalize_intake_extra(
+    extra: Mapping[str, Any] | None,
+    *,
+    available_days: Sequence[str] | None = None,
+) -> dict[str, Any]:
+    """Normalize questionnaire extra fields for persistence (legacy-safe).
+
+    Unknown / invalid values are dropped. Existing keys not listed here pass
+    through unchanged so older completed intakes keep working.
+    """
+    if not isinstance(extra, Mapping):
+        return {}
+    out = dict(extra)
+
+    pain_flags_raw = out.get("pain_flags")
+    pain_flags = tuple(
+        f for f in dedupe_string_list(pain_flags_raw) if _norm(f) != "none"
+    )
+    pain_flags_norm = tuple(_norm(f) for f in pain_flags)
+
+    if "pain_severity_score" in out:
+        scores = normalize_pain_severity_score(out.get("pain_severity_score"), pain_flags_norm)
+        if scores:
+            out["pain_severity_score"] = scores
+            # Fill categorical severity for legacy consumers when missing.
+            existing = _normalize_pain_severity(out.get("pain_severity"), pain_flags_norm)
+            derived = {
+                flag: _score_to_severity_bucket(score)
+                for flag, score in scores.items()
+                if flag not in existing
+            }
+            merged = {**derived, **existing}
+            if merged:
+                out["pain_severity"] = merged
+        else:
+            out.pop("pain_severity_score", None)
+
+    if "pain_triggers" in out:
+        triggers = normalize_pain_triggers(out.get("pain_triggers"), pain_flags_norm)
+        if triggers:
+            out["pain_triggers"] = triggers
+        else:
+            out.pop("pain_triggers", None)
+
+    if "pain_trend" in out:
+        trends = normalize_pain_trend(out.get("pain_trend"), pain_flags_norm)
+        if trends:
+            out["pain_trend"] = trends
+        else:
+            out.pop("pain_trend", None)
+
+    if "pain_severity" in out:
+        sev = _normalize_pain_severity(out.get("pain_severity"), pain_flags_norm)
+        if sev:
+            out["pain_severity"] = sev
+        elif "pain_severity" in out and not out.get("pain_severity_score"):
+            out.pop("pain_severity", None)
+
+    for list_key in ("preferred_exercises", "disliked_exercises", "avoid_exercises"):
+        if list_key in out:
+            cleaned = dedupe_string_list(out.get(list_key), limit=40)
+            if cleaned:
+                out[list_key] = cleaned
+            else:
+                out.pop(list_key, None)
+
+    pref = normalize_split_change_preference(out.get("split_change_preference"))
+    if pref:
+        out["split_change_preference"] = pref
+        out["keep_current_split"] = "yes" if pref == "keep_exactly" else "no"
+        if pref == "no_current_split":
+            # Explicit: no current split — clear any leaked split fields.
+            out.pop("current_split", None)
+            out["current_splits"] = []
+    elif "split_change_preference" in out:
+        out.pop("split_change_preference", None)
+
+    # Available training days only — never infer from most_reliable_days.
+    days = tuple(
+        d for d in (
+            normalize_weekday(x)
+            for x in (available_days if available_days is not None else out.get("training_days") or ())
+        )
+        if d
+    )
+
+    if "consecutive_days_ok" in out:
+        raw_ok = out.get("consecutive_days_ok")
+        if raw_ok is None or raw_ok == "":
+            out.pop("consecutive_days_ok", None)
+        elif isinstance(raw_ok, bool):
+            out["consecutive_days_ok"] = raw_ok
+        else:
+            s = _norm(raw_ok)
+            if s in {"yes", "true", "1"}:
+                out["consecutive_days_ok"] = True
+            elif s in {"no", "false", "0"}:
+                out["consecutive_days_ok"] = False
+            else:
+                out.pop("consecutive_days_ok", None)
+
+    if "day_time_limits" in out:
+        limits = normalize_day_time_limits(out.get("day_time_limits"), days)
+        if limits:
+            out["day_time_limits"] = limits
+        else:
+            out.pop("day_time_limits", None)
+
+    if "most_reliable_days" in out:
+        reliable = normalize_most_reliable_days(out.get("most_reliable_days"), days)
+        if reliable:
+            out["most_reliable_days"] = reliable
+        else:
+            out.pop("most_reliable_days", None)
+
+    if "recent_working_sets" in out:
+        sets = normalize_recent_working_sets(out.get("recent_working_sets"))
+        if sets:
+            out["recent_working_sets"] = sets
+        else:
+            out.pop("recent_working_sets", None)
+
     return out
 
 
@@ -268,6 +650,24 @@ def normalize_legacy_intake_to_training_profile(
         pain_flags, pain_notes = _pain_from_text(str(intake.get("injuries") or ""))
 
     explicit_consistency = _norm(extra.get("recent_consistency"))
+    split_pref = normalize_split_change_preference(extra.get("split_change_preference"))
+    if split_pref == "no_current_split":
+        # Client explicitly has no current split — do not leak onboarding/profile.
+        current_split = None
+        current_splits: tuple[str, ...] = ()
+        keep_split = False
+        custom_split_notes = str(extra.get("custom_split_notes") or "").strip()
+    else:
+        current_split = _norm(extra.get("current_split")) or _norm(profile.get("training_split")) or None
+        current_splits = _resolve_current_splits(extra=extra, profile=profile)
+        keep_split = keep_current_split_from_preference(
+            extra.get("split_change_preference"),
+            extra.get("keep_current_split"),
+        )
+        custom_split_notes = str(
+            extra.get("custom_split_notes") or profile.get("custom_split_notes") or ""
+        ).strip()
+
     return ClientTrainingProfile(
         goal=_normalize_goal(intake.get("primary_goal")),
         secondary_goal=_normalize_secondary_goal(extra.get("secondary_goal")),
@@ -282,7 +682,7 @@ def normalize_legacy_intake_to_training_profile(
         ),
         weak_points=tuple(_norm(w) for w in extra.get("weak_points", []) if _norm(w)),
         pain_flags=pain_flags,
-        pain_severity=_normalize_pain_severity(extra.get("pain_severity"), pain_flags),
+        pain_severity=_merge_pain_severity(extra, pain_flags),
         pain_notes=pain_notes,
         exercises_to_avoid=tuple(_norm(a) for a in extra.get("avoid_exercises", []) if _norm(a)),
         intensity_comfort=_norm(extra.get("intensity_comfort")) or "can_push_with_guidance",
@@ -300,10 +700,10 @@ def normalize_legacy_intake_to_training_profile(
         current_lifts={},
         program_commitment=_norm(extra.get("program_commitment")) or "ongoing_coaching",
         sport_context=_norm(extra.get("sport_context")) or None,
-        current_split=_norm(extra.get("current_split")) or _norm(profile.get("training_split")) or None,
-        current_splits=_resolve_current_splits(extra=extra, profile=profile),
-        keep_current_split=str(extra.get("keep_current_split") or "").lower() in {"yes", "true", "1"},
-        custom_split_notes=str(extra.get("custom_split_notes") or profile.get("custom_split_notes") or "").strip(),
+        current_split=current_split,
+        current_splits=current_splits,
+        keep_current_split=keep_split,
+        custom_split_notes=custom_split_notes,
     )
 
 
@@ -455,6 +855,14 @@ def build_client_program_context(snapshot: Mapping[str, Any]) -> ClientProgramCo
 
     schedule = constraints.get("schedule") if isinstance(constraints.get("schedule"), dict) else {}
     baseline = constraints.get("baseline") if isinstance(constraints.get("baseline"), dict) else {}
+    # Thread optional intake schedule fields into context without a second parser.
+    schedule = dict(schedule)
+    if "consecutive_days_ok" in extra:
+        schedule["consecutive_days_ok"] = extra.get("consecutive_days_ok")
+    if isinstance(extra.get("day_time_limits"), Mapping):
+        schedule["day_time_limits"] = dict(extra["day_time_limits"])
+    if isinstance(extra.get("most_reliable_days"), (list, tuple)):
+        schedule["most_reliable_days"] = list(extra["most_reliable_days"])
 
     def _merge_disliked() -> tuple[str, ...]:
         from_intake = _list("disliked_exercises")

@@ -1385,10 +1385,18 @@ def _build_intake_response(client_id: str, body: Dict[str, Any]) -> Dict[str, An
         time_per_session = 0
 
     incoming_extra = body.get("extra") if isinstance(body.get("extra"), dict) else {}
+    normalized_extra = client_training_profile.normalize_intake_extra(
+        incoming_extra,
+        available_days=training_days,
+    )
     profile_extra = {
-        key: incoming_extra[key]
+        key: normalized_extra[key]
         for key in client_training_profile.PROFILE_EXTRA_KEYS
-        if key in incoming_extra and incoming_extra[key] not in (None, "", [], {})
+        if key in normalized_extra
+        and normalized_extra[key] is not None
+        and normalized_extra[key] != ""
+        and normalized_extra[key] != []
+        and normalized_extra[key] != {}
     }
 
     return {

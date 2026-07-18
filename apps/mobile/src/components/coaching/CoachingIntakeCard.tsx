@@ -22,10 +22,14 @@ import type { CoachingIntakeSubmission, UserOnboarding } from "../../types";
 import { F } from "../../lib/fonts";
 import {
   EMPTY_INTAKE_PREFILL,
+  dedupeExerciseList,
   intakeText,
+  mapSplitChangeToKeepCurrent,
   mergeIntakeFormPrefill,
   mapOnboardingToIntakePrefill,
+  scoreToPainSeverityBucket,
   type IntakeFormPrefill,
+  type RecentWorkingSetRow,
 } from "../../lib/coachingIntakePrefill";
 import { formatCoachCopyLabel } from "../../lib/coachingCommunityDisplay";
 import { getTheme, type ThemeMode } from "../../theme";
@@ -51,10 +55,54 @@ const GOALS: Choice[] = [
   { label: "Bring up a weak point", value: "weak_point" },
 ];
 
-const PAIN_SEVERITY: Choice[] = [
-  { label: "Mild — barely notice it", value: "mild" },
-  { label: "Managing it", value: "moderate" },
-  { label: "Serious — limits training", value: "severe" },
+const PAIN_SEVERITY_SCORES: Choice[] = [
+  { label: "1", value: "1" },
+  { label: "2", value: "2" },
+  { label: "3", value: "3" },
+  { label: "4", value: "4" },
+  { label: "5", value: "5" },
+  { label: "6", value: "6" },
+  { label: "7", value: "7" },
+  { label: "8", value: "8" },
+  { label: "9", value: "9" },
+  { label: "10", value: "10" },
+];
+
+const PAIN_TRIGGERS: Choice[] = [
+  { label: "Squatting / deep knee bend", value: "squatting_deep_knee_bend" },
+  { label: "Lunging", value: "lunging" },
+  { label: "Hip hinging", value: "hip_hinging" },
+  { label: "Running or jumping", value: "running_or_jumping" },
+  { label: "Horizontal pressing", value: "horizontal_pressing" },
+  { label: "Overhead pressing", value: "overhead_pressing" },
+  { label: "Pulling", value: "pulling" },
+  { label: "Curls or extensions", value: "curls_or_extensions" },
+  { label: "Other", value: "other" },
+];
+
+const PAIN_TREND: Choice[] = [
+  { label: "Improving", value: "improving" },
+  { label: "Stable", value: "stable" },
+  { label: "Worsening", value: "worsening" },
+];
+
+const SPLIT_CHANGE_PREFERENCE: Choice[] = [
+  { label: "I'm not following a split right now", value: "no_current_split" },
+  { label: "Keep it exactly", value: "keep_exactly" },
+  { label: "Keep the idea, improve the structure", value: "improve_structure" },
+  { label: "Replace it completely", value: "replace_completely" },
+];
+
+const CONSECUTIVE_DAYS_OK: Choice[] = [
+  { label: "Yes — back-to-back is fine", value: "yes" },
+  { label: "No — prefer rest between", value: "no" },
+];
+
+const SHORT_DAY_MINUTES: Choice[] = [
+  { label: "30 min", value: "30" },
+  { label: "40 min", value: "40" },
+  { label: "45 min", value: "45" },
+  { label: "Full session", value: "" },
 ];
 
 const TIMEFRAMES: Choice[] = [
@@ -122,11 +170,6 @@ const TRAINING_SPLIT: Choice[] = [
   { label: "5/3/1", value: "five_three_one" },
   { label: "Arnold split", value: "arnold_split" },
   { label: "Custom", value: "custom" },
-];
-
-const KEEP_CURRENT_SPLIT: Choice[] = [
-  { label: "Yes — build around my current split", value: "yes" },
-  { label: "No — recommend something new", value: "no" },
 ];
 
 const EQUIPMENT: Choice[] = [
@@ -318,6 +361,10 @@ type ScreenKind =
   | "text"
   | "stats"
   | "pain"
+  | "painDetails"
+  | "scheduleConstraints"
+  | "chips"
+  | "recentSets"
   | "duo"
   | "photos"
   | "section"
@@ -341,6 +388,7 @@ type Screen = {
   heroAlt?: string;
   custom?: keyof IntakeFormPrefill;
   customPlaceholder?: string;
+  when?: (form: IntakeFormPrefill) => boolean;
   // section dividers
   secNum?: string;
   secEyebrow?: string;
@@ -399,15 +447,33 @@ function buildScreens(coachFirst: string): Screen[] {
       choices: INTENSITY_COMFORT,
     },
     { id: "trainingDays", kind: "days", title: "Which days are yours?", sub: "Tap the days you can reliably train." },
-    { id: "sessionLength", kind: "choice", field: "sessionLength", title: "How long is a session?", choices: SESSION_LENGTH },
-    { id: "currentSplit", kind: "multi", field: "currentSplits", title: "What splits do you rotate between?", sub: "Pick all that apply — e.g. Arnold + Upper/Lower", choices: TRAINING_SPLIT, max: 3 },
     {
-      id: "keepCurrentSplit",
+      id: "scheduleConstraints",
+      kind: "scheduleConstraints",
+      optional: true,
+      title: "Any schedule constraints?",
+      sub: "Optional — skip if every day looks the same.",
+    },
+    { id: "sessionLength", kind: "choice", field: "sessionLength", title: "How long is a typical session?", choices: SESSION_LENGTH },
+    {
+      id: "splitChangePreference",
       kind: "choice",
-      field: "keepCurrentSplit",
+      field: "splitChangePreference",
       big: true,
-      title: "Keep that split, or start fresh?",
-      choices: KEEP_CURRENT_SPLIT,
+      title: "Are you currently following a split?",
+      choices: SPLIT_CHANGE_PREFERENCE,
+    },
+    {
+      id: "currentSplit",
+      kind: "multi",
+      field: "currentSplits",
+      title: "What split are you on?",
+      sub: "Pick all that apply — e.g. Arnold + Upper/Lower",
+      choices: TRAINING_SPLIT,
+      max: 3,
+      custom: "customSplitNotes",
+      customPlaceholder: "Describe it — e.g. Mon chest, Tue back, Wed legs…",
+      when: (f) => Boolean(f.splitChangePreference && f.splitChangePreference !== "no_current_split"),
     },
     {
       id: "equipment",
@@ -423,12 +489,30 @@ function buildScreens(coachFirst: string): Screen[] {
       heroAlt: "or build your own setup",
     },
     {
+      id: "preferredExercises",
+      kind: "chips",
+      field: "preferredExercises",
+      optional: true,
+      title: "Exercises you like?",
+      sub: "Optional — we'll try to include these when they fit.",
+      placeholder: "e.g. Incline dumbbell press",
+    },
+    {
+      id: "dislikedExercises",
+      kind: "chips",
+      field: "dislikedExercises",
+      optional: true,
+      title: "Exercises you dislike?",
+      sub: "Optional — we'll avoid these when a good substitute exists.",
+      placeholder: "e.g. Barbell upright row",
+    },
+    {
       id: "exercisesToAvoid",
       kind: "multi",
       field: "exercisesToAvoid",
       optional: true,
-      title: "Exercises you'd rather skip?",
-      sub: "We'll program a substitute in the same movement pattern.",
+      title: "Exercises that must never be included?",
+      sub: "Hard exclusions — we'll program a substitute in the same pattern.",
       choices: avoidNoNone,
       hero: { value: "none", title: "Nothing — program anything", sub: "Full menu. Your coach picks what fits your goal." },
       heroAlt: "or flag specific lifts",
@@ -441,6 +525,14 @@ function buildScreens(coachFirst: string): Screen[] {
       hero: { value: "none", title: "Nothing hurts", sub: "Feeling good — no joints to work around." },
       heroAlt: "or tap what's bothering you",
     },
+    {
+      id: "painDetails",
+      kind: "painDetails",
+      optional: true,
+      title: "Tell us more about the pain",
+      sub: "Triggers, severity, and trend for each area. No diagnosis — just programming context.",
+      when: (f) => f.painFlags.some((p) => p && p !== "none"),
+    },
     { id: "recovery", kind: "duo", title: "How's recovery treating you?" },
     { id: "stats", kind: "stats", optional: true, title: "A few numbers", sub: "Helps calibrate your loads and your diet from day one." },
     {
@@ -452,6 +544,13 @@ function buildScreens(coachFirst: string): Screen[] {
       title: "Weak points to bring up?",
       sub: "Pick up to 3 — they get extra sets.",
       choices: WEAK_POINTS,
+    },
+    {
+      id: "recentWorkingSets",
+      kind: "recentSets",
+      optional: true,
+      title: "Recent working sets?",
+      sub: "Optional — up to five lifts you've been hitting lately (2 working sets).",
     },
     { id: "cardioPreference", kind: "choice", field: "cardioPreference", title: "How should cardio be handled?", choices: CARDIO_PREFERENCE },
     {
@@ -606,6 +705,66 @@ function mapSubmissionToForm(submission: CoachingIntakeSubmission): IntakeFormPr
           Object.entries(extra.pain_severity as Record<string, unknown>).map(([k, v]) => [k, String(v)]),
         )
       : {};
+  const painSeverityScore =
+    extra.pain_severity_score && typeof extra.pain_severity_score === "object"
+      ? Object.fromEntries(
+          Object.entries(extra.pain_severity_score as Record<string, unknown>).map(([k, v]) => [
+            k,
+            String(v),
+          ]),
+        )
+      : {};
+  const painTriggers: Record<string, string[]> = {};
+  if (extra.pain_triggers && typeof extra.pain_triggers === "object") {
+    for (const [k, v] of Object.entries(extra.pain_triggers as Record<string, unknown>)) {
+      if (Array.isArray(v)) painTriggers[k] = v.map(String);
+    }
+  }
+  const painTrend =
+    extra.pain_trend && typeof extra.pain_trend === "object"
+      ? Object.fromEntries(
+          Object.entries(extra.pain_trend as Record<string, unknown>).map(([k, v]) => [k, String(v)]),
+        )
+      : {};
+  const dayTimeLimits =
+    extra.day_time_limits && typeof extra.day_time_limits === "object"
+      ? Object.fromEntries(
+          Object.entries(extra.day_time_limits as Record<string, unknown>).map(([k, v]) => [
+            k,
+            String(v),
+          ]),
+        )
+      : {};
+  const recentWorkingSets: RecentWorkingSetRow[] = [];
+  if (Array.isArray(extra.recent_working_sets)) {
+    for (const row of extra.recent_working_sets) {
+      if (!row || typeof row !== "object") continue;
+      const r = row as Record<string, unknown>;
+      const reps = Array.isArray(r.set_reps) ? r.set_reps : [];
+      recentWorkingSets.push({
+        exercise_id: r.exercise_id ? String(r.exercise_id) : undefined,
+        exercise_name: String(r.exercise_name ?? ""),
+        weight: r.weight != null ? String(r.weight) : "",
+        unit: r.unit === "kg" ? "kg" : "lb",
+        set1_reps: reps[0] != null ? String(reps[0]) : "",
+        set2_reps: reps[1] != null ? String(reps[1]) : "",
+      });
+    }
+  }
+  const splitChange =
+    String(extra.split_change_preference ?? "") ||
+    (String(extra.keep_current_split ?? "") === "yes"
+      ? "keep_exactly"
+      : String(extra.keep_current_split ?? "") === "no"
+        ? "replace_completely"
+        : "");
+  const consecutiveRaw = extra.consecutive_days_ok;
+  const consecutiveDaysOk =
+    consecutiveRaw === true || consecutiveRaw === "yes" || consecutiveRaw === "true"
+      ? "yes"
+      : consecutiveRaw === false || consecutiveRaw === "no" || consecutiveRaw === "false"
+        ? "no"
+        : "";
   const asList = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : []);
   return {
     primaryGoal: submission.primary_goal ?? "",
@@ -627,8 +786,14 @@ function mapSubmissionToForm(submission: CoachingIntakeSubmission): IntakeFormPr
         ? [String(extra.current_split)]
         : [],
     keepCurrentSplit: String(extra.keep_current_split ?? ""),
+    splitChangePreference: splitChange,
     customSplitNotes: String(extra.custom_split_notes ?? ""),
+    consecutiveDaysOk,
+    dayTimeLimits,
+    mostReliableDays: asList(extra.most_reliable_days),
     equipment: submission.equipment ?? [],
+    preferredExercises: asList(extra.preferred_exercises),
+    dislikedExercises: asList(extra.disliked_exercises),
     exercisesToAvoid: asList(extra.avoid_exercises),
     height: String(bodyData.height_inches ?? ""),
     currentWeight: String(bodyData.weight_lbs ?? ""),
@@ -638,6 +803,9 @@ function mapSubmissionToForm(submission: CoachingIntakeSubmission): IntakeFormPr
     soreness: String(recovery.soreness ?? ""),
     painFlags: painFlags.length ? painFlags : ["none"],
     painSeverity,
+    painSeverityScore,
+    painTriggers,
+    painTrend,
     painNotes: String(extra.pain_notes ?? submission.injuries ?? ""),
     weakPoints: asList(extra.weak_points),
     cardioPreference: String(extra.cardio_preference ?? ""),
@@ -657,6 +825,7 @@ function mapSubmissionToForm(submission: CoachingIntakeSubmission): IntakeFormPr
     medicalNotes: String(extra.medical_notes ?? ""),
     supplements: asList(extra.supplements),
     supplementNotes: String(extra.supplement_notes ?? ""),
+    recentWorkingSets,
   };
 }
 
@@ -754,11 +923,12 @@ export function CoachingIntakeCard({
   const { height: windowHeight } = useWindowDimensions();
   const coachCopy = formatCoachCopyLabel({ coachName });
   const coachFirst = coachCopy.label;
-  const screens = useMemo(() => buildScreens(coachFirst), [coachFirst]);
+  const allScreens = useMemo(() => buildScreens(coachFirst), [coachFirst]);
 
   const [isOpen, setIsOpen] = useState(false);
   const [idx, setIdx] = useState(0);
   const [form, setForm] = useState<IntakeForm>(EMPTY_FORM);
+  const [chipDraft, setChipDraft] = useState("");
   const [photos, setPhotos] = useState<
     Partial<Record<ProgressPhotoAngle, AngledPickedPhoto | null>>
   >({});
@@ -768,12 +938,24 @@ export function CoachingIntakeCard({
   const didForcePrefillRef = useRef(false);
   const autoAdvanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const screens = useMemo(
+    () => allScreens.filter((s) => !s.when || s.when(form)),
+    // Visibility only depends on pain + split preference, not every form keystroke.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [allScreens, form.painFlags, form.splitChangePreference],
+  );
   const reviewIdx = screens.findIndex((s) => s.kind === "review");
   const doneIdx = screens.findIndex((s) => s.kind === "done");
   const questionIndexes = screens
     .map((s, n) => n)
     .filter((n) => !["welcome", "section", "review", "done"].includes(screens[n].kind));
   const questionTotal = questionIndexes.length;
+
+  useEffect(() => {
+    if (idx > screens.length - 1) {
+      setIdx(Math.max(0, screens.length - 1));
+    }
+  }, [idx, screens.length]);
 
   const clearAutoAdvance = () => {
     if (autoAdvanceTimerRef.current) {
@@ -783,8 +965,26 @@ export function CoachingIntakeCard({
   };
   useEffect(() => () => clearAutoAdvance(), []);
 
-  const setField = (key: keyof IntakeForm, value: string | string[] | Record<string, string>) => {
-    setForm((prev) => ({ ...prev, [key]: value }));
+  const setField = (
+    key: keyof IntakeForm,
+    value:
+      | string
+      | string[]
+      | Record<string, string>
+      | Record<string, string[]>
+      | RecentWorkingSetRow[],
+  ) => {
+    setForm((prev) => {
+      const next = { ...prev, [key]: value } as IntakeForm;
+      if (key === "splitChangePreference" && typeof value === "string") {
+        next.keepCurrentSplit = mapSplitChangeToKeepCurrent(value);
+        if (value === "no_current_split") {
+          next.currentSplits = [];
+          next.currentSplit = "";
+        }
+      }
+      return next;
+    });
     setError(null);
   };
 
@@ -917,15 +1117,47 @@ export function CoachingIntakeCard({
     const active = form.painFlags.filter((p) => p !== "none");
     const has = active.includes(value);
     const next = has ? active.filter((p) => p !== value) : [...active, value];
-    const severity = Object.fromEntries(
-      Object.entries(form.painSeverity).filter(([k]) => next.includes(k)),
-    );
-    setForm((prev) => ({ ...prev, painFlags: next.length ? next : ["none"], painSeverity: severity }));
+    const keep = (obj: Record<string, unknown>) =>
+      Object.fromEntries(Object.entries(obj).filter(([k]) => next.includes(k)));
+    setForm((prev) => ({
+      ...prev,
+      painFlags: next.length ? next : ["none"],
+      painSeverity: keep(prev.painSeverity) as Record<string, string>,
+      painSeverityScore: keep(prev.painSeverityScore) as Record<string, string>,
+      painTriggers: keep(prev.painTriggers) as Record<string, string[]>,
+      painTrend: keep(prev.painTrend) as Record<string, string>,
+    }));
     setError(null);
   };
   const setPainNone = () => {
-    setForm((prev) => ({ ...prev, painFlags: ["none"], painSeverity: {} }));
+    setForm((prev) => ({
+      ...prev,
+      painFlags: ["none"],
+      painSeverity: {},
+      painSeverityScore: {},
+      painTriggers: {},
+      painTrend: {},
+    }));
     setError(null);
+  };
+  const togglePainTrigger = (flag: string, trigger: string) => {
+    const current = form.painTriggers[flag] || [];
+    const next = current.includes(trigger)
+      ? current.filter((t) => t !== trigger)
+      : [...current, trigger];
+    setField("painTriggers", { ...form.painTriggers, [flag]: next });
+  };
+  const addChip = (field: "preferredExercises" | "dislikedExercises") => {
+    const token = chipDraft.trim();
+    if (!token) return;
+    setField(field, dedupeExerciseList([...(form[field] || []), token]));
+    setChipDraft("");
+  };
+  const removeChip = (field: "preferredExercises" | "dislikedExercises", value: string) => {
+    setField(
+      field,
+      (form[field] || []).filter((v) => v.toLowerCase() !== value.toLowerCase()),
+    );
   };
 
   const isAnswered = (screen: Screen): boolean => {
@@ -945,6 +1177,10 @@ export function CoachingIntakeCard({
       }
       case "pain":
         return form.painFlags.length > 0;
+      case "painDetails":
+      case "scheduleConstraints":
+      case "chips":
+      case "recentSets":
       case "stats":
         return true;
       case "photos":
@@ -974,9 +1210,60 @@ export function CoachingIntakeCard({
     try {
       const minutes = SESSION_TO_MINUTES[form.sessionLength] ?? 60;
       const painFlags = form.painFlags.filter((f) => f !== "none");
-      const painSeverity = Object.fromEntries(
-        Object.entries(form.painSeverity).filter(([flag]) => painFlags.includes(flag)),
+      const painSeverityScore = Object.fromEntries(
+        Object.entries(form.painSeverityScore)
+          .filter(([flag]) => painFlags.includes(flag))
+          .map(([flag, raw]) => {
+            const n = Number(raw);
+            return Number.isFinite(n) && n >= 1 && n <= 10 ? [flag, n] : null;
+          })
+          .filter((row): row is [string, number] => Boolean(row)),
       );
+      const painSeverity = Object.fromEntries(
+        painFlags
+          .map((flag) => {
+            if (painSeverityScore[flag] != null) {
+              return [flag, scoreToPainSeverityBucket(painSeverityScore[flag])];
+            }
+            const legacy = form.painSeverity[flag];
+            return legacy ? [flag, legacy] : null;
+          })
+          .filter((row): row is [string, string] => Boolean(row)),
+      );
+      const painTriggers = Object.fromEntries(
+        Object.entries(form.painTriggers)
+          .filter(([flag, triggers]) => painFlags.includes(flag) && triggers.length > 0)
+          .map(([flag, triggers]) => [flag, [...triggers]]),
+      );
+      const painTrend = Object.fromEntries(
+        Object.entries(form.painTrend).filter(
+          ([flag, trend]) => painFlags.includes(flag) && Boolean(trend),
+        ),
+      );
+      const keepMapped = mapSplitChangeToKeepCurrent(form.splitChangePreference) || form.keepCurrentSplit;
+      const dayTimeLimits = Object.fromEntries(
+        Object.entries(form.dayTimeLimits)
+          .filter(([day, mins]) => form.trainingDays.includes(day) && mins)
+          .map(([day, mins]) => [day, Number(mins)]),
+      );
+      const mostReliableDays = form.mostReliableDays.filter((d) => form.trainingDays.includes(d));
+      const recentWorkingSets = form.recentWorkingSets
+        .slice(0, 5)
+        .map((row) => {
+          const weight = Number(row.weight);
+          const r1 = Number(row.set1_reps);
+          const r2 = Number(row.set2_reps);
+          if (!row.exercise_name.trim() || !Number.isFinite(weight) || weight < 0) return null;
+          if (!Number.isFinite(r1) || !Number.isFinite(r2) || r1 < 0 || r2 < 0) return null;
+          return {
+            exercise_id: row.exercise_id || undefined,
+            exercise_name: row.exercise_name.trim(),
+            weight,
+            unit: row.unit,
+            set_reps: [Math.floor(r1), Math.floor(r2)],
+          };
+        })
+        .filter((row): row is NonNullable<typeof row> => Boolean(row));
       const recovery =
         form.sleep || form.stress || form.soreness
           ? { sleep: form.sleep || undefined, stress: form.stress || undefined, soreness: form.soreness || undefined }
@@ -1035,14 +1322,41 @@ export function CoachingIntakeCard({
           intensity_comfort: form.intensityComfort || undefined,
           days_per_week: form.daysPerWeek || undefined,
           session_length: form.sessionLength || undefined,
-          current_split: form.currentSplits[0] || form.currentSplit || undefined,
-          current_splits: form.currentSplits.length ? form.currentSplits : undefined,
-          keep_current_split: form.keepCurrentSplit || undefined,
+          current_split:
+            form.splitChangePreference === "no_current_split"
+              ? undefined
+              : form.currentSplits[0] || form.currentSplit || undefined,
+          current_splits:
+            form.splitChangePreference === "no_current_split"
+              ? undefined
+              : form.currentSplits.length
+                ? form.currentSplits
+                : undefined,
+          split_change_preference: form.splitChangePreference || undefined,
+          keep_current_split: keepMapped || undefined,
           custom_split_notes: intakeText(form.customSplitNotes) || undefined,
+          consecutive_days_ok:
+            form.consecutiveDaysOk === "yes"
+              ? true
+              : form.consecutiveDaysOk === "no"
+                ? false
+                : undefined,
+          day_time_limits: Object.keys(dayTimeLimits).length ? dayTimeLimits : undefined,
+          most_reliable_days: mostReliableDays.length ? mostReliableDays : undefined,
+          preferred_exercises: form.preferredExercises.length
+            ? dedupeExerciseList(form.preferredExercises)
+            : undefined,
+          disliked_exercises: form.dislikedExercises.length
+            ? dedupeExerciseList(form.dislikedExercises)
+            : undefined,
           avoid_exercises: form.exercisesToAvoid.length ? form.exercisesToAvoid : undefined,
           pain_flags: painFlags.length ? painFlags : undefined,
           pain_severity: Object.keys(painSeverity).length ? painSeverity : undefined,
+          pain_severity_score: Object.keys(painSeverityScore).length ? painSeverityScore : undefined,
+          pain_triggers: Object.keys(painTriggers).length ? painTriggers : undefined,
+          pain_trend: Object.keys(painTrend).length ? painTrend : undefined,
           pain_notes: intakeText(form.painNotes) || undefined,
+          recent_working_sets: recentWorkingSets.length ? recentWorkingSets : undefined,
           recovery,
           body_data: bodyData,
           weak_points: form.weakPoints.length ? form.weakPoints : undefined,
@@ -1237,7 +1551,7 @@ export function CoachingIntakeCard({
                 {arr.filter((v) => v !== heroValue).length} of {screen.max} picked
               </Text>
             ) : null}
-            {customKey ? (
+            {customKey && (screen.id !== "currentSplit" || arr.includes("custom")) ? (
               <TextInput
                 onChangeText={(t) => setField(customKey, t)}
                 placeholder={screen.customPlaceholder}
@@ -1367,16 +1681,117 @@ export function CoachingIntakeCard({
                 renderPill(choice.label, active.includes(choice.value), () => togglePain(choice.value), choice.value),
               )}
             </View>
+          </View>
+        );
+      }
+      case "painDetails": {
+        const active = form.painFlags.filter((p) => p !== "none");
+        return (
+          <View>
             {active.map((flag) => (
               <View key={flag} style={styles.severityBlock}>
-                <Text style={styles.severityTitle}>How serious is the {labelFor(PAIN_FLAGS, flag).toLowerCase()}?</Text>
+                <Text style={styles.severityTitle}>{labelFor(PAIN_FLAGS, flag)}</Text>
+                <Text style={styles.duoLabel}>What movements trigger it?</Text>
                 <View style={styles.pillWrap}>
-                  {PAIN_SEVERITY.map((sev) =>
+                  {PAIN_TRIGGERS.map((t) =>
+                    renderPill(
+                      t.label,
+                      (form.painTriggers[flag] || []).includes(t.value),
+                      () => togglePainTrigger(flag, t.value),
+                      `${flag}-${t.value}`,
+                    ),
+                  )}
+                </View>
+                <Text style={styles.duoLabel}>Severity (1–10)</Text>
+                <View style={styles.pillWrap}>
+                  {PAIN_SEVERITY_SCORES.map((sev) =>
                     renderPill(
                       sev.label,
-                      form.painSeverity[flag] === sev.value,
-                      () => setField("painSeverity", { ...form.painSeverity, [flag]: sev.value }),
-                      `${flag}-${sev.value}`,
+                      form.painSeverityScore[flag] === sev.value,
+                      () =>
+                        setField("painSeverityScore", {
+                          ...form.painSeverityScore,
+                          [flag]: sev.value,
+                        }),
+                      `${flag}-score-${sev.value}`,
+                    ),
+                  )}
+                </View>
+                <Text style={styles.duoLabel}>Trend</Text>
+                <View style={styles.pillWrap}>
+                  {PAIN_TREND.map((t) =>
+                    renderPill(
+                      t.label,
+                      form.painTrend[flag] === t.value,
+                      () => setField("painTrend", { ...form.painTrend, [flag]: t.value }),
+                      `${flag}-trend-${t.value}`,
+                    ),
+                  )}
+                </View>
+              </View>
+            ))}
+            <Text style={styles.duoLabel}>Optional notes</Text>
+            <TextInput
+              multiline
+              onChangeText={(t) => setField("painNotes", t)}
+              placeholder="Anything else about the pain (no need to diagnose)."
+              placeholderTextColor={theme.colors.textMuted}
+              style={styles.textArea}
+              textAlignVertical="top"
+              value={form.painNotes}
+            />
+          </View>
+        );
+      }
+      case "scheduleConstraints":
+        return (
+          <View>
+            <Text style={styles.duoLabel}>Are consecutive training days okay?</Text>
+            <View style={styles.pillWrap}>
+              {CONSECUTIVE_DAYS_OK.map((c) =>
+                renderPill(
+                  c.label,
+                  form.consecutiveDaysOk === c.value,
+                  () => setField("consecutiveDaysOk", c.value),
+                  c.value,
+                ),
+              )}
+            </View>
+            <Text style={[styles.duoLabel, { marginTop: 16 }]}>Which days are most reliable?</Text>
+            <View style={styles.pillWrap}>
+              {form.trainingDays.map((day) =>
+                renderPill(
+                  DAY_NAMES[day] || day,
+                  form.mostReliableDays.includes(day),
+                  () => {
+                    const has = form.mostReliableDays.includes(day);
+                    setField(
+                      "mostReliableDays",
+                      has
+                        ? form.mostReliableDays.filter((d) => d !== day)
+                        : [...form.mostReliableDays, day],
+                    );
+                  },
+                  `reliable-${day}`,
+                ),
+              )}
+            </View>
+            <Text style={[styles.duoLabel, { marginTop: 16 }]}>Shorter workout on any day?</Text>
+            {form.trainingDays.map((day) => (
+              <View key={day} style={{ marginBottom: 10 }}>
+                <Text style={styles.statHint}>{DAY_NAMES[day] || day}</Text>
+                <View style={styles.pillWrap}>
+                  {SHORT_DAY_MINUTES.map((opt) =>
+                    renderPill(
+                      opt.label,
+                      (form.dayTimeLimits[day] || "") === opt.value,
+                      () => {
+                        const next = { ...form.dayTimeLimits };
+                        if (!opt.value) delete next[day];
+                        else next[day] = opt.value;
+                        setField("dayTimeLimits", next);
+                      },
+                      `${day}-${opt.value || "full"}`,
                     ),
                   )}
                 </View>
@@ -1384,7 +1799,134 @@ export function CoachingIntakeCard({
             ))}
           </View>
         );
+      case "chips": {
+        const field = screen.field as "preferredExercises" | "dislikedExercises";
+        const values = form[field] || [];
+        return (
+          <View>
+            <View style={styles.pillWrap}>
+              {values.map((v) =>
+                renderPill(v, true, () => removeChip(field, v), v),
+              )}
+            </View>
+            <TextInput
+              onChangeText={setChipDraft}
+              onSubmitEditing={() => addChip(field)}
+              placeholder={screen.placeholder || "Type an exercise"}
+              placeholderTextColor={theme.colors.textMuted}
+              returnKeyType="done"
+              style={styles.statInput}
+              value={chipDraft}
+            />
+            <Pressable onPress={() => addChip(field)} style={{ marginTop: 10 }}>
+              <Text style={styles.promptLabel}>Add exercise</Text>
+            </Pressable>
+          </View>
+        );
       }
+      case "recentSets":
+        return (
+          <View>
+            {form.recentWorkingSets.map((row, i) => (
+              <View key={`set-${i}`} style={styles.severityBlock}>
+                <Text style={styles.severityTitle}>Lift {i + 1}</Text>
+                <TextInput
+                  onChangeText={(t) => {
+                    const next = [...form.recentWorkingSets];
+                    next[i] = { ...next[i], exercise_name: t };
+                    setField("recentWorkingSets", next);
+                  }}
+                  placeholder="Exercise name"
+                  placeholderTextColor={theme.colors.textMuted}
+                  style={styles.statInput}
+                  value={row.exercise_name}
+                />
+                <View style={[styles.statRow, { marginTop: 8 }]}>
+                  <TextInput
+                    keyboardType="numeric"
+                    onChangeText={(t) => {
+                      const next = [...form.recentWorkingSets];
+                      next[i] = { ...next[i], weight: t.replace(/[^0-9.]/g, "") };
+                      setField("recentWorkingSets", next);
+                    }}
+                    placeholder="Weight"
+                    placeholderTextColor={theme.colors.textMuted}
+                    style={[styles.statInput, { flex: 1 }]}
+                    value={row.weight}
+                  />
+                  <View style={[styles.pillWrap, { marginLeft: 8 }]}>
+                    {(["lb", "kg"] as const).map((u) =>
+                      renderPill(
+                        u,
+                        row.unit === u,
+                        () => {
+                          const next = [...form.recentWorkingSets];
+                          next[i] = { ...next[i], unit: u };
+                          setField("recentWorkingSets", next);
+                        },
+                        `unit-${i}-${u}`,
+                      ),
+                    )}
+                  </View>
+                </View>
+                <View style={[styles.statRow, { marginTop: 8 }]}>
+                  <TextInput
+                    keyboardType="numeric"
+                    onChangeText={(t) => {
+                      const next = [...form.recentWorkingSets];
+                      next[i] = { ...next[i], set1_reps: t.replace(/[^0-9]/g, "") };
+                      setField("recentWorkingSets", next);
+                    }}
+                    placeholder="Set 1 reps"
+                    placeholderTextColor={theme.colors.textMuted}
+                    style={[styles.statInput, { flex: 1, marginRight: 8 }]}
+                    value={row.set1_reps}
+                  />
+                  <TextInput
+                    keyboardType="numeric"
+                    onChangeText={(t) => {
+                      const next = [...form.recentWorkingSets];
+                      next[i] = { ...next[i], set2_reps: t.replace(/[^0-9]/g, "") };
+                      setField("recentWorkingSets", next);
+                    }}
+                    placeholder="Set 2 reps"
+                    placeholderTextColor={theme.colors.textMuted}
+                    style={[styles.statInput, { flex: 1 }]}
+                    value={row.set2_reps}
+                  />
+                </View>
+                <Pressable
+                  onPress={() =>
+                    setField(
+                      "recentWorkingSets",
+                      form.recentWorkingSets.filter((_, j) => j !== i),
+                    )
+                  }
+                >
+                  <Text style={styles.promptLabel}>Remove</Text>
+                </Pressable>
+              </View>
+            ))}
+            {form.recentWorkingSets.length < 5 ? (
+              <Pressable
+                onPress={() =>
+                  setField("recentWorkingSets", [
+                    ...form.recentWorkingSets,
+                    {
+                      exercise_name: "",
+                      weight: "",
+                      unit: "lb",
+                      set1_reps: "",
+                      set2_reps: "",
+                    },
+                  ])
+                }
+              >
+                <Text style={styles.promptLabel}>Add a recent lift</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        );
       case "duo":
         return (
           <View style={styles.duoWrap}>
@@ -1414,7 +1956,16 @@ export function CoachingIntakeCard({
     const days = form.trainingDays.map((d) => DAY_NAMES[d]).filter(Boolean).join(", ");
     const painText = form.painFlags
       .filter((p) => p !== "none")
-      .map((p) => labelFor(PAIN_FLAGS, p) + (form.painSeverity[p] ? ` (${form.painSeverity[p]})` : ""))
+      .map((p) => {
+        const score = form.painSeverityScore[p];
+        const trend = form.painTrend[p];
+        const bits = [
+          labelFor(PAIN_FLAGS, p),
+          score ? `${score}/10` : form.painSeverity[p] || "",
+          trend || "",
+        ].filter(Boolean);
+        return bits.join(" · ");
+      })
       .join(", ");
     const stats = [form.height && `${form.height} in`, form.currentWeight && `${form.currentWeight} lb`, form.age && `${form.age} yr`, form.sex && (form.sex === "male" ? "M" : "F")]
       .filter(Boolean)
@@ -1447,11 +1998,37 @@ export function CoachingIntakeCard({
         title: "Your week",
         rows: [
           { label: "Training days", value: days, id: "trainingDays" },
+          {
+            label: "Schedule notes",
+            value: [
+              form.consecutiveDaysOk === "yes"
+                ? "Consecutive OK"
+                : form.consecutiveDaysOk === "no"
+                  ? "No consecutive"
+                  : "",
+              form.mostReliableDays.length
+                ? `Reliable: ${form.mostReliableDays.map((d) => DAY_NAMES[d] || d).join(", ")}`
+                : "",
+            ]
+              .filter(Boolean)
+              .join(" · "),
+            id: "scheduleConstraints",
+          },
           { label: "Session length", value: val(SESSION_LENGTH, form.sessionLength), id: "sessionLength" },
-          { label: "Split", value: val(TRAINING_SPLIT, form.currentSplit), id: "currentSplit" },
-          { label: "Keep it?", value: val(KEEP_CURRENT_SPLIT, form.keepCurrentSplit), id: "keepCurrentSplit" },
+          {
+            label: "Split preference",
+            value: val(SPLIT_CHANGE_PREFERENCE, form.splitChangePreference),
+            id: "splitChangePreference",
+          },
+          {
+            label: "Split",
+            value: form.currentSplits.map((s) => labelFor(TRAINING_SPLIT, s)).filter(Boolean).join(", "),
+            id: "currentSplit",
+          },
           { label: "Equipment", value: multiText(EQUIPMENT, form.equipment), id: "equipment" },
-          { label: "Avoiding", value: multiText(EXERCISES_TO_AVOID, form.exercisesToAvoid), id: "exercisesToAvoid" },
+          { label: "Preferred", value: form.preferredExercises.join(", "), id: "preferredExercises" },
+          { label: "Disliked", value: form.dislikedExercises.join(", "), id: "dislikedExercises" },
+          { label: "Never include", value: multiText(EXERCISES_TO_AVOID, form.exercisesToAvoid), id: "exercisesToAvoid" },
         ],
       },
       {
@@ -1462,6 +2039,14 @@ export function CoachingIntakeCard({
           { label: "Stress", value: val(STRESS, form.stress), id: "recovery" },
           { label: "Stats", value: stats, id: "stats" },
           { label: "Weak points", value: multiText(WEAK_POINTS, form.weakPoints), id: "weakPoints" },
+          {
+            label: "Recent sets",
+            value: form.recentWorkingSets
+              .filter((r) => r.exercise_name.trim())
+              .map((r) => `${r.exercise_name} ${r.weight}${r.unit}`)
+              .join(", "),
+            id: "recentWorkingSets",
+          },
           { label: "Cardio", value: val(CARDIO_PREFERENCE, form.cardioPreference), id: "cardioPreference" },
         ],
       },
@@ -1513,8 +2098,21 @@ export function CoachingIntakeCard({
     screen.kind === "review" ? 100 : Math.round((questionNumber / Math.max(1, questionTotal)) * 100);
   const showFooter =
     screen.multiSelect ||
-    (screen.id === "currentSplit" && form.currentSplit === "custom") ||
-    ["multi", "days", "text", "stats", "pain", "duo", "photos", "review"].includes(screen.kind);
+    (screen.id === "currentSplit" && form.currentSplits.includes("custom")) ||
+    [
+      "multi",
+      "days",
+      "text",
+      "stats",
+      "pain",
+      "painDetails",
+      "scheduleConstraints",
+      "chips",
+      "recentSets",
+      "duo",
+      "photos",
+      "review",
+    ].includes(screen.kind);
   const nextLabel = screen.kind === "review" ? `Send to ${coachFirst}` : "Continue";
 
   const renderFlow = () => {
