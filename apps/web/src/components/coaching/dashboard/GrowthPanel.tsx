@@ -41,8 +41,7 @@ function buyNowSmsBody(
   const label = coachName.trim() || "my";
   const url = (repairUrl || "").trim() || storefrontBuyUrl(handle);
   return (
-    `hey ${first}, your card didn't go down for ${label}'s coaching. ` +
-    `tap here to lock your spot now: ${url}`
+    `hey ${first}, your card didn't go down for ${label}'s coaching. tap here to lock your spot now:\n\n${url}`
   );
 }
 
