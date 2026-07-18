@@ -1,6 +1,7 @@
 import "react-native-gesture-handler";
 import "react-native-reanimated";
 
+import React from "react";
 import { registerRootComponent } from "expo";
 import * as SplashScreen from "expo-splash-screen";
 
@@ -12,10 +13,10 @@ import { RootErrorBoundary } from "./src/components/RootErrorBoundary";
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
 function Root() {
-  return (
-    <RootErrorBoundary>
-      <App />
-    </RootErrorBoundary>
+  return React.createElement(
+    RootErrorBoundary,
+    null,
+    React.createElement(App, null),
   );
 }
 

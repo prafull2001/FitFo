@@ -433,19 +433,19 @@ export function PresaleLanding({
               />
 
               <div>
-                <p className="text-[12px] font-bold uppercase tracking-[0.18em] text-primary">
-                  {landingDiscount
-                    ? `${landingDiscount.code} · ${landingDiscount.discount_pct}% off`
-                    : chargeNow
-                      ? "Open now"
+                {!chargeNow || landingDiscount ? (
+                  <p className="text-[12px] font-bold uppercase tracking-[0.18em] text-primary">
+                    {landingDiscount
+                      ? `${landingDiscount.code} · ${landingDiscount.discount_pct}% off`
                       : cardReserve && depositCents > 0
                         ? "Early access"
                         : launchWhen
                           ? `Opens ${launchWhen}`
                           : "Coming soon"}
-                </p>
+                  </p>
+                ) : null}
                 <h2
-                  className="mt-2 text-[30px] font-bold leading-[1.05] tracking-[-0.02em] text-text-primary sm:text-[34px]"
+                  className={`${!chargeNow || landingDiscount ? "mt-2" : ""} text-[30px] font-bold leading-[1.05] tracking-[-0.02em] text-text-primary sm:text-[34px]`}
                   style={{ fontFamily: "var(--font-display)" }}
                 >
                   {chargeNow
