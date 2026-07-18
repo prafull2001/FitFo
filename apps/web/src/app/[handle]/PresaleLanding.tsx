@@ -378,12 +378,19 @@ export function PresaleLanding({
     }
   }
 
+  const showStickyCta = status !== "done";
+  // Compact pitch: lock to the viewport so sticky CTA clearance isn't a
+  // scrollable black void under the footer.
+  const lockViewport = compactPitch && showStickyCta;
+
   return (
     <main
-      className={`flex min-h-screen w-full flex-col bg-bg lg:flex-row ${
-        status !== "done"
-          ? "pb-[calc(7.5rem+env(safe-area-inset-bottom))]"
-          : "pb-[calc(1.5rem+env(safe-area-inset-bottom))]"
+      className={`flex w-full flex-col bg-bg lg:flex-row ${
+        lockViewport
+          ? "h-[100dvh] max-h-[100dvh] overflow-hidden pb-[calc(7.5rem+env(safe-area-inset-bottom))] lg:h-auto lg:min-h-screen lg:max-h-none lg:overflow-visible"
+          : showStickyCta
+            ? "min-h-screen pb-[calc(7.5rem+env(safe-area-inset-bottom))]"
+            : "min-h-screen pb-[calc(1.5rem+env(safe-area-inset-bottom))]"
       }`}
     >
       <CoachBrandPanel
@@ -399,7 +406,10 @@ export function PresaleLanding({
         duoLayout={duoLayout}
       />
 
-      <CoachRightPanel align={compactPitch ? "center" : "start"}>
+      <CoachRightPanel
+        align={compactPitch ? "center" : "start"}
+        fitViewport={lockViewport}
+      >
         {status === "done" ? (
           <Confirmation
             brandName={brandName}

@@ -443,22 +443,18 @@ export function CoachRightPanel({
   /** "start" for tall scrollable pages (presale); "center" for shorter checkout-style layouts. */
   align?: "start" | "center";
   /**
-   * Locks the column to the viewport on desktop (no whole-page scroll) and lets
-   * it scroll internally if the content is ever taller than the screen. Used by
-   * the short "checkout-style" storefront so the fixed buy bar doesn't create a
-   * sliver of dead scroll below the fold. Tall/scrollable presale pages leave
-   * this off and keep normal document flow.
+   * Locks the column to the remaining viewport and scrolls internally if needed.
+   * Used by short compact pitch pages so the sticky CTA never creates a dead
+   * scroll region below the legal footer.
    */
   fitViewport?: boolean;
 }) {
-  // In fit mode the bottom padding clears the fixed buy bar so the legal footer
-  // never hides behind it while the column is pinned to the viewport.
+  // fitViewport: fill leftover space in a height-locked parent; never force an
+  // extra ~100dvh min-height on mobile (that was the overscroll bug).
   const heightCls = fitViewport
-    ? "lg:h-screen lg:overflow-y-auto lg:pb-[calc(7rem+env(safe-area-inset-bottom))]"
+    ? "min-h-0 flex-1 overflow-y-auto lg:h-auto lg:min-h-screen lg:overflow-y-auto"
     : align === "center"
-      ? // Short form landings fill the viewport (above sticky CTA when present)
-        // so content can sit vertically centered.
-        "min-h-[calc(100dvh-7.5rem)] lg:min-h-screen"
+      ? "lg:min-h-screen"
       : "lg:min-h-screen";
 
   // Presale/tall pages pin content to the top — less top padding so the VSL
@@ -466,7 +462,7 @@ export function CoachRightPanel({
   const padCls =
     align === "start"
       ? "px-5 pt-6 pb-12 sm:px-10 lg:w-1/2 lg:px-14 lg:pt-8 lg:pb-12"
-      : "px-5 py-10 sm:px-10 lg:w-1/2 lg:px-14 lg:py-12";
+      : "px-5 py-8 sm:px-10 lg:w-1/2 lg:px-14 lg:py-12";
 
   return (
     <section
@@ -474,11 +470,7 @@ export function CoachRightPanel({
         align === "start" ? "justify-start" : "justify-center"
       }`}
     >
-      <div
-        className={`mx-auto w-full max-w-md ${
-          align === "center" ? "my-auto" : ""
-        }`}
-      >
+      <div className="mx-auto w-full max-w-md">
         {children}
         <CoachLegalLinks />
       </div>
