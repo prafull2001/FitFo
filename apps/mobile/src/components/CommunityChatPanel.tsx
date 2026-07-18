@@ -161,7 +161,7 @@ export function CommunityChatPanel({
       if (!accessToken) return;
       try {
         await reportCommunityChatMessage(accessToken, message.id, "other");
-        Alert.alert("Reported", "Thanks — a moderator will review it.");
+        Alert.alert("Reported", "Thanks - a moderator will review it.");
       } catch (cause: unknown) {
         const raw =
           cause instanceof Error && cause.message.trim()
@@ -313,7 +313,7 @@ export function CommunityChatPanel({
             />
             <Text style={styles.emptyTitle}>Community chat</Text>
             <Text style={styles.emptyBody}>
-              Say hi — this is the global FitFo chat. Keep it chill. Long-press a
+              Say hi - this is the global FitFo chat. Keep it chill. Long-press a
               message to report or delete.
             </Text>
           </View>

@@ -716,7 +716,7 @@ function GettingStartedCard({
 }) {
   const rules = [
     "Wins celebrate automatically from your training: PRs, streaks, and big sessions.",
-    "Chat is open to everyone — keep it respectful.",
+    "Chat is open to everyone - keep it respectful.",
     "Community posts are not medical advice.",
   ];
   return (
