@@ -2221,14 +2221,46 @@ export async function requestCoachingPlanChanges(
   );
 }
 
+export type DailyCheckinPulse = {
+  id?: string;
+  date?: string;
+  soreness?: number | null;
+  hunger?: number | null;
+  nutrition_on_plan?: string | null;
+  workout_hardness?: number | null;
+  bored?: string | null;
+  workout_completed?: string | null;
+  mood?: number | null;
+  sleep_hours?: number | null;
+  notes?: string | null;
+  submitted_at?: string | null;
+};
+
+export async function getDailyCheckinToday(
+  accessToken: string,
+  date?: string,
+): Promise<DailyCheckinPulse | null> {
+  const q = date ? `?date=${encodeURIComponent(date)}` : "";
+  const data = await request<{ checkin: DailyCheckinPulse | null }>(
+    `/coaching/client/checkin/today${q}`,
+    { method: "GET", accessToken },
+  );
+  return data.checkin ?? null;
+}
+
 export async function submitCoachingCheckin(
   accessToken: string,
   body: {
     date?: string;
     workout_completed?: string;
+    nutrition_on_plan?: string;
     weight?: number;
     mood?: number;
     sleep_hours?: number;
+    soreness?: number;
+    hunger?: number;
+    workout_hardness?: number;
+    bored?: string;
     notes?: string;
   },
 ): Promise<unknown> {

@@ -26,6 +26,7 @@ import { formatCoachDisplayName } from "../../lib/coachingCommunityDisplay";
 import { resolveCoachingWorkoutToStart } from "../../lib/coachingProgramPlan";
 import { PresaleLaunchCountdown } from "../coaching/PresaleLaunchCountdown";
 import { HubPlanScreen } from "./HubPlanScreen";
+import { DailyCheckInScreen } from "./DailyCheckInScreen";
 import { WeeklyCheckInScreen } from "./WeeklyCheckInScreen";
 import { LiveSessionsScreen } from "./LiveSessionsScreen";
 import { NativeCoachChatScreen } from "./NativeCoachChatScreen";
@@ -98,6 +99,7 @@ interface CoachHubProps {
 type SubView =
   | { name: "hub" }
   | { name: "checkin" }
+  | { name: "dailyCheckin" }
   | { name: "live" }
   | { name: "chat"; kind: CoachingChatKind }
   | { name: "manage" }
@@ -518,6 +520,22 @@ export function CoachHub({
               />
             </View>
 
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Open daily check-in"
+              onPress={() => setView({ name: "dailyCheckin" })}
+              style={({ pressed }) => [s.fuelRow, pressed ? s.pressed : null]}
+            >
+              <View style={s.fuelIcon}>
+                <Ionicons name="pulse-outline" size={18} color={theme.colors.primary} />
+              </View>
+              <View style={s.fuelCopy}>
+                <Text style={s.fuelTitle}>Daily check-in</Text>
+                <Text style={s.fuelSubtitle}>Optional — soreness, hunger, workout, boredom</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color={theme.colors.textMuted} />
+            </Pressable>
+
             {onOpenNutrition ? (
               <Pressable
                 accessibilityRole="button"
@@ -639,6 +657,19 @@ export function CoachHub({
           coachName={coachName}
           themeMode={themeMode}
           workouts={checkInWorkouts}
+          onBack={goHub}
+          onSubmitted={refreshHub}
+        />
+      </HubQuickAccessModal>
+
+      <HubQuickAccessModal
+        onClose={goHub}
+        themeMode={themeMode}
+        visible={view.name === "dailyCheckin"}
+      >
+        <DailyCheckInScreen
+          accessToken={accessToken}
+          themeMode={themeMode}
           onBack={goHub}
           onSubmitted={refreshHub}
         />

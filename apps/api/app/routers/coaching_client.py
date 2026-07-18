@@ -118,12 +118,18 @@ class ClaimRequest(BaseModel):
 
 
 class CheckinRequest(BaseModel):
+    """Optional daily pulse — every field is skippable."""
+
     date: Optional[str] = None
     workout_completed: Optional[str] = None
-    nutrition_on_plan: Optional[str] = None
+    nutrition_on_plan: Optional[str] = None  # yes | mostly | no (meal plan)
     weight: Optional[float] = None
     mood: Optional[int] = Field(default=None, ge=1, le=5)
     sleep_hours: Optional[float] = None
+    soreness: Optional[int] = Field(default=None, ge=1, le=5)
+    hunger: Optional[int] = Field(default=None, ge=1, le=5)
+    workout_hardness: Optional[int] = Field(default=None, ge=1, le=5)
+    bored: Optional[str] = None  # yes | a_bit | no
     notes: Optional[str] = Field(default=None, max_length=2000)
 
 
@@ -1050,6 +1056,20 @@ def _await_and_store_meal_plan(client_id: str, job_id: str) -> None:
     coaching_nutrition_service.await_and_store_meal_plan(client_id, job_id)
 
 
+@router.get("/checkin/today")
+def checkin_today(
+    date: Optional[str] = Query(default=None),
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    try:
+        row = coaching_client.get_today_checkin(profile_id, on_date=date)
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="not_linked")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"checkin": row}
+
+
 @router.post("/checkin")
 def checkin(
     body: CheckinRequest,
@@ -1059,6 +1079,8 @@ def checkin(
         return coaching_client.submit_checkin(profile_id, body.model_dump(exclude_none=True))
     except PermissionError:
         raise HTTPException(status_code=403, detail="not_linked")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:

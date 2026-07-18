@@ -1629,15 +1629,64 @@ def submit_intake(
     }
 
 
+_NUTRITION_ON_PLAN = frozenset({"yes", "mostly", "no"})
+_BORED = frozenset({"yes", "a_bit", "no"})
+_WORKOUT_COMPLETED = frozenset({"yes", "modified", "skipped", "rest_day"})
+_DAILY_CHECKIN_INT_KEYS = ("mood", "soreness", "hunger", "workout_hardness")
+_DAILY_CHECKIN_KEYS = (
+    "workout_completed",
+    "nutrition_on_plan",
+    "weight",
+    "mood",
+    "sleep_hours",
+    "soreness",
+    "hunger",
+    "workout_hardness",
+    "bored",
+    "notes",
+)
+
+
 def submit_checkin(profile_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
+    """Upsert today's optional daily pulse for a coaching client."""
     client = get_client_by_profile(profile_id)
     if not client:
         raise PermissionError("not_linked")
     the_date = body.get("date") or date.today().isoformat()
-    payload: Dict[str, Any] = {"client_id": client["id"], "date": the_date}
-    for key in ("workout_completed", "nutrition_on_plan", "weight", "mood", "sleep_hours", "notes"):
-        if body.get(key) is not None:
-            payload[key] = body[key]
+    payload: Dict[str, Any] = {
+        "client_id": client["id"],
+        "date": the_date,
+        "submitted_at": datetime.now(timezone.utc).isoformat(),
+    }
+    for key in _DAILY_CHECKIN_KEYS:
+        if body.get(key) is None:
+            continue
+        value = body[key]
+        if key in _DAILY_CHECKIN_INT_KEYS:
+            try:
+                n = int(value)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"invalid_{key}") from exc
+            if n < 1 or n > 5:
+                raise ValueError(f"invalid_{key}")
+            payload[key] = n
+        elif key == "nutrition_on_plan":
+            cleaned = str(value).strip().lower()
+            if cleaned not in _NUTRITION_ON_PLAN:
+                raise ValueError("invalid_nutrition_on_plan")
+            payload[key] = cleaned
+        elif key == "bored":
+            cleaned = str(value).strip().lower()
+            if cleaned not in _BORED:
+                raise ValueError("invalid_bored")
+            payload[key] = cleaned
+        elif key == "workout_completed":
+            cleaned = str(value).strip().lower()
+            if cleaned not in _WORKOUT_COMPLETED:
+                raise ValueError("invalid_workout_completed")
+            payload[key] = cleaned
+        else:
+            payload[key] = value
     res = (
         get_coaching_supabase()
         .table("coaching_daily_checkins")
@@ -1647,6 +1696,28 @@ def submit_checkin(profile_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
     if not res.data:
         raise RuntimeError("Failed to save check-in")
     return res.data[0]
+
+
+def get_today_checkin(profile_id: str, *, on_date: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """Return the client's daily pulse for a date (default today), if any."""
+    client = get_client_by_profile(profile_id)
+    if not client:
+        raise PermissionError("not_linked")
+    the_date = (on_date or "").strip() or date.today().isoformat()
+    return (
+        get_coaching_supabase()
+        .table("coaching_daily_checkins")
+        .select(
+            "id, date, soreness, hunger, nutrition_on_plan, workout_hardness, bored, "
+            "workout_completed, mood, sleep_hours, notes, submitted_at"
+        )
+        .eq("client_id", client["id"])
+        .eq("date", the_date)
+        .limit(1)
+        .execute()
+        .data
+        or [None]
+    )[0]
 
 
 def get_entitlement_by_session(session_id: str) -> Optional[Dict[str, Any]]:

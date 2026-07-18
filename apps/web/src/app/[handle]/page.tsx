@@ -156,7 +156,7 @@ export default async function CoachStorefrontPage({
           socialLinks={profile.social_links || {}}
           bundledCreators={bundledCreatorsFor(handle)}
           cardReserve
-          depositCents={store.presale_deposit_cents ?? 0}
+          depositCents={0}
           coachingDuo={coachingDuo}
           vslVideoUrl={vsl.vslVideoUrl}
           vslPoster={vsl.vslPoster}

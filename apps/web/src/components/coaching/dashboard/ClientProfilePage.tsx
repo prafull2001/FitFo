@@ -903,6 +903,50 @@ function CheckinsTab({ data, onUpdated }: { data: ClientDeepDive; onUpdated: () 
         {cadenceError ? <p className="mt-2 text-sm text-red-400">{cadenceError}</p> : null}
       </Card>
 
+      <Card title={`Daily pulse (${data.checkins?.length ?? 0})`}>
+        <p className="mb-3 text-sm text-text-secondary">
+          Optional daily answers — soreness, meal plan, hunger, workout hardness, boredom.
+        </p>
+        {(data.checkins?.length ?? 0) > 0 ? (
+          <div className="space-y-2">
+            {data.checkins.slice(0, 21).map((d, i) => {
+              const bits = [
+                gnum(d, "soreness") != null ? `Soreness ${gnum(d, "soreness")}/5` : null,
+                gstr(d, "nutrition_on_plan")
+                  ? `Meal plan ${gstr(d, "nutrition_on_plan")}`
+                  : null,
+                gnum(d, "hunger") != null ? `Hungry ${gnum(d, "hunger")}/5` : null,
+                gnum(d, "workout_hardness") != null
+                  ? `Workout ${gnum(d, "workout_hardness")}/5`
+                  : null,
+                gstr(d, "bored") ? `Bored ${gstr(d, "bored").replace("_", " ")}` : null,
+              ].filter(Boolean);
+              return (
+                <div
+                  key={i}
+                  className="rounded-lg border border-border-soft bg-surface-muted px-3 py-2.5"
+                >
+                  <div className="text-sm font-semibold text-text-primary">
+                    {fmtDate(gv(d, "date") ?? gv(d, "submitted_at"))}
+                  </div>
+                  {bits.length ? (
+                    <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-text-muted">
+                      {bits.map((b) => (
+                        <span key={String(b)}>{b}</span>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="mt-1 text-xs text-text-muted">Submitted (no answers)</div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <EmptyNote>No daily check-ins yet.</EmptyNote>
+        )}
+      </Card>
+
       <Card title={`Check-in history (${data.weekly_check_ins.length})`}>
         {data.weekly_check_ins.length ? (
           <div className="space-y-2">

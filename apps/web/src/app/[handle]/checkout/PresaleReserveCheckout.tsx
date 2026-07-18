@@ -325,8 +325,10 @@ export function PresaleReserveCheckout({
       >
         {starting ? (
           <Loader2 size={20} className="animate-spin" />
+        ) : chargeNow ? (
+          "Pay now · join coaching"
         ) : depositAmountLabel ? (
-          `Pay ${depositAmountLabel} · get early access`
+          `Pay ${depositAmountLabel}`
         ) : (
           "Save card · $0 today"
         )}

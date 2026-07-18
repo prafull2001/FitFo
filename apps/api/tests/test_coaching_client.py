@@ -99,6 +99,37 @@ class ClientApiTests(unittest.TestCase):
             )
         self.assertEqual(resp.status_code, 200)
 
+    def test_daily_pulse_checkin(self):
+        with patch(
+            "app.routers.coaching_client.coaching_client.submit_checkin",
+            return_value={"id": "ci2", "soreness": 3, "bored": "a_bit"},
+        ) as submit:
+            resp = self.client.post(
+                "/coaching/client/checkin",
+                json={
+                    "soreness": 3,
+                    "nutrition_on_plan": "mostly",
+                    "hunger": 2,
+                    "workout_hardness": 4,
+                    "bored": "a_bit",
+                },
+            )
+        self.assertEqual(resp.status_code, 200)
+        submit.assert_called_once()
+        body = submit.call_args.args[1]
+        self.assertEqual(body["soreness"], 3)
+        self.assertEqual(body["nutrition_on_plan"], "mostly")
+        self.assertEqual(body["bored"], "a_bit")
+
+    def test_daily_checkin_today(self):
+        with patch(
+            "app.routers.coaching_client.coaching_client.get_today_checkin",
+            return_value={"id": "ci3", "soreness": 2},
+        ):
+            resp = self.client.get("/coaching/client/checkin/today")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["checkin"]["soreness"], 2)
+
     def test_submit_intake(self):
         payload = {
             "primary_goal": "muscle",

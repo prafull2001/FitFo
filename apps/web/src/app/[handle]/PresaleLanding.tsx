@@ -303,8 +303,9 @@ export function PresaleLanding({
   const followLabel = ig ? `Follow ${ig}` : followHref ? "Follow along" : null;
   const firstName = (displayName || brandName).trim().split(/\s+/)[0] || brandName;
   const launchWhen = launchAt ? formatLaunchDate(launchAt) : null;
-  // Full-price today when reserve is on and there's no deposit (default).
-  const chargeNow = Boolean(cardReserve) && depositCents <= 0;
+  // Storefront checkout charges the monthly price today (quiz kept). Deposit
+  // early-access copy is retired for cardReserve pages.
+  const chargeNow = Boolean(cardReserve);
   const isDuo = Boolean(coachingDuo && coachingDuo.coaches.length >= 1);
   const duoLayout = coachingDuo?.layout ?? "equal";
   const duoPhotos = isDuo
@@ -474,29 +475,27 @@ export function PresaleLanding({
           <div className="fo-presale-rise">
             <div className="flex flex-col">
               <div>
-                {!chargeNow || landingDiscount ? (
+                {landingDiscount || chargeNow || !cardReserve ? (
                   <p className="text-[12px] font-bold uppercase tracking-[0.18em] text-primary">
                     {landingDiscount
                       ? `${landingDiscount.code} · ${landingDiscount.discount_pct}% off`
-                      : cardReserve && depositCents > 0
-                        ? "Early access"
+                      : chargeNow
+                        ? "Open now"
                         : launchWhen
                           ? `Opens ${launchWhen}`
                           : "Coming soon"}
                   </p>
                 ) : null}
-                {!chargeNow ? (
-                  <h2
-                    className="mt-2 text-[30px] font-bold leading-[1.05] tracking-[-0.02em] text-text-primary sm:text-[34px]"
-                    style={{ fontFamily: "var(--font-display)" }}
-                  >
-                    {cardReserve && depositCents > 0
-                      ? "Get in now. Get started."
-                      : cardReserve
-                        ? "Reserve your spot"
-                        : "Get early access"}
-                  </h2>
-                ) : null}
+                <h2
+                  className="mt-2 text-[30px] font-bold leading-[1.05] tracking-[-0.02em] text-text-primary sm:text-[34px]"
+                  style={{ fontFamily: "var(--font-display)" }}
+                >
+                  {chargeNow
+                    ? "Join now. Get started."
+                    : cardReserve
+                      ? "Reserve your spot"
+                      : "Join now"}
+                </h2>
                 {discountBadge ? (
                   <p className="mt-2 text-[14px] font-medium text-primary">
                     Link locked in — {discountBadge}.
@@ -606,11 +605,9 @@ export function PresaleLanding({
                 <span className="relative z-1 flex items-center gap-2">
                   {chargeNow
                     ? "Join now"
-                    : cardReserve && depositCents > 0
-                      ? "Get early access"
-                      : cardReserve
-                        ? "Reserve your spot"
-                        : "Get early access"}
+                    : cardReserve
+                      ? "Reserve your spot"
+                      : "Join now"}
                   <ArrowRight size={18} />
                 </span>
               </button>
@@ -712,13 +709,7 @@ function PresaleReserveModal({
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label={
-        chargeNow
-          ? "Join now"
-          : depositCents > 0
-            ? "Get early access"
-            : "Reserve your spot"
-      }
+      aria-label={chargeNow ? "Join now" : "Reserve your spot"}
     >
       <div
         className="fo-presale-rise relative flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-border-soft bg-surface shadow-2xl sm:max-h-[88dvh] sm:rounded-3xl"
@@ -739,26 +730,14 @@ function PresaleReserveModal({
             className="mt-2 text-[26px] font-bold leading-[1.1] tracking-[-0.02em] text-text-primary"
             style={{ fontFamily: "var(--font-display)" }}
           >
-            {chargeNow
-              ? "Join now"
-              : depositCents > 0
-                ? "Get early access"
-                : "Reserve your spot"}
+            {chargeNow ? "Join now" : "Reserve your spot"}
           </h2>
           <p className="mt-2 text-[14px] leading-relaxed text-text-secondary">
             {chargeNow
               ? `Pay${founding ? ` ${founding}` : ""} today to lock in the founding rate and start coaching right away.`
-              : depositCents > 0
-                ? `Pay ${formatDepositAmount(depositCents)} today. Get your access code instantly, get in now, and get started in FitFo${
-                    launchWhen
-                      ? `. Full coaching unlocks ${launchWhen}${founding ? ` at ${founding}` : ""}.`
-                      : founding
-                        ? ` at the founding rate (${founding}).`
-                        : "."
-                  }`
-                : launchWhen
-                  ? `Save your card to lock in the founding rate${founding ? ` (${founding})` : ""}. ${todayLabel}. You're charged ${launchWhen}.`
-                  : "Save your card to lock in the founding rate. You won't be charged today."}
+              : launchWhen
+                ? `Save your card to lock in the founding rate${founding ? ` (${founding})` : ""}. ${todayLabel}. You're charged ${launchWhen}.`
+                : "Save your card to lock in the founding rate. You won't be charged today."}
           </p>
         </div>
 
@@ -844,7 +823,7 @@ function PresaleModal({
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label="Get early access"
+      aria-label="Join the waitlist"
     >
       <div
         className="fo-presale-rise relative w-full max-w-md rounded-3xl border border-border-soft bg-surface p-6 shadow-2xl sm:p-7"
@@ -860,7 +839,7 @@ function PresaleModal({
         </button>
 
         <p className="text-[12px] font-bold uppercase tracking-[0.18em] text-primary">
-          Early access
+          Waitlist
         </p>
         <h2
           className="mt-2 text-[26px] font-bold leading-[1.1] tracking-[-0.02em] text-text-primary"
