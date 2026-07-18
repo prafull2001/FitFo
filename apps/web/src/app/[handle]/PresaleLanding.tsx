@@ -333,6 +333,10 @@ export function PresaleLanding({
   const pricingFeatures = isDuo
     ? ["Nutrition tracking", ...duoPricingOutcomes(coachingDuo)]
     : PRICING_FEATURES;
+  // Short pitch (no VSL / creator bundle) — vertically center the column so it
+  // doesn't sit pinned to the top with a dead empty band below.
+  const compactPitch =
+    !vslVideoUrl && (bundledCreators?.length ?? 0) === 0;
 
   async function onSubmit(
     e: FormEvent,
@@ -395,7 +399,7 @@ export function PresaleLanding({
         duoLayout={duoLayout}
       />
 
-      <CoachRightPanel align="start">
+      <CoachRightPanel align={compactPitch ? "center" : "start"}>
         {status === "done" ? (
           <Confirmation
             brandName={brandName}
