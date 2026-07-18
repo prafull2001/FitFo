@@ -1495,8 +1495,9 @@ def capture_presale_lead(
 ) -> Dict[str, Any]:
     """Record a pre-launch interest signup (phone-first, no payment).
 
-    Resolves the coach by id or handle, then upserts the lead so a resubmit
-    from the same number updates rather than duplicates. Returns {ok, coach_id}.
+    Idempotent: same coach + phone updates the existing row (including when the
+    stored number was a different formatting of the same E.164). Resubmits do
+    not create duplicate leads. Returns {ok, coach_id, is_new}.
     """
     supa = get_coaching_supabase()
 
@@ -1517,25 +1518,114 @@ def capture_presale_lead(
             raise ValueError("coach_not_found")
         resolved_coach_id = row["id"]
 
-    cleaned_phone = (phone or "").strip()
-    if len(cleaned_phone) < 7:
-        raise ValueError("invalid_phone")
-
-    payload = {
-        "coach_id": resolved_coach_id,
-        "name": (name or "").strip() or None,
-        "phone": cleaned_phone,
-        "email": (email or "").strip().lower() or None,
-        "source": (source or "").strip() or None,
-    }
+    cleaned_phone = _normalize_presale_phone(phone)
+    clean_name = (name or "").strip() or None
+    clean_email = (email or "").strip().lower() or None
+    clean_source = (source or "").strip() or None
     quiz = _normalize_presale_audience_quiz(audience_quiz)
+
+    # Match prior rows even if they were stored with a non-E.164 variant.
+    existing: Optional[Dict[str, Any]] = None
+    try:
+        from app.services.coaching_presale_access import query_presale_leads_by_phone
+
+        rows = query_presale_leads_by_phone(
+            cleaned_phone,
+            "id, phone, name, email, source",
+            coach_id=str(resolved_coach_id),
+            limit=1,
+        )
+        if rows:
+            existing = dict(rows[0])
+    except Exception:
+        _LOG.debug(
+            "presale lead phone lookup failed coach=%s; falling back to exact match",
+            resolved_coach_id,
+            exc_info=True,
+        )
+        existing = _first_row(
+            supa.table("coaching_presale_leads")
+            .select("id, phone, name, email, source")
+            .eq("coach_id", resolved_coach_id)
+            .eq("phone", cleaned_phone)
+            .limit(1)
+            .execute()
+        )
+
+    if existing and existing.get("id"):
+        patch: Dict[str, Any] = {}
+        # Canonicalize phone storage so the unique key stays stable.
+        if str(existing.get("phone") or "") != cleaned_phone:
+            patch["phone"] = cleaned_phone
+        if clean_name and clean_name != (existing.get("name") or None):
+            patch["name"] = clean_name
+        if clean_email and clean_email != (existing.get("email") or None):
+            patch["email"] = clean_email
+        if clean_source and clean_source != (existing.get("source") or None):
+            patch["source"] = clean_source
+        if quiz:
+            patch["audience_quiz"] = quiz
+        if patch:
+            try:
+                supa.table("coaching_presale_leads").update(patch).eq(
+                    "id", existing["id"]
+                ).execute()
+            except Exception:
+                # Phone canonicalize can collide with another row; keep identity update.
+                patch.pop("phone", None)
+                if patch:
+                    supa.table("coaching_presale_leads").update(patch).eq(
+                        "id", existing["id"]
+                    ).execute()
+        return {
+            "ok": True,
+            "coach_id": resolved_coach_id,
+            "is_new": False,
+            "lead_id": str(existing["id"]),
+        }
+
+    payload: Dict[str, Any] = {
+        "coach_id": resolved_coach_id,
+        "name": clean_name,
+        "phone": cleaned_phone,
+        "email": clean_email,
+        "source": clean_source,
+    }
     if quiz:
         payload["audience_quiz"] = quiz
-    # Upsert on the (coach_id, phone) unique key so refreshes don't duplicate.
-    supa.table("coaching_presale_leads").upsert(
-        payload, on_conflict="coach_id,phone"
-    ).execute()
-    return {"ok": True, "coach_id": resolved_coach_id}
+    try:
+        inserted = (
+            supa.table("coaching_presale_leads")
+            .upsert(payload, on_conflict="coach_id,phone")
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        # Race: another request inserted the same phone — treat as existing.
+        raced = _first_row(
+            supa.table("coaching_presale_leads")
+            .select("id")
+            .eq("coach_id", resolved_coach_id)
+            .eq("phone", cleaned_phone)
+            .limit(1)
+            .execute()
+        )
+        if raced and raced.get("id"):
+            return {
+                "ok": True,
+                "coach_id": resolved_coach_id,
+                "is_new": False,
+                "lead_id": str(raced["id"]),
+            }
+        raise
+    lead_id = str(inserted[0]["id"]) if inserted and inserted[0].get("id") else None
+    return {
+        "ok": True,
+        "coach_id": resolved_coach_id,
+        "is_new": True,
+        "lead_id": lead_id,
+    }
 
 
 TWOON1_PRESALE_INITIAL_SPOTS = 200

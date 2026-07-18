@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Image from "next/image";
 import { ArrowRight, Calendar, Check, Copy, MapPin } from "lucide-react";
 
@@ -116,6 +116,7 @@ export function WebinarLanding({
   const [status, setStatus] = useState<"idle" | "loading" | "done">("idle");
   const [error, setError] = useState<string | null>(null);
   const [codeCopied, setCodeCopied] = useState(false);
+  const submittingRef = useRef(false);
 
   const whenLabel = formatWebinarWhen(startsAt);
   const venueLabel = resolveLiveVenue(location);
@@ -134,6 +135,7 @@ export function WebinarLanding({
   const onSubmit = useCallback(
     async (e: FormEvent) => {
       e.preventDefault();
+      if (submittingRef.current || status === "loading" || status === "done") return;
       setError(null);
       const cleanedName = name.trim();
       if (!cleanedName) {
@@ -145,29 +147,34 @@ export function WebinarLanding({
         setError("Enter a valid mobile number.");
         return;
       }
+      submittingRef.current = true;
       setStatus("loading");
       try {
-        await joinPresale({
+        const res = await joinPresale({
           handle,
           name: cleanedName,
           phone: e164,
           // Distinct from storefront card-reserve / waitlist ("card down").
           source: "webinar",
         });
-        trackEmailPhoneCaptured({
-          handle,
-          coach_id: coachId ?? undefined,
-          source: "webinar",
-          page: "creator_webinar",
-          channel: "phone",
-        });
+        // Only fire capture analytics on a brand-new lead (resubmits are no-ops).
+        if (res.is_new !== false) {
+          trackEmailPhoneCaptured({
+            handle,
+            coach_id: coachId ?? undefined,
+            source: "webinar",
+            page: "creator_webinar",
+            channel: "phone",
+          });
+        }
         setStatus("done");
       } catch (err) {
+        submittingRef.current = false;
         setStatus("idle");
         setError(err instanceof Error ? err.message : "Could not save your spot.");
       }
     },
-    [name, phone, country.dial, handle, coachId],
+    [name, phone, country.dial, handle, coachId, status],
   );
 
   return (

@@ -332,6 +332,7 @@ export function PresaleLanding({
     audienceQuiz: Record<PresaleQuizQuestionId, string>,
   ) {
     e.preventDefault();
+    if (status === "loading" || status === "done") return;
     if (name.trim().length < 2) {
       setError("Enter your name.");
       return;
@@ -344,21 +345,23 @@ export function PresaleLanding({
     setStatus("loading");
     setError(null);
     try {
-      await joinPresale({
+      const res = await joinPresale({
         handle,
         name: name.trim(),
         phone: e164,
         source: "storefront",
         audience_quiz: audienceQuiz,
       });
-      trackEmailPhoneCaptured({
-        handle,
-        coach_id: coachId,
-        source: "storefront",
-        page: "creator_presale",
-        has_phone: true,
-        has_email: false,
-      });
+      if (res.is_new !== false) {
+        trackEmailPhoneCaptured({
+          handle,
+          coach_id: coachId,
+          source: "storefront",
+          page: "creator_presale",
+          has_phone: true,
+          has_email: false,
+        });
+      }
       setStatus("done");
       setModalOpen(false);
     } catch {

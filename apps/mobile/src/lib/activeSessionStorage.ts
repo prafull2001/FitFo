@@ -168,13 +168,42 @@ export function countLoggedSetsInSession(
   );
 }
 
+type ActiveSetLike = ActiveSessionPreview["exercises"][number]["sets"][number];
+
+function isSetLogged(set: ActiveSetLike): boolean {
+  return Boolean(set.completed || set.skipped);
+}
+
+/**
+ * Prefer non-empty in-progress weight/reps/unit fields when both sides are still
+ * open. Stale parent echoes often arrive with empty drafts and must not wipe
+ * what the athlete is typing on the phone.
+ */
+export function mergeIncompleteSetDrafts(
+  local: ActiveSetLike,
+  incoming: ActiveSetLike,
+): ActiveSetLike {
+  return {
+    ...incoming,
+    ...local,
+    loggedWeight: String(local.loggedWeight ?? "").trim()
+      ? local.loggedWeight
+      : incoming.loggedWeight,
+    loggedReps: String(local.loggedReps ?? "").trim()
+      ? local.loggedReps
+      : incoming.loggedReps,
+    rir: String(local.rir ?? "").trim() ? local.rir : incoming.rir,
+    weightUnit: local.weightUnit ?? incoming.weightUnit,
+    notes: local.notes ?? incoming.notes,
+  };
+}
+
 /**
  * Unions logged-set state from two same-shape snapshots of one session — e.g.
  * a set logged on the phone racing a different set applied from the Apple
  * Watch. Each set keeps whichever side logged it (local wins ties), so neither
- * device's log is ever silently reverted. Returns null when the structures
- * differ (exercise/set ids or counts) — the caller should adopt the incoming
- * snapshot wholesale in that case.
+ * device's log is ever silently reverted. Open sets keep the richer local
+ * draft. Returns null when the structures differ (exercise/set ids or counts).
  */
 export function mergeLoggedSetState(
   base: ActiveSessionPreview["exercises"],
@@ -194,13 +223,55 @@ export function mergeLoggedSetState(
       const set = sets[j];
       const otherSet = otherSets[j];
       if (otherSet.id !== set.id) return null;
-      const baseLogged = set.completed || set.skipped;
-      const otherLogged = otherSet.completed || otherSet.skipped;
-      mergedSets.push(baseLogged || !otherLogged ? set : { ...otherSet });
+      const baseLogged = isSetLogged(set);
+      const otherLogged = isSetLogged(otherSet);
+      if (baseLogged || !otherLogged) {
+        mergedSets.push(
+          baseLogged ? set : mergeIncompleteSetDrafts(set, otherSet),
+        );
+      } else {
+        mergedSets.push({ ...otherSet });
+      }
     }
     merged.push({ ...exercise, sets: mergedSets });
   }
   return merged;
+}
+
+/**
+ * Adopt a parent/session snapshot (e.g. watch added a set) while copying any
+ * in-progress weight/reps the athlete already typed onto matching set ids.
+ */
+export function adoptParentPreservingLocalDrafts(
+  local: ActiveSessionPreview["exercises"],
+  parent: ActiveSessionPreview["exercises"],
+): ActiveSessionPreview["exercises"] {
+  const draftsBySetId = new Map<string, ActiveSetLike>();
+  for (const exercise of local) {
+    for (const set of exercise.sets ?? []) {
+      if (isSetLogged(set)) continue;
+      const hasDraft =
+        String(set.loggedWeight ?? "").trim() ||
+        String(set.loggedReps ?? "").trim() ||
+        String(set.rir ?? "").trim() ||
+        set.weightUnit != null ||
+        set.notes != null;
+      if (hasDraft) {
+        draftsBySetId.set(set.id, set);
+      }
+    }
+  }
+
+  return parent.map((exercise) => ({
+    ...exercise,
+    sets: (exercise.sets ?? []).map((set) => {
+      if (isSetLogged(set)) {
+        return { ...set };
+      }
+      const draft = draftsBySetId.get(set.id);
+      return draft ? mergeIncompleteSetDrafts(draft, set) : { ...set };
+    }),
+  }));
 }
 
 /** Digest in-progress set inputs so equivalent clones can share one reference. */

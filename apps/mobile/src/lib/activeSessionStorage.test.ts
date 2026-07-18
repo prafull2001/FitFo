@@ -2,10 +2,13 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  adoptParentPreservingLocalDrafts,
   clearStoredActiveSession,
   getActiveSessionSetCounts,
   getStoredActiveSession,
   invalidateActiveSessionWrites,
+  mergeIncompleteSetDrafts,
+  mergeLoggedSetState,
   normalizeActiveSession,
   shouldAcceptParentExerciseSnapshot,
   storeActiveSession,
@@ -118,6 +121,179 @@ describe("shouldAcceptParentExerciseSnapshot", () => {
         ] as never,
       ),
     ).toBe(true);
+  });
+});
+
+describe("mergeLoggedSetState drafts", () => {
+  it("keeps local typed weight when parent echo is still empty", () => {
+    const merged = mergeLoggedSetState(
+      [
+        {
+          id: "ex-1",
+          name: "Bench",
+          sets: [
+            {
+              id: "s-1",
+              completed: false,
+              skipped: false,
+              loggedWeight: "135",
+              loggedReps: "8",
+              weightUnit: "lb",
+            },
+          ],
+        },
+      ] as never,
+      [
+        {
+          id: "ex-1",
+          name: "Bench",
+          sets: [
+            {
+              id: "s-1",
+              completed: false,
+              skipped: false,
+              loggedWeight: "",
+              loggedReps: "",
+              weightUnit: "lb",
+            },
+          ],
+        },
+      ] as never,
+    );
+
+    expect(merged?.[0]?.sets[0]?.loggedWeight).toBe("135");
+    expect(merged?.[0]?.sets[0]?.loggedReps).toBe("8");
+  });
+
+  it("adopts a newly logged parent set without wiping another set's draft", () => {
+    const merged = mergeLoggedSetState(
+      [
+        {
+          id: "ex-1",
+          name: "Bench",
+          sets: [
+            {
+              id: "s-1",
+              completed: false,
+              skipped: false,
+              loggedWeight: "",
+              loggedReps: "",
+            },
+            {
+              id: "s-2",
+              completed: false,
+              skipped: false,
+              loggedWeight: "140",
+              loggedReps: "6",
+            },
+          ],
+        },
+      ] as never,
+      [
+        {
+          id: "ex-1",
+          name: "Bench",
+          sets: [
+            {
+              id: "s-1",
+              completed: true,
+              skipped: false,
+              loggedWeight: "135",
+              loggedReps: "8",
+            },
+            {
+              id: "s-2",
+              completed: false,
+              skipped: false,
+              loggedWeight: "",
+              loggedReps: "",
+            },
+          ],
+        },
+      ] as never,
+    );
+
+    expect(merged?.[0]?.sets[0]?.completed).toBe(true);
+    expect(merged?.[0]?.sets[0]?.loggedWeight).toBe("135");
+    expect(merged?.[0]?.sets[1]?.loggedWeight).toBe("140");
+    expect(merged?.[0]?.sets[1]?.loggedReps).toBe("6");
+  });
+});
+
+describe("adoptParentPreservingLocalDrafts", () => {
+  it("copies open-set drafts onto matching parent set ids", () => {
+    const adopted = adoptParentPreservingLocalDrafts(
+      [
+        {
+          id: "ex-1",
+          name: "Bench",
+          sets: [
+            {
+              id: "s-1",
+              completed: false,
+              skipped: false,
+              loggedWeight: "95",
+              loggedReps: "5",
+              weightUnit: "kg",
+            },
+          ],
+        },
+      ] as never,
+      [
+        {
+          id: "ex-1",
+          name: "Bench",
+          sets: [
+            {
+              id: "s-1",
+              completed: false,
+              skipped: false,
+              loggedWeight: "",
+              loggedReps: "",
+              weightUnit: "lb",
+            },
+            {
+              id: "s-2",
+              completed: false,
+              skipped: false,
+              loggedWeight: "",
+              loggedReps: "",
+              weightUnit: "lb",
+            },
+          ],
+        },
+      ] as never,
+    );
+
+    expect(adopted[0]?.sets).toHaveLength(2);
+    expect(adopted[0]?.sets[0]?.loggedWeight).toBe("95");
+    expect(adopted[0]?.sets[0]?.loggedReps).toBe("5");
+    expect(adopted[0]?.sets[0]?.weightUnit).toBe("kg");
+  });
+});
+
+describe("mergeIncompleteSetDrafts", () => {
+  it("prefers non-empty local fields", () => {
+    expect(
+      mergeIncompleteSetDrafts(
+        {
+          id: "s-1",
+          loggedWeight: "225",
+          loggedReps: "",
+          weightUnit: "lb",
+        } as never,
+        {
+          id: "s-1",
+          loggedWeight: "",
+          loggedReps: "3",
+          weightUnit: "kg",
+        } as never,
+      ),
+    ).toMatchObject({
+      loggedWeight: "225",
+      loggedReps: "3",
+      weightUnit: "lb",
+    });
   });
 });
 

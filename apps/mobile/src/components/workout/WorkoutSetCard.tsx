@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useRef } from "react";
 import { FitFoModal } from "../../lib/appInsets";
 import {
+  InputAccessoryView,
   Keyboard,
+  Platform,
   View,
   Pressable,
   StyleSheet,
@@ -31,6 +33,8 @@ import { PlateCalculatorFloatingButton } from "./PlateCalculatorFloatingButton";
 const C = darkColors;
 const SWIPE_THRESHOLD = 110;
 const CARD_BG = "#1c1815";
+/** Shared iOS toolbar so number-pad / decimal-pad have a stable Done action. */
+const SET_INPUT_ACCESSORY_ID = "fitfo.workoutSetNumericDone";
 
 interface WorkoutSetCardProps {
   exercise: ActiveExercisePreview;
@@ -257,6 +261,21 @@ export default function WorkoutSetCard({
           cardAnimStyle,
         ]}
       >
+        {Platform.OS === "ios" ? (
+          <InputAccessoryView nativeID={SET_INPUT_ACCESSORY_ID}>
+            <View style={styles.inputAccessoryBar}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Dismiss keyboard"
+                hitSlop={8}
+                onPress={dismissKeyboard}
+                style={styles.inputAccessoryDone}
+              >
+                <Text style={styles.inputAccessoryDoneText}>Done</Text>
+              </Pressable>
+            </View>
+          </InputAccessoryView>
+        ) : null}
         <Pressable style={styles.card} onPress={dismissKeyboard}>
           {/* SKIP hint (fades in on left swipe) */}
           <Animated.View style={[styles.skipHint, skipHintStyle]} pointerEvents="none">
@@ -578,8 +597,33 @@ function BigInput({
   onFocusChange?: (focused: boolean) => void;
 }) {
   const [focused, setFocused] = useState(false);
+  // Keep a focused draft so parent session sync / select-all quirks cannot
+  // blank the field mid-keystroke or when tapping keyboard Done.
+  const [draft, setDraft] = useState(value);
+  const focusedRef = useRef(false);
+  const draftRef = useRef(value);
+  const valueRef = useRef(value);
+  valueRef.current = value;
   const fallbackInputRef = useRef<TextInput | null>(null);
   const resolvedInputRef = inputRef ?? fallbackInputRef;
+
+  useEffect(() => {
+    if (!focusedRef.current) {
+      setDraft(value);
+      draftRef.current = value;
+      return;
+    }
+    // While focused: adopt real external updates (unit convert, plate calc)
+    // but ignore empty parent echoes that would blank typed digits.
+    if (!String(value).trim() && String(draftRef.current).trim()) {
+      return;
+    }
+    if (value !== draftRef.current) {
+      setDraft(value);
+      draftRef.current = value;
+    }
+  }, [value]);
+
   const focusInput = () => {
     resolvedInputRef.current?.focus();
   };
@@ -588,9 +632,18 @@ function BigInput({
     Keyboard.dismiss();
   };
   const useReturnKey = !isNumericKeyboard(keyboardType);
+  const commitDraft = (next: string) => {
+    draftRef.current = next;
+    setDraft(next);
+    onChangeText(next);
+  };
   const setFocus = (next: boolean) => {
+    focusedRef.current = next;
     setFocused(next);
     onFocusChange?.(next);
+    if (!next && draftRef.current !== valueRef.current) {
+      onChangeText(draftRef.current);
+    }
   };
   return (
     <>
@@ -636,8 +689,8 @@ function BigInput({
           <TextInput
             ref={resolvedInputRef}
             style={styles.bigInputValue}
-            value={value}
-            onChangeText={onChangeText}
+            value={draft}
+            onChangeText={commitDraft}
             placeholder={placeholder}
             translatePlaceholder={false}
             placeholderTextColor={C.textMuted}
@@ -648,11 +701,15 @@ function BigInput({
                   blurOnSubmit: true,
                   onSubmitEditing: dismissInput,
                 }
-              : {})}
+              : Platform.OS === "ios"
+                ? { inputAccessoryViewID: SET_INPUT_ACCESSORY_ID }
+                : {})}
             onFocus={() => setFocus(true)}
             onBlur={() => setFocus(false)}
             rejectResponderTermination
-            selectTextOnFocus
+            // Only auto-select when empty so Done/blur can't wipe typed digits
+            // via the selectTextOnFocus + controlled-value race on iOS/Android.
+            selectTextOnFocus={draft.length === 0}
           />
           <View style={styles.bigInputUnitSlot}>
             {unit ? (
@@ -703,6 +760,33 @@ function RirInput({
 }) {
   const inputRef = useRef<TextInput | null>(null);
   const [infoOpen, setInfoOpen] = useState(false);
+  const [draft, setDraft] = useState(value);
+  const focusedRef = useRef(false);
+  const draftRef = useRef(value);
+  const valueRef = useRef(value);
+  valueRef.current = value;
+
+  useEffect(() => {
+    if (!focusedRef.current) {
+      setDraft(value);
+      draftRef.current = value;
+      return;
+    }
+    if (!String(value).trim() && String(draftRef.current).trim()) {
+      return;
+    }
+    if (value !== draftRef.current) {
+      setDraft(value);
+      draftRef.current = value;
+    }
+  }, [value]);
+
+  const commitDraft = (next: string) => {
+    draftRef.current = next;
+    setDraft(next);
+    onChangeText(next);
+  };
+
   return (
     <>
       <Pressable
@@ -730,16 +814,28 @@ function RirInput({
           </View>
           <TextInput
             ref={inputRef}
-            value={value}
-            onChangeText={onChangeText}
+            value={draft}
+            onChangeText={commitDraft}
             placeholder="--"
             translatePlaceholder={false}
             placeholderTextColor={C.textMuted}
             keyboardType="number-pad"
-            selectTextOnFocus
+            {...(Platform.OS === "ios"
+              ? { inputAccessoryViewID: SET_INPUT_ACCESSORY_ID }
+              : {})}
+            selectTextOnFocus={draft.length === 0}
             rejectResponderTermination
-            onFocus={() => onFocusChange?.(true)}
-            onBlur={() => onFocusChange?.(false)}
+            onFocus={() => {
+              focusedRef.current = true;
+              onFocusChange?.(true);
+            }}
+            onBlur={() => {
+              focusedRef.current = false;
+              onFocusChange?.(false);
+              if (draftRef.current !== valueRef.current) {
+                onChangeText(draftRef.current);
+              }
+            }}
             style={styles.rirInput}
           />
         </View>
@@ -1095,6 +1191,25 @@ const styles = StyleSheet.create({
   bigInputFocused: {
     backgroundColor: "rgba(255,111,34,0.06)",
     borderColor: C.primary,
+  },
+  inputAccessoryBar: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    alignItems: "center",
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: "rgba(255,255,255,0.12)",
+    backgroundColor: "#2a241f",
+  },
+  inputAccessoryDone: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  inputAccessoryDoneText: {
+    fontFamily: F.bold,
+    fontSize: 16,
+    color: C.primary,
   },
   bigInputPrevious: {
     marginTop: 6,

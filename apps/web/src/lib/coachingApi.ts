@@ -528,8 +528,13 @@ export async function joinPresale(input: {
   email?: string;
   source?: string;
   audience_quiz?: PresaleAudienceQuizAnswers;
-}): Promise<{ ok: boolean; coach_id: string }> {
-  return request<{ ok: boolean; coach_id: string }>("/presale", {
+}): Promise<{ ok: boolean; coach_id: string; is_new?: boolean; lead_id?: string | null }> {
+  return request<{
+    ok: boolean;
+    coach_id: string;
+    is_new?: boolean;
+    lead_id?: string | null;
+  }>("/presale", {
     method: "POST",
     body: input,
   });
