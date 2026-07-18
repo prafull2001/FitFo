@@ -45,7 +45,7 @@ export function PresaleReserveCheckout({
   handle,
   coachId,
   coachName,
-  chargeNow = false,
+  chargeNow = true,
   depositCents = 0,
   launchWhen = null,
   audienceQuiz,
@@ -55,8 +55,9 @@ export function PresaleReserveCheckout({
   coachId?: string | null;
   /** Coach (or community) name, used to make the reservation copy concrete. */
   coachName?: string | null;
+  /** When true (default), charge the monthly price today. */
   chargeNow?: boolean;
-  /** One-time deposit charged today (cents). 0 = $0 today setup. */
+  /** Legacy deposit amount; unused when chargeNow. */
   depositCents?: number;
   launchWhen?: string | null;
   audienceQuiz: Record<PresaleQuizQuestionId, string>;
@@ -325,12 +326,10 @@ export function PresaleReserveCheckout({
       >
         {starting ? (
           <Loader2 size={20} className="animate-spin" />
-        ) : chargeNow ? (
+        ) : chargeNow || !depositAmountLabel ? (
           "Pay now · join coaching"
-        ) : depositAmountLabel ? (
-          `Pay ${depositAmountLabel}`
         ) : (
-          "Save card · $0 today"
+          `Pay ${depositAmountLabel}`
         )}
       </button>
 
