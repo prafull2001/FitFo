@@ -395,7 +395,7 @@ export function CoachDiscoverPreview({
   return (
     <div className="w-full max-w-[390px]">
       <div className="mb-4 flex items-center justify-between">
-        <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary">
+        <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#52525b]">
           {headerLabel}
         </span>
         {headerUrl ? (
