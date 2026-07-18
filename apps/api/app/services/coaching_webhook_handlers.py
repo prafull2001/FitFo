@@ -570,7 +570,10 @@ def _grant_from_session(session: Mapping[str, Any]) -> None:
     # A reservation has not unlocked coaching yet — skip the launch receipt.
     # Optional deposit is ledgered below; monthly coaching money lands on launch.
     if is_reserve:
-        if first_fulfillment:
+        # Only stamp card_saved_at when we secured a hold sub (requires a
+        # reusable payment_method). Deposit-only customers without a PM must
+        # not show as On hold on the Growth roster.
+        if first_fulfillment and subscription_id:
             try:
                 from app.services import coaching_public
 

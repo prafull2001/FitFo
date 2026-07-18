@@ -667,9 +667,7 @@ export function CoachOverviewPanel({
                     const name = leadLabel(lead);
                     const isLiveRsvp = lead.kind === "live_rsvp";
                     const hasCard =
-                      !isLiveRsvp &&
-                      (Boolean(lead.card_saved_at) ||
-                        Boolean(lead.stripe_customer_id));
+                      !isLiveRsvp && Boolean(lead.card_saved_at);
                     const isPaid = !isLiveRsvp && Boolean(lead.launch_paid_at);
                     return (
                       <tr

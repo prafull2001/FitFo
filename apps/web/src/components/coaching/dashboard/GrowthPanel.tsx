@@ -56,15 +56,34 @@ function leadInitials(l: CohortLead): string {
   return (name.slice(0, 2) || "?").toUpperCase();
 }
 
-function billingMeta(l: CohortLead): { label: string; bg: string; color: string } {
+/** Solo storefront: hold sub is the payment_method proof (create requires a PM). */
+function soloPaymentOnHold(l: CohortLead): boolean {
+  return (
+    l.kind === "presale" &&
+    Boolean(l.launch_subscription_id) &&
+    !l.launch_paid_at &&
+    !l.code_redeemed_at
+  );
+}
+
+function billingMeta(l: CohortLead): { label: string; bg: string; color: string } | null {
   if (l.launch_paid_at) {
     return { label: "Paid", bg: DASHBOARD.greenBg, color: DASHBOARD.green };
+  }
+  // Solo: never label On hold / Card down without a hold subscription.
+  if (l.kind === "presale") {
+    if (soloPaymentOnHold(l)) {
+      return { label: "On hold", bg: DASHBOARD.blueBg, color: DASHBOARD.blue };
+    }
+    // No reusable payment_method — don't claim card status.
+    return null;
   }
   if (leadPaymentOnHold(l)) {
     return { label: "On hold", bg: DASHBOARD.blueBg, color: DASHBOARD.blue };
   }
-  // Card on file (incl. stripe customer) but not in the hold/paid buckets.
-  if (leadHasCardOnFile(l) || Boolean(l.stripe_customer_id)) {
+  // Card on file but not in the hold/paid buckets. Customer id alone is not a card —
+  // deposit checkout can create a Stripe customer without a reusable payment_method.
+  if (leadHasCardOnFile(l)) {
     return { label: "Card down", bg: "rgba(167,139,250,0.12)", color: "#c4b5fd" };
   }
   return { label: "No card", bg: DASHBOARD.grayBg, color: DASHBOARD.textSecondary };
@@ -121,7 +140,11 @@ function billingDateLine(
     const paid = formatChargeDate(lead.launch_paid_at);
     return paid ? `Charged ${paid}` : "Charged";
   }
-  if (leadPaymentOnHold(lead) || leadHasCardOnFile(lead) || lead.stripe_customer_id) {
+  const onHold =
+    lead.kind === "presale"
+      ? soloPaymentOnHold(lead)
+      : leadPaymentOnHold(lead) || leadHasCardOnFile(lead);
+  if (onHold) {
     const when = formatChargeDate(launchAt);
     return when ? `Charges ${when}` : "Charge date unset";
   }
@@ -130,7 +153,8 @@ function billingDateLine(
 
 function leadUnpaidWithCard(l: CohortLead): boolean {
   if (l.launch_paid_at) return false;
-  return leadPaymentOnHold(l) || leadHasCardOnFile(l) || Boolean(l.stripe_customer_id);
+  if (l.kind === "presale") return soloPaymentOnHold(l);
+  return leadPaymentOnHold(l) || leadHasCardOnFile(l);
 }
 
 interface StatCard {
@@ -476,12 +500,18 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
                   </div>
                 </div>
                 <div className="min-w-0 justify-self-start">
-                  <span
-                    className="inline-flex h-[22px] items-center rounded-[6px] px-2.5 text-[11px] font-semibold"
-                    style={{ background: billing.bg, color: billing.color }}
-                  >
-                    {billing.label}
-                  </span>
+                  {billing ? (
+                    <span
+                      className="inline-flex h-[22px] items-center rounded-[6px] px-2.5 text-[11px] font-semibold"
+                      style={{ background: billing.bg, color: billing.color }}
+                    >
+                      {billing.label}
+                    </span>
+                  ) : (
+                    <span className="text-[12.5px]" style={{ color: DASHBOARD.textMuted }}>
+                      —
+                    </span>
+                  )}
                   {dateLine ? (
                     <p className="mt-1 truncate text-[11px]" style={{ color: DASHBOARD.textFaint }}>
                       {dateLine}

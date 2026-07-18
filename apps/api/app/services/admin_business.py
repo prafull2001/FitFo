@@ -314,7 +314,14 @@ def _fetch_presale_lead_rows(supa) -> List[Mapping[str, Any]]:
 
 
 def _entitlement_is_card_hold(ent: Mapping[str, Any]) -> bool:
-    """Card on file, not yet launch-charged (counts as Card down)."""
+    """Card on file, not yet launch-charged (counts as Card down).
+
+    Requires a launch hold subscription — that create path only succeeds when
+    Stripe has a reusable payment_method. Customer-only reserved rows (deposit
+    without setup_future_usage) are not Card down.
+    """
+    if not str(ent.get("stripe_subscription_id") or "").strip():
+        return False
     status = (ent.get("status") or "").strip()
     if status == "reserved":
         return True
@@ -417,9 +424,8 @@ def get_business_overview() -> Dict[str, Any]:
                 enriched["_is_paid"] = True
                 enriched["launch_paid_at"] = active_ent.get("granted_at")
                 matched_active_ent_ids.add(str(active_ent["id"]))
-        # Checkout stamp (sql/142) without a matching entitlement email.
-        if enriched.get("stripe_customer_id") and not enriched.get("card_saved_at"):
-            enriched["card_saved_at"] = enriched.get("created_at")
+        # Do not invent card_saved_at from stripe_customer_id alone — deposits can
+        # create a customer without a reusable payment_method.
         leads.append(_lead_row(enriched, kind="presale", coach=coach))
     for ent in entitlement_rows:
         ent_id = str(ent["id"])
@@ -483,13 +489,14 @@ def get_business_overview() -> Dict[str, Any]:
     )
 
     # Waitlist rows stamped at Checkout without a matching entitlement email.
+    # card_saved_at only — stripe_customer_id alone is not a reusable payment_method.
     for row in presale_rows:
         if is_live_rsvp_source(row.get("source")):
             continue
         cid = row.get("coach_id")
         if not cid:
             continue
-        if not (row.get("card_saved_at") or row.get("stripe_customer_id")):
+        if not row.get("card_saved_at"):
             continue
         email = str(row.get("email") or "").strip().lower()
         cid_str = str(cid)

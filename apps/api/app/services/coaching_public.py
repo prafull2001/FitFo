@@ -2704,6 +2704,8 @@ def charge_solo_presale_launch_subscriptions(
     rows = _fetch_solo_presale_unpaid_entitlements(coach_id, limit=limit)
     # Preview must stay DB-only — Stripe retrieves for ~20 holds blow past the
     # browser's default 15s timeout and Growth never reaches the real charge.
+    # Hold sub ⇒ payment_method was required at create time. Customer-only rows
+    # are treated as missing a reusable card (deposit without setup_future_usage).
     if dry_run:
         with_sub = 0
         need_card = 0
@@ -2727,9 +2729,9 @@ def charge_solo_presale_launch_subscriptions(
             "card_down": len(rows),
             "already_paid": 0,
             "scanned": len(rows),
-            "charged": with_sub + need_card,
+            "charged": with_sub,
             "reactivated": 0,
-            "recreated": need_card,
+            "recreated": 0,
             "skipped": skipped,
             "no_payment_method": need_card,
             "card_declined": 0,

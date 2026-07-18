@@ -421,6 +421,11 @@ def _enrich_solo_presale_card_holds(
     Solo reserves create a reserved entitlement (+ optional lead stamp). Older
     rows still need the entitlement lookup so the coach roster can show Card
     down / On hold / Paid. Match by email, stripe_customer_id, then buyer_phone.
+
+    ``card_saved_at`` / On hold requires a chargeable card — proven by a launch
+    hold subscription (created only after Stripe has a payment_method) or a
+    paid entitlement. A ``stripe_customer_id`` alone is not enough: deposit
+    checkout can create a customer without ``setup_future_usage``.
     """
     try:
         from app.services.coaching_public import is_live_rsvp_source
@@ -454,12 +459,14 @@ def _enrich_solo_presale_card_holds(
         )
 
     ents = _fetch_ents(
-        "email, status, granted_at, created_at, stripe_customer_id, buyer_phone"
+        "email, status, granted_at, created_at, stripe_customer_id, "
+        "stripe_subscription_id, buyer_phone"
     )
     if not ents:
         # buyer_phone column may be missing pre-migration 143.
         ents = _fetch_ents(
-            "email, status, granted_at, created_at, stripe_customer_id"
+            "email, status, granted_at, created_at, stripe_customer_id, "
+            "stripe_subscription_id"
         )
 
     by_email: Dict[str, Dict[str, Any]] = {}
@@ -496,26 +503,41 @@ def _enrich_solo_presale_card_holds(
         if is_hold:
             _index(ent)
 
-    if not by_email and not by_customer and not by_phone:
-        return
-
     for lead in solo:
-        ent = _match_solo_presale_entitlement(
-            lead,
-            by_email=by_email,
-            by_customer=by_customer,
-            by_phone=by_phone,
+        ent = (
+            _match_solo_presale_entitlement(
+                lead,
+                by_email=by_email,
+                by_customer=by_customer,
+                by_phone=by_phone,
+            )
+            if by_email or by_customer or by_phone
+            else None
         )
         if not ent:
+            # Stale Checkout stamps without a hold sub aren't chargeable.
+            if not lead.get("launch_subscription_id") and not lead.get("launch_paid_at"):
+                lead["card_saved_at"] = None
             continue
-        if ent.get("granted_at") and not lead.get("launch_paid_at"):
-            lead["launch_paid_at"] = ent.get("granted_at")
-        if not lead.get("card_saved_at"):
-            lead["card_saved_at"] = ent.get("granted_at") or ent.get("created_at")
         if ent.get("stripe_customer_id") and not lead.get("stripe_customer_id"):
             lead["stripe_customer_id"] = ent.get("stripe_customer_id")
         if not lead.get("email") and ent.get("email"):
             lead["email"] = ent.get("email")
+
+        sub_id = str(ent.get("stripe_subscription_id") or "").strip()
+        paid_at = ent.get("granted_at")
+        if paid_at and not lead.get("launch_paid_at"):
+            lead["launch_paid_at"] = paid_at
+        if sub_id and not lead.get("launch_subscription_id"):
+            lead["launch_subscription_id"] = sub_id
+
+        # Only mark card-on-file when Stripe actually accepted a hold sub (PM
+        # required) or the buyer already paid. Customer-only reserves stay No card.
+        if paid_at or sub_id:
+            if not lead.get("card_saved_at"):
+                lead["card_saved_at"] = paid_at or ent.get("created_at")
+        else:
+            lead["card_saved_at"] = None
 
 
 def _presale_leads_count(coach_id: str) -> int:

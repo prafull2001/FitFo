@@ -195,7 +195,8 @@ def count_email_candidates(
 
 
 def _lead_has_card(lead: Mapping[str, Any]) -> bool:
-    return bool(lead.get("card_saved_at") or lead.get("stripe_customer_id"))
+    # Customer id alone is not a reusable payment_method (deposit checkout).
+    return bool(lead.get("card_saved_at"))
 
 
 def _fetch_no_card_leads(
