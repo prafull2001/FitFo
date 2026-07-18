@@ -125,6 +125,9 @@ export default async function CoachStorefrontPage({
   // Live + presale both use the quiz → name/phone/email → checkout funnel
   // (PresaleLanding cardReserve). Direct "Get coaching" storefront is retired
   // so every paid signup captures lead answers the same way.
+  const liveRsvpEnabled = Boolean(store.webinar?.enabled);
+  // Fallback simple page (no checkout / not reserve-ready) may still show price.
+  const canBuy = coachingPriceCents > 0 && !isPresale;
   const reserveReady =
     store.checkout_enabled && coachingPriceCents > 0;
   if (reserveReady) {
@@ -159,6 +162,7 @@ export default async function CoachStorefrontPage({
           vslDurationLabel={vsl.vslDurationLabel}
           vslCaption={vsl.vslCaption}
           vslAspectRatio={vsl.vslAspectRatio}
+          liveRsvpEnabled={liveRsvpEnabled}
         />
       </>
     );
@@ -191,6 +195,7 @@ export default async function CoachStorefrontPage({
           vslDurationLabel={vsl.vslDurationLabel}
           vslCaption={vsl.vslCaption}
           vslAspectRatio={vsl.vslAspectRatio}
+          liveRsvpEnabled={liveRsvpEnabled}
         />
       </>
     );
@@ -420,6 +425,7 @@ export default async function CoachStorefrontPage({
           priceCents={coachingPriceCents}
           currency={coachingCurrency}
           checkoutEnabled={store.checkout_enabled}
+          liveRsvpEnabled={liveRsvpEnabled}
         />
       ) : isPresale ? null : (
         <div className="fixed inset-x-0 bottom-0 z-40 border-t border-border-soft bg-bg/85 px-5 py-4 text-center text-[13px] text-text-muted backdrop-blur-lg">

@@ -28,7 +28,8 @@ export type FunnelEvent =
   | "presale_phone_submitted"
   | "presale_reserve_viewed"
   | "presale_reserve_opened"
-  | "presale_quiz_completed";
+  | "presale_quiz_completed"
+  | "live_rsvp_cta_clicked";
 
 /** Canonical launch funnel — one name per step, web + mobile. */
 export type LaunchEvent =

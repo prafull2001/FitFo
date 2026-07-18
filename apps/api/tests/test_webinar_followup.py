@@ -86,6 +86,7 @@ def db(monkeypatch):
         return {"id": f"msg-{len(sent)}", **kw}
 
     monkeypatch.setattr(coaching_chat_store, "insert_message", _fake_insert)
+    monkeypatch.setattr(webinar_followup, "eligible_no_show_profile_ids", lambda session: [])
     monkeypatch.setenv("WEBINAR_FOLLOWUP_DM_ENABLED", "1")
     fake._sent = sent
     return fake
@@ -124,6 +125,62 @@ def test_disabled_config_creates_no_campaign(db):
     db.tables["webinar_followup_configs"][0]["enabled"] = False
     assert webinar_followup.process_session_completion(SESSION) is None
     assert db.tables.get("webinar_followup_campaigns", []) == []
+
+
+def test_missing_config_auto_enables_with_default_post_call_copy(db):
+    """After a live ends with no config row, Outreach still runs with default copy."""
+    db.tables["webinar_followup_configs"] = []
+    result = webinar_followup.process_session_completion(SESSION)
+    assert result is not None
+    assert result["sent_count"] == 2
+    configs = db.tables["webinar_followup_configs"]
+    assert len(configs) == 1
+    assert configs[0]["enabled"] is True
+    assert configs[0]["message_copy"] == webinar_followup.DEFAULT_POST_CALL_MESSAGE
+    campaign = db.tables["webinar_followup_campaigns"][0]
+    assert campaign["message_copy"] == webinar_followup.DEFAULT_POST_CALL_MESSAGE
+    summaries = webinar_followup.campaign_summaries(COACH)
+    assert summaries[0]["message_copy"] == webinar_followup.DEFAULT_POST_CALL_MESSAGE
+    # Sent body personalizes {name} from profile full_name (fake → "U1").
+    assert db._sent[0]["content"].startswith("Yo U1 thank you")
+
+
+def test_render_message_copy_fills_name():
+    assert webinar_followup.render_message_copy(
+        "Yo {name} thanks", full_name="Jesse James"
+    ) == "Yo Jesse thanks"
+    assert webinar_followup.render_message_copy(
+        "Yo {name} thanks", full_name=None
+    ) == "Yo bro thanks"
+
+
+def test_no_show_recipients_get_no_show_copy(db, monkeypatch):
+    """RSVP no-shows are tracked separately and get the library / feedback DM."""
+    monkeypatch.setattr(
+        webinar_followup, "eligible_no_show_profile_ids", lambda session: ["u_noshow"]
+    )
+    monkeypatch.setattr(
+        supabase_db,
+        "get_profile_by_id",
+        lambda pid: {
+            "id": pid,
+            "email": f"{pid}@x.com",
+            "full_name": "Alex NoShow" if pid == "u_noshow" else pid.upper(),
+            "avatar_url": None,
+        },
+    )
+    result = webinar_followup.process_session_completion(SESSION)
+    assert result["sent_count"] == 3  # u1, u2 attended + u_noshow
+    campaign = db.tables["webinar_followup_campaigns"][0]
+    assert campaign["no_show_message_copy"] == webinar_followup.DEFAULT_NO_SHOW_MESSAGE
+    assert campaign["no_show_count"] == 1
+    assert campaign["attended_count"] == 2
+    recipients = {r["client_user_id"]: r for r in db.tables["webinar_followup_recipients"]}
+    assert recipients["u_noshow"]["audience"] == "no_show"
+    assert recipients["u1"]["audience"] == "attended"
+    no_show_msgs = [m for m in db._sent if "didn't join the call" in m["content"]]
+    assert len(no_show_msgs) == 1
+    assert no_show_msgs[0]["content"].startswith("Yo Alex saw you signed up")
 
 
 def test_feature_flag_env_no_longer_gates_campaign(db, monkeypatch):

@@ -4756,11 +4756,19 @@ _LIVE_RECORDING_EXTENSIONS = {
     "video/mp4": "mp4",
 }
 
+# Member-facing Video library (replay_url). Larger than notes audio.
+LIVE_REPLAY_MAX_UPLOAD_BYTES = 200 * 1024 * 1024
+_LIVE_REPLAY_EXTENSIONS = {
+    "video/webm": "webm",
+    "video/mp4": "mp4",
+    "video/quicktime": "mov",
+}
+
 
 def upload_live_recording_bytes(
     coach_id: str, session_id: str, data: bytes, *, content_type: str
 ) -> str:
-    """Upload a live-call audio/video recording and return its public URL."""
+    """Upload live-call notes audio and return its public URL (recording_url)."""
     if len(data) > LIVE_RECORDING_MAX_UPLOAD_BYTES:
         raise ValueError("Recording must be smaller than 25 MB.")
     normalized = (content_type or "").split(";", 1)[0].strip().lower()
@@ -4769,6 +4777,30 @@ def upload_live_recording_bytes(
         raise ValueError("Use webm, m4a, mp3, wav, ogg, or mp4 audio.")
     bucket = _avatar_bucket()
     path = f"coaching/live-recordings/{coach_id}/{session_id}.{extension}"
+    upload_bytes_to_storage(
+        path=path,
+        content=data,
+        content_type=normalized,
+        bucket=bucket,
+        upsert=True,
+    )
+    return profile_avatar_public_url(bucket=bucket, object_path=path)
+
+
+def upload_live_replay_bytes(
+    coach_id: str, session_id: str, data: bytes, *, content_type: str
+) -> str:
+    """Upload live-stream video for the member Video library (replay_url)."""
+    if len(data) > LIVE_REPLAY_MAX_UPLOAD_BYTES:
+        raise ValueError("Replay must be smaller than 200 MB.")
+    normalized = (content_type or "").split(";", 1)[0].strip().lower()
+    if normalized == "video/mov":
+        normalized = "video/quicktime"
+    extension = _LIVE_REPLAY_EXTENSIONS.get(normalized)
+    if not extension:
+        raise ValueError("Use a WebM or MP4 video for the video library.")
+    bucket = _avatar_bucket()
+    path = f"coaching/live-replays/{coach_id}/{session_id}.{extension}"
     upload_bytes_to_storage(
         path=path,
         content=data,

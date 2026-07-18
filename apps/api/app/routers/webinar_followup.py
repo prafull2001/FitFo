@@ -48,6 +48,9 @@ class FollowupConfigRequest(BaseModel):
     enabled: bool = False
     coaching_offer_id: Optional[str] = None
     message_copy: Optional[str] = Field(default=None, max_length=webinar_followup.MESSAGE_MAX_LEN)
+    no_show_message_copy: Optional[str] = Field(
+        default=None, max_length=webinar_followup.MESSAGE_MAX_LEN
+    )
 
 
 @router.get("/live-sessions/{session_id}/followup")
@@ -66,7 +69,10 @@ def get_followup_config(
         "enabled": defaults["enabled"],
         "coaching_offer_id": defaults["coaching_offer_id"],
         "message_copy": defaults["message_copy"],
+        "no_show_message_copy": defaults["no_show_message_copy"],
     }
+    if not (config.get("no_show_message_copy") or "").strip():
+        config = {**config, "no_show_message_copy": defaults["no_show_message_copy"]}
     return {
         "config": config,
         "offers": webinar_followup.list_active_offers(coach_id),
@@ -91,6 +97,7 @@ def update_followup_config(
             enabled=body.enabled,
             coaching_offer_id=body.coaching_offer_id,
             message_copy=body.message_copy,
+            no_show_message_copy=body.no_show_message_copy,
         )
     except webinar_followup.WebinarFollowupError as exc:
         _raise(exc)

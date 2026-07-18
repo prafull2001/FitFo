@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { ArrowRight, Check, Lock, X } from "lucide-react";
 
 import { joinPresale } from "@/lib/coachingApi";
@@ -65,6 +66,8 @@ export type PresaleLandingProps = {
   vslDurationLabel?: string | null;
   vslCaption?: string | null;
   vslAspectRatio?: "16/9" | "9/16";
+  /** Show sticky second-row link to fitfo.app/<handle>/webinar. */
+  liveRsvpEnabled?: boolean;
 };
 
 function formatLaunchDate(iso: string): string | null {
@@ -226,6 +229,7 @@ export function PresaleLanding({
   vslDurationLabel = null,
   vslCaption = null,
   vslAspectRatio = "16/9",
+  liveRsvpEnabled = false,
 }: PresaleLandingProps) {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -422,11 +426,15 @@ export function PresaleLanding({
     };
   }, [lockViewport, modalOpen]);
 
-  // Sticky bar is ~5rem (button only) or ~6.5rem (with discount line).
+  // Sticky bar grows with discount line and optional live-RSVP second row.
   const stickyPad =
     landingDiscount && founding
-      ? "pb-[calc(6.5rem+env(safe-area-inset-bottom))]"
-      : "pb-[calc(5.25rem+env(safe-area-inset-bottom))]";
+      ? liveRsvpEnabled
+        ? "pb-[calc(8.25rem+env(safe-area-inset-bottom))]"
+        : "pb-[calc(6.5rem+env(safe-area-inset-bottom))]"
+      : liveRsvpEnabled
+        ? "pb-[calc(7rem+env(safe-area-inset-bottom))]"
+        : "pb-[calc(5.25rem+env(safe-area-inset-bottom))]";
 
   return (
     <main
@@ -581,31 +589,48 @@ export function PresaleLanding({
             boxShadow: "0 -18px 44px -28px rgba(0,0,0,.85)",
           }}
         >
-          <div className="mx-auto flex w-full max-w-3xl flex-col items-center gap-2">
-            <button
-              type="button"
-              onClick={openModal}
-              className="group relative flex h-14 w-full select-none items-center justify-center gap-2 overflow-hidden rounded-2xl px-6 text-[16px] font-bold tracking-[-0.01em] text-white transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.98] sm:h-[60px] sm:text-[17px]"
-              style={{
-                background: "#ff5a14",
-                boxShadow: "0 16px 44px -14px rgba(255,90,20,.9)",
-              }}
-            >
-              <span
-                aria-hidden
-                className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-linear-to-r from-transparent via-white/45 to-transparent"
-              />
-              <span className="relative z-1 flex items-center gap-2">
-                {chargeNow
-                  ? "Join now"
-                  : cardReserve && depositCents > 0
-                    ? "Get early access"
-                    : cardReserve
-                      ? "Reserve your spot"
-                      : "Get early access"}
-                <ArrowRight size={18} />
-              </span>
-            </button>
+          <div className="mx-auto flex w-full max-w-3xl flex-col items-center gap-1.5">
+            <div className="flex w-full flex-col gap-1 rounded-[22px] border border-white/12 bg-white/6 p-2 shadow-[0_8px_40px_-10px_rgba(0,0,0,0.75)] backdrop-blur-2xl backdrop-saturate-150">
+              <button
+                type="button"
+                onClick={openModal}
+                className="group relative flex h-14 w-full select-none items-center justify-center gap-2 overflow-hidden rounded-2xl px-6 text-[16px] font-bold tracking-[-0.01em] text-white transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.98] sm:h-[56px] sm:text-[17px]"
+                style={{
+                  background: "#ff5a14",
+                  boxShadow: "0 16px 44px -14px rgba(255,90,20,.9)",
+                }}
+              >
+                <span
+                  aria-hidden
+                  className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-linear-to-r from-transparent via-white/45 to-transparent"
+                />
+                <span className="relative z-1 flex items-center gap-2">
+                  {chargeNow
+                    ? "Join now"
+                    : cardReserve && depositCents > 0
+                      ? "Get early access"
+                      : cardReserve
+                        ? "Reserve your spot"
+                        : "Get early access"}
+                  <ArrowRight size={18} />
+                </span>
+              </button>
+              {liveRsvpEnabled ? (
+                <Link
+                  href={`/${handle}/webinar`}
+                  onClick={() =>
+                    track("live_rsvp_cta_clicked", {
+                      handle,
+                      coach_id: coachId,
+                      source: "presale_sticky",
+                    })
+                  }
+                  className="flex h-9 w-full select-none items-center justify-center rounded-full text-[13px] font-medium text-text-muted transition hover:bg-white/6 hover:text-text-primary"
+                >
+                  Free live call · Save your spot
+                </Link>
+              ) : null}
+            </div>
             {landingDiscount && founding ? (
               <p className="text-center text-[12.5px] font-medium text-text-secondary">
                 <span className="text-primary">{landingDiscount.discount_pct}% off</span>

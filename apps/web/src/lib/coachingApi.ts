@@ -3363,6 +3363,40 @@ export async function uploadCoachLiveRecording(
   };
 }
 
+/** Upload the live-stream video for the member Video library (replay_url). */
+export async function uploadCoachLiveReplay(
+  sessionId: string,
+  blob: Blob,
+  filename = "live-replay.webm",
+): Promise<{ session_id: string; replay_url: string }> {
+  const token = getCoachToken();
+  const form = new FormData();
+  form.append("file", blob, filename);
+  const res = await fetch(
+    coachingRequestUrl(`/live-sessions/${encodeURIComponent(sessionId)}/replay`),
+    {
+      method: "POST",
+      credentials: "include",
+      headers: token ? { "X-Coach-Token": token } : {},
+      body: form,
+    },
+  );
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    let message = `HTTP ${res.status}`;
+    try {
+      message = JSON.parse(text).detail || message;
+    } catch {
+      if (text) message = text;
+    }
+    throw new CoachingApiError(res.status, message);
+  }
+  return (await res.json()) as {
+    session_id: string;
+    replay_url: string;
+  };
+}
+
 export function processCoachLiveNotes(
   sessionId: string,
 ): Promise<{ session_id: string; transcript_status: string }> {
@@ -4769,9 +4803,15 @@ export type WebinarCampaignSummary = {
   webinar_title: string | null;
   webinar_date: string | null;
   status: string;
+  /** Post-call thank-you / feedback DM for people who joined. */
+  message_copy?: string | null;
+  /** DM for RSVP no-shows (signed up, didn't join). */
+  no_show_message_copy?: string | null;
   eligible_count: number;
   sent_count: number;
   failed_count: number;
+  attended_count?: number;
+  no_show_count?: number;
   awaiting_response_count: number;
   interested_count: number;
   not_interested_count: number;
@@ -4787,6 +4827,7 @@ export type WebinarRecipient = {
   client_user_id: string;
   client_name: string;
   client_avatar_url: string | null;
+  audience?: "attended" | "no_show";
   dm_thread_id: string | null;
   delivery_status: "pending" | "sent" | "failed";
   response_status: "awaiting_response" | "interested" | "not_interested";
@@ -4801,6 +4842,8 @@ export type WebinarRecipient = {
 
 export type WebinarRecipientFilter =
   | "all"
+  | "attended"
+  | "no_show"
   | "awaiting_response"
   | "interested"
   | "not_interested"

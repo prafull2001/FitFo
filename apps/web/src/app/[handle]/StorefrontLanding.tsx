@@ -133,6 +133,7 @@ export function StorefrontLanding({
   vslDurationLabel = null,
   vslCaption = null,
   vslAspectRatio = "16/9",
+  liveRsvpEnabled = false,
 }: {
   handle: string;
   coachId?: string | null;
@@ -157,6 +158,8 @@ export function StorefrontLanding({
   vslDurationLabel?: string | null;
   vslCaption?: string | null;
   vslAspectRatio?: "16/9" | "9/16";
+  /** Show sticky link to fitfo.app/<handle>/webinar. */
+  liveRsvpEnabled?: boolean;
 }) {
   const isDuo = Boolean(coachingDuo && coachingDuo.coaches.length >= 1);
   const duoLayout = coachingDuo?.layout ?? "equal";
@@ -321,6 +324,7 @@ export function StorefrontLanding({
         priceCents={displayPriceCents}
         currency={currency}
         checkoutEnabled={checkoutEnabled}
+        liveRsvpEnabled={liveRsvpEnabled}
       />
     </main>
   );

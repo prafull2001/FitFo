@@ -1,10 +1,10 @@
-"""Automated webinar follow-up DMs.
+"""Automated webinar follow-up DMs (coaching dashboard → Outreach).
 
 After a coach ends a live session, this module creates a campaign and sends a
-coach-initiated DM to every eligible attendee with two structured response
-buttons ("I'm interested" / "Not right now"). Responses are recorded as
-structured data (never inferred from free text) and surfaced in the coach's web
-dashboard, with offer-click + conversion attribution.
+coach-initiated thank-you / feedback DM to every eligible attendee, with two
+structured response buttons ("I'm interested" / "Not right now"). Responses are
+recorded as structured data (never inferred from free text) and surfaced in the
+coach's Outreach tab, with offer-click + conversion attribution.
 
 Reuses the existing DM system:
   * ``coaching_chat_store.insert_message(..., metadata=...)`` sends the DM.
@@ -70,13 +70,48 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def default_message_copy(session_title: str, coach_name: str) -> str:
-    title = (session_title or "the live").strip()
-    name = (coach_name or "your coach").strip()
-    return (
-        f"Thanks for joining {title}! Are you interested in getting more "
-        f"personalized coaching from {name}?"
-    )
+AUDIENCE_ATTENDED = "attended"
+AUDIENCE_NO_SHOW = "no_show"
+
+# Post-call thank-you / feedback ask — snapshotted onto Outreach campaigns.
+# ``{name}`` is replaced with the attendee's first name at send time.
+DEFAULT_POST_CALL_MESSAGE = (
+    "Yo {name} thank you for hopping on the live today. I want to make this "
+    "shit as good as fucking possible so I'd love to hear any feedback and "
+    "question you have."
+)
+
+# RSVP'd but never joined — separate Outreach segment + copy.
+DEFAULT_NO_SHOW_MESSAGE = (
+    "Yo {name} saw you signed up but didn't join the call. You can still "
+    "watch it though in the live library. I would love to hear any questions "
+    "or feedback you have on it. I want to make this fucking sick."
+)
+
+
+def default_message_copy(session_title: str = "", coach_name: str = "") -> str:
+    """Default DM copy for people who joined the live."""
+    _ = session_title, coach_name  # kept for call-site compatibility
+    return DEFAULT_POST_CALL_MESSAGE
+
+
+def default_no_show_message_copy() -> str:
+    """Default DM copy for RSVP no-shows."""
+    return DEFAULT_NO_SHOW_MESSAGE
+
+
+def _first_name(full_name: Optional[str]) -> str:
+    first = (full_name or "").strip().split()[0] if (full_name or "").strip() else ""
+    return first or "bro"
+
+
+def render_message_copy(template: str, *, full_name: Optional[str] = None) -> str:
+    """Fill ``{name}`` (and common aliases) in campaign copy for one recipient."""
+    name = _first_name(full_name)
+    out = (template or "").strip() or DEFAULT_POST_CALL_MESSAGE
+    for token in ("{name}", "{Name}", "{{name}}", "{{Name}}"):
+        out = out.replace(token, name)
+    return out
 
 
 def _coach_display_name(coach_id: str) -> str:
@@ -137,7 +172,10 @@ def get_config(session_id: str) -> Optional[Dict[str, Any]]:
     return _first_row(
         _supa()
         .table("webinar_followup_configs")
-        .select("live_session_id, enabled, coaching_offer_id, message_copy, updated_at")
+        .select(
+            "live_session_id, enabled, coaching_offer_id, message_copy, "
+            "no_show_message_copy, updated_at"
+        )
         .eq("live_session_id", session_id)
         .limit(1)
         .execute()
@@ -156,6 +194,7 @@ def default_config_for_session(session: Dict[str, Any]) -> Dict[str, Any]:
         "enabled": bool(primary),
         "coaching_offer_id": str(primary["id"]) if primary else None,
         "message_copy": default_message_copy(str(session.get("title") or ""), coach_name),
+        "no_show_message_copy": default_no_show_message_copy(),
         "has_active_offer": bool(primary),
     }
 
@@ -167,6 +206,7 @@ def upsert_config(
     enabled: bool,
     coaching_offer_id: Optional[str],
     message_copy: Optional[str],
+    no_show_message_copy: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Validate + persist a session's follow-up config. Raises WebinarFollowupError
     (with a machine code) on validation failure."""
@@ -175,7 +215,8 @@ def upsert_config(
         raise WebinarFollowupError("session_not_found")
 
     copy = (message_copy or "").strip()
-    if len(copy) > MESSAGE_MAX_LEN:
+    no_show_copy = (no_show_message_copy or "").strip()
+    if len(copy) > MESSAGE_MAX_LEN or len(no_show_copy) > MESSAGE_MAX_LEN:
         raise WebinarFollowupError("message_too_long")
 
     offer_id: Optional[str] = None
@@ -191,6 +232,8 @@ def upsert_config(
             copy = default_message_copy(
                 str(session.get("title") or ""), _coach_display_name(coach_id)
             )
+        if not no_show_copy:
+            no_show_copy = default_no_show_message_copy()
     elif coaching_offer_id:
         # Persist the selection even when disabled, but only if it's really theirs.
         offer = _offer_belongs_to_coach(coach_id, coaching_offer_id)
@@ -201,6 +244,7 @@ def upsert_config(
         "enabled": bool(enabled),
         "coaching_offer_id": offer_id,
         "message_copy": copy or None,
+        "no_show_message_copy": no_show_copy or None,
         "updated_at": _now_iso(),
     }
     row = _first_row(
@@ -276,6 +320,53 @@ def eligible_attendee_profile_ids(session: Dict[str, Any]) -> List[str]:
     ]
 
 
+def _exclude_active_clients(coach_id: str, profile_ids: Sequence[str]) -> List[str]:
+    ids = [str(p) for p in profile_ids if p]
+    if not ids:
+        return []
+    active_rows = (
+        _supa()
+        .table("coaching_clients")
+        .select("profile_id")
+        .eq("coach_id", coach_id)
+        .in_("profile_id", sorted(set(ids)))
+        .eq("status", "active")
+        .execute()
+        .data
+        or []
+    )
+    active = {str(r["profile_id"]) for r in active_rows if r.get("profile_id")}
+    return [
+        pid
+        for pid in sorted(set(ids))
+        if pid not in active and _messaging_allowed(coach_id, pid)
+    ]
+
+
+def eligible_no_show_profile_ids(session: Dict[str, Any]) -> List[str]:
+    """RSVP/live signups who did not join this session (matched to a FitFo profile).
+
+    Reuses the webinar funnel (presale lead phone → profile vs live attendees).
+    Excludes active coaching clients. Guests / unmatched phones are not DM'd.
+    """
+    from app.services.coaching_webinar_funnel import build_webinar_funnel
+
+    coach_id = str(session["coach_id"])
+    session_id = str(session["id"])
+    try:
+        funnel = build_webinar_funnel(coach_id=coach_id, session_id=session_id)
+    except Exception:  # noqa: BLE001
+        logger.exception("no-show eligibility funnel failed session=%s", session_id)
+        return []
+
+    profile_ids = [
+        str(row.get("profile_id") or "").strip()
+        for row in (funnel.get("no_show") or [])
+        if row.get("profile_id")
+    ]
+    return _exclude_active_clients(coach_id, profile_ids)
+
+
 # ── campaign lifecycle ───────────────────────────────────────────────────────
 
 def get_campaign_by_session(session_id: str) -> Optional[Dict[str, Any]]:
@@ -300,6 +391,39 @@ def get_campaign(campaign_id: str) -> Optional[Dict[str, Any]]:
     )
 
 
+def _ensure_followup_config(session: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Return an enabled config for this session.
+
+    If the coach never configured follow-up, auto-enable with the default
+    post-call thank-you copy + primary offer so Outreach runs after the live.
+    Respects an explicit ``enabled=false`` row.
+    """
+    session_id = str(session["id"])
+    coach_id = str(session["coach_id"])
+    config = get_config(session_id)
+    if config is not None:
+        return config if config.get("enabled") else None
+
+    defaults = default_config_for_session(session)
+    offer_id = defaults.get("coaching_offer_id")
+    if not offer_id:
+        return None
+    try:
+        return upsert_config(
+            coach_id,
+            session_id,
+            enabled=True,
+            coaching_offer_id=str(offer_id),
+            message_copy=str(defaults.get("message_copy") or DEFAULT_POST_CALL_MESSAGE),
+            no_show_message_copy=str(
+                defaults.get("no_show_message_copy") or DEFAULT_NO_SHOW_MESSAGE
+            ),
+        )
+    except WebinarFollowupError:
+        logger.exception("auto followup config failed session=%s", session_id)
+        return None
+
+
 def create_or_get_campaign(session_id: str) -> Optional[Dict[str, Any]]:
     """Idempotently create the single campaign for a session from its config.
 
@@ -309,13 +433,17 @@ def create_or_get_campaign(session_id: str) -> Optional[Dict[str, Any]]:
     """
     existing = get_campaign_by_session(session_id)
     if existing:
+        if not (existing.get("no_show_message_copy") or "").strip():
+            copy = default_no_show_message_copy()
+            _update_campaign(str(existing["id"]), {"no_show_message_copy": copy})
+            existing = {**existing, "no_show_message_copy": copy}
         return existing
 
     session = get_session(session_id)
     if not session:
         return None
-    config = get_config(session_id)
-    if not config or not config.get("enabled"):
+    config = _ensure_followup_config(session)
+    if not config:
         return None
     offer_id = config.get("coaching_offer_id")
     coach_id = str(session["coach_id"])
@@ -326,11 +454,15 @@ def create_or_get_campaign(session_id: str) -> Optional[Dict[str, Any]]:
     copy = (config.get("message_copy") or "").strip() or default_message_copy(
         str(session.get("title") or ""), _coach_display_name(coach_id)
     )
+    no_show_copy = (
+        (config.get("no_show_message_copy") or "").strip() or default_no_show_message_copy()
+    )
     payload = {
         "live_session_id": session_id,
         "coach_id": coach_id,
         "coaching_offer_id": str(offer_id),
         "message_copy": copy,
+        "no_show_message_copy": no_show_copy,
         "status": "scheduled",
         "scheduled_at": _now_iso(),
     }
@@ -363,7 +495,7 @@ def _recompute_campaign_counts(campaign_id: str) -> Dict[str, Any]:
     rows = (
         _supa()
         .table("webinar_followup_recipients")
-        .select("delivery_status, response, offer_clicked_at, converted_at")
+        .select("delivery_status, response, offer_clicked_at, converted_at, audience")
         .eq("campaign_id", campaign_id)
         .execute()
         .data
@@ -379,6 +511,10 @@ def _recompute_campaign_counts(campaign_id: str) -> Dict[str, Any]:
         ),
         "offer_click_count": sum(1 for r in rows if r.get("offer_clicked_at")),
         "conversion_count": sum(1 for r in rows if r.get("converted_at")),
+        "attended_count": sum(
+            1 for r in rows if (r.get("audience") or AUDIENCE_ATTENDED) == AUDIENCE_ATTENDED
+        ),
+        "no_show_count": sum(1 for r in rows if r.get("audience") == AUDIENCE_NO_SHOW),
     }
     _update_campaign(campaign_id, counts)
     return counts
@@ -459,7 +595,12 @@ def _get_recipient(recipient_id: str) -> Optional[Dict[str, Any]]:
     )
 
 
-def _upsert_recipient_row(campaign_id: str, profile_id: str) -> Dict[str, Any]:
+def _upsert_recipient_row(
+    campaign_id: str,
+    profile_id: str,
+    *,
+    audience: str = AUDIENCE_ATTENDED,
+) -> Dict[str, Any]:
     """Create the recipient row if missing (unique campaign+client), else return
     the existing one. Never resets a recipient that already progressed."""
     existing = _first_row(
@@ -473,9 +614,11 @@ def _upsert_recipient_row(campaign_id: str, profile_id: str) -> Dict[str, Any]:
     )
     if existing:
         return existing
+    seg = audience if audience in (AUDIENCE_ATTENDED, AUDIENCE_NO_SHOW) else AUDIENCE_ATTENDED
     payload = {
         "campaign_id": campaign_id,
         "client_user_id": profile_id,
+        "audience": seg,
         "delivery_status": "pending",
     }
     try:
@@ -511,18 +654,36 @@ def _send_one(campaign: Dict[str, Any], recipient: Dict[str, Any]) -> bool:
         return True  # already delivered — idempotent no-op
 
     try:
+        from app.services import supabase_db
+
         client_id = _ensure_lead_client(coach_id, profile_id)
         if not client_id:
             raise WebinarFollowupError("client_link_failed")
         room = coaching_client_chat.get_or_create_direct_room(coach_id, client_id)
         thread_id = str(room.get("id") or "")
 
+        profile = supabase_db.get_profile_by_id(profile_id) or {}
+        audience = str(recipient.get("audience") or AUDIENCE_ATTENDED)
+        if audience == AUDIENCE_NO_SHOW:
+            template = (
+                (campaign.get("no_show_message_copy") or "").strip()
+                or default_no_show_message_copy()
+            )
+        else:
+            template = (
+                (campaign.get("message_copy") or "").strip() or default_message_copy()
+            )
+        content = render_message_copy(
+            template,
+            full_name=profile.get("full_name") or profile.get("username"),
+        )
+
         message = coaching_chat_store.insert_message(
             coach_id=coach_id,
             kind="direct",
             client_id=client_id,
             sender_is_coach=True,
-            content=str(campaign.get("message_copy") or ""),
+            content=content,
             metadata=_initial_metadata(campaign, recipient_id),
         )
         message_id = str(message.get("id") or "")
@@ -558,7 +719,7 @@ def _send_one(campaign: Dict[str, Any], recipient: Dict[str, Any]) -> bool:
     _notify_dm(
         coach_id=coach_id,
         client_id=client_id,
-        content=str(campaign.get("message_copy") or ""),
+        content=content,
         message_id=message_id,
     )
     _emit_analytics(
@@ -596,8 +757,14 @@ def run_campaign(campaign_id: str, *, only_failed: bool = False) -> Dict[str, An
         )
     else:
         session = get_session(str(campaign["live_session_id"]))
-        eligible = eligible_attendee_profile_ids(session) if session else []
-        recipients = [_upsert_recipient_row(campaign_id, pid) for pid in eligible]
+        attended = eligible_attendee_profile_ids(session) if session else []
+        no_shows = eligible_no_show_profile_ids(session) if session else []
+        # Prefer attended if somehow in both (shouldn't happen via funnel).
+        no_shows = [pid for pid in no_shows if pid not in set(attended)]
+        recipients = [
+            *[_upsert_recipient_row(campaign_id, pid, audience=AUDIENCE_ATTENDED) for pid in attended],
+            *[_upsert_recipient_row(campaign_id, pid, audience=AUDIENCE_NO_SHOW) for pid in no_shows],
+        ]
         # Only (re)send to rows that haven't been delivered yet.
         recipients = [r for r in recipients if r.get("delivery_status") != "sent"]
 
@@ -934,9 +1101,13 @@ def _campaign_summary(row: Dict[str, Any], session: Optional[Dict[str, Any]]) ->
         "webinar_title": (session or {}).get("title"),
         "webinar_date": (session or {}).get("ended_at") or (session or {}).get("scheduled_start_at"),
         "status": row.get("status"),
+        "message_copy": (row.get("message_copy") or "").strip() or None,
+        "no_show_message_copy": (row.get("no_show_message_copy") or "").strip() or None,
         "eligible_count": int(row.get("eligible_count") or 0),
         "sent_count": sent,
         "failed_count": int(row.get("failed_count") or 0),
+        "attended_count": int(row.get("attended_count") or 0),
+        "no_show_count": int(row.get("no_show_count") or 0),
         "awaiting_response_count": max(
             sent - interested - int(row.get("not_interested_count") or 0), 0
         ),
@@ -978,6 +1149,8 @@ def campaign_summaries(coach_id: str) -> List[Dict[str, Any]]:
 
 _RECIPIENT_FILTERS = {
     "all",
+    "attended",
+    "no_show",
     "awaiting_response",
     "interested",
     "not_interested",
@@ -1008,7 +1181,11 @@ def campaign_recipients(
         .select("*")
         .eq("campaign_id", campaign_id)
     )
-    if filter_key == "awaiting_response":
+    if filter_key == "attended":
+        query = query.eq("audience", AUDIENCE_ATTENDED)
+    elif filter_key == "no_show":
+        query = query.eq("audience", AUDIENCE_NO_SHOW)
+    elif filter_key == "awaiting_response":
         query = query.eq("delivery_status", "sent").is_("response", "null")
     elif filter_key == "interested":
         query = query.eq("response", RESPONSE_INTERESTED)
@@ -1045,6 +1222,7 @@ def _recipient_view(row: Dict[str, Any]) -> Dict[str, Any]:
         "client_user_id": str(row.get("client_user_id")),
         "client_name": profile.get("full_name") or profile.get("username") or "Member",
         "client_avatar_url": profile.get("avatar_url"),
+        "audience": row.get("audience") or AUDIENCE_ATTENDED,
         "dm_thread_id": row.get("dm_thread_id"),
         "delivery_status": row.get("delivery_status"),
         "response_status": response_status,
