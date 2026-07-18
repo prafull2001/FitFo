@@ -653,6 +653,19 @@ def _send_one(campaign: Dict[str, Any], recipient: Dict[str, Any]) -> bool:
     if recipient.get("initial_dm_message_id") and recipient.get("delivery_status") == "sent":
         return True  # already delivered — idempotent no-op
 
+    from app.services import coaching_nightly_outreach
+
+    if coaching_nightly_outreach.has_thankyou_tonight(profile_id, coach_id):
+        _supa().table("webinar_followup_recipients").update(
+            {
+                "delivery_status": "sent",
+                "error_code": "deduped_nightly_thankyou",
+                "error_details": "already_thanked_tonight",
+                "updated_at": _now_iso(),
+            }
+        ).eq("id", recipient_id).execute()
+        return True
+
     try:
         from app.services import supabase_db
 
@@ -721,6 +734,14 @@ def _send_one(campaign: Dict[str, Any], recipient: Dict[str, Any]) -> bool:
         client_id=client_id,
         content=content,
         message_id=message_id,
+    )
+    coaching_nightly_outreach.record_thankyou(
+        profile_id,
+        coach_id,
+        session_id=str(campaign.get("live_session_id") or ""),
+        campaign_id=str(campaign["id"]),
+        message_id=message_id,
+        content=content,
     )
     _emit_analytics(
         "webinar_followup_dm_sent",

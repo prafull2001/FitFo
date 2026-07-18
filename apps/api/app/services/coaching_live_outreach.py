@@ -9,7 +9,8 @@ joined, and keeps polling every ``LIVE_OUTREACH_POLL_SECONDS`` until the session
 ends. Individual joins also enqueue a send once the go-live + delay window has
 passed (so late joiners don't wait for the next poll tick).
 
-Idempotent via ``notification_log`` — safe across API replicas and retries.
+Idempotent via ``notification_log`` per coach + US Eastern night — at most one
+join DM per attendee per evening, even across crash/restart sessions.
 """
 
 from __future__ import annotations
@@ -22,7 +23,6 @@ from typing import Any, Dict, List, Optional, Set
 
 from app.services.background_tasks import submit_background
 from app.services.coaching_db import get_coaching_supabase
-from app.services import subscription_state
 
 _LOG = logging.getLogger(__name__)
 
@@ -102,10 +102,6 @@ def discount_url(*, handle: str = "jesse", code: Optional[str] = None) -> str:
     from app.services import coaching_promo
 
     return coaching_promo.discount_link_url(handle=handle, code=code or discount_code())
-
-
-def _notification_kind(session_id: str) -> str:
-    return f"live-outreach-{session_id}"
 
 
 def _parse_dt(raw: Any) -> Optional[datetime]:
@@ -273,44 +269,12 @@ def _ensure_lead_client(coach_id: str, profile_id: str) -> Optional[str]:
     return ensure(coach_id, profile_id)
 
 
-def _already_sent(session_id: str, profile_id: str) -> bool:
-    kind = _notification_kind(session_id)
-    try:
-        return subscription_state.has_notification_log(
-            user_id=profile_id,
-            kind=kind,
-            subscription_state_id=None,
-        )
-    except Exception:
-        return False
-
-
-def _record_sent(session_id: str, profile_id: str, *, message_id: str, content: str) -> None:
-    kind = _notification_kind(session_id)
-    try:
-        subscription_state.insert_notification_log(
-            user_id=profile_id,
-            kind=kind,
-            subscription_state_id=None,
-            sent_payload={
-                "session_id": session_id,
-                "message_id": message_id,
-                "content_preview": content[:120],
-            },
-            expo_response=None,
-        )
-    except Exception as exc:
-        _LOG.debug("live outreach notification_log write skipped: %s", exc)
-
-
 def send_live_outreach(session_id: str, profile_id: str) -> bool:
-    """Send one during-live DM. Returns True if sent (or already sent)."""
+    """Send one during-live DM. Returns True if sent (or already sent tonight)."""
     sid = str(session_id or "").strip()
     uid = str(profile_id or "").strip()
     if not sid or not uid:
         return False
-    if _already_sent(sid, uid):
-        return True
 
     session = _get_session(sid)
     if not session:
@@ -320,6 +284,11 @@ def send_live_outreach(session_id: str, profile_id: str) -> bool:
     coach_id = str(session.get("coach_id") or "")
     if not coach_id:
         return False
+
+    from app.services import coaching_nightly_outreach
+
+    if coaching_nightly_outreach.has_live_join_tonight(uid, coach_id):
+        return True
 
     from app.services import coaching_chat_store, coaching_client_chat, supabase_db
 
@@ -361,7 +330,13 @@ def send_live_outreach(session_id: str, profile_id: str) -> bool:
     except Exception:
         _LOG.debug("live outreach push skipped", exc_info=True)
 
-    _record_sent(sid, uid, message_id=message_id, content=content)
+    coaching_nightly_outreach.record_live_join(
+        uid,
+        coach_id,
+        session_id=sid,
+        message_id=message_id,
+        content=content,
+    )
     _LOG.info("live outreach sent session=%s user=%s message=%s", sid, uid, message_id)
     return True
 
