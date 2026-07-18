@@ -383,13 +383,65 @@ export function PresaleLanding({
   // scrollable black void under the footer.
   const lockViewport = compactPitch && showStickyCta;
 
+  // Kill document rubber-banding on compact mobile (iOS still scrolls <body>
+  // even when <main> is height-locked). Desktop keeps normal page scroll.
+  useEffect(() => {
+    if (!lockViewport || modalOpen) return;
+    const mq = window.matchMedia("(max-width: 1023px)");
+    const html = document.documentElement;
+    const body = document.body;
+    let prevHtmlOverflow = "";
+    let prevBodyOverflow = "";
+    let prevHtmlOverscroll = "";
+    let prevBodyOverscroll = "";
+    let locked = false;
+
+    const lock = () => {
+      if (locked) return;
+      prevHtmlOverflow = html.style.overflow;
+      prevBodyOverflow = body.style.overflow;
+      prevHtmlOverscroll = html.style.overscrollBehavior;
+      prevBodyOverscroll = body.style.overscrollBehavior;
+      html.style.overflow = "hidden";
+      body.style.overflow = "hidden";
+      html.style.overscrollBehavior = "none";
+      body.style.overscrollBehavior = "none";
+      locked = true;
+    };
+    const unlock = () => {
+      if (!locked) return;
+      html.style.overflow = prevHtmlOverflow;
+      body.style.overflow = prevBodyOverflow;
+      html.style.overscrollBehavior = prevHtmlOverscroll;
+      body.style.overscrollBehavior = prevBodyOverscroll;
+      locked = false;
+    };
+    const sync = () => {
+      if (mq.matches) lock();
+      else unlock();
+    };
+
+    sync();
+    mq.addEventListener("change", sync);
+    return () => {
+      mq.removeEventListener("change", sync);
+      unlock();
+    };
+  }, [lockViewport, modalOpen]);
+
+  // Sticky bar is ~5rem (button only) or ~6.5rem (with discount line).
+  const stickyPad =
+    landingDiscount && founding
+      ? "pb-[calc(6.5rem+env(safe-area-inset-bottom))]"
+      : "pb-[calc(5.25rem+env(safe-area-inset-bottom))]";
+
   return (
     <main
       className={`flex w-full flex-col bg-bg lg:flex-row ${
         lockViewport
-          ? "h-[100dvh] max-h-[100dvh] overflow-hidden pb-[calc(7.5rem+env(safe-area-inset-bottom))] lg:h-auto lg:min-h-screen lg:max-h-none lg:overflow-visible"
+          ? "h-[100dvh] max-h-[100dvh] overflow-hidden overscroll-none lg:h-auto lg:min-h-screen lg:max-h-none lg:overflow-visible lg:overscroll-auto"
           : showStickyCta
-            ? "min-h-screen pb-[calc(7.5rem+env(safe-area-inset-bottom))]"
+            ? `min-h-screen ${stickyPad}`
             : "min-h-screen pb-[calc(1.5rem+env(safe-area-inset-bottom))]"
       }`}
     >
@@ -404,6 +456,7 @@ export function PresaleLanding({
         socialLinks={socialLinks}
         duoPhotos={duoPhotos}
         duoLayout={duoLayout}
+        compact={compactPitch}
       />
 
       <CoachRightPanel
@@ -594,7 +647,7 @@ export function PresaleLanding({
       {/* Always-visible sticky CTA (hidden once they've joined) */}
       {status !== "done" ? (
         <div
-          className="fixed inset-x-0 bottom-0 z-40 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-6 sm:pb-5 sm:pt-4"
+          className="fixed inset-x-0 bottom-0 z-40 px-4 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] sm:px-6 sm:pb-4 sm:pt-3"
           style={{
             background:
               "linear-gradient(180deg, rgba(14,14,16,0) 0%, rgba(14,14,16,.92) 45%, rgba(14,14,16,.98) 100%)",
@@ -602,7 +655,7 @@ export function PresaleLanding({
             boxShadow: "0 -18px 44px -28px rgba(0,0,0,.85)",
           }}
         >
-          <div className="mx-auto flex w-full max-w-3xl flex-col items-center gap-2.5">
+          <div className="mx-auto flex w-full max-w-3xl flex-col items-center gap-2">
             <button
               type="button"
               onClick={openModal}
