@@ -1011,5 +1011,23 @@ def handle_stripe_event(event: Mapping[str, Any]) -> None:
             get_coaching_supabase().table("coaching_entitlements").update(
                 {"status": "past_due", "access_active": False, "updated_at": _now_iso()}
             ).eq("stripe_subscription_id", sub_id).execute()
+    elif event_type == "account.updated":
+        _sync_connect_account(obj)
 
     _mark_event(event_id, event_type)
+
+
+def _sync_connect_account(account: Mapping[str, Any]) -> None:
+    """Keep coaching_coaches Connect columns in sync with Stripe account.updated."""
+    acct_id = str(account.get("id") or "").strip()
+    if not acct_id.startswith("acct_"):
+        return
+    try:
+        from app.services import stripe_billing
+
+        status = stripe_billing.normalize_account_status(account)
+        get_coaching_supabase().table("coaching_coaches").update(status).eq(
+            "stripe_account_id", acct_id
+        ).execute()
+    except Exception as exc:  # noqa: BLE001
+        _LOG.warning("connect account.updated sync failed acct=%s: %s", acct_id, exc)

@@ -1,17 +1,16 @@
 """Coaching billing — public checkout for web-side sales.
 
 Powers the Buy CTAs on fitfo.app/<handle>. Creates an embedded Stripe Checkout
-Session on FitFo's OWN (platform) Stripe account, so all funds land in the FitFo
-balance. The buyer pays inside FitFo's own UI (ui_mode=embedded). The resulting
-entitlement is granted later by the webhook, never here — this router only
-starts checkout.
+Session. By default funds land on FitFo's platform account; when the coach has
+completed Stripe Connect (charges enabled), checkout uses a destination charge
+so net proceeds go to the coach. Entitlements are granted by the webhook.
 """
 
 from __future__ import annotations
 
 import json
 import logging
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Mapping, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
@@ -206,9 +205,8 @@ def billing_diagnostics() -> Dict[str, Any]:
 def create_checkout(body: CheckoutRequest) -> Dict[str, str]:
     """Start embedded Stripe Checkout for a published offer.
 
-    Charges on the FitFo platform account, so the coach does not need a connected
-    Stripe account for the sale to go through. Returns a client_secret the web UI
-    mounts with Stripe's EmbeddedCheckout.
+    Funds go to the coach's Connect account when charges are enabled; otherwise
+    FitFo's platform account. Returns a client_secret for EmbeddedCheckout.
     """
     if not stripe_billing.is_configured():
         raise HTTPException(status_code=503, detail="billing_unavailable")
@@ -245,14 +243,31 @@ def create_checkout(body: CheckoutRequest) -> Dict[str, str]:
     if not offer.get("amount_cents"):
         raise HTTPException(status_code=409, detail="offer_has_no_price")
 
-    coach = _first(
-        supa.table("coaching_coaches")
-        .select("id, handle")
-        .eq("id", offer["coach_id"])
-        .limit(1)
-        .execute()
+    coach_cols = (
+        "id, handle, stripe_account_id, stripe_account_status, "
+        "stripe_charges_enabled, platform_fee_bps"
     )
+    try:
+        coach = _first(
+            supa.table("coaching_coaches")
+            .select(coach_cols)
+            .eq("id", offer["coach_id"])
+            .limit(1)
+            .execute()
+        )
+    except Exception as exc:  # noqa: BLE001 - Connect cols may be missing pre-migration
+        msg = str(exc).lower()
+        if "stripe_account" not in msg and "platform_fee" not in msg:
+            raise
+        coach = _first(
+            supa.table("coaching_coaches")
+            .select("id, handle")
+            .eq("id", offer["coach_id"])
+            .limit(1)
+            .execute()
+        )
     handle = (coach or {}).get("handle") or ""
+    connected_acct = stripe_billing.connect_destination_account_id(coach or {})
 
     base = stripe_billing.public_web_url()
     return_url = f"{base}/{handle}/success?session_id={{CHECKOUT_SESSION_ID}}"
@@ -286,6 +301,8 @@ def create_checkout(body: CheckoutRequest) -> Dict[str, str]:
             discount_coupon_id=(
                 str(discount["stripe_coupon_id"]) if discount else None
             ),
+            connected_account_id=connected_acct,
+            platform_fee_bps=(coach or {}).get("platform_fee_bps"),
         )
     except stripe_billing.StripeNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -308,11 +325,9 @@ def create_checkout(body: CheckoutRequest) -> Dict[str, str]:
 def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
     """Start embedded Stripe Checkout for the flat "Buy coaching" purchase.
 
-    No offer catalog needed: this is a recurring monthly subscription. Money
-    lands in FitFo's platform balance; the webhook links the buyer's account (or
-    mints a claim code they redeem in the app) and records the subscription so it
-    can be cancelled/resumed later. Keeps the offers-based checkout intact; this
-    is the simple one-button path.
+    Recurring monthly subscription. Routes to the coach's Connect account when
+    ready; otherwise FitFo platform. Webhook links the buyer / mints a claim
+    code and records the subscription for cancel/resume.
     """
     if not stripe_billing.is_configured():
         raise HTTPException(status_code=503, detail="billing_unavailable")
@@ -327,14 +342,24 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
 
     try:
         supa = get_coaching_supabase()
-        q = supa.table("coaching_coaches").select(
-            "id, handle, brand_name, name, active, presale_enabled, launch_at"
-        )
-        if body.coach_id:
-            q = q.eq("id", body.coach_id)
-        else:
-            q = q.eq("handle", (body.handle or "").strip().lower())
-        coach = _first(q.eq("active", True).limit(1).execute())
+        coach = None
+        for cols in (
+            "id, handle, brand_name, name, active, presale_enabled, launch_at, "
+            "stripe_account_id, stripe_account_status, stripe_charges_enabled, "
+            "platform_fee_bps",
+            "id, handle, brand_name, name, active, presale_enabled, launch_at",
+        ):
+            try:
+                q = supa.table("coaching_coaches").select(cols)
+                if body.coach_id:
+                    q = q.eq("id", body.coach_id)
+                else:
+                    q = q.eq("handle", (body.handle or "").strip().lower())
+                coach = _first(q.eq("active", True).limit(1).execute())
+                break
+            except Exception:
+                if "stripe_account" not in cols:
+                    raise
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
@@ -418,6 +443,8 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
     return_url = f"{base}/{handle}/success?session_id={{CHECKOUT_SESSION_ID}}"
     cancel_url = f"{base}/{handle}?checkout=cancelled"
 
+    # Connected coaches get destination charges; otherwise FitFo platform MoR.
+    connected_acct = stripe_billing.connect_destination_account_id(coach)
     try:
         session = stripe_billing.create_checkout_session(
             offer={
@@ -446,6 +473,8 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
                 if discount and trial_end is None
                 else None
             ),
+            connected_account_id=connected_acct,
+            platform_fee_bps=coach.get("platform_fee_bps"),
         )
     except stripe_billing.StripeNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -789,6 +818,138 @@ def publish_my_offers(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[st
         onboarding=onboarding,
     )
     return {"offers": published, "count": len(published)}
+
+
+def _billing_status_payload(coach: Mapping[str, Any]) -> Dict[str, Any]:
+    acct = str(coach.get("stripe_account_id") or "").strip() or None
+    status = str(coach.get("stripe_account_status") or "none")
+    charges = bool(coach.get("stripe_charges_enabled"))
+    payouts = bool(coach.get("stripe_payouts_enabled"))
+    ready = bool(acct and charges)
+    return {
+        "stripe_account_id": acct,
+        "stripe_account_status": status if acct else "none",
+        "stripe_charges_enabled": charges,
+        "stripe_payouts_enabled": payouts,
+        "connected": bool(acct),
+        "ready": ready,
+        "payouts_via": "connect" if ready else "platform",
+    }
+
+
+def _load_coach_billing_row(coach_id: str) -> Dict[str, Any]:
+    cols = (
+        "id, email, handle, stripe_account_id, stripe_account_status, "
+        "stripe_charges_enabled, stripe_payouts_enabled, platform_fee_bps"
+    )
+    try:
+        row = _first(
+            get_coaching_supabase()
+            .table("coaching_coaches")
+            .select(cols)
+            .eq("id", coach_id)
+            .limit(1)
+            .execute()
+        )
+    except Exception as exc:  # noqa: BLE001
+        msg = str(exc).lower()
+        if "stripe_account" not in msg and "platform_fee" not in msg:
+            raise
+        row = _first(
+            get_coaching_supabase()
+            .table("coaching_coaches")
+            .select("id, email, handle")
+            .eq("id", coach_id)
+            .limit(1)
+            .execute()
+        )
+    if not row:
+        raise LookupError("coach_not_found")
+    return row
+
+
+def _sync_connect_status(coach_id: str, account_id: str) -> Dict[str, Any]:
+    status = stripe_billing.get_account_status(account_id)
+    patch = {
+        **status,
+        "stripe_account_id": account_id,
+    }
+    get_coaching_supabase().table("coaching_coaches").update(patch).eq(
+        "id", coach_id
+    ).execute()
+    return {**_load_coach_billing_row(coach_id), **patch}
+
+
+@router.get("/me/billing")
+def get_my_billing(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]:
+    """Stripe Connect payout status for the signed-in coach."""
+    if not stripe_billing.is_configured():
+        raise HTTPException(status_code=503, detail="billing_unavailable")
+    try:
+        row = _load_coach_billing_row(str(coach["id"]))
+    except LookupError:
+        raise HTTPException(status_code=404, detail="coach_not_found")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    acct = str(row.get("stripe_account_id") or "").strip()
+    if acct:
+        try:
+            row = _sync_connect_status(str(coach["id"]), acct)
+        except Exception as exc:  # noqa: BLE001
+            _LOG.warning("connect status refresh failed coach=%s: %s", coach["id"], exc)
+    return _billing_status_payload(row)
+
+
+@router.post("/me/billing/connect")
+def start_my_billing_connect(
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Create (or resume) Stripe Connect Express onboarding for this coach."""
+    if not stripe_billing.is_configured():
+        raise HTTPException(status_code=503, detail="billing_unavailable")
+    try:
+        row = _load_coach_billing_row(str(coach["id"]))
+    except LookupError:
+        raise HTTPException(status_code=404, detail="coach_not_found")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    acct = str(row.get("stripe_account_id") or "").strip()
+    try:
+        if not acct:
+            acct = stripe_billing.create_connect_account(
+                email=str(row.get("email") or coach.get("email") or ""),
+                coach_id=str(coach["id"]),
+            )
+            get_coaching_supabase().table("coaching_coaches").update(
+                {
+                    "stripe_account_id": acct,
+                    "stripe_account_status": "pending",
+                    "stripe_charges_enabled": False,
+                    "stripe_payouts_enabled": False,
+                }
+            ).eq("id", coach["id"]).execute()
+        url = stripe_billing.create_account_link(
+            account_id=acct,
+            handle=str(row.get("handle") or coach.get("handle") or ""),
+        )
+    except stripe_billing.StripeNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        _LOG.exception("connect onboarding failed coach=%s", coach.get("id"))
+        raise HTTPException(
+            status_code=502, detail=f"Could not start Stripe Connect: {exc}"
+        ) from exc
+    return {"url": url, "stripe_account_id": acct}
+
+
+@router.post("/me/billing/connect/refresh")
+def refresh_my_billing_connect(
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Mint a fresh Connect onboarding link when the previous one expired."""
+    return start_my_billing_connect(coach)
 
 
 @router.post("/webhooks/stripe")

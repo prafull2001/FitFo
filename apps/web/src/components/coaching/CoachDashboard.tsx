@@ -30,6 +30,7 @@ import { ImportClientsWizard } from "./ImportClientsWizard";
 import { CoachLoginScreen } from "./CoachLoginScreen";
 import { findRosterClientMatch, applyWelcomeSentToClients } from "@/lib/coachPersonalWelcome";
 import { normalizeClientDisplayName } from "@/lib/clientDisplayName";
+import { formatPresaleAudienceQuizRows } from "@/lib/presaleAudienceQuiz";
 import { ClientNurturePanel } from "./ClientNurturePanel";
 import { ClientOutreachPanel } from "./ClientOutreachPanel";
 
@@ -1376,6 +1377,7 @@ function LeadProfileScreen({
     { label: "iOS link clicked", when: lead.ios_clicked_at },
     { label: "Android link clicked", when: lead.android_clicked_at },
   ].filter((row) => Boolean(row.when));
+  const quizRows = formatPresaleAudienceQuizRows(lead.audience_quiz);
   const [deleting, setDeleting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -1536,6 +1538,16 @@ function LeadProfileScreen({
             <LeadStatusRow label="Code redeemed" when={lead.code_redeemed_at} />
           </dl>
         </ProfileCard>
+
+        {quizRows.length > 0 ? (
+          <ProfileCard title="Quick quiz">
+            <dl className="space-y-3 text-sm">
+              {quizRows.map((row) => (
+                <DetailRow key={row.label} label={row.label} value={row.value} />
+              ))}
+            </dl>
+          </ProfileCard>
+        ) : null}
 
         {lead.last_inbound_text ? (
           <ProfileCard title="Latest message">

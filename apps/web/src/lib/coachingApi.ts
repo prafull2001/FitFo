@@ -1589,6 +1589,44 @@ export interface CoachProfileUpdate {
   webinar_cta_label?: string;
 }
 
+// ─── Coach Stripe Connect payouts ────────────────────────────────────────
+
+export interface CoachBillingStatus {
+  stripe_account_id: string | null;
+  stripe_account_status: "none" | "pending" | "active" | "restricted" | "disabled" | string;
+  stripe_charges_enabled: boolean;
+  stripe_payouts_enabled: boolean;
+  connected: boolean;
+  ready: boolean;
+  /** "connect" when charges route to the coach; otherwise FitFo platform. */
+  payouts_via: "connect" | "platform" | string;
+}
+
+export function fetchCoachBilling(): Promise<CoachBillingStatus> {
+  return request<CoachBillingStatus>("/me/billing", { auth: "coach" });
+}
+
+/** Start or resume Stripe Connect Express onboarding. Returns hosted URL. */
+export function startCoachBillingConnect(): Promise<{
+  url: string;
+  stripe_account_id: string;
+}> {
+  return request<{ url: string; stripe_account_id: string }>("/me/billing/connect", {
+    auth: "coach",
+    method: "POST",
+  });
+}
+
+export function refreshCoachBillingConnect(): Promise<{
+  url: string;
+  stripe_account_id: string;
+}> {
+  return request<{ url: string; stripe_account_id: string }>(
+    "/me/billing/connect/refresh",
+    { auth: "coach", method: "POST" },
+  );
+}
+
 // ─── Coach presale (self-serve, from the coach dashboard) ────────────────
 
 export interface PresaleLead {
@@ -2376,6 +2414,8 @@ export interface CohortLead {
   community_access_code?: string | null;
   code_redeemed_at?: string | null;
   redeemed_profile_id?: string | null;
+  /** Storefront quick quiz answers (goal, frequency, experience, age). */
+  audience_quiz?: PresaleAudienceQuizAnswers | null;
   /** Outbound texts / blast touches to this lead. */
   outreach_count?: number | null;
   inbound_count?: number | null;

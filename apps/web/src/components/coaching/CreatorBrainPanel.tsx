@@ -724,15 +724,15 @@ function ActivePhase({
   return (
     <div className="space-y-4">
       {stillBuilding ? <SyncProgressCard brain={brain} /> : null}
-      <div className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-border-soft bg-surface px-4 py-3 sm:px-5">
-        <div className="min-w-0 flex-1">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border-soft bg-surface px-4 py-4 sm:px-5">
+        <div className="min-w-0 flex-1 space-y-1.5">
           <p className="text-[11px] font-bold uppercase tracking-wide text-primary">I&apos;m live</p>
           {brain.source_handle ? (
-            <p className="mt-1 break-all text-[15px] font-semibold text-text-primary">
+            <p className="break-all text-[15px] font-semibold text-text-primary">
               @{brain.source_handle}
             </p>
           ) : null}
-          <p className="mt-1 text-[14px] font-semibold text-text-primary">
+          <p className="text-[14px] font-semibold text-text-primary">
             {filledCount} of {entries.length} areas populated
             {lastSynced
               ? ` · Updated ${new Date(lastSynced).toLocaleDateString(undefined, {
@@ -745,7 +745,7 @@ function ActivePhase({
             {totalIngested ? `${totalIngested} posts ingested` : "Ready for your next batch"}
             {brain.source_stats?.transcribed ? ` · ${brain.source_stats.transcribed} transcripts` : ""}
           </p>
-          <p className="mt-1 text-[12px] text-text-secondary">
+          <p className="text-[12px] text-text-secondary">
             I only learn when you ask. Each pass digests up to {batchSize} more videos.
           </p>
         </div>

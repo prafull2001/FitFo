@@ -11,11 +11,17 @@ function prettyHost(): string {
 }
 
 /**
- * "Your coaching link" card for the coach Profile screen. Shows the public
- * storefront URL (fitfo.app/<handle>) with copy-to-clipboard + open, so coaches
- * can drop it straight into their link-in-bio.
+ * "Your coaching link" for the coach Profile screen. Shows the public
+ * storefront URL (fitfo.app/<handle>) with copy-to-clipboard + open.
+ * Pass `embedded` when nested inside the Profile surface (no extra card chrome).
  */
-export function CoachShareLink({ handle }: { handle: string }) {
+export function CoachShareLink({
+  handle,
+  embedded = false,
+}: {
+  handle: string;
+  embedded?: boolean;
+}) {
   const [copied, setCopied] = useState(false);
 
   const clean = handle.trim().replace(/^@/, "");
@@ -33,9 +39,13 @@ export function CoachShareLink({ handle }: { handle: string }) {
     }
   };
 
+  const shell = embedded
+    ? "px-4 py-4"
+    : "rounded-md border border-border-soft bg-surface px-4 py-4";
+
   if (!clean) {
     return (
-      <section className="rounded-2xl border border-border-soft bg-surface px-6 py-5">
+      <section className={shell}>
         <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-text-muted">
           Coaching link
         </p>
@@ -48,7 +58,7 @@ export function CoachShareLink({ handle }: { handle: string }) {
   }
 
   return (
-    <section className="rounded-2xl border border-border-soft bg-surface px-6 py-5">
+    <section className={shell}>
       <div className="flex items-center gap-4">
         <div className="min-w-0 flex-1">
           <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-text-muted">
@@ -65,7 +75,7 @@ export function CoachShareLink({ handle }: { handle: string }) {
           <button
             type="button"
             onClick={copy}
-            className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-[13px] font-semibold transition ${
+            className={`inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-[13px] font-semibold transition ${
               copied
                 ? "bg-primary/15 text-primary"
                 : "bg-primary text-black hover:bg-primary-bright"
@@ -78,7 +88,7 @@ export function CoachShareLink({ handle }: { handle: string }) {
             href={fullUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-text-muted transition hover:bg-white/5 hover:text-text-primary"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-text-muted transition hover:text-text-primary"
             aria-label="Open your coaching page"
           >
             <ExternalLink size={15} />

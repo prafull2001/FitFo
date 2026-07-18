@@ -229,20 +229,33 @@ def create_connect_account(*, email: str, coach_id: str, country: str = "US") ->
     return acct.id
 
 
-def create_account_link(*, account_id: str, handle: Optional[str]) -> str:
+def create_account_link(*, account_id: str, handle: Optional[str] = None) -> str:
     """Hosted Connect onboarding URL the coach completes to enable charges."""
     stripe = _stripe()
     base = public_web_url()
-    # Coaches land back on their coaching settings either way; the UI re-checks
-    # account status on return (refresh -> link expired/incomplete).
-    return_path = "/coaching/settings/billing"
+    # Land back on Profile → Payouts; UI re-checks status on return/refresh.
+    _ = handle
+    return_path = "/coaching/dashboard?view=profile&section=payouts"
     link = stripe.AccountLink.create(
         account=account_id,
-        refresh_url=f"{base}{return_path}?stripe=refresh",
-        return_url=f"{base}{return_path}?stripe=return",
+        refresh_url=f"{base}{return_path}&stripe=refresh",
+        return_url=f"{base}{return_path}&stripe=return",
         type="account_onboarding",
     )
     return link.url
+
+
+def connect_destination_account_id(coach: Mapping[str, Any]) -> Optional[str]:
+    """Return acct_ id when the coach can receive Connect destination charges.
+
+    Otherwise None — checkout stays on FitFo's platform account.
+    """
+    acct = str(coach.get("stripe_account_id") or "").strip()
+    if not acct.startswith("acct_"):
+        return None
+    if not coach.get("stripe_charges_enabled"):
+        return None
+    return acct
 
 
 def get_account_status(account_id: str) -> Dict[str, Any]:
@@ -348,32 +361,15 @@ def create_checkout_session(
     customer: Optional[str] = None,
     deposit_cents: Optional[int] = None,
     discount_coupon_id: Optional[str] = None,
+    connected_account_id: Optional[str] = None,
+    platform_fee_bps: Optional[int] = None,
 ) -> Dict[str, str]:
-    """Create a Checkout Session on FitFo's OWN (platform) Stripe account.
+    """Create a Checkout Session on FitFo's platform Stripe account.
 
-    All funds land in the FitFo balance; coaches are paid out separately later.
-    Pricing is built inline from the offer, so no per-coach Price object is
-    needed and the coach does not have to connect Stripe for checkout to work:
-      - subscription : recurring `mode=subscription`
-      - one_time     : `mode=payment`
-      - payment_plan : `mode=subscription` tagged with installment_count
-      - application  : gated upstream (never reaches checkout)
-
-    When embedded=True (default), uses ui_mode=embedded and returns client_secret
-    so the buyer pays inside FitFo's own UI. When embedded=False, returns a
-    hosted checkout url for redirect flows.
-
-    When ``trial_end`` (a unix timestamp) is set on a subscription offer:
-      - ``payment`` mode charges the deposit today and saves the card
-        (``setup_future_usage``). Webhook creates the monthly subscription
-        billed at launch. Managed Payments is off for this path (it rejects
-        setup_future_usage and mode=setup).
-
-    Managed Payments (merchant of record) is enabled by default for higher
-    approval rates / tax handling. Managed Payments only supports ui_mode
-    ``hosted`` and ``embedded`` — not Checkout Elements (``custom``). Do not
-    pass unsupported Checkout params (payment_method_*, automatic_tax, Connect
-    transfer fields, etc.).
+    Default: funds land in FitFo (Managed Payments). When ``connected_account_id``
+    is set (coach completed Connect + charges enabled), use a destination charge
+    so net proceeds transfer to the coach and FitFo keeps ``platform_fee_bps``.
+    Connect destination charges cannot use Managed Payments.
     """
     stripe = _stripe()
     offer_type = offer["offer_type"]
@@ -381,13 +377,24 @@ def create_checkout_session(
     if amount <= 0:
         raise ValueError("Offer has no price to charge.")
 
+    dest = (connected_account_id or "").strip() or None
+    if dest and not dest.startswith("acct_"):
+        dest = None
+    fee_bps = 2000
+    if platform_fee_bps is not None:
+        try:
+            fee_bps = max(0, min(9000, int(platform_fee_bps)))
+        except (TypeError, ValueError):
+            fee_bps = 2000
+    use_connect = bool(dest)
+
     recurring: Optional[Dict[str, Any]] = None
     if offer_type in ("subscription", "payment_plan"):
         recurring = {"interval": offer.get("billing_interval") or "month"}
 
     product_data: Dict[str, Any] = {"name": offer.get("name") or "Coaching"}
     # Inline products need an eligible tax_code for Managed Payments tax calc.
-    if managed_payments_enabled():
+    if managed_payments_enabled() and not use_connect:
         product_data["tax_code"] = managed_payments_tax_code()
 
     price_data: Dict[str, Any] = {
@@ -418,10 +425,17 @@ def create_checkout_session(
                 "deposit_cents": str(deposit),
             }
         )
+        if use_connect and dest:
+            reserve_meta["connected_account_id"] = dest
         deposit_product: Dict[str, Any] = {
             "name": f"{product_data.get('name') or 'Coaching'} - reservation deposit",
         }
         deposit_label = _format_deposit_dollars(deposit)
+        pi_data: Dict[str, Any] = {"setup_future_usage": "off_session"}
+        if use_connect and dest:
+            deposit_fee = max(0, (deposit * fee_bps) // 10_000)
+            pi_data["transfer_data"] = {"destination": dest}
+            pi_data["application_fee_amount"] = deposit_fee
         common = {
             "mode": "payment",
             "line_items": [
@@ -436,7 +450,7 @@ def create_checkout_session(
             ],
             "metadata": reserve_meta,
             "billing_address_collection": "required",
-            "payment_intent_data": {"setup_future_usage": "off_session"},
+            "payment_intent_data": pi_data,
             "custom_text": {
                 "submit": {
                     "message": f"Pay {deposit_label} today · full rate at launch"
@@ -454,7 +468,8 @@ def create_checkout_session(
             # address for tax.
             "billing_address_collection": "required",
         }
-        if managed_payments_enabled():
+        # Platform MoR path only — Connect destination charges forbid Managed Payments.
+        if managed_payments_enabled() and not use_connect:
             common["managed_payments"] = {"enabled": True}
 
         if recurring:
@@ -468,7 +483,24 @@ def create_checkout_session(
                 # Stripe has no native "N payments then stop"; we tag the count and
                 # the webhook cancels the subscription once N invoices are paid.
                 sub_data["metadata"]["installment_count"] = str(installments)
+            if use_connect and dest:
+                sub_data["transfer_data"] = {"destination": dest}
+                sub_data["application_fee_percent"] = round(fee_bps / 100.0, 2)
+                common["metadata"] = {
+                    **dict(metadata),
+                    "connected_account_id": dest,
+                }
             common["subscription_data"] = sub_data
+        elif use_connect and dest:
+            fee_cents = max(0, (amount * fee_bps) // 10_000)
+            common["payment_intent_data"] = {
+                "transfer_data": {"destination": dest},
+                "application_fee_amount": fee_cents,
+            }
+            common["metadata"] = {
+                **dict(metadata),
+                "connected_account_id": dest,
+            }
 
     if embedded:
         # Managed Payments rejects ui_mode=custom (Checkout Elements). Embedded

@@ -76,3 +76,27 @@ export function formatPresaleAudienceQuizSummary(
   }).filter(Boolean);
   return parts.length ? parts.join(" · ") : null;
 }
+
+const QUIZ_ROW_LABELS: Record<PresaleQuizQuestionId, string> = {
+  goal: "Main goal",
+  frequency: "Training",
+  experience: "Experience",
+  age: "Age",
+};
+
+/** Labeled rows for coach lead detail. */
+export function formatPresaleAudienceQuizRows(
+  answers: PresaleAudienceQuizAnswers | null | undefined,
+): { label: string; value: string }[] {
+  if (!answers) return [];
+  return PRESALE_AUDIENCE_QUIZ.flatMap((q) => {
+    const value = answers[q.id];
+    if (!value) return [];
+    return [
+      {
+        label: QUIZ_ROW_LABELS[q.id],
+        value: OPTION_LABELS[`${q.id}:${value}`] ?? value,
+      },
+    ];
+  });
+}
