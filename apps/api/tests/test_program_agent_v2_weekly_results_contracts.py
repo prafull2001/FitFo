@@ -182,11 +182,27 @@ class WeeklyResultsContractTests(unittest.TestCase):
                 {"submitted": True, "pain_regions": [1]}
             )
 
-    def test_weekly_execution_must_be_week_1(self):
+    def test_weekly_execution_week_number_rules(self):
+        ok = WeeklyExecutionInput.model_validate(
+            {
+                "completed_week_number": 2,
+                "workouts": [],
+                "check_in": _checkin().model_dump(mode="json"),
+            }
+        )
+        self.assertEqual(ok.completed_week_number, 2)
         with self.assertRaises(ValidationError):
             WeeklyExecutionInput.model_validate(
                 {
-                    "completed_week_number": 2,
+                    "completed_week_number": 0,
+                    "workouts": [],
+                    "check_in": _checkin().model_dump(mode="json"),
+                }
+            )
+        with self.assertRaises(ValidationError):
+            WeeklyExecutionInput.model_validate(
+                {
+                    "completed_week_number": True,
                     "workouts": [],
                     "check_in": _checkin().model_dump(mode="json"),
                 }

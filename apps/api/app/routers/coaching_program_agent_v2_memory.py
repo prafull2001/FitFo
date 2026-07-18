@@ -86,9 +86,12 @@ def get_lifecycle_repository() -> ProgramAgentV2LifecycleRepository:
     return _lifecycle_singleton
 
 
-def get_execution_source() -> ProgramAgentV2WeeklyExecutionSource:
-    return StoredCoachingWeeklyExecutionSource()
-
+def get_execution_source(
+    repository: ProgramAgentV2LifecycleRepository = Depends(get_lifecycle_repository),
+) -> ProgramAgentV2WeeklyExecutionSource:
+    return StoredCoachingWeeklyExecutionSource(
+        client_id_resolver=lambda program_id: repository.load_program_row(program_id).client_id,
+    )
 
 def memory_feature_enabled() -> bool:
     return memory_enabled_from_settings()

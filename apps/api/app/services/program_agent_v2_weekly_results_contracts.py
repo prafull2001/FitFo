@@ -554,7 +554,7 @@ class WeeklyExecutionInput(BaseModel):
     schema_version: Literal["program_agent_v2_weekly_execution_v1"] = (
         WEEKLY_EXECUTION_SCHEMA_VERSION
     )
-    completed_week_number: Literal[1] = 1
+    completed_week_number: int = 1
     workouts: tuple[WorkoutExecutionRecord, ...] = ()
     check_in: WeeklyClientCheckIn
     source: Literal["fitfo_weekly_execution"] = "fitfo_weekly_execution"
@@ -562,8 +562,8 @@ class WeeklyExecutionInput(BaseModel):
     @field_validator("completed_week_number", mode="before")
     @classmethod
     def _week(cls, v: object) -> int:
-        if isinstance(v, bool) or not isinstance(v, int) or v != 1:
-            raise ValueError("completed_week_number must be literal 1")
+        if isinstance(v, bool) or not isinstance(v, int) or v < 1:
+            raise ValueError("completed_week_number must be a strict integer >= 1")
         return v
 
     @model_validator(mode="after")
@@ -1004,8 +1004,8 @@ class CompiledWeeklyResults(BaseModel):
                 raise ValueError("needs_review requires review_reasons")
             if self.source_program_fingerprint is None or self.source_program_name is None:
                 raise ValueError("needs_review requires source metadata")
-            if self.completed_week_number != 1:
-                raise ValueError("needs_review requires completed_week_number=1")
+            if self.completed_week_number < 1:
+                raise ValueError("needs_review requires completed_week_number >= 1")
         elif self.status == WeeklyResultsStatus.READY_FOR_ADAPTATION:
             if self.blocker_count != 0:
                 raise ValueError("ready forbids blockers")
@@ -1019,8 +1019,8 @@ class CompiledWeeklyResults(BaseModel):
                 raise ValueError("ready forbids review/block reasons")
             if self.source_program_fingerprint is None or self.source_program_name is None:
                 raise ValueError("ready requires source metadata")
-            if self.completed_week_number != 1:
-                raise ValueError("ready requires completed_week_number=1")
+            if self.completed_week_number < 1:
+                raise ValueError("ready requires completed_week_number >= 1")
         return self
 
 

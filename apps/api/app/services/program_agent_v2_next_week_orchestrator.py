@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 from app.services.program_agent_v2_adaptation import (
     fingerprint_compiled_weekly_results,
@@ -176,6 +176,7 @@ def generate_and_stage_next_week(
     model_client: InitialWeekPlannerModelClient,
     lifecycle_enabled: bool,
     generation_enabled: bool,
+    memory_context: Any | None = None,
 ) -> ProgramWeekRevisionSummary | WeeklyAdaptationBlocked:
     if not lifecycle_enabled:
         raise ProgramAgentV2LifecycleFeatureDisabledError("lifecycle feature disabled")
@@ -284,7 +285,11 @@ def generate_and_stage_next_week(
     split_selection = select_initial_split(context)
     split = get_split_skeleton(split_selection.split_id)
     schedule = schedule_initial_week(context, split)
-    candidate_bundle = build_split_candidate_bundle(context=context, split=split)
+    candidate_bundle = build_split_candidate_bundle(
+        context=context,
+        split=split,
+        memory_context=memory_context,
+    )
 
     try:
         result = generate_week_two_adaptation(

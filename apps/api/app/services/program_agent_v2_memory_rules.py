@@ -14,6 +14,7 @@ from app.services.program_agent_v2_lifecycle_contracts import (
     ProgramLifecycleRecord,
     ProgramWeekArtifactRecord,
     ProgramWeekLifecycleStatus,
+    ProgramWeekOrigin,
 )
 from app.services.program_agent_v2_memory_contracts import (
     MemoryConfidence,
@@ -184,8 +185,12 @@ def extract_memory_evidence(
     for week_number, artifact in week_artifacts.items():
         compiled = compiled_by_week[week_number]
         expected_fp = fingerprint_compiled_weekly_results(compiled)
-        if artifact.source_compiled_results_fingerprint and (
-            artifact.source_compiled_results_fingerprint != expected_fp
+        # On weekly-adaptation revisions, source_compiled_results_fingerprint is the
+        # prior week's compiled fingerprint (generation input), not this week's.
+        if (
+            artifact.origin == ProgramWeekOrigin.INITIAL_GENERATION
+            and artifact.source_compiled_results_fingerprint
+            and artifact.source_compiled_results_fingerprint != expected_fp
         ):
             raise ProgramAgentV2MemoryEvidenceMismatchError(
                 f"compiled fingerprint mismatch for week {week_number}"
@@ -264,6 +269,7 @@ def extract_memory_evidence(
                 )
             )
 
+        seen_keys = {obs.evidence_key for obs in observations}
         for record in compiled.client_feedback.feedback_records:
             if record.sentiment == ExerciseSentiment.LIKED:
                 key = f"liked:{record.exercise_id}:w{week_number}"
@@ -279,6 +285,9 @@ def extract_memory_evidence(
                 et = MemoryEvidenceType.REPLACEMENT_REQUEST
             else:
                 continue
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
             observations.append(
                 MemoryEvidenceObservation(
                     evidence_type=et,

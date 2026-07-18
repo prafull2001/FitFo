@@ -12,7 +12,6 @@ or model adapter.
 from __future__ import annotations
 
 import logging
-import os
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -33,6 +32,7 @@ from app.services.program_agent_v2_preview_contracts import (
     ProgramAgentV2PreviewResponse,
     program_agent_v2_preview_response_to_dict,
 )
+from app.services.program_agent_v2_settings import preview_enabled_from_settings
 
 _LOG = logging.getLogger(__name__)
 
@@ -45,13 +45,8 @@ router = APIRouter(
 )
 
 
-def _feature_enabled() -> bool:
-    raw = (os.environ.get(_FEATURE_FLAG) or "").strip().lower()
-    return raw in {"1", "true", "yes", "on"}
-
-
 def require_preview_feature_enabled() -> None:
-    if not _feature_enabled():
+    if not preview_enabled_from_settings():
         raise HTTPException(
             status_code=503,
             detail=(

@@ -440,6 +440,23 @@ def generate_next_week_route(
         _assert_coach_owns_program(repository, program_id, _coach_actor(coach))
         source = repository.load_current_week_revision(program_id, week_number)
         model_client = get_preview_model_client()
+        memory_context = None
+        from app.services.program_agent_v2_settings import memory_enabled_from_settings
+
+        if memory_enabled_from_settings():
+            from datetime import datetime, timezone
+
+            from app.routers.coaching_program_agent_v2_memory import get_memory_repository
+            from app.services.program_agent_v2_memory_context import load_approved_memory_context
+
+            program_row = repository.load_program_row(program_id)
+            memory_context = load_approved_memory_context(
+                client_id=program_row.client_id,
+                coaching_relationship_id=program_row.coaching_relationship_id,
+                as_of=datetime.now(timezone.utc),
+                repository=get_memory_repository(),
+                coach_id=_coach_actor(coach),
+            )
         result = generate_and_stage_next_week(
             program_id=program_id,
             source_week_revision_id=source.id,
@@ -451,6 +468,7 @@ def generate_next_week_route(
             model_client=model_client,
             lifecycle_enabled=True,
             generation_enabled=True,
+            memory_context=memory_context,
         )
     except ProgramAgentV2ModelUnavailableError:
         raise HTTPException(status_code=503, detail="model unavailable") from None

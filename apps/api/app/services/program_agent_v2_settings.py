@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 
+_PREVIEW_FLAG = "PROGRAM_AGENT_V2_PREVIEW_ENABLED"
 _MEMORY_FLAG = "PROGRAM_AGENT_V2_MEMORY_ENABLED"
 _LIFECYCLE_FLAG = "PROGRAM_AGENT_V2_LIFECYCLE_ENABLED"
 _GENERATION_FLAG = "PROGRAM_AGENT_V2_NEXT_WEEK_GENERATION_ENABLED"
@@ -11,6 +12,10 @@ _GENERATION_FLAG = "PROGRAM_AGENT_V2_NEXT_WEEK_GENERATION_ENABLED"
 
 def _truthy(raw: str | None) -> bool:
     return (raw or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def preview_enabled_from_settings() -> bool:
+    return _truthy(os.environ.get(_PREVIEW_FLAG))
 
 
 def memory_enabled_from_settings() -> bool:
@@ -37,5 +42,6 @@ __all__ = [
     "lifecycle_enabled_from_settings",
     "memory_enabled_from_settings",
     "next_week_generation_enabled_from_settings",
+    "preview_enabled_from_settings",
     "resolve_lifecycle_db_url",
 ]

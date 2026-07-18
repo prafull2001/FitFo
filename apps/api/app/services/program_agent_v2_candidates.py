@@ -1006,6 +1006,7 @@ def build_slot_candidate_bundle(
     *,
     limit_per_role: int = _DEFAULT_LIMIT,
     session_minutes: int | None = None,
+    memory_context: Any | None = None,
 ) -> SlotCandidateBundle:
     limit_per_role = _validate_limit(limit_per_role)
     sets = tuple(
@@ -1014,6 +1015,7 @@ def build_slot_candidate_bundle(
             role,
             limit=limit_per_role,
             session_minutes=session_minutes,
+            memory_context=memory_context,
         )
         for role in slot.allowed_role_ids
     )
@@ -1033,6 +1035,7 @@ def build_workout_candidate_bundle(
     *,
     limit_per_role: int = _DEFAULT_LIMIT,
     session_minutes: int | None = None,
+    memory_context: Any | None = None,
 ) -> WorkoutCandidateBundle:
     limit_per_role = _validate_limit(limit_per_role)
     slots = tuple(
@@ -1041,6 +1044,7 @@ def build_workout_candidate_bundle(
             slot,
             limit_per_role=limit_per_role,
             session_minutes=session_minutes,
+            memory_context=memory_context,
         )
         for slot in workout.slots
     )
@@ -1058,6 +1062,7 @@ def build_split_candidate_bundle(
     limit_per_role: int = _DEFAULT_LIMIT,
     session_minutes: int | None = None,
     session_minutes_by_workout_id: Mapping[str, int | None] | None = None,
+    memory_context: Any | None = None,
 ) -> SplitCandidateBundle:
     limit_per_role = _validate_limit(limit_per_role)
 
@@ -1079,6 +1084,7 @@ def build_split_candidate_bundle(
             workout,
             limit_per_role=limit_per_role,
             session_minutes=per_workout.get(workout.workout_id, session_minutes),
+            memory_context=memory_context,
         )
         for workout in split.workouts
     )
