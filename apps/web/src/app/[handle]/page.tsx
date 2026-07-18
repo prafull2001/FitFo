@@ -128,8 +128,6 @@ export default async function CoachStorefrontPage({
   // (PresaleLanding cardReserve). Direct "Get coaching" storefront is retired
   // so every paid signup captures lead answers the same way.
   const liveRsvpEnabled = Boolean(store.webinar?.enabled);
-  // Fallback simple page (no checkout / not reserve-ready) may still show price.
-  const canBuy = coachingPriceCents > 0 && !isPresale;
   const reserveReady =
     store.checkout_enabled && coachingPriceCents > 0;
   if (reserveReady) {
