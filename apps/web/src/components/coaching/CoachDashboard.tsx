@@ -56,6 +56,7 @@ import { LaunchCalendarPanel } from "./LaunchCalendarPanel";
 import { CoachDashboardShell } from "./dashboard/CoachDashboardShell";
 import { BrainPanel } from "./dashboard/BrainPanel";
 import { GrowthPanel } from "./dashboard/GrowthPanel";
+import { CoachPayoutsPanel } from "./CoachPayoutsPanel";
 import { MarketingMaterialsPanel } from "./dashboard/MarketingMaterialsPanel";
 import { ProfilePanel } from "./dashboard/ProfilePanel";
 import { TodayPanel } from "./dashboard/TodayPanel";
@@ -1156,6 +1157,8 @@ export function CoachDashboard() {
             onOpenLead={(lead) => setSelectedLead(lead)}
             onRefresh={() => load("refresh")}
           />
+        ) : view === "payouts" ? (
+          <CoachPayoutsPanel />
         ) : view === "materials" ? (
           <MarketingMaterialsPanel
             brandName={

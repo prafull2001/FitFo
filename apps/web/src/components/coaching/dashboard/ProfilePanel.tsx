@@ -719,8 +719,9 @@ export function ProfilePanel({
           >
             <div className="space-y-3">
               <p className="text-[12.5px] leading-snug" style={{ color: DASHBOARD.textMuted }}>
-                Connect your Stripe account to receive coaching payments directly.
-                Until then, FitFo collects on your behalf.
+                Connect your Stripe account to receive automatic deposits. Your
+                share of each sale is held for 5 days (refund window), then
+                transferred to your bank. See the Payouts tab for balances.
               </p>
               {billing?.ready ? (
                 <div className="text-[12.5px]" style={{ color: DASHBOARD.textSecondary }}>
@@ -728,8 +729,15 @@ export function ProfilePanel({
                     Stripe connected
                   </p>
                   <p className="mt-1">
-                    Charges and payouts are enabled. New sales route to your
-                    connected account (FitFo takes its platform fee).
+                    Deposits are active — each payment lands in your account 5
+                    days after the customer is charged.{" "}
+                    <a
+                      href="/coaching/dashboard?view=payouts"
+                      className="font-semibold underline-offset-2 hover:underline"
+                      style={{ color: DASHBOARD.accentSoft }}
+                    >
+                      View earnings
+                    </a>
                   </p>
                 </div>
               ) : (

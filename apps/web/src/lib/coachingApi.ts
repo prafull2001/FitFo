@@ -4837,3 +4837,104 @@ export async function retryWebinarCampaignFailed(
     { auth: "coach", method: "POST" },
   );
 }
+
+// ─── Stripe Express payouts (escrow) ────────────────────────────────────
+
+export interface ConnectStatus {
+  connected: boolean;
+  status: string;
+  charges_enabled: boolean;
+  payouts_enabled: boolean;
+  payouts_frozen: boolean;
+}
+
+export interface EarningsPendingRow {
+  amount_cents: number;
+  currency: string;
+  release_at: string | null;
+}
+
+export interface EarningsSummary {
+  available_cents: number;
+  pending_cents: number;
+  on_hold_cents: number;
+  legacy_unpaid_cents: number;
+  next_release_at: string | null;
+  pending: EarningsPendingRow[];
+  platform_fee_bps: number;
+  escrow_days: number;
+  payouts_frozen: boolean;
+  connect: { connected: boolean; status: string; payouts_enabled: boolean };
+  payout_request: {
+    id: string;
+    amount_cents: number;
+    status: string;
+    created_at: string;
+  } | null;
+}
+
+export interface PartnershipView {
+  partnership: {
+    id: string;
+    partner: { id: string; name: string; handle: string | null };
+    my_share_bps: number;
+    partner_share_bps: number;
+  } | null;
+  proposal: {
+    id: string;
+    my_share_bps: number;
+    partner_share_bps: number;
+    proposed_by_me: boolean;
+    expires_at: string | null;
+  } | null;
+}
+
+export async function startConnectOnboarding(): Promise<{ url: string }> {
+  return request("/connect/onboard", {
+    auth: "coach",
+    method: "POST",
+    body: { country: "US" },
+  });
+}
+
+export async function fetchConnectStatus(): Promise<ConnectStatus> {
+  return request("/connect/status", { auth: "coach" });
+}
+
+export async function fetchMyEarnings(): Promise<EarningsSummary> {
+  return request("/me/earnings", { auth: "coach" });
+}
+
+export async function requestMyPayout(
+  note?: string,
+): Promise<{ amount_cents: number }> {
+  return request("/me/payouts/request", {
+    auth: "coach",
+    method: "POST",
+    body: { note: note || null },
+  });
+}
+
+export async function fetchMyPartnership(): Promise<PartnershipView> {
+  return request("/me/partnership", { auth: "coach" });
+}
+
+export async function proposePartnershipSplit(
+  myShareBps: number,
+): Promise<PartnershipView> {
+  return request("/me/partnership/proposals", {
+    auth: "coach",
+    method: "POST",
+    body: { my_share_bps: myShareBps },
+  });
+}
+
+export async function respondPartnershipSplit(
+  proposalId: string,
+  accept: boolean,
+): Promise<PartnershipView> {
+  return request(
+    `/me/partnership/proposals/${encodeURIComponent(proposalId)}/${accept ? "accept" : "reject"}`,
+    { auth: "coach", method: "POST" },
+  );
+}

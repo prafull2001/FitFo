@@ -10,6 +10,7 @@ import {
   Users,
   Video,
   UserRound,
+  Wallet,
 } from "lucide-react";
 import type { DashboardView } from "./viewKeys";
 
@@ -77,7 +78,10 @@ export function buildNavSections(opts: {
     {
       id: "account",
       label: "Account",
-      items: [{ key: "profile", label: "Profile", icon: UserRound } satisfies NavItem],
+      items: [
+        { key: "payouts", label: "Payouts", icon: Wallet } satisfies NavItem,
+        { key: "profile", label: "Profile", icon: UserRound } satisfies NavItem,
+      ],
     },
   ] satisfies NavSection[];
 
@@ -94,5 +98,6 @@ export const VIEW_TITLES: Record<DashboardView, string> = {
   brain: "Brain",
   growth: "Growth",
   materials: "Materials",
+  payouts: "Payouts",
   profile: "Profile",
 };

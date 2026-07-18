@@ -255,6 +255,16 @@ def _vc_outreach_autopilot_tick() -> None:
         _LOG.exception("VC outreach autopilot tick failed")
 
 
+def _coaching_escrow_release_tick() -> None:
+    """Transfer coach earnings whose 5-day escrow window has passed."""
+    try:
+        from app.services import coaching_payouts
+
+        coaching_payouts.release_due_escrow()
+    except Exception:
+        _LOG.exception("coaching escrow release tick failed")
+
+
 def _creator_brain_sync_tick() -> None:
     try:
         from app.services import coaching_creator_brain
@@ -365,13 +375,22 @@ def start_scheduler() -> None:
         coalesce=True,
         misfire_grace_time=900,
     )
+    sched.add_job(
+        _coaching_escrow_release_tick,
+        trigger="interval",
+        hours=1,
+        id="coaching_escrow_release",
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=900,
+    )
     sched.start()
     _scheduler = sched
     _LOG.info(
         "notification scheduler started "
         "(pre_charge=15m, converted=5m, plans=5m, engagement=30m, "
         "coaching_stream_followup=30m, sms_nudge=30m, launch_calendar=15m, "
-        "vc_outreach_autopilot=30m, creator_brain_sync=6h)"
+        "vc_outreach_autopilot=30m, creator_brain_sync=6h, escrow_release=1h)"
     )
 
 

@@ -267,7 +267,6 @@ def create_checkout(body: CheckoutRequest) -> Dict[str, str]:
             .execute()
         )
     handle = (coach or {}).get("handle") or ""
-    connected_acct = stripe_billing.connect_destination_account_id(coach or {})
 
     base = stripe_billing.public_web_url()
     return_url = f"{base}/{handle}/success?session_id={{CHECKOUT_SESSION_ID}}"
@@ -301,8 +300,6 @@ def create_checkout(body: CheckoutRequest) -> Dict[str, str]:
             discount_coupon_id=(
                 str(discount["stripe_coupon_id"]) if discount else None
             ),
-            connected_account_id=connected_acct,
-            platform_fee_bps=(coach or {}).get("platform_fee_bps"),
         )
     except stripe_billing.StripeNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -443,8 +440,6 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
     return_url = f"{base}/{handle}/success?session_id={{CHECKOUT_SESSION_ID}}"
     cancel_url = f"{base}/{handle}?checkout=cancelled"
 
-    # Connected coaches get destination charges; otherwise FitFo platform MoR.
-    connected_acct = stripe_billing.connect_destination_account_id(coach)
     try:
         session = stripe_billing.create_checkout_session(
             offer={
@@ -473,8 +468,6 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
                 if discount and trial_end is None
                 else None
             ),
-            connected_account_id=connected_acct,
-            platform_fee_bps=coach.get("platform_fee_bps"),
         )
     except stripe_billing.StripeNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -825,7 +818,9 @@ def _billing_status_payload(coach: Mapping[str, Any]) -> Dict[str, Any]:
     status = str(coach.get("stripe_account_status") or "none")
     charges = bool(coach.get("stripe_charges_enabled"))
     payouts = bool(coach.get("stripe_payouts_enabled"))
-    ready = bool(acct and charges)
+    # Charges always run on FitFo's platform account (escrow model). "Ready"
+    # means the Express account can RECEIVE the post-escrow transfers.
+    ready = bool(acct and payouts)
     return {
         "stripe_account_id": acct,
         "stripe_account_status": status if acct else "none",
