@@ -422,10 +422,10 @@ def _enrich_solo_presale_card_holds(
     rows still need the entitlement lookup so the coach roster can show Card
     down / On hold / Paid. Match by email, stripe_customer_id, then buyer_phone.
 
-    ``card_saved_at`` / On hold requires a chargeable card — proven by a launch
-    hold subscription (created only after Stripe has a payment_method) or a
-    paid entitlement. A ``stripe_customer_id`` alone is not enough: deposit
-    checkout can create a customer without ``setup_future_usage``.
+    On hold requires both a launch hold subscription and ``card_saved_at``
+    (Checkout fulfillment stamp after a reusable payment_method). A
+    ``stripe_customer_id`` or sub alone is not enough: deposit checkout can
+    create a customer without ``setup_future_usage``.
     """
     try:
         from app.services.coaching_public import is_live_rsvp_source
@@ -531,28 +531,24 @@ def _enrich_solo_presale_card_holds(
         if sub_id and not lead.get("launch_subscription_id"):
             lead["launch_subscription_id"] = sub_id
 
-        # Only mark card-on-file when Stripe actually accepted a hold sub (PM
-        # required) or the buyer already paid. Customer-only reserves stay No card.
-        if paid_at or sub_id:
+        # On hold needs both a hold sub and card_saved_at. Do not invent
+        # card_saved_at from the sub alone — that stamp comes from Checkout
+        # fulfillment (payment_method required). Paid buyers get card from grant.
+        if paid_at:
             if not lead.get("card_saved_at"):
-                lead["card_saved_at"] = paid_at or ent.get("created_at")
-        else:
+                lead["card_saved_at"] = paid_at
+        elif not sub_id:
+            # Customer-only reserve (no hold sub) — not chargeable.
             lead["card_saved_at"] = None
+        # else: keep existing card_saved_at; UI requires sub + card for On hold.
 
 
 def _presale_leads_count(coach_id: str) -> int:
-    """Card-reserve / waitlist signups only — excludes live-stream RSVPs."""
+    """Every storefront signup for the coach — waitlist, card reserve, webinar RSVP."""
     try:
-        from app.services.coaching_public import (
-            fetch_community_presale_leads,
-            is_live_rsvp_source,
-        )
+        from app.services.coaching_public import fetch_community_presale_leads
 
-        return sum(
-            1
-            for row in fetch_community_presale_leads(coach_id)
-            if not is_live_rsvp_source(row.get("source"))
-        )
+        return len(fetch_community_presale_leads(coach_id))
     except Exception:
         return 0
 
@@ -1491,10 +1487,8 @@ def get_cohort_overview(
             def is_live_rsvp_source(_source: Any) -> bool:  # type: ignore[misc]
                 return False
 
-        # Live RSVPs stay on the roster as their own kind — not card-down / waitlist.
-        presale_lead_count = sum(
-            1 for row in presale_rows if not is_live_rsvp_source(row.get("source"))
-        )
+        # Live RSVPs stay on the roster as their own kind (webinar signup status).
+        # They still count toward Total leads — everyone who signed up.
         leads = [
             {
                 **row,
@@ -1511,6 +1505,7 @@ def get_cohort_overview(
             }
             for row in presale_rows
         ]
+        presale_lead_count = len(leads)
         _enrich_solo_presale_card_holds(coach["id"], leads)
     else:
         presale_lead_count = _presale_leads_count(coach["id"])
@@ -1653,8 +1648,8 @@ def get_cohort_overview(
         )
 
     if with_leads or not paginated:
-        # Live RSVPs are roster-visible but not coaching waitlist / card-down leads.
-        lead_total = sum(1 for l in leads if l.get("kind") != "live_rsvp")
+        # Everyone on the lead roster: waitlist, pipeline, webinar RSVPs, 2:1, etc.
+        lead_total = len(leads)
     else:
         lead_total = presale_lead_count + len(leads)
     client_count = total_clients + lead_total

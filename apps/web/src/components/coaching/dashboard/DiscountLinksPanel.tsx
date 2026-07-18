@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Check, Copy, Link2, Plus } from "lucide-react";
+import { Check, Copy, Link2, Plus, Trash2 } from "lucide-react";
 
 import {
   activateDiscountLink,
   createDiscountLink,
   deactivateDiscountLink,
+  deleteDiscountLink,
   listDiscountLinks,
   type CoachDiscountLink,
 } from "@/lib/coachingApi";
@@ -91,6 +92,20 @@ export function DiscountLinksPanel() {
       setItems((prev) => prev.map((row) => (row.id === link.id ? res.item : row)));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not update link.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onDelete = async (link: CoachDiscountLink) => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await deleteDiscountLink(link.id);
+      setItems((prev) => prev.filter((row) => row.id !== link.id));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not delete link.");
     } finally {
       setBusy(false);
     }
@@ -282,6 +297,19 @@ export function DiscountLinksPanel() {
                     }}
                   >
                     {link.active ? "Turn off" : "Turn on"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    aria-label={`Delete ${link.code}`}
+                    onClick={() => void onDelete(link)}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded border"
+                    style={{
+                      borderColor: "rgba(248,113,113,0.35)",
+                      color: DASHBOARD.red,
+                    }}
+                  >
+                    <Trash2 size={14} />
                   </button>
                 </div>
               </li>

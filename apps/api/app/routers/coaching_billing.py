@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -81,39 +80,13 @@ def _first(result) -> Optional[Dict[str, Any]]:
     return data
 
 
-# Stripe rejects a subscription trial_end that is less than 48h in the future.
-# As a launch date approaches (and with clock skew), clamp up to just past that
-# minimum so checkout keeps working instead of 502-ing — the buyer is charged
-# right around launch instead of being blocked entirely.
-_STRIPE_MIN_TRIAL_SECONDS = 50 * 3600
+def _presale_trial_end(_coach: Dict[str, Any]) -> Optional[int]:
+    """Unix timestamp to defer first charge, or None for a live sale.
 
-
-def _presale_trial_end(coach: Dict[str, Any]) -> Optional[int]:
-    """Unix timestamp to charge a presale reservation, or None for a live sale.
-
-    Only returns a value when the coach is in presale AND has a launch date that
-    is still in the future — otherwise checkout charges immediately as usual.
-    The result is floored to Stripe's minimum trial window so a launch that is
-    now under ~48h away doesn't make Stripe reject the subscription.
+    Storefront presale is always on sale now — charge immediately. Card-hold /
+    launch-day trial reserves are no longer used for fitfo.app/<handle>.
     """
-    if not coach.get("presale_enabled"):
-        return None
-    raw = coach.get("launch_at")
-    if not raw:
-        return None
-    try:
-        launch = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
-    except ValueError:
-        _LOG.warning("coach %s has unparseable launch_at: %r", coach.get("id"), raw)
-        return None
-    if launch.tzinfo is None:
-        launch = launch.replace(tzinfo=timezone.utc)
-    now = datetime.now(timezone.utc)
-    if launch <= now:
-        # Launch date has passed — sell at full price, charge now.
-        return None
-    floor_ts = int(now.timestamp()) + _STRIPE_MIN_TRIAL_SECONDS
-    return max(int(launch.timestamp()), floor_ts)
+    return None
 
 
 def _checkout_failure_detail(exc: Exception) -> str:

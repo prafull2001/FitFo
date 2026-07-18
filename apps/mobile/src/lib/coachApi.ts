@@ -1034,6 +1034,17 @@ export function updateCoachLiveSession(
   );
 }
 
+/** Re-send the “Call tonight” push for a scheduled session. */
+export function reannounceCoachLiveSession(
+  token: string,
+  sessionId: string,
+): Promise<{ ok: boolean; session_id: string }> {
+  return coachRequest<{ ok: boolean; session_id: string }>(
+    `/live-sessions/${encodeURIComponent(sessionId)}/reannounce`,
+    { method: "POST", token },
+  );
+}
+
 export function startLive(
   token: string,
   title: string,

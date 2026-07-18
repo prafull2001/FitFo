@@ -181,6 +181,23 @@ def set_discount_link_active(
     return _row_public(rows[0], handle=handle)
 
 
+def delete_discount_link(coach_id: str, promo_id: str) -> None:
+    """Hard-delete a coach discount link. Redemptions cascade in Postgres."""
+    supa = get_coaching_supabase()
+    rows = (
+        supa.table("coaching_promo_codes")
+        .delete()
+        .eq("id", promo_id)
+        .eq("coach_id", coach_id)
+        .eq("kind", "discount")
+        .execute()
+        .data
+        or []
+    )
+    if not rows:
+        raise ValueError("not_found")
+
+
 def _load_valid_discount_row(
     coach_id: str, raw_code: Optional[str]
 ) -> Optional[Dict[str, Any]]:

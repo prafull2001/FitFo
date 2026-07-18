@@ -251,6 +251,43 @@ def notify_live_scheduled(
         _LOG.info("notify_live_scheduled skipped (%s): %s", coach_id, exc)
 
 
+def notify_live_reannounce(
+    *,
+    coach_id: str,
+    session_id: str,
+    title: Optional[str] = None,
+    scheduled_start_at: Optional[str] = None,
+    is_public: bool = False,
+) -> None:
+    """Re-send a short “call tonight” push for an already-scheduled session."""
+    if not coach_id or not session_id:
+        return
+
+    coach_label = _coach_name(coach_id)
+    session_title = (title or "").strip() or "Community call"
+    when = _format_scheduled_when(scheduled_start_at)
+    push_body = f"{coach_label} · {when}" if when else f"{coach_label} · {session_title}"
+    data: Dict[str, Any] = {
+        "type": "coaching_live",
+        "kind": "coaching-live-scheduled",
+        "sessionId": session_id,
+        "coachId": coach_id,
+        "isPublic": bool(is_public),
+        "reannounce": True,
+    }
+
+    try:
+        _fan_out_live_push(
+            coach_id=coach_id,
+            is_public=bool(is_public),
+            title="Call tonight",
+            body=push_body,
+            data=data,
+        )
+    except Exception as exc:  # noqa: BLE001 - never fail the caller
+        _LOG.info("notify_live_reannounce skipped (%s): %s", coach_id, exc)
+
+
 def create_notification(
     *,
     coach_id: Optional[str] = None,

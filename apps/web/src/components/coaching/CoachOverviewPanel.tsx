@@ -352,8 +352,8 @@ export function CoachOverviewPanel({
   const presaleLeads = overview.leads ?? [];
   const launch = stats?.launch;
   const launchMode = Boolean(launch);
-  // Live RSVPs stay on the roster but are not coaching waitlist / card-down leads.
-  const leadCount = presaleLeads.filter((l) => l.kind !== "live_rsvp").length;
+  // Everyone on the lead roster (waitlist, webinar RSVPs, pipeline, etc.).
+  const leadCount = presaleLeads.length;
   const activeClients = useMemo(
     () => clients.filter((c) => c.status === "active"),
     [clients],

@@ -125,15 +125,11 @@ export default async function CoachStorefrontPage({
   // In presale mode we collect interest (phone) instead of charging.
   const canBuy = coachingPriceCents > 0 && !isPresale;
 
-  // Presale with a future launch date + billing live: capture the card now and
-  // let Stripe auto-charge everyone at launch. Falls back to the phone-only
-  // waitlist when there's no date/price yet so the page never breaks.
+  // Presale landing is always on sale: checkout charges today. Falls back to
+  // the phone-only waitlist only when checkout/price isn't ready yet.
   const launchAt = store.launch_at;
   const reserveReady =
-    isPresale &&
-    Boolean(launchAt) &&
-    store.checkout_enabled &&
-    coachingPriceCents > 0;
+    isPresale && store.checkout_enabled && coachingPriceCents > 0;
   if (reserveReady) {
     return (
       <>
@@ -166,8 +162,6 @@ export default async function CoachStorefrontPage({
           vslDurationLabel={vsl.vslDurationLabel}
           vslCaption={vsl.vslCaption}
           vslAspectRatio={vsl.vslAspectRatio}
-          presaleInCount={store.presale_in_count ?? null}
-          presaleSpotCap={store.presale_spot_cap ?? null}
         />
       </>
     );
@@ -200,8 +194,6 @@ export default async function CoachStorefrontPage({
           vslDurationLabel={vsl.vslDurationLabel}
           vslCaption={vsl.vslCaption}
           vslAspectRatio={vsl.vslAspectRatio}
-          presaleInCount={store.presale_in_count ?? null}
-          presaleSpotCap={store.presale_spot_cap ?? null}
         />
       </>
     );

@@ -1472,6 +1472,22 @@ def activate_my_discount_link(
     return {"item": item}
 
 
+@router.delete("/me/discount-links/{promo_id}")
+def delete_my_discount_link(
+    promo_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    from app.services import coaching_promo
+
+    try:
+        coaching_promo.delete_discount_link(coach["id"], promo_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"ok": True}
+
+
 @router.post("/me/presale/charge-launch")
 def charge_my_presale_launch(
     coach: Dict[str, Any] = Depends(require_coach),
@@ -3769,6 +3785,26 @@ def update_live_session(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not update live: {exc}") from exc
+
+
+@router.post("/live-sessions/{session_id}/reannounce")
+def reannounce_live_session(
+    session_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Re-send the “Call tonight” push for a scheduled session."""
+    try:
+        return coaching_live.reannounce_session(str(coach["id"]), session_id)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="session_not_found")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=400, detail=f"Could not reannounce call: {exc}"
+        ) from exc
 
 
 @router.post("/live-sessions/{session_id}/join")

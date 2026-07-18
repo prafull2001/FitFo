@@ -23,7 +23,6 @@ import {
 } from "./coachBrand";
 import { BundledCreators } from "./BundledCreators";
 import { CoachVslPlayer } from "./CoachVslPlayer";
-import { PresaleSpotCounter } from "@/components/coaching/PresaleSpotCounter";
 import type { BundledCreator } from "./creatorBundles";
 import { communityNameFor, duoPricingOutcomes, type CoachingDuo } from "./coachingDuos";
 import {
@@ -66,9 +65,6 @@ export type PresaleLandingProps = {
   vslDurationLabel?: string | null;
   vslCaption?: string | null;
   vslAspectRatio?: "16/9" | "9/16";
-  /** SSR seed for the public spot counter (e.g. 56 / 100). */
-  presaleInCount?: number | null;
-  presaleSpotCap?: number | null;
 };
 
 function formatLaunchDate(iso: string): string | null {
@@ -230,8 +226,6 @@ export function PresaleLanding({
   vslDurationLabel = null,
   vslCaption = null,
   vslAspectRatio = "16/9",
-  presaleInCount = null,
-  presaleSpotCap = null,
 }: PresaleLandingProps) {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -305,13 +299,8 @@ export function PresaleLanding({
   const followLabel = ig ? `Follow ${ig}` : followHref ? "Follow along" : null;
   const firstName = (displayName || brandName).trim().split(/\s+/)[0] || brandName;
   const launchWhen = launchAt ? formatLaunchDate(launchAt) : null;
-  const launchInstant = launchAt ? new Date(launchAt) : null;
-  const chargeNow = Boolean(
-    cardReserve &&
-      (!launchInstant ||
-        Number.isNaN(launchInstant.getTime()) ||
-        launchInstant.getTime() <= Date.now()),
-  );
+  // Presale landing is always a live sale — charge today, unlock after checkout.
+  const chargeNow = Boolean(cardReserve);
   const isDuo = Boolean(coachingDuo && coachingDuo.coaches.length >= 1);
   const duoLayout = coachingDuo?.layout ?? "equal";
   const duoPhotos = isDuo
@@ -475,16 +464,7 @@ export function PresaleLanding({
           />
         ) : (
           <div className="fo-presale-rise">
-            {/* Spots first, then pitch, then video. */}
             <div className="flex flex-col">
-              <PresaleSpotCounter
-                handle={handle}
-                coachFirstName={firstName}
-                initialCount={presaleInCount}
-                initialCap={presaleSpotCap}
-                className="mb-5"
-              />
-
               <div>
                 {!chargeNow || landingDiscount ? (
                   <p className="text-[12px] font-bold uppercase tracking-[0.18em] text-primary">

@@ -6,6 +6,7 @@ import { CalendarClock, Check, Loader2, Megaphone, X } from "lucide-react";
 import {
   createCoachLiveSession,
   fetchCoachLiveSessions,
+  reannounceCoachLiveSession,
   updateCoachLiveSession,
   type CoachLiveSession,
 } from "@/lib/coachingApi";
@@ -80,6 +81,7 @@ export function NextCallAnnounce() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [reannounced, setReannounced] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [title, setTitle] = useState("Community call");
   const [whenLocal, setWhenLocal] = useState(defaultStartLocal);
@@ -165,6 +167,22 @@ export function NextCallAnnounce() {
       setAudience("community");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not cancel the call.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const reannounce = async () => {
+    if (!next?.id || saving) return;
+    setSaving(true);
+    setError(null);
+    setReannounced(false);
+    try {
+      await reannounceCoachLiveSession(next.id);
+      setReannounced(true);
+      window.setTimeout(() => setReannounced(false), 2500);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not reannounce the call.");
     } finally {
       setSaving(false);
     }
@@ -300,6 +318,26 @@ export function NextCallAnnounce() {
               }}
             >
               Change
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void reannounce()}
+              className="inline-flex items-center gap-1.5 rounded-[10px] border px-3.5 py-2.5 text-[13px] font-bold disabled:opacity-50"
+              style={{
+                borderColor: "rgba(255,90,20,0.45)",
+                background: "rgba(255,90,20,0.12)",
+                color: DASHBOARD.accentSoft,
+              }}
+            >
+              {saving ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : reannounced ? (
+                <Check size={14} />
+              ) : (
+                <Megaphone size={14} />
+              )}
+              {reannounced ? "Sent" : "Reannounce"}
             </button>
             <button
               type="button"

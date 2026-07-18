@@ -1153,6 +1153,26 @@ def list_coach_sessions(coach_id: str) -> List[Dict[str, Any]]:
     return res.data or []
 
 
+def reannounce_session(coach_id: str, session_id: str) -> Dict[str, Any]:
+    """Re-send the “call tonight” push for a scheduled session."""
+    session = _get_session(session_id)
+    if not session:
+        raise LookupError("session_not_found")
+    _assert_co_host(coach_id, session)
+    if (session.get("status") or "").strip().lower() != "scheduled":
+        raise ValueError("session_not_scheduled")
+    from app.services import coaching_notifications
+
+    coaching_notifications.notify_live_reannounce(
+        coach_id=coach_id,
+        session_id=str(session.get("id") or session_id),
+        title=session.get("title"),
+        scheduled_start_at=session.get("scheduled_start_at"),
+        is_public=bool(session.get("is_public")),
+    )
+    return {"ok": True, "session_id": str(session.get("id") or session_id)}
+
+
 def update_session(coach_id: str, session_id: str, **fields: Any) -> Dict[str, Any]:
     session = _get_session(session_id)
     if not session:

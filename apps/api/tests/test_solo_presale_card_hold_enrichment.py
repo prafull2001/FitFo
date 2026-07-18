@@ -1,11 +1,11 @@
-"""Solo Growth roster: On hold only when entitlement has a hold sub (PM)."""
+"""Solo Growth roster: On hold needs hold sub AND card_saved_at."""
 
 from unittest.mock import MagicMock, patch
 
 from app.services import coaching_cohort
 
 
-def test_enrich_solo_presale_requires_subscription_for_card_hold() -> None:
+def test_enrich_solo_presale_requires_subscription_and_card() -> None:
     leads = [
         {
             "id": "lead-no-pm",
@@ -17,13 +17,24 @@ def test_enrich_solo_presale_requires_subscription_for_card_hold() -> None:
             "stripe_customer_id": "cus_tudor",
         },
         {
-            "id": "lead-hold",
+            # Sub without card stamp — not On hold (must check both).
+            "id": "lead-sub-only",
             "kind": "presale",
             "email": "hold@test.com",
             "phone": "+15550002222",
             "source": "storefront_reserve",
             "card_saved_at": None,
             "stripe_customer_id": None,
+        },
+        {
+            # Sub + card stamp — On hold ready.
+            "id": "lead-hold",
+            "kind": "presale",
+            "email": "both@test.com",
+            "phone": "+15550005555",
+            "source": "storefront_reserve",
+            "card_saved_at": "2026-07-02T12:00:00+00:00",
+            "stripe_customer_id": "cus_both",
         },
         {
             "id": "lead-paid",
@@ -65,6 +76,15 @@ def test_enrich_solo_presale_requires_subscription_for_card_hold() -> None:
             "buyer_phone": "+15550002222",
         },
         {
+            "email": "both@test.com",
+            "status": "reserved",
+            "granted_at": None,
+            "created_at": "2026-07-02T00:00:00+00:00",
+            "stripe_customer_id": "cus_both",
+            "stripe_subscription_id": "sub_both",
+            "buyer_phone": "+15550005555",
+        },
+        {
             "email": "paid@test.com",
             "status": "active",
             "granted_at": "2026-07-03T00:00:00+00:00",
@@ -86,10 +106,12 @@ def test_enrich_solo_presale_requires_subscription_for_card_hold() -> None:
     ):
         coaching_cohort._enrich_solo_presale_card_holds("coach-1", leads)
 
-    no_pm, hold, paid, orphan = leads
+    no_pm, sub_only, hold, paid, orphan = leads
     assert no_pm["card_saved_at"] is None
-    assert hold["card_saved_at"] == "2026-07-02T00:00:00+00:00"
-    assert hold["launch_subscription_id"] == "sub_hold"
+    assert sub_only["launch_subscription_id"] == "sub_hold"
+    assert sub_only["card_saved_at"] is None
+    assert hold["launch_subscription_id"] == "sub_both"
+    assert hold["card_saved_at"] == "2026-07-02T12:00:00+00:00"
     assert paid["launch_paid_at"] == "2026-07-03T00:00:00+00:00"
     assert paid["card_saved_at"] == "2026-07-03T00:00:00+00:00"
     assert orphan["card_saved_at"] is None

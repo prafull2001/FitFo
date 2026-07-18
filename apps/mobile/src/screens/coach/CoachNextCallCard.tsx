@@ -18,6 +18,7 @@ import {
   CoachApiError,
   createCoachLiveSession,
   listCoachLiveSessions,
+  reannounceCoachLiveSession,
   updateCoachLiveSession,
   type CoachLiveSessionRow,
 } from "../../lib/coachApi";
@@ -71,6 +72,7 @@ export function CoachNextCallCard({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [reannounced, setReannounced] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [title, setTitle] = useState("Community call");
   const [when, setWhen] = useState(defaultStart);
@@ -165,6 +167,22 @@ export function CoachNextCallCard({
     ]);
   };
 
+  const reannounce = async () => {
+    if (!next?.id || saving) return;
+    setSaving(true);
+    setError(null);
+    setReannounced(false);
+    try {
+      await reannounceCoachLiveSession(token, next.id);
+      setReannounced(true);
+      setTimeout(() => setReannounced(false), 2500);
+    } catch (err) {
+      setError(err instanceof CoachApiError ? err.message : "Couldn’t reannounce.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   if (loading) {
     return (
       <View style={[s.card, s.cardNeedsAction]}>
@@ -232,6 +250,15 @@ export function CoachNextCallCard({
               style={s.secondaryBtn}
             >
               <Text style={s.secondaryText}>Change</Text>
+            </Pressable>
+            <Pressable
+              disabled={saving}
+              onPress={() => void reannounce()}
+              style={s.reannounceBtn}
+            >
+              <Text style={s.reannounceText}>
+                {reannounced ? "Sent" : "Reannounce"}
+              </Text>
             </Pressable>
             <Pressable disabled={saving} onPress={cancel} style={s.dangerBtn}>
               <Text style={s.dangerText}>Cancel call</Text>
@@ -467,6 +494,21 @@ function createStyles(mode: ThemeMode) {
       paddingHorizontal: 14,
     },
     secondaryText: { color: c.textPrimary, fontFamily: F.bold, fontSize: 13 },
+    reannounceBtn: {
+      alignItems: "center",
+      backgroundColor: "rgba(255, 90, 20, 0.12)",
+      borderColor: "rgba(255, 90, 20, 0.45)",
+      borderRadius: 12,
+      borderWidth: 1,
+      justifyContent: "center",
+      minHeight: 44,
+      paddingHorizontal: 14,
+    },
+    reannounceText: {
+      color: c.primaryBright ?? c.primary,
+      fontFamily: F.bold,
+      fontSize: 13,
+    },
     dangerBtn: {
       alignItems: "center",
       borderColor: c.error,

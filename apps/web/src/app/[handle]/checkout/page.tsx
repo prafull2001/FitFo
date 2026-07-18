@@ -50,12 +50,8 @@ export default async function CheckoutPage({
   if (priceCents <= 0 || !store.checkout_enabled) notFound();
 
   const price = formatPrice(priceCents, currency);
-  const launchAt = store.launch_at ? new Date(store.launch_at) : null;
-  const presaleReserve =
-    Boolean(store.presale_enabled) &&
-    launchAt !== null &&
-    !Number.isNaN(launchAt.getTime()) &&
-    launchAt.getTime() > Date.now();
+  // Storefront is always a live sale — never the $0 card-hold reserve copy.
+  const presaleReserve = false;
 
   return (
     <main className="flex min-h-screen w-full flex-col bg-bg lg:flex-row">

@@ -859,6 +859,13 @@ export function activateDiscountLink(
   );
 }
 
+export function deleteDiscountLink(promoId: string): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>(
+    `/me/discount-links/${encodeURIComponent(promoId)}`,
+    { auth: "coach", method: "DELETE" },
+  );
+}
+
 // ─── Coaching referral links (trackable promo URLs) ─────────────────────
 
 export interface CoachingReferralStats {
@@ -3224,6 +3231,16 @@ export function updateCoachLiveSession(
     auth: "coach",
     body: patch,
   });
+}
+
+/** Re-send the “Call tonight” push for a scheduled session. */
+export function reannounceCoachLiveSession(
+  sessionId: string,
+): Promise<{ ok: boolean; session_id: string }> {
+  return request<{ ok: boolean; session_id: string }>(
+    `/live-sessions/${encodeURIComponent(sessionId)}/reannounce`,
+    { auth: "coach", method: "POST" },
+  );
 }
 
 export function startCoachLive(title?: string, isPublic = false): Promise<CoachLiveJoin> {
