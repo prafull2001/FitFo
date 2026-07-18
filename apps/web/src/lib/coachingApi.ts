@@ -4209,19 +4209,62 @@ export interface GeneratedProgram {
   model: string | null;
   recommended_split?: string | null;
   split_reason?: string | null;
+  /** Present when Program Agent V2 regenerate staged a pending lifecycle week. */
+  program_agent_version?: number;
+  lifecycle_program_id?: string;
+  week_revision_id?: string;
+  lock_version?: number;
+  requires_coach_review?: boolean;
+  review_reasons?: string[];
+  legacy_still_active?: boolean;
+  publish_required?: boolean;
 }
 
 /**
  * Generate a full multi-week program from the coach's launch brief. The model
  * proposes; the API validates every exercise against the catalog and guarantees
  * the requested structure. Slower than CRUD calls — expect a few seconds.
+ *
+ * When V2 regenerate is enabled and `client_id` is set, the API stages a
+ * pending Agent V2 week (legacy program stays active until publish).
  */
 export function generateProgram(input: ProgramGenerateInput): Promise<GeneratedProgram> {
+  const idempotencyKey =
+    typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : `gen-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   return request<GeneratedProgram>(`/programs/generate`, {
     auth: "coach",
     method: "POST",
     body: input,
     timeoutMs: AI_REQUEST_TIMEOUT_MS,
+    headers: { "Idempotency-Key": idempotencyKey },
+  });
+}
+
+/** Explicit Publish for a staged Program Agent V2 week (approve + activate). */
+export function publishProgramAgentV2(input: {
+  clientId: string;
+  lifecycleProgramId: string;
+  weekRevisionId: string;
+  expectedProgramLockVersion: number;
+  acknowledgedReviewCodes?: string[];
+}): Promise<GeneratedProgram & { status?: string; legacy_archived?: boolean }> {
+  const idempotencyKey =
+    typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : `pub-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return request(`/coach/program-agent-v2/clients/${encodeURIComponent(input.clientId)}/publish` as string, {
+    auth: "coach",
+    method: "POST",
+    body: {
+      lifecycle_program_id: input.lifecycleProgramId,
+      week_revision_id: input.weekRevisionId,
+      expected_program_lock_version: input.expectedProgramLockVersion,
+      acknowledged_review_codes: input.acknowledgedReviewCodes ?? [],
+    },
+    timeoutMs: AI_REQUEST_TIMEOUT_MS,
+    headers: { "Idempotency-Key": idempotencyKey },
   });
 }
 

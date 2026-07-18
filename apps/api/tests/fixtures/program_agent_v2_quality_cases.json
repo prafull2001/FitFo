@@ -1,0 +1,383 @@
+{
+  "schema_version": "program_agent_v2_quality_cases_v1",
+  "cases": [
+    {
+      "id": "clean_five_day_pass_capable",
+      "description": "Clean five-day plan that passes hard gates when upstream cleared",
+      "days": 5,
+      "training_days": ["mon", "tue", "wed", "fri", "sat"],
+      "session_minutes": 60,
+      "expect": { "clear_upstream": true, "hard_failure": false, "hard_failure_count": 0 }
+    },
+    {
+      "id": "clean_one_day_full_body",
+      "description": "Clean one-day full-body plan",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 75,
+      "expect": {
+        "clear_upstream": true,
+        "status": "pass",
+        "min_score": 12,
+        "review_required": false,
+        "review_finding_count": 0
+      }
+    },
+    {
+      "id": "clean_two_day_full_body",
+      "description": "Clean two-day full-body plan",
+      "days": 2,
+      "training_days": ["mon", "thu"],
+      "session_minutes": 60,
+      "expect": { "clear_upstream": true, "hard_failure": false }
+    },
+    {
+      "id": "upstream_review_aggregation",
+      "description": "Upstream review reason aggregation",
+      "days": 5,
+      "training_days": ["mon", "tue", "wed", "fri", "sat"],
+      "session_minutes": 60,
+      "expect": {
+        "clear_upstream": false,
+        "status": "needs_review",
+        "has_code": "upstream_review_required",
+        "review_required": true
+      }
+    },
+    {
+      "id": "explicit_avoid_selected",
+      "description": "Explicit avoid selected",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 60,
+      "expect": {
+        "inject": "avoid_first",
+        "hard_failure": true,
+        "has_code": "explicit_avoid_selected",
+        "status": "rejected"
+      }
+    },
+    {
+      "id": "unknown_session_duration",
+      "description": "Unknown session duration",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": null,
+      "expect": { "has_code": "unknown_session_duration", "status": "needs_review" }
+    },
+    {
+      "id": "lower_ranked_selection",
+      "description": "Lower-ranked valid candidate selected",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 60,
+      "decision": "lower_ranked_first_slot",
+      "expect": { "clear_upstream": true, "hard_failure": false }
+    },
+    {
+      "id": "multi_role_optional_included",
+      "description": "Multi-role optional included remains reviewable",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 75,
+      "decision": "include_multi_role_optional",
+      "expect": { "clear_upstream": true, "hard_failure": false }
+    },
+    {
+      "id": "three_day_plan",
+      "description": "Three-day upper/lower/full soft review path",
+      "days": 3,
+      "training_days": ["mon", "wed", "fri"],
+      "session_minutes": 60,
+      "expect": { "clear_upstream": true, "hard_failure": false }
+    },
+    {
+      "id": "four_day_plan",
+      "description": "Four-day upper/lower soft review path",
+      "days": 4,
+      "training_days": ["mon", "tue", "thu", "fri"],
+      "session_minutes": 60,
+      "expect": { "clear_upstream": true, "hard_failure": false }
+    },
+    {
+      "id": "six_day_ppl",
+      "description": "Six-day PPL soft review path",
+      "days": 6,
+      "training_days": ["mon", "tue", "wed", "thu", "fri", "sat"],
+      "session_minutes": 60,
+      "expect": { "clear_upstream": true, "hard_failure": false }
+    },
+    {
+      "id": "deterministic_repeat",
+      "description": "Deterministic repeated evaluation",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 75,
+      "expect": {
+        "clear_upstream": true,
+        "status": "pass",
+        "deterministic_repeat": true
+      }
+    },
+    {
+      "id": "hard_failure_always_rejects",
+      "description": "Hard failure always rejects despite cleared upstream",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 75,
+      "expect": {
+        "inject": "avoid_first",
+        "clear_upstream": true,
+        "status": "rejected",
+        "hard_failure": true
+      }
+    },
+    {
+      "id": "clean_one_day_exact_score_band",
+      "description": "Clean one-day score band",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 75,
+      "expect": {
+        "clear_upstream": true,
+        "min_score": 12,
+        "max_score": 16,
+        "missing_code": "quality_score_below_threshold"
+      }
+    },
+    {
+      "id": "clean_one_day_dimension_floors",
+      "description": "Protocol and safety remain full on clean plan",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 75,
+      "expect": {
+        "clear_upstream": true,
+        "dimension_scores": {
+          "safety_and_constraints": 2,
+          "protocol_compliance": 2
+        }
+      }
+    },
+    {
+      "id": "short_session_forty_five",
+      "description": "45-minute session path",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 45,
+      "expect": { "clear_upstream": true, "hard_failure_count": 0 }
+    },
+    {
+      "id": "mid_session_fifty",
+      "description": "50-minute session path",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 50,
+      "expect": { "clear_upstream": true, "hard_failure": false }
+    },
+    {
+      "id": "long_session_seventy_five",
+      "description": "75-minute session path",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 75,
+      "expect": { "clear_upstream": true, "status": "pass" }
+    },
+    {
+      "id": "shoulder_priority_coverage",
+      "description": "Broad shoulder priority uses taxonomy",
+      "days": 5,
+      "training_days": ["mon", "tue", "wed", "fri", "sat"],
+      "session_minutes": 60,
+      "extra": { "weak_points": ["shoulders"] },
+      "expect": { "clear_upstream": true, "hard_failure": false }
+    },
+    {
+      "id": "arm_priority_coverage",
+      "description": "Broad arm priority uses taxonomy",
+      "days": 5,
+      "training_days": ["mon", "tue", "wed", "fri", "sat"],
+      "session_minutes": 60,
+      "extra": { "weak_points": ["arms"] },
+      "expect": { "clear_upstream": true, "hard_failure": false }
+    },
+    {
+      "id": "multi_priority_uncovered_evidence",
+      "description": "Uncovered calves and shoulders preserved in evidence",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 75,
+      "extra": { "weak_points": ["calves", "shoulders"] },
+      "expect": {
+        "clear_upstream": true,
+        "has_code": "priority_not_covered",
+        "evidence_contains": ["priority:calves", "priority:shoulders"],
+        "status": "needs_review"
+      }
+    },
+    {
+      "id": "chest_priority_direct",
+      "description": "Direct chest priority",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 75,
+      "extra": { "weak_points": ["chest"] },
+      "expect": { "clear_upstream": true, "hard_failure": false }
+    },
+    {
+      "id": "upstream_keeps_protocol_score",
+      "description": "Upstream review present but protocol dimension stays perfect",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 75,
+      "expect": {
+        "clear_upstream": false,
+        "has_code": "upstream_review_required",
+        "dimension_scores": { "protocol_compliance": 2 },
+        "status": "needs_review"
+      }
+    },
+    {
+      "id": "avoid_sets_review_required",
+      "description": "Avoid inject forces review_required",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 75,
+      "expect": {
+        "inject": "avoid_first",
+        "clear_upstream": true,
+        "review_required": true,
+        "status": "rejected"
+      }
+    },
+    {
+      "id": "two_day_min_score",
+      "description": "Two-day cleared plan stays above threshold when soft-clean",
+      "days": 2,
+      "training_days": ["mon", "thu"],
+      "session_minutes": 60,
+      "expect": { "clear_upstream": true, "min_score": 10, "hard_failure_count": 0 }
+    },
+    {
+      "id": "three_day_missing_hard_codes",
+      "description": "Three-day clean plan lacks hard-failure codes",
+      "days": 3,
+      "training_days": ["mon", "wed", "fri"],
+      "session_minutes": 60,
+      "expect": {
+        "clear_upstream": true,
+        "missing_code": [
+          "non_v2_exercise",
+          "explicit_avoid_selected",
+          "required_coach_review_missing"
+        ]
+      }
+    },
+    {
+      "id": "four_day_no_threshold_meta",
+      "description": "Four-day plan without threshold metadata when scored well",
+      "days": 4,
+      "training_days": ["mon", "tue", "thu", "fri"],
+      "session_minutes": 60,
+      "expect": {
+        "clear_upstream": true,
+        "missing_code": "quality_score_below_threshold",
+        "hard_failure": false
+      }
+    },
+    {
+      "id": "five_day_review_or_pass",
+      "description": "Five-day cleared plan is not rejected",
+      "days": 5,
+      "training_days": ["mon", "tue", "wed", "fri", "sat"],
+      "session_minutes": 60,
+      "expect": {
+        "clear_upstream": true,
+        "hard_failure_count": 0,
+        "max_score": 16
+      }
+    },
+    {
+      "id": "six_day_safety_floor",
+      "description": "Six-day cleared plan keeps safety full",
+      "days": 6,
+      "training_days": ["mon", "tue", "wed", "thu", "fri", "sat"],
+      "session_minutes": 60,
+      "expect": {
+        "clear_upstream": true,
+        "dimension_scores": { "safety_and_constraints": 2 }
+      }
+    },
+    {
+      "id": "lower_rank_max_score_cap",
+      "description": "Lower-ranked selection stays within score bounds",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 60,
+      "decision": "lower_ranked_first_slot",
+      "expect": { "clear_upstream": true, "max_score": 16, "min_score": 0 }
+    },
+    {
+      "id": "multi_role_optional_no_hard",
+      "description": "Multi-role optional has zero hard failures",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 75,
+      "decision": "include_multi_role_optional",
+      "expect": { "clear_upstream": true, "hard_failure_count": 0 }
+    },
+    {
+      "id": "unknown_duration_review_required",
+      "description": "Unknown duration requires coach review",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": null,
+      "expect": {
+        "has_code": "unknown_session_duration",
+        "review_required": true
+      }
+    },
+    {
+      "id": "clean_pass_missing_upstream_code",
+      "description": "Cleared pass path excludes upstream metadata",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 75,
+      "expect": {
+        "clear_upstream": true,
+        "status": "pass",
+        "missing_code": "upstream_review_required"
+      }
+    },
+    {
+      "id": "glute_priority_soft",
+      "description": "Glute priority soft personalization path",
+      "days": 2,
+      "training_days": ["mon", "thu"],
+      "session_minutes": 60,
+      "extra": { "weak_points": ["glutes"] },
+      "expect": { "clear_upstream": true, "hard_failure": false }
+    },
+    {
+      "id": "back_priority_soft",
+      "description": "Back priority soft personalization path",
+      "days": 4,
+      "training_days": ["mon", "tue", "thu", "fri"],
+      "session_minutes": 60,
+      "extra": { "weak_points": ["back"] },
+      "expect": { "clear_upstream": true, "hard_failure": false }
+    },
+    {
+      "id": "deterministic_two_day",
+      "description": "Two-day deterministic repeat",
+      "days": 2,
+      "training_days": ["mon", "thu"],
+      "session_minutes": 60,
+      "expect": {
+        "clear_upstream": true,
+        "deterministic_repeat": true,
+        "hard_failure_count": 0
+      }
+    }
+  ]
+}

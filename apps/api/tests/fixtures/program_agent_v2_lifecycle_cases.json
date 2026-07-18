@@ -1,0 +1,416 @@
+{
+  "cases": [
+    {
+      "id": "create_clean_week1",
+      "expect": {
+        "status": "pending_approval"
+      }
+    },
+    {
+      "id": "create_needs_review_week1",
+      "expect": {
+        "status": "pending_approval",
+        "requires_review": true
+      }
+    },
+    {
+      "id": "reject_create_refused",
+      "expect": {
+        "raises": "validation_error"
+      }
+    },
+    {
+      "id": "hard_failure_create_refused",
+      "expect": {
+        "raises": "validation_error"
+      }
+    },
+    {
+      "id": "duplicate_create_idempotent",
+      "expect": {
+        "idempotent": true
+      }
+    },
+    {
+      "id": "create_idempotency_conflict",
+      "expect": {
+        "conflict": true
+      }
+    },
+    {
+      "id": "second_active_lifecycle_conflict",
+      "expect": {
+        "raises": "validation_error"
+      }
+    },
+    {
+      "id": "week1_approval",
+      "expect": {
+        "status": "approved_locked",
+        "approved_not_active": true
+      }
+    },
+    {
+      "id": "needs_review_ack_approval",
+      "expect": {
+        "status": "approved_locked"
+      }
+    },
+    {
+      "id": "needs_review_no_ack_rejected",
+      "expect": {
+        "raises": "validation_error"
+      }
+    },
+    {
+      "id": "pain_ack_without_note_rejected",
+      "expect": {
+        "raises": "validation_error"
+      }
+    },
+    {
+      "id": "pain_ack_with_note",
+      "expect": {
+        "status": "approved_locked"
+      }
+    },
+    {
+      "id": "double_approval_idempotent",
+      "expect": {
+        "idempotent": true
+      }
+    },
+    {
+      "id": "stale_approval_conflict",
+      "expect": {
+        "conflict": true
+      }
+    },
+    {
+      "id": "approval_does_not_activate",
+      "expect": {
+        "approved_not_active": true
+      }
+    },
+    {
+      "id": "week1_activation",
+      "expect": {
+        "status": "active"
+      }
+    },
+    {
+      "id": "activation_before_approval_rejected",
+      "expect": {
+        "raises": "state_transition_error"
+      }
+    },
+    {
+      "id": "double_activation_idempotent",
+      "expect": {
+        "idempotent": true
+      }
+    },
+    {
+      "id": "week1_completion",
+      "expect": {
+        "status": "completed"
+      }
+    },
+    {
+      "id": "completion_before_activation_rejected",
+      "expect": {
+        "raises": "state_transition_error"
+      }
+    },
+    {
+      "id": "completed_cannot_reactivate",
+      "expect": {
+        "raises": "state_transition_error"
+      }
+    },
+    {
+      "id": "generation_from_active_week1",
+      "expect": {
+        "status": "pending_approval",
+        "revision_number": 1
+      }
+    },
+    {
+      "id": "generation_from_completed_week1",
+      "expect": {
+        "status": "pending_approval"
+      }
+    },
+    {
+      "id": "step10_blocked_zero_model",
+      "expect": {
+        "model_calls": 0,
+        "raises": "blocked"
+      }
+    },
+    {
+      "id": "step11_blocked_no_stage",
+      "expect": {
+        "model_calls": 1,
+        "raises": "blocked"
+      }
+    },
+    {
+      "id": "valid_week2_staged",
+      "expect": {
+        "status": "pending_approval",
+        "revision_number": 1
+      }
+    },
+    {
+      "id": "week2_adapted_fingerprint_stored",
+      "expect": {
+        "fingerprint_stable": true
+      }
+    },
+    {
+      "id": "compiled_fingerprint_stored",
+      "expect": {
+        "compiled_fingerprint": true
+      }
+    },
+    {
+      "id": "week2_source_revision_link",
+      "expect": {
+        "source_fingerprint": true
+      }
+    },
+    {
+      "id": "identical_generation_no_second_model",
+      "expect": {
+        "model_calls": 1,
+        "idempotent": true
+      }
+    },
+    {
+      "id": "concurrent_identical_generation_once",
+      "expect": {
+        "model_calls": 1
+      }
+    },
+    {
+      "id": "concurrent_different_generation_conflict",
+      "expect": {
+        "conflict": true
+      }
+    },
+    {
+      "id": "source_changes_during_model_conflict",
+      "expect": {
+        "conflict": true
+      }
+    },
+    {
+      "id": "week2_already_staged",
+      "expect": {
+        "raises": "state_transition_error"
+      }
+    },
+    {
+      "id": "rejected_week2_regenerates_revision2",
+      "expect": {
+        "revision_number": 2
+      }
+    },
+    {
+      "id": "rejected_becomes_superseded",
+      "expect": {
+        "superseded": true
+      }
+    },
+    {
+      "id": "week2_approval",
+      "expect": {
+        "status": "approved_locked"
+      }
+    },
+    {
+      "id": "week2_activation_before_week1_complete_rejected",
+      "expect": {
+        "raises": "state_transition_error"
+      }
+    },
+    {
+      "id": "week2_activation_after_week1_complete",
+      "expect": {
+        "status": "active"
+      }
+    },
+    {
+      "id": "only_one_active_week",
+      "expect": {
+        "status": "active"
+      }
+    },
+    {
+      "id": "week2_locked_while_pending",
+      "expect": {
+        "artifact_readable": "coach_only"
+      }
+    },
+    {
+      "id": "week2_locked_while_approved",
+      "expect": {
+        "artifact_readable": "coach_only"
+      }
+    },
+    {
+      "id": "client_cannot_read_pending",
+      "expect": {
+        "auth": "client_denied"
+      }
+    },
+    {
+      "id": "client_reads_active_week1",
+      "expect": {
+        "auth": "client_allowed"
+      }
+    },
+    {
+      "id": "client_reads_completed_week1",
+      "expect": {
+        "auth": "client_allowed"
+      }
+    },
+    {
+      "id": "client_reads_active_week2",
+      "expect": {
+        "auth": "client_allowed"
+      }
+    },
+    {
+      "id": "wrong_client_denied",
+      "expect": {
+        "auth": "wrong_client"
+      }
+    },
+    {
+      "id": "wrong_coach_denied",
+      "expect": {
+        "auth": "wrong_coach"
+      }
+    },
+    {
+      "id": "team_coach_allowed",
+      "expect": {
+        "auth": "team_allowed"
+      }
+    },
+    {
+      "id": "non_admin_denied",
+      "expect": {
+        "auth": "non_admin_denied"
+      }
+    },
+    {
+      "id": "lifecycle_flag_disabled_zero_writes",
+      "expect": {
+        "feature_disabled": true,
+        "writes": 0
+      }
+    },
+    {
+      "id": "generation_flag_disabled_zero_model",
+      "expect": {
+        "generation_disabled": true,
+        "model_calls": 0
+      }
+    },
+    {
+      "id": "transaction_failure_rollback",
+      "expect": {
+        "event_type": "week_approved",
+        "writes": 0
+      }
+    },
+    {
+      "id": "event_failure_rollback",
+      "expect": {
+        "writes": 0
+      }
+    },
+    {
+      "id": "generation_completion_atomic",
+      "expect": {
+        "event_type": "generation_completed"
+      }
+    },
+    {
+      "id": "artifact_immutable",
+      "expect": {
+        "fingerprint_stable": true
+      }
+    },
+    {
+      "id": "artifact_fingerprint_mismatch",
+      "expect": {
+        "raises": "artifact_mismatch"
+      }
+    },
+    {
+      "id": "context_fingerprint_deterministic",
+      "expect": {
+        "fingerprint_stable": true
+      }
+    },
+    {
+      "id": "week1_fingerprint_deterministic",
+      "expect": {
+        "fingerprint_stable": true
+      }
+    },
+    {
+      "id": "adapted_fingerprint_deterministic",
+      "expect": {
+        "fingerprint_stable": true
+      }
+    },
+    {
+      "id": "hash_seed_deterministic",
+      "expect": {
+        "fingerprint_stable": true
+      }
+    },
+    {
+      "id": "route_missing_idempotency",
+      "expect": {
+        "raises": "validation_error"
+      }
+    },
+    {
+      "id": "route_rejects_shortcut_flags",
+      "expect": {
+        "raises": "validation_error"
+      }
+    },
+    {
+      "id": "route_stale_lock_version",
+      "expect": {
+        "conflict": true
+      }
+    },
+    {
+      "id": "raw_provider_response_absent",
+      "expect": {
+        "writes": 0
+      }
+    },
+    {
+      "id": "raw_context_absent_client_response",
+      "expect": {
+        "auth": "client_allowed"
+      }
+    },
+    {
+      "id": "unknown_expectation_key_rejected",
+      "expect": {
+        "raises": "unknown_expect_key"
+      }
+    }
+  ]
+}

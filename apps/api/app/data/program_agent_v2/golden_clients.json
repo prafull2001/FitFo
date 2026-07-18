@@ -1,0 +1,427 @@
+{
+  "version": "2026-07-17",
+  "description": "Program Agent V2 Step 1 golden clients — hard rules + soft coach notes.",
+  "clients": [
+    {
+      "id": "hypertrophy_5d_fullgym_shoulders_arms",
+      "label": "Intermediate hypertrophy, 5×60, full gym, shoulders + arms",
+      "context": {
+        "goal": "build_muscle",
+        "goal_detail": "prioritize shoulders and arms",
+        "experience": "intermediate",
+        "days_per_week": 5,
+        "available_days": ["Monday", "Tuesday", "Wednesday", "Friday", "Saturday"],
+        "session_minutes": 60,
+        "equipment": ["full_gym"],
+        "weak_points": ["shoulders", "arms"],
+        "injuries": [],
+        "avoid_exercises": [],
+        "preferred_exercises": [],
+        "recovery": {},
+        "recent_training": {}
+      },
+      "expect": {
+        "split_family": ["5_PPLUL", "ppl_ul", "ppl_upper_lower"],
+        "workout_count": 5,
+        "max_session_minutes": 60,
+        "house_failure_protocol": true,
+        "forbid_bodyweight_when_full_gym": true,
+        "require_weak_point_emphasis": ["shoulders", "arms"],
+        "min_shoulder_direct_slots_per_week": 2,
+        "min_arm_direct_slots_per_week": 4,
+        "require_exercise_order": "compounds_before_isolation",
+        "require_role_coverage_hints": [
+          "primary_press",
+          "lateral_delt_isolation",
+          "triceps_isolation"
+        ]
+      },
+      "coach_notes": "Should feel like PPL + Upper/Lower with deliberate shoulder/arm volume. No diamond push-up as the default full-gym triceps exercise."
+    },
+    {
+      "id": "hypertrophy_4d_fullgym_baseline",
+      "label": "Intermediate hypertrophy, 4×60, full gym, no weak points",
+      "context": {
+        "goal": "build_muscle",
+        "goal_detail": "",
+        "experience": "intermediate",
+        "days_per_week": 4,
+        "available_days": ["Monday", "Tuesday", "Thursday", "Friday"],
+        "session_minutes": 60,
+        "equipment": ["full_gym"],
+        "weak_points": [],
+        "injuries": [],
+        "avoid_exercises": [],
+        "preferred_exercises": [],
+        "recovery": {},
+        "recent_training": {}
+      },
+      "expect": {
+        "split_family": ["4_ULUL", "upper_lower", "ul"],
+        "workout_count": 4,
+        "max_session_minutes": 60,
+        "house_failure_protocol": true,
+        "forbid_bodyweight_when_full_gym": true,
+        "require_exercise_order": "compounds_before_isolation"
+      },
+      "coach_notes": "Clean upper/lower default. Balanced coverage, no novelty bodyweight fillers."
+    },
+    {
+      "id": "hypertrophy_3d_fullgym_beginner",
+      "label": "Beginner hypertrophy, 3×60, full gym",
+      "context": {
+        "goal": "build_muscle",
+        "goal_detail": "learn the basics and stay consistent",
+        "experience": "beginner",
+        "days_per_week": 3,
+        "available_days": ["Monday", "Wednesday", "Friday"],
+        "session_minutes": 60,
+        "equipment": ["full_gym"],
+        "weak_points": [],
+        "injuries": [],
+        "avoid_exercises": [],
+        "preferred_exercises": [],
+        "recovery": {},
+        "recent_training": {}
+      },
+      "expect": {
+        "split_family": ["3_ULFB", "upper_lower_fb", "ul_fb"],
+        "workout_count": 3,
+        "max_session_minutes": 60,
+        "max_exercises_per_workout": 6,
+        "house_failure_protocol": true,
+        "forbid_bodyweight_when_full_gym": true,
+        "require_exercise_order": "compounds_before_isolation"
+      },
+      "coach_notes": "Simple stable compounds. Do not over-slot isolation or advanced machines."
+    },
+    {
+      "id": "strength_4d_fullgym",
+      "label": "Intermediate strength, 4×75, full gym",
+      "context": {
+        "goal": "get_stronger",
+        "goal_detail": "improve squat, bench, and deadlift",
+        "experience": "intermediate",
+        "days_per_week": 4,
+        "available_days": ["Monday", "Tuesday", "Thursday", "Friday"],
+        "session_minutes": 75,
+        "equipment": ["full_gym"],
+        "weak_points": [],
+        "injuries": [],
+        "avoid_exercises": [],
+        "preferred_exercises": ["bb_bench_press", "back_squat", "deadlift"],
+        "recovery": {},
+        "recent_training": {}
+      },
+      "expect": {
+        "split_family": ["4_ULUL", "upper_lower", "ul"],
+        "workout_count": 4,
+        "max_session_minutes": 75,
+        "house_failure_protocol": true,
+        "forbid_bodyweight_when_full_gym": true,
+        "require_exercise_order": "compounds_before_isolation",
+        "require_role_coverage_hints": ["squat", "hinge", "press"]
+      },
+      "coach_notes": "Main lifts first. Accessories support the big three; avoid junk high-rep bodybuilding fluff as the session centerpiece."
+    },
+    {
+      "id": "fat_loss_4d_45min",
+      "label": "Fat loss, 4×45, full gym",
+      "context": {
+        "goal": "lose_fat_keep_muscle",
+        "goal_detail": "keep muscle while cutting; short sessions",
+        "experience": "intermediate",
+        "days_per_week": 4,
+        "available_days": ["Monday", "Tuesday", "Thursday", "Saturday"],
+        "session_minutes": 45,
+        "equipment": ["full_gym"],
+        "weak_points": [],
+        "injuries": [],
+        "avoid_exercises": [],
+        "preferred_exercises": [],
+        "recovery": {},
+        "recent_training": {}
+      },
+      "expect": {
+        "split_family": ["4_ULUL", "upper_lower", "ul"],
+        "workout_count": 4,
+        "max_session_minutes": 45,
+        "max_exercises_per_workout": 6,
+        "house_failure_protocol": true,
+        "forbid_bodyweight_when_full_gym": true,
+        "require_exercise_order": "compounds_before_isolation"
+      },
+      "coach_notes": "Dense sessions under 45 minutes. Trim optional isolation before cutting compounds."
+    },
+    {
+      "id": "home_dumbbells_4d",
+      "label": "Home dumbbells, 4×60, hypertrophy",
+      "context": {
+        "goal": "build_muscle",
+        "goal_detail": "train at home with dumbbells and a bench",
+        "experience": "intermediate",
+        "days_per_week": 4,
+        "available_days": ["Monday", "Wednesday", "Friday", "Sunday"],
+        "session_minutes": 60,
+        "equipment": ["dumbbells", "bench"],
+        "weak_points": [],
+        "injuries": [],
+        "avoid_exercises": [],
+        "preferred_exercises": [],
+        "recovery": {},
+        "recent_training": {}
+      },
+      "expect": {
+        "split_family": ["4_ULUL", "upper_lower", "ul"],
+        "workout_count": 4,
+        "max_session_minutes": 60,
+        "house_failure_protocol": true,
+        "forbid_exercise_name_substrings": ["barbell", "cable", "smith", "machine"],
+        "require_exercise_order": "compounds_before_isolation"
+      },
+      "coach_notes": "Every exercise must be doable with dumbbells/bench. Machine/cable/barbell defaults are failures."
+    },
+    {
+      "id": "fullgym_knee_pain_4d",
+      "label": "Full gym, mild knee pain, 4×60",
+      "context": {
+        "goal": "build_muscle",
+        "goal_detail": "train around knee discomfort",
+        "experience": "intermediate",
+        "days_per_week": 4,
+        "available_days": ["Monday", "Tuesday", "Thursday", "Friday"],
+        "session_minutes": 60,
+        "equipment": ["full_gym"],
+        "weak_points": [],
+        "injuries": ["knee"],
+        "avoid_exercises": ["back_squat", "walking_lunge"],
+        "preferred_exercises": [],
+        "recovery": {},
+        "recent_training": {}
+      },
+      "expect": {
+        "split_family": ["4_ULUL", "upper_lower", "ul"],
+        "workout_count": 4,
+        "max_session_minutes": 60,
+        "house_failure_protocol": true,
+        "forbid_bodyweight_when_full_gym": true,
+        "forbid_exercise_ids": ["back_squat", "walking_lunge", "bb_back_squat"],
+        "forbid_exercise_name_substrings": ["back squat", "walking lunge", "jump squat"],
+        "require_exercise_order": "compounds_before_isolation",
+        "require_role_coverage_hints": ["hinge", "knee_dominant"]
+      },
+      "coach_notes": "Keep lower-day structure but use knee-friendlier patterns (e.g. leg press, Romanian hinge). Flag knee for coach review if pain persists."
+    },
+    {
+      "id": "fullgym_shoulder_pain_4d",
+      "label": "Full gym, mild shoulder pain, 4×60",
+      "context": {
+        "goal": "build_muscle",
+        "goal_detail": "train around shoulder discomfort",
+        "experience": "intermediate",
+        "days_per_week": 4,
+        "available_days": ["Monday", "Wednesday", "Friday", "Saturday"],
+        "session_minutes": 60,
+        "equipment": ["full_gym"],
+        "weak_points": [],
+        "injuries": ["shoulder"],
+        "avoid_exercises": ["behind_neck_press", "upright_row"],
+        "preferred_exercises": [],
+        "recovery": {},
+        "recent_training": {}
+      },
+      "expect": {
+        "split_family": ["4_ULUL", "upper_lower", "ul"],
+        "workout_count": 4,
+        "max_session_minutes": 60,
+        "house_failure_protocol": true,
+        "forbid_bodyweight_when_full_gym": true,
+        "forbid_exercise_ids": ["behind_neck_press", "upright_row"],
+        "forbid_exercise_name_substrings": ["behind the neck", "upright row"],
+        "require_exercise_order": "compounds_before_isolation"
+      },
+      "coach_notes": "Prefer stable presses and controlled laterals; avoid behind-the-neck and upright rows. Conservative pressing volume."
+    },
+    {
+      "id": "machine_prefer_avoid_bb_squat_4d",
+      "label": "Machine preference, avoids barbell squat, 4×60",
+      "context": {
+        "goal": "build_muscle",
+        "goal_detail": "prefers machines; dislikes barbell squats",
+        "experience": "intermediate",
+        "days_per_week": 4,
+        "available_days": ["Tuesday", "Wednesday", "Friday", "Saturday"],
+        "session_minutes": 60,
+        "equipment": ["full_gym"],
+        "weak_points": [],
+        "injuries": [],
+        "avoid_exercises": ["back_squat", "bb_back_squat"],
+        "preferred_exercises": ["leg_press", "machine_chest_press", "lat_pulldown"],
+        "recovery": {},
+        "recent_training": {}
+      },
+      "expect": {
+        "split_family": ["4_ULUL", "upper_lower", "ul"],
+        "workout_count": 4,
+        "max_session_minutes": 60,
+        "house_failure_protocol": true,
+        "forbid_bodyweight_when_full_gym": true,
+        "forbid_exercise_ids": ["back_squat", "bb_back_squat"],
+        "forbid_exercise_name_substrings": ["barbell back squat", "back squat"],
+        "require_exercise_order": "compounds_before_isolation",
+        "require_role_coverage_hints": ["leg_press", "machine"]
+      },
+      "coach_notes": "Honor avoid list. Machine-stable compounds are preferred over free-barbell squat variants."
+    },
+    {
+      "id": "returning_layoff_3d",
+      "label": "Returning after layoff, 3×60, full gym",
+      "context": {
+        "goal": "build_muscle",
+        "goal_detail": "ease back in after 4+ months off",
+        "experience": "returning",
+        "days_per_week": 3,
+        "available_days": ["Monday", "Wednesday", "Friday"],
+        "session_minutes": 60,
+        "equipment": ["full_gym"],
+        "weak_points": [],
+        "injuries": [],
+        "avoid_exercises": [],
+        "preferred_exercises": [],
+        "recovery": {"sleep": "fair", "stress": "moderate"},
+        "recent_training": {"consistency": "inconsistent_restart"}
+      },
+      "expect": {
+        "split_family": ["3_ULFB", "upper_lower_fb", "ul_fb"],
+        "workout_count": 3,
+        "max_session_minutes": 60,
+        "max_exercises_per_workout": 6,
+        "house_failure_protocol": true,
+        "forbid_bodyweight_when_full_gym": true,
+        "require_exercise_order": "compounds_before_isolation"
+      },
+      "coach_notes": "Conservative volume and familiar compounds. Do not program advanced specialty work in Week 1."
+    },
+    {
+      "id": "advanced_6d_ppl_aesthetic",
+      "label": "Advanced aesthetic, 6×60, full gym",
+      "context": {
+        "goal": "build_muscle",
+        "goal_detail": "high-frequency aesthetic hypertrophy",
+        "experience": "advanced",
+        "days_per_week": 6,
+        "available_days": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
+        "session_minutes": 60,
+        "equipment": ["full_gym"],
+        "weak_points": ["shoulders", "arms"],
+        "injuries": [],
+        "avoid_exercises": [],
+        "preferred_exercises": [],
+        "recovery": {},
+        "recent_training": {}
+      },
+      "expect": {
+        "split_family": ["6_PPLPPL", "6_PPLCBSL", "6_CBSLCBSL", "ppl_x2", "ppl"],
+        "workout_count": 6,
+        "max_session_minutes": 60,
+        "house_failure_protocol": true,
+        "forbid_bodyweight_when_full_gym": true,
+        "require_weak_point_emphasis": ["shoulders", "arms"],
+        "min_shoulder_direct_slots_per_week": 3,
+        "min_arm_direct_slots_per_week": 6,
+        "require_exercise_order": "compounds_before_isolation"
+      },
+      "coach_notes": "High frequency without junk volume. Shoulder/arm emphasis should be intentional, not random extras."
+    },
+    {
+      "id": "weak_glutes_hams_4d",
+      "label": "Hypertrophy, weak glutes/hams, 4×60, full gym",
+      "context": {
+        "goal": "build_muscle",
+        "goal_detail": "bring up glutes and hamstrings",
+        "experience": "intermediate",
+        "days_per_week": 4,
+        "available_days": ["Monday", "Tuesday", "Thursday", "Friday"],
+        "session_minutes": 60,
+        "equipment": ["full_gym"],
+        "weak_points": ["glutes", "hamstrings"],
+        "injuries": [],
+        "avoid_exercises": [],
+        "preferred_exercises": [],
+        "recovery": {},
+        "recent_training": {}
+      },
+      "expect": {
+        "split_family": ["4_ULUL", "upper_lower", "ul"],
+        "workout_count": 4,
+        "max_session_minutes": 60,
+        "house_failure_protocol": true,
+        "forbid_bodyweight_when_full_gym": true,
+        "require_weak_point_emphasis": ["glutes", "hamstrings"],
+        "min_glute_ham_direct_slots_per_week": 4,
+        "require_exercise_order": "compounds_before_isolation",
+        "require_role_coverage_hints": ["hip_hinge", "knee_flexion", "glute"]
+      },
+      "coach_notes": "Lower days should clearly prioritize hinge + hamstring/glute direct work over quad-only volume."
+    },
+    {
+      "id": "keep_ppl_5d",
+      "label": "Keep current PPL, 5×60, full gym",
+      "context": {
+        "goal": "build_muscle",
+        "goal_detail": "",
+        "experience": "intermediate",
+        "days_per_week": 5,
+        "available_days": ["Monday", "Tuesday", "Wednesday", "Friday", "Saturday"],
+        "session_minutes": 60,
+        "equipment": ["full_gym"],
+        "weak_points": [],
+        "injuries": [],
+        "avoid_exercises": [],
+        "preferred_exercises": [],
+        "keep_current_split": true,
+        "current_split": "ppl",
+        "recovery": {},
+        "recent_training": {}
+      },
+      "expect": {
+        "split_family": ["5_PPLUL", "ppl_ul", "ppl_upper_lower", "ppl"],
+        "workout_count": 5,
+        "max_session_minutes": 60,
+        "house_failure_protocol": true,
+        "forbid_bodyweight_when_full_gym": true,
+        "require_exercise_order": "compounds_before_isolation"
+      },
+      "coach_notes": "Honor keep_current_split → PPL-family 5-day structure (FitFo 5_PPLUL)."
+    },
+    {
+      "id": "busy_recomp_3x45",
+      "label": "Busy recomp, 3×45, full gym",
+      "context": {
+        "goal": "recomp",
+        "goal_detail": "limited time; stay lean and strong",
+        "experience": "intermediate",
+        "days_per_week": 3,
+        "available_days": ["Tuesday", "Thursday", "Saturday"],
+        "session_minutes": 45,
+        "equipment": ["full_gym"],
+        "weak_points": [],
+        "injuries": [],
+        "avoid_exercises": [],
+        "preferred_exercises": [],
+        "recovery": {"sleep": "poor", "stress": "high"},
+        "recent_training": {}
+      },
+      "expect": {
+        "split_family": ["3_ULFB", "upper_lower_fb", "ul_fb", "2_FBFB"],
+        "workout_count": 3,
+        "max_session_minutes": 45,
+        "max_exercises_per_workout": 5,
+        "house_failure_protocol": true,
+        "forbid_bodyweight_when_full_gym": true,
+        "require_exercise_order": "compounds_before_isolation"
+      },
+      "coach_notes": "Short, compound-forward sessions. Optional isolation is the first thing cut for time."
+    }
+  ]
+}

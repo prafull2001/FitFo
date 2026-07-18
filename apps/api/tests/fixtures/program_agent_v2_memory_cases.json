@@ -1,0 +1,533 @@
+{
+  "cases": [
+    {
+      "id": "two_likes_propose_exercise_liked",
+      "expect": {
+        "executes": true,
+        "min_proposals": 1
+      }
+    },
+    {
+      "id": "one_like_no_proposal",
+      "expect": {
+        "executes": true,
+        "proposal_count": 0
+      }
+    },
+    {
+      "id": "one_like_coach_confirm_proposes",
+      "expect": {
+        "executes": true,
+        "min_proposals": 1
+      }
+    },
+    {
+      "id": "two_dislikes_propose",
+      "expect": {
+        "executes": true,
+        "min_proposals": 1
+      }
+    },
+    {
+      "id": "low_performance_no_dislike",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "skipped_no_dislike",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "two_keep_propose",
+      "expect": {
+        "executes": true,
+        "min_proposals": 1
+      }
+    },
+    {
+      "id": "two_replace_propose",
+      "expect": {
+        "executes": true,
+        "min_proposals": 1
+      }
+    },
+    {
+      "id": "pain_not_dislike",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "substitution_with_like_proposes",
+      "expect": {
+        "executes": true,
+        "min_proposals": 1
+      }
+    },
+    {
+      "id": "substitution_no_signal_no_propose",
+      "expect": {
+        "executes": true,
+        "proposal_count": 0
+      }
+    },
+    {
+      "id": "non_v2_substitution_no_propose",
+      "expect": {
+        "executes": true,
+        "proposal_count": 0
+      }
+    },
+    {
+      "id": "role_incompatible_substitution_no_propose",
+      "expect": {
+        "executes": true,
+        "proposal_count": 0
+      }
+    },
+    {
+      "id": "repeated_pain_trigger_proposes",
+      "expect": {
+        "executes": true,
+        "min_proposals": 1
+      }
+    },
+    {
+      "id": "one_pain_no_proposal",
+      "expect": {
+        "executes": true,
+        "proposal_count": 0
+      }
+    },
+    {
+      "id": "one_pain_coach_confirm_proposes",
+      "expect": {
+        "executes": true,
+        "min_proposals": 1
+      }
+    },
+    {
+      "id": "generic_pain_region_no_blacklist",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "movement_family_requires_multiple_exercises",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "movement_family_requires_multiple_weeks",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "repeated_pain_region_caution",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "two_positive_schedule_fit",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "attendance_no_schedule",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "repeated_low_schedule_fit",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "one_low_schedule_no_propose",
+      "expect": {
+        "executes": true,
+        "proposal_count": 0
+      }
+    },
+    {
+      "id": "duration_preference_repeats",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "logged_duration_no_preference",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "optional_volume_tolerance_three_weeks",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "optional_volume_tolerance_poor_recovery",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "optional_volume_intolerance_two_removals",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "one_optional_removal_no_intolerance",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "split_preference_confirmed",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "assigned_split_no_preference",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "coaching_style_requires_coach_instruction",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "free_text_not_interpreted",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "pending_week_ignored",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "rejected_week_ignored",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "superseded_week_ignored",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "completed_week_included",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "duplicate_evidence_deduped",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "cross_client_evidence_rejected",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "mismatched_fingerprint_rejected",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "liked_disliked_conflict",
+      "expect": {
+        "executes": true,
+        "min_conflicts": 1
+      }
+    },
+    {
+      "id": "keep_replace_conflict",
+      "expect": {
+        "executes": true,
+        "min_conflicts": 1
+      }
+    },
+    {
+      "id": "preference_pain_conflict",
+      "expect": {
+        "executes": true,
+        "min_conflicts": 1
+      }
+    },
+    {
+      "id": "schedule_conflict",
+      "expect": {
+        "executes": true,
+        "min_conflicts": 1
+      }
+    },
+    {
+      "id": "volume_tolerance_intolerance_conflict",
+      "expect": {
+        "executes": true,
+        "min_conflicts": 1
+      }
+    },
+    {
+      "id": "proposal_generation_deterministic",
+      "expect": {
+        "executes": true,
+        "deterministic": true
+      }
+    },
+    {
+      "id": "proposal_fingerprint_deterministic",
+      "expect": {
+        "executes": true,
+        "deterministic": true
+      }
+    },
+    {
+      "id": "bundle_fingerprint_deterministic",
+      "expect": {
+        "executes": true,
+        "deterministic": true
+      }
+    },
+    {
+      "id": "no_proposals_no_change_reasons",
+      "expect": {
+        "executes": true,
+        "proposal_count": 0
+      }
+    },
+    {
+      "id": "proposal_persistence",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "proposal_idempotent_retry",
+      "expect": {
+        "executes": true,
+        "idempotent": true
+      }
+    },
+    {
+      "id": "proposal_idempotency_conflict",
+      "expect": {
+        "executes": true,
+        "min_conflicts": 1
+      }
+    },
+    {
+      "id": "approve_preference_memory",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "approve_safety_with_note",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "safety_approval_without_note_rejected",
+      "expect": {
+        "executes": true,
+        "raises": "validation_error"
+      }
+    },
+    {
+      "id": "reject_proposal",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "double_approval_idempotent",
+      "expect": {
+        "executes": true,
+        "idempotent": true
+      }
+    },
+    {
+      "id": "stale_approval_version_conflicts",
+      "expect": {
+        "executes": true,
+        "min_conflicts": 1
+      }
+    },
+    {
+      "id": "approval_rejection_concurrency",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "supersede_approved_memory",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "supersede_mismatched_identity_rejected",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "expired_memory_omitted",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "superseded_memory_omitted",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "rejected_memory_omitted",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "proposed_memory_omitted",
+      "expect": {
+        "executes": true,
+        "min_proposals": 1
+      }
+    },
+    {
+      "id": "approved_current_loaded",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "current_input_overrides_memory",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "safety_overrides_positive",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "equipment_hard_constraint",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "explicit_avoid_hard_constraint",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "candidate_positive_signal",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "candidate_negative_signal",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "candidate_pain_exclusion",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "adaptation_provenance_records_memory",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "memory_no_progression_change",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "feature_disabled_zero_writes",
+      "expect": {
+        "executes": true,
+        "feature_disabled": true
+      }
+    },
+    {
+      "id": "wrong_coach_denied",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "valid_team_coach_allowed",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "wrong_client_denied",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "client_safe_hides_evidence",
+      "expect": {
+        "executes": true
+      }
+    },
+    {
+      "id": "context_hash_seed_deterministic",
+      "expect": {
+        "executes": true,
+        "deterministic": true
+      }
+    },
+    {
+      "id": "unknown_expectation_rejected",
+      "expect": {
+        "executes": true
+      }
+    }
+  ]
+}

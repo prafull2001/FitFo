@@ -1,0 +1,589 @@
+{
+  "schema_version": "program_agent_v2_adaptation_cases_v1",
+  "cases": [
+    {
+      "id": "01_clean_keep_all_ready",
+      "days": 1,
+      "expect": {
+        "status": "ready",
+        "model_calls": 1,
+        "week_number": 2,
+        "sets_all_two": true,
+        "effort_all_failure": true,
+        "remain_omitted": "fb_secondary_horizontal_pull",
+        "fingerprint_stable": true,
+        "deterministic_repeat": true,
+        "inputs_unchanged": true
+      }
+    },
+    {
+      "id": "02_five_day_keep_all",
+      "days": 5,
+      "expect": {
+        "status": "ready",
+        "model_calls": 1,
+        "week_number": 2
+      }
+    },
+    {
+      "id": "03_two_day_keep_all",
+      "days": 2,
+      "expect": {
+        "status": "ready",
+        "model_calls": 1
+      }
+    },
+    {
+      "id": "04_three_day_keep_all",
+      "days": 3,
+      "expect": {
+        "status": "ready",
+        "model_calls": 1
+      }
+    },
+    {
+      "id": "05_blocked_empty_execution",
+      "days": 1,
+      "expect": {
+        "inject": "empty",
+        "check_in": { "submitted": false },
+        "blocked": true,
+        "status": "blocked",
+        "model_calls": 0
+      }
+    },
+    {
+      "id": "06_blocked_prescribed_mismatch",
+      "days": 1,
+      "expect": {
+        "inject": "prescribed_mismatch",
+        "blocked": true,
+        "model_calls": 0
+      }
+    },
+    {
+      "id": "07_blocked_duplicate_exercise",
+      "days": 1,
+      "expect": {
+        "inject": "duplicate_exercise",
+        "blocked": true,
+        "model_calls": 0
+      }
+    },
+    {
+      "id": "08_blocked_rejected_source",
+      "days": 1,
+      "expect": {
+        "inject": "rejected_source",
+        "blocked": true,
+        "model_calls": 0
+      }
+    },
+    {
+      "id": "09_blocked_fingerprint_mismatch",
+      "days": 1,
+      "expect": {
+        "inject": "fingerprint_mismatch",
+        "blocked": true,
+        "model_calls": 0
+      }
+    },
+    {
+      "id": "10_blocked_completed_week_mismatch",
+      "days": 1,
+      "expect": {
+        "inject": "completed_week_mismatch",
+        "blocked": true,
+        "model_calls": 0
+      }
+    },
+    {
+      "id": "11_blocked_compiled_status",
+      "days": 1,
+      "expect": {
+        "inject": "blocked_compiled_status",
+        "blocked": true,
+        "model_calls": 0
+      }
+    },
+    {
+      "id": "12_blocked_candidate_bundle",
+      "days": 1,
+      "expect": {
+        "inject": "blocked_candidate_bundle",
+        "blocked": true,
+        "model_calls": 0
+      }
+    },
+    {
+      "id": "13_needs_review_skipped_workout",
+      "days": 2,
+      "expect": {
+        "inject": "skip_first_workout",
+        "status": "needs_review",
+        "model_calls": 1
+      }
+    },
+    {
+      "id": "14_needs_review_substitution",
+      "days": 1,
+      "expect": {
+        "inject": "substitute_first",
+        "status": "needs_review",
+        "has_code": "performed_substitution_requires_review",
+        "model_calls": 1
+      }
+    },
+    {
+      "id": "15_needs_review_pain_set",
+      "days": 1,
+      "expect": {
+        "inject": "pain_set",
+        "model_response": "replace_first",
+        "status": "needs_review",
+        "has_code": "replacement_requested",
+        "model_calls": 1
+      }
+    },
+    {
+      "id": "16_needs_review_disliked_kept",
+      "days": 1,
+      "expect": {
+        "inject": "disliked_feedback",
+        "status": "needs_review",
+        "has_code": "disliked_exercise_retained",
+        "model_calls": 1
+      }
+    },
+    {
+      "id": "17_needs_review_replace_requested",
+      "days": 1,
+      "expect": {
+        "inject": "replace_feedback",
+        "model_response": "replace_first",
+        "status": "needs_review",
+        "has_code": "replacement_requested",
+        "model_calls": 1
+      }
+    },
+    {
+      "id": "18_needs_review_source_week",
+      "days": 1,
+      "expect": {
+        "inject": "source_week_needs_review",
+        "status": "needs_review",
+        "has_code": "source_week_requires_review",
+        "model_calls": 1
+      }
+    },
+    {
+      "id": "19_needs_review_partial_workout",
+      "days": 2,
+      "expect": {
+        "inject": "partial_first_workout",
+        "status": "needs_review",
+        "model_calls": 1
+      }
+    },
+    {
+      "id": "20_needs_review_missing_workout",
+      "days": 2,
+      "expect": {
+        "inject": "missing_workout",
+        "status": "needs_review",
+        "model_calls": 1
+      }
+    },
+    {
+      "id": "21_upper_bound_loaded_increase",
+      "days": 1,
+      "expect": {
+        "inject": "upper_bound",
+        "status": "ready",
+        "directives_include": "increase_load_smallest_increment",
+        "model_calls": 1
+      }
+    },
+    {
+      "id": "22_above_target_loaded_increase",
+      "days": 1,
+      "expect": {
+        "inject": "above_range",
+        "status": "ready",
+        "directives_include": "increase_load_smallest_increment",
+        "model_calls": 1
+      }
+    },
+    {
+      "id": "23_below_target_reduce_load",
+      "days": 1,
+      "expect": {
+        "inject": "below_reps",
+        "status": "ready",
+        "directives_include": "reduce_load_smallest_increment",
+        "model_calls": 1
+      }
+    },
+    {
+      "id": "24_mixed_reps_repeat_load",
+      "days": 1,
+      "expect": {
+        "inject": "mixed_reps",
+        "status": "ready",
+        "directives_include": "repeat_same_load",
+        "model_calls": 1
+      }
+    },
+    {
+      "id": "25_failure_unknown_no_progression",
+      "days": 1,
+      "expect": {
+        "inject": "failure_unknown",
+        "status": "needs_review",
+        "has_code": "progression_with_low_confidence",
+        "directives_include": "no_progression_due_to_low_confidence",
+        "model_calls": 1
+      }
+    },
+    {
+      "id": "26_one_completed_medium_confidence",
+      "days": 1,
+      "expect": {
+        "inject": "one_completed_set",
+        "status": "needs_review",
+        "directives_include": "repeat_same_load",
+        "model_calls": 1
+      }
+    },
+    {
+      "id": "27_poor_recovery_repeat_load",
+      "days": 1,
+      "expect": {
+        "check_in": {
+          "submitted": true,
+          "recovery": 1,
+          "sleep_quality": 4,
+          "motivation": 4,
+          "overall_soreness": 2,
+          "schedule_fit": 4,
+          "exercise_feedback": [],
+          "pain_regions": [],
+          "pain_triggers": [],
+          "soreness_by_muscle": {},
+          "free_text": null
+        },
+        "status": "needs_review",
+        "directives_include": "repeat_same_load",
+        "model_calls": 1
+      }
+    },
+    {
+      "id": "28_poor_sleep_repeat_load",
+      "days": 1,
+      "expect": {
+        "check_in": {
+          "submitted": true,
+          "recovery": 4,
+          "sleep_quality": 1,
+          "motivation": 4,
+          "overall_soreness": 2,
+          "schedule_fit": 4,
+          "exercise_feedback": [],
+          "pain_regions": [],
+          "pain_triggers": [],
+          "soreness_by_muscle": {},
+          "free_text": null
+        },
+        "status": "needs_review",
+        "directives_include": "repeat_same_load",
+        "model_calls": 1
+      }
+    },
+    {
+      "id": "29_high_soreness_repeat_load",
+      "days": 1,
+      "expect": {
+        "check_in": {
+          "submitted": true,
+          "recovery": 4,
+          "sleep_quality": 4,
+          "motivation": 4,
+          "overall_soreness": 5,
+          "schedule_fit": 4,
+          "exercise_feedback": [],
+          "pain_regions": [],
+          "pain_triggers": [],
+          "soreness_by_muscle": {},
+          "free_text": null
+        },
+        "status": "needs_review",
+        "directives_include": "repeat_same_load",
+        "model_calls": 1
+      }
+    },
+    {
+      "id": "30_bodyweight_within_target",
+      "days": 1,
+      "expect": {
+        "inject": "bodyweight_load",
+        "status": "ready",
+        "directives_include": "keep_load_beat_reps",
+        "model_calls": 1
+      }
+    },
+    {
+      "id": "31_bodyweight_upper_progress",
+      "days": 1,
+      "expect": {
+        "inject": "bodyweight_upper",
+        "status": "needs_review",
+        "has_code": "bodyweight_progression_requires_review",
+        "directives_include": "progress_bodyweight_resistance",
+        "model_calls": 1
+      }
+    },
+    {
+      "id": "32_mixed_units_no_increase",
+      "days": 1,
+      "expect": {
+        "inject": "mixed_units",
+        "status": "needs_review",
+        "directives_include": "no_progression_due_to_low_confidence",
+        "model_calls": 1
+      }
+    },
+    {
+      "id": "33_replace_action_valid",
+      "days": 1,
+      "expect": {
+        "model_response": "replace_first",
+        "status": "needs_review",
+        "has_code": "lower_rank_replacement_without_signal",
+        "model_calls": 1
+      }
+    },
+    {
+      "id": "34_repair_invalid_then_valid",
+      "days": 1,
+      "expect": {
+        "model_response": "invalid_then_valid",
+        "status": "ready",
+        "model_calls": 2
+      }
+    },
+    {
+      "id": "35_repair_fails_raises",
+      "days": 1,
+      "expect": {
+        "model_response": "invalid_twice",
+        "raises": "ProgramAgentV2AdaptationValidationError",
+        "model_calls": 2
+      }
+    },
+    {
+      "id": "36_keep_first_exercise",
+      "days": 1,
+      "expect": {
+        "keep_exercise": "pendulum_squat",
+        "status": "ready",
+        "model_calls": 1
+      }
+    },
+    {
+      "id": "37_liked_keep_feedback",
+      "days": 1,
+      "expect": {
+        "inject": "liked_keep_feedback",
+        "status": "ready",
+        "model_calls": 1
+      }
+    },
+    {
+      "id": "38_unknown_slot_needs_review",
+      "days": 1,
+      "expect": {
+        "inject": "unknown_slot",
+        "status": "needs_review",
+        "model_calls": 1
+      }
+    },
+    {
+      "id": "39_performed_non_v2_needs_review",
+      "days": 1,
+      "expect": {
+        "inject": "performed_non_v2",
+        "status": "needs_review",
+        "model_calls": 1
+      }
+    },
+    {
+      "id": "40_skip_two_of_five",
+      "days": 5,
+      "expect": {
+        "inject": "skip_two_of_five",
+        "status": "needs_review",
+        "model_calls": 1
+      }
+    },
+    {
+      "id": "41_default_within_target_directive",
+      "days": 1,
+      "expect": {
+        "directives_include": "keep_load_beat_reps",
+        "status": "ready",
+        "model_calls": 1
+      }
+    },
+    {
+      "id": "42_substituted_execution_baseline",
+      "days": 1,
+      "expect": {
+        "inject": "substitute_first",
+        "model_response": "replace_first",
+        "status": "needs_review",
+        "model_calls": 1
+      }
+    },
+    {
+      "id": "43_global_pain_region_no_mandatory_replace",
+      "days": 1,
+      "expect": {
+        "inject": "pain_region_workout",
+        "status": "needs_review",
+        "missing_code": "replacement_requested",
+        "model_calls": 1
+      }
+    },
+    {
+      "id": "44_low_confidence_retained_review",
+      "days": 1,
+      "expect": {
+        "inject": "failure_unknown",
+        "status": "needs_review",
+        "has_code": "progression_with_low_confidence",
+        "model_calls": 1
+      }
+    },
+    {
+      "id": "45_model_ignored_policy_review",
+      "days": 1,
+      "expect": {
+        "model_response": "ignore_policy_first",
+        "status": "needs_review",
+        "has_code": "model_ignored_policy_recommendation",
+        "model_calls": 1
+      }
+    },
+    {
+      "id": "46_replace_previous_id_mismatch_rejected",
+      "days": 1,
+      "expect": {
+        "model_response": "replace_previous_mismatch",
+        "raises": "ProgramAgentV2AdaptationValidationError",
+        "model_calls": 2
+      }
+    },
+    {
+      "id": "47_avoid_current_forces_replace",
+      "days": 1,
+      "expect": {
+        "inject": "avoid_current_exercise",
+        "model_response": "replace_first",
+        "status": "needs_review",
+        "model_calls": 1
+      }
+    },
+    {
+      "id": "48_equipment_unavailable_blocks_or_replaces",
+      "days": 1,
+      "expect": {
+        "inject": "equipment_unavailable_current",
+        "model_response": "replace_first",
+        "blocked": true,
+        "model_calls": 0
+      }
+    },
+    {
+      "id": "49_mandatory_no_safe_candidate_blocked",
+      "days": 1,
+      "expect": {
+        "inject": "mandatory_no_safe_candidate",
+        "blocked": true,
+        "status": "blocked",
+        "model_calls": 0
+      }
+    },
+    {
+      "id": "50_schedule_mismatch_blocked",
+      "days": 1,
+      "expect": {
+        "inject": "schedule_mismatch",
+        "blocked": true,
+        "model_calls": 0
+      }
+    },
+    {
+      "id": "51_split_mismatch_blocked",
+      "days": 1,
+      "expect": {
+        "inject": "split_mismatch",
+        "blocked": true,
+        "model_calls": 0
+      }
+    },
+    {
+      "id": "52_candidate_bundle_structure_blocked",
+      "days": 1,
+      "expect": {
+        "inject": "candidate_bundle_structure_mismatch",
+        "blocked": true,
+        "model_calls": 0
+      }
+    },
+    {
+      "id": "53_remain_omitted_role_change_rejected",
+      "days": 1,
+      "expect": {
+        "model_response": "remain_role_change",
+        "raises": "ProgramAgentV2AdaptationValidationError",
+        "model_calls": 2
+      }
+    },
+    {
+      "id": "54_omitted_optional_reintroduction_rejected",
+      "days": 1,
+      "expect": {
+        "model_response": "reintroduce_omitted",
+        "raises": "ProgramAgentV2AdaptationValidationError",
+        "model_calls": 2
+      }
+    },
+    {
+      "id": "55_model_returns_blocked_rejected",
+      "days": 1,
+      "expect": {
+        "model_response": "model_blocked",
+        "raises": "ProgramAgentV2AdaptationValidationError",
+        "model_calls": 2
+      }
+    },
+    {
+      "id": "56_model_invents_load_fields_rejected",
+      "days": 1,
+      "expect": {
+        "model_response": "invent_load_fields",
+        "raises": "ProgramAgentV2AdaptationValidationError",
+        "model_calls": 2
+      }
+    },
+    {
+      "id": "57_model_week_three_rejected",
+      "days": 1,
+      "expect": {
+        "model_response": "week_three",
+        "raises": "ProgramAgentV2AdaptationValidationError",
+        "model_calls": 2
+      }
+    }
+  ]
+}

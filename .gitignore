@@ -25,8 +25,14 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.venv
 .venv/
+venv
 venv/
+
+# Program Agent V2 local review bundles (must not be pushed)
+program_agent_v2_step*_review.txt
+program_agent_v2_full_system_review.txt
 
 # build outputs (generic)
 dist/

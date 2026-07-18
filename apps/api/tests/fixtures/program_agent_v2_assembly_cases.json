@@ -1,0 +1,331 @@
+{
+  "schema_version": "program_agent_v2_assembly_cases_v1",
+  "cases": [
+    {
+      "id": "five_day_ppl_ul",
+      "description": "Valid five-day PPL/Upper/Lower assembly",
+      "days": 5,
+      "training_days": ["mon", "tue", "wed", "fri", "sat"],
+      "expect": {
+        "selected_split_id": "ppl_upper_lower_5",
+        "workout_count": 5,
+        "week_number": 1,
+        "all_sets": 2,
+        "all_effort": "failure"
+      }
+    },
+    {
+      "id": "one_day_full_body",
+      "description": "Valid one-day full-body assembly",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 75,
+      "expect": {
+        "selected_split_id": "full_body_1",
+        "workout_count": 1,
+        "has_omitted_optional": true
+      }
+    },
+    {
+      "id": "two_day_full_body_ab",
+      "description": "Valid two-day full-body A/B assembly",
+      "days": 2,
+      "training_days": ["mon", "thu"],
+      "expect": {
+        "selected_split_id": "full_body_ab_2",
+        "workout_count": 2
+      }
+    },
+    {
+      "id": "three_day_ulf",
+      "description": "Valid three-day upper/lower/full assembly",
+      "days": 3,
+      "training_days": ["mon", "wed", "fri"],
+      "expect": {
+        "selected_split_id": "upper_lower_full_3",
+        "workout_count": 3
+      }
+    },
+    {
+      "id": "four_day_ul",
+      "description": "Valid four-day upper/lower assembly",
+      "days": 4,
+      "training_days": ["mon", "tue", "thu", "fri"],
+      "expect": {
+        "selected_split_id": "upper_lower_4",
+        "workout_count": 4
+      }
+    },
+    {
+      "id": "six_day_ppl",
+      "description": "Valid six-day PPL assembly",
+      "days": 6,
+      "training_days": ["mon", "tue", "wed", "thu", "fri", "sat"],
+      "expect": {
+        "selected_split_id": "ppl_6",
+        "workout_count": 6
+      }
+    },
+    {
+      "id": "six_day_arnold",
+      "description": "Valid six-day Arnold assembly",
+      "days": 6,
+      "training_days": ["mon", "tue", "wed", "thu", "fri", "sat"],
+      "extra": {
+        "current_split": "arnold",
+        "split_change_preference": "keep_exactly"
+      },
+      "expect": {
+        "selected_split_id": "arnold_6",
+        "workout_count": 6
+      }
+    },
+    {
+      "id": "optional_omitted",
+      "description": "Optional slot explicitly omitted",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 75,
+      "decision": "rank1_omit_optionals",
+      "expect": {
+        "has_omitted_optional": true,
+        "omitted_in_provenance": true
+      }
+    },
+    {
+      "id": "multi_role_optional_included",
+      "description": "Multi-role optional slot included",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 75,
+      "decision": "include_multi_role_optional",
+      "expect": {
+        "includes_multi_role_optional": true
+      }
+    },
+    {
+      "id": "lower_ranked_candidate",
+      "description": "Lower-ranked valid candidate selected",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 60,
+      "decision": "lower_ranked_first_slot",
+      "expect": {
+        "has_lower_rank_warning": true
+      }
+    },
+    {
+      "id": "invalid_decision_before_assembly",
+      "description": "Planner decision invalid before assembly",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 60,
+      "decision": "invented_exercise",
+      "expect": {
+        "raises": "ProgramAgentV2AssemblyInputMismatchError"
+      }
+    },
+    {
+      "id": "non_v2_exercise",
+      "description": "Invented/non-V2 exercise",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 60,
+      "decision": "invented_exercise",
+      "expect": {
+        "raises": "ProgramAgentV2AssemblyInputMismatchError"
+      }
+    },
+    {
+      "id": "proposal_substitute_candidate",
+      "description": "Proposal uses a different valid candidate than the planner decision",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 75,
+      "expect": {
+        "tamper": "proposal_substitute_candidate",
+        "validation_issue_contains": "proposal exercise differs from planner decision"
+      }
+    },
+    {
+      "id": "provenance_substitute_candidate",
+      "description": "Provenance uses a different valid candidate than the proposal",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 75,
+      "expect": {
+        "tamper": "provenance_substitute_candidate",
+        "validation_issue_contains": "provenance exercise differs from proposal"
+      }
+    },
+    {
+      "id": "provenance_role_mismatch",
+      "description": "Provenance role mismatch",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 75,
+      "expect": {
+        "tamper": "provenance_role_mismatch",
+        "validation_issue_contains": "provenance role differs from planner decision"
+      }
+    },
+    {
+      "id": "provenance_slot_order_mismatch",
+      "description": "Provenance slot-order mismatch",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 75,
+      "expect": {
+        "tamper": "provenance_slot_order_mismatch",
+        "validation_issue_contains": "provenance slot_order mismatch"
+      }
+    },
+    {
+      "id": "provenance_required_mismatch",
+      "description": "Provenance required-flag mismatch",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 75,
+      "expect": {
+        "tamper": "provenance_required_mismatch",
+        "validation_issue_contains": "provenance required flag mismatch"
+      }
+    },
+    {
+      "id": "provenance_weekday_mismatch",
+      "description": "Provenance weekday mismatch",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 75,
+      "expect": {
+        "tamper": "provenance_weekday_mismatch",
+        "validation_issue_contains": "provenance weekday mismatch"
+      }
+    },
+    {
+      "id": "orphan_proposal_exercise",
+      "description": "Orphan proposal exercise",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 75,
+      "expect": {
+        "tamper": "orphan_proposal_exercise",
+        "validation_issue_contains": "orphan proposal exercise"
+      }
+    },
+    {
+      "id": "orphan_provenance_record",
+      "description": "Orphan provenance record",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 75,
+      "expect": {
+        "tamper": "orphan_provenance_record",
+        "validation_issue_contains": "orphan provenance record"
+      }
+    },
+    {
+      "id": "unknown_session_duration",
+      "description": "Unknown session duration",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": null,
+      "expect": {
+        "unknown_duration": true
+      }
+    },
+    {
+      "id": "pain_trigger_alt_format_title",
+      "description": "Pain trigger with alternate formatting",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 60,
+      "expect": {
+        "pain_trigger_format": "Overhead Pressing"
+      }
+    },
+    {
+      "id": "pain_trigger_alt_format_hyphen",
+      "description": "Pain trigger hyphen formatting",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 60,
+      "expect": {
+        "pain_trigger_format": "overhead-pressing"
+      }
+    },
+    {
+      "id": "pain_trigger_alt_format_padded",
+      "description": "Pain trigger padded formatting",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 60,
+      "expect": {
+        "pain_trigger_format": " overhead_pressing "
+      }
+    },
+    {
+      "id": "candidate_rank_mismatch",
+      "description": "Candidate rank mismatch",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 75,
+      "expect": {
+        "tamper": "candidate_rank_mismatch",
+        "validation_issue_contains": "provenance rank mismatch"
+      }
+    },
+    {
+      "id": "candidate_score_mismatch",
+      "description": "Candidate score mismatch",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 75,
+      "expect": {
+        "tamper": "candidate_score_mismatch",
+        "validation_issue_contains": "provenance score mismatch"
+      }
+    },
+    {
+      "id": "proposal_exercise_order_mismatch",
+      "description": "Proposal exercise order mismatch",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 75,
+      "expect": {
+        "tamper": "proposal_exercise_order_mismatch",
+        "validation_issue_contains": "proposal exercise order mismatch"
+      }
+    },
+    {
+      "id": "known_sixty_minute_schedule",
+      "description": "Known 60-minute schedule",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 60,
+      "expect": {
+        "estimated_minutes": 60
+      }
+    },
+    {
+      "id": "unselected_candidate_warning_not_aggregated",
+      "description": "Unselected candidate warning is not aggregated",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 60,
+      "expect": {
+        "excludes_unselected_candidate_warning": true
+      }
+    },
+    {
+      "id": "selected_candidate_warning_aggregated",
+      "description": "Selected candidate warning is aggregated",
+      "days": 1,
+      "training_days": ["wed"],
+      "session_minutes": 60,
+      "expect": {
+        "aggregates_selected_candidate_warning": true
+      }
+    }
+  ]
+}

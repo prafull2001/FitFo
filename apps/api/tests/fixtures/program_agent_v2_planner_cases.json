@@ -1,0 +1,435 @@
+{
+  "schema_version": "program_agent_v2_planner_cases_v1",
+  "cases": [
+    {
+      "id": "five_day_full_gym",
+      "description": "Five-day full-gym intermediate client",
+      "snapshot": {
+        "intake": {
+          "primary_goal": "build_muscle",
+          "experience_level": "one_to_three_years",
+          "training_days": ["mon", "tue", "wed", "fri", "sat"],
+          "time_per_session": 60,
+          "equipment": ["full_commercial_gym"],
+          "extra": {"days_per_week": "5", "weak_points": ["shoulders", "arms"]}
+        },
+        "profile": {},
+        "activity": {},
+        "lifts": [],
+        "client_constraints": {}
+      },
+      "expect": {
+        "selected_split_id": "ppl_upper_lower_5",
+        "scheduled_weekdays": ["mon", "tue", "wed", "fri", "sat"],
+        "available_minutes": 60,
+        "eligible_optional_slot_count": 5
+      }
+    },
+    {
+      "id": "one_day_full_body",
+      "description": "One-day full-body client",
+      "snapshot": {
+        "intake": {
+          "primary_goal": "build_muscle",
+          "experience_level": "one_to_three_years",
+          "training_days": ["wed"],
+          "time_per_session": 75,
+          "equipment": ["full_commercial_gym"],
+          "extra": {"days_per_week": "1"}
+        },
+        "profile": {},
+        "activity": {},
+        "lifts": [],
+        "client_constraints": {}
+      },
+      "expect": {
+        "selected_split_id": "full_body_1",
+        "scheduled_weekdays": ["wed"],
+        "available_minutes": 75,
+        "eligible_optional_slot_count": 2
+      }
+    },
+    {
+      "id": "two_day_full_body_ab",
+      "description": "Two-day full-body A/B client",
+      "snapshot": {
+        "intake": {
+          "primary_goal": "build_muscle",
+          "experience_level": "one_to_three_years",
+          "training_days": ["mon", "thu"],
+          "time_per_session": 60,
+          "equipment": ["full_commercial_gym"],
+          "extra": {"days_per_week": "2"}
+        },
+        "profile": {},
+        "activity": {},
+        "lifts": [],
+        "client_constraints": {}
+      },
+      "expect": {
+        "selected_split_id": "full_body_ab_2",
+        "scheduled_weekdays": ["mon", "thu"],
+        "available_minutes": 60,
+        "eligible_optional_slot_count": 2
+      }
+    },
+    {
+      "id": "three_day_upper_lower_full",
+      "description": "Three-day upper/lower/full client",
+      "snapshot": {
+        "intake": {
+          "primary_goal": "build_muscle",
+          "experience_level": "one_to_three_years",
+          "training_days": ["mon", "wed", "fri"],
+          "time_per_session": 60,
+          "equipment": ["full_commercial_gym"],
+          "extra": {"days_per_week": "3"}
+        },
+        "profile": {},
+        "activity": {},
+        "lifts": [],
+        "client_constraints": {}
+      },
+      "expect": {
+        "selected_split_id": "upper_lower_full_3",
+        "scheduled_weekdays": ["mon", "wed", "fri"],
+        "available_minutes": 60,
+        "eligible_optional_slot_count": 3
+      }
+    },
+    {
+      "id": "four_day_upper_lower",
+      "description": "Four-day upper/lower client",
+      "snapshot": {
+        "intake": {
+          "primary_goal": "build_muscle",
+          "experience_level": "one_to_three_years",
+          "training_days": ["mon", "tue", "thu", "fri"],
+          "time_per_session": 60,
+          "equipment": ["full_commercial_gym"],
+          "extra": {"days_per_week": "4"}
+        },
+        "profile": {},
+        "activity": {},
+        "lifts": [],
+        "client_constraints": {}
+      },
+      "expect": {
+        "selected_split_id": "upper_lower_4",
+        "scheduled_weekdays": ["mon", "tue", "thu", "fri"],
+        "available_minutes": 60
+      }
+    },
+    {
+      "id": "six_day_default_ppl",
+      "description": "Six-day default PPL client",
+      "snapshot": {
+        "intake": {
+          "primary_goal": "build_muscle",
+          "experience_level": "one_to_three_years",
+          "training_days": ["mon", "tue", "wed", "thu", "fri", "sat"],
+          "time_per_session": 60,
+          "equipment": ["full_commercial_gym"],
+          "extra": {"days_per_week": "6"}
+        },
+        "profile": {},
+        "activity": {},
+        "lifts": [],
+        "client_constraints": {}
+      },
+      "expect": {
+        "selected_split_id": "ppl_6",
+        "scheduled_weekdays": ["mon", "tue", "wed", "thu", "fri", "sat"]
+      }
+    },
+    {
+      "id": "six_day_arnold_preference",
+      "description": "Explicit six-day Arnold preference",
+      "snapshot": {
+        "intake": {
+          "primary_goal": "build_muscle",
+          "experience_level": "one_to_three_years",
+          "training_days": ["mon", "tue", "wed", "thu", "fri", "sat"],
+          "time_per_session": 60,
+          "equipment": ["full_commercial_gym"],
+          "extra": {
+            "days_per_week": "6",
+            "current_split": "arnold",
+            "split_change_preference": "keep_exactly"
+          }
+        },
+        "profile": {},
+        "activity": {},
+        "lifts": [],
+        "client_constraints": {}
+      },
+      "expect": {"selected_split_id": "arnold_6"}
+    },
+    {
+      "id": "keep_exactly_valid",
+      "description": "keep_exactly with a valid split",
+      "snapshot": {
+        "intake": {
+          "primary_goal": "build_muscle",
+          "experience_level": "one_to_three_years",
+          "training_days": ["mon", "tue", "wed", "fri", "sat"],
+          "time_per_session": 60,
+          "equipment": ["full_commercial_gym"],
+          "extra": {
+            "days_per_week": "5",
+            "current_split": "ppl_upper_lower_5",
+            "split_change_preference": "keep_exactly"
+          }
+        },
+        "profile": {},
+        "activity": {},
+        "lifts": [],
+        "client_constraints": {}
+      },
+      "expect": {
+        "selected_split_id": "ppl_upper_lower_5",
+        "requires_coach_review": false
+      }
+    },
+    {
+      "id": "keep_exactly_wrong_days",
+      "description": "keep_exactly with wrong day count",
+      "snapshot": {
+        "intake": {
+          "primary_goal": "build_muscle",
+          "experience_level": "one_to_three_years",
+          "training_days": ["mon", "wed", "fri"],
+          "time_per_session": 60,
+          "equipment": ["full_commercial_gym"],
+          "extra": {
+            "days_per_week": "3",
+            "current_split": "ppl_6",
+            "split_change_preference": "keep_exactly"
+          }
+        },
+        "profile": {},
+        "activity": {},
+        "lifts": [],
+        "client_constraints": {}
+      },
+      "expect": {
+        "selected_split_id": "upper_lower_full_3",
+        "requires_coach_review": true
+      }
+    },
+    {
+      "id": "improve_structure_valid",
+      "description": "improve_structure with valid current split",
+      "snapshot": {
+        "intake": {
+          "primary_goal": "build_muscle",
+          "experience_level": "one_to_three_years",
+          "training_days": ["mon", "tue", "thu", "fri"],
+          "time_per_session": 60,
+          "equipment": ["full_commercial_gym"],
+          "extra": {
+            "days_per_week": "4",
+            "current_split": "upper_lower",
+            "split_change_preference": "improve_structure"
+          }
+        },
+        "profile": {},
+        "activity": {},
+        "lifts": [],
+        "client_constraints": {}
+      },
+      "expect": {
+        "selected_split_id": "upper_lower_4",
+        "requires_coach_review": false
+      }
+    },
+    {
+      "id": "replace_completely",
+      "description": "replace_completely ignores current split",
+      "snapshot": {
+        "intake": {
+          "primary_goal": "build_muscle",
+          "experience_level": "one_to_three_years",
+          "training_days": ["mon", "tue", "wed", "thu", "fri", "sat"],
+          "time_per_session": 60,
+          "equipment": ["full_commercial_gym"],
+          "extra": {
+            "days_per_week": "6",
+            "current_split": "arnold",
+            "split_change_preference": "replace_completely"
+          }
+        },
+        "profile": {},
+        "activity": {},
+        "lifts": [],
+        "client_constraints": {}
+      },
+      "expect": {"selected_split_id": "ppl_6"}
+    },
+    {
+      "id": "no_current_split",
+      "description": "no_current_split uses default",
+      "snapshot": {
+        "intake": {
+          "primary_goal": "build_muscle",
+          "experience_level": "one_to_three_years",
+          "training_days": ["mon", "wed", "fri"],
+          "time_per_session": 60,
+          "equipment": ["full_commercial_gym"],
+          "extra": {
+            "days_per_week": "3",
+            "current_split": "ppl",
+            "split_change_preference": "no_current_split"
+          }
+        },
+        "profile": {},
+        "activity": {},
+        "lifts": [],
+        "client_constraints": {}
+      },
+      "expect": {"selected_split_id": "upper_lower_full_3"}
+    },
+    {
+      "id": "unavoidable_consecutive",
+      "description": "unavoidable consecutive days",
+      "snapshot": {
+        "intake": {
+          "primary_goal": "build_muscle",
+          "experience_level": "one_to_three_years",
+          "training_days": ["mon", "tue", "wed"],
+          "time_per_session": 60,
+          "equipment": ["full_commercial_gym"],
+          "extra": {
+            "days_per_week": "3",
+            "consecutive_days_ok": false
+          }
+        },
+        "profile": {},
+        "activity": {},
+        "lifts": [],
+        "client_constraints": {}
+      },
+      "expect": {
+        "selected_split_id": "upper_lower_full_3",
+        "requires_coach_review": true,
+        "scheduled_weekdays": ["mon", "tue", "wed"]
+      }
+    },
+    {
+      "id": "weekday_time_limit",
+      "description": "weekday-specific time limit",
+      "snapshot": {
+        "intake": {
+          "primary_goal": "build_muscle",
+          "experience_level": "one_to_three_years",
+          "training_days": ["mon", "wed", "fri"],
+          "time_per_session": 60,
+          "equipment": ["full_commercial_gym"],
+          "extra": {
+            "days_per_week": "3",
+            "day_time_limits": {"wed": 45}
+          }
+        },
+        "profile": {},
+        "activity": {},
+        "lifts": [],
+        "client_constraints": {}
+      },
+      "expect": {
+        "selected_split_id": "upper_lower_full_3",
+        "scheduled_weekdays": ["mon", "wed", "fri"]
+      }
+    },
+    {
+      "id": "required_candidates_blocked",
+      "description": "required candidate bundle blocked",
+      "snapshot": {
+        "intake": {
+          "primary_goal": "build_muscle",
+          "experience_level": "one_to_three_years",
+          "training_days": ["wed"],
+          "time_per_session": 60,
+          "equipment": ["resistance_band"],
+          "extra": {"days_per_week": "1"}
+        },
+        "profile": {},
+        "activity": {},
+        "lifts": [],
+        "client_constraints": {}
+      },
+      "expect": {
+        "blocked_before_model": true,
+        "repair_call_count": 0
+      }
+    },
+    {
+      "id": "model_transport_failure",
+      "description": "model transport failure",
+      "snapshot": {
+        "intake": {
+          "primary_goal": "build_muscle",
+          "experience_level": "one_to_three_years",
+          "training_days": ["wed"],
+          "time_per_session": 75,
+          "equipment": ["full_commercial_gym"],
+          "extra": {"days_per_week": "1"}
+        },
+        "profile": {},
+        "activity": {},
+        "lifts": [],
+        "client_constraints": {}
+      },
+      "model": "transport_failure",
+      "expect": {
+        "expected_typed_error": "transport_error",
+        "repair_call_count": 0
+      }
+    },
+    {
+      "id": "repair_succeeds_invalid_exercise",
+      "description": "first invalid response repaired successfully",
+      "snapshot": {
+        "intake": {
+          "primary_goal": "build_muscle",
+          "experience_level": "one_to_three_years",
+          "training_days": ["wed"],
+          "time_per_session": 75,
+          "equipment": ["full_commercial_gym"],
+          "extra": {"days_per_week": "1"}
+        },
+        "profile": {},
+        "activity": {},
+        "lifts": [],
+        "client_constraints": {}
+      },
+      "model": "repair_invalid_exercise_then_valid",
+      "expect": {
+        "repair_call_count": 1,
+        "selected_split_id": "full_body_1"
+      }
+    },
+    {
+      "id": "repair_still_invalid",
+      "description": "repaired response still invalid",
+      "snapshot": {
+        "intake": {
+          "primary_goal": "build_muscle",
+          "experience_level": "one_to_three_years",
+          "training_days": ["wed"],
+          "time_per_session": 75,
+          "equipment": ["full_commercial_gym"],
+          "extra": {"days_per_week": "1"}
+        },
+        "profile": {},
+        "activity": {},
+        "lifts": [],
+        "client_constraints": {}
+      },
+      "model": "repair_always_invalid_exercise",
+      "expect": {
+        "expected_typed_error": "validation_error",
+        "repair_call_count": 1
+      }
+    }
+  ]
+}

@@ -1,0 +1,463 @@
+{
+  "schema_version": "program_agent_v2_candidate_cases_v1",
+  "cases": [
+    {
+      "id": "full_gym_intermediate",
+      "description": "Full gym intermediate hypertrophy",
+      "snapshot": {
+        "intake": {
+          "primary_goal": "build_muscle",
+          "experience_level": "one_to_three_years",
+          "training_days": ["mon", "tue", "wed", "fri", "sat"],
+          "time_per_session": 60,
+          "equipment": ["full_commercial_gym"],
+          "extra": {"weak_points": ["shoulders", "arms"]}
+        },
+        "profile": {},
+        "activity": {},
+        "lifts": [],
+        "client_constraints": {}
+      },
+      "split_id": "ppl_upper_lower_5",
+      "expect": {
+        "bundle_status_in": ["ready", "needs_review"],
+        "role_checks": {
+          "primary_horizontal_press": {"min_returned": 5, "coverage": "sufficient"}
+        }
+      }
+    },
+    {
+      "id": "db_bench_only",
+      "description": "Dumbbells and bench only",
+      "snapshot": {
+        "intake": {
+          "primary_goal": "build_muscle",
+          "experience_level": "one_to_three_years",
+          "training_days": ["mon", "wed", "fri"],
+          "time_per_session": 60,
+          "equipment": ["dumbbell", "bench"]
+        },
+        "profile": {},
+        "activity": {},
+        "lifts": [],
+        "client_constraints": {}
+      },
+      "expect": {
+        "role_checks": {
+          "primary_horizontal_press": {
+            "must_include_any": ["db_bench_press"],
+            "must_exclude": ["bb_bench_press", "machine_chest_press"]
+          }
+        }
+      }
+    },
+    {
+      "id": "cable_machine_only",
+      "description": "Cable and machine only",
+      "snapshot": {
+        "intake": {
+          "primary_goal": "build_muscle",
+          "experience_level": "one_to_three_years",
+          "training_days": ["mon", "wed", "fri"],
+          "time_per_session": 60,
+          "equipment": ["cable", "machine"]
+        },
+        "profile": {},
+        "activity": {},
+        "lifts": [],
+        "client_constraints": {}
+      },
+      "expect": {
+        "role_checks": {
+          "lateral_delt_isolation": {
+            "must_include_any": ["cable_lateral_raise", "machine_lateral_raise"]
+          },
+          "primary_horizontal_press": {
+            "must_include_any": ["machine_chest_press"],
+            "must_exclude": ["bb_bench_press", "db_bench_press"]
+          }
+        }
+      }
+    },
+    {
+      "id": "short_session",
+      "description": "Short 35-minute sessions",
+      "snapshot": {
+        "intake": {
+          "primary_goal": "build_muscle",
+          "experience_level": "one_to_three_years",
+          "training_days": ["mon", "wed", "fri"],
+          "time_per_session": 35,
+          "equipment": ["full_commercial_gym"]
+        },
+        "profile": {},
+        "activity": {},
+        "lifts": [],
+        "client_constraints": {}
+      },
+      "expect": {
+        "notes": "short sessions favor low setup/fatigue in ranking signals"
+      }
+    },
+    {
+      "id": "preferred_single_arm_cable_triceps",
+      "description": "Preferred single-arm cable triceps work",
+      "snapshot": {
+        "intake": {
+          "primary_goal": "build_muscle",
+          "experience_level": "one_to_three_years",
+          "training_days": ["mon", "wed", "fri"],
+          "time_per_session": 60,
+          "equipment": ["full_commercial_gym"],
+          "extra": {
+            "preferred_exercises": ["single_arm_overhead_cable_extension"]
+          }
+        },
+        "profile": {},
+        "activity": {},
+        "lifts": [],
+        "client_constraints": {}
+      },
+      "expect": {
+        "role_checks": {
+          "triceps_overhead_isolation": {
+            "top_id": "single_arm_overhead_cable_extension"
+          }
+        }
+      }
+    },
+    {
+      "id": "disliked_barbell_pressing",
+      "description": "Disliked barbell pressing",
+      "snapshot": {
+        "intake": {
+          "primary_goal": "build_muscle",
+          "experience_level": "one_to_three_years",
+          "training_days": ["mon", "wed", "fri"],
+          "time_per_session": 60,
+          "equipment": ["full_commercial_gym"],
+          "extra": {"disliked_exercises": ["bb_bench_press"]}
+        },
+        "profile": {},
+        "activity": {},
+        "lifts": [],
+        "client_constraints": {}
+      },
+      "expect": {
+        "role_checks": {
+          "primary_horizontal_press": {
+            "not_top_id": "bb_bench_press",
+            "may_still_include": ["bb_bench_press"]
+          }
+        }
+      }
+    },
+    {
+      "id": "avoid_by_id",
+      "description": "Explicit avoided exercise by ID",
+      "snapshot": {
+        "intake": {
+          "primary_goal": "build_muscle",
+          "experience_level": "one_to_three_years",
+          "training_days": ["mon", "wed", "fri"],
+          "time_per_session": 60,
+          "equipment": ["full_commercial_gym"],
+          "extra": {"avoid_exercises": ["bb_bench_press"]}
+        },
+        "profile": {},
+        "activity": {},
+        "lifts": [],
+        "client_constraints": {}
+      },
+      "expect": {
+        "role_checks": {
+          "primary_horizontal_press": {"must_exclude": ["bb_bench_press"]}
+        }
+      }
+    },
+    {
+      "id": "avoid_by_alias",
+      "description": "Explicit avoided exercise by alias",
+      "snapshot": {
+        "intake": {
+          "primary_goal": "build_muscle",
+          "experience_level": "one_to_three_years",
+          "training_days": ["mon", "wed", "fri"],
+          "time_per_session": 60,
+          "equipment": ["full_commercial_gym"],
+          "extra": {"avoid_exercises": ["flat bench press"]}
+        },
+        "profile": {},
+        "activity": {},
+        "lifts": [],
+        "client_constraints": {}
+      },
+      "expect": {
+        "role_checks": {
+          "primary_horizontal_press": {"must_exclude": ["bb_bench_press"]}
+        }
+      }
+    },
+    {
+      "id": "shoulder_pain_overhead_trigger",
+      "description": "Shoulder pain with overhead_pressing trigger",
+      "snapshot": {
+        "intake": {
+          "primary_goal": "build_muscle",
+          "experience_level": "one_to_three_years",
+          "training_days": ["mon", "wed", "fri"],
+          "time_per_session": 60,
+          "equipment": ["full_commercial_gym"],
+          "extra": {
+            "pain_flags": ["shoulder"],
+            "pain_triggers": {"shoulder": ["overhead_pressing"]}
+          }
+        },
+        "profile": {"pain_flags": ["shoulder"]},
+        "activity": {},
+        "lifts": [],
+        "client_constraints": {}
+      },
+      "expect": {
+        "role_checks": {
+          "primary_vertical_press": {"hard_exclude_trigger": "overhead_pressing"}
+        }
+      }
+    },
+    {
+      "id": "knee_pain_squat_trigger",
+      "description": "Knee pain with squatting_deep_knee_bend trigger",
+      "snapshot": {
+        "intake": {
+          "primary_goal": "build_muscle",
+          "experience_level": "one_to_three_years",
+          "training_days": ["mon", "wed", "fri"],
+          "time_per_session": 60,
+          "equipment": ["full_commercial_gym"],
+          "extra": {
+            "pain_flags": ["knee"],
+            "pain_triggers": {"knee": ["squatting_deep_knee_bend"]}
+          }
+        },
+        "profile": {"pain_flags": ["knee"]},
+        "activity": {},
+        "lifts": [],
+        "client_constraints": {}
+      },
+      "expect": {
+        "role_checks": {
+          "primary_squat": {"hard_exclude_trigger": "squatting_deep_knee_bend"}
+        }
+      }
+    },
+    {
+      "id": "pain_region_no_triggers",
+      "description": "Pain region without trigger details",
+      "snapshot": {
+        "intake": {
+          "primary_goal": "build_muscle",
+          "experience_level": "one_to_three_years",
+          "training_days": ["mon", "wed", "fri"],
+          "time_per_session": 60,
+          "equipment": ["full_commercial_gym"],
+          "extra": {"pain_flags": ["shoulder"]}
+        },
+        "profile": {"pain_flags": ["shoulder"]},
+        "activity": {},
+        "lifts": [],
+        "client_constraints": {}
+      },
+      "expect": {
+        "bundle_status": "needs_review",
+        "review_contains": "missing movement-trigger"
+      }
+    },
+    {
+      "id": "recent_working_set_continuity",
+      "description": "Recent working-set continuity",
+      "snapshot": {
+        "intake": {
+          "primary_goal": "build_muscle",
+          "experience_level": "one_to_three_years",
+          "training_days": ["mon", "wed", "fri"],
+          "time_per_session": 60,
+          "equipment": ["full_commercial_gym"],
+          "extra": {
+            "recent_working_sets": [
+              {
+                "exercise_id": "db_bench_press",
+                "exercise_name": "Dumbbell Bench Press",
+                "weight": 70,
+                "unit": "lb",
+                "set_reps": [6, 5]
+              }
+            ]
+          }
+        },
+        "profile": {},
+        "activity": {},
+        "lifts": [],
+        "client_constraints": {}
+      },
+      "expect": {
+        "role_checks": {
+          "primary_horizontal_press": {
+            "continuity_boost_id": "db_bench_press"
+          }
+        }
+      }
+    },
+    {
+      "id": "replace_completely",
+      "description": "Replace-completely split preference",
+      "snapshot": {
+        "intake": {
+          "primary_goal": "build_muscle",
+          "experience_level": "one_to_three_years",
+          "training_days": ["mon", "wed", "fri"],
+          "time_per_session": 60,
+          "equipment": ["full_commercial_gym"],
+          "extra": {
+            "split_change_preference": "replace_completely",
+            "recent_working_sets": [
+              {
+                "exercise_id": "db_bench_press",
+                "exercise_name": "Dumbbell Bench Press",
+                "weight": 70,
+                "unit": "lb",
+                "set_reps": [6, 5]
+              }
+            ]
+          }
+        },
+        "profile": {},
+        "activity": {},
+        "lifts": [],
+        "client_constraints": {}
+      },
+      "expect": {
+        "role_checks": {
+          "primary_horizontal_press": {
+            "no_continuity_for": "db_bench_press"
+          }
+        }
+      }
+    },
+    {
+      "id": "missing_equipment",
+      "description": "Missing equipment",
+      "snapshot": {
+        "intake": {
+          "primary_goal": "build_muscle",
+          "experience_level": "one_to_three_years",
+          "training_days": ["mon", "wed", "fri"],
+          "time_per_session": 60,
+          "equipment": []
+        },
+        "profile": {},
+        "activity": {},
+        "lifts": [],
+        "client_constraints": {}
+      },
+      "split_id": "full_body_1",
+      "expect": {
+        "bundle_status": "blocked",
+        "blocked_contains": "equipment"
+      }
+    },
+    {
+      "id": "required_role_all_excluded",
+      "description": "Required role with every candidate excluded",
+      "snapshot": {
+        "intake": {
+          "primary_goal": "build_muscle",
+          "experience_level": "one_to_three_years",
+          "training_days": ["mon"],
+          "time_per_session": 60,
+          "equipment": ["resistance_band"],
+          "extra": {
+            "pain_flags": ["knee"],
+            "pain_triggers": {"knee": ["squatting_deep_knee_bend", "lunging"]}
+          }
+        },
+        "profile": {"pain_flags": ["knee"]},
+        "activity": {},
+        "lifts": [],
+        "client_constraints": {}
+      },
+      "split_id": "full_body_1",
+      "expect": {
+        "bundle_status": "blocked"
+      }
+    },
+    {
+      "id": "optional_slot_no_candidates",
+      "description": "Optional slot with no candidates under constrained equipment",
+      "snapshot": {
+        "intake": {
+          "primary_goal": "build_muscle",
+          "experience_level": "one_to_three_years",
+          "training_days": ["mon"],
+          "time_per_session": 90,
+          "equipment": ["barbell", "bench", "pull_up_bar"]
+        },
+        "profile": {},
+        "activity": {},
+        "lifts": [],
+        "client_constraints": {}
+      },
+      "split_id": "full_body_1",
+      "expect": {
+        "notes": "optional accessory roles may be unavailable without cables/machines"
+      }
+    },
+    {
+      "id": "weak_point_shoulders_arms",
+      "description": "Weak-point shoulder and arms",
+      "snapshot": {
+        "intake": {
+          "primary_goal": "build_muscle",
+          "experience_level": "one_to_three_years",
+          "training_days": ["mon", "wed", "fri"],
+          "time_per_session": 60,
+          "equipment": ["full_commercial_gym"],
+          "extra": {"weak_points": ["shoulders", "arms", "lateral_delts", "triceps"]}
+        },
+        "profile": {},
+        "activity": {},
+        "lifts": [],
+        "client_constraints": {}
+      },
+      "expect": {
+        "role_checks": {
+          "lateral_delt_isolation": {"min_priority_signal": true}
+        }
+      }
+    },
+    {
+      "id": "home_minimal",
+      "description": "Home/minimal-equipment context",
+      "snapshot": {
+        "intake": {
+          "primary_goal": "build_muscle",
+          "experience_level": "three_to_twelve_months",
+          "training_days": ["mon", "thu"],
+          "time_per_session": 45,
+          "equipment": ["dumbbell", "bench", "resistance_band"]
+        },
+        "profile": {},
+        "activity": {},
+        "lifts": [],
+        "client_constraints": {}
+      },
+      "expect": {
+        "role_checks": {
+          "primary_horizontal_press": {
+            "must_include_any": ["db_bench_press"],
+            "must_exclude": ["bb_bench_press"]
+          }
+        }
+      }
+    }
+  ]
+}
