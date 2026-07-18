@@ -196,6 +196,13 @@ class ClientAccessCodeRequest(BaseModel):
     email: Optional[str] = Field(default=None, max_length=320)
 
 
+class CreateAccessCodeRequest(BaseModel):
+    """Mint a new access code the coach can text/DM. Name and email optional."""
+
+    name: Optional[str] = Field(default=None, max_length=200)
+    email: Optional[str] = Field(default=None, max_length=320)
+
+
 class ClientSettingsPatch(BaseModel):
     """Coach-editable client roster fields (identity + coaching meta)."""
 
@@ -2971,6 +2978,26 @@ def invite_client(
     try:
         return coaching_client_migration.invite_client_by_email(
             str(coach["id"]), email=body.email, name=body.name
+        )
+    except coaching_client_migration.MigrationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.post("/clients/access-code", status_code=201)
+def create_access_code(
+    body: CreateAccessCodeRequest = Body(default_factory=CreateAccessCodeRequest),
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Generate an access code the coach can send (text/DM). Optional name/email."""
+    from app.services import coaching_client_migration
+
+    try:
+        return coaching_client_migration.create_client_access_code(
+            str(coach["id"]),
+            name=body.name,
+            email=body.email,
         )
     except coaching_client_migration.MigrationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

@@ -1561,8 +1561,52 @@ def invite_client_by_email(
         "client_id": str(client["id"]),
         "email": clean_email,
         "claim_code": code,
+        "claim_code_display": _format_claim_code_display(str(code)),
         "email_sent": bool(sent),
+        "name": clean_name or str(client.get("name") or "") or None,
+        "already_linked": False,
     }
+
+
+def create_client_access_code(
+    coach_id: str,
+    *,
+    name: Optional[str] = None,
+    email: Optional[str] = None,
+) -> Dict[str, Any]:
+    """One-shot access code for coaches to text/DM clients.
+
+    Optional email → create/reuse that roster slot and email the code when
+    possible. No email → new placeholder client + code ready to copy.
+    """
+    clean_email = str(email or "").strip().lower()
+    clean_name = str(name or "").strip()[:200]
+
+    if clean_email:
+        if _is_placeholder_import_email(clean_email):
+            raise MigrationError("Enter a real email address.")
+        return invite_client_by_email(
+            coach_id, email=clean_email, name=clean_name or None
+        )
+
+    digest = hashlib.sha256(
+        f"{coach_id}:{clean_name}:{secrets.token_hex(8)}".encode()
+    ).hexdigest()[:12]
+    placeholder = f"import+{digest}@import.fitfo"
+    payload: Dict[str, Any] = {
+        "coach_id": coach_id,
+        "email": placeholder,
+        "name": clean_name or "New client",
+        "status": "active",
+        "source": "access_code",
+    }
+    created = (
+        get_coaching_supabase().table("coaching_clients").insert(payload).execute().data
+        or []
+    )
+    if not created:
+        raise MigrationError("Could not create the access code. Try again.")
+    return issue_client_access_code(coach_id, str(created[0]["id"]))
 
 
 def _is_placeholder_import_email(email: str) -> bool:

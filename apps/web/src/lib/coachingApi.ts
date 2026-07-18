@@ -4476,15 +4476,24 @@ export function removeCoachClient(clientId: string): Promise<void> {
 export function inviteClientByEmail(input: {
   email: string;
   name?: string;
-}): Promise<{ client_id: string; email: string; claim_code: string; email_sent: boolean }> {
-  return request<{ client_id: string; email: string; claim_code: string; email_sent: boolean }>(
-    `/clients/invite`,
-    {
-      auth: "coach",
-      method: "POST",
-      body: { email: input.email, name: input.name || undefined },
-    },
-  );
+}): Promise<{
+  client_id: string;
+  email: string;
+  claim_code: string;
+  claim_code_display?: string;
+  email_sent: boolean;
+}> {
+  return request<{
+    client_id: string;
+    email: string;
+    claim_code: string;
+    claim_code_display?: string;
+    email_sent: boolean;
+  }>(`/clients/invite`, {
+    auth: "coach",
+    method: "POST",
+    body: { email: input.email, name: input.name || undefined },
+  });
 }
 
 export interface ClientAccessCodeResult {
@@ -4494,6 +4503,22 @@ export interface ClientAccessCodeResult {
   claim_code_display: string;
   email_sent: boolean;
   already_linked: boolean;
+  name?: string | null;
+}
+
+/** One-shot: create a roster slot (optional name/email) + mint a shareable access code. */
+export function createClientAccessCode(input?: {
+  name?: string;
+  email?: string;
+}): Promise<ClientAccessCodeResult> {
+  return request<ClientAccessCodeResult>("/clients/access-code", {
+    auth: "coach",
+    method: "POST",
+    body: {
+      name: input?.name?.trim() || undefined,
+      email: input?.email?.trim() || undefined,
+    },
+  });
 }
 
 /** Mint or reuse an access code for an unlinked roster client. Optionally

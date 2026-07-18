@@ -209,6 +209,11 @@ export function CoachDashboard() {
   }, [creatorBrainCoachId, overview?.stats?.creator_brain_enabled, overview?.stats?.launch]);
   const [justOnboarded, setJustOnboarded] = useState(false);
   const [showAddClient, setShowAddClient] = useState(false);
+  const [addClientMethod, setAddClientMethod] = useState<"hub" | "code">("hub");
+  const openAddClient = useCallback((method: "hub" | "code" = "hub") => {
+    setAddClientMethod(method);
+    setShowAddClient(true);
+  }, []);
   const [showImportClients, setShowImportClients] = useState(false);
   const [programClientId, setProgramClientId] = useState<string | null>(null);
   const [programReviewClientId, setProgramReviewClientId] = useState<string | null>(null);
@@ -941,7 +946,8 @@ export function CoachDashboard() {
       onNavigate={navigateDashboard}
       search={search}
       onSearchChange={setSearch}
-      onAddClient={() => setShowAddClient(true)}
+      onAddClient={() => openAddClient("hub")}
+      onGenerateAccessCode={() => openAddClient("code")}
       notifications={notificationsNode}
       profileMenu={profileMenuNode}
       onOpenProfileMenu={() => setProfileMenuOpen(true)}
@@ -1088,10 +1094,17 @@ export function CoachDashboard() {
               clients={rosterForPrograms}
               onSent={() => void load("refresh")}
             />
-            <div className="flex justify-end sm:hidden">
+            <div className="flex justify-end gap-2 sm:hidden">
               <button
                 type="button"
-                onClick={() => setShowAddClient(true)}
+                onClick={() => openAddClient("code")}
+                className="rounded-xl border border-border-soft px-4 py-2.5 text-sm font-semibold text-text-primary"
+              >
+                Access code
+              </button>
+              <button
+                type="button"
+                onClick={() => openAddClient("hub")}
                 className="rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-black"
               >
                 Add client
@@ -1121,7 +1134,7 @@ export function CoachDashboard() {
         ) : view === "inbox" ? (
           <InboxPanel
             clients={rosterForPrograms}
-            onAddClient={() => setShowAddClient(true)}
+            onAddClient={() => openAddClient("hub")}
             initialClientId={messageClientId}
             initialMessageId={messageHighlightId}
             onInitialMessageHandled={() => setMessageHighlightId(null)}
@@ -1184,6 +1197,7 @@ export function CoachDashboard() {
         <AddClientModal
           existingProfileIds={linkedProfileIds}
           coachHandle={(overview?.coach?.handle as string) || null}
+          initialMethod={addClientMethod}
           onClose={() => setShowAddClient(false)}
           onAdded={() => void load()}
           onOpenImport={() => setShowImportClients(true)}
