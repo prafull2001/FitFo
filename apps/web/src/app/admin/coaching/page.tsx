@@ -19,6 +19,7 @@ import {
 import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
 import { CoachActionsMenu } from "@/components/admin/CoachActionsMenu";
 import { CoachApplicationsSection } from "@/components/admin/CoachApplicationsSection";
+import { CoachingEscrowSection } from "@/components/admin/CoachingEscrowSection";
 import { CoachingPayoutsSection } from "@/components/admin/CoachingPayoutsSection";
 import { CoachingSubscribersSection } from "@/components/admin/CoachingSubscribersSection";
 import { CoachingLinkHealthPanel } from "@/components/admin/CoachingLinkHealthPanel";
@@ -411,7 +412,8 @@ export default function AdminCoachingPage() {
             <CreatorsSection />
           </div>
         ) : tab === "payouts" ? (
-          <div className="mt-6">
+          <div className="mt-6 space-y-8 pb-10">
+            <CoachingEscrowSection />
             <CoachingPayoutsSection />
           </div>
         ) : tab === "referrals" ? (

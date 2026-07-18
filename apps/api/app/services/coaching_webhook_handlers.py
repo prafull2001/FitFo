@@ -206,11 +206,18 @@ def _record_transaction(
 ) -> None:
     """Append a payout-ledger row with a frozen snapshot of the fee math.
 
+    Every new payment enters the 5-day escrow: the row is stamped
+    escrow_status='held' with a release date, and per-coach allocation rows
+    (solo, or the duo partnership split) are written alongside it. The
+    transfer worker pays coaches out of those allocations.
+
     Idempotent: the unique (session_id)/(invoice_id) indexes turn a webhook
     retry into a no-op insert that we swallow.
     """
     if gross_cents <= 0:
         return
+    from app.services import coaching_payouts
+
     fee_bps = _coach_fee_bps(coach_id)
     fee_cents = round(gross_cents * fee_bps / 10000)
     net_cents = gross_cents - fee_cents
@@ -221,33 +228,132 @@ def _record_transaction(
         payment_intent_id=stripe_payment_intent_id,
         invoice_id=stripe_invoice_id,
     )
+    now = _now_iso()
+    body = {
+        "coach_id": coach_id,
+        "entitlement_id": entitlement_id,
+        "offer_id": offer_id,
+        "kind": kind,
+        "gross_cents": gross_cents,
+        "currency": (currency or "usd").lower(),
+        "platform_fee_bps": fee_bps,
+        "platform_fee_cents": fee_cents,
+        "net_cents": net_cents,
+        "stripe_fee_cents": stripe_fee_cents,
+        "status": "paid",
+        "buyer_email": buyer_email,
+        "stripe_event_id": stripe_event_id,
+        "stripe_checkout_session_id": stripe_checkout_session_id,
+        "stripe_payment_intent_id": stripe_payment_intent_id,
+        "stripe_subscription_id": stripe_subscription_id,
+        "stripe_invoice_id": stripe_invoice_id,
+        "created_at": now,
+        "escrow_status": "held",
+        "escrow_release_at": coaching_payouts.release_at_for(now),
+    }
+    inserted: Optional[Dict[str, Any]] = None
     try:
-        get_coaching_supabase().table("coaching_transactions").insert(
-            {
-                "coach_id": coach_id,
-                "entitlement_id": entitlement_id,
-                "offer_id": offer_id,
-                "kind": kind,
-                "gross_cents": gross_cents,
-                "currency": (currency or "usd").lower(),
-                "platform_fee_bps": fee_bps,
-                "platform_fee_cents": fee_cents,
-                "net_cents": net_cents,
-                "stripe_fee_cents": stripe_fee_cents,
-                "status": "paid",
-                "buyer_email": buyer_email,
-                "stripe_event_id": stripe_event_id,
-                "stripe_checkout_session_id": stripe_checkout_session_id,
-                "stripe_payment_intent_id": stripe_payment_intent_id,
-                "stripe_subscription_id": stripe_subscription_id,
-                "stripe_invoice_id": stripe_invoice_id,
-                "created_at": _now_iso(),
-            }
-        ).execute()
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_transactions")
+            .insert(body)
+            .execute()
+            .data
+            or []
+        )
+        inserted = rows[0] if rows else None
     except Exception as exc:
+        # Escrow columns may not exist mid-rollout: retry the legacy shape.
+        if "escrow" in str(exc):
+            body.pop("escrow_status", None)
+            body.pop("escrow_release_at", None)
+            try:
+                get_coaching_supabase().table("coaching_transactions").insert(
+                    body
+                ).execute()
+            except Exception as retry_exc:  # noqa: BLE001
+                _LOG.info("transaction insert skipped (%s): %s", coach_id, retry_exc)
+            return
         # Unique-violation on retry is expected; anything else we log but never
         # let it fail the webhook (access grant already succeeded).
         _LOG.info("transaction insert skipped (%s): %s", coach_id, exc)
+        return
+    if inserted:
+        try:
+            coaching_payouts.create_allocations_for_transaction(inserted)
+        except Exception:  # noqa: BLE001 - money stays 'held'; admin can repair
+            _LOG.warning(
+                "allocation creation failed txn=%s coach=%s",
+                inserted.get("id"),
+                coach_id,
+                exc_info=True,
+            )
+
+
+def _2on1_ledger_coach_id() -> Optional[str]:
+    """The coach the 2:1 (Jacob & Nuno) revenue is ledgered under.
+
+    Recording under Jacob is enough for the payout split: the seeded
+    Jacob/Nuno partnership fans every payment out 50/50 at allocation time.
+    """
+    import os
+
+    handle = (
+        os.getenv("COACHING_2ON1_LEDGER_COACH_HANDLE") or "jacob"
+    ).strip().lower()
+    try:
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_coaches")
+            .select("id")
+            .eq("handle", handle)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        return str(rows[0]["id"]) if rows else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _record_2on1_invoice(invoice: Mapping[str, Any], *, event_id: str, kind: str) -> None:
+    """Ledger a 2:1 subscription invoice so it lands in Jacob & Nuno's payouts."""
+    coach_id = _2on1_ledger_coach_id()
+    if not coach_id:
+        _LOG.warning("2:1 invoice not ledgered — no coach for ledger handle")
+        return
+    _record_transaction(
+        coach_id=coach_id,
+        gross_cents=int(invoice.get("amount_paid") or 0),
+        currency=str(invoice.get("currency") or "usd"),
+        kind=kind,
+        buyer_email=(invoice.get("customer_email") or None),
+        stripe_event_id=event_id,
+        stripe_subscription_id=invoice.get("subscription"),
+        stripe_invoice_id=invoice.get("id"),
+        stripe_payment_intent_id=invoice.get("payment_intent"),
+    )
+
+
+def _is_2on1_subscription(sub_id: str) -> bool:
+    """True when this subscription belongs to a 2:1 presale/launch lead."""
+    if not sub_id:
+        return False
+    try:
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_2on1_presale_leads")
+            .select("id")
+            .eq("launch_subscription_id", str(sub_id))
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        return bool(rows)
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def _auto_link_purchase(
@@ -860,6 +966,61 @@ def _record_renewal(invoice: Mapping[str, Any], *, event_id: str) -> None:
     )
 
 
+def _handle_charge_refunded(charge: Mapping[str, Any]) -> None:
+    """Cancel pending escrow when a coaching charge is refunded.
+
+    Inside the 5-day window this is the whole refund story: the held
+    allocations flip to cancelled and no Transfer ever runs — nothing to claw
+    back from coach accounts.
+    """
+    from app.services import coaching_payouts
+
+    amount_refunded = int(charge.get("amount_refunded") or 0)
+    if amount_refunded <= 0:
+        return
+    invoice = charge.get("invoice")
+    invoice_id = invoice.get("id") if isinstance(invoice, Mapping) else invoice
+    try:
+        coaching_payouts.record_refund(
+            payment_intent_id=stripe_billing.normalize_stripe_id(
+                charge.get("payment_intent"), prefix="pi"
+            ),
+            invoice_id=str(invoice_id) if invoice_id else None,
+            charge_id=str(charge.get("id") or "") or None,
+            amount_refunded_cents=amount_refunded,
+            fully_refunded=bool(charge.get("refunded")),
+        )
+    except Exception:  # noqa: BLE001 - never fail the webhook on ledger sync
+        _LOG.warning(
+            "refund ledger sync failed charge=%s", charge.get("id"), exc_info=True
+        )
+
+
+def _handle_account_updated(account: Mapping[str, Any]) -> None:
+    """Sync a coach's Express onboarding state from Stripe (Connect webhook)."""
+    account_id = str(account.get("id") or "")
+    if not account_id.startswith("acct_"):
+        return
+    status = stripe_billing.normalize_account_status(account)
+    supa = get_coaching_supabase()
+    updated = (
+        supa.table("coaching_coaches")
+        .update({**status, "stripe_account_id": account_id})
+        .eq("stripe_account_id", account_id)
+        .execute()
+        .data
+        or []
+    )
+    if not updated:
+        # First webhook can beat our own column write — fall back to the
+        # coach_id we stamped into the account metadata at creation.
+        coach_id = str((account.get("metadata") or {}).get("coach_id") or "")
+        if coach_id:
+            supa.table("coaching_coaches").update(
+                {**status, "stripe_account_id": account_id}
+            ).eq("id", coach_id).execute()
+
+
 # Deposits (e.g. Jesse $1) are ledgered on checkout.session.completed. Never treat
 # a small invoice as the launch-day coaching charge that unlocks access.
 _MIN_LAUNCH_ACTIVATION_CENTS = 500
@@ -960,6 +1121,29 @@ def handle_stripe_event(event: Mapping[str, Any]) -> None:
             from app.services import coaching_public
 
             coaching_public.fulfill_2on1_launch_paid(obj)
+            # Ledger the 2:1 sale under Jacob — the seeded Jacob/Nuno
+            # partnership splits the coach pool 50/50 at allocation time.
+            ledger_coach = _2on1_ledger_coach_id()
+            if ledger_coach:
+                _record_transaction(
+                    coach_id=ledger_coach,
+                    gross_cents=int(obj.get("amount_total") or 0),
+                    currency=str(obj.get("currency") or "usd"),
+                    kind="subscription_initial"
+                    if obj.get("subscription")
+                    else "one_time",
+                    buyer_email=(
+                        (obj.get("customer_details") or {}).get("email")
+                        or obj.get("customer_email")
+                        or metadata.get("buyer_email")
+                    ),
+                    stripe_event_id=event_id,
+                    stripe_checkout_session_id=obj.get("id"),
+                    stripe_payment_intent_id=obj.get("payment_intent"),
+                    stripe_subscription_id=stripe_billing.normalize_stripe_subscription_id(
+                        obj.get("subscription")
+                    ),
+                )
         elif str(metadata.get("2on1_presale")) == "true":
             from app.services import coaching_public
 
@@ -993,6 +1177,10 @@ def handle_stripe_event(event: Mapping[str, Any]) -> None:
         from app.services import coaching_public
 
         presale_charged = coaching_public.fulfill_2on1_presale_launch_charge(obj)
+        if presale_charged:
+            # 2:1 launch-day charge: ledger it under Jacob (duo split fans it
+            # out to Jacob & Nuno at allocation time).
+            _record_2on1_invoice(obj, event_id=event_id, kind="subscription_initial")
         # Otherwise record recurring renewals only. The first normal invoice
         # ('subscription_create') is already counted via checkout.session.completed.
         if (
@@ -1004,12 +1192,38 @@ def handle_stripe_event(event: Mapping[str, Any]) -> None:
                 "subscription_update",
             )
         ):
-            _record_renewal(obj, event_id=event_id)
+            sub_id = str(obj.get("subscription") or "")
+            has_entitlement = bool(
+                sub_id
+                and (
+                    get_coaching_supabase()
+                    .table("coaching_entitlements")
+                    .select("id")
+                    .eq("stripe_subscription_id", sub_id)
+                    .limit(1)
+                    .execute()
+                    .data
+                )
+            )
+            if has_entitlement:
+                _record_renewal(obj, event_id=event_id)
+            elif _is_2on1_subscription(sub_id):
+                # 2:1 subs have a lead row, not an entitlement — ledger their
+                # monthly renewals under the duo too.
+                _record_2on1_invoice(
+                    obj, event_id=event_id, kind="subscription_renewal"
+                )
+            else:
+                _record_renewal(obj, event_id=event_id)
     elif event_type == "invoice.payment_failed":
         sub_id = obj.get("subscription")
         if sub_id:
             get_coaching_supabase().table("coaching_entitlements").update(
                 {"status": "past_due", "access_active": False, "updated_at": _now_iso()}
             ).eq("stripe_subscription_id", sub_id).execute()
+    elif event_type == "charge.refunded":
+        _handle_charge_refunded(obj)
+    elif event_type == "account.updated":
+        _handle_account_updated(obj)
 
     _mark_event(event_id, event_type)

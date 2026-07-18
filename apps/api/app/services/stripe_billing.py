@@ -245,6 +245,37 @@ def create_account_link(*, account_id: str, handle: Optional[str]) -> str:
     return link.url
 
 
+def create_coach_transfer(
+    *,
+    amount_cents: int,
+    currency: str,
+    destination_account_id: str,
+    idempotency_key: str,
+    transfer_group: Optional[str] = None,
+    metadata: Optional[Mapping[str, str]] = None,
+) -> str:
+    """Move escrowed coach earnings from the platform balance to an Express
+    account (separate charges & transfers). Returns the tr_ id.
+
+    The idempotency key (one per allocation row) makes worker retries safe:
+    Stripe returns the original transfer instead of moving money twice.
+    """
+    stripe = _stripe()
+    if amount_cents <= 0:
+        raise ValueError("transfer_amount_must_be_positive")
+    if not destination_account_id.startswith("acct_"):
+        raise ValueError("invalid_destination_account")
+    transfer = stripe.Transfer.create(
+        amount=int(amount_cents),
+        currency=(currency or "usd").lower(),
+        destination=destination_account_id,
+        transfer_group=transfer_group or None,
+        metadata=dict(metadata or {}),
+        idempotency_key=idempotency_key,
+    )
+    return str(transfer.id)
+
+
 def get_account_status(account_id: str) -> Dict[str, Any]:
     """Fetch live Connect status. Returns the normalized status fields we store."""
     stripe = _stripe()

@@ -692,6 +692,168 @@ def mark_payout_paid(coach_id: str, body: MarkPaidRequest) -> Dict[str, Any]:
     return {"ok": True, "coach_id": coach_id, "settled": settled}
 
 
+# ─── Escrow payouts (Stripe Express) ─────────────────────────────────────
+#
+# Full admin control over the automated payout pipeline: see every coach's
+# Connect/banking state, freeze/unfreeze payouts, force-release or pull back
+# escrowed money, approve coach "release my on-hold money" requests, convert
+# legacy pre-escrow ledger rows, and manage duo partnerships/splits.
+
+
+class FreezeRequest(BaseModel):
+    frozen: bool
+
+
+class PartnershipUpsertRequest(BaseModel):
+    coach_a: str = Field(..., min_length=1)
+    coach_b: str = Field(..., min_length=1)
+    coach_a_share_bps: int = Field(default=5000, ge=1, le=9999)
+    active: bool = True
+
+
+def _payouts_service():
+    from app.services import coaching_payouts
+
+    return coaching_payouts
+
+
+@router.get("/escrow/overview")
+def escrow_overview() -> Dict[str, Any]:
+    """Per-coach payout control panel (connect state, buckets, open requests)."""
+    try:
+        return _payouts_service().admin_escrow_overview()
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.get("/escrow/allocations")
+def escrow_allocations(
+    coach_id: Optional[str] = None,
+    status: Optional[str] = None,
+    limit: int = 200,
+) -> Dict[str, Any]:
+    try:
+        rows = _payouts_service().admin_list_allocations(coach_id, status, limit)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"allocations": rows}
+
+
+@router.post("/escrow/allocations/{allocation_id}/release")
+def escrow_release_allocation(allocation_id: str) -> Dict[str, Any]:
+    """Skip the remaining window and transfer this allocation now."""
+    try:
+        return _payouts_service().admin_release_allocation_now(allocation_id)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/escrow/allocations/{allocation_id}/hold")
+def escrow_hold_allocation(allocation_id: str) -> Dict[str, Any]:
+    """Pull a pending allocation back into pre-escrow (needs approval to move)."""
+    try:
+        return _payouts_service().admin_hold_allocation(allocation_id)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/escrow/allocations/{allocation_id}/cancel")
+def escrow_cancel_allocation(allocation_id: str) -> Dict[str, Any]:
+    try:
+        return _payouts_service().admin_cancel_allocation(allocation_id)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/escrow/coaches/{coach_id}/freeze")
+def escrow_freeze_coach(coach_id: str, body: FreezeRequest) -> Dict[str, Any]:
+    """Kill-switch: while frozen the worker never sends this coach money."""
+    try:
+        return _payouts_service().admin_set_payouts_frozen(coach_id, body.frozen)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.post("/escrow/coaches/{coach_id}/release-now")
+def escrow_release_coach_now(coach_id: str) -> Dict[str, Any]:
+    """Release everything FitFo holds for this coach (escrow + pre-escrow +
+    legacy ledger rows). Transfers only go out if their Express account is
+    payout-ready and not frozen; otherwise the money parks as on_hold."""
+    try:
+        return _payouts_service().admin_release_coach_now(coach_id)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.post("/escrow/coaches/{coach_id}/convert-legacy")
+def escrow_convert_legacy(coach_id: str) -> Dict[str, Any]:
+    """Move pre-system ledger rows into the escrow pipeline (due immediately)."""
+    try:
+        converted = _payouts_service().admin_convert_legacy_transactions(coach_id)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"converted": converted}
+
+
+@router.post("/escrow/requests/{request_id}/approve")
+def escrow_approve_request(request_id: str) -> Dict[str, Any]:
+    try:
+        return _payouts_service().admin_decide_payout_request(request_id, approve=True)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/escrow/requests/{request_id}/deny")
+def escrow_deny_request(request_id: str) -> Dict[str, Any]:
+    try:
+        return _payouts_service().admin_decide_payout_request(request_id, approve=False)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/escrow/run-release")
+def escrow_run_release() -> Dict[str, Any]:
+    """Manually kick the transfer worker (it also runs hourly on a schedule)."""
+    try:
+        return {"stats": _payouts_service().release_due_escrow(limit=500)}
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.get("/partnerships")
+def list_partnerships() -> Dict[str, Any]:
+    try:
+        return {"partnerships": _payouts_service().admin_list_partnerships()}
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.post("/partnerships")
+def upsert_partnership(body: PartnershipUpsertRequest) -> Dict[str, Any]:
+    """Admin override: create/update/deactivate a payout duo directly."""
+    try:
+        return _payouts_service().admin_upsert_partnership(
+            body.coach_a,
+            body.coach_b,
+            coach_a_share_bps=body.coach_a_share_bps,
+            active=body.active,
+        )
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
 # ─── Presale leads ───────────────────────────────────────────────────────
 
 
