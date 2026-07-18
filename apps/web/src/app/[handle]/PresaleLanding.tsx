@@ -603,11 +603,7 @@ export function PresaleLanding({
                   className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-linear-to-r from-transparent via-white/45 to-transparent"
                 />
                 <span className="relative z-1 flex items-center gap-2">
-                  {chargeNow
-                    ? "Join now"
-                    : cardReserve
-                      ? "Reserve your spot"
-                      : "Join now"}
+                  {chargeNow || !cardReserve ? "Join Coaching" : "Reserve your spot"}
                   <ArrowRight size={18} />
                 </span>
               </button>
