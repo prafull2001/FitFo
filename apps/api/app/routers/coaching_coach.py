@@ -3909,7 +3909,7 @@ async def upload_live_session_recording(
     file: UploadFile = File(...),
     coach: Dict[str, Any] = Depends(require_coach),
 ) -> Dict[str, Any]:
-    """Upload coach-side live audio, store recording_url, queue transcript + LLM notes."""
+    """Upload coach-side live audio for notes (recording_url). Does not set replay_url."""
     try:
         coaching_live_notes.get_session_notes(str(coach["id"]), session_id)
     except coaching_live_notes.LiveNotesError as exc:
@@ -3938,7 +3938,7 @@ async def upload_live_session_recording(
 
     try:
         coaching_live.update_session(
-            str(coach["id"]), session_id, recording_url=url, replay_url=url
+            str(coach["id"]), session_id, recording_url=url
         )
         coaching_live_notes.mark_queued(session_id)
     except LookupError:
@@ -3951,6 +3951,44 @@ async def upload_live_session_recording(
         "session_id": session_id,
         "recording_url": url,
         "transcript_status": "queued",
+    }
+
+
+@router.post("/live-sessions/{session_id}/replay")
+async def upload_live_session_replay(
+    session_id: str,
+    file: UploadFile = File(...),
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Upload live-stream video for the member Video library (replay_url)."""
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Replay was empty.")
+    content_type = (file.content_type or "video/webm").split(";", 1)[0].strip()
+    try:
+        url = supabase_db.upload_live_replay_bytes(
+            str(coach["id"]),
+            session_id,
+            raw,
+            content_type=content_type,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    try:
+        coaching_live.update_session(str(coach["id"]), session_id, replay_url=url)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="session_not_found")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not save replay: {exc}") from exc
+
+    return {
+        "session_id": session_id,
+        "replay_url": url,
     }
 
 

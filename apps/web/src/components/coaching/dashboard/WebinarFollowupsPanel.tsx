@@ -99,8 +99,8 @@ export function WebinarFollowupsPanel({
       <div className="p-6">
         <h2 className="text-lg font-bold text-[#f5f5f4]">Outreach</h2>
         <p className="mt-2 text-sm text-[#a1a1aa]">
-          No follow-up campaigns yet. Enable “Automatically follow up with attendees”
-          when you schedule a live session — a campaign is created after the webinar ends.
+          After you end a live, attendees get a thank-you DM asking for feedback.
+          Campaigns show up here so you can see who replied and follow up.
         </p>
       </div>
     );
@@ -111,7 +111,7 @@ export function WebinarFollowupsPanel({
       <div>
         <h2 className="text-lg font-bold text-[#f5f5f4]">Outreach</h2>
         <p className="text-[13px] text-[#71717a]">
-          Structured attendee responses to your post-webinar DM.
+          Post-call DMs to people who joined — and who signed up but didn’t show.
         </p>
       </div>
 
@@ -147,12 +147,12 @@ export function WebinarFollowupsPanel({
             </div>
             <div className="mt-3 grid grid-cols-3 gap-2 text-center">
               <Stat label="Sent" value={c.sent_count} />
-              <Stat label="Interested" value={c.interested_count} tone="green" />
-              <Stat label="Converted" value={c.conversion_count} tone="blue" />
+              <Stat label="Joined" value={c.attended_count ?? 0} />
+              <Stat label="No-show" value={c.no_show_count ?? 0} tone="blue" />
             </div>
             <div className="mt-2 grid grid-cols-3 gap-2 text-center">
+              <Stat label="Interested" value={c.interested_count} tone="green" />
               <Stat label="Awaiting" value={c.awaiting_response_count} />
-              <Stat label="Clicks" value={c.offer_click_count} />
               <Stat label="Failed" value={c.failed_count} tone={c.failed_count ? "red" : undefined} />
             </div>
             <div className="mt-2 text-[11px] text-[#71717a]">
@@ -166,6 +166,33 @@ export function WebinarFollowupsPanel({
       {/* Recipient table */}
       {selected ? (
         <div className="rounded-xl border" style={{ borderColor: DASHBOARD.border, background: DASHBOARD.card }}>
+          {selected.message_copy || selected.no_show_message_copy ? (
+            <div
+              className="space-y-3 border-b px-4 py-3"
+              style={{ borderColor: DASHBOARD.border, background: DASHBOARD.elevated }}
+            >
+              {selected.message_copy ? (
+                <div>
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-[#71717a]">
+                    Joined the call
+                  </div>
+                  <p className="mt-1 whitespace-pre-wrap text-[13px] leading-relaxed text-[#e4e4e7]">
+                    {selected.message_copy}
+                  </p>
+                </div>
+              ) : null}
+              {selected.no_show_message_copy ? (
+                <div>
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-[#71717a]">
+                    Signed up · didn’t join
+                  </div>
+                  <p className="mt-1 whitespace-pre-wrap text-[13px] leading-relaxed text-[#e4e4e7]">
+                    {selected.no_show_message_copy}
+                  </p>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
           <div className="flex flex-wrap items-center justify-between gap-3 border-b p-3" style={{ borderColor: DASHBOARD.border }}>
             <div className="flex flex-wrap gap-1.5">
               {FILTERS.map((f) => (
@@ -204,6 +231,7 @@ export function WebinarFollowupsPanel({
                 <thead>
                   <tr className="text-[11px] uppercase tracking-wide text-[#71717a]">
                     <th className="px-3 py-2 font-semibold">Client</th>
+                    <th className="px-3 py-2 font-semibold">Segment</th>
                     <th className="px-3 py-2 font-semibold">Delivery</th>
                     <th className="px-3 py-2 font-semibold">Response</th>
                     <th className="px-3 py-2 font-semibold">Clicked</th>
@@ -225,6 +253,7 @@ export function WebinarFollowupsPanel({
                           <span className="text-[#f5f5f4]">{r.client_name}</span>
                         </div>
                       </td>
+                      <td className="px-3 py-2"><AudiencePill audience={r.audience} /></td>
                       <td className="px-3 py-2"><DeliveryPill status={r.delivery_status} error={r.error_details} /></td>
                       <td className="px-3 py-2"><ResponsePill status={r.response_status} at={r.responded_at} /></td>
                       <td className="px-3 py-2 text-[#a1a1aa]">{r.offer_clicked ? "✓" : "—"}</td>
@@ -256,6 +285,8 @@ export function WebinarFollowupsPanel({
 
 const FILTERS: { key: WebinarRecipientFilter; label: string }[] = [
   { key: "all", label: "All" },
+  { key: "attended", label: "Joined" },
+  { key: "no_show", label: "No-show" },
   { key: "awaiting_response", label: "Awaiting" },
   { key: "interested", label: "Interested" },
   { key: "not_interested", label: "Not interested" },
@@ -293,6 +324,21 @@ function StatusPill({ status }: { status: string }) {
   return (
     <span className="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase" style={{ background: bg, color }}>
       {status.replace(/_/g, " ")}
+    </span>
+  );
+}
+
+function AudiencePill({ audience }: { audience?: "attended" | "no_show" | string | null }) {
+  const isNoShow = audience === "no_show";
+  return (
+    <span
+      className="rounded-full px-2 py-0.5 text-[11px] font-semibold"
+      style={{
+        background: isNoShow ? DASHBOARD.blueBg : DASHBOARD.greenBg,
+        color: isNoShow ? DASHBOARD.blue : DASHBOARD.green,
+      }}
+    >
+      {isNoShow ? "No-show" : "Joined"}
     </span>
   );
 }

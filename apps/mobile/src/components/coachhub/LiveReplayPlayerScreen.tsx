@@ -13,7 +13,9 @@ export function isDirectVideoUrl(url: string): boolean {
   const trimmed = url.trim();
   if (!trimmed) return false;
   if (/\.(mp4|mov|m4v|webm|m3u8)(\?|#|$)/i.test(trimmed)) return true;
-  if (/\/storage\/v1\/object\//i.test(trimmed) && /video|mp4|mov/i.test(trimmed)) {
+  // FitFo live replays land under this storage prefix (webm/mp4).
+  if (/\/live-replays\//i.test(trimmed)) return true;
+  if (/\/storage\/v1\/object\//i.test(trimmed) && /video|mp4|mov|webm/i.test(trimmed)) {
     return true;
   }
   return false;

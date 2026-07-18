@@ -18,6 +18,7 @@ import {
   startCoachLive,
   unmuteCoachLiveChatParticipant,
   uploadCoachLiveRecording,
+  uploadCoachLiveReplay,
   type CoachLiveAttendee,
   type CoachLiveCallNotes,
   type CoachLiveChatMessage,
@@ -38,7 +39,9 @@ import {
 } from "@/lib/agoraCoachLive";
 import {
   createLiveCallRecorder,
+  createLiveStreamRecorder,
   recordingFilename,
+  streamReplayFilename,
   type LiveCallRecorder,
 } from "@/lib/liveCallRecorder";
 import { liveChatAuthorLabel } from "@/lib/liveChatDisplay";
@@ -75,8 +78,10 @@ export function CallsPanel({ coachId }: { coachId: string }) {
   const coHostVideoRef = useRef<HTMLDivElement | null>(null);
   const clientRef = useRef<AgoraClient | null>(null);
   const tracksRef = useRef<AgoraLocalTrack[]>([]);
-  const recorderRef = useRef<LiveCallRecorder | null>(null);
+  const notesRecorderRef = useRef<LiveCallRecorder | null>(null);
+  const streamRecorderRef = useRef<LiveCallRecorder | null>(null);
   const [recordingActive, setRecordingActive] = useState(false);
+  const [savingLibrary, setSavingLibrary] = useState(false);
   const [notesRefreshKey, setNotesRefreshKey] = useState(0);
 
   /** Server source of truth for the one community room that is live. */
@@ -154,14 +159,16 @@ export function CallsPanel({ coachId }: { coachId: string }) {
   }, [phase]);
 
   const cleanupAgora = async () => {
-    if (recorderRef.current?.isRecording()) {
-      try {
-        await recorderRef.current.stop();
-      } catch {
-        /* ignore — end() uploads when it owns the stop */
+    for (const ref of [notesRecorderRef, streamRecorderRef]) {
+      if (ref.current?.isRecording()) {
+        try {
+          await ref.current.stop();
+        } catch {
+          /* ignore — end() uploads when it owns the stop */
+        }
       }
+      ref.current = null;
     }
-    recorderRef.current = null;
     setRecordingActive(false);
 
     const tracks = tracksRef.current;
@@ -364,14 +371,13 @@ export function CallsPanel({ coachId }: { coachId: string }) {
       setStartingStep("connecting");
       await connectAgora(payload, tracks);
 
-      const recorder = createLiveCallRecorder(tracks);
-      recorderRef.current = recorder;
-      if (recorder) {
-        recorder.start();
-        setRecordingActive(true);
-      } else {
-        setRecordingActive(false);
-      }
+      const notesRecorder = createLiveCallRecorder(tracks);
+      const streamRecorder = createLiveStreamRecorder(tracks);
+      notesRecorderRef.current = notesRecorder;
+      streamRecorderRef.current = streamRecorder;
+      notesRecorder?.start();
+      streamRecorder?.start();
+      setRecordingActive(Boolean(notesRecorder || streamRecorder));
 
       setStartingStep(null);
       setPhase("live");
@@ -470,33 +476,62 @@ export function CallsPanel({ coachId }: { coachId: string }) {
     setError(null);
     setErrorInfo(null);
     try {
-      let recordingBlob: Blob | null = null;
+      let notesBlob: Blob | null = null;
+      let replayBlob: Blob | null = null;
       try {
-        recordingBlob = (await recorderRef.current?.stop()) ?? null;
+        notesBlob = (await notesRecorderRef.current?.stop()) ?? null;
       } catch {
-        recordingBlob = null;
+        notesBlob = null;
       }
-      recorderRef.current = null;
+      try {
+        replayBlob = (await streamRecorderRef.current?.stop()) ?? null;
+      } catch {
+        replayBlob = null;
+      }
+      notesRecorderRef.current = null;
+      streamRecorderRef.current = null;
       setRecordingActive(false);
 
       await cleanupAgora();
       await endCoachLive(sessionId);
 
-      if (recordingBlob && recordingBlob.size > 0) {
+      const uploadErrors: string[] = [];
+      if (notesBlob && notesBlob.size > 0) {
         try {
           await uploadCoachLiveRecording(
             sessionId,
-            recordingBlob,
-            recordingFilename(recordingBlob.type || "audio/webm"),
+            notesBlob,
+            recordingFilename(notesBlob.type || "audio/webm"),
           );
           setNotesRefreshKey((k) => k + 1);
         } catch (uploadErr) {
-          setError(
+          uploadErrors.push(
             uploadErr instanceof Error
-              ? `Live ended, but recording upload failed: ${uploadErr.message}`
-              : "Live ended, but recording upload failed.",
+              ? `Notes audio: ${uploadErr.message}`
+              : "Notes audio upload failed.",
           );
         }
+      }
+      if (replayBlob && replayBlob.size > 0) {
+        setSavingLibrary(true);
+        try {
+          await uploadCoachLiveReplay(
+            sessionId,
+            replayBlob,
+            streamReplayFilename(replayBlob.type || "video/webm"),
+          );
+        } catch (uploadErr) {
+          uploadErrors.push(
+            uploadErr instanceof Error
+              ? `Video library: ${uploadErr.message}`
+              : "Video library upload failed.",
+          );
+        } finally {
+          setSavingLibrary(false);
+        }
+      }
+      if (uploadErrors.length) {
+        setError(`Live ended, but upload failed — ${uploadErrors.join(" · ")}`);
       }
 
       setJoin(null);
@@ -548,7 +583,15 @@ export function CallsPanel({ coachId }: { coachId: string }) {
                   className="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide"
                   style={{ background: "rgba(248,113,113,0.15)", color: "#f87171" }}
                 >
-                  Recording for notes
+                  Saving to video library
+                </span>
+              ) : null}
+              {savingLibrary ? (
+                <span
+                  className="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide"
+                  style={{ background: "rgba(255,90,20,0.15)", color: DASHBOARD.accent }}
+                >
+                  Uploading replay…
                 </span>
               ) : null}
             </div>
@@ -916,9 +959,23 @@ function PastCallNotes({ refreshKey }: { refreshKey: number }) {
                     </p>
                   </button>
                   <div className="flex flex-wrap gap-2">
-                    {session.recording_url || session.replay_url ? (
+                    {session.replay_url ? (
                       <a
-                        href={session.recording_url || session.replay_url || "#"}
+                        href={session.replay_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rounded-lg border px-2.5 py-1 text-[11px] font-semibold"
+                        style={{
+                          borderColor: DASHBOARD.borderStrong,
+                          color: DASHBOARD.accentSoft,
+                        }}
+                      >
+                        Video library
+                      </a>
+                    ) : null}
+                    {session.recording_url ? (
+                      <a
+                        href={session.recording_url}
                         target="_blank"
                         rel="noreferrer"
                         className="rounded-lg border px-2.5 py-1 text-[11px] font-semibold"

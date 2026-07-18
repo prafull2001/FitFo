@@ -24,6 +24,7 @@ function gatewayTimeoutMs(pathname: string): number {
     (path.includes("plan-reviews/") && path.endsWith("/regenerate")) ||
     path.endsWith("transcribe") ||
     path.endsWith("/recording") ||
+    path.endsWith("/replay") ||
     path.endsWith("/process-notes") ||
     // PDF client imports run an LLM extraction pass server-side.
     path.startsWith("migrations")
