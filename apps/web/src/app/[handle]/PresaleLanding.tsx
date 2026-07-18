@@ -516,8 +516,63 @@ export function PresaleLanding({
                     ))}
                   </div>
                 </div>
+
+                {/* Inline CTA — sticky bar alone is easy to miss / clip in some WebViews */}
+                <button
+                  type="button"
+                  onClick={openModal}
+                  className="group relative mt-5 flex h-14 w-full select-none items-center justify-center gap-2 overflow-hidden rounded-2xl px-6 text-[16px] font-bold tracking-[-0.01em] text-white transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.98]"
+                  style={{
+                    background: "#ff5a14",
+                    boxShadow: "0 16px 44px -14px rgba(255,90,20,.9)",
+                  }}
+                >
+                  <span
+                    aria-hidden
+                    className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-white/40"
+                  />
+                  <span className="relative z-1 flex items-center gap-2">
+                    {chargeNow
+                      ? "Join now"
+                      : cardReserve && depositCents > 0
+                        ? "Get early access"
+                        : cardReserve
+                          ? "Reserve your spot"
+                          : "Get early access"}
+                    <ArrowRight size={18} />
+                  </span>
+                </button>
+                <p className="mt-2.5 flex items-center justify-center gap-1.5 text-center text-[12.5px] text-text-muted">
+                  <Lock size={13} />
+                  {chargeNow
+                    ? "Charged today · access unlocked right away"
+                    : cardReserve && depositCents > 0
+                      ? `${formatDepositToday(depositCents)} · founding rate locked`
+                      : launchWhen
+                        ? `$0 today · first charge ${launchWhen}`
+                        : "$0 today · charged at launch"}
+                </p>
               </div>
-            ) : null}
+            ) : (
+              <button
+                type="button"
+                onClick={openModal}
+                className="group relative mt-9 flex h-14 w-full select-none items-center justify-center gap-2 overflow-hidden rounded-2xl px-6 text-[16px] font-bold tracking-[-0.01em] text-white transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.98]"
+                style={{
+                  background: "#ff5a14",
+                  boxShadow: "0 16px 44px -14px rgba(255,90,20,.9)",
+                }}
+              >
+                <span
+                  aria-hidden
+                  className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-white/40"
+                />
+                <span className="relative z-1 flex items-center gap-2">
+                  Get early access
+                  <ArrowRight size={18} />
+                </span>
+              </button>
+            )}
           </div>
         )}
       </CoachRightPanel>
@@ -528,12 +583,9 @@ export function PresaleLanding({
           className="fixed inset-x-0 bottom-0 z-40 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-6 sm:pb-5 sm:pt-4"
           style={{
             background:
-              "linear-gradient(180deg, rgba(255,255,255,0) 0%, rgba(255,255,255,.03) 55%, rgba(255,255,255,.05) 100%)",
-            backdropFilter: "blur(32px) saturate(190%)",
-            WebkitBackdropFilter: "blur(32px) saturate(190%)",
-            borderTop: "1px solid rgba(255,255,255,.12)",
-            boxShadow:
-              "inset 0 1px 0 rgba(255,255,255,.12), 0 -18px 44px -28px rgba(0,0,0,.7)",
+              "linear-gradient(180deg, rgba(14,14,16,0) 0%, rgba(14,14,16,.92) 45%, rgba(14,14,16,.98) 100%)",
+            borderTop: "1px solid rgba(255,255,255,.10)",
+            boxShadow: "0 -18px 44px -28px rgba(0,0,0,.85)",
           }}
         >
           <div className="mx-auto flex w-full max-w-3xl flex-col items-center gap-2.5">

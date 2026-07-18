@@ -5,6 +5,7 @@ import {
   useRef,
   useState } from "react";
 import { StatusBar } from "expo-status-bar";
+import * as SplashScreen from "expo-splash-screen";
 import {
   ActivityIndicator,
   Alert,
@@ -1046,6 +1047,14 @@ export default function App() {
     const timeout = setTimeout(() => setFontsTimedOut(true), 10_000);
     return () => clearTimeout(timeout);
   }, [fontsReady]);
+
+  // Hand off from native splash → in-app loader as soon as fonts can render.
+  useEffect(() => {
+    if (!canRenderApp) {
+      return;
+    }
+    void SplashScreen.hideAsync().catch(() => undefined);
+  }, [canRenderApp]);
 
   useEffect(() => {
     let alive = true;
@@ -7696,12 +7705,13 @@ export default function App() {
 
   useEffect(() => {
     let isMounted = true;
+    const AUTH_BOOTSTRAP_TIMEOUT_MS = 12_000;
 
     const bootstrapAuth = async () => {
       setAuthSubmittingMode("bootstrap");
       let storedSession: Awaited<ReturnType<typeof getStoredAuthSession>> = null;
 
-      try {
+      const restoreSession = async () => {
         storedSession = await getStoredAuthSession();
         if (!storedSession?.accessToken) {
           // No athlete session — a coach may still be signed in on their own
@@ -7725,6 +7735,18 @@ export default function App() {
             $set: { name: response.profile.full_name, phone: response.profile.phone },
           });
         }
+      };
+
+      try {
+        await Promise.race([
+          restoreSession(),
+          new Promise<never>((_, reject) => {
+            setTimeout(
+              () => reject(new Error("auth_bootstrap_timeout")),
+              AUTH_BOOTSTRAP_TIMEOUT_MS,
+            );
+          }),
+        ]);
       } catch (error) {
         if (
           error instanceof ApiError &&
@@ -7735,6 +7757,15 @@ export default function App() {
         }
 
         if (isMounted) {
+          // Timeout / network: prefer cached profile over hanging on a dark loader.
+          if (
+            !storedSession &&
+            error instanceof Error &&
+            error.message === "auth_bootstrap_timeout"
+          ) {
+            storedSession = await getStoredAuthSession().catch(() => null);
+          }
+
           if (
             storedSession?.accessToken &&
             storedSession.profile &&
@@ -7759,7 +7790,10 @@ export default function App() {
 
           setAccessToken(null);
           setCurrentUser(null);
-          if (!(error instanceof ApiError && error.status === 401)) {
+          if (
+            !(error instanceof ApiError && error.status === 401) &&
+            !(error instanceof Error && error.message === "auth_bootstrap_timeout")
+          ) {
             setAuthLandingIndex(AUTH_LANDING_AUTH_INDEX);
             reportAuthError(
               error,

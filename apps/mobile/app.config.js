@@ -10,7 +10,7 @@ export default {
   expo: {
     name: displayName,
     slug: "fitfo-mobile",
-    version: "3.0.7",
+    version: "3.0.8",
     orientation: "portrait",
     icon: "./assets/icon.png",
     scheme: "fitfo",
@@ -24,14 +24,14 @@ export default {
     ios: {
       supportsTablet: true,
       bundleIdentifier: "com.fitfo.mobile",
-      buildNumber: "95",
+      buildNumber: "96",
       icon: "./assets/icon.png",
       usesAppleSignIn: true,
       associatedDomains: [`applinks:${universalLinkHost}`],
       infoPlist: {
         CFBundleDisplayName: displayName,
         CFBundleName: STORE_DISPLAY_NAME,
-        CFBundleShortVersionString: "3.0.7",
+        CFBundleShortVersionString: "3.0.8",
         ITSAppUsesNonExemptEncryption: false,
         NSCameraUsageDescription:
           "Fitfo uses the camera for food barcode scanning, profile photos, and coach livestreaming.",
@@ -80,7 +80,7 @@ export default {
       edgeToEdgeEnabled: true,
       predictiveBackGestureEnabled: false,
       package: "com.fitfo.mobile",
-      versionCode: 105,
+      versionCode: 106,
       intentFilters: [
         {
           action: "VIEW",
@@ -118,6 +118,7 @@ export default {
           ],
         },
       ],
+      "expo-splash-screen",
       "./plugins/withHostInfoPlistVersion.js",
       "./plugins/withIosShareExtensionManualInfoPlist.js",
       "@react-native-community/datetimepicker",

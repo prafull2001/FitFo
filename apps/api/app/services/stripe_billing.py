@@ -317,17 +317,16 @@ def ensure_offer_price(
 # ─── Checkout ────────────────────────────────────────────────────────────
 
 
-# Handles that charge a one-time reservation deposit during presale (cents).
-# Everyone else stays on $0-today setup mode. Jesse: $1 to lock the spot.
-_PRESALE_DEPOSIT_CENTS_BY_HANDLE: Dict[str, int] = {
-    "jesse": 100,
-}
+# One-time reservation deposit (cents) charged today on every presale reserve.
+# Card is saved via setup_future_usage; launch sub ($100/mo etc.) is created in
+# the webhook. Managed Payments forbids Checkout mode=setup, so we never use it.
+_DEFAULT_PRESALE_DEPOSIT_CENTS = 100
 
 
 def presale_deposit_cents_for_handle(handle: Optional[str]) -> int:
-    """One-time deposit charged today on presale reserve, or 0 for $0 setup."""
-    key = (handle or "").strip().lower()
-    return int(_PRESALE_DEPOSIT_CENTS_BY_HANDLE.get(key) or 0)
+    """One-time deposit charged today on presale reserve ($1 default for all)."""
+    _ = handle
+    return int(_DEFAULT_PRESALE_DEPOSIT_CENTS)
 
 
 def _format_deposit_dollars(cents: int) -> str:
@@ -365,9 +364,10 @@ def create_checkout_session(
     hosted checkout url for redirect flows.
 
     When ``trial_end`` (a unix timestamp) is set on a subscription offer:
-      - deposit_cents == 0 / unset → ``setup`` mode ($0 today, card on file)
-      - deposit_cents > 0 → ``payment`` mode (charge deposit today, save card);
-        webhook still creates a trialing subscription billed at launch.
+      - ``payment`` mode charges the deposit today and saves the card
+        (``setup_future_usage``). Webhook creates the monthly subscription
+        billed at launch. Managed Payments is off for this path (it rejects
+        setup_future_usage and mode=setup).
 
     Managed Payments (merchant of record) is enabled by default for higher
     approval rates / tax handling. Managed Payments only supports ui_mode
@@ -401,9 +401,12 @@ def create_checkout_session(
     if trial_end is not None:
         if not recurring:
             raise ValueError("trial_end requires a subscription offer")
-        deposit = max(0, int(deposit_cents or 0))
-        # Card on file (+ optional deposit) today; subscription queued server-side
-        # so Checkout does not present an "X days free" trial headline.
+        # Always charge a deposit (default $1) — never mode=setup (Managed
+        # Payments rejects it). Card saved for the launch subscription.
+        deposit = max(
+            _DEFAULT_PRESALE_DEPOSIT_CENTS,
+            int(deposit_cents or 0) or _DEFAULT_PRESALE_DEPOSIT_CENTS,
+        )
         reserve_meta = dict(metadata)
         reserve_meta.update(
             {
@@ -415,48 +418,31 @@ def create_checkout_session(
                 "deposit_cents": str(deposit),
             }
         )
-        # Deposit reserves MUST save the card for the launch charge. Managed
-        # Payments forbids payment_intent_data.setup_future_usage, which is
-        # exactly what makes a deposit PaymentIntent reusable — so deposit
-        # sessions run WITHOUT Managed Payments. $0 setup mode can keep MP.
-        if deposit > 0:
-            deposit_product: Dict[str, Any] = {
-                "name": f"{product_data.get('name') or 'Coaching'} — reservation deposit",
-            }
-            deposit_label = _format_deposit_dollars(deposit)
-            common = {
-                "mode": "payment",
-                "line_items": [
-                    {
-                        "price_data": {
-                            "currency": offer.get("currency") or "usd",
-                            "unit_amount": deposit,
-                            "product_data": deposit_product,
-                        },
-                        "quantity": 1,
-                    }
-                ],
-                "metadata": reserve_meta,
-                "billing_address_collection": "required",
-                "payment_intent_data": {"setup_future_usage": "off_session"},
-                "custom_text": {
-                    "submit": {
-                        "message": f"Pay {deposit_label} today · full rate at launch"
+        deposit_product: Dict[str, Any] = {
+            "name": f"{product_data.get('name') or 'Coaching'} - reservation deposit",
+        }
+        deposit_label = _format_deposit_dollars(deposit)
+        common = {
+            "mode": "payment",
+            "line_items": [
+                {
+                    "price_data": {
+                        "currency": offer.get("currency") or "usd",
+                        "unit_amount": deposit,
+                        "product_data": deposit_product,
                     },
-                },
-            }
-        else:
-            common = {
-                "mode": "setup",
-                "metadata": reserve_meta,
-                "billing_address_collection": "required",
-            }
-            if managed_payments_enabled():
-                common["managed_payments"] = {"enabled": True}
-            else:
-                common["custom_text"] = {
-                    "submit": {"message": "Save card · $0 today"},
+                    "quantity": 1,
                 }
+            ],
+            "metadata": reserve_meta,
+            "billing_address_collection": "required",
+            "payment_intent_data": {"setup_future_usage": "off_session"},
+            "custom_text": {
+                "submit": {
+                    "message": f"Pay {deposit_label} today · full rate at launch"
+                },
+            },
+        }
     else:
         common = {
             "line_items": [{"price_data": price_data, "quantity": 1}],
@@ -653,6 +639,52 @@ def create_customer_card_setup_session(
     return str(url)
 
 
+def _coaching_subscription_price_id(
+    *,
+    amount_cents: int,
+    currency: str,
+    billing_interval: str,
+    product_name: str,
+) -> str:
+    """Resolve or create a recurring Price for solo coaching subs.
+
+    Subscription.create on API 2025-03-31.basil rejects inline
+    ``price_data.product_data`` — use a real ``price_`` id instead.
+    """
+    stripe = _stripe()
+    cents = int(amount_cents)
+    cur = (currency or "usd").lower()
+    interval = (billing_interval or "month").lower()
+    name = (product_name or "Coaching").strip() or "Coaching"
+    meta_key = f"fitfo_coach_{cents}_{cur}_{interval}"
+
+    try:
+        prices = stripe.Price.search(
+            query=(
+                f"active:'true' AND metadata['fitfo_price_key']:'{meta_key}' "
+                f"AND unit_amount:{cents}"
+            ),
+            limit=1,
+        )
+        if prices.data:
+            return str(prices.data[0].id)
+    except Exception as exc:  # noqa: BLE001
+        _LOG.info("coaching price search skipped: %s", exc)
+
+    product = stripe.Product.create(
+        name=name,
+        metadata={"fitfo_price_key": meta_key},
+    )
+    price = stripe.Price.create(
+        product=product.id,
+        unit_amount=cents,
+        currency=cur,
+        recurring={"interval": interval},
+        metadata={"fitfo_price_key": meta_key},
+    )
+    return str(price.id)
+
+
 def create_presale_reserve_subscription(
     *,
     customer_id: str,
@@ -666,7 +698,7 @@ def create_presale_reserve_subscription(
     discount_coupon_id: Optional[str] = None,
     subscription: Optional[Mapping[str, Any]] = None,
 ) -> str:
-    """Create a subscription after a presale setup checkout completes.
+    """Create a subscription after a presale deposit checkout completes.
 
     Pass ``trial_end`` to defer the first charge (card-on-file hold). Omit it
     (or pass ``None``) to bill immediately — used for launch-day catch-up when
@@ -681,24 +713,17 @@ def create_presale_reserve_subscription(
     if not pm_id:
         raise ValueError("customer_missing_payment_method")
 
-    product_data: Dict[str, Any] = {"name": product_name}
-    if managed_payments_enabled():
-        product_data["tax_code"] = managed_payments_tax_code()
-
+    price_id = _coaching_subscription_price_id(
+        amount_cents=amount_cents,
+        currency=currency,
+        billing_interval=billing_interval,
+        product_name=product_name,
+    )
     params: Dict[str, Any] = {
         "customer": customer_id,
         "default_payment_method": pm_id,
         "metadata": dict(metadata),
-        "items": [
-            {
-                "price_data": {
-                    "currency": currency,
-                    "unit_amount": int(amount_cents),
-                    "recurring": {"interval": billing_interval},
-                    "product_data": product_data,
-                }
-            }
-        ],
+        "items": [{"price": price_id}],
     }
     if trial_end is not None:
         params["trial_end"] = int(trial_end)
