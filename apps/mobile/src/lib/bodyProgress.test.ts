@@ -12,6 +12,7 @@ import {
   getGoalByMetric,
   metricUnit,
   qualifiesForBodyMeasurementCheckin,
+  toDisplayWeightSeries,
   workoutsUntilNextCheckin,
 } from "./bodyProgress";
 
@@ -43,6 +44,26 @@ describe("bodyProgress", () => {
     ]);
     expect(series.current).toBe(185);
     expect(series.points).toHaveLength(2);
+  });
+
+  it("converts weight series to kg without reading a values field", () => {
+    // Regression: 3.0.6 crashed kg users with
+    // `Cannot read property 'map' of undefined` on activeSeriesLbs.values.map.
+    const series = buildWeightTrendSeries([
+      {
+        id: "1",
+        user_id: "u",
+        weight_lbs: 220.5,
+        source: "manual",
+        recorded_at: "2026-01-01T00:00:00.000Z",
+        created_at: null,
+        updated_at: null,
+      },
+    ]);
+    const display = toDisplayWeightSeries(series, "kg");
+    expect(display.points).toHaveLength(1);
+    expect(display.current).toBeCloseTo(100, 0);
+    expect(toDisplayWeightSeries(undefined, "kg").points).toEqual([]);
   });
 
   it("builds BMI trend when height is available", () => {

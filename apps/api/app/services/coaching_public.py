@@ -2622,7 +2622,19 @@ def charge_2on1_presale_launch_subscriptions(
     card_declined = 0
     failed = 0
     errors: List[str] = list(reconcile.get("errors") or [])
+    card_links: List[Dict[str, Any]] = []
     supa = get_coaching_supabase()
+
+    def _mint_repair(lead_row: Mapping[str, Any], reason: str) -> None:
+        link = _2on1_card_repair_link_for_lead(lead_row, dry_run=dry_run)
+        if not link:
+            return
+        card_links.append(link)
+        # Avoid duplicating the Stripe decline line already recorded above.
+        if link.get("url") and reason.startswith("no payment"):
+            errors.append(f"{lead_row.get('id')}: {reason} — send card re-save link")
+        elif link.get("url") and "after ending trial" in reason:
+            errors.append(f"{lead_row.get('id')}: {reason} — send card re-save link")
 
     for row in rows:
         lead_id = str(row["id"])
@@ -2641,7 +2653,7 @@ def charge_2on1_presale_launch_subscriptions(
         if sub_id:
             sub = stripe_billing.retrieve_subscription(
                 sub_id,
-                expand=["default_payment_method"],
+                expand=["default_payment_method", "latest_invoice.payment_intent"],
             )
             status = (sub or {}).get("status")
 
@@ -2669,8 +2681,16 @@ def charge_2on1_presale_launch_subscriptions(
                     if sub and _subscription_scheduled_to_cancel(sub):
                         stripe_billing.reactivate_subscription(sub_id)
                         reactivated += 1
-                    stripe_billing.end_subscription_trial_now(sub_id)
-                    charged += 1
+                    updated = stripe_billing.end_subscription_trial_now(sub_id)
+                    if stripe_billing.subscription_launch_charge_succeeded(updated):
+                        charged += 1
+                    else:
+                        # Modify returned without raising but payment did not land.
+                        card_declined += 1
+                        _mint_repair(
+                            row,
+                            "card declined after ending trial",
+                        )
                 except Exception as exc:  # noqa: BLE001
                     card_declined, failed = _record_launch_charge_failure(
                         lead_id=lead_id,
@@ -2679,6 +2699,7 @@ def charge_2on1_presale_launch_subscriptions(
                         declined=card_declined,
                         failed=failed,
                     )
+                    _mint_repair(row, "card declined")
                 continue
 
         pm_id = stripe_billing.resolve_customer_payment_method(
@@ -2689,6 +2710,7 @@ def charge_2on1_presale_launch_subscriptions(
         if not pm_id:
             no_payment_method += 1
             errors.append(f"{lead_id}: no payment method on file in Stripe")
+            _mint_repair(row, "no payment method")
             continue
 
         if (
@@ -2714,6 +2736,14 @@ def charge_2on1_presale_launch_subscriptions(
                 subscription=sub,
                 checkout_session_id=checkout_session_id,
             )
+            new_sub = stripe_billing.retrieve_subscription(
+                new_sub_id,
+                expand=["latest_invoice.payment_intent"],
+            )
+            if not stripe_billing.subscription_launch_charge_succeeded(new_sub):
+                card_declined += 1
+                _mint_repair(row, "card declined on recreate")
+                continue
             supa.table("coaching_2on1_presale_leads").update(
                 {"launch_subscription_id": new_sub_id}
             ).eq("id", lead_id).execute()
@@ -2727,17 +2757,31 @@ def charge_2on1_presale_launch_subscriptions(
                 declined=card_declined,
                 failed=failed,
             )
+            _mint_repair(row, "card declined")
 
     if not dry_run:
         _LOG.info(
             "2on1 presale launch charge done: attempted=%s invoiced=%s declined=%s "
-            "no_pm=%s errors=%s already_paid=%s",
+            "no_pm=%s card_links=%s errors=%s already_paid=%s",
             len(rows),
             charged,
             card_declined,
             no_payment_method,
+            len(card_links),
             failed,
             already_paid,
+        )
+
+    note = (
+        "Preview only — dry_run skips Stripe writes."
+        if dry_run
+        else "Stripe is invoicing now — leads flip to paid via webhook."
+    )
+    if card_links:
+        with_url = sum(1 for link in card_links if link.get("url"))
+        note = (
+            f"{with_url or len(card_links)} buyer(s) need to re-save their card. "
+            "Copy links below and text them — they save a card ($0) and get charged."
         )
 
     return {
@@ -2753,11 +2797,8 @@ def charge_2on1_presale_launch_subscriptions(
         "card_declined": card_declined,
         "failed": failed,
         "errors": errors[:20],
-        "note": (
-            "Preview only — dry_run skips Stripe writes."
-            if dry_run
-            else "Stripe is invoicing now — leads flip to paid via webhook."
-        ),
+        "card_links": card_links[:100],
+        "note": note,
     }
 
 
@@ -3618,6 +3659,186 @@ def _email_solo_card_repair_links(
             if name and not link.get("name"):
                 link["name"] = name
     return sent
+
+
+def _2on1_card_repair_link_for_lead(
+    row: Mapping[str, Any],
+    *,
+    dry_run: bool,
+) -> Optional[Dict[str, Any]]:
+    """Mint a $0 setup Checkout URL so a 2:1 lead can re-save their card."""
+    customer_id = stripe_billing.normalize_stripe_customer_id(
+        row.get("stripe_customer_id")
+    )
+    lead_id = str(row.get("id") or "")
+    email = (row.get("email") or "").strip() or None
+    phone = (row.get("phone") or "").strip() or None
+    name = (row.get("name") or "").strip() or None
+    base: Dict[str, Any] = {
+        "entitlement_id": lead_id,
+        "email": email,
+        "phone": phone,
+        "name": name,
+        "url": None,
+    }
+    if dry_run or not customer_id:
+        return base
+
+    base_url = stripe_billing.public_web_url().rstrip("/")
+    return_url = f"{base_url}/coaching/jacob-and-nuno/success?repair=1"
+    metadata = {
+        "repair_card": "true",
+        "2on1_presale": "true",
+        "lead_id": lead_id,
+        "phone": phone or "",
+        "source": (row.get("source") or "").strip() or "jacob-and-nuno",
+        "name": name or "",
+        "buyer_email": email if email and "@" in email else "",
+        "launch_at": TWOON1_PRESALE_LAUNCH_AT,
+    }
+    try:
+        url = stripe_billing.create_customer_card_setup_session(
+            customer_id=customer_id,
+            return_url=return_url,
+            metadata=metadata,
+            customer_email=email,
+        )
+        base["url"] = url
+        return base
+    except Exception as exc:  # noqa: BLE001
+        _LOG.warning(
+            "2on1 card repair link failed lead=%s: %s", lead_id, exc, exc_info=True
+        )
+        return base
+
+
+def fulfill_2on1_presale_card_repair(session: Mapping[str, Any]) -> None:
+    """After a 2:1 repair setup Checkout, attach card and charge immediately."""
+    metadata = session.get("metadata") or {}
+    if str(metadata.get("repair_card")) != "true":
+        return
+    if str(metadata.get("2on1_presale")) != "true":
+        return
+
+    lead_id = (metadata.get("lead_id") or "").strip()
+    customer_id = stripe_billing.normalize_stripe_customer_id(session.get("customer"))
+    phone = (metadata.get("phone") or "").strip()
+    session_id = str(session.get("id") or "")
+    if not customer_id:
+        _LOG.warning(
+            "2on1 card repair missing customer session=%s", session_id
+        )
+        return
+
+    pm_id = stripe_billing.ensure_customer_default_payment_method(
+        customer_id,
+        checkout_session_id=session_id,
+    )
+    if not pm_id:
+        _LOG.error(
+            "2on1 card repair still has no PM lead=%s session=%s",
+            lead_id,
+            session_id,
+        )
+        return
+
+    supa = get_coaching_supabase()
+    lead_row: Dict[str, Any] = {
+        "id": lead_id,
+        "phone": phone,
+        "email": metadata.get("buyer_email") or metadata.get("email"),
+        "name": metadata.get("name"),
+        "source": metadata.get("source") or "jacob-and-nuno",
+        "stripe_customer_id": customer_id,
+    }
+    if lead_id:
+        try:
+            rows = (
+                supa.table("coaching_2on1_presale_leads")
+                .select(
+                    "id, phone, email, name, source, stripe_customer_id, "
+                    "launch_subscription_id"
+                )
+                .eq("id", lead_id)
+                .limit(1)
+                .execute()
+                .data
+                or []
+            )
+            if rows:
+                lead_row = {**rows[0], **lead_row}
+        except Exception:
+            _LOG.warning(
+                "2on1 card repair lead lookup failed lead=%s", lead_id, exc_info=True
+            )
+
+    # Cancel a stale past_due/incomplete hold before recreating.
+    old_sub = stripe_billing.normalize_stripe_subscription_id(
+        lead_row.get("launch_subscription_id")
+    )
+    if old_sub:
+        stripe_billing.cancel_immediate_subscription(old_sub)
+
+    sub_meta = _2on1_presale_subscription_metadata(lead_row)
+    sub_meta["source"] = "2on1_card_repair_charge"
+    try:
+        new_sub_id = stripe_billing.create_2on1_presale_subscription(
+            customer_id=customer_id,
+            phone=sub_meta.get("phone") or phone,
+            trial_end=None,
+            metadata=sub_meta,
+            payment_method_id=pm_id,
+            checkout_session_id=session_id,
+        )
+    except Exception:
+        _LOG.exception(
+            "2on1 card repair charge failed lead=%s customer=%s",
+            lead_id,
+            customer_id,
+        )
+        return
+
+    now = datetime.now(timezone.utc).isoformat()
+    patch: Dict[str, Any] = {
+        "stripe_customer_id": customer_id,
+        "launch_subscription_id": new_sub_id,
+        "card_saved_at": now,
+        "stripe_checkout_session_id": session_id,
+    }
+    try:
+        if lead_id:
+            supa.table("coaching_2on1_presale_leads").update(patch).eq(
+                "id", lead_id
+            ).execute()
+        elif phone:
+            supa.table("coaching_2on1_presale_leads").update(patch).eq(
+                "phone", phone
+            ).execute()
+    except Exception:
+        _LOG.exception(
+            "2on1 card repair lead update failed lead=%s sub=%s",
+            lead_id,
+            new_sub_id,
+        )
+
+    # If Stripe already collected the first invoice, stamp paid immediately.
+    new_sub = stripe_billing.retrieve_subscription(new_sub_id)
+    if stripe_billing.subscription_launch_charge_succeeded(new_sub):
+        try:
+            from app.services import coaching_2on1_launch as launch
+
+            launch.record_launch_paid(
+                phone=phone or (lead_row.get("phone") or ""),
+                subscription_id=new_sub_id,
+                email=(lead_row.get("email") or "").strip().lower() or None,
+            )
+        except Exception:
+            _LOG.warning(
+                "2on1 card repair paid stamp failed lead=%s sub=%s",
+                lead_id,
+                new_sub_id,
+                exc_info=True,
+            )
 
 
 def _solo_card_repair_link_for_entitlement(

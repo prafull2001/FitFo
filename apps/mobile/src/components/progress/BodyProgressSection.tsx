@@ -25,6 +25,7 @@ import {
   formatBmi,
   formatWeightLbs,
   getGoalByMetric,
+  toDisplayWeightSeries,
   type MetricTrendSeries,
   workoutsUntilNextCheckin,
 } from "../../lib/bodyProgress";
@@ -38,9 +39,9 @@ import { getTheme, type ThemeMode } from "../../theme";
 import { COACHING_PAGE } from "../coaching/coachingTabStyles";
 
 interface BodyProgressSectionProps {
-  weightEntries: BodyWeightEntryRecord[];
-  waistEntries: BodyWaistEntryRecord[];
-  goals: BodyProgressGoalRecord[];
+  weightEntries?: BodyWeightEntryRecord[];
+  waistEntries?: BodyWaistEntryRecord[];
+  goals?: BodyProgressGoalRecord[];
   profile?: UserProfile | null;
   heightInches?: number | null;
   completedWorkoutCount: number;
@@ -224,9 +225,9 @@ function MiniTrendChart({
 }
 
 export function BodyProgressSection({
-  weightEntries,
-  waistEntries: _waistEntries,
-  goals,
+  weightEntries = [],
+  waistEntries: _waistEntries = [],
+  goals = [],
   profile = null,
   heightInches = null,
   completedWorkoutCount,
@@ -272,28 +273,14 @@ export function BodyProgressSection({
   // MetricTrendSeries only has `points` (not `values`). Convert lbs → display unit
   // for the chart when the athlete uses kg.
   const chartSeries = useMemo((): MetricTrendSeries => {
-    const points = activeSeriesLbs.points ?? [];
-    if (selectedMetric !== "weight" || weightUnit === "lb") {
+    if (selectedMetric !== "weight") {
       return {
-        points,
-        current: activeSeriesLbs.current ?? null,
-        delta30d: activeSeriesLbs.delta30d ?? null,
+        points: activeSeriesLbs?.points ?? [],
+        current: activeSeriesLbs?.current ?? null,
+        delta30d: activeSeriesLbs?.delta30d ?? null,
       };
     }
-    return {
-      points: points.map((point) => ({
-        ...point,
-        value: displayWeightFromLbs(point.value, weightUnit),
-      })),
-      current:
-        activeSeriesLbs.current == null
-          ? null
-          : displayWeightFromLbs(activeSeriesLbs.current, weightUnit),
-      delta30d:
-        activeSeriesLbs.delta30d == null
-          ? null
-          : displayWeightFromLbs(activeSeriesLbs.delta30d, weightUnit),
-    };
+    return toDisplayWeightSeries(activeSeriesLbs, weightUnit);
   }, [activeSeriesLbs, selectedMetric, weightUnit]);
 
   const goalProgress = buildGoalProgress(

@@ -1344,14 +1344,46 @@ def apply_subscription_community_invite_discount(subscription_id: str) -> Dict[s
 
 
 def end_subscription_trial_now(subscription_id: str) -> Dict[str, Any]:
-    """End a trialing subscription immediately — Stripe invoices the first $100."""
+    """End a trialing subscription immediately — Stripe invoices the first period.
+
+    Uses ``payment_behavior=error_if_incomplete`` so a declined card raises
+    synchronously (HTTP 402 / CardError) instead of returning success while the
+    invoice fails asynchronously — which left Growth counting false "charged".
+    """
     stripe = _stripe()
-    return stripe.Subscription.modify(
+    sub = stripe.Subscription.modify(
         subscription_id,
         trial_end="now",
         cancel_at_period_end=False,
         cancel_at="",
+        payment_behavior="error_if_incomplete",
+        expand=["latest_invoice.payment_intent"],
     )
+    to_dict = getattr(sub, "to_dict", None)
+    if callable(to_dict):
+        return to_dict()
+    if isinstance(sub, dict):
+        return sub
+    return dict(sub)
+
+
+def subscription_launch_charge_succeeded(sub: Optional[Mapping[str, Any]]) -> bool:
+    """True when ending a trial (or recreating) actually collected payment."""
+    if not sub:
+        return False
+    status = str(sub.get("status") or "").strip()
+    if status == "active":
+        return True
+    # Some API versions leave status briefly incomplete while PI succeeds.
+    latest = sub.get("latest_invoice")
+    if isinstance(latest, Mapping):
+        inv_status = str(latest.get("status") or "").strip()
+        if inv_status == "paid":
+            return True
+        pi = latest.get("payment_intent")
+        if isinstance(pi, Mapping) and str(pi.get("status") or "") == "succeeded":
+            return True
+    return False
 
 
 # ─── Customer payment history (coach lead profile) ───────────────────────
@@ -1437,6 +1469,7 @@ def list_customer_payment_history(
                     "status": status,
                     "created_at": _iso_from_unix(inv.get("created")),
                     "description": desc or None,
+                    "failure_message": None,
                     "hosted_invoice_url": inv.get("hosted_invoice_url") or None,
                     "receipt_url": None,
                     "subscription_id": _stripe_resource_id(inv.get("subscription")),
@@ -1459,6 +1492,13 @@ def list_customer_payment_history(
                 inv_ref = _stripe_resource_id(ch.get("invoice"))
                 if inv_ref and inv_ref in invoice_ids:
                     continue
+                outcome = ch.get("outcome") if isinstance(ch.get("outcome"), dict) else {}
+                failure_message = (
+                    (ch.get("failure_message") or "").strip()
+                    or (outcome.get("seller_message") or "").strip()
+                    or (outcome.get("reason") or "").strip()
+                    or None
+                )
                 items.append(
                     {
                         "id": ch_id,
@@ -1468,6 +1508,7 @@ def list_customer_payment_history(
                         "status": str(ch.get("status") or "").strip() or "unknown",
                         "created_at": _iso_from_unix(ch.get("created")),
                         "description": (ch.get("description") or "").strip() or None,
+                        "failure_message": failure_message,
                         "hosted_invoice_url": None,
                         "receipt_url": ch.get("receipt_url") or None,
                         "subscription_id": None,

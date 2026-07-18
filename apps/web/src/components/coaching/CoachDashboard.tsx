@@ -15,6 +15,7 @@ import {
   Check,
   Clock,
   Copy,
+  CreditCard,
   Info,
   LogOut,
   Mail,
@@ -38,6 +39,7 @@ import {
   CoachingApiError,
   clearCoachToken,
   coachLogin,
+  chargePresaleLaunch,
   fetchClientDeepDive,
   getCreatorBrain,
   fetchCohort,
@@ -52,7 +54,14 @@ import {
   type CohortLead,
   type CohortOverview,
   type LeadPaymentHistoryItem,
+  type PresaleCardRepairLink,
 } from "@/lib/coachingApi";
+import {
+  canLaunchSms,
+  launchSmsHref,
+  leadHasCardOnFile,
+  leadPaymentOnHold,
+} from "@/lib/coaching2on1Launch";
 import { CoachOnboarding } from "./CoachOnboarding";
 import { LaunchCalendarPanel } from "./LaunchCalendarPanel";
 import { CoachDashboardShell } from "./dashboard/CoachDashboardShell";
@@ -1057,6 +1066,12 @@ export function CoachDashboard() {
           <LeadProfileScreen
             lead={selectedLead}
             onBack={() => setSelectedLead(null)}
+            onRefreshLead={async () => {
+              const next = await fetchCohort({ leads_only: true });
+              setOverview(next);
+              const updated = (next.leads || []).find((l) => l.id === selectedLead.id);
+              if (updated) setSelectedLead(updated);
+            }}
             onDeleted={(leadId) => {
               setSelectedLead(null);
               setOverview((prev) => {
@@ -1381,10 +1396,12 @@ function LeadProfileScreen({
   lead,
   onBack,
   onDeleted,
+  onRefreshLead,
 }: {
   lead: CohortLead;
   onBack: () => void;
   onDeleted?: (leadId: string) => void;
+  onRefreshLead?: () => void | Promise<void>;
 }) {
   const name = leadLabel(lead);
   const pipeline = (lead.pipeline_status || "").trim();
@@ -1414,6 +1431,12 @@ function LeadProfileScreen({
     { label: "Android link clicked", when: lead.android_clicked_at },
   ].filter((row) => Boolean(row.when));
   const quizRows = formatPresaleAudienceQuizRows(lead.audience_quiz);
+  const canCharge =
+    !lead.launch_paid_at &&
+    (leadPaymentOnHold(lead) ||
+      (lead.kind === "presale"
+        ? Boolean(lead.launch_subscription_id && lead.card_saved_at)
+        : leadHasCardOnFile(lead)));
   const [deleting, setDeleting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -1421,6 +1444,11 @@ function LeadProfileScreen({
   const [paymentsNote, setPaymentsNote] = useState<string | null>(null);
   const [paymentsError, setPaymentsError] = useState<string | null>(null);
   const [paymentsLoading, setPaymentsLoading] = useState(true);
+  const [paymentsTick, setPaymentsTick] = useState(0);
+  const [charging, setCharging] = useState(false);
+  const [chargeError, setChargeError] = useState<string | null>(null);
+  const [chargeNote, setChargeNote] = useState<string | null>(null);
+  const [cardLinks, setCardLinks] = useState<PresaleCardRepairLink[]>([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1450,7 +1478,55 @@ function LeadProfileScreen({
     return () => {
       cancelled = true;
     };
-  }, [lead.id]);
+  }, [lead.id, paymentsTick]);
+
+  const handleCharge = async () => {
+    if (!canCharge || charging) return;
+    if (
+      !window.confirm(
+        `Charge ${name} now? If their card declines, you'll get a re-save link to text them.`,
+      )
+    ) {
+      return;
+    }
+    setCharging(true);
+    setChargeError(null);
+    setChargeNote(null);
+    setCardLinks([]);
+    try {
+      const result = await chargePresaleLaunch({
+        dryRun: false,
+        limit: 1,
+        leadId: lead.id,
+      });
+      const charged = result.charged ?? 0;
+      const declined = result.card_declined ?? 0;
+      const links = (result.card_links ?? []).filter((l) => Boolean(l.url));
+      setCardLinks(links);
+      const parts = [
+        charged > 0 ? "Charged" : null,
+        declined > 0 ? "Card declined" : null,
+        (result.failed ?? 0) > 0 ? "Charge failed" : null,
+        links.length > 0 ? `${links.length} card re-save link` : null,
+      ].filter(Boolean);
+      setChargeNote(parts.length ? `${parts.join(" · ")}.` : result.note || "Done.");
+      if (result.errors?.length && charged <= 0) {
+        setChargeError(result.errors.slice(0, 2).join(" · "));
+      }
+      setPaymentsTick((n) => n + 1);
+      await onRefreshLead?.();
+    } catch (e) {
+      setChargeError(
+        e instanceof CoachingApiError
+          ? e.message
+          : e instanceof Error
+            ? e.message
+            : "Charge failed.",
+      );
+    } finally {
+      setCharging(false);
+    }
+  };
 
   const removeLead = async () => {
     if (!canDelete || deleting) return;
@@ -1484,45 +1560,118 @@ function LeadProfileScreen({
         >
           ← Back to overview
         </button>
-        {canDelete ? (
-          confirmDelete ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs text-text-muted">Remove from waitlist?</span>
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={() => void removeLead()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-red-500/15 px-3 py-1.5 text-xs font-semibold text-red-300 transition hover:bg-red-500/25 disabled:opacity-50"
-              >
-                <Trash2 size={14} />
-                {deleting ? "Deleting…" : "Yes, delete"}
-              </button>
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={() => setConfirmDelete(false)}
-                className="rounded-lg border border-border-soft px-3 py-1.5 text-xs font-medium text-text-secondary hover:text-text-primary disabled:opacity-50"
-              >
-                Cancel
-              </button>
-            </div>
-          ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          {canCharge ? (
             <button
               type="button"
-              onClick={() => setConfirmDelete(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-border-soft px-3 py-1.5 text-xs font-medium text-text-secondary transition hover:border-red-500/40 hover:text-red-300"
+              disabled={charging}
+              onClick={() => void handleCharge()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-orange-500 px-3 py-1.5 text-xs font-bold text-black transition hover:bg-orange-400 disabled:opacity-50"
             >
-              <Trash2 size={14} />
-              Delete lead
+              <CreditCard size={14} />
+              {charging ? "Charging…" : "Charge now"}
             </button>
-          )
-        ) : null}
+          ) : null}
+          {canDelete ? (
+            confirmDelete ? (
+              <>
+                <span className="text-xs text-text-muted">Remove from waitlist?</span>
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => void removeLead()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-red-500/15 px-3 py-1.5 text-xs font-semibold text-red-300 transition hover:bg-red-500/25 disabled:opacity-50"
+                >
+                  <Trash2 size={14} />
+                  {deleting ? "Deleting…" : "Yes, delete"}
+                </button>
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => setConfirmDelete(false)}
+                  className="rounded-lg border border-border-soft px-3 py-1.5 text-xs font-medium text-text-secondary hover:text-text-primary disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border-soft px-3 py-1.5 text-xs font-medium text-text-secondary transition hover:border-red-500/40 hover:text-red-300"
+              >
+                <Trash2 size={14} />
+                Delete lead
+              </button>
+            )
+          ) : null}
+        </div>
       </div>
 
       {deleteError ? (
         <p className="mb-4 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
           {deleteError}
         </p>
+      ) : null}
+      {chargeError ? (
+        <p className="mb-4 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
+          {chargeError}
+        </p>
+      ) : null}
+      {chargeNote ? (
+        <p className="mb-4 rounded-lg border border-border-soft bg-surface-muted/40 px-3 py-2 text-sm text-text-secondary">
+          {chargeNote}
+        </p>
+      ) : null}
+      {cardLinks.length > 0 ? (
+        <div className="mb-4 rounded-xl border border-border-soft bg-surface p-4">
+          <p className="mb-1 text-sm font-semibold text-text-primary">
+            Re-save card link
+          </p>
+          <p className="mb-3 text-xs text-text-muted">
+            Their card declined. Text this link - they enter a new card ($0) and get charged right away.
+          </p>
+          <ul className="flex flex-col gap-2">
+            {cardLinks.map((link) => {
+              const sms = canLaunchSms(link.phone)
+                ? launchSmsHref(
+                    link.phone,
+                    name,
+                    `hey, your card didn't go through for coaching. tap here to update it and lock your spot:\n\n${link.url}`,
+                  )
+                : null;
+              return (
+                <li
+                  key={`${link.entitlement_id}-${link.url}`}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-surface-muted/40 px-3 py-2"
+                >
+                  <span className="min-w-0 truncate text-xs text-text-secondary">
+                    {link.url}
+                  </span>
+                  <div className="flex shrink-0 gap-1.5">
+                    {sms ? (
+                      <a
+                        href={sms}
+                        className="rounded-md bg-orange-500 px-2.5 py-1 text-xs font-bold text-black no-underline"
+                      >
+                        Text link
+                      </a>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="rounded-md border border-border-soft px-2.5 py-1 text-xs font-semibold text-text-secondary"
+                      onClick={() => {
+                        if (link.url) void navigator.clipboard.writeText(link.url);
+                      }}
+                    >
+                      Copy
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       ) : null}
 
       <div className="overflow-hidden rounded-2xl border border-border-soft bg-surface">
@@ -1816,6 +1965,9 @@ function LeadPaymentsCard({
                     {row.description?.trim() || when || row.id}
                     {row.description?.trim() && when ? ` · ${when}` : null}
                   </p>
+                  {row.failure_message ? (
+                    <p className="mt-1 text-xs text-red-300/90">{row.failure_message}</p>
+                  ) : null}
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   <span

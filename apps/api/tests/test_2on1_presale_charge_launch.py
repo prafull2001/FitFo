@@ -201,7 +201,7 @@ def test_charge_launch_end_trial():
         return_value={"id": "sub_trialing"},
     ) as reactivate, patch(
         "app.services.stripe_billing.end_subscription_trial_now",
-        return_value={"id": "sub_trialing"},
+        return_value={"id": "sub_trialing", "status": "active"},
     ) as end_trial:
         from app.services.coaching_public import charge_2on1_presale_launch_subscriptions
 
@@ -211,6 +211,53 @@ def test_charge_launch_end_trial():
     assert result["reactivated"] == 1
     reactivate.assert_called_once_with("sub_trialing")
     end_trial.assert_called_once_with("sub_trialing")
+
+
+def test_charge_launch_trial_decline_mints_card_repair_link():
+    rows = [
+        {
+            "id": "lead-raian",
+            "phone": "+447561008579",
+            "email": "raian@test.com",
+            "name": "Raian",
+            "source": "jacob-and-nuno",
+            "stripe_customer_id": "cus_raian",
+            "launch_subscription_id": "sub_trialing",
+            "launch_paid_at": None,
+            "card_saved_at": "2026-06-29T00:00:00+00:00",
+        },
+    ]
+
+    trialing_sub = {"status": "trialing", "cancel_at_period_end": False}
+
+    with patch.dict(
+        os.environ,
+        {"COACHING_STRIPE_SECRET_KEY": "sk_test_x"},
+        clear=False,
+    ), patch(
+        "app.services.coaching_public.get_coaching_supabase",
+        return_value=_FakeSupabase(rows),
+    ), patch(
+        "app.services.stripe_billing.retrieve_subscription",
+        return_value=trialing_sub,
+    ), patch(
+        "app.services.stripe_billing.end_subscription_trial_now",
+        side_effect=Exception("Your card was declined."),
+    ), patch(
+        "app.services.stripe_billing.create_customer_card_setup_session",
+        return_value="https://checkout.stripe.test/repair",
+    ) as mint:
+        from app.services.coaching_public import charge_2on1_presale_launch_subscriptions
+
+        result = charge_2on1_presale_launch_subscriptions(
+            limit=500, dry_run=False, lead_id="lead-raian"
+        )
+
+    assert result["charged"] == 0
+    assert (result["card_declined"] + result["failed"]) == 1
+    assert result["card_links"]
+    assert result["card_links"][0]["url"] == "https://checkout.stripe.test/repair"
+    mint.assert_called_once()
 
 
 def test_create_2on1_presale_subscription_uses_price_id():
@@ -290,7 +337,7 @@ def test_charge_launch_repairs_json_stripe_customer_id():
         return_value=trialing_sub,
     ), patch(
         "app.services.stripe_billing.end_subscription_trial_now",
-        return_value={"id": "sub_trialing"},
+        return_value={"id": "sub_trialing", "status": "active"},
     ) as end_trial:
         from app.services.coaching_public import charge_2on1_presale_launch_subscriptions
 
@@ -340,7 +387,7 @@ def test_charge_launch_filters_to_single_lead_id():
         return_value=trialing_sub,
     ), patch(
         "app.services.stripe_billing.end_subscription_trial_now",
-        return_value={"id": "sub_keep"},
+        return_value={"id": "sub_keep", "status": "active"},
     ) as end_trial:
         from app.services.coaching_public import charge_2on1_presale_launch_subscriptions
 

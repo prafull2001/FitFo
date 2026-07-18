@@ -4,6 +4,7 @@ import type {
   BodyWaistEntryRecord,
   BodyWeightEntryRecord,
 } from "../types";
+import { lbsToKg, type WeightUnit } from "./measurementUnits";
 
 export const BODY_MEASUREMENT_CHECKIN_INTERVAL = 15;
 
@@ -79,7 +80,7 @@ function deltaOverDays(points: MetricTrendPoint[], days: number): number | null 
 }
 
 export function buildWeightTrendSeries(
-  entries: BodyWeightEntryRecord[],
+  entries: BodyWeightEntryRecord[] | null | undefined,
 ): MetricTrendSeries {
   const points = sortByRecordedAt(entries).map((entry) => ({
     recordedAt: entry.recorded_at,
@@ -90,6 +91,32 @@ export function buildWeightTrendSeries(
     points,
     current,
     delta30d: deltaOverDays(points, 30),
+  };
+}
+
+/**
+ * Convert a lbs-based weight series into the athlete's display unit.
+ * MetricTrendSeries only has `points` — never read a non-existent `values` field
+ * (that crashed kg users on Body Progress in 3.0.6).
+ */
+export function toDisplayWeightSeries(
+  series: MetricTrendSeries | null | undefined,
+  unit: WeightUnit,
+): MetricTrendSeries {
+  const points = series?.points ?? [];
+  const current = series?.current ?? null;
+  const delta30d = series?.delta30d ?? null;
+  if (unit === "lb") {
+    return { points, current, delta30d };
+  }
+  const toDisplay = (lbs: number) => Number(lbsToKg(lbs).toFixed(1));
+  return {
+    points: points.map((point) => ({
+      ...point,
+      value: toDisplay(point.value),
+    })),
+    current: current == null ? null : toDisplay(current),
+    delta30d: delta30d == null ? null : toDisplay(delta30d),
   };
 }
 
@@ -109,7 +136,7 @@ export function buildWaistTrendSeries(
 }
 
 export function buildBmiTrendSeries(
-  weightEntries: BodyWeightEntryRecord[],
+  weightEntries: BodyWeightEntryRecord[] | null | undefined,
   heightInches: number | null | undefined,
 ): MetricTrendSeries {
   if (!heightInches || heightInches <= 0) {

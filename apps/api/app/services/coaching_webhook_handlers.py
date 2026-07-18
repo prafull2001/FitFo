@@ -1180,6 +1180,14 @@ def handle_stripe_event(event: Mapping[str, Any]) -> None:
                         obj.get("subscription")
                     ),
                 )
+        elif (
+            str(metadata.get("repair_card")) == "true"
+            and str(metadata.get("2on1_presale")) == "true"
+        ):
+            from app.services import coaching_public
+
+            # Re-collect card for 2:1 leads whose launch charge declined, then charge.
+            coaching_public.fulfill_2on1_presale_card_repair(obj)
         elif str(metadata.get("2on1_presale")) == "true":
             from app.services import coaching_public
 

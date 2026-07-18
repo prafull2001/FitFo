@@ -1666,6 +1666,8 @@ export interface LeadPaymentHistoryItem {
   status: string;
   created_at: string | null;
   description?: string | null;
+  /** Stripe decline / seller message when status is failed. */
+  failure_message?: string | null;
   hosted_invoice_url?: string | null;
   receipt_url?: string | null;
   subscription_id?: string | null;
