@@ -3,12 +3,47 @@
 import { useCallback, useState } from "react";
 import { CreditCard, MessageSquare } from "lucide-react";
 
-import type { CohortLead, CohortOverview } from "@/lib/coachingApi";
+import type {
+  CohortLead,
+  CohortOverview,
+  PresaleCardRepairLink,
+} from "@/lib/coachingApi";
 import { chargePresaleLaunch } from "@/lib/coachingApi";
-import { leadHasCardOnFile, leadPaymentOnHold } from "@/lib/coaching2on1Launch";
+import {
+  canLaunchSms,
+  launchSmsHref,
+  leadHasCardOnFile,
+  leadPaymentOnHold,
+} from "@/lib/coaching2on1Launch";
+import { SITE_URL } from "@/lib/siteUrls";
 
 import { DiscountLinksPanel } from "./DiscountLinksPanel";
 import { DASHBOARD } from "./dashboardTheme";
+
+function firstName(name: string | null | undefined): string {
+  return (name || "").trim().split(/\s+/)[0] || "";
+}
+
+function storefrontBuyUrl(handle: string | null | undefined): string {
+  const clean = (handle || "").trim().replace(/^@/, "").toLowerCase();
+  const origin = SITE_URL.replace(/\/$/, "");
+  return clean ? `${origin}/${clean}` : origin;
+}
+
+/** Prefill SMS — card didn't save; buy/re-save link for Growth outreach. */
+function buyNowSmsBody(
+  name: string | null | undefined,
+  coachName: string,
+  handle: string | null | undefined,
+  repairUrl?: string | null,
+): string {
+  const first = firstName(name).toLowerCase() || "there";
+  const label = coachName.trim() || "my";
+  const url = (repairUrl || "").trim() || storefrontBuyUrl(handle);
+  return (
+    `hey ${first}, your card didn't go down for ${label}'s coaching. tap here to lock your spot now:\n\n${url}`
+  );
+}
 
 function leadLabel(l: CohortLead): string {
   return l.name?.trim() || l.phone?.trim() || "Unknown";
@@ -184,6 +219,8 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
   const leads = overview.leads ?? [];
   const coach = overview.coach;
   const coachName = (coach.brand_name as string) || (coach.name as string) || "your page";
+  const coachHandle =
+    typeof coach.handle === "string" ? coach.handle : null;
   const launchAt =
     typeof coach.launch_at === "string" ? coach.launch_at : null;
   const unpaidCount = leads.filter(leadUnpaidWithCard).length;
@@ -194,33 +231,62 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
   const [chargeBusy, setChargeBusy] = useState(false);
   const [chargeError, setChargeError] = useState<string | null>(null);
   const [chargeNote, setChargeNote] = useState<string | null>(null);
+  const [cardLinks, setCardLinks] = useState<PresaleCardRepairLink[]>([]);
 
   const handleChargeAll = useCallback(async () => {
     if (chargeBusy || unpaidCount === 0) return;
     setChargeError(null);
     setChargeNote(null);
+    setCardLinks([]);
     setChargeBusy(true);
     try {
       const preview = await chargePresaleLaunch({ dryRun: true, limit: 500 });
       const toCharge = preview.charged ?? preview.expected_charged ?? 0;
       const alreadyPaid = preview.already_paid ?? 0;
-      if (toCharge <= 0 && alreadyPaid <= 0) {
+      const missingCards = preview.no_payment_method ?? 0;
+      if (toCharge <= 0 && alreadyPaid <= 0 && missingCards <= 0) {
         setChargeNote("No unpaid card-on-file leads ready to charge.");
         return;
       }
       const when = chargeDateLabel ? ` (scheduled ${chargeDateLabel})` : "";
-      const body =
-        alreadyPaid > 0
-          ? `Charge ${toCharge} unpaid lead${toCharge === 1 ? "" : "s"} at ${priceLabel}/mo now${when}. ${alreadyPaid} already paid in Stripe will be synced. This cannot be undone.`
-          : `Charge ${toCharge} unpaid lead${toCharge === 1 ? "" : "s"} at ${priceLabel}/mo now${when}. This cannot be undone.`;
+      let body: string;
+      if (toCharge > 0) {
+        body =
+          alreadyPaid > 0
+            ? `Charge ${toCharge} unpaid lead${toCharge === 1 ? "" : "s"} at ${priceLabel}/mo now${when}. ${alreadyPaid} already paid in Stripe will be synced.`
+            : `Charge ${toCharge} unpaid lead${toCharge === 1 ? "" : "s"} at ${priceLabel}/mo now${when}.`;
+        if (missingCards > 0) {
+          body += ` ${missingCards} need a new card link (deposit didn’t save their card).`;
+        }
+        body += " This cannot be undone.";
+      } else {
+        body = `${missingCards} buyer${missingCards === 1 ? "" : "s"} paid the deposit but Stripe never saved their card. Generate re-save links for you to text them? They save a card ($0) and get charged immediately.`;
+      }
       if (!window.confirm(body)) return;
 
       const result = await chargePresaleLaunch({ dryRun: false, limit: 500 });
-      const charged = result.expected_charged ?? result.charged ?? toCharge;
+      const charged = result.charged ?? result.expected_charged ?? toCharge;
+      const declined = result.card_declined ?? 0;
+      const failed = result.failed ?? 0;
+      const noPm = result.no_payment_method ?? 0;
+      const emailed = result.emails_sent ?? 0;
+      const links = (result.card_links ?? []).filter((l) => Boolean(l.url));
+      setCardLinks(links);
+      const parts = [
+        charged > 0 ? `Charged ${charged}` : null,
+        declined > 0 ? `${declined} declined` : null,
+        failed > 0 ? `${failed} failed` : null,
+        noPm > 0 ? `${noPm} need card link` : null,
+        emailed > 0 ? `emailed ${emailed}` : null,
+      ].filter(Boolean);
       setChargeNote(
-        result.note ||
-          `Charging ${charged} lead${charged === 1 ? "" : "s"} — refresh in a moment to see Paid.`,
+        parts.length
+          ? `${parts.join(" · ")}.${links.length ? " Copy links below and text anyone who didn't get email." : " Refresh to see Paid."}`
+          : result.note || "Done.",
       );
+      if (result.errors?.length && links.length === 0) {
+        setChargeError(result.errors.slice(0, 3).join(" · "));
+      }
       await onRefresh?.();
     } catch (err) {
       setChargeError(err instanceof Error ? err.message : "Charge failed.");
@@ -272,6 +338,62 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
         </p>
       ) : null}
 
+      {cardLinks.length > 0 ? (
+        <div
+          className="mb-3.5 rounded-xl border px-4 py-3"
+          style={{ borderColor: DASHBOARD.border, background: DASHBOARD.card }}
+        >
+          <p className="mb-2 text-[13px] font-bold" style={{ color: DASHBOARD.text }}>
+            Re-save card links ({cardLinks.length})
+          </p>
+          <p className="mb-3 text-[12px]" style={{ color: DASHBOARD.textMuted }}>
+            Text each person this link. They enter a card ($0) and get charged your monthly rate right away.
+          </p>
+          <ul className="flex flex-col gap-2">
+            {cardLinks.map((link) => {
+              const label =
+                link.phone?.trim() || link.email?.trim() || link.entitlement_id || "Buyer";
+              const repairBody = buyNowSmsBody(null, coachName, coachHandle, link.url);
+              const sms = canLaunchSms(link.phone)
+                ? launchSmsHref(link.phone, null, repairBody)
+                : null;
+              return (
+                <li
+                  key={`${link.entitlement_id}-${link.url}`}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2"
+                  style={{ background: DASHBOARD.cardAlt }}
+                >
+                  <span className="min-w-0 truncate text-[13px]" style={{ color: DASHBOARD.text }}>
+                    {label}
+                  </span>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {sms ? (
+                      <a
+                        href={sms}
+                        className="rounded-md px-2.5 py-1 text-[12px] font-bold no-underline"
+                        style={{ background: DASHBOARD.accent, color: "#000" }}
+                      >
+                        Text
+                      </a>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="rounded-md px-2.5 py-1 text-[12px] font-bold"
+                      style={{ background: DASHBOARD.elevated, color: DASHBOARD.text }}
+                      onClick={() => {
+                        if (link.url) void navigator.clipboard.writeText(link.url);
+                      }}
+                    >
+                      Copy link
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
+
       <div
         className="mb-3.5 grid grid-cols-2 items-stretch gap-px overflow-hidden rounded-xl border sm:grid-cols-4"
         style={{ borderColor: DASHBOARD.border, background: DASHBOARD.border }}
@@ -315,6 +437,16 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
             const billing = billingMeta(lead);
             const dateLine = billingDateLine(lead, launchAt);
             const phone = lead.phone?.trim();
+            const repairUrl =
+              cardLinks.find(
+                (l) =>
+                  l.url &&
+                  phone &&
+                  l.phone &&
+                  l.phone.replace(/\D/g, "").endsWith(phone.replace(/\D/g, "").slice(-10)),
+              )?.url ?? null;
+            const smsBody = buyNowSmsBody(lead.name, coachName, coachHandle, repairUrl);
+            const sms = canLaunchSms(phone) ? launchSmsHref(phone, lead.name, smsBody) : null;
             return (
               <div
                 key={lead.id}
@@ -365,10 +497,13 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
                 >
                   {status.label}
                 </span>
-                {phone ? (
+                {sms ? (
                   <a
-                    href={`sms:${phone}`}
-                    onClick={(e) => e.stopPropagation()}
+                    href={sms}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void navigator.clipboard.writeText(smsBody).catch(() => undefined);
+                    }}
                     className="inline-flex h-7 items-center justify-self-end gap-1.5 rounded-lg px-3 text-[12px] font-bold"
                     style={{ background: DASHBOARD.accentMutedBg, color: DASHBOARD.accentSoft }}
                   >

@@ -347,7 +347,7 @@ def ensure_presale_reserve_subscription(session: Mapping[str, Any]) -> Optional[
     customer_id = stripe_billing.normalize_stripe_customer_id(session.get("customer"))
     trial_end_raw = metadata.get("trial_end")
     amount_raw = metadata.get("reserve_amount_cents")
-    if not (customer_id and trial_end_raw and amount_raw):
+    if not (customer_id and amount_raw):
         _LOG.warning(
             "presale reserve missing billing fields session=%s customer=%s",
             session.get("id"),
@@ -355,11 +355,43 @@ def ensure_presale_reserve_subscription(session: Mapping[str, Any]) -> Optional[
         )
         return None
 
+    # Stripe rejects trial_end in the past (and under ~48h). If launch already
+    # passed — or metadata is stale on a webhook retry — charge immediately so
+    # the buyer is not left with a card on file and no subscription.
+    trial_end: Optional[int] = None
+    if trial_end_raw not in (None, ""):
+        try:
+            trial_end = int(trial_end_raw)
+        except (TypeError, ValueError):
+            trial_end = None
+    if trial_end is not None:
+        now_ts = int(datetime.now(timezone.utc).timestamp())
+        if trial_end <= now_ts:
+            trial_end = None
+        else:
+            floor_ts = now_ts + 50 * 3600
+            trial_end = max(trial_end, floor_ts)
+
+    session_id = str(session.get("id") or "")
+    pm_id = stripe_billing.ensure_customer_default_payment_method(
+        customer_id,
+        checkout_session_id=session_id,
+    )
+    if not pm_id:
+        _LOG.error(
+            "presale reserve has customer but no reusable card session=%s "
+            "customer=%s deposit=%s — buyer must re-save card before launch charge",
+            session_id,
+            customer_id,
+            metadata.get("deposit_cents"),
+        )
+        return None
+
     try:
         return stripe_billing.create_presale_reserve_subscription(
             customer_id=customer_id,
-            checkout_session_id=str(session.get("id") or ""),
-            trial_end=int(trial_end_raw),
+            checkout_session_id=session_id,
+            trial_end=trial_end,
             amount_cents=int(amount_raw),
             currency=str(metadata.get("reserve_currency") or "usd"),
             billing_interval=str(metadata.get("reserve_interval") or "month"),
@@ -929,6 +961,11 @@ def handle_stripe_event(event: Mapping[str, Any]) -> None:
             from app.services import coaching_public
 
             coaching_public.fulfill_2on1_presale_card_saved(obj)
+        elif str(metadata.get("repair_card")) == "true":
+            from app.services import coaching_public
+
+            # Re-collect card for deposit buyers missing a reusable PM, then charge.
+            coaching_public.fulfill_solo_presale_card_repair(obj)
         elif obj.get("payment_status") in ("paid", "no_payment_required"):
             _grant_from_session(obj)
     elif event_type in ("customer.subscription.updated", "customer.subscription.deleted"):

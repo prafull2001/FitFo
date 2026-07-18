@@ -488,6 +488,7 @@ export function ProgramsPanel({
   const [lastSaveMode, setLastSaveMode] = useState<"update" | "assign" | "library" | null>(
     null,
   );
+  const [homeNotice, setHomeNotice] = useState<string | null>(null);
 
   const [saving, setSaving] = useState(false);
   const [savingPhase, setSavingPhase] = useState<string | null>(null);
@@ -542,25 +543,27 @@ export function ProgramsPanel({
     void loadLibrary();
   }, []);
 
-  const loadReviews = async () => {
-    setReviewsLoading(true);
+  const loadReviews = async (opts?: { quiet?: boolean }) => {
+    // Background polls must not flip reviewsLoading — that retriggers the
+    // initial-review effect and keeps re-opening the editor.
+    if (!opts?.quiet) setReviewsLoading(true);
     try {
       const data = await listPlanReviews();
       setReviews(data.reviews);
     } catch {
       // Non-fatal: queue stays empty if this request fails.
     } finally {
-      setReviewsLoading(false);
+      if (!opts?.quiet) setReviewsLoading(false);
     }
   };
 
   useEffect(() => {
     void loadReviews();
     const id = window.setInterval(() => {
-      void loadReviews();
+      void loadReviews({ quiet: true });
     }, 20_000);
     const onFocus = () => {
-      void loadReviews();
+      void loadReviews({ quiet: true });
     };
     window.addEventListener("focus", onFocus);
     return () => {
@@ -632,20 +635,31 @@ export function ProgramsPanel({
     setError(null);
   };
 
+  const handledInitialClientRef = useRef<string | null>(null);
+  const autoSelectedSoleClientRef = useRef(false);
+
   useEffect(() => {
     const id = initialClientId?.trim();
     if (id) {
+      if (handledInitialClientRef.current === id) return;
       const client = clients.find((c) => c.id === id);
       if (!client) return;
-      lastLoadedClientRef.current = null;
-      void selectClient(client).finally(() => onInitialClientHandled?.());
+      handledInitialClientRef.current = id;
+      // Clear the deep-link prop immediately so roster refreshes can't re-open.
+      onInitialClientHandled?.();
+      void selectClient(client);
       return;
     }
+    handledInitialClientRef.current = null;
+    // Prefill the sole-client target once for filters — never auto-open the
+    // editor (that was re-opening Brief/Edit after every save).
+    if (autoSelectedSoleClientRef.current) return;
     const autoId = clients.length === 1 ? clients[0]?.id : null;
-    if (!autoId || lastLoadedClientRef.current === autoId) return;
-    const client = clients.find((c) => c.id === autoId);
-    if (!client) return;
-    void selectClient(client);
+    if (!autoId) return;
+    autoSelectedSoleClientRef.current = true;
+    lastLoadedClientRef.current = autoId;
+    setProgramTarget("client");
+    setSelectedClientId(autoId);
   }, [initialClientId, clients, onInitialClientHandled]);
 
   const mutate = (fn: (d: Draft) => void) => {
@@ -747,6 +761,10 @@ export function ProgramsPanel({
       const detail = await fetchPlanReview(jobId);
       setReviewingJobId(jobId);
       setReviewClientName(detail.client_name?.trim() || null);
+      if (detail.client_id) {
+        lastLoadedClientRef.current = detail.client_id;
+        autoSelectedSoleClientRef.current = true;
+      }
       setReviewProgramLogic(detail.program_logic ?? null);
       setReviewClientContext(detail.client_context ?? null);
       setNutritionMarkdown(detail.nutrition_markdown ?? "");
@@ -828,6 +846,43 @@ export function ProgramsPanel({
     setNutritionDocument(null);
   };
 
+  /** Leave the editor and show the Plans list — never auto-reopen Edit. */
+  const returnToPlansHome = () => {
+    setShowScratch(false);
+    setReviewingJobId(null);
+    clearNutritionEditorState();
+    setEditorTab("workout");
+    setBrief(emptyBrief());
+    setDraft({ id: null, name: "", description: "", weeks: [] });
+    setGenWarnings([]);
+    setBulkResult(null);
+    setLastSaveMode(null);
+    setStep("start");
+    setError(null);
+    setClientDeep(null);
+    setProgramNotes([]);
+    setReviewClientName(null);
+    setReviewProgramLogic(null);
+    setReviewClientContext(null);
+    // Block the sole-client effect from calling selectClient → build again.
+    autoSelectedSoleClientRef.current = true;
+    if (clients.length === 1) {
+      const soleId = clients[0].id;
+      setProgramTarget("client");
+      setSelectedClientId(soleId);
+      lastLoadedClientRef.current = soleId;
+    } else {
+      setProgramTarget("community");
+      setSelectedClientId(null);
+      lastLoadedClientRef.current = null;
+    }
+  };
+
+  const resetFlow = () => {
+    setHomeNotice(null);
+    returnToPlansHome();
+  };
+
   const refreshPlanReviewNutrition = async () => {
     if (!reviewingJobId) return;
     try {
@@ -865,53 +920,6 @@ export function ProgramsPanel({
     }, 3000);
     return () => window.clearInterval(id);
   }, [reviewingJobId, mealPlanDirty, selectedClientId, reviewClientName, clients]);
-
-  const openReviewRef = useRef(openReview);
-  openReviewRef.current = openReview;
-  const handledInitialReviewRef = useRef<string | null>(null);
-
-  useEffect(() => {
-    const clientId = initialReviewClientId?.trim();
-    if (!clientId) {
-      handledInitialReviewRef.current = null;
-      return;
-    }
-    if (handledInitialReviewRef.current === clientId) {
-      return;
-    }
-    if (reviewsLoading || libraryLoading) {
-      return;
-    }
-
-    const review = reviews.find((row) => row.client_id === clientId);
-    handledInitialReviewRef.current = clientId;
-    if (review) {
-      void openReviewRef.current(review.job_id).finally(() => onInitialReviewHandled?.());
-      return;
-    }
-    // No pending review — open their latest saved program so Update program
-    // still lands in the editor instead of a dead-end Plans home screen.
-    const section = library?.clients.find((row) => row.client_id === clientId);
-    const programId = section?.programs?.[0]?.id;
-    if (programId) {
-      void openLibraryProgram(programId).finally(() => onInitialReviewHandled?.());
-      return;
-    }
-    const client = clients.find((c) => c.id === clientId);
-    if (client) {
-      void selectClient(client).finally(() => onInitialReviewHandled?.());
-      return;
-    }
-    onInitialReviewHandled?.();
-  }, [
-    clients,
-    initialReviewClientId,
-    library,
-    libraryLoading,
-    onInitialReviewHandled,
-    reviews,
-    reviewsLoading,
-  ]);
 
   const approveReview = async () => {
     if (!reviewingJobId || saving) return;
@@ -1069,6 +1077,59 @@ export function ProgramsPanel({
     }
   };
 
+  const openReviewRef = useRef(openReview);
+  openReviewRef.current = openReview;
+  const openLibraryProgramRef = useRef(openLibraryProgram);
+  openLibraryProgramRef.current = openLibraryProgram;
+  const selectClientRef = useRef(selectClient);
+  selectClientRef.current = selectClient;
+  const handledInitialReviewRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const clientId = initialReviewClientId?.trim();
+    if (!clientId) {
+      handledInitialReviewRef.current = null;
+      return;
+    }
+    if (handledInitialReviewRef.current === clientId) {
+      return;
+    }
+    if (reviewsLoading || libraryLoading) {
+      return;
+    }
+
+    // Mark + clear the deep-link before the async open so roster/review
+    // refreshes can't re-enter and slam the editor open again.
+    handledInitialReviewRef.current = clientId;
+    onInitialReviewHandled?.();
+
+    const review = reviews.find((row) => row.client_id === clientId);
+    if (review) {
+      void openReviewRef.current(review.job_id);
+      return;
+    }
+    // No pending review — open their latest saved program so Update program
+    // still lands in the editor instead of a dead-end Plans home screen.
+    const section = library?.clients.find((row) => row.client_id === clientId);
+    const programId = section?.programs?.[0]?.id;
+    if (programId) {
+      void openLibraryProgramRef.current(programId);
+      return;
+    }
+    const client = clients.find((c) => c.id === clientId);
+    if (client) {
+      void selectClientRef.current(client);
+    }
+  }, [
+    clients,
+    initialReviewClientId,
+    library,
+    libraryLoading,
+    onInitialReviewHandled,
+    reviews,
+    reviewsLoading,
+  ]);
+
   const deleteProgram = async (programId: string, programName: string) => {
     if (!window.confirm(`Delete "${programName}"? This cannot be undone.`)) {
       return;
@@ -1111,19 +1172,24 @@ export function ProgramsPanel({
     setSaving(true);
     setError(null);
     try {
+      const savedName = draft.name.trim();
+      const savedClient = selectedClient ? clientDisplayName(selectedClient) : null;
       await updateProgram(draft.id, {
-        name: draft.name.trim(),
+        name: savedName,
         description: draft.description.trim(),
         weeks: draftToWeeks(draft),
         status: "active",
       });
       setBulkResult(null);
       setLastSaveMode("update");
-      setStep("done");
+      // Back to Plans home — do not bounce through Done→selectClient→Edit.
+      returnToPlansHome();
+      setHomeNotice(
+        savedClient
+          ? `“${savedName}” updated for ${savedClient}.`
+          : `“${savedName}” has been updated.`,
+      );
       void loadLibrary();
-      // The save advanced the program's updated_at, so message asks up to now
-      // are handled — refresh the reminder card to reflect that.
-      if (selectedClientId) void loadProgramNotes(selectedClientId);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't save the program.");
     } finally {
@@ -1191,33 +1257,6 @@ export function ProgramsPanel({
     }
   };
 
-  const resetFlow = () => {
-    setShowScratch(false);
-    setReviewingJobId(null);
-    setNutritionMarkdown("");
-    setNutritionDocument(null);
-    setNutritionPlan(null);
-    setEditorTab("workout");
-    setBrief(emptyBrief());
-    setDraft({ id: null, name: "", description: "", weeks: [] });
-    setGenWarnings([]);
-    setBulkResult(null);
-    setLastSaveMode(null);
-    setStep("start");
-    setError(null);
-    setClientDeep(null);
-    lastLoadedClientRef.current = null;
-    if (initialClientId) {
-      setProgramTarget("client");
-    } else if (clients.length === 1) {
-      setProgramTarget("client");
-      void selectClient(clients[0]);
-    } else {
-      setProgramTarget("community");
-      setSelectedClientId(null);
-    }
-  };
-
   const publishLabel =
     draft.id
       ? selectedClient
@@ -1240,6 +1279,20 @@ export function ProgramsPanel({
   return (
     <div className="w-full space-y-4">
       {step !== "done" && !(step === "start" && !showScratch) ? <Stepper step={step} /> : null}
+
+      {homeNotice && step === "start" && !showScratch ? (
+        <div className="flex items-center justify-between gap-3 rounded-[14px] border border-primary/30 bg-primary/10 px-4 py-3 text-sm text-primary">
+          <span>{homeNotice}</span>
+          <button
+            type="button"
+            onClick={() => setHomeNotice(null)}
+            className="shrink-0 text-primary/70 transition hover:text-primary"
+            aria-label="Dismiss"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      ) : null}
 
       {error ? (
         <div className="flex items-center gap-3 rounded-[14px] border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
@@ -1378,12 +1431,8 @@ export function ProgramsPanel({
           }
           onApplyAiWeeks={applyAiWeeks}
           onBack={() => {
-            if (reviewingJobId) {
-              setReviewingJobId(null);
-              setReviewClientName(null);
-            }
-            setShowScratch(false);
-            setStep("start");
+            setHomeNotice(null);
+            returnToPlansHome();
           }}
           onSaveExisting={
             // AI plan reviews must go through approveReview (not update_program),

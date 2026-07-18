@@ -68,6 +68,10 @@ class PresaleReserveWebhookTests(unittest.TestCase):
                 "app.services.coaching_webhook_handlers.stripe_billing.create_presale_reserve_subscription",
                 return_value="sub_1",
             ),
+            patch(
+                "app.services.coaching_webhook_handlers.stripe_billing.ensure_customer_default_payment_method",
+                return_value="pm_test",
+            ),
         ]
         for p in self._patches:
             p.start()

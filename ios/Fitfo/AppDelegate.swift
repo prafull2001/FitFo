@@ -1,6 +1,7 @@
 import Expo
 import React
 import ReactAppDependencyProvider
+import UIKit
 
 @UIApplicationMain
 public class AppDelegate: ExpoAppDelegate {
@@ -23,6 +24,8 @@ public class AppDelegate: ExpoAppDelegate {
 
 #if os(iOS) || os(tvOS)
     window = UIWindow(frame: UIScreen.main.bounds)
+    // Match the app shell so a pre-JS gap never reads as a blank black screen.
+    window?.backgroundColor = UIColor(red: 0.031, green: 0.031, blue: 0.031, alpha: 1.0)
     factory.startReactNative(
       withModuleName: "main",
       in: window,

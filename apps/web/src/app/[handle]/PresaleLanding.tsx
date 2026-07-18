@@ -333,6 +333,10 @@ export function PresaleLanding({
   const pricingFeatures = isDuo
     ? ["Nutrition tracking", ...duoPricingOutcomes(coachingDuo)]
     : PRICING_FEATURES;
+  // Short pitch (no VSL / creator bundle) — vertically center the column so it
+  // doesn't sit pinned to the top with a dead empty band below.
+  const compactPitch =
+    !vslVideoUrl && (bundledCreators?.length ?? 0) === 0;
 
   async function onSubmit(
     e: FormEvent,
@@ -374,12 +378,71 @@ export function PresaleLanding({
     }
   }
 
+  const showStickyCta = status !== "done";
+  // Compact pitch: lock to the viewport so sticky CTA clearance isn't a
+  // scrollable black void under the footer.
+  const lockViewport = compactPitch && showStickyCta;
+
+  // Kill document rubber-banding on compact mobile (iOS still scrolls <body>
+  // even when <main> is height-locked). Desktop keeps normal page scroll.
+  useEffect(() => {
+    if (!lockViewport || modalOpen) return;
+    const mq = window.matchMedia("(max-width: 1023px)");
+    const html = document.documentElement;
+    const body = document.body;
+    let prevHtmlOverflow = "";
+    let prevBodyOverflow = "";
+    let prevHtmlOverscroll = "";
+    let prevBodyOverscroll = "";
+    let locked = false;
+
+    const lock = () => {
+      if (locked) return;
+      prevHtmlOverflow = html.style.overflow;
+      prevBodyOverflow = body.style.overflow;
+      prevHtmlOverscroll = html.style.overscrollBehavior;
+      prevBodyOverscroll = body.style.overscrollBehavior;
+      html.style.overflow = "hidden";
+      body.style.overflow = "hidden";
+      html.style.overscrollBehavior = "none";
+      body.style.overscrollBehavior = "none";
+      locked = true;
+    };
+    const unlock = () => {
+      if (!locked) return;
+      html.style.overflow = prevHtmlOverflow;
+      body.style.overflow = prevBodyOverflow;
+      html.style.overscrollBehavior = prevHtmlOverscroll;
+      body.style.overscrollBehavior = prevBodyOverscroll;
+      locked = false;
+    };
+    const sync = () => {
+      if (mq.matches) lock();
+      else unlock();
+    };
+
+    sync();
+    mq.addEventListener("change", sync);
+    return () => {
+      mq.removeEventListener("change", sync);
+      unlock();
+    };
+  }, [lockViewport, modalOpen]);
+
+  // Sticky bar is ~5rem (button only) or ~6.5rem (with discount line).
+  const stickyPad =
+    landingDiscount && founding
+      ? "pb-[calc(6.5rem+env(safe-area-inset-bottom))]"
+      : "pb-[calc(5.25rem+env(safe-area-inset-bottom))]";
+
   return (
     <main
-      className={`flex min-h-screen w-full flex-col bg-bg lg:flex-row ${
-        status !== "done"
-          ? "pb-[calc(7.5rem+env(safe-area-inset-bottom))]"
-          : "pb-[calc(1.5rem+env(safe-area-inset-bottom))]"
+      className={`flex w-full flex-col bg-bg lg:flex-row ${
+        lockViewport
+          ? "h-[100dvh] max-h-[100dvh] overflow-hidden overscroll-none lg:h-auto lg:min-h-screen lg:max-h-none lg:overflow-visible lg:overscroll-auto"
+          : showStickyCta
+            ? `min-h-screen ${stickyPad}`
+            : "min-h-screen pb-[calc(1.5rem+env(safe-area-inset-bottom))]"
       }`}
     >
       <CoachBrandPanel
@@ -393,9 +456,13 @@ export function PresaleLanding({
         socialLinks={socialLinks}
         duoPhotos={duoPhotos}
         duoLayout={duoLayout}
+        compact={compactPitch}
       />
 
-      <CoachRightPanel align="start">
+      <CoachRightPanel
+        align={compactPitch ? "center" : "start"}
+        fitViewport={lockViewport}
+      >
         {status === "done" ? (
           <Confirmation
             brandName={brandName}
@@ -419,29 +486,29 @@ export function PresaleLanding({
               />
 
               <div>
-                <p className="text-[12px] font-bold uppercase tracking-[0.18em] text-primary">
-                  {landingDiscount
-                    ? `${landingDiscount.code} · ${landingDiscount.discount_pct}% off`
-                    : chargeNow
-                      ? "Open now"
+                {!chargeNow || landingDiscount ? (
+                  <p className="text-[12px] font-bold uppercase tracking-[0.18em] text-primary">
+                    {landingDiscount
+                      ? `${landingDiscount.code} · ${landingDiscount.discount_pct}% off`
                       : cardReserve && depositCents > 0
                         ? "Early access"
                         : launchWhen
                           ? `Opens ${launchWhen}`
                           : "Coming soon"}
-                </p>
-                <h2
-                  className="mt-2 text-[30px] font-bold leading-[1.05] tracking-[-0.02em] text-text-primary sm:text-[34px]"
-                  style={{ fontFamily: "var(--font-display)" }}
-                >
-                  {chargeNow
-                    ? "Join now"
-                    : cardReserve && depositCents > 0
+                  </p>
+                ) : null}
+                {!chargeNow ? (
+                  <h2
+                    className="mt-2 text-[30px] font-bold leading-[1.05] tracking-[-0.02em] text-text-primary sm:text-[34px]"
+                    style={{ fontFamily: "var(--font-display)" }}
+                  >
+                    {cardReserve && depositCents > 0
                       ? "Get in now. Get started."
                       : cardReserve
                         ? "Reserve your spot"
                         : "Get early access"}
-                </h2>
+                  </h2>
+                ) : null}
                 {discountBadge ? (
                   <p className="mt-2 text-[14px] font-medium text-primary">
                     Link locked in — {discountBadge}.
@@ -516,8 +583,63 @@ export function PresaleLanding({
                     ))}
                   </div>
                 </div>
+
+                {/* Inline CTA — sticky bar alone is easy to miss / clip in some WebViews */}
+                <button
+                  type="button"
+                  onClick={openModal}
+                  className="group relative mt-5 flex h-14 w-full select-none items-center justify-center gap-2 overflow-hidden rounded-2xl px-6 text-[16px] font-bold tracking-[-0.01em] text-white transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.98]"
+                  style={{
+                    background: "#ff5a14",
+                    boxShadow: "0 16px 44px -14px rgba(255,90,20,.9)",
+                  }}
+                >
+                  <span
+                    aria-hidden
+                    className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-linear-to-r from-transparent via-white/45 to-transparent"
+                  />
+                  <span className="relative z-1 flex items-center gap-2">
+                    {chargeNow
+                      ? "Join now"
+                      : cardReserve && depositCents > 0
+                        ? "Get early access"
+                        : cardReserve
+                          ? "Reserve your spot"
+                          : "Get early access"}
+                    <ArrowRight size={18} />
+                  </span>
+                </button>
+                <p className="mt-2.5 flex items-center justify-center gap-1.5 text-center text-[12.5px] text-text-muted">
+                  <Lock size={13} />
+                  {chargeNow
+                    ? "Charged today · access unlocked right away"
+                    : cardReserve && depositCents > 0
+                      ? `${formatDepositToday(depositCents)} · founding rate locked`
+                      : launchWhen
+                        ? `$0 today · first charge ${launchWhen}`
+                        : "$0 today · charged at launch"}
+                </p>
               </div>
-            ) : null}
+            ) : (
+              <button
+                type="button"
+                onClick={openModal}
+                className="group relative mt-9 flex h-14 w-full select-none items-center justify-center gap-2 overflow-hidden rounded-2xl px-6 text-[16px] font-bold tracking-[-0.01em] text-white transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.98]"
+                style={{
+                  background: "#ff5a14",
+                  boxShadow: "0 16px 44px -14px rgba(255,90,20,.9)",
+                }}
+              >
+                <span
+                  aria-hidden
+                  className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-linear-to-r from-transparent via-white/45 to-transparent"
+                />
+                <span className="relative z-1 flex items-center gap-2">
+                  Get early access
+                  <ArrowRight size={18} />
+                </span>
+              </button>
+            )}
           </div>
         )}
       </CoachRightPanel>
@@ -525,18 +647,15 @@ export function PresaleLanding({
       {/* Always-visible sticky CTA (hidden once they've joined) */}
       {status !== "done" ? (
         <div
-          className="fixed inset-x-0 bottom-0 z-40 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-6 sm:pb-5 sm:pt-4"
+          className="fixed inset-x-0 bottom-0 z-40 px-4 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] sm:px-6 sm:pb-4 sm:pt-3"
           style={{
             background:
-              "linear-gradient(180deg, rgba(255,255,255,0) 0%, rgba(255,255,255,.03) 55%, rgba(255,255,255,.05) 100%)",
-            backdropFilter: "blur(32px) saturate(190%)",
-            WebkitBackdropFilter: "blur(32px) saturate(190%)",
-            borderTop: "1px solid rgba(255,255,255,.12)",
-            boxShadow:
-              "inset 0 1px 0 rgba(255,255,255,.12), 0 -18px 44px -28px rgba(0,0,0,.7)",
+              "linear-gradient(180deg, rgba(14,14,16,0) 0%, rgba(14,14,16,.92) 45%, rgba(14,14,16,.98) 100%)",
+            borderTop: "1px solid rgba(255,255,255,.10)",
+            boxShadow: "0 -18px 44px -28px rgba(0,0,0,.85)",
           }}
         >
-          <div className="mx-auto flex w-full max-w-3xl flex-col items-center gap-2.5">
+          <div className="mx-auto flex w-full max-w-3xl flex-col items-center gap-2">
             <button
               type="button"
               onClick={openModal}
@@ -548,7 +667,7 @@ export function PresaleLanding({
             >
               <span
                 aria-hidden
-                className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-white/40"
+                className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-linear-to-r from-transparent via-white/45 to-transparent"
               />
               <span className="relative z-1 flex items-center gap-2">
                 {chargeNow
@@ -886,7 +1005,7 @@ function PresaleModal({
           >
             <span
               aria-hidden
-              className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-white/40"
+              className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-linear-to-r from-transparent via-white/45 to-transparent"
             />
             {status === "loading" ? (
               <span className="relative z-1 h-5 w-5 animate-spin rounded-full border-2 border-white/30 border-t-white" />
@@ -1030,7 +1149,7 @@ function Confirmation({
           >
             <span
               aria-hidden
-              className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-white/40"
+              className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-linear-to-r from-transparent via-white/45 to-transparent"
             />
             <span className="relative z-1 flex items-center gap-2">
               <InstagramIcon size={14} />

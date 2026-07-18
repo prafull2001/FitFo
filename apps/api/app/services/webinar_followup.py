@@ -56,12 +56,8 @@ class WebinarFollowupError(RuntimeError):
 # ── feature flag ─────────────────────────────────────────────────────────────
 
 def is_feature_enabled() -> bool:
-    return (os.environ.get("WEBINAR_FOLLOWUP_DM_ENABLED") or "").strip().lower() in (
-        "1",
-        "true",
-        "yes",
-        "on",
-    )
+    """Always on — campaigns still require per-session config (enabled + offer)."""
+    return True
 
 
 # ── small helpers ────────────────────────────────────────────────────────────

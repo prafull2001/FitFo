@@ -1615,6 +1615,14 @@ export function deletePresaleLead(leadId: string): Promise<{ ok: boolean }> {
   });
 }
 
+export interface PresaleCardRepairLink {
+  entitlement_id?: string;
+  email?: string | null;
+  phone?: string | null;
+  name?: string | null;
+  url?: string | null;
+}
+
 export interface PresaleChargeLaunchResult {
   dry_run: boolean;
   kind?: "solo" | "2on1" | string;
@@ -1633,6 +1641,10 @@ export interface PresaleChargeLaunchResult {
   card_declined?: number;
   failed?: number;
   errors?: string[];
+  /** Setup Checkout URLs for buyers whose deposit card was never saved. */
+  card_links?: PresaleCardRepairLink[];
+  /** How many re-save emails were sent on charge click. */
+  emails_sent?: number;
   note?: string;
 }
 
@@ -1645,9 +1657,12 @@ export function chargePresaleLaunch(opts?: {
   if (opts?.dryRun) qs.set("dry_run", "true");
   if (opts?.limit != null) qs.set("limit", String(opts.limit));
   const suffix = qs.toString() ? `?${qs}` : "";
+  // Real charge walks Stripe per lead (retrieve / end trial / setup links).
+  // dry_run is DB-only and fast; the live run needs a long budget.
   return request<PresaleChargeLaunchResult>(`/me/presale/charge-launch${suffix}`, {
     auth: "coach",
     method: "POST",
+    timeoutMs: opts?.dryRun ? 30_000 : 180_000,
   });
 }
 

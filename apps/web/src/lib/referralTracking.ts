@@ -84,20 +84,34 @@ export function saveDiscountCode(code: string | null | undefined): void {
   const normalized = normalizeDiscountCode(code);
   if (typeof window === "undefined") return;
   try {
+    // sessionStorage only — localStorage was sticky across visits and applied
+    // JESSE20 (etc.) on /jesse with no ?discount= in the URL.
     if (normalized) {
-      window.localStorage.setItem(DISCOUNT_STORAGE_KEY, normalized);
+      window.sessionStorage.setItem(DISCOUNT_STORAGE_KEY, normalized);
     } else {
-      window.localStorage.removeItem(DISCOUNT_STORAGE_KEY);
+      window.sessionStorage.removeItem(DISCOUNT_STORAGE_KEY);
     }
+    window.localStorage.removeItem(DISCOUNT_STORAGE_KEY);
   } catch {
     /* ignore */
   }
 }
 
+/**
+ * Discount for checkout. Only codes from this tab session (set via ?discount=
+ * / ?promo=). Never reads sticky localStorage from older visits.
+ */
 export function readDiscountCode(): string | null {
   if (typeof window === "undefined") return null;
   try {
-    return normalizeDiscountCode(window.localStorage.getItem(DISCOUNT_STORAGE_KEY));
+    const fromUrl = normalizeDiscountCode(
+      new URLSearchParams(window.location.search).get("discount") ||
+        new URLSearchParams(window.location.search).get("promo"),
+    );
+    if (fromUrl) return fromUrl;
+    return normalizeDiscountCode(
+      window.sessionStorage.getItem(DISCOUNT_STORAGE_KEY),
+    );
   } catch {
     return null;
   }
@@ -121,6 +135,14 @@ export function captureReferralFromSearch(search: string): string | null {
   );
   if (discount) {
     saveDiscountCode(discount);
+  } else {
+    // Plain /jesse (no promo) must charge full price — clear any prior code
+    // from this tab. Keep it on /checkout so Join → pay still gets the link.
+    const path =
+      typeof window !== "undefined" ? window.location.pathname || "" : "";
+    if (!path.includes("/checkout") && !path.includes("/success")) {
+      saveDiscountCode(null);
+    }
   }
   return code;
 }

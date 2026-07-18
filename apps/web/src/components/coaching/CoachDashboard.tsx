@@ -211,6 +211,8 @@ export function CoachDashboard() {
   const [showImportClients, setShowImportClients] = useState(false);
   const [programClientId, setProgramClientId] = useState<string | null>(null);
   const [programReviewClientId, setProgramReviewClientId] = useState<string | null>(null);
+  const clearProgramClientId = useCallback(() => setProgramClientId(null), []);
+  const clearProgramReviewClientId = useCallback(() => setProgramReviewClientId(null), []);
   const [messageClientId, setMessageClientId] = useState<string | null>(null);
   const [messageHighlightId, setMessageHighlightId] = useState<string | null>(null);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
@@ -720,11 +722,14 @@ export function CoachDashboard() {
     setSelectedLead(null);
     setProfileInitialTab("overview");
     setDrawerClient(null);
+    setProgramClientId(null);
+    setProgramReviewClientId(null);
     setView(next);
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       params.delete("client_id");
       params.delete("tab");
+      params.delete("review_client_id");
       params.set("view", viewToSearchParam(next));
       const qs = params.toString();
       window.history.replaceState(
@@ -1106,8 +1111,8 @@ export function CoachDashboard() {
             clients={rosterForPrograms}
             initialClientId={programClientId}
             initialReviewClientId={programReviewClientId}
-            onInitialReviewHandled={() => setProgramReviewClientId(null)}
-            onInitialClientHandled={() => setProgramClientId(null)}
+            onInitialReviewHandled={clearProgramReviewClientId}
+            onInitialClientHandled={clearProgramClientId}
             onPlanReviewResolved={markPlanReviewCleared}
             onNutritionPlanCreated={markNutritionPlanCreated}
             onOpenClientMessage={openClientMessage}

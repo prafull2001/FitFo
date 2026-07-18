@@ -126,10 +126,12 @@ def test_disabled_config_creates_no_campaign(db):
     assert db.tables.get("webinar_followup_campaigns", []) == []
 
 
-def test_feature_flag_off_prevents_campaign(db, monkeypatch):
+def test_feature_flag_env_no_longer_gates_campaign(db, monkeypatch):
+    """Follow-ups are always on; only per-session config can disable sends."""
     monkeypatch.setenv("WEBINAR_FOLLOWUP_DM_ENABLED", "0")
-    assert webinar_followup.process_session_completion(SESSION) is None
-    assert db.tables.get("webinar_followup_campaigns", []) == []
+    result = webinar_followup.process_session_completion(SESSION)
+    assert result is not None
+    assert len(db.tables["webinar_followup_campaigns"]) == 1
 
 
 # ── config validation ────────────────────────────────────────────────────────

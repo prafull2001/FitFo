@@ -317,17 +317,16 @@ def ensure_offer_price(
 # ─── Checkout ────────────────────────────────────────────────────────────
 
 
-# Handles that charge a one-time reservation deposit during presale (cents).
-# Everyone else stays on $0-today setup mode. Jesse: $1 to lock the spot.
-_PRESALE_DEPOSIT_CENTS_BY_HANDLE: Dict[str, int] = {
-    "jesse": 100,
-}
+# One-time reservation deposit (cents) charged today on every presale reserve.
+# Card is saved via setup_future_usage; launch sub ($100/mo etc.) is created in
+# the webhook. Managed Payments forbids Checkout mode=setup, so we never use it.
+_DEFAULT_PRESALE_DEPOSIT_CENTS = 100
 
 
 def presale_deposit_cents_for_handle(handle: Optional[str]) -> int:
-    """One-time deposit charged today on presale reserve, or 0 for $0 setup."""
-    key = (handle or "").strip().lower()
-    return int(_PRESALE_DEPOSIT_CENTS_BY_HANDLE.get(key) or 0)
+    """One-time deposit charged today on presale reserve ($1 default for all)."""
+    _ = handle
+    return int(_DEFAULT_PRESALE_DEPOSIT_CENTS)
 
 
 def _format_deposit_dollars(cents: int) -> str:
@@ -365,9 +364,10 @@ def create_checkout_session(
     hosted checkout url for redirect flows.
 
     When ``trial_end`` (a unix timestamp) is set on a subscription offer:
-      - deposit_cents == 0 / unset → ``setup`` mode ($0 today, card on file)
-      - deposit_cents > 0 → ``payment`` mode (charge deposit today, save card);
-        webhook still creates a trialing subscription billed at launch.
+      - ``payment`` mode charges the deposit today and saves the card
+        (``setup_future_usage``). Webhook creates the monthly subscription
+        billed at launch. Managed Payments is off for this path (it rejects
+        setup_future_usage and mode=setup).
 
     Managed Payments (merchant of record) is enabled by default for higher
     approval rates / tax handling. Managed Payments only supports ui_mode
@@ -401,9 +401,12 @@ def create_checkout_session(
     if trial_end is not None:
         if not recurring:
             raise ValueError("trial_end requires a subscription offer")
-        deposit = max(0, int(deposit_cents or 0))
-        # Card on file (+ optional deposit) today; subscription queued server-side
-        # so Checkout does not present an "X days free" trial headline.
+        # Always charge a deposit (default $1) — never mode=setup (Managed
+        # Payments rejects it). Card saved for the launch subscription.
+        deposit = max(
+            _DEFAULT_PRESALE_DEPOSIT_CENTS,
+            int(deposit_cents or 0) or _DEFAULT_PRESALE_DEPOSIT_CENTS,
+        )
         reserve_meta = dict(metadata)
         reserve_meta.update(
             {
@@ -415,47 +418,31 @@ def create_checkout_session(
                 "deposit_cents": str(deposit),
             }
         )
-        if deposit > 0:
-            deposit_product: Dict[str, Any] = {
-                "name": f"{product_data.get('name') or 'Coaching'} — reservation deposit",
-            }
-            if managed_payments_enabled():
-                deposit_product["tax_code"] = managed_payments_tax_code()
-            deposit_label = _format_deposit_dollars(deposit)
-            common = {
-                "mode": "payment",
-                "line_items": [
-                    {
-                        "price_data": {
-                            "currency": offer.get("currency") or "usd",
-                            "unit_amount": deposit,
-                            "product_data": deposit_product,
-                        },
-                        "quantity": 1,
-                    }
-                ],
-                "metadata": reserve_meta,
-                "billing_address_collection": "required",
-            }
-            # Managed Payments rejects custom_text; copy lives on our UI instead.
-            if not managed_payments_enabled():
-                common["custom_text"] = {
-                    "submit": {
-                        "message": f"Pay {deposit_label} today · full rate at launch"
+        deposit_product: Dict[str, Any] = {
+            "name": f"{product_data.get('name') or 'Coaching'} - reservation deposit",
+        }
+        deposit_label = _format_deposit_dollars(deposit)
+        common = {
+            "mode": "payment",
+            "line_items": [
+                {
+                    "price_data": {
+                        "currency": offer.get("currency") or "usd",
+                        "unit_amount": deposit,
+                        "product_data": deposit_product,
                     },
+                    "quantity": 1,
                 }
-        else:
-            common = {
-                "mode": "setup",
-                "metadata": reserve_meta,
-                "billing_address_collection": "required",
-            }
-            if not managed_payments_enabled():
-                common["custom_text"] = {
-                    "submit": {"message": "Save card · $0 today"},
-                }
-        if managed_payments_enabled():
-            common["managed_payments"] = {"enabled": True}
+            ],
+            "metadata": reserve_meta,
+            "billing_address_collection": "required",
+            "payment_intent_data": {"setup_future_usage": "off_session"},
+            "custom_text": {
+                "submit": {
+                    "message": f"Pay {deposit_label} today · full rate at launch"
+                },
+            },
+        }
     else:
         common = {
             "line_items": [{"price_data": price_data, "quantity": 1}],
@@ -500,6 +487,10 @@ def create_checkout_session(
         common["customer"] = customer
     elif customer_email:
         common["customer_email"] = customer_email
+        # Deposit payment mode: always create a Customer so setup_future_usage
+        # can attach the card. (customer_creation is payment-mode only.)
+        if trial_end is not None and common.get("mode") == "payment":
+            common["customer_creation"] = "always"
 
     # Percent-off coach discount links. Skip on setup/deposit reserve sessions —
     # those charge $0 (or a small deposit); the coupon is applied when the
@@ -533,51 +524,211 @@ def create_setup_checkout_session(
     raise ValueError("setup_checkout_unsupported_use_trial_subscription")
 
 
+def attach_payment_method_to_customer(
+    customer_id: str,
+    payment_method_id: str,
+) -> bool:
+    """Attach a PaymentMethod to a Customer and set it as the invoice default.
+
+    Returns False when Stripe rejects the attach (common for deposit PIs that
+    were charged without ``setup_future_usage`` — those cards are not reusable).
+    """
+    customer_id = (customer_id or "").strip()
+    payment_method_id = (payment_method_id or "").strip()
+    if not customer_id or not payment_method_id:
+        return False
+    try:
+        stripe = _stripe()
+    except StripeNotConfiguredError:
+        return False
+    try:
+        pm = stripe.PaymentMethod.retrieve(payment_method_id)
+        pm_customer = _stripe_resource_id(
+            pm.get("customer") if isinstance(pm, dict) else getattr(pm, "customer", None)
+        )
+        if pm_customer and pm_customer != customer_id:
+            _LOG.info(
+                "PM %s already on different customer %s (want %s)",
+                payment_method_id,
+                pm_customer,
+                customer_id,
+            )
+            return False
+        if not pm_customer:
+            stripe.PaymentMethod.attach(payment_method_id, customer=customer_id)
+        stripe.Customer.modify(
+            customer_id,
+            invoice_settings={"default_payment_method": payment_method_id},
+        )
+        return True
+    except Exception as exc:  # noqa: BLE001
+        _LOG.info(
+            "attach PM failed customer=%s pm=%s: %s",
+            customer_id,
+            payment_method_id,
+            exc,
+        )
+        return False
+
+
+def ensure_customer_default_payment_method(
+    customer_id: str,
+    *,
+    subscription: Optional[Mapping[str, Any]] = None,
+    checkout_session_id: Optional[str] = None,
+) -> Optional[str]:
+    """Resolve a card, attach it to the customer if needed, set as default."""
+    pm_id = resolve_customer_payment_method(
+        customer_id,
+        subscription=subscription,
+        checkout_session_id=checkout_session_id,
+    )
+    if not pm_id:
+        return None
+    if attach_payment_method_to_customer(customer_id, pm_id):
+        return pm_id
+    # Already on customer as default, or attach failed — only return if listable.
+    try:
+        stripe = _stripe()
+        methods = stripe.PaymentMethod.list(customer=customer_id, type="card", limit=5)
+        for method in methods.data or []:
+            attached = _stripe_resource_id(method)
+            if attached == pm_id:
+                return pm_id
+            if attached:
+                attach_payment_method_to_customer(customer_id, attached)
+                return attached
+    except Exception as exc:  # noqa: BLE001
+        _LOG.info("ensure default PM list failed (%s): %s", customer_id, exc)
+    return None
+
+
+def create_customer_card_setup_session(
+    *,
+    customer_id: str,
+    return_url: str,
+    metadata: Mapping[str, str],
+    customer_email: Optional[str] = None,
+) -> str:
+    """Hosted Checkout setup link so a buyer can re-save their card ($0).
+
+    Used to repair deposit buyers whose card was never attached to the Customer.
+    """
+    stripe = _stripe()
+    cid = (customer_id or "").strip()
+    if not cid:
+        raise ValueError("customer_required")
+    success = return_url
+    sep = "&" if "?" in success else "?"
+    params: Dict[str, Any] = {
+        "mode": "setup",
+        "customer": cid,
+        "success_url": f"{success}{sep}card=saved",
+        "cancel_url": return_url,
+        "metadata": dict(metadata),
+        "billing_address_collection": "required",
+    }
+    if managed_payments_enabled():
+        params["managed_payments"] = {"enabled": True}
+    # customer already set — do not also pass customer_email.
+    _ = customer_email
+    session = stripe.checkout.Session.create(**params)
+    url = getattr(session, "url", None) or (session.get("url") if isinstance(session, dict) else None)
+    if not url:
+        raise ValueError("setup_session_missing_url")
+    return str(url)
+
+
+def _coaching_subscription_price_id(
+    *,
+    amount_cents: int,
+    currency: str,
+    billing_interval: str,
+    product_name: str,
+) -> str:
+    """Resolve or create a recurring Price for solo coaching subs.
+
+    Subscription.create on API 2025-03-31.basil rejects inline
+    ``price_data.product_data`` — use a real ``price_`` id instead.
+    """
+    stripe = _stripe()
+    cents = int(amount_cents)
+    cur = (currency or "usd").lower()
+    interval = (billing_interval or "month").lower()
+    name = (product_name or "Coaching").strip() or "Coaching"
+    meta_key = f"fitfo_coach_{cents}_{cur}_{interval}"
+
+    try:
+        prices = stripe.Price.search(
+            query=(
+                f"active:'true' AND metadata['fitfo_price_key']:'{meta_key}' "
+                f"AND unit_amount:{cents}"
+            ),
+            limit=1,
+        )
+        if prices.data:
+            return str(prices.data[0].id)
+    except Exception as exc:  # noqa: BLE001
+        _LOG.info("coaching price search skipped: %s", exc)
+
+    product = stripe.Product.create(
+        name=name,
+        metadata={"fitfo_price_key": meta_key},
+    )
+    price = stripe.Price.create(
+        product=product.id,
+        unit_amount=cents,
+        currency=cur,
+        recurring={"interval": interval},
+        metadata={"fitfo_price_key": meta_key},
+    )
+    return str(price.id)
+
+
 def create_presale_reserve_subscription(
     *,
     customer_id: str,
     checkout_session_id: str,
-    trial_end: int,
+    trial_end: Optional[int],
     amount_cents: int,
     currency: str,
     billing_interval: str,
     product_name: str,
     metadata: Mapping[str, str],
     discount_coupon_id: Optional[str] = None,
+    subscription: Optional[Mapping[str, Any]] = None,
 ) -> str:
-    """Create a trialing subscription after a presale setup checkout completes.
+    """Create a subscription after a presale deposit checkout completes.
 
-    The buyer only saw setup Checkout (card on file). This queues billing for
-    ``trial_end`` without exposing Stripe's "X days free" trial headline.
+    Pass ``trial_end`` to defer the first charge (card-on-file hold). Omit it
+    (or pass ``None``) to bill immediately — used for launch-day catch-up when
+    the hold sub is missing/canceled or ``trial_end`` already passed.
     """
     stripe = _stripe()
     pm_id = ensure_customer_default_payment_method(
         customer_id,
+        subscription=subscription,
         checkout_session_id=checkout_session_id,
     )
     if not pm_id:
         raise ValueError("customer_missing_payment_method")
 
-    product_data: Dict[str, Any] = {"name": product_name}
-    if managed_payments_enabled():
-        product_data["tax_code"] = managed_payments_tax_code()
-
+    price_id = _coaching_subscription_price_id(
+        amount_cents=amount_cents,
+        currency=currency,
+        billing_interval=billing_interval,
+        product_name=product_name,
+    )
     params: Dict[str, Any] = {
         "customer": customer_id,
         "default_payment_method": pm_id,
-        "trial_end": int(trial_end),
         "metadata": dict(metadata),
-        "items": [
-            {
-                "price_data": {
-                    "currency": currency,
-                    "unit_amount": int(amount_cents),
-                    "recurring": {"interval": billing_interval},
-                    "product_data": product_data,
-                }
-            }
-        ],
+        "items": [{"price": price_id}],
     }
+    if trial_end is not None:
+        params["trial_end"] = int(trial_end)
+    else:
+        params["payment_behavior"] = "error_if_incomplete"
     coupon = (discount_coupon_id or metadata.get("discount_coupon_id") or "").strip()
     if coupon:
         params["discounts"] = [{"coupon": coupon}]
@@ -896,37 +1047,6 @@ def resolve_customer_payment_method(
         _LOG.info("payment method list failed (%s): %s", customer_id, exc)
 
     return None
-
-
-def ensure_customer_default_payment_method(
-    customer_id: str,
-    *,
-    subscription: Optional[Mapping[str, Any]] = None,
-    checkout_session_id: Optional[str] = None,
-) -> Optional[str]:
-    """Resolve a card and set it as the customer's default for invoicing."""
-    pm_id = resolve_customer_payment_method(
-        customer_id,
-        subscription=subscription,
-        checkout_session_id=checkout_session_id,
-    )
-    if not pm_id:
-        return None
-    try:
-        stripe = _stripe()
-        stripe.Customer.modify(
-            customer_id,
-            invoice_settings={"default_payment_method": pm_id},
-        )
-    except Exception as exc:  # noqa: BLE001
-        _LOG.info(
-            "default PM stamp failed customer=%s pm=%s: %s",
-            customer_id,
-            pm_id,
-            exc,
-        )
-        return pm_id
-    return pm_id
 
 
 def create_2on1_presale_subscription(
