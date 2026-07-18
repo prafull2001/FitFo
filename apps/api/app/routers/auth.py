@@ -185,7 +185,13 @@ def _send_phone_otp(
     log_label: str,
 ) -> SendOtpResponse:
     """Deliver a phone login code via Twilio only."""
-    verification = twilio_verify.send_sms_otp(normalized_phone)
+    try:
+        verification = twilio_verify.send_sms_otp(normalized_phone)
+    except otp_rate_limit.TwilioRateLimitedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=str(exc),
+        ) from exc
     twilio_status = str(getattr(verification, "status", "pending"))
     logger.info(
         "%s outcome=sms_queued intent=%s phone_hint=%s twilio_status=%s sid=%s",
@@ -561,12 +567,17 @@ def send_otp(body: SendOtpRequest, request: Request) -> SendOtpResponse:
 
 
 @router.post("/verify-otp", response_model=VerifyOtpResponse)
-def verify_otp(body: VerifyOtpRequest) -> VerifyOtpResponse:
+def verify_otp(body: VerifyOtpRequest, request: Request) -> VerifyOtpResponse:
     normalized_phone: Optional[str] = None
     try:
         normalized_phone, existing = _normalize_and_lookup(
             body.phone,
             country_code=body.country_code,
+        )
+
+        otp_rate_limit.enforce_verify_otp_rate_limit(
+            normalized_phone=normalized_phone,
+            request=request,
         )
 
         # Apple App Review demo bypass — compare against the env-configured
@@ -1391,6 +1402,9 @@ def _resolve_merge_source_profile(body: MergeAccountRequest) -> Dict[str, Any]:
             body.phone or "",
             country_code=body.country_code,
         )
+        otp_rate_limit.enforce_verify_otp_rate_limit(
+            normalized_phone=normalized_phone,
+        )
         verification_check = twilio_verify.check_sms_otp(
             normalized_phone, body.code or ""
         )
@@ -1548,6 +1562,7 @@ def link_apple(
 @router.post("/link/phone/send", response_model=LinkPhoneSendResponse)
 def link_phone_send(
     body: LinkPhoneSendRequest,
+    request: Request,
     profile_id: str = Depends(require_profile_id),
 ) -> LinkPhoneSendResponse:
     """Start OTP verification for attaching a phone number to this account."""
@@ -1565,6 +1580,7 @@ def link_phone_send(
         otp_rate_limit.enforce_link_phone_send_rate_limit(
             profile_id=profile_id,
             normalized_phone=normalized_phone,
+            request=request,
         )
         response = _send_phone_otp(
             normalized_phone=normalized_phone,
@@ -1600,6 +1616,7 @@ def link_phone_send(
 @router.post("/link/phone/verify", response_model=LinkMethodResponse)
 def link_phone_verify(
     body: LinkPhoneVerifyRequest,
+    request: Request,
     profile_id: str = Depends(require_profile_id),
 ) -> LinkMethodResponse:
     """Verify the OTP and attach the phone number to the calling profile."""
@@ -1614,6 +1631,11 @@ def link_phone_verify(
                 "phone",
                 "That phone number is already linked to another FitFo account.",
             )
+
+        otp_rate_limit.enforce_verify_otp_rate_limit(
+            normalized_phone=normalized_phone,
+            request=request,
+        )
 
         if not _phone_otp_code_is_valid(normalized_phone, body.code):
             raise HTTPException(
@@ -1820,6 +1842,7 @@ def unlink_primary_email_password(
 @router.post("/merge/phone/send", response_model=MergePhoneSendResponse)
 def merge_phone_send(
     body: MergePhoneSendRequest,
+    request: Request,
     profile_id: str = Depends(require_profile_id),
 ) -> MergePhoneSendResponse:
     """Send an OTP to a phone number on another account so the user can prove
@@ -1840,6 +1863,11 @@ def merge_phone_send(
                 status_code=400,
                 detail="That phone number is already on this account.",
             )
+        otp_rate_limit.enforce_link_phone_send_rate_limit(
+            profile_id=profile_id,
+            normalized_phone=normalized_phone,
+            request=request,
+        )
         verification = twilio_verify.send_sms_otp(normalized_phone)
         twilio_status = str(getattr(verification, "status", "pending"))
         return MergePhoneSendResponse(
@@ -1850,6 +1878,11 @@ def merge_phone_send(
         )
     except HTTPException:
         raise
+    except otp_rate_limit.TwilioRateLimitedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=str(exc),
+        ) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except (

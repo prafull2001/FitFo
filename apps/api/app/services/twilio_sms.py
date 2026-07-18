@@ -85,6 +85,10 @@ def sms_configured() -> bool:
 
 def send_sms(*, to: str, body: str):
     """Send a single SMS. Raises on Twilio errors (caller decides retry/skip)."""
+    from app.services import otp_rate_limit
+
+    otp_rate_limit.enforce_twilio_messaging_budget(to=to)
+
     sender = _sender_kwargs()
     try:
         return _client().messages.create(to=to, body=body, **sender)

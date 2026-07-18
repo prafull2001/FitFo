@@ -64,10 +64,21 @@ function friendlyLeaderboardError(err: unknown): string {
 
 const _cache: Partial<Record<LeaderboardMode, LeaderboardData["data"] | null>> =
   {};
+/** When each mode was last written — used to refetch after admin/server changes. */
+const _cacheAt: Partial<Record<LeaderboardMode, number>> = {};
+const CACHE_TTL_MS = 30_000;
 const _inflight: Partial<
   Record<LeaderboardMode, Promise<LeaderboardData["data"]> | null>
 > = {};
 const _subscribers = new Set<() => void>();
+
+function isCacheFresh(mode: LeaderboardMode): boolean {
+  const at = _cacheAt[mode];
+  if (at == null) {
+    return false;
+  }
+  return Date.now() - at < CACHE_TTL_MS;
+}
 
 function notifySubscribers(): void {
   _subscribers.forEach((listener) => listener());
@@ -85,11 +96,13 @@ function fetchAndCache(
   if (USE_DEV_MOCK_DATA) {
     const mock = getMockLeaderboardData(mode);
     _cache[mode] = mock;
+    _cacheAt[mode] = Date.now();
     return Promise.resolve(mock);
   }
 
   if (isRankedMode(mode) && isOversizedRankedCache(_cache[mode] as LeaderboardResponse)) {
     delete _cache[mode];
+    delete _cacheAt[mode];
   }
 
   if (!accessToken) {
@@ -107,6 +120,7 @@ function fetchAndCache(
   const promise = request
     .then((result) => {
       _cache[mode] = result;
+      _cacheAt[mode] = Date.now();
       return result;
     })
     .finally(() => {
@@ -119,6 +133,7 @@ function fetchAndCache(
 
 function invalidateMode(mode: LeaderboardMode): void {
   delete _cache[mode];
+  delete _cacheAt[mode];
   notifySubscribers();
 }
 
@@ -206,22 +221,32 @@ export function useLeaderboard(
     }
 
     const modeCache = _cache[mode];
+    let hasStaleCache = false;
     if (modeCache !== undefined) {
       if (
         isRankedMode(mode) &&
         isOversizedRankedCache(modeCache as LeaderboardResponse)
       ) {
         invalidateMode(mode);
-      } else {
+      } else if (isCacheFresh(mode)) {
         setData(modeCache);
         setIsLoading(false);
         setError(null);
         return;
+      } else {
+        // Stale cache: show it while a background refetch runs (admin restore,
+        // another device, etc. won't stick forever on open).
+        hasStaleCache = true;
+        setData(modeCache);
+        setIsLoading(false);
+        setError(null);
       }
     }
 
     let cancelled = false;
-    setIsLoading(true);
+    if (!hasStaleCache) {
+      setIsLoading(true);
+    }
     setError(null);
 
     void fetchAndCache(accessToken, mode)

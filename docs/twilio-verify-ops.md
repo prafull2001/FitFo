@@ -34,17 +34,27 @@ cd apps/api
 
 ## 3. Rate limits (API — already enforced)
 
-`POST /auth/send-otp` defaults (override via env in `.env.example`):
+Phone OTP limits are **Redis-backed** when Redis is available (shared across
+workers), with an in-process fallback. Defaults (override via env in `.env.example`):
 
 | Guard | Default |
 |-------|---------|
 | Cooldown per phone | 1 send / 60s |
 | Per phone | 3 sends / 15 min |
-| Per client IP | 15 sends / hour |
+| Per client IP | 8 sends / hour |
+| **Global Verify ceiling** (all OTP sends) | **120 / hour** |
+| Verify check attempts per phone | 8 / 15 min |
+| Verify check attempts per IP | 40 / hour |
 
-`POST /auth/link/phone/send`: 1/min cooldown, 5/hour per profile and per phone.
+Also capped: `/auth/link/phone/send`, `/auth/merge/phone/send`, verify-otp,
+and Messaging SMS (`TWILIO_SMS_GLOBAL_LIMIT` default 300/hour).
 
-Limits are in-process (single API instance). If you scale to multiple workers, move the window to Redis.
+During an active SMS-pumping attack, temporarily lower:
+
+```bash
+OTP_SEND_GLOBAL_LIMIT=40
+OTP_SEND_LIMIT_PER_IP=3
+```
 
 ## 4. Monthly spend review
 

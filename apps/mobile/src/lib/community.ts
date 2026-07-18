@@ -59,6 +59,10 @@ export interface WorkoutSummary {
   volume?: number;
   streak?: number;
   pr?: string;
+  /** Pounds added vs prior max for the featured PR (Top PRs ranks on this). */
+  pr_delta_lbs?: number;
+  /** Prior max in pounds for the featured PR. */
+  pr_prior_lbs?: number;
   /**
    * When set, the card is tappable and starts a Quick Start workout of this
    * focus (e.g. `"full_body"` for Workout of the Day).
@@ -127,6 +131,13 @@ export function dedupeWinsFeedPosts(posts: CommunityPost[]): CommunityPost[] {
   }
   return out;
 }
+
+export {
+  isCommunityPrPost,
+  parsePrLift,
+  rankTopPrPosts,
+  splitWinsFeedWithTopPrs,
+} from "./communityTopPrs";
 
 export interface CommunityChannel {
   key: ChannelKey;

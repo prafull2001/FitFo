@@ -15,9 +15,21 @@ from app.services import otp_rate_limit
 class SendOtpRateLimitTests(unittest.TestCase):
     def setUp(self) -> None:
         otp_rate_limit.otp_send_limiter.reset()
+        otp_rate_limit.link_phone_send_limiter.reset()
+        otp_rate_limit.otp_verify_limiter.reset()
+        otp_rate_limit.twilio_messaging_limiter.reset()
+        self._redis_patch = patch(
+            "app.services.otp_rate_limit.redis_client.try_get_client",
+            return_value=None,
+        )
+        self._redis_patch.start()
 
     def tearDown(self) -> None:
+        self._redis_patch.stop()
         otp_rate_limit.otp_send_limiter.reset()
+        otp_rate_limit.link_phone_send_limiter.reset()
+        otp_rate_limit.otp_verify_limiter.reset()
+        otp_rate_limit.twilio_messaging_limiter.reset()
 
     def _request(self) -> Request:
         scope = {
@@ -86,6 +98,20 @@ class OtpRateLimitUnitTests(unittest.TestCase):
     def setUp(self) -> None:
         otp_rate_limit.otp_send_limiter.reset()
         otp_rate_limit.link_phone_send_limiter.reset()
+        otp_rate_limit.otp_verify_limiter.reset()
+        otp_rate_limit.twilio_messaging_limiter.reset()
+        self._redis_patch = patch(
+            "app.services.otp_rate_limit.redis_client.try_get_client",
+            return_value=None,
+        )
+        self._redis_patch.start()
+
+    def tearDown(self) -> None:
+        self._redis_patch.stop()
+        otp_rate_limit.otp_send_limiter.reset()
+        otp_rate_limit.link_phone_send_limiter.reset()
+        otp_rate_limit.otp_verify_limiter.reset()
+        otp_rate_limit.twilio_messaging_limiter.reset()
 
     def test_enforce_send_otp_rate_limit_raises_on_ip_cap(self) -> None:
         request = MagicMock()
@@ -118,6 +144,34 @@ class OtpRateLimitUnitTests(unittest.TestCase):
                 )
         self.assertEqual(raised.exception.status_code, 429)
         self.assertIn("network", str(raised.exception.detail))
+
+    def test_global_verify_budget_blocks_after_ceiling(self) -> None:
+        with patch.dict(
+            "os.environ",
+            {
+                "OTP_SEND_GLOBAL_LIMIT": "2",
+                "OTP_SEND_GLOBAL_WINDOW_SECONDS": "3600",
+            },
+            clear=False,
+        ):
+            otp_rate_limit.enforce_twilio_verify_global_budget()
+            otp_rate_limit.enforce_twilio_verify_global_budget()
+            with self.assertRaises(otp_rate_limit.TwilioRateLimitedError):
+                otp_rate_limit.enforce_twilio_verify_global_budget()
+
+    def test_messaging_budget_blocks_per_destination(self) -> None:
+        with patch.dict(
+            "os.environ",
+            {
+                "TWILIO_SMS_LIMIT_PER_TO": "1",
+                "TWILIO_SMS_TO_WINDOW_SECONDS": "3600",
+                "TWILIO_SMS_GLOBAL_LIMIT": "100",
+            },
+            clear=False,
+        ):
+            otp_rate_limit.enforce_twilio_messaging_budget(to="+15551234567")
+            with self.assertRaises(otp_rate_limit.TwilioRateLimitedError):
+                otp_rate_limit.enforce_twilio_messaging_budget(to="+15551234567")
 
 
 if __name__ == "__main__":

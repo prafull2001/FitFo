@@ -66,9 +66,26 @@ describe("directMessageClientContext", () => {
     expect(formatHeightInches(70)).toBe(`5'10"`);
     expect(formatHeightInches(72)).toBe(`6'0"`);
     expect(formatHeightInches("70")).toBe(`5'10"`);
-    expect(formatHeightInches(`5'10`)).toBe(`5'10`);
+    expect(formatHeightInches(`5'10`)).toBe(`5'10"`);
     expect(formatHeightInches(null)).toBeNull();
     expect(formatHeightInches(0)).toBeNull();
+    // Incomplete onboarding (feet blank, inches-only) must not show 0'7".
+    expect(formatHeightInches(7)).toBeNull();
+    expect(formatHeightInches(12)).toBeNull();
+  });
+
+  it("hides nutrition when height is implausible", () => {
+    const deep = {
+      client: { id: "client-1" },
+      intake: {
+        sex: "prefer_not_to_say",
+        extra: { body_data: { age: 18, height_inches: 7, weight_lbs: 175 } },
+      },
+    } as unknown as ClientDeepDive;
+    const profile = buildDirectMessageProfileSummary(deep, null);
+    expect(profile.height).toBeNull();
+    expect(profile.gender).toBe("Unspecified");
+    expect(buildDmNutritionTargets(deep, null, "6 days / week")).toBeNull();
   });
 
   it("builds age/height/weight/gender stats from intake body data", () => {

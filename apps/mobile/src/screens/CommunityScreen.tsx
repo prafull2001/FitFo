@@ -32,6 +32,10 @@ import {
   type CommunityPost,
   type CommunityWorkoutStartPayload,
 } from "../lib/community";
+import {
+  formatPrImprovement,
+  splitWinsFeedWithTopPrs,
+} from "../lib/communityTopPrs";
 import { F } from "../lib/fonts";
 import { getTheme, type ThemeMode } from "../theme";
 
@@ -213,6 +217,14 @@ export function CommunityScreen({
     onOpenPaywall?.();
   }, [accessToken, activeChannel, onOpenPaywall]);
 
+  const { topPrs, feedPosts } = useMemo(() => {
+    if (activeChannel !== "wins") {
+      return { topPrs: [] as CommunityPost[], feedPosts: posts };
+    }
+    const split = splitWinsFeedWithTopPrs(posts, 3);
+    return { topPrs: split.topPrs, feedPosts: split.feed };
+  }, [activeChannel, posts]);
+
   const renderPost = useCallback(
     ({ item }: { item: CommunityPost }) => (
       <PostCard
@@ -293,18 +305,30 @@ export function CommunityScreen({
           <ActivityIndicator color={theme.colors.primary} size="large" />
         </View>
       ) : (
-        <FlatList
+        <>
+          {activeChannel === "wins" && topPrs.length > 0 ? (
+            <TopPrsSticky
+              posts={topPrs}
+              theme={theme}
+              styles={styles}
+              onStartWorkout={onStartWorkout}
+            />
+          ) : null}
+          <FlatList
           style={styles.feedList}
-          data={posts}
+          data={feedPosts}
           keyExtractor={(p) => p.id}
           renderItem={renderPost}
           ListHeaderComponent={listHeader}
           contentContainerStyle={[
             styles.feed,
-            posts.length === 0 ? styles.feedEmpty : null,
+            feedPosts.length === 0 && topPrs.length === 0
+              ? styles.feedEmpty
+              : null,
             { paddingBottom: Math.max(insets.bottom, 16) + 40 },
           ]}
           ListEmptyComponent={
+            topPrs.length > 0 ? null : (
             <EmptyState
               styles={styles}
               icon="trophy-outline"
@@ -313,6 +337,7 @@ export function CommunityScreen({
                 "Wins show up automatically when members hit PRs, volume bests, and streak milestones."
               }
             />
+            )
           }
           refreshControl={
             <RefreshControl
@@ -322,6 +347,7 @@ export function CommunityScreen({
             />
           }
         />
+        </>
       )}
 
       {upgradeOpen ? (
@@ -342,17 +368,23 @@ export function CommunityScreen({
 function Avatar({
   author,
   styles,
+  compact = false,
 }: {
   author: CommunityPost["author"];
   styles: ReturnType<typeof createStyles>;
+  compact?: boolean;
 }) {
+  const sizeStyle = compact ? styles.avatarCompact : styles.avatar;
+  const initialStyle = compact
+    ? styles.avatarInitialCompact
+    : styles.avatarInitial;
   if (author.avatar_url) {
-    return <Image source={{ uri: author.avatar_url }} style={styles.avatar} />;
+    return <Image source={{ uri: author.avatar_url }} style={sizeStyle} />;
   }
   const initial = (author.name || "?").trim().charAt(0).toUpperCase();
   return (
-    <View style={[styles.avatar, styles.avatarFallback]}>
-      <Text style={styles.avatarInitial}>{initial}</Text>
+    <View style={[sizeStyle, styles.avatarFallback]}>
+      <Text style={initialStyle}>{initial}</Text>
     </View>
   );
 }
@@ -576,6 +608,116 @@ function PostCard({
   );
 }
 
+// ─── Sticky top PRs (Wins) ───────────────────────────────────────────────────
+
+function TopPrsSticky({
+  posts,
+  theme,
+  styles,
+  onStartWorkout,
+}: {
+  posts: CommunityPost[];
+  theme: ReturnType<typeof getTheme>;
+  styles: ReturnType<typeof createStyles>;
+  onStartWorkout?: (
+    payload: CommunityWorkoutStartPayload,
+  ) => void | Promise<void>;
+}) {
+  return (
+    <View style={styles.topPrsWrap}>
+      <View style={styles.topPrsHead}>
+        <Ionicons name="trophy" size={14} color={theme.colors.primary} />
+        <Text style={styles.topPrsTitle}>Top PRs</Text>
+      </View>
+      {posts.map((post, index) => (
+        <TopPrRow
+          key={post.id}
+          rank={index + 1}
+          post={post}
+          theme={theme}
+          styles={styles}
+          onStartWorkout={onStartWorkout}
+        />
+      ))}
+    </View>
+  );
+}
+
+function TopPrRow({
+  rank,
+  post,
+  theme,
+  styles,
+  onStartWorkout,
+}: {
+  rank: number;
+  post: CommunityPost;
+  theme: ReturnType<typeof getTheme>;
+  styles: ReturnType<typeof createStyles>;
+  onStartWorkout?: (
+    payload: CommunityWorkoutStartPayload,
+  ) => void | Promise<void>;
+}) {
+  const w = post.workout_summary;
+  const prText = (w?.pr || "").replace(/\u00d7/g, "x");
+  const preferKg = /\d(?:\.\d+)?\s*kg\b/i.test(prText);
+  const improvement = formatPrImprovement(post, { preferKg });
+  const workoutId = (w?.completed_workout_id || "").trim() || null;
+  const canStart = Boolean(w && onStartWorkout && workoutId);
+  const [starting, setStarting] = useState(false);
+
+  const handleStart = () => {
+    if (!canStart || !onStartWorkout || !w || starting) return;
+    setStarting(true);
+    void Promise.resolve(
+      onStartWorkout({
+        summary: w,
+        authorProfileId: post.author.profile_id,
+      }),
+    ).finally(() => setStarting(false));
+  };
+
+  const body = (
+    <>
+      <Text style={styles.topPrRank}>#{rank}</Text>
+      <Avatar author={post.author} styles={styles} compact />
+      <View style={styles.topPrTextCol}>
+        <Text style={styles.topPrName} numberOfLines={1}>
+          {post.author.name}
+          {improvement ? (
+            <Text style={styles.topPrDelta}> · {improvement}</Text>
+          ) : null}
+        </Text>
+        <Text style={styles.topPrLift} numberOfLines={1}>
+          {prText || "Personal record"}
+        </Text>
+      </View>
+      {canStart ? (
+        starting ? (
+          <ActivityIndicator color={theme.colors.primary} size="small" />
+        ) : (
+          <Text style={styles.topPrTry}>Try it</Text>
+        )
+      ) : null}
+    </>
+  );
+
+  if (canStart) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Top PR #${rank}: ${post.author.name}, ${prText}`}
+        onPress={handleStart}
+        style={styles.topPrRow}
+      >
+        {body}
+      </Pressable>
+    );
+  }
+
+  return <View style={styles.topPrRow}>{body}</View>;
+}
+
 // ─── Getting started / guidelines ────────────────────────────────────────────
 
 function GettingStartedCard({
@@ -768,6 +910,69 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     feedList: { flex: 1 },
     feed: { paddingTop: 8, flexGrow: 1 },
     feedEmpty: { flexGrow: 1, justifyContent: "center" },
+    // Sticky top PRs
+    topPrsWrap: {
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: theme.colors.borderSoft,
+      backgroundColor: theme.colors.background,
+      paddingBottom: 8,
+    },
+    topPrsHead: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      paddingHorizontal: 16,
+      paddingTop: 10,
+      paddingBottom: 6,
+    },
+    topPrsTitle: {
+      color: theme.colors.textPrimary,
+      fontFamily: F.semiBold,
+      fontSize: 13,
+      letterSpacing: -0.1,
+    },
+    topPrRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+      paddingHorizontal: 16,
+      paddingVertical: 8,
+    },
+    topPrRank: {
+      color: theme.colors.primary,
+      fontFamily: F.bold,
+      fontSize: 13,
+      width: 26,
+    },
+    topPrTextCol: { flex: 1, minWidth: 0 },
+    topPrName: {
+      color: theme.colors.textPrimary,
+      fontFamily: F.semiBold,
+      fontSize: 13.5,
+      letterSpacing: -0.2,
+    },
+    topPrLift: {
+      color: theme.colors.textMuted,
+      fontFamily: F.medium,
+      fontSize: 12,
+      marginTop: 1,
+    },
+    topPrDelta: {
+      color: theme.colors.primary,
+      fontFamily: F.semiBold,
+      fontSize: 13.5,
+    },
+    topPrTry: {
+      color: theme.colors.primary,
+      fontFamily: F.semiBold,
+      fontSize: 12.5,
+    },
+    avatarCompact: { width: 30, height: 30, borderRadius: 15 },
+    avatarInitialCompact: {
+      color: theme.colors.textPrimary,
+      fontFamily: F.bold,
+      fontSize: 12,
+    },
     card: {
       paddingHorizontal: 16,
       paddingVertical: 16,

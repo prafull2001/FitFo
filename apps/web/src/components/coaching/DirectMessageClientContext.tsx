@@ -22,6 +22,7 @@ import {
   deriveClientPlanStatus,
   deriveDefaultCalorieMode,
   isCalorieTargetMode,
+  numericDaysPerWeek,
   type CalorieTargetMode,
   type NutritionTargets,
 } from "@/lib/directMessageClientContext";
@@ -91,9 +92,11 @@ function ConstraintChip({ label, danger }: { label: string; danger?: boolean }) 
 
 function StatTile({ label, value }: { label: string; value: string | null | undefined }) {
   const has = Boolean(value);
+  const display = value || "—";
   return (
     <div
       className="rounded-xl border px-1.5 py-2 text-center"
+      title={has ? display : undefined}
       style={{
         borderColor: has ? "rgba(255,90,20,0.25)" : DASHBOARD.border,
         background: has ? "rgba(255,90,20,0.06)" : DASHBOARD.cardAlt,
@@ -109,7 +112,7 @@ function StatTile({ label, value }: { label: string; value: string | null | unde
         className="mt-0.5 truncate text-[14px] font-bold"
         style={{ color: has ? DASHBOARD.text : DASHBOARD.textMuted }}
       >
-        {value || "—"}
+        {display}
       </p>
     </div>
   );
@@ -409,9 +412,9 @@ export function DirectMessageClientContext({
   const workoutsLabel = useMemo(() => {
     const n = cohortClient?.workouts_this_week;
     if (n == null) return "—";
-    const days = profile.summary.daysPerWeek;
-    return days ? `${n} of ${days}` : String(n);
-  }, [cohortClient?.workouts_this_week, profile.summary.daysPerWeek]);
+    const days = numericDaysPerWeek(deep, profile.summary.daysPerWeek);
+    return days != null ? `${n} of ${days}` : String(n);
+  }, [cohortClient?.workouts_this_week, deep, profile.summary.daysPerWeek]);
 
   const adherenceLabel = useMemo(() => {
     const pct = cohortClient?.adherence?.workout_adherence_pct;
@@ -425,7 +428,7 @@ export function DirectMessageClientContext({
       chips.push({ label: profile.summary.trainingExperience });
     }
     if (profile.summary.daysPerWeek) {
-      chips.push({ label: `${profile.summary.daysPerWeek} days/wk` });
+      chips.push({ label: profile.summary.daysPerWeek });
     }
     if (profile.summary.trainingDays) {
       chips.push({ label: profile.summary.trainingDays });

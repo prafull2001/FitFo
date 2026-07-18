@@ -3,10 +3,21 @@
 import unittest
 from unittest.mock import patch
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 
 from app.routers.auth import link_apple, merge_account, merge_phone_send
 from app.schemas.auth import LinkAppleRequest, MergeAccountRequest, MergePhoneSendRequest
+from app.services import otp_rate_limit
+
+
+def _request() -> Request:
+    return Request(
+        {
+            "type": "http",
+            "headers": [],
+            "client": ("127.0.0.1", 12345),
+        }
+    )
 
 PROFILE = {
     "id": "prof-1",
@@ -104,6 +115,20 @@ class MergeAccountTests(unittest.TestCase):
 
 
 class MergePhoneSendTests(unittest.TestCase):
+    def setUp(self) -> None:
+        otp_rate_limit.link_phone_send_limiter.reset()
+        otp_rate_limit.otp_send_limiter.reset()
+        self._redis_patch = patch(
+            "app.services.otp_rate_limit.redis_client.try_get_client",
+            return_value=None,
+        )
+        self._redis_patch.start()
+
+    def tearDown(self) -> None:
+        self._redis_patch.stop()
+        otp_rate_limit.link_phone_send_limiter.reset()
+        otp_rate_limit.otp_send_limiter.reset()
+
     def test_sends_otp_for_phone_on_other_account(self) -> None:
         with (
             patch(
@@ -118,6 +143,7 @@ class MergePhoneSendTests(unittest.TestCase):
             send_otp.return_value.status = "pending"
             res = merge_phone_send(
                 MergePhoneSendRequest(phone="+15559990000"),
+                _request(),
                 profile_id="prof-1",
             )
         send_otp.assert_called_once_with("+15559990000")

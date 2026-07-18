@@ -188,21 +188,41 @@ async function loadProfileRow(userId: string) {
   return data;
 }
 
+const WORKOUT_PAGE_SIZE = 1000;
+const WORKOUT_MAX_ROWS = 5000;
+
 async function loadCompletedWorkoutRows(userId: string) {
   const supa = getAdminSupabase();
   if (!supa) {
     throw new AdminStreakError("supabase_not_configured", "Supabase is not configured.");
   }
-  const { data, error } = await supa
-    .from("completed_workouts")
-    .select("id, completed_at, title, notes, tags")
-    .eq("user_id", userId)
-    .order("completed_at", { ascending: true })
-    .limit(1000);
-  if (error) {
-    throw new AdminStreakError("workout_load_failed", error.message);
+  // Newest-first pages so restore/preview see recent days (oldest-first +
+  // limit previously skipped current streaks for users with long history).
+  const rows: { id?: string; completed_at?: unknown; title?: string; notes?: string; tags?: unknown }[] =
+    [];
+  let offset = 0;
+  while (offset < WORKOUT_MAX_ROWS) {
+    const end = Math.min(offset + WORKOUT_PAGE_SIZE, WORKOUT_MAX_ROWS) - 1;
+    const { data, error } = await supa
+      .from("completed_workouts")
+      .select("id, completed_at, title, notes, tags")
+      .eq("user_id", userId)
+      .order("completed_at", { ascending: false })
+      .range(offset, end);
+    if (error) {
+      throw new AdminStreakError("workout_load_failed", error.message);
+    }
+    const batch = data ?? [];
+    if (batch.length === 0) {
+      break;
+    }
+    rows.push(...batch);
+    if (batch.length < WORKOUT_PAGE_SIZE) {
+      break;
+    }
+    offset += WORKOUT_PAGE_SIZE;
   }
-  return data ?? [];
+  return rows;
 }
 
 async function createAdminBackfillWorkout(
@@ -219,12 +239,19 @@ async function createAdminBackfillWorkout(
   const completedAt = completedAtForLocalDay(dayIso, timeZone);
   const { data: existing } = await supa
     .from("completed_workouts")
-    .select("id")
+    .select("id, completed_at")
     .eq("user_id", userId)
     .eq("started_at", completedAt)
     .limit(1)
     .maybeSingle();
   if (existing?.id) {
+    if (!existing.completed_at) {
+      await supa
+        .from("completed_workouts")
+        .update({ completed_at: completedAt })
+        .eq("id", existing.id)
+        .eq("user_id", userId);
+    }
     return String(existing.id);
   }
 
@@ -297,10 +324,7 @@ export async function previewStreakRestore(userId: string, targetDays: number) {
     timezone: timeZone,
     target_days: targetDays,
     before,
-    after: {
-      ...computedAfter,
-      current_days: targetDays,
-    },
+    after: computedAfter,
     days_to_backfill: missingDays,
     backfill_count: missingDays.length,
   };
@@ -338,11 +362,27 @@ export async function restoreStreak(
     }
   }
 
-  const afterPreview = await previewStreakRestore(userId, targetDays);
+  // Second pass covers gaps missed when the first preview used incomplete history.
+  const followUp = await previewStreakRestore(userId, targetDays);
+  for (const dayIso of followUp.days_to_backfill ?? []) {
+    const workoutId = await createAdminBackfillWorkout(userId, dayIso, timeZone, notes);
+    if (workoutId && !createdIds.includes(workoutId)) {
+      createdIds.push(workoutId);
+    }
+  }
+
+  const overview = await getStreakOverview(userId);
+  const actualDays = overview.streak.current_days;
   return {
-    ...afterPreview,
+    user_id: userId,
+    timezone: overview.timezone,
+    target_days: targetDays,
+    before: preview.before,
+    after: overview.streak,
+    days_to_backfill: preview.days_to_backfill ?? [],
+    backfill_count: createdIds.length,
     restored: true,
-    message: `Restored streak to ${targetDays} days by backfilling ${createdIds.length} day${createdIds.length === 1 ? "" : "s"}.`,
+    message: `Restored streak to ${actualDays} days (target ${targetDays}) by backfilling ${createdIds.length} day${createdIds.length === 1 ? "" : "s"}.`,
     created_workout_ids: createdIds,
   };
 }

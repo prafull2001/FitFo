@@ -41,6 +41,32 @@ function formatPrChip(detail: SessionWeightPrDetail): string {
   return `${detail.exerciseName} ${weightLabel}${reps}`.trim();
 }
 
+function weightPrLbs(detail: SessionWeightPrDetail): number {
+  const unit = detail.weightUnit ?? "lb";
+  if (unit === "kg") {
+    return detail.displayWeight * 2.20462262;
+  }
+  return detail.displayWeight;
+}
+
+/** Prefer the PR with the biggest jump over prior max (not heaviest lift). */
+function bestImprovementPr(
+  weightPrs: SessionWeightPrDetail[],
+): SessionWeightPrDetail | null {
+  let best: SessionWeightPrDetail | null = null;
+  let bestDelta = 0;
+  for (const pr of weightPrs) {
+    const prior = pr.priorMaxWeightLbs;
+    if (!(prior > 0)) continue;
+    const delta = weightPrLbs(pr) - prior;
+    if (delta > bestDelta) {
+      bestDelta = delta;
+      best = pr;
+    }
+  }
+  return best;
+}
+
 function buildPrBody(weightPrs: SessionWeightPrDetail[], repPrMessage: string | null): string {
   if (weightPrs.length === 1 && !repPrMessage) {
     return formatWeightPrMessage(weightPrs[0]);
@@ -132,13 +158,14 @@ function buildWorkoutSummary(args: {
   durationSec: number;
   streakDays: number;
   prChip?: string;
+  featuredPr?: SessionWeightPrDetail | null;
 }): WorkoutSummary {
   const durationMin =
     args.durationSec > 0
       ? Math.max(1, Math.round(args.durationSec / 60))
       : undefined;
   const volume = getCompletedWorkoutVolume(args.completed.exercises ?? []);
-  return {
+  const summary: WorkoutSummary = {
     title: args.completed.title ?? args.session.title ?? undefined,
     duration_min: durationMin,
     volume: volume > 0 ? Math.round(volume) : undefined,
@@ -146,6 +173,15 @@ function buildWorkoutSummary(args: {
     pr: args.prChip,
     completed_workout_id: args.completed.id || undefined,
   };
+  const featured = args.featuredPr;
+  if (featured && featured.priorMaxWeightLbs > 0) {
+    const delta = weightPrLbs(featured) - featured.priorMaxWeightLbs;
+    if (delta > 0) {
+      summary.pr_delta_lbs = Math.round(delta * 10) / 10;
+      summary.pr_prior_lbs = Math.round(featured.priorMaxWeightLbs * 10) / 10;
+    }
+  }
+  return summary;
 }
 
 export type AutoCommunityWinInput = {
@@ -209,14 +245,16 @@ export async function shareSessionWinsToCommunity(
     let body = "";
     let prChip: string | undefined;
 
+    let featuredPr: SessionWeightPrDetail | null = null;
     if (hasPr) {
       kind = "pr";
       body = buildPrBody(
         weightPrs,
         meaningfulRepPr ? formatRepPrMessage(meaningfulRepPr) : null,
       );
-      prChip = weightPrs[0]
-        ? formatPrChip(weightPrs[0])
+      featuredPr = bestImprovementPr(weightPrs);
+      prChip = featuredPr
+        ? formatPrChip(featuredPr)
         : meaningfulRepPr
           ? `${meaningfulRepPr.exerciseName} ${meaningfulRepPr.reps} reps`
           : undefined;
@@ -238,6 +276,7 @@ export async function shareSessionWinsToCommunity(
             durationSec: input.durationSec,
             streakDays: input.streakDays,
             prChip,
+            featuredPr,
           }),
           seed_key: profileId
             ? `auto_win:${profileId}:${workoutId}`

@@ -111,6 +111,37 @@ class CommunityWinsDetectionTests(unittest.TestCase):
         self.assertEqual(summary["title"], "Push Day")
         self.assertEqual(summary["pr"], "Bench 225 lb x 3")
 
+    def test_workout_summary_stores_pr_improvement_delta(self):
+        summary = wins._workout_summary(
+            _workout("abc-123", "Push Day", []),
+            streak_days=0,
+            volume=1200,
+            pr_chip="Bench 225 lb x 3",
+            featured_pr={
+                "exercise_name": "Bench",
+                "weight_lbs": 225.0,
+                "prior_max_weight_lbs": 205.0,
+            },
+        )
+        self.assertEqual(summary["pr_delta_lbs"], 20.0)
+        self.assertEqual(summary["pr_prior_lbs"], 205.0)
+
+    def test_best_improvement_pr_prefers_largest_jump(self):
+        prs = [
+            {
+                "exercise_name": "Deadlift",
+                "weight_lbs": 405.0,
+                "prior_max_weight_lbs": 400.0,
+            },
+            {
+                "exercise_name": "Calf Raise",
+                "weight_lbs": 308.0,
+                "prior_max_weight_lbs": 242.0,
+            },
+        ]
+        best = wins._best_improvement_pr(prs)
+        self.assertEqual(best["exercise_name"], "Calf Raise")
+
 
 class CommunityFeedEnrichTests(unittest.TestCase):
     def test_enrich_pulls_workout_id_from_auto_win_seed(self):

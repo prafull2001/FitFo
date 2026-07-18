@@ -147,12 +147,28 @@ export function deriveNutritionStatus(deep: ClientDeepDive | null): string | nul
   return approach ? approach.replace(/_/g, " ") : null;
 }
 
-export function formatHeightInches(value: string | number | null | undefined): string | null {
+/** Adult height band used for display + Mifflin inputs (matches API clamps). */
+const MIN_HEIGHT_INCHES = 36;
+const MAX_HEIGHT_INCHES = 96;
+
+function plausibleHeightInches(value: string | number | null | undefined): number | null {
   if (value == null || String(value).trim() === "") return null;
   const n = Number(value);
-  if (!Number.isFinite(n)) return String(value).trim();
-  if (n <= 0) return null;
+  if (!Number.isFinite(n)) return null;
   const inches = Math.round(n);
+  if (inches < MIN_HEIGHT_INCHES || inches > MAX_HEIGHT_INCHES) return null;
+  return inches;
+}
+
+export function formatHeightInches(value: string | number | null | undefined): string | null {
+  if (value == null || String(value).trim() === "") return null;
+  const raw = String(value).trim();
+  // Already-formatted heights like 5'10" — keep as display text.
+  if (/^\d{1,2}'\d{1,2}"?$/.test(raw)) {
+    return raw.endsWith('"') ? raw : `${raw}"`;
+  }
+  const inches = plausibleHeightInches(value);
+  if (inches == null) return null;
   return `${Math.floor(inches / 12)}'${inches % 12}"`;
 }
 
@@ -253,8 +269,8 @@ export function numericWeightLbs(
 
 export function numericHeightInches(deep: ClientDeepDive | null): number | null {
   return (
-    toNumber(deep?.intake?.extra?.body_data?.height_inches) ??
-    toNumber(deep?.mobile?.onboarding?.height_inches)
+    plausibleHeightInches(deep?.intake?.extra?.body_data?.height_inches) ??
+    plausibleHeightInches(deep?.mobile?.onboarding?.height_inches)
   );
 }
 
@@ -295,7 +311,8 @@ export function clientGenderLabel(deep: ClientDeepDive | null): string | null {
   if (!raw) return null;
   if (raw === "male" || raw === "m" || raw === "man") return "Male";
   if (raw === "female" || raw === "f" || raw === "woman" || raw === "women") return "Female";
-  if (raw === "prefer_not_to_say" || raw === "prefer not to say") return "Prefer not to say";
+  // Short label — StatTile truncates in a 4-col grid.
+  if (raw === "prefer_not_to_say" || raw === "prefer not to say") return "Unspecified";
   if (raw === "other") return "Other";
   return raw.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }

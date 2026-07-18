@@ -4,7 +4,7 @@ methods to one profile, refusing identifiers already claimed elsewhere."""
 import unittest
 from unittest.mock import patch
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 
 from app.routers.auth import (
     link_apple,
@@ -21,6 +21,17 @@ from app.schemas.auth import (
     LinkPhoneSendRequest,
     LinkPhoneVerifyRequest,
 )
+from app.services import otp_rate_limit
+
+
+def _request() -> Request:
+    return Request(
+        {
+            "type": "http",
+            "headers": [],
+            "client": ("127.0.0.1", 12345),
+        }
+    )
 
 PROFILE = {
     "id": "prof-1",
@@ -159,6 +170,22 @@ class LinkAppleTests(unittest.TestCase):
 
 
 class LinkPhoneTests(unittest.TestCase):
+    def setUp(self) -> None:
+        otp_rate_limit.link_phone_send_limiter.reset()
+        otp_rate_limit.otp_send_limiter.reset()
+        otp_rate_limit.otp_verify_limiter.reset()
+        self._redis_patch = patch(
+            "app.services.otp_rate_limit.redis_client.try_get_client",
+            return_value=None,
+        )
+        self._redis_patch.start()
+
+    def tearDown(self) -> None:
+        self._redis_patch.stop()
+        otp_rate_limit.link_phone_send_limiter.reset()
+        otp_rate_limit.otp_send_limiter.reset()
+        otp_rate_limit.otp_verify_limiter.reset()
+
     def test_send_rejects_phone_owned_by_other_account(self) -> None:
         with (
             patch(
@@ -171,7 +198,9 @@ class LinkPhoneTests(unittest.TestCase):
         ):
             with self.assertRaises(HTTPException) as raised:
                 link_phone_send(
-                    LinkPhoneSendRequest(phone="+15559990000"), profile_id="prof-1"
+                    LinkPhoneSendRequest(phone="+15559990000"),
+                    _request(),
+                    profile_id="prof-1",
                 )
         self.assertEqual(raised.exception.status_code, 409)
 
@@ -196,6 +225,7 @@ class LinkPhoneTests(unittest.TestCase):
         ):
             res = link_phone_verify(
                 LinkPhoneVerifyRequest(phone="+15559990000", code="123456"),
+                _request(),
                 profile_id="prof-1",
             )
         attach.assert_called_once_with("prof-1", phone="+15559990000")
@@ -218,6 +248,7 @@ class LinkPhoneTests(unittest.TestCase):
             with self.assertRaises(HTTPException) as raised:
                 link_phone_verify(
                     LinkPhoneVerifyRequest(phone="+15559990000", code="000000"),
+                    _request(),
                     profile_id="prof-1",
                 )
         self.assertEqual(raised.exception.status_code, 400)

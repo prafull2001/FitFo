@@ -288,12 +288,29 @@ def _current_streak_days(profile_id: str) -> int:
     return 0
 
 
+def _best_improvement_pr(prs: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Pick the PR with the largest weight jump over prior max (not heaviest)."""
+    best: Optional[Dict[str, Any]] = None
+    best_delta = 0.0
+    for pr in prs:
+        prior = float(pr.get("prior_max_weight_lbs") or 0.0)
+        lbs = float(pr.get("weight_lbs") or 0.0)
+        if prior <= 0 or lbs <= prior:
+            continue
+        delta = lbs - prior
+        if delta > best_delta:
+            best_delta = delta
+            best = pr
+    return best
+
+
 def _workout_summary(
     workout: Dict[str, Any],
     *,
     streak_days: int,
     volume: float,
     pr_chip: Optional[str] = None,
+    featured_pr: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     summary: Dict[str, Any] = {}
     title = str(workout.get("title") or "").strip()
@@ -308,6 +325,13 @@ def _workout_summary(
         summary["streak"] = streak_days
     if pr_chip:
         summary["pr"] = pr_chip
+    if featured_pr:
+        prior = float(featured_pr.get("prior_max_weight_lbs") or 0.0)
+        lbs = float(featured_pr.get("weight_lbs") or 0.0)
+        delta = lbs - prior if prior > 0 else 0.0
+        if delta > 0:
+            summary["pr_delta_lbs"] = round(delta, 1)
+            summary["pr_prior_lbs"] = round(prior, 1)
     workout_id = str(workout.get("id") or "").strip()
     if workout_id:
         summary["completed_workout_id"] = workout_id
@@ -347,10 +371,12 @@ def _post_community_wins(profile_id: str, completed_workout: Dict[str, Any]) -> 
 
     posted_workout_win = False
     if weight_prs or volume_win:
+        featured_pr: Optional[Dict[str, Any]] = None
         if weight_prs:
             kind = "pr"
             body = _build_pr_body(weight_prs)
-            pr_chip = _format_pr_chip(weight_prs[0])
+            featured_pr = _best_improvement_pr(weight_prs) or weight_prs[0]
+            pr_chip = _format_pr_chip(featured_pr)
         else:
             kind = "win"
             body = str((volume_win or {}).get("body") or "").strip()
@@ -366,6 +392,7 @@ def _post_community_wins(profile_id: str, completed_workout: Dict[str, Any]) -> 
                     streak_days=streak_days,
                     volume=volume,
                     pr_chip=pr_chip,
+                    featured_pr=featured_pr,
                 ),
                 seed_key=f"auto_win:{profile_id}:{workout_id}",
             )

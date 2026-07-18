@@ -162,17 +162,34 @@ def _load_profile_row(user_id: str) -> dict[str, Any]:
     return result.data[0]
 
 
+# Newest-first pages so restore/preview see recent days (oldest-first + limit
+# previously skipped current streaks for users with long history).
+_WORKOUT_PAGE_SIZE = 1000
+_WORKOUT_MAX_ROWS = 5000
+
+
 def _load_completed_workout_rows(user_id: str) -> list[dict[str, Any]]:
     supa = get_supabase()
-    result = (
-        supa.table("completed_workouts")
-        .select("id, completed_at, title, notes, tags")
-        .eq("user_id", user_id)
-        .order("completed_at", desc=False)
-        .limit(1000)
-        .execute()
-    )
-    return result.data or []
+    rows: list[dict[str, Any]] = []
+    offset = 0
+    while offset < _WORKOUT_MAX_ROWS:
+        end = min(offset + _WORKOUT_PAGE_SIZE, _WORKOUT_MAX_ROWS) - 1
+        result = (
+            supa.table("completed_workouts")
+            .select("id, completed_at, title, notes, tags")
+            .eq("user_id", user_id)
+            .order("completed_at", desc=True)
+            .range(offset, end)
+            .execute()
+        )
+        batch = result.data or []
+        if not batch:
+            break
+        rows.extend(batch)
+        if len(batch) < _WORKOUT_PAGE_SIZE:
+            break
+        offset += _WORKOUT_PAGE_SIZE
+    return rows
 
 
 def get_streak_overview(user_id: str) -> dict[str, Any]:
@@ -216,7 +233,6 @@ def preview_streak_restore(user_id: str, *, target_days: int) -> dict[str, Any]:
     after_days = set(workout_days)
     after_days.update(missing_days)
     after = streak_stats(after_days, today)
-    after = {**after, "current_days": target_days}
 
     return {
         "user_id": user_id,
@@ -272,20 +288,50 @@ def restore_streak(
         if workout_id:
             created_ids.append(workout_id)
 
-    after_preview = preview_streak_restore(user_id, target_days=target_days)
+    # Second pass covers gaps missed when the first preview used incomplete history.
+    follow_up = preview_streak_restore(user_id, target_days=target_days)
+    for day_str in follow_up.get("days_to_backfill") or []:
+        day = date.fromisoformat(str(day_str))
+        completed_at = _completed_at_for_local_day(day, tz)
+        row = create_completed_workout(
+            user_id,
+            title=ADMIN_STREAK_TITLE,
+            description="Backfilled by FitFo admin to restore a workout streak.",
+            summary="Admin streak restore",
+            exercises=[],
+            workout_plan=dict(ADMIN_STREAK_WORKOUT_PLAN),
+            notes=notes,
+            tags=[ADMIN_STREAK_TAG],
+            started_at=completed_at,
+            completed_at=completed_at,
+        )
+        workout_id = str(row.get("id") or "").strip()
+        if workout_id and workout_id not in created_ids:
+            created_ids.append(workout_id)
+
+    overview = get_streak_overview(user_id)
+    actual_streak = overview.get("streak") or {}
+    actual_days = int(actual_streak.get("current_days") or 0)
     _LOG.info(
-        "admin streak restore user=%s target_days=%s backfilled=%s",
+        "admin streak restore user=%s target_days=%s backfilled=%s actual=%s",
         user_id,
         target_days,
         len(created_ids),
+        actual_days,
     )
 
     return {
-        **after_preview,
+        "user_id": user_id,
+        "timezone": overview.get("timezone") or str(tz.key),
+        "target_days": target_days,
+        "before": preview.get("before"),
+        "after": actual_streak,
+        "days_to_backfill": preview.get("days_to_backfill") or [],
+        "backfill_count": len(created_ids),
         "restored": True,
         "message": (
-            f"Restored streak to {target_days} days "
-            f"by backfilling {len(created_ids)} day"
+            f"Restored streak to {actual_days} days "
+            f"(target {target_days}) by backfilling {len(created_ids)} day"
             f"{'' if len(created_ids) == 1 else 's'}."
         ),
         "created_workout_ids": created_ids,

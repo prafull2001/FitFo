@@ -2849,7 +2849,20 @@ def create_completed_workout(
             .execute()
         )
         if existing.data:
-            return existing.data[0]
+            row = existing.data[0]
+            # Admin streak restore reuses started_at; ensure completed_at is set
+            # so streak_leaderboard (which requires completed_at) counts the day.
+            if completed_at is not None and not row.get("completed_at"):
+                patched = (
+                    supa.table("completed_workouts")
+                    .update({"completed_at": completed_at})
+                    .eq("id", row["id"])
+                    .eq("user_id", user_id)
+                    .execute()
+                )
+                if patched.data:
+                    return patched.data[0]
+            return row
 
     try:
         result = supa.table("completed_workouts").insert(payload).execute()
