@@ -757,6 +757,42 @@ def _grant_from_session(session: Mapping[str, Any]) -> None:
         stripe_subscription_id=session.get("subscription"),
     )
 
+    # Charge-now storefront: stamp Growth lead (card + identity) so the buyer
+    # shows on the coach roster — reserve path already stamps above.
+    if first_fulfillment and len(buyer_phone) >= 7:
+        try:
+            from app.services import coaching_public
+
+            coaching_public.fulfill_solo_presale_card_saved(session, paid=True)
+        except Exception as exc:  # noqa: BLE001
+            _LOG.warning(
+                "solo charge-now Growth lead stamp failed session=%s: %s",
+                session_id,
+                exc,
+            )
+
+    # Cancel leftover reserve holds for this buyer so Charge unpaid never
+    # rebill old launch cards (same phone/email/customer, prior entitlements).
+    if first_fulfillment:
+        try:
+            from app.services import coaching_public
+
+            coaching_public.supersede_solo_presale_holds_for_buyer(
+                coach_id,
+                email=payload.get("email") or None,
+                customer_id=stripe_billing.normalize_stripe_customer_id(
+                    session.get("customer")
+                ),
+                phone=buyer_phone if len(buyer_phone) >= 7 else None,
+                keep_entitlement_id=entitlement_id,
+            )
+        except Exception as exc:  # noqa: BLE001
+            _LOG.warning(
+                "solo supersede holds failed session=%s: %s",
+                session_id,
+                exc,
+            )
+
     if entitlement_id:
         ent_row = (
             supa.table("coaching_entitlements")

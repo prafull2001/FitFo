@@ -231,6 +231,96 @@ class PresaleReserveWebhookTests(unittest.TestCase):
         self.assertEqual(lead.get("stripe_customer_id"), "cus_1")
         self.assertEqual(lead.get("source"), "storefront_reserve")
 
+    def test_charge_now_stamps_growth_lead(self):
+        """Immediate storefront pay must land on Growth (not only entitlement)."""
+        from app.services import coaching_webhook_handlers as wh
+
+        session = {
+            "id": "cs_paid_1",
+            "mode": "subscription",
+            "payment_status": "paid",
+            "amount_total": 10000,
+            "currency": "usd",
+            "customer": "cus_paid",
+            "subscription": "sub_paid",
+            "customer_details": {"email": "paid@example.com"},
+            "metadata": {
+                "coach_id": "coach-1",
+                "phone": "+15559876",
+                "name": "Paid Buyer",
+                "source": "storefront",
+            },
+        }
+        with patch(
+            "app.services.coaching_webhook_handlers.ensure_purchase_access_email"
+        ), patch(
+            "app.services.coaching_presale_access.issue_access_code_for_phone",
+            return_value={"access_code": "DE6N-HH2B"},
+        ):
+            wh._grant_from_session(session)
+
+        ent = self._ent()
+        self.assertIsNotNone(ent)
+        self.assertEqual(ent["status"], "active")
+        self.assertTrue(ent["access_active"])
+        self.assertIsNotNone(ent.get("granted_at"))
+
+        leads = self.db.tables.get("coaching_presale_leads") or []
+        self.assertEqual(len(leads), 1)
+        lead = leads[0]
+        self.assertEqual(lead.get("phone"), "+15559876")
+        self.assertEqual(lead.get("email"), "paid@example.com")
+        self.assertEqual(lead.get("name"), "Paid Buyer")
+        self.assertIsNotNone(lead.get("card_saved_at"))
+        self.assertEqual(lead.get("stripe_customer_id"), "cus_paid")
+        self.assertEqual(lead.get("source"), "storefront")
+
+    def test_charge_now_updates_webinar_rsvp_lead(self):
+        """Same phone as a webinar RSVP → flip source so Growth shows Paid."""
+        from app.services import coaching_webhook_handlers as wh
+
+        self.db.tables["coaching_presale_leads"] = [
+            {
+                "id": "rsvp-1",
+                "coach_id": "coach-1",
+                "phone": "+15559876",
+                "name": "RSVP Name",
+                "email": None,
+                "source": "webinar",
+                "card_saved_at": None,
+            }
+        ]
+        session = {
+            "id": "cs_paid_rsvp",
+            "mode": "subscription",
+            "payment_status": "paid",
+            "amount_total": 10000,
+            "currency": "usd",
+            "customer": "cus_paid",
+            "subscription": "sub_paid",
+            "customer_details": {"email": "paid@example.com"},
+            "metadata": {
+                "coach_id": "coach-1",
+                "phone": "+15559876",
+                "name": "Paid Buyer",
+                "source": "webinar",
+            },
+        }
+        with patch(
+            "app.services.coaching_webhook_handlers.ensure_purchase_access_email"
+        ), patch(
+            "app.services.coaching_presale_access.issue_access_code_for_phone",
+            return_value={"access_code": "DE6N-HH2B"},
+        ):
+            wh._grant_from_session(session)
+
+        leads = self.db.tables.get("coaching_presale_leads") or []
+        self.assertEqual(len(leads), 1)
+        lead = leads[0]
+        self.assertEqual(lead.get("source"), "storefront")
+        self.assertIsNotNone(lead.get("card_saved_at"))
+        self.assertEqual(lead.get("email"), "paid@example.com")
+
 
 if __name__ == "__main__":
     unittest.main()

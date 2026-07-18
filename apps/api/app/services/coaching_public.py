@@ -2133,20 +2133,25 @@ def _maybe_send_2on1_presale_confirmation_email(
     return True
 
 
-def fulfill_solo_presale_card_saved(session: Mapping[str, Any]) -> None:
-    """Upsert the waitlist lead after card-reserve Checkout completes.
+def fulfill_solo_presale_card_saved(
+    session: Mapping[str, Any], *, paid: bool = False
+) -> None:
+    """Upsert the Growth lead after solo Checkout completes.
 
-    Signup = card on file + launch subscription. Phone/name come from Checkout
-    metadata (set when starting reserve checkout). Upserts on (coach_id, phone).
+    Covers both legacy card-reserve (``reserve=true``) and today's charge-now
+    storefront path (``paid=True``). Phone/name come from Checkout metadata.
+    Upserts on ``(coach_id, phone)`` so webinar RSVPs who later buy flip to
+    Paid on the Growth table instead of staying invisible / "No card".
 
     If ``card_saved_at`` / ``stripe_customer_id`` columns are missing (migration
     142 not applied), still upsert email/name so roster enrichment can mark
-    Card down from the reserved entitlement.
+    Card down / Paid from the entitlement.
     """
     import json
 
     metadata = session.get("metadata") or {}
-    if str(metadata.get("reserve")) != "true":
+    is_reserve = str(metadata.get("reserve")) == "true"
+    if not is_reserve and not paid:
         return
     if str(metadata.get("2on1_presale")) == "true":
         return
@@ -2167,7 +2172,12 @@ def fulfill_solo_presale_card_saved(session: Mapping[str, Any]) -> None:
     )
     cleaned_email = str(email).strip().lower() if email else None
     name = (metadata.get("name") or "").strip() or None
-    source = (metadata.get("source") or "").strip() or "storefront_reserve"
+    # Charge-now should leave the webinar RSVP source so Growth can show Paid
+    # instead of stuck "Webinar signup" — prefer an explicit storefront source.
+    default_source = "storefront" if paid else "storefront_reserve"
+    source = (metadata.get("source") or "").strip() or default_source
+    if paid and source in ("webinar", "live", "live_rsvp", "webinar_rsvp"):
+        source = "storefront"
     customer_id = stripe_billing.normalize_stripe_customer_id(session.get("customer"))
     now = datetime.now(timezone.utc).isoformat()
     payload: Dict[str, Any] = {
@@ -2737,25 +2747,40 @@ def charge_2on1_presale_launch_subscriptions(
     }
 
 
-def _fetch_solo_presale_unpaid_entitlements(
-    coach_id: str, *, limit: int = 200
-) -> List[Dict[str, Any]]:
-    """Reserved / uncharged solo storefront entitlements for a coach community.
+def _solo_buyer_identity_keys(row: Mapping[str, Any]) -> set[str]:
+    """Stable keys for matching the same buyer across duplicate entitlements."""
+    keys: set[str] = set()
+    email = str(row.get("email") or "").strip().lower()
+    if email and "@" in email:
+        keys.add(f"e:{email}")
+    customer_id = stripe_billing.normalize_stripe_customer_id(
+        row.get("stripe_customer_id")
+    )
+    if customer_id:
+        keys.add(f"c:{customer_id}")
+    phone = str(row.get("buyer_phone") or row.get("phone") or "").strip()
+    if len(phone) >= 7:
+        keys.add(f"p:{phone}")
+        digits = "".join(c for c in phone if c.isdigit())
+        if digits:
+            keys.add(f"p:{digits}")
+            if len(digits) == 11 and digits.startswith("1"):
+                keys.add(f"p:{digits[1:]}")
+    return keys
 
-    Includes card-on-file holds that never got a launch subscription (webhook
-    create failed) — those still have ``stripe_customer_id`` and must be billed
-    by recreating the sub on charge day.
-    """
-    coach_ids = community_member_coach_ids(coach_id) or [coach_id]
+
+def _fetch_solo_presale_entitlement_rows(
+    coach_ids: List[str], *, cap: int
+) -> List[Dict[str, Any]]:
+    """Raw reserved/active entitlements for a coach community (cap applied)."""
     supa = get_coaching_supabase()
-    cap = min(max(limit * 3, limit), 1500)
     cols = (
         "id, coach_id, email, status, granted_at, created_at, "
         "stripe_customer_id, stripe_subscription_id, buyer_phone, "
         "stripe_checkout_session_id"
     )
     try:
-        raw = (
+        return (
             supa.table("coaching_entitlements")
             .select(cols)
             .in_("coach_id", coach_ids)
@@ -2767,7 +2792,7 @@ def _fetch_solo_presale_unpaid_entitlements(
         )
     except Exception:
         # Newer columns may be missing pre-migration.
-        raw = (
+        return (
             supa.table("coaching_entitlements")
             .select(
                 "id, coach_id, email, status, granted_at, created_at, "
@@ -2781,7 +2806,123 @@ def _fetch_solo_presale_unpaid_entitlements(
             or []
         )
 
-    out: List[Dict[str, Any]] = []
+
+def _solo_paid_buyer_keys(raw: List[Dict[str, Any]]) -> set[str]:
+    keys: set[str] = set()
+    for row in raw:
+        if not row.get("granted_at"):
+            continue
+        keys |= _solo_buyer_identity_keys(row)
+    return keys
+
+
+def _clear_stale_solo_presale_hold(
+    row: Mapping[str, Any], *, dry_run: bool = False
+) -> bool:
+    """Cancel a leftover hold sub and mark the entitlement cancelled.
+
+    Used when the same buyer already has a granted (paid) entitlement — old
+    reserve rows from past launches must not stay in the Charge unpaid pool.
+    """
+    ent_id = str(row.get("id") or "").strip()
+    if not ent_id:
+        return False
+    if dry_run:
+        return True
+    sub_id = stripe_billing.normalize_stripe_subscription_id(
+        row.get("stripe_subscription_id")
+    )
+    if sub_id:
+        try:
+            stripe_billing.cancel_immediate_subscription(sub_id)
+        except Exception:  # noqa: BLE001
+            _LOG.warning(
+                "solo stale hold: cancel sub failed ent=%s sub=%s",
+                ent_id,
+                sub_id,
+                exc_info=True,
+            )
+    now = datetime.now(timezone.utc).isoformat()
+    try:
+        get_coaching_supabase().table("coaching_entitlements").update(
+            {
+                "status": "cancelled",
+                "access_active": False,
+                "revoked_at": now,
+                "updated_at": now,
+            }
+        ).eq("id", ent_id).is_("granted_at", "null").execute()
+    except Exception:  # noqa: BLE001
+        _LOG.warning(
+            "solo stale hold: entitlement cancel failed ent=%s",
+            ent_id,
+            exc_info=True,
+        )
+        return False
+    return True
+
+
+def supersede_solo_presale_holds_for_buyer(
+    coach_id: str,
+    *,
+    email: Optional[str] = None,
+    customer_id: Optional[str] = None,
+    phone: Optional[str] = None,
+    keep_entitlement_id: Optional[str] = None,
+) -> int:
+    """After charge-now pay, cancel leftover reserve holds for the same buyer."""
+    coach_ids = community_member_coach_ids(coach_id) or [coach_id]
+    identity = _solo_buyer_identity_keys(
+        {
+            "email": email,
+            "stripe_customer_id": customer_id,
+            "buyer_phone": phone,
+        }
+    )
+    if not identity:
+        return 0
+    raw = _fetch_solo_presale_entitlement_rows(coach_ids, cap=1500)
+    cleared = 0
+    for row in raw:
+        if row.get("granted_at"):
+            continue
+        ent_id = str(row.get("id") or "")
+        if keep_entitlement_id and ent_id == str(keep_entitlement_id):
+            continue
+        if not (_solo_buyer_identity_keys(row) & identity):
+            continue
+        if _clear_stale_solo_presale_hold(row, dry_run=False):
+            cleared += 1
+    if cleared:
+        _LOG.info(
+            "solo supersede holds coach=%s cleared=%s keep=%s",
+            coach_id,
+            cleared,
+            keep_entitlement_id,
+        )
+    return cleared
+
+
+def _fetch_solo_presale_unpaid_entitlements(
+    coach_id: str, *, limit: int = 200
+) -> tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Reserved / uncharged solo storefront entitlements for a coach community.
+
+    Returns ``(chargeable, stale_already_paid)``. Stale rows are holds for buyers
+    who already have a granted entitlement (old launch leftovers) — never bill
+    those again; clear them instead.
+
+    Includes card-on-file holds that never got a launch subscription (webhook
+    create failed) — those still have ``stripe_customer_id`` and must be billed
+    by recreating the sub on charge day.
+    """
+    coach_ids = community_member_coach_ids(coach_id) or [coach_id]
+    cap = min(max(limit * 3, limit), 1500)
+    raw = _fetch_solo_presale_entitlement_rows(coach_ids, cap=cap)
+    paid_keys = _solo_paid_buyer_keys(raw)
+
+    chargeable: List[Dict[str, Any]] = []
+    stale: List[Dict[str, Any]] = []
     for row in raw:
         if row.get("granted_at"):
             continue
@@ -2793,16 +2934,18 @@ def _fetch_solo_presale_unpaid_entitlements(
         )
         if not customer_id and not sub_id:
             continue
-        out.append(
-            {
-                **row,
-                "stripe_customer_id": customer_id,
-                "stripe_subscription_id": sub_id,
-            }
-        )
-        if len(out) >= limit:
+        normalized = {
+            **row,
+            "stripe_customer_id": customer_id,
+            "stripe_subscription_id": sub_id,
+        }
+        if paid_keys and (_solo_buyer_identity_keys(normalized) & paid_keys):
+            stale.append(normalized)
+            continue
+        chargeable.append(normalized)
+        if len(chargeable) >= limit:
             break
-    return out
+    return chargeable, stale
 
 
 def _solo_coach_charge_offer(coach_id: str) -> tuple[int, str, str]:
@@ -2844,7 +2987,7 @@ def charge_solo_presale_launch_subscriptions(
     if not stripe_billing.is_configured():
         raise ValueError("billing_unavailable")
 
-    rows = _fetch_solo_presale_unpaid_entitlements(coach_id, limit=limit)
+    rows, stale_holds = _fetch_solo_presale_unpaid_entitlements(coach_id, limit=limit)
     # Preview must stay DB-only — Stripe retrieves for ~20 holds blow past the
     # browser's default 15s timeout and Growth never reaches the real charge.
     # Hold sub ⇒ payment_method was required at create time. Customer-only rows
@@ -2866,12 +3009,13 @@ def charge_solo_presale_launch_subscriptions(
                 need_card += 1
             else:
                 skipped += 1
+        already_paid = len(stale_holds)
         return {
             "dry_run": True,
             "kind": "solo",
             "card_down": len(rows),
-            "already_paid": 0,
-            "scanned": len(rows),
+            "already_paid": already_paid,
+            "scanned": len(rows) + already_paid,
             "charged": with_sub,
             "reactivated": 0,
             "recreated": 0,
@@ -2883,15 +3027,26 @@ def charge_solo_presale_launch_subscriptions(
             "card_links": [],
             "note": (
                 "Preview only — dry_run skips Stripe. "
-                f"{with_sub} with a hold sub, {need_card} need a card re-save link."
+                f"{with_sub} with a hold sub, {need_card} need a card re-save link"
+                + (
+                    f", {already_paid} already paid (old holds will be cleared)."
+                    if already_paid
+                    else "."
+                )
             ),
         }
+
+    # Drop leftover holds for buyers who already paid on another entitlement
+    # (past launches) before billing anyone else.
+    already_paid = 0
+    for stale in stale_holds:
+        if _clear_stale_solo_presale_hold(stale, dry_run=False):
+            already_paid += 1
 
     amount_cents, currency, product_name = _solo_coach_charge_offer(coach_id)
     charged = 0
     reactivated = 0
     recreated = 0
-    already_paid = 0
     skipped = 0
     no_payment_method = 0
     card_declined = 0

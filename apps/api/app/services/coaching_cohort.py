@@ -434,10 +434,13 @@ def _enrich_solo_presale_card_holds(
         def is_live_rsvp_source(_source: Any) -> bool:  # type: ignore[misc]
             return False
 
+    # Include webinar RSVPs — buyers who RSVP'd then paid still need Paid /
+    # Card-down stamps on Growth (kind stays live_rsvp until source is updated).
     solo = [
         l
         for l in leads
-        if l.get("kind") == "presale" and not is_live_rsvp_source(l.get("source"))
+        if l.get("kind") in ("presale", "live_rsvp")
+        or is_live_rsvp_source(l.get("source"))
     ]
     if not solo:
         return
@@ -490,9 +493,29 @@ def _enrich_solo_presale_card_holds(
                     by_phone[digits[1:]] = ent
 
     # Prefer paid entitlements when indexing so a charged buyer wins over a stale hold.
+    # Hold rows must NOT overwrite paid keys — that resurfaced "On hold" after pay
+    # and coaches re-clicked Charge unpaid on people already billed.
     for ent in ents:
         if ent.get("granted_at"):
             _index(ent)
+
+    def _index_hold_if_absent(ent: Dict[str, Any]) -> None:
+        email = str(ent.get("email") or "").strip().lower()
+        customer_id = str(ent.get("stripe_customer_id") or "").strip()
+        phone = str(ent.get("buyer_phone") or "").strip()
+        digits = "".join(c for c in phone if c.isdigit()) if phone else ""
+        if email and email in by_email:
+            return
+        if customer_id and customer_id in by_customer:
+            return
+        if phone and phone in by_phone:
+            return
+        if digits and digits in by_phone:
+            return
+        if len(digits) == 11 and digits.startswith("1") and digits[1:] in by_phone:
+            return
+        _index(ent)
+
     for ent in ents:
         if ent.get("granted_at"):
             continue
@@ -501,7 +524,7 @@ def _enrich_solo_presale_card_holds(
             status == "active" and not ent.get("granted_at")
         )
         if is_hold:
-            _index(ent)
+            _index_hold_if_absent(ent)
 
     for lead in solo:
         ent = (
