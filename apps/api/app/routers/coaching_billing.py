@@ -1,9 +1,10 @@
 """Coaching billing — public checkout for web-side sales.
 
 Powers the Buy CTAs on fitfo.app/<handle>. Creates an embedded Stripe Checkout
-Session. By default funds land on FitFo's platform account; when the coach has
-completed Stripe Connect (charges enabled), checkout uses a destination charge
-so net proceeds go to the coach. Entitlements are granted by the webhook.
+Session on FitFo's OWN (platform) Stripe account, so all funds land in the
+FitFo balance — never a Connect destination charge (the 5-day escrow in
+coaching_payouts requires the coach pool on the platform balance; coaches are
+paid via Transfers after the window). Entitlements are granted by the webhook.
 """
 
 from __future__ import annotations
