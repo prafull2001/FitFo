@@ -62,6 +62,26 @@ class ChatMessageRequest(BaseModel):
     body: str = Field(..., min_length=1, max_length=1000)
 
 
+class ChatReportRequest(BaseModel):
+    reason: str = "other"
+    note: Optional[str] = None
+
+
+class ChatMuteRequest(BaseModel):
+    status: str = Field(default="muted", description="active | muted | banned")
+
+
+def _chat_guard(exc: Exception) -> None:
+    if is_missing_table_error(exc, "community_chat"):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=missing_table_http_detail(
+                "community_chat_messages", _CHAT_MIGRATION_FILE
+            ),
+        ) from exc
+    _guard(exc)
+
+
 # --- routes ----------------------------------------------------------------
 
 @router.get("/channels")
@@ -177,14 +197,7 @@ def get_chat_messages(
     try:
         return community_chat.list_messages(profile_id, before=before, limit=limit)
     except Exception as exc:  # noqa: BLE001
-        if is_missing_table_error(exc, "community_chat_messages"):
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail=missing_table_http_detail(
-                    "community_chat_messages", _CHAT_MIGRATION_FILE
-                ),
-            ) from exc
-        _guard(exc)
+        _chat_guard(exc)
         raise
 
 
@@ -200,12 +213,65 @@ def post_chat_message(
     except community_chat.ChatValidation as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
-        if is_missing_table_error(exc, "community_chat_messages"):
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail=missing_table_http_detail(
-                    "community_chat_messages", _CHAT_MIGRATION_FILE
-                ),
-            ) from exc
-        _guard(exc)
+        _chat_guard(exc)
+        raise
+
+
+@router.delete("/chat/messages/{message_id}")
+def delete_chat_message(
+    message_id: str,
+    profile_id: str = Depends(require_profile_id),
+    reason: Optional[str] = Query(default=None),
+) -> Dict[str, Any]:
+    try:
+        return community_chat.hide_message(profile_id, message_id, reason=reason)
+    except community_chat.ChatNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except community_chat.ChatForbidden as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        _chat_guard(exc)
+        raise
+
+
+@router.post("/chat/messages/{message_id}/report", status_code=status.HTTP_201_CREATED)
+def report_chat_message(
+    message_id: str,
+    payload: ChatReportRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    try:
+        return community_chat.report_message(
+            profile_id,
+            message_id,
+            reason=payload.reason,
+            note=payload.note,
+        )
+    except community_chat.ChatNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except community_chat.ChatValidation as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        _chat_guard(exc)
+        raise
+
+
+@router.post("/chat/members/{target_profile_id}/status")
+def set_chat_member_status(
+    target_profile_id: str,
+    payload: ChatMuteRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    try:
+        return community_chat.set_member_chat_status(
+            profile_id,
+            target_profile_id,
+            status=payload.status,
+        )
+    except community_chat.ChatForbidden as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except community_chat.ChatValidation as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        _chat_guard(exc)
         raise

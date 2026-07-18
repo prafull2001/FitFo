@@ -284,7 +284,15 @@ export interface CommunityChatPage {
   messages: CommunityChatMessage[];
   current_user_id: string;
   can_post: boolean;
+  is_moderator?: boolean;
 }
+
+export type CommunityChatReportReason =
+  | "spam"
+  | "harassment"
+  | "hate"
+  | "nsfw"
+  | "other";
 
 export async function getCommunityChatMessages(
   accessToken: string | null,
@@ -300,11 +308,69 @@ export async function getCommunityChatMessages(
 export async function sendCommunityChatMessage(
   accessToken: string | null,
   body: string,
-): Promise<{ message: CommunityChatMessage; can_post: boolean }> {
+): Promise<{ message: CommunityChatMessage; can_post: boolean; is_moderator?: boolean }> {
   return req("/community/chat/messages", accessToken, {
     method: "POST",
     body: { body },
   });
+}
+
+export async function deleteCommunityChatMessage(
+  accessToken: string | null,
+  messageId: string,
+  reason?: string,
+): Promise<{ ok: boolean; message_id: string }> {
+  const qs = reason?.trim()
+    ? `?reason=${encodeURIComponent(reason.trim())}`
+    : "";
+  return req(`/community/chat/messages/${encodeURIComponent(messageId)}${qs}`, accessToken, {
+    method: "DELETE",
+  });
+}
+
+export async function reportCommunityChatMessage(
+  accessToken: string | null,
+  messageId: string,
+  reason: CommunityChatReportReason = "other",
+  note?: string,
+): Promise<{ ok: boolean; message_id: string }> {
+  return req(
+    `/community/chat/messages/${encodeURIComponent(messageId)}/report`,
+    accessToken,
+    {
+      method: "POST",
+      body: { reason, ...(note?.trim() ? { note: note.trim() } : {}) },
+    },
+  );
+}
+
+export async function setCommunityChatMemberStatus(
+  accessToken: string | null,
+  targetProfileId: string,
+  status: "active" | "muted" | "banned",
+): Promise<{ ok: boolean; profile_id: string; status: string }> {
+  return req(
+    `/community/chat/members/${encodeURIComponent(targetProfileId)}/status`,
+    accessToken,
+    {
+      method: "POST",
+      body: { status },
+    },
+  );
+}
+
+/** Map API errors to copy that makes sense on the Chat tab. */
+export function formatCommunityChatError(raw: string): string {
+  const trimmed = raw.trim();
+  const lower = trimmed.toLowerCase();
+  if (
+    lower === "not found" ||
+    lower.includes("community_chat_messages") ||
+    lower.includes("migration required")
+  ) {
+    return "Chat isn't set up on the server yet. Run sql/176_community_chat.sql (and 177 for moderation), then redeploy the API.";
+  }
+  return trimmed || "Couldn't load chat.";
 }
 
 // ─── Writes ──────────────────────────────────────────────────────────────────

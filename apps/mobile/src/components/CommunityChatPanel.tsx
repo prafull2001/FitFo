@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   Image,
   KeyboardAvoidingView,
@@ -15,8 +16,12 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text, TextInput } from "./LocalizedText";
 import { prepareChatContent } from "../lib/chatContent";
 import {
+  deleteCommunityChatMessage,
+  formatCommunityChatError,
   getCommunityChatMessages,
+  reportCommunityChatMessage,
   sendCommunityChatMessage,
+  setCommunityChatMemberStatus,
   type CommunityChatMessage,
 } from "../lib/community";
 import { F } from "../lib/fonts";
@@ -61,6 +66,7 @@ export function CommunityChatPanel({
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [canPost, setCanPost] = useState(true);
+  const [isModerator, setIsModerator] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const scrollToEnd = useCallback(() => {
@@ -81,14 +87,15 @@ export function CommunityChatPanel({
         const page = await getCommunityChatMessages(accessToken);
         setMessages(page.messages);
         setCanPost(page.can_post);
+        setIsModerator(Boolean(page.is_moderator));
         setError(null);
         if (!background) scrollToEnd();
       } catch (cause: unknown) {
-        const message =
+        const raw =
           cause instanceof Error && cause.message.trim()
             ? cause.message.trim()
             : "Couldn't load chat.";
-        setError(message);
+        setError(formatCommunityChatError(raw));
       } finally {
         setLoading(false);
       }
@@ -113,25 +120,125 @@ export function CommunityChatPanel({
         return [...current, result.message];
       });
       setCanPost(result.can_post);
+      if (result.is_moderator != null) setIsModerator(result.is_moderator);
       setDraft("");
       setError(null);
       scrollToEnd();
     } catch (cause: unknown) {
-      const message =
+      const raw =
         cause instanceof Error && cause.message.trim()
           ? cause.message.trim()
           : "Couldn't send.";
-      setError(message);
+      setError(formatCommunityChatError(raw));
     } finally {
       setSending(false);
     }
   }, [accessToken, canPost, draft, scrollToEnd, sending]);
 
+  const removeMessage = useCallback(
+    async (message: CommunityChatMessage) => {
+      if (!accessToken) return;
+      try {
+        await deleteCommunityChatMessage(
+          accessToken,
+          message.id,
+          isModerator && !message.mine ? "removed_by_moderator" : undefined,
+        );
+        setMessages((current) => current.filter((m) => m.id !== message.id));
+      } catch (cause: unknown) {
+        const raw =
+          cause instanceof Error && cause.message.trim()
+            ? cause.message.trim()
+            : "Couldn't delete.";
+        setError(formatCommunityChatError(raw));
+      }
+    },
+    [accessToken, isModerator],
+  );
+
+  const reportMessage = useCallback(
+    async (message: CommunityChatMessage) => {
+      if (!accessToken) return;
+      try {
+        await reportCommunityChatMessage(accessToken, message.id, "other");
+        Alert.alert("Reported", "Thanks — a moderator will review it.");
+      } catch (cause: unknown) {
+        const raw =
+          cause instanceof Error && cause.message.trim()
+            ? cause.message.trim()
+            : "Couldn't report.";
+        setError(formatCommunityChatError(raw));
+      }
+    },
+    [accessToken],
+  );
+
+  const muteAuthor = useCallback(
+    async (message: CommunityChatMessage) => {
+      const targetId = message.author.profile_id;
+      if (!accessToken || !targetId) return;
+      try {
+        await setCommunityChatMemberStatus(accessToken, targetId, "muted");
+        Alert.alert("Muted", `${message.author.name} can’t post in chat.`);
+      } catch (cause: unknown) {
+        const raw =
+          cause instanceof Error && cause.message.trim()
+            ? cause.message.trim()
+            : "Couldn't mute.";
+        setError(formatCommunityChatError(raw));
+      }
+    },
+    [accessToken],
+  );
+
+  const openMessageActions = useCallback(
+    (message: CommunityChatMessage) => {
+      const buttons: {
+        text: string;
+        style?: "cancel" | "destructive" | "default";
+        onPress?: () => void;
+      }[] = [];
+
+      if (message.mine || isModerator) {
+        buttons.push({
+          text: message.mine ? "Delete" : "Remove message",
+          style: "destructive",
+          onPress: () => void removeMessage(message),
+        });
+      }
+      if (!message.mine) {
+        buttons.push({
+          text: "Report",
+          onPress: () => void reportMessage(message),
+        });
+      }
+      if (isModerator && !message.mine && message.author.profile_id) {
+        buttons.push({
+          text: "Mute member",
+          style: "destructive",
+          onPress: () => void muteAuthor(message),
+        });
+      }
+      if (buttons.length === 0) return;
+      buttons.push({ text: "Cancel", style: "cancel" });
+      Alert.alert(
+        message.mine ? "Your message" : message.author.name,
+        message.body.slice(0, 120),
+        buttons,
+      );
+    },
+    [isModerator, muteAuthor, removeMessage, reportMessage],
+  );
+
   const renderItem = useCallback(
     ({ item }: { item: CommunityChatMessage }) => {
       const mine = item.mine;
       return (
-        <View style={[styles.row, mine && styles.rowMine]}>
+        <Pressable
+          onLongPress={() => openMessageActions(item)}
+          delayLongPress={280}
+          style={[styles.row, mine && styles.rowMine]}
+        >
           {!mine ? (
             item.author.avatar_url ? (
               <Image
@@ -152,6 +259,7 @@ export function CommunityChatPanel({
             {!mine ? (
               <Text style={styles.authorName} numberOfLines={1} translate={false}>
                 {item.author.name}
+                {item.author.verified ? " · mod" : ""}
               </Text>
             ) : null}
             <View style={[styles.bubble, mine ? styles.bubbleMine : styles.bubbleTheirs]}>
@@ -166,10 +274,10 @@ export function CommunityChatPanel({
               {formatTime(item.created_at)}
             </Text>
           </View>
-        </View>
+        </Pressable>
       );
     },
-    [styles],
+    [openMessageActions, styles],
   );
 
   if (loading) {
@@ -205,7 +313,8 @@ export function CommunityChatPanel({
             />
             <Text style={styles.emptyTitle}>Community chat</Text>
             <Text style={styles.emptyBody}>
-              Say hi — this is the global FitFo chat. Keep it chill.
+              Say hi — this is the global FitFo chat. Keep it chill. Long-press a
+              message to report or delete.
             </Text>
           </View>
         }
