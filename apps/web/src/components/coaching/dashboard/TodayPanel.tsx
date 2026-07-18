@@ -1,11 +1,15 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import type { CohortClient, CohortOverview } from "@/lib/coachingApi";
 
 import { AttentionRow } from "./AttentionRow";
 import { buildAttentionItems, type AttentionItem } from "./attention";
+import {
+  loadSnoozedAttentionIds,
+  snoozeAttentionIds,
+} from "./attentionSnooze";
 import {
   AVATAR_BG,
   clientDisplayName,
@@ -179,13 +183,32 @@ export function TodayPanel({
   onAttentionAction,
   onGoCalls,
 }: TodayPanelProps) {
-  const [dismissed, setDismissed] = useState<Set<string>>(new Set());
+  const coachId =
+    typeof overview.coach?.id === "string" ? overview.coach.id : "";
+  // Hydrate from localStorage so snooze survives nav / reload (24h TTL).
+  const [dismissed, setDismissed] = useState<Set<string>>(() =>
+    loadSnoozedAttentionIds(coachId),
+  );
+
+  useEffect(() => {
+    if (!coachId) return;
+    setDismissed(loadSnoozedAttentionIds(coachId));
+  }, [coachId]);
 
   const allItems = useMemo(
     () => buildAttentionItems(overview, { pendingPlanReviews }),
     [overview, pendingPlanReviews],
   );
   const items = allItems.filter((i) => !dismissed.has(i.id));
+
+  const handleSnoozeAll = useCallback(() => {
+    if (!coachId || allItems.length === 0) return;
+    const next = snoozeAttentionIds(
+      coachId,
+      allItems.map((i) => i.id),
+    );
+    setDismissed(next);
+  }, [allItems, coachId]);
 
   const atRiskClients = useMemo(
     () => (overview.clients ?? []).filter((c) => clientHealth(c).key === "at_risk"),
@@ -251,7 +274,7 @@ export function TodayPanel({
         {count > 0 ? (
           <button
             type="button"
-            onClick={() => setDismissed(new Set(allItems.map((i) => i.id)))}
+            onClick={handleSnoozeAll}
             className="text-[12.5px] font-semibold"
             style={{ color: DASHBOARD.textMuted }}
           >
