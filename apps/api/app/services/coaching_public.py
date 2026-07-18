@@ -2702,6 +2702,46 @@ def charge_solo_presale_launch_subscriptions(
         raise ValueError("billing_unavailable")
 
     rows = _fetch_solo_presale_unpaid_entitlements(coach_id, limit=limit)
+    # Preview must stay DB-only — Stripe retrieves for ~20 holds blow past the
+    # browser's default 15s timeout and Growth never reaches the real charge.
+    if dry_run:
+        with_sub = 0
+        need_card = 0
+        skipped = 0
+        for row in rows:
+            customer_id = stripe_billing.normalize_stripe_customer_id(
+                row.get("stripe_customer_id")
+            )
+            sub_id = stripe_billing.normalize_stripe_subscription_id(
+                row.get("stripe_subscription_id")
+            )
+            if sub_id:
+                with_sub += 1
+            elif customer_id:
+                need_card += 1
+            else:
+                skipped += 1
+        return {
+            "dry_run": True,
+            "kind": "solo",
+            "card_down": len(rows),
+            "already_paid": 0,
+            "scanned": len(rows),
+            "charged": with_sub + need_card,
+            "reactivated": 0,
+            "recreated": need_card,
+            "skipped": skipped,
+            "no_payment_method": need_card,
+            "card_declined": 0,
+            "failed": 0,
+            "errors": [],
+            "card_links": [],
+            "note": (
+                "Preview only — dry_run skips Stripe. "
+                f"{with_sub} with a hold sub, {need_card} need a card re-save link."
+            ),
+        }
+
     amount_cents, currency, product_name = _solo_coach_charge_offer(coach_id)
     charged = 0
     reactivated = 0

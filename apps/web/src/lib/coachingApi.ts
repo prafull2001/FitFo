@@ -1655,9 +1655,12 @@ export function chargePresaleLaunch(opts?: {
   if (opts?.dryRun) qs.set("dry_run", "true");
   if (opts?.limit != null) qs.set("limit", String(opts.limit));
   const suffix = qs.toString() ? `?${qs}` : "";
+  // Real charge walks Stripe per lead (retrieve / end trial / setup links).
+  // dry_run is DB-only and fast; the live run needs a long budget.
   return request<PresaleChargeLaunchResult>(`/me/presale/charge-launch${suffix}`, {
     auth: "coach",
     method: "POST",
+    timeoutMs: opts?.dryRun ? 30_000 : 180_000,
   });
 }
 
