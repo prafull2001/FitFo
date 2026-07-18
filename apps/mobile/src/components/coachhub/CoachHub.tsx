@@ -531,7 +531,7 @@ export function CoachHub({
               </View>
               <View style={s.fuelCopy}>
                 <Text style={s.fuelTitle}>Daily check-in</Text>
-                <Text style={s.fuelSubtitle}>Optional — soreness, hunger, workout, boredom</Text>
+                <Text style={s.fuelSubtitle}>Quick taps — workout, nutrition, cardio</Text>
               </View>
               <Ionicons name="chevron-forward" size={16} color={theme.colors.textMuted} />
             </Pressable>

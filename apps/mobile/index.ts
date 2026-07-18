@@ -12,6 +12,13 @@ import { RootErrorBoundary } from "./src/components/RootErrorBoundary";
 // can show a blank black UIWindow between storyboard dismiss and first React frame.
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
+// Hard failsafe: never leave TestFlight stuck on the black native splash if
+// fonts/auth/render never reach SplashScreen.hideAsync().
+const SPLASH_FAILSAFE_MS = 2500;
+setTimeout(() => {
+  void SplashScreen.hideAsync().catch(() => undefined);
+}, SPLASH_FAILSAFE_MS);
+
 function Root() {
   return React.createElement(
     RootErrorBoundary,

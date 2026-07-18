@@ -1649,6 +1649,8 @@ _DAILY_CHECKIN_KEYS = (
 
 def submit_checkin(profile_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
     """Upsert today's optional daily pulse for a coaching client."""
+    from app.services import daily_checkin_pulse
+
     client = get_client_by_profile(profile_id)
     if not client:
         raise PermissionError("not_linked")
@@ -1658,6 +1660,20 @@ def submit_checkin(profile_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
         "date": the_date,
         "submitted_at": datetime.now(timezone.utc).isoformat(),
     }
+
+    questions = daily_checkin_pulse.questions_for_date(the_date)
+    allowed_ids = [q["id"] for q in questions]
+    if body.get("pulse_answers") is not None or body.get("answers") is not None:
+        answers = daily_checkin_pulse.clean_pulse_answers(
+            body.get("pulse_answers") if body.get("pulse_answers") is not None else body.get("answers"),
+            allowed_ids=allowed_ids,
+        )
+        payload["pulse"] = daily_checkin_pulse.build_pulse_payload(
+            on_date=the_date,
+            questions=questions,
+            answers=answers,
+        )
+
     for key in _DAILY_CHECKIN_KEYS:
         if body.get(key) is None:
             continue
@@ -1698,17 +1714,20 @@ def submit_checkin(profile_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
     return res.data[0]
 
 
-def get_today_checkin(profile_id: str, *, on_date: Optional[str] = None) -> Optional[Dict[str, Any]]:
-    """Return the client's daily pulse for a date (default today), if any."""
+def get_today_checkin(profile_id: str, *, on_date: Optional[str] = None) -> Dict[str, Any]:
+    """Return today's rotating questions + any saved pulse for the client."""
+    from app.services import daily_checkin_pulse
+
     client = get_client_by_profile(profile_id)
     if not client:
         raise PermissionError("not_linked")
     the_date = (on_date or "").strip() or date.today().isoformat()
-    return (
+    questions = daily_checkin_pulse.questions_for_date(the_date)
+    row = (
         get_coaching_supabase()
         .table("coaching_daily_checkins")
         .select(
-            "id, date, soreness, hunger, nutrition_on_plan, workout_hardness, bored, "
+            "id, date, pulse, soreness, hunger, nutrition_on_plan, workout_hardness, bored, "
             "workout_completed, mood, sleep_hours, notes, submitted_at"
         )
         .eq("client_id", client["id"])
@@ -1718,6 +1737,23 @@ def get_today_checkin(profile_id: str, *, on_date: Optional[str] = None) -> Opti
         .data
         or [None]
     )[0]
+    answers: Dict[str, int] = {}
+    if row and isinstance(row.get("pulse"), dict):
+        answers = daily_checkin_pulse.clean_pulse_answers(
+            (row.get("pulse") or {}).get("answers"),
+            allowed_ids=[q["id"] for q in questions],
+        )
+    return {
+        "date": the_date,
+        "questions": questions,
+        "sections": [
+            {"id": s, "label": daily_checkin_pulse.section_label(s)}
+            for s in daily_checkin_pulse.SECTIONS
+        ],
+        "answers": answers,
+        "checkin": row,
+        "completed": bool(answers),
+    }
 
 
 def get_entitlement_by_session(session_id: str) -> Optional[Dict[str, Any]]:

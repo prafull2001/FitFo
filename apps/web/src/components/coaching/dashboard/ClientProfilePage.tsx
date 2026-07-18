@@ -905,22 +905,30 @@ function CheckinsTab({ data, onUpdated }: { data: ClientDeepDive; onUpdated: () 
 
       <Card title={`Daily pulse (${data.checkins?.length ?? 0})`}>
         <p className="mb-3 text-sm text-text-secondary">
-          Optional daily answers — soreness, meal plan, hunger, workout hardness, boredom.
+          Rotating 1–5 taps: Workout ×2, Nutrition ×2, Cardio ×2, Overall ×1.
         </p>
         {(data.checkins?.length ?? 0) > 0 ? (
           <div className="space-y-2">
             {data.checkins.slice(0, 21).map((d, i) => {
-              const bits = [
-                gnum(d, "soreness") != null ? `Soreness ${gnum(d, "soreness")}/5` : null,
-                gstr(d, "nutrition_on_plan")
-                  ? `Meal plan ${gstr(d, "nutrition_on_plan")}`
-                  : null,
-                gnum(d, "hunger") != null ? `Hungry ${gnum(d, "hunger")}/5` : null,
-                gnum(d, "workout_hardness") != null
-                  ? `Workout ${gnum(d, "workout_hardness")}/5`
-                  : null,
-                gstr(d, "bored") ? `Bored ${gstr(d, "bored").replace("_", " ")}` : null,
-              ].filter(Boolean);
+              const pulse =
+                d.pulse && typeof d.pulse === "object"
+                  ? (d.pulse as {
+                      questions?: { id: string; section: string; prompt: string }[];
+                      answers?: Record<string, number>;
+                    })
+                  : null;
+              const questions = pulse?.questions ?? [];
+              const answers = pulse?.answers ?? {};
+              const bySection = (section: string) =>
+                questions
+                  .filter((q) => q.section === section && answers[q.id] != null)
+                  .map((q) => `${q.prompt.replace(/\?$/, "")} ${answers[q.id]}/5`);
+              const sections = [
+                { key: "workout", label: "Workout", rows: bySection("workout") },
+                { key: "nutrition", label: "Nutrition", rows: bySection("nutrition") },
+                { key: "cardio", label: "Cardio", rows: bySection("cardio") },
+                { key: "overall", label: "Overall", rows: bySection("overall") },
+              ].filter((s) => s.rows.length);
               return (
                 <div
                   key={i}
@@ -929,14 +937,23 @@ function CheckinsTab({ data, onUpdated }: { data: ClientDeepDive; onUpdated: () 
                   <div className="text-sm font-semibold text-text-primary">
                     {fmtDate(gv(d, "date") ?? gv(d, "submitted_at"))}
                   </div>
-                  {bits.length ? (
-                    <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-text-muted">
-                      {bits.map((b) => (
-                        <span key={String(b)}>{b}</span>
+                  {sections.length ? (
+                    <div className="mt-2 space-y-2">
+                      {sections.map((sec) => (
+                        <div key={sec.key}>
+                          <div className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+                            {sec.label}
+                          </div>
+                          <ul className="mt-0.5 space-y-0.5 text-xs text-text-secondary">
+                            {sec.rows.map((row) => (
+                              <li key={row}>{row}</li>
+                            ))}
+                          </ul>
+                        </div>
                       ))}
                     </div>
                   ) : (
-                    <div className="mt-1 text-xs text-text-muted">Submitted (no answers)</div>
+                    <div className="mt-1 text-xs text-text-muted">Submitted (no pulse answers)</div>
                   )}
                 </div>
               );

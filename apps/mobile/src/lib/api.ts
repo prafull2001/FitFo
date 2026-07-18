@@ -2221,37 +2221,40 @@ export async function requestCoachingPlanChanges(
   );
 }
 
-export type DailyCheckinPulse = {
-  id?: string;
-  date?: string;
-  soreness?: number | null;
-  hunger?: number | null;
-  nutrition_on_plan?: string | null;
-  workout_hardness?: number | null;
-  bored?: string | null;
-  workout_completed?: string | null;
-  mood?: number | null;
-  sleep_hours?: number | null;
-  notes?: string | null;
-  submitted_at?: string | null;
+export type DailyPulseQuestion = {
+  id: string;
+  section: "workout" | "nutrition" | "cardio" | "overall" | string;
+  prompt: string;
+  low_label: string;
+  high_label: string;
+};
+
+export type DailyCheckinToday = {
+  date: string;
+  questions: DailyPulseQuestion[];
+  sections: { id: string; label: string }[];
+  answers: Record<string, number>;
+  checkin: Record<string, unknown> | null;
+  completed: boolean;
 };
 
 export async function getDailyCheckinToday(
   accessToken: string,
   date?: string,
-): Promise<DailyCheckinPulse | null> {
+): Promise<DailyCheckinToday> {
   const q = date ? `?date=${encodeURIComponent(date)}` : "";
-  const data = await request<{ checkin: DailyCheckinPulse | null }>(
-    `/coaching/client/checkin/today${q}`,
-    { method: "GET", accessToken },
-  );
-  return data.checkin ?? null;
+  return request<DailyCheckinToday>(`/coaching/client/checkin/today${q}`, {
+    method: "GET",
+    accessToken,
+  });
 }
 
 export async function submitCoachingCheckin(
   accessToken: string,
   body: {
     date?: string;
+    pulse_answers?: Record<string, number>;
+    answers?: Record<string, number>;
     workout_completed?: string;
     nutrition_on_plan?: string;
     weight?: number;

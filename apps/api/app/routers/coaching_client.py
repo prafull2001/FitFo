@@ -121,15 +121,18 @@ class CheckinRequest(BaseModel):
     """Optional daily pulse — every field is skippable."""
 
     date: Optional[str] = None
+    # Rotating 1–5 tap answers: { question_id: 1..5 }
+    pulse_answers: Optional[Dict[str, int]] = None
+    answers: Optional[Dict[str, int]] = None
     workout_completed: Optional[str] = None
-    nutrition_on_plan: Optional[str] = None  # yes | mostly | no (meal plan)
+    nutrition_on_plan: Optional[str] = None
     weight: Optional[float] = None
     mood: Optional[int] = Field(default=None, ge=1, le=5)
     sleep_hours: Optional[float] = None
     soreness: Optional[int] = Field(default=None, ge=1, le=5)
     hunger: Optional[int] = Field(default=None, ge=1, le=5)
     workout_hardness: Optional[int] = Field(default=None, ge=1, le=5)
-    bored: Optional[str] = None  # yes | a_bit | no
+    bored: Optional[str] = None
     notes: Optional[str] = Field(default=None, max_length=2000)
 
 
@@ -1062,12 +1065,11 @@ def checkin_today(
     profile_id: str = Depends(require_profile_id),
 ) -> Dict[str, Any]:
     try:
-        row = coaching_client.get_today_checkin(profile_id, on_date=date)
+        return coaching_client.get_today_checkin(profile_id, on_date=date)
     except PermissionError:
         raise HTTPException(status_code=403, detail="not_linked")
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    return {"checkin": row}
 
 
 @router.post("/checkin")

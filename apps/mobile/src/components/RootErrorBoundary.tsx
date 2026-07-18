@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { Linking, Platform, Pressable, StyleSheet, View } from "react-native";
+import * as SplashScreen from "expo-splash-screen";
 import { Text } from "./LocalizedText";
 import { F } from "../lib/fonts";
 import {
@@ -43,6 +44,8 @@ export class RootErrorBoundary extends Component<
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error("Fitfo root render error", error.message, error, info.componentStack);
+    // Don't leave users staring at the black native splash after a crash.
+    void SplashScreen.hideAsync().catch(() => undefined);
     void this.loadLiveStatus();
   }
 

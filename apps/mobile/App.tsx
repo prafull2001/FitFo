@@ -1044,7 +1044,8 @@ export default function App() {
       setFontsTimedOut(false);
       return;
     }
-    const timeout = setTimeout(() => setFontsTimedOut(true), 10_000);
+    // Don't sit on a black splash for 10s if font load hangs in TestFlight.
+    const timeout = setTimeout(() => setFontsTimedOut(true), 3_000);
     return () => clearTimeout(timeout);
   }, [fontsReady]);
 
@@ -1055,6 +1056,14 @@ export default function App() {
     }
     void SplashScreen.hideAsync().catch(() => undefined);
   }, [canRenderApp]);
+
+  // Belt-and-suspenders: hide splash on first paint even if font flags stall.
+  useEffect(() => {
+    const timeout = setTimeout(() => {
+      void SplashScreen.hideAsync().catch(() => undefined);
+    }, 1500);
+    return () => clearTimeout(timeout);
+  }, []);
 
   useEffect(() => {
     let alive = true;
