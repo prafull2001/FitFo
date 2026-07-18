@@ -348,16 +348,15 @@ def ensure_offer_price(
 # ─── Checkout ────────────────────────────────────────────────────────────
 
 
-# One-time reservation deposit (cents) charged today on every presale reserve.
-# Card is saved via setup_future_usage; launch sub ($100/mo etc.) is created in
-# the webhook. Managed Payments forbids Checkout mode=setup, so we never use it.
+# Legacy reservation deposit (cents). Storefront quiz checkout charges the full
+# monthly price today; deposit path remains only for explicit trial_end callers.
 _DEFAULT_PRESALE_DEPOSIT_CENTS = 100
 
 
 def presale_deposit_cents_for_handle(handle: Optional[str]) -> int:
-    """One-time deposit charged today on presale reserve ($1 default for all)."""
+    """Storefront deposit amount. 0 = charge full coaching price today."""
     _ = handle
-    return int(_DEFAULT_PRESALE_DEPOSIT_CENTS)
+    return 0
 
 
 def _format_deposit_dollars(cents: int) -> str:

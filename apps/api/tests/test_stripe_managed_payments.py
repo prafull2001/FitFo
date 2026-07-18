@@ -127,10 +127,11 @@ def test_create_checkout_session_presale_deposit_saves_card_without_managed_paym
     assert "tax_code" not in kwargs["line_items"][0]["price_data"]["product_data"]
 
 
-def test_presale_deposit_cents_default_one_dollar():
-    assert stripe_billing.presale_deposit_cents_for_handle("jesse") == 100
-    assert stripe_billing.presale_deposit_cents_for_handle("gabeoreki") == 100
-    assert stripe_billing.presale_deposit_cents_for_handle("rohan") == 100
+def test_presale_deposit_cents_charge_full_price_today():
+    """Storefront quiz checkout charges monthly price now — no $1 deposit."""
+    assert stripe_billing.presale_deposit_cents_for_handle("jesse") == 0
+    assert stripe_billing.presale_deposit_cents_for_handle("gabeoreki") == 0
+    assert stripe_billing.presale_deposit_cents_for_handle("rohan") == 0
 
 
 def test_create_checkout_session_can_disable_managed_payments():

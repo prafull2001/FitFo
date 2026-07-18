@@ -419,22 +419,15 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
             separators=(",", ":"),
         )[:500]
 
-    # Quiz / reserve funnel (name + phone): charge $1 today, save the card, and
-    # create the monthly sub in the webhook. Checkout without a phone stays a
-    # normal full-price subscription session (legacy /account checkout).
+    # Quiz funnel (name + phone + audience quiz): charge the full monthly
+    # subscription today. Legacy $1 deposit / launch-date reserve is retired —
+    # buyers keep the quiz + contact steps, then pay for coaching immediately.
     trial_end: Optional[int] = None
     deposit_cents = 0
     if len(cleaned_phone) >= 7:
-        trial_end = _presale_trial_end(coach)
-        metadata["reserve"] = "true"
+        metadata["source"] = "storefront"
         if coach.get("launch_at"):
             metadata["launch_at"] = str(coach.get("launch_at"))
-        metadata["source"] = "storefront_reserve"
-        deposit_cents = stripe_billing.presale_deposit_cents_for_handle(
-            str(coach.get("handle") or "")
-        )
-        if deposit_cents > 0:
-            metadata["deposit_cents"] = str(deposit_cents)
 
     if body.fitfo_username:
         from app.services.supabase_db import get_profile_by_username

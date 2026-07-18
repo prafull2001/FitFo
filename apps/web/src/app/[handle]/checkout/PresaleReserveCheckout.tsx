@@ -37,9 +37,9 @@ function formatDepositAmount(depositCents: number): string | null {
 }
 
 /**
- * Presale card-reserve flow: name + phone + email, then card. Skips the FitFo
- * account chooser — new buyers get a claim code after the launch-day charge.
- * Optional depositCents charges a small amount today (Jesse = $1).
+ * Storefront quiz → contact → pay flow. Skips the FitFo account chooser —
+ * new buyers get a claim code after paying. chargeNow bills the monthly price
+ * today; depositCents > 0 is the legacy early-access deposit path.
  */
 export function PresaleReserveCheckout({
   handle,
@@ -83,9 +83,9 @@ export function PresaleReserveCheckout({
     trackCheckoutStarted({
       handle,
       coach_id: coachId,
-      flow: depositCents > 0 ? "paid" : "card_hold",
+      flow: chargeNow || depositCents > 0 ? "paid" : "card_hold",
     });
-  }, [handle, coachId, depositCents]);
+  }, [handle, coachId, chargeNow, depositCents]);
 
   const begin = async () => {
     if (starting) return;

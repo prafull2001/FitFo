@@ -303,8 +303,7 @@ export function PresaleLanding({
   const followLabel = ig ? `Follow ${ig}` : followHref ? "Follow along" : null;
   const firstName = (displayName || brandName).trim().split(/\s+/)[0] || brandName;
   const launchWhen = launchAt ? formatLaunchDate(launchAt) : null;
-  // Deposit reserves ($1 today) keep the early-access copy. chargeNow is only
-  // for a true full-price-today sale with no deposit.
+  // Full-price today when reserve is on and there's no deposit (default).
   const chargeNow = Boolean(cardReserve) && depositCents <= 0;
   const isDuo = Boolean(coachingDuo && coachingDuo.coaches.length >= 1);
   const duoLayout = coachingDuo?.layout ?? "equal";
