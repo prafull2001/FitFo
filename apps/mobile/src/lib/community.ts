@@ -271,6 +271,42 @@ export async function getCommunityEvents(
   return data.events ?? [];
 }
 
+/** One message in the global free-community chat room. */
+export interface CommunityChatMessage {
+  id: string;
+  body: string;
+  created_at: string;
+  mine: boolean;
+  author: CommunityAuthor;
+}
+
+export interface CommunityChatPage {
+  messages: CommunityChatMessage[];
+  current_user_id: string;
+  can_post: boolean;
+}
+
+export async function getCommunityChatMessages(
+  accessToken: string | null,
+  opts?: { before?: string; limit?: number },
+): Promise<CommunityChatPage> {
+  const qs = new URLSearchParams();
+  if (opts?.before) qs.set("before", opts.before);
+  if (opts?.limit != null) qs.set("limit", String(opts.limit));
+  const suffix = qs.toString() ? `?${qs}` : "";
+  return req<CommunityChatPage>(`/community/chat/messages${suffix}`, accessToken);
+}
+
+export async function sendCommunityChatMessage(
+  accessToken: string | null,
+  body: string,
+): Promise<{ message: CommunityChatMessage; can_post: boolean }> {
+  return req("/community/chat/messages", accessToken, {
+    method: "POST",
+    body: { body },
+  });
+}
+
 // ─── Writes ──────────────────────────────────────────────────────────────────
 
 export async function createCommunityPost(

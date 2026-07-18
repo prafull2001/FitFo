@@ -400,5 +400,33 @@ class StorefrontRoutePersonalizationTests(unittest.TestCase):
         self.assertEqual(out["share_photo_url"], "https://cdn.example/jacob.jpg")
 
 
+class PublicMemberCountJacobNunoTests(unittest.TestCase):
+    def test_jacob_nuno_uses_all_2on1_leads_total(self) -> None:
+        from app.services import coaching_public as cp
+
+        with (
+            patch.object(cp, "get_coaching_supabase", return_value=object()),
+            patch.object(cp, "_count_2on1_presale_spots", return_value=482) as count,
+        ):
+            total = cp.public_member_count("coach-jacob", handle="jacob")
+        self.assertEqual(total, 482)
+        count.assert_called_once()
+
+    def test_other_coaches_keep_clients_plus_presale(self) -> None:
+        from app.services import coaching_public as cp
+
+        with (
+            patch.object(cp, "community_member_coach_ids", return_value=["c1"]),
+            patch.object(cp, "fetch_community_presale_leads", return_value=[{}, {}]),
+            patch.object(cp, "get_coaching_supabase") as get_supa,
+        ):
+            table = get_supa.return_value.table.return_value
+            table.select.return_value.in_.return_value.eq.return_value.execute.return_value = (
+                _FakeResult([{"id": "a"}, {"id": "b"}, {"id": "c"}])
+            )
+            total = cp.public_member_count("c1", handle="jesse")
+        self.assertEqual(total, 5)
+
+
 if __name__ == "__main__":
     unittest.main()

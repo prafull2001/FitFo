@@ -160,8 +160,10 @@ def outreach_counts_for_leads(
                     or []
                 )
                 rows.extend(part)
-        # Also pick up phone-only rows (lead_id null) for known phones.
-        if phones:
+        # Phone-only rows (lead_id null) for older messages. Skip when every
+        # lead already has an id — Growth JN lists are always id-keyed and this
+        # second pass was a major cost on large cohorts.
+        if phones and len(lead_ids) < len(leads):
             phone_list = sorted(phones)
             chunk = 100
             for i in range(0, len(phone_list), chunk):

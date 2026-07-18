@@ -489,6 +489,12 @@ def record_launch_paid(
     patch: Dict[str, Any] = {"pipeline_status": "paid"}
     if first_paid:
         patch["launch_paid_at"] = _now()
+    # Paid checkout always means a card was collected — keep Growth BILLING in
+    # sync even when older fulfill paths never stamped card_saved_at.
+    if not lead.get("card_saved_at"):
+        patch["card_saved_at"] = (
+            patch.get("launch_paid_at") or lead.get("launch_paid_at") or _now()
+        )
     if subscription_id:
         patch["launch_subscription_id"] = str(subscription_id)
     if needs_email and clean_email and "@" in clean_email:
@@ -503,6 +509,12 @@ def record_launch_paid(
     code = issue_access_code(lead)
 
     if first_paid:
+        _LOG.info(
+            "launch_charge_paid lead=%s phone=%s subscription_id=%s",
+            lead.get("id"),
+            phone,
+            subscription_id,
+        )
         _send_launch_welcome_email(lead, code)
 
     profile_id = str(lead.get("redeemed_profile_id") or "").strip()

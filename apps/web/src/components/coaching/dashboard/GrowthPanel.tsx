@@ -8,7 +8,12 @@ import type {
   CohortOverview,
   PresaleCardRepairLink,
 } from "@/lib/coachingApi";
-import { chargePresaleLaunch } from "@/lib/coachingApi";
+import {
+  trackCoachPresaleChargeCompleted,
+  trackCoachPresaleChargeFailed,
+  trackCoachPresaleChargeStarted,
+} from "@/lib/analytics";
+import { chargePresaleLaunch, CoachingApiError } from "@/lib/coachingApi";
 import {
   canLaunchSms,
   launchSmsHref,
@@ -260,12 +265,20 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
   const [chargeNote, setChargeNote] = useState<string | null>(null);
   const [cardLinks, setCardLinks] = useState<PresaleCardRepairLink[]>([]);
 
+  const coachId = typeof coach.id === "string" ? coach.id : null;
+
   const handleChargeAll = useCallback(async () => {
     if (chargeBusy || unpaidCount === 0) return;
     setChargeError(null);
     setChargeNote(null);
     setCardLinks([]);
     setChargeBusy(true);
+    const analyticsBase = {
+      coach_id: coachId,
+      handle: coachHandle,
+      unpaid_count: unpaidCount,
+      price_cents: priceCents,
+    };
     try {
       const preview = await chargePresaleLaunch({ dryRun: true, limit: 500 });
       const toCharge = preview.charged ?? preview.expected_charged ?? 0;
@@ -291,6 +304,13 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
       }
       if (!window.confirm(body)) return;
 
+      trackCoachPresaleChargeStarted({
+        ...analyticsBase,
+        expected_charged: toCharge,
+        already_paid: alreadyPaid,
+        no_payment_method: missingCards,
+      });
+
       const result = await chargePresaleLaunch({ dryRun: false, limit: 500 });
       const charged = result.charged ?? result.expected_charged ?? toCharge;
       const declined = result.card_declined ?? 0;
@@ -298,6 +318,16 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
       const noPm = result.no_payment_method ?? 0;
       const emailed = result.emails_sent ?? 0;
       const links = (result.card_links ?? []).filter((l) => Boolean(l.url));
+      trackCoachPresaleChargeCompleted({
+        ...analyticsBase,
+        charged,
+        card_declined: declined,
+        failed,
+        no_payment_method: noPm,
+        already_paid: result.already_paid ?? alreadyPaid,
+        emails_sent: emailed,
+        card_links: links.length,
+      });
       setCardLinks(links);
       const parts = [
         charged > 0 ? `Charged ${charged}` : null,
@@ -316,11 +346,26 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
       }
       await onRefresh?.();
     } catch (err) {
-      setChargeError(err instanceof Error ? err.message : "Charge failed.");
+      const message = err instanceof Error ? err.message : "Charge failed.";
+      trackCoachPresaleChargeFailed({
+        ...analyticsBase,
+        error: message,
+        error_code: err instanceof CoachingApiError ? err.code : undefined,
+      });
+      setChargeError(message);
     } finally {
       setChargeBusy(false);
     }
-  }, [chargeBusy, unpaidCount, chargeDateLabel, priceLabel, onRefresh]);
+  }, [
+    chargeBusy,
+    unpaidCount,
+    chargeDateLabel,
+    priceLabel,
+    onRefresh,
+    coachId,
+    coachHandle,
+    priceCents,
+  ]);
 
   return (
     <div className="mx-auto w-full max-w-[1180px] pb-16">

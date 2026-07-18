@@ -274,34 +274,50 @@ export function CoachDashboard() {
     }
     setError(null);
     try {
-      const fastLoad = mode === "initial";
+      // Always hydrate roster without the JN lead merge — that path alone can
+      // exceed the old 20s gateway budget. Growth leads load via leads_only.
       const data = await fetchCohort({
         limit: CLIENTS_PAGE_SIZE,
         offset: 0,
-        ...(fastLoad ? { with_leads: false } : {}),
+        with_leads: false,
       });
-      setOverview(data);
+      // Keep prior Growth leads visible while the lean leads_only fetch runs.
+      setOverview((prev) =>
+        prev?.leads?.length
+          ? {
+              ...data,
+              leads: prev.leads,
+              stats: {
+                ...data.stats,
+                leads: prev.stats.leads,
+                ...(prev.stats.launch ? { launch: prev.stats.launch } : {}),
+                coaching_price_cents:
+                  prev.stats.coaching_price_cents ?? data.stats.coaching_price_cents,
+              },
+            }
+          : data,
+      );
       loadingAllClientsRef.current = false;
       setFullRosterClients(null);
-      if (fastLoad) {
-        void fetchCohort({ limit: CLIENTS_PAGE_SIZE, offset: 0, with_leads: true })
-          .then((withLeads) => {
-            setOverview((prev) =>
-              prev
-                ? {
-                    ...prev,
-                    leads: withLeads.leads,
-                    stats: {
-                      ...prev.stats,
-                      leads: withLeads.stats.leads,
-                      ...(withLeads.stats.launch ? { launch: withLeads.stats.launch } : {}),
-                    },
-                  }
-                : withLeads,
-            );
-          })
-          .catch(() => undefined);
-      }
+      void fetchCohort({ leads_only: true })
+        .then((withLeads) => {
+          setOverview((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  leads: withLeads.leads,
+                  stats: {
+                    ...prev.stats,
+                    leads: withLeads.stats.leads,
+                    coaching_price_cents:
+                      withLeads.stats.coaching_price_cents ?? prev.stats.coaching_price_cents,
+                    ...(withLeads.stats.launch ? { launch: withLeads.stats.launch } : {}),
+                  },
+                }
+              : withLeads,
+          );
+        })
+        .catch(() => undefined);
       void sendAutoWelcome()
         .then((welcomeResult) => {
           if (welcomeResult.sent <= 0) return;
@@ -392,6 +408,7 @@ export function CoachDashboard() {
         limit: CLIENTS_PAGE_SIZE,
         offset: overview.clients.length,
         q: search.trim() || undefined,
+        with_leads: false,
       });
       setOverview((prev) => {
         if (!prev) return page;

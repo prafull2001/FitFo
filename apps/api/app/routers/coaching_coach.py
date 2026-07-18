@@ -1518,6 +1518,14 @@ def charge_my_presale_launch(
 
     coach_full = coaching_cohort._full_coach(coach["id"], coach)
     is_2on1 = coaching_cohort._is_jacob_nuno_coach(coach_full)
+    kind = "2on1" if is_2on1 else "solo"
+    _LOG.info(
+        "coach_presale_charge_started coach=%s kind=%s dry_run=%s limit=%s",
+        coach.get("id"),
+        kind,
+        dry_run,
+        limit,
+    )
 
     try:
         if is_2on1:
@@ -1525,10 +1533,31 @@ def charge_my_presale_launch(
                 limit=limit, dry_run=dry_run
             )
             result["kind"] = "2on1"
+            _LOG.info(
+                "coach_presale_charge_completed coach=%s kind=2on1 dry_run=%s "
+                "charged=%s declined=%s failed=%s no_pm=%s",
+                coach.get("id"),
+                dry_run,
+                result.get("charged"),
+                result.get("card_declined"),
+                result.get("failed"),
+                result.get("no_payment_method"),
+            )
             return result
-        return coaching_public.charge_solo_presale_launch_subscriptions(
+        result = coaching_public.charge_solo_presale_launch_subscriptions(
             coach["id"], limit=limit, dry_run=dry_run
         )
+        _LOG.info(
+            "coach_presale_charge_completed coach=%s kind=solo dry_run=%s "
+            "charged=%s declined=%s failed=%s no_pm=%s",
+            coach.get("id"),
+            dry_run,
+            result.get("charged"),
+            result.get("card_declined"),
+            result.get("failed"),
+            result.get("no_payment_method"),
+        )
+        return result
     except ValueError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except SupabaseNotConfiguredError as exc:
@@ -2063,6 +2092,7 @@ def me_cohort(
     limit: int = Query(default=0),
     offset: int = Query(default=0),
     with_leads: bool = Query(default=True),
+    leads_only: bool = Query(default=False),
 ) -> Dict[str, Any]:
     try:
         if client_id:
@@ -2071,7 +2101,12 @@ def me_cohort(
                 raise HTTPException(status_code=404, detail="client_not_found")
             return deep
         return coaching_cohort.get_cohort_overview(
-            coach, q=q, limit=limit, offset=offset, with_leads=with_leads
+            coach,
+            q=q,
+            limit=limit,
+            offset=offset,
+            with_leads=with_leads,
+            leads_only=leads_only,
         )
     except HTTPException:
         raise

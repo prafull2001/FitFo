@@ -682,13 +682,36 @@ def _merge_jacob_nuno_2on1_leads(
         return leads
 
     existing_ids = {l.get("id") for l in leads}
-    existing_phones = {(l.get("phone") or "").strip() for l in leads if l.get("phone")}
+    by_phone: Dict[str, Dict[str, Any]] = {}
+    for lead in leads:
+        phone = (lead.get("phone") or "").strip()
+        if phone and phone not in by_phone:
+            by_phone[phone] = lead
+    _CARD_KEYS = (
+        "card_saved_at",
+        "launch_paid_at",
+        "stripe_customer_id",
+        "launch_subscription_id",
+        "code_redeemed_at",
+        "pipeline_status",
+        "stripe_checkout_session_id",
+    )
 
     for row in presale_rows:
         if row.get("id") in existing_ids:
             continue
         phone = (row.get("phone") or "").strip()
-        if phone and phone in existing_phones:
+        if phone and phone in by_phone:
+            # Same person already on the community waitlist — fold in 2:1 card /
+            # paid stamps instead of dropping the richer 2:1 row.
+            lead = by_phone[phone]
+            for key in _CARD_KEYS:
+                if row.get(key) and not lead.get(key):
+                    lead[key] = row.get(key)
+            lead["kind"] = "2on1_presale"
+            lead["status"] = (
+                "paid" if lead.get("launch_paid_at") else lead.get("status") or "presale"
+            )
             continue
         leads.append(
             {
@@ -1131,6 +1154,156 @@ def _inactive_preview_clients(
     return preview
 
 
+def _collect_overview_leads(
+    coach_full: Dict[str, Any],
+    *,
+    with_leads: bool = True,
+    paginated: bool = False,
+) -> tuple[List[Dict[str, Any]], int]:
+    """Community + pipeline + JN 2:1 leads for the coach overview.
+
+    Returns ``(leads, presale_lead_count)``. When ``with_leads`` is false and the
+    roster is paginated, only a count is needed for headline stats — skip the
+    heavy JN merge / outreach hydration.
+    """
+    leads: List[Dict[str, Any]] = []
+    presale_lead_count = 0
+    jn_coach = _is_jacob_nuno_coach(coach_full)
+
+    if with_leads or not paginated:
+        try:
+            presale_rows = coaching_public.fetch_community_presale_leads(coach_full["id"])
+        except Exception:
+            _LOG.warning(
+                "fetch_community_presale_leads failed coach=%s",
+                coach_full.get("id"),
+                exc_info=True,
+            )
+            presale_rows = []
+        try:
+            from app.services.coaching_public import is_live_rsvp_source
+        except Exception:
+
+            def is_live_rsvp_source(_source: Any) -> bool:  # type: ignore[misc]
+                return False
+
+        # Live RSVPs stay on the roster as their own kind (webinar signup status).
+        # They still count toward Total leads — everyone who signed up.
+        leads = [
+            {
+                **row,
+                "kind": (
+                    "live_rsvp"
+                    if is_live_rsvp_source(row.get("source"))
+                    else "presale"
+                ),
+                "status": (
+                    "live_rsvp"
+                    if is_live_rsvp_source(row.get("source"))
+                    else "presale"
+                ),
+            }
+            for row in presale_rows
+        ]
+        presale_lead_count = len(leads)
+        _enrich_solo_presale_card_holds(coach_full["id"], leads)
+    else:
+        presale_lead_count = _presale_leads_count(coach_full["id"])
+
+    supa = get_coaching_supabase()
+    # Legacy pipeline leads assigned to this coach (if any).
+    for row in _safe_rows(
+        lambda: supa.table("coaching_leads")
+        .select("id, name, email, phone, status, source, created_at")
+        .eq("assigned_coach_id", coach_full["id"])
+        .order("created_at", desc=True)
+        .limit(100)
+        .execute()
+    ):
+        if row.get("id") not in {l.get("id") for l in leads}:
+            leads.append({**row, "kind": "pipeline"})
+
+    if with_leads or not paginated:
+        leads = _merge_jacob_nuno_2on1_leads(coach_full, leads)
+    elif jn_coach:
+        presale_lead_count += _count_jacob_nuno_2on1_leads()
+
+    return leads, presale_lead_count
+
+
+def _get_leads_only_overview(coach: Dict[str, Any]) -> Dict[str, Any]:
+    """Lean Growth hydrator — leads + launch stats, no roster rollups."""
+    supa = get_coaching_supabase()
+    coach_full = _full_coach(coach["id"], coach)
+    leads, _presale_count = _collect_overview_leads(
+        coach_full, with_leads=True, paginated=False
+    )
+
+    onboarding_rows = _safe_rows(
+        lambda: supa.table("coaching_coach_onboarding")
+        .select("offers, coach_offer")
+        .eq("coach_id", coach["id"])
+        .limit(1)
+        .execute()
+    )
+    onboarding = onboarding_rows[0] if onboarding_rows else {}
+    offers = coaching_public._load_offers(supa, coach["id"])
+    coaching_price_cents, _ = coaching_public._resolve_coaching_price(offers, onboarding)
+
+    launch_stats: Optional[Dict[str, Any]] = None
+    if _is_jacob_nuno_coach(coach_full):
+        if not coaching_price_cents:
+            coaching_price_cents = _JACOB_NUNO_LAUNCH_PRICE_CENTS
+        launch_stats = _launch_stats_for_leads(leads)
+        try:
+            from app.services import sendblue
+
+            launch_stats["sendblue_configured"] = sendblue.configured()
+            launch_stats["sendblue_number"] = sendblue.get_number() or None
+        except Exception:
+            launch_stats["sendblue_configured"] = False
+            launch_stats["sendblue_number"] = None
+
+    lead_total = len(leads)
+    price_cents = int(coaching_price_cents or 0)
+
+    return {
+        "coach": coach_full,
+        "creator": None,
+        "clients": [],
+        "inactive_clients": [],
+        "clients_pagination": {
+            "total": 0,
+            "limit": 0,
+            "offset": 0,
+            "has_more": False,
+        },
+        "pending_reviews": [],
+        "leads": leads,
+        "upcoming_sessions": [],
+        "community_channels": [],
+        **_EMPTY_OVERVIEW_EXTRAS,
+        "notifications": [],
+        "notifications_unread": 0,
+        "launch_calendar": None,
+        "stats": {
+            "active_clients": 0,
+            "at_risk": 0,
+            "hit_yesterday": 0,
+            "checked_in_today": 0,
+            "unread_messages": 0,
+            "leads": {"total": lead_total},
+            "pending_programs": 0,
+            "nutrition_plans_needed": 0,
+            "coaching_price_cents": coaching_price_cents,
+            "projected_sales_cents": price_cents * lead_total,
+            "creator_brain_enabled": False,
+            **({"launch": launch_stats} if launch_stats else {}),
+        },
+        "analytics": {"people": {"questions_needing_attention": []}},
+    }
+
+
 def get_cohort_overview(
     coach: Dict[str, Any],
     *,
@@ -1138,7 +1311,11 @@ def get_cohort_overview(
     limit: int = 0,
     offset: int = 0,
     with_leads: bool = True,
+    leads_only: bool = False,
 ) -> Dict[str, Any]:
+    if leads_only:
+        return _get_leads_only_overview(coach)
+
     supa = get_coaching_supabase()
     coach_full = _full_coach(coach["id"], coach)
     today = _today()
@@ -1469,62 +1646,9 @@ def get_cohort_overview(
     )
     # Presale waitlist signups (fitfo.app/<handle> phone capture) — pooled across
     # the coach's community page when applicable.
-    presale_lead_count = 0
-    if with_leads or not paginated:
-        try:
-            presale_rows = coaching_public.fetch_community_presale_leads(coach["id"])
-        except Exception:
-            _LOG.warning(
-                "fetch_community_presale_leads failed coach=%s",
-                coach.get("id"),
-                exc_info=True,
-            )
-            presale_rows = []
-        try:
-            from app.services.coaching_public import is_live_rsvp_source
-        except Exception:
-
-            def is_live_rsvp_source(_source: Any) -> bool:  # type: ignore[misc]
-                return False
-
-        # Live RSVPs stay on the roster as their own kind (webinar signup status).
-        # They still count toward Total leads — everyone who signed up.
-        leads = [
-            {
-                **row,
-                "kind": (
-                    "live_rsvp"
-                    if is_live_rsvp_source(row.get("source"))
-                    else "presale"
-                ),
-                "status": (
-                    "live_rsvp"
-                    if is_live_rsvp_source(row.get("source"))
-                    else "presale"
-                ),
-            }
-            for row in presale_rows
-        ]
-        presale_lead_count = len(leads)
-        _enrich_solo_presale_card_holds(coach["id"], leads)
-    else:
-        presale_lead_count = _presale_leads_count(coach["id"])
-        leads = []
-    # Legacy pipeline leads assigned to this coach (if any).
-    for row in _safe_rows(
-        lambda: supa.table("coaching_leads")
-        .select("id, name, email, phone, status, source, created_at")
-        .eq("assigned_coach_id", coach["id"])
-        .order("created_at", desc=True)
-        .limit(100)
-        .execute()
-    ):
-        if row.get("id") not in {l.get("id") for l in leads}:
-            leads.append({**row, "kind": "pipeline"})
-    if with_leads or not paginated:
-        leads = _merge_jacob_nuno_2on1_leads(coach_full, leads)
-    elif jn_coach:
-        presale_lead_count += _count_jacob_nuno_2on1_leads()
+    leads, presale_lead_count = _collect_overview_leads(
+        coach_full, with_leads=with_leads, paginated=paginated
+    )
     now_iso = datetime.now(timezone.utc).isoformat()
     # Prefer announced community lives (coaching_live_sessions) so Today
     # "Upcoming call" matches what clients see in Coach Hub / Live sessions.

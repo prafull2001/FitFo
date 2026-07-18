@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
 from app.routers.deps import require_profile_id
-from app.services import community
+from app.services import community, community_chat
 from app.services.schema_migrations import (
     is_missing_table_error,
     missing_table_http_detail,
@@ -22,6 +22,7 @@ from app.services.schema_migrations import (
 router = APIRouter(prefix="/community", tags=["community"])
 
 _MIGRATION_FILE = "152_free_community.sql"
+_CHAT_MIGRATION_FILE = "176_community_chat.sql"
 
 
 def _guard(exc: Exception) -> None:
@@ -55,6 +56,10 @@ class ReactRequest(BaseModel):
 class TrackRequest(BaseModel):
     name: str
     meta: Dict[str, Any] = Field(default_factory=dict)
+
+
+class ChatMessageRequest(BaseModel):
+    body: str = Field(..., min_length=1, max_length=1000)
 
 
 # --- routes ----------------------------------------------------------------
@@ -161,3 +166,46 @@ def track(
 ) -> Dict[str, Any]:
     community.track(profile_id, payload.name, payload.meta)
     return {"ok": True}
+
+
+@router.get("/chat/messages")
+def get_chat_messages(
+    profile_id: str = Depends(require_profile_id),
+    before: Optional[str] = Query(default=None),
+    limit: int = Query(80, ge=1, le=100),
+) -> Dict[str, Any]:
+    try:
+        return community_chat.list_messages(profile_id, before=before, limit=limit)
+    except Exception as exc:  # noqa: BLE001
+        if is_missing_table_error(exc, "community_chat_messages"):
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=missing_table_http_detail(
+                    "community_chat_messages", _CHAT_MIGRATION_FILE
+                ),
+            ) from exc
+        _guard(exc)
+        raise
+
+
+@router.post("/chat/messages", status_code=status.HTTP_201_CREATED)
+def post_chat_message(
+    payload: ChatMessageRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    try:
+        return community_chat.send_message(profile_id, payload.body)
+    except community_chat.ChatForbidden as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except community_chat.ChatValidation as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        if is_missing_table_error(exc, "community_chat_messages"):
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=missing_table_http_detail(
+                    "community_chat_messages", _CHAT_MIGRATION_FILE
+                ),
+            ) from exc
+        _guard(exc)
+        raise

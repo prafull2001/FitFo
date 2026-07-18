@@ -12,6 +12,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { CommunityChatPanel } from "../components/CommunityChatPanel";
 import { Text } from "../components/LocalizedText";
 import { useCoachingCoaches } from "../hooks/useCoachingCoaches";
 import {
@@ -21,17 +22,15 @@ import {
 } from "../lib/appInsets";
 import { largestCoachCommunityName } from "../lib/coachDiscoverUtils";
 import {
-  COMMUNITY_CHANNELS,
   dedupeWinsFeedPosts,
-  getCommunityChannels,
   getCommunityFeed,
   getCommunityMe,
   trackCommunity,
-  type ChannelKey,
-  type CommunityChannel,
   type CommunityPost,
   type CommunityWorkoutStartPayload,
 } from "../lib/community";
+
+type CommunityTab = "wins" | "chat";
 import {
   formatPrImprovement,
   resolvePrChip,
@@ -42,17 +41,10 @@ import { getTheme, type ThemeMode } from "../theme";
 
 const GETTING_STARTED_SEEN_KEY = "fitfo.community.gettingStartedSeen";
 
-function visibleCommunityChannels(
-  channels: CommunityChannel[],
-): CommunityChannel[] {
-  return channels.filter(
-    (c) =>
-      c.key !== "general" &&
-      c.key !== "getting_started" &&
-      c.key !== "questions" &&
-      c.key !== "events",
-  );
-}
+const COMMUNITY_TABS: { key: CommunityTab; name: string }[] = [
+  { key: "wins", name: "Wins" },
+  { key: "chat", name: "Chat" },
+];
 
 interface CommunityScreenProps {
   accessToken: string | null;
@@ -118,10 +110,7 @@ export function CommunityScreen({
   const screenTopInset = useScreenTopInset(4);
   const screenBottomInset = useScreenBottomInset(12);
 
-  const [channels, setChannels] = useState<CommunityChannel[]>(() =>
-    visibleCommunityChannels(COMMUNITY_CHANNELS),
-  );
-  const [activeChannel, setActiveChannel] = useState<ChannelKey>("wins");
+  const [activeTab, setActiveTab] = useState<CommunityTab>("wins");
   const [posts, setPosts] = useState<CommunityPost[]>([]);
   const [memberCount, setMemberCount] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -133,33 +122,28 @@ export function CommunityScreen({
 
   const didOpenTrack = useRef(false);
 
-  const loadFeed = useCallback(
-    async (channel: ChannelKey) => {
-      setFeedError(null);
-      try {
-        const rows = await getCommunityFeed(accessToken, channel);
-        setPosts(channel === "wins" ? dedupeWinsFeedPosts(rows) : rows);
-      } catch {
-        setPosts([]);
-        setFeedError("Couldn't load the feed. Pull to refresh.");
-      }
-    },
-    [accessToken],
-  );
+  const loadFeed = useCallback(async () => {
+    setFeedError(null);
+    try {
+      const rows = await getCommunityFeed(accessToken, "wins");
+      setPosts(dedupeWinsFeedPosts(rows));
+    } catch {
+      setPosts([]);
+      setFeedError("Couldn't load the feed. Pull to refresh.");
+    }
+  }, [accessToken]);
 
-  // First load: membership + channels + initial feed. Track the funnel step.
+  // First load: membership + Wins feed. Track the funnel step.
   useEffect(() => {
     let alive = true;
     (async () => {
       setLoading(true);
       setFeedError(null);
-      const [chs, me, gettingStartedSeen] = await Promise.all([
-        getCommunityChannels(accessToken),
+      const [me, gettingStartedSeen] = await Promise.all([
         getCommunityMe(accessToken).catch(() => null),
         AsyncStorage.getItem(GETTING_STARTED_SEEN_KEY).catch(() => "1"),
       ]);
       if (!alive) return;
-      if (chs.length) setChannels(visibleCommunityChannels(chs));
       if (me) setMemberCount(me.total_members);
       const firstVisit = !gettingStartedSeen;
       setShowGettingStarted(firstVisit);
@@ -168,14 +152,7 @@ export function CommunityScreen({
           () => undefined,
         );
       }
-      await loadFeed(
-        activeChannel === "getting_started" || activeChannel === "general"
-          ? "wins"
-          : activeChannel,
-      );
-      if (activeChannel === "getting_started" || activeChannel === "general") {
-        setActiveChannel("wins");
-      }
+      await loadFeed();
       if (!alive) return;
       setLoading(false);
       if (!didOpenTrack.current) {
@@ -189,42 +166,43 @@ export function CommunityScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accessToken]);
 
-  const switchChannel = useCallback(
-    async (channel: ChannelKey) => {
-      setActiveChannel(channel);
+  const switchTab = useCallback(
+    async (tab: CommunityTab) => {
+      setActiveTab(tab);
+      if (tab === "chat") {
+        trackCommunity(accessToken, "engaged", { surface: "chat_tab" });
+        return;
+      }
       setLoading(true);
-      await loadFeed(channel);
+      await loadFeed();
       setLoading(false);
     },
-    [loadFeed],
+    [accessToken, loadFeed],
   );
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     const me = await getCommunityMe(accessToken).catch(() => null);
     if (me) setMemberCount(me.total_members);
-    await loadFeed(activeChannel);
+    await loadFeed();
     setRefreshing(false);
-  }, [accessToken, activeChannel, loadFeed]);
+  }, [accessToken, loadFeed]);
 
   const openUpgrade = useCallback(() => {
-    trackCommunity(accessToken, "viewed_paid", { from: activeChannel });
+    trackCommunity(accessToken, "viewed_paid", { from: activeTab });
     setUpgradeOpen(true);
-  }, [accessToken, activeChannel]);
+  }, [accessToken, activeTab]);
 
   const startCheckout = useCallback(() => {
-    trackCommunity(accessToken, "checkout_started", { from: activeChannel });
+    trackCommunity(accessToken, "checkout_started", { from: activeTab });
     setUpgradeOpen(false);
     onOpenPaywall?.();
-  }, [accessToken, activeChannel, onOpenPaywall]);
+  }, [accessToken, activeTab, onOpenPaywall]);
 
   const { topPrs, feedPosts } = useMemo(() => {
-    if (activeChannel !== "wins") {
-      return { topPrs: [] as CommunityPost[], feedPosts: posts };
-    }
     const split = splitWinsFeedWithTopPrs(posts, 3);
     return { topPrs: split.topPrs, feedPosts: split.feed };
-  }, [activeChannel, posts]);
+  }, [posts]);
 
   const renderPost = useCallback(
     ({ item }: { item: CommunityPost }) => (
@@ -233,10 +211,10 @@ export function CommunityScreen({
         theme={theme}
         styles={styles}
         onStartWorkout={onStartWorkout}
-        isWinsFeed={activeChannel === "wins"}
+        isWinsFeed
       />
     ),
-    [activeChannel, onStartWorkout, styles, theme],
+    [onStartWorkout, styles, theme],
   );
 
   const listHeader = useMemo(() => {
@@ -275,39 +253,37 @@ export function CommunityScreen({
         <View style={styles.headerBtn} />
       </View>
 
-      {/* Channel tabs — hidden when only Wins is available */}
-      {channels.length > 1 ? (
-        <View style={styles.tabsWrap}>
-          <View style={styles.tabs}>
-            {channels.map((c) => {
-              const active = c.key === activeChannel;
-              return (
-                <Pressable
-                  key={c.key}
-                  onPress={() => switchChannel(c.key)}
-                  style={[styles.tab, active && styles.tabActive]}
+      <View style={styles.tabsWrap}>
+        <View style={styles.tabs}>
+          {COMMUNITY_TABS.map((tab) => {
+            const active = tab.key === activeTab;
+            return (
+              <Pressable
+                key={tab.key}
+                onPress={() => void switchTab(tab.key)}
+                style={[styles.tab, active && styles.tabActive]}
+              >
+                <Text
+                  numberOfLines={1}
+                  style={[styles.tabText, active && styles.tabTextActive]}
                 >
-                  <Text
-                    numberOfLines={1}
-                    style={[styles.tabText, active && styles.tabTextActive]}
-                  >
-                    {c.name}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
+                  {tab.name}
+                </Text>
+              </Pressable>
+            );
+          })}
         </View>
-      ) : null}
+      </View>
 
-      {/* Feed */}
-      {loading ? (
+      {activeTab === "chat" ? (
+        <CommunityChatPanel accessToken={accessToken} themeMode={themeMode} />
+      ) : loading ? (
         <View style={styles.loading}>
           <ActivityIndicator color={theme.colors.primary} size="large" />
         </View>
       ) : (
         <>
-          {activeChannel === "wins" && topPrs.length > 0 ? (
+          {topPrs.length > 0 ? (
             <TopPrsSticky
               posts={topPrs}
               theme={theme}
@@ -316,38 +292,38 @@ export function CommunityScreen({
             />
           ) : null}
           <FlatList
-          style={styles.feedList}
-          data={feedPosts}
-          keyExtractor={(p) => p.id}
-          renderItem={renderPost}
-          ListHeaderComponent={listHeader}
-          contentContainerStyle={[
-            styles.feed,
-            feedPosts.length === 0 && topPrs.length === 0
-              ? styles.feedEmpty
-              : null,
-            { paddingBottom: Math.max(insets.bottom, 16) + 40 },
-          ]}
-          ListEmptyComponent={
-            topPrs.length > 0 ? null : (
-            <EmptyState
-              styles={styles}
-              icon="trophy-outline"
-              text={
-                feedError ??
-                "Wins show up automatically when members hit PRs, volume bests, and streak milestones."
-              }
-            />
-            )
-          }
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={onRefresh}
-              tintColor={theme.colors.primary}
-            />
-          }
-        />
+            style={styles.feedList}
+            data={feedPosts}
+            keyExtractor={(p) => p.id}
+            renderItem={renderPost}
+            ListHeaderComponent={listHeader}
+            contentContainerStyle={[
+              styles.feed,
+              feedPosts.length === 0 && topPrs.length === 0
+                ? styles.feedEmpty
+                : null,
+              { paddingBottom: Math.max(insets.bottom, 16) + 40 },
+            ]}
+            ListEmptyComponent={
+              topPrs.length > 0 ? null : (
+                <EmptyState
+                  styles={styles}
+                  icon="trophy-outline"
+                  text={
+                    feedError ??
+                    "Wins show up automatically when members hit PRs, volume bests, and streak milestones."
+                  }
+                />
+              )
+            }
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={onRefresh}
+                tintColor={theme.colors.primary}
+              />
+            }
+          />
         </>
       )}
 
@@ -740,14 +716,15 @@ function GettingStartedCard({
 }) {
   const rules = [
     "Wins celebrate automatically from your training: PRs, streaks, and big sessions.",
+    "Chat is open to everyone — keep it respectful.",
     "Community posts are not medical advice.",
   ];
   return (
     <View style={styles.guideCard}>
       <Text style={styles.guideTitle}>Welcome to the community 👋</Text>
       <Text style={styles.guideBody}>
-        A free space to cheer wins and stay consistent together. Member posting
-        isn&apos;t open yet.
+        A free space to cheer wins, chat with the crew, and stay consistent
+        together.
       </Text>
       {rules.map((r) => (
         <View key={r} style={styles.guideRow}>

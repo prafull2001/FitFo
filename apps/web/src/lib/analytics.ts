@@ -48,7 +48,13 @@ export type LaunchEvent =
   | "user_returned_next_day"
   | "cancel_refund_request";
 
-export type AnalyticsEvent = FunnelEvent | LaunchEvent;
+/** Coach dashboard ops (Growth Charge unpaid, etc.). */
+export type CoachOpsEvent =
+  | "coach_presale_charge_started"
+  | "coach_presale_charge_completed"
+  | "coach_presale_charge_failed";
+
+export type AnalyticsEvent = FunnelEvent | LaunchEvent | CoachOpsEvent;
 
 export type LaunchPage =
   | "2on1_presale"
@@ -146,6 +152,27 @@ export function trackCancelRefundRequest(
   props: Record<string, unknown> = {},
 ): void {
   capture("cancel_refund_request", props);
+}
+
+/** Coach confirmed Charge unpaid (after dry-run preview). */
+export function trackCoachPresaleChargeStarted(
+  props: CreatorContext & Record<string, unknown> = {},
+): void {
+  capture("coach_presale_charge_started", props);
+}
+
+/** Charge unpaid API finished (Stripe invoicing kicked off). */
+export function trackCoachPresaleChargeCompleted(
+  props: CreatorContext & Record<string, unknown> = {},
+): void {
+  capture("coach_presale_charge_completed", props);
+}
+
+/** Charge unpaid threw or timed out before a result. */
+export function trackCoachPresaleChargeFailed(
+  props: CreatorContext & Record<string, unknown> = {},
+): void {
+  capture("coach_presale_charge_failed", props);
 }
 
 export { posthog };

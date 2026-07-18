@@ -793,8 +793,48 @@ def community_member_coach_ids(coach_id: str) -> list:
     return list(ids)
 
 
-def public_member_count(coach_id: str) -> int:
-    """Active clients plus presale waitlist signups, pooled for community pages."""
+_JACOB_NUNO_DISCOVER_HANDLES = frozenset(
+    {"jacob", "nuno", "jacoboestreichercoaching", "nunoliftz"}
+)
+
+
+def _is_jacob_nuno_discover_coach(
+    coach_id: str, *, handle: Optional[str] = None
+) -> bool:
+    """Jacob & Nuno share one 2:1 lead list — Discover should show that total."""
+    cleaned = (handle or "").strip().lower()
+    if cleaned in _JACOB_NUNO_DISCOVER_HANDLES:
+        return True
+    try:
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_coaches")
+            .select("handle")
+            .eq("id", coach_id)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        return False
+    if not rows:
+        return False
+    return (rows[0].get("handle") or "").strip().lower() in _JACOB_NUNO_DISCOVER_HANDLES
+
+
+def public_member_count(coach_id: str, *, handle: Optional[str] = None) -> int:
+    """Social-proof count on Discover / coach cards.
+
+    Most communities: active clients + community presale leads.
+    Jacob & Nuno: every 2:1 presale lead (same total as the landing counter).
+    """
+    if _is_jacob_nuno_discover_coach(coach_id, handle=handle):
+        try:
+            return _count_2on1_presale_spots(get_coaching_supabase())
+        except Exception:
+            return 0
+
     supa = get_coaching_supabase()
     ids = community_member_coach_ids(coach_id)
     client_count = 0
@@ -1472,7 +1512,10 @@ def list_public_coaches() -> list[Dict[str, Any]]:
                 "coaching_price_cents": int(price_cents) if price_cents else None,
                 "pricing_model": pricing_model,
                 "offer_includes": offer_includes,
-                "member_count": public_member_count(coach["id"]),
+                "member_count": public_member_count(
+                    coach["id"],
+                    handle=coach.get("handle"),
+                ),
                 "duo_avatar_urls": _duo_avatar_urls(
                     own_duo,
                     coaches_by_id=coaches_by_id,
@@ -1986,7 +2029,9 @@ def fulfill_2on1_launch_paid(session: Mapping[str, Any]) -> None:
     if len(phone) < 7:
         _LOG.warning("2on1-launch: missing phone in session %s", session.get("id"))
         return
-    subscription_id = session.get("subscription")
+    subscription_id = stripe_billing.normalize_stripe_subscription_id(
+        session.get("subscription")
+    )
     # Prefer the email Stripe collected at checkout (text-in leads often have no
     # email on file yet) so we can email them the access code.
     raw_email = (
@@ -1998,8 +2043,12 @@ def fulfill_2on1_launch_paid(session: Mapping[str, Any]) -> None:
     name = (metadata.get("name") or "").strip() or None
     source = (metadata.get("source") or "").strip() or "jacob-and-nuno"
     customer_id = stripe_billing.normalize_stripe_customer_id(session.get("customer"))
+    session_id = session.get("id")
+    now = datetime.now(timezone.utc).isoformat()
 
     # Direct purchase from the public page may not have a lead row yet.
+    # Charge-now checkout always collects a card — stamp card_saved_at so Growth
+    # BILLING doesn't stay stuck on "No card" when webhooks succeed.
     supa = get_coaching_supabase()
     try:
         payload: Dict[str, Any] = {
@@ -2007,9 +2056,13 @@ def fulfill_2on1_launch_paid(session: Mapping[str, Any]) -> None:
             "name": name,
             "email": email,
             "source": source,
+            "card_saved_at": now,
+            "stripe_checkout_session_id": session_id,
         }
         if customer_id:
             payload["stripe_customer_id"] = customer_id
+        if subscription_id:
+            payload["launch_subscription_id"] = subscription_id
         supa.table("coaching_2on1_presale_leads").upsert(
             payload, on_conflict="phone"
         ).execute()

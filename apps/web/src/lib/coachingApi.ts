@@ -54,7 +54,7 @@ const COACHING_API_ERROR_MESSAGES: Record<string, string> = {
   presale_full: "This coaching group is full.",
   unauthorized: "That access code isn't right.",
   upstream_timeout:
-    "This is taking longer than usual. Give it another try — complex program edits can take up to a minute.",
+    "This is taking longer than usual. Give it another try — large lead lists and charges can take up to a minute.",
 };
 
 /** Turn FastAPI `detail` codes into copy buyers can act on. */
@@ -3080,14 +3080,20 @@ export function fetchCohort(params?: {
   limit?: number;
   offset?: number;
   with_leads?: boolean;
+  /** Skip roster rollups — Growth lead table + launch stats only. */
+  leads_only?: boolean;
 }): Promise<CohortOverview> {
   const qs = new URLSearchParams();
   if (params?.q) qs.set("q", params.q);
   if (params?.limit != null && params.limit > 0) qs.set("limit", String(params.limit));
   if (params?.offset != null && params.offset > 0) qs.set("offset", String(params.offset));
   if (params?.with_leads === false) qs.set("with_leads", "false");
+  if (params?.leads_only) qs.set("leads_only", "true");
   const suffix = qs.toString() ? `?${qs}` : "";
-  return request<CohortOverview>(`/me-cohort${suffix}`, { auth: "coach" });
+  // Lead merge (esp. JN) needs more than the 15s default; roster pages stay shorter.
+  const timeoutMs =
+    params?.leads_only || params?.with_leads !== false ? 90_000 : 30_000;
+  return request<CohortOverview>(`/me-cohort${suffix}`, { auth: "coach", timeoutMs });
 }
 
 /** Catch up join-nurture draft generation for recent clients (never auto-sends). */

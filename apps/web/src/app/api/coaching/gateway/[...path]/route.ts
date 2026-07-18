@@ -12,6 +12,10 @@ export const dynamic = "force-dynamic";
 
 const DEFAULT_GATEWAY_TIMEOUT_MS = 20_000;
 const AI_GATEWAY_TIMEOUT_MS = 120_000;
+/** JN Growth / cohort lead merge can exceed the default on large lists. */
+const COHORT_GATEWAY_TIMEOUT_MS = 90_000;
+/** Live Charge unpaid walks Stripe per lead — match the browser client budget. */
+const CHARGE_GATEWAY_TIMEOUT_MS = 180_000;
 
 function gatewayTimeoutMs(pathname: string): number {
   // Path segments are joined without a leading slash ("programs/generate").
@@ -30,6 +34,20 @@ function gatewayTimeoutMs(pathname: string): number {
     path.startsWith("migrations")
   ) {
     return AI_GATEWAY_TIMEOUT_MS;
+  }
+  if (
+    path === "me/presale/charge-launch" ||
+    path.endsWith("/presale/charge-launch")
+  ) {
+    return CHARGE_GATEWAY_TIMEOUT_MS;
+  }
+  if (
+    path === "me-cohort" ||
+    path.startsWith("me-cohort?") ||
+    path === "me/2on1-launch" ||
+    path.startsWith("me/2on1-launch")
+  ) {
+    return COHORT_GATEWAY_TIMEOUT_MS;
   }
   return DEFAULT_GATEWAY_TIMEOUT_MS;
 }
