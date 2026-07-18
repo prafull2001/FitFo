@@ -797,7 +797,7 @@ export function TwoOnOnePresale({
           >
             <span
               aria-hidden
-              className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-white/40"
+              className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-linear-to-r from-transparent via-white/45 to-transparent"
             />
             <span className="relative z-[1]">Join now · $100 today</span>
           </button>

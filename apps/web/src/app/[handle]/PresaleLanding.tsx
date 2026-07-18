@@ -533,7 +533,7 @@ export function PresaleLanding({
                 >
                   <span
                     aria-hidden
-                    className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-white/40"
+                    className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-linear-to-r from-transparent via-white/45 to-transparent"
                   />
                   <span className="relative z-1 flex items-center gap-2">
                     {chargeNow
@@ -569,7 +569,7 @@ export function PresaleLanding({
               >
                 <span
                   aria-hidden
-                  className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-white/40"
+                  className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-linear-to-r from-transparent via-white/45 to-transparent"
                 />
                 <span className="relative z-1 flex items-center gap-2">
                   Get early access
@@ -604,7 +604,7 @@ export function PresaleLanding({
             >
               <span
                 aria-hidden
-                className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-white/40"
+                className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-linear-to-r from-transparent via-white/45 to-transparent"
               />
               <span className="relative z-1 flex items-center gap-2">
                 {chargeNow
@@ -942,7 +942,7 @@ function PresaleModal({
           >
             <span
               aria-hidden
-              className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-white/40"
+              className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-linear-to-r from-transparent via-white/45 to-transparent"
             />
             {status === "loading" ? (
               <span className="relative z-1 h-5 w-5 animate-spin rounded-full border-2 border-white/30 border-t-white" />
@@ -1086,7 +1086,7 @@ function Confirmation({
           >
             <span
               aria-hidden
-              className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-white/40"
+              className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-linear-to-r from-transparent via-white/45 to-transparent"
             />
             <span className="relative z-1 flex items-center gap-2">
               <InstagramIcon size={14} />

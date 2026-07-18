@@ -964,8 +964,10 @@ body {
   animation: fo-presale-float 7s ease-in-out infinite;
 }
 @keyframes fo-presale-sheen {
-  0%   { transform: translateX(-130%) skewX(-18deg); }
-  100% { transform: translateX(260%) skewX(-18deg); }
+  0%   { transform: translateX(-130%) skewX(-18deg); opacity: 0; }
+  12%  { opacity: 1; }
+  88%  { opacity: 1; }
+  100% { transform: translateX(260%) skewX(-18deg); opacity: 0; }
 }
 .fo-presale-sheen {
   animation: fo-presale-sheen 5.5s ease-in-out infinite;
@@ -973,9 +975,14 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .fo-presale-rise,
   .fo-check-pop,
-  .fo-presale-float,
-  .fo-presale-sheen {
+  .fo-presale-float {
     animation: none;
+  }
+  /* Never leave a frozen opaque band on CTAs when motion is off. */
+  .fo-presale-sheen {
+    animation: none !important;
+    opacity: 0 !important;
+    visibility: hidden;
   }
 }
 
