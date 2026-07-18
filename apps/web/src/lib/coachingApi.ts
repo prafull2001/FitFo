@@ -1658,6 +1658,42 @@ export function fetchMyPresale(): Promise<MyPresale> {
 }
 
 /** Remove one presale lead from the signed-in coach's list. */
+export interface LeadPaymentHistoryItem {
+  id: string;
+  kind: "invoice" | "charge" | string;
+  amount_cents: number;
+  currency: string;
+  status: string;
+  created_at: string | null;
+  description?: string | null;
+  hosted_invoice_url?: string | null;
+  receipt_url?: string | null;
+  subscription_id?: string | null;
+  payment_intent_id?: string | null;
+}
+
+export interface LeadPaymentHistory {
+  lead_id: string;
+  kind?: string | null;
+  stripe_customer_id?: string | null;
+  items: LeadPaymentHistoryItem[];
+  note?: string | null;
+}
+
+/** Stripe invoices + charges for one Growth lead. */
+export function fetchLeadPaymentHistory(
+  leadId: string,
+  opts?: { limit?: number },
+): Promise<LeadPaymentHistory> {
+  const qs = new URLSearchParams();
+  if (opts?.limit != null) qs.set("limit", String(opts.limit));
+  const suffix = qs.toString() ? `?${qs}` : "";
+  return request<LeadPaymentHistory>(
+    `/me/leads/${encodeURIComponent(leadId)}/payment-history${suffix}`,
+    { auth: "coach", timeoutMs: 30_000 },
+  );
+}
+
 export function deletePresaleLead(leadId: string): Promise<{ ok: boolean }> {
   return request<{ ok: boolean }>(`/me/presale/leads/${encodeURIComponent(leadId)}`, {
     auth: "coach",
@@ -1702,17 +1738,22 @@ export interface PresaleChargeLaunchResult {
 export function chargePresaleLaunch(opts?: {
   dryRun?: boolean;
   limit?: number;
+  /** Charge a single Growth lead (per-row Charge). */
+  leadId?: string;
 }): Promise<PresaleChargeLaunchResult> {
   const qs = new URLSearchParams();
   if (opts?.dryRun) qs.set("dry_run", "true");
   if (opts?.limit != null) qs.set("limit", String(opts.limit));
+  if (opts?.leadId) qs.set("lead_id", opts.leadId);
   const suffix = qs.toString() ? `?${qs}` : "";
   // Real charge walks Stripe per lead (retrieve / end trial / setup links).
   // dry_run is DB-only and fast; the live run needs a long budget.
+  // Single-lead charges stay short; bulk can walk hundreds of Stripe objects.
+  const single = Boolean(opts?.leadId);
   return request<PresaleChargeLaunchResult>(`/me/presale/charge-launch${suffix}`, {
     auth: "coach",
     method: "POST",
-    timeoutMs: opts?.dryRun ? 30_000 : 180_000,
+    timeoutMs: opts?.dryRun ? 30_000 : single ? 60_000 : 180_000,
   });
 }
 

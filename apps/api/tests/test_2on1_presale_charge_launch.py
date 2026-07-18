@@ -298,3 +298,56 @@ def test_charge_launch_repairs_json_stripe_customer_id():
 
     assert result["charged"] == 1
     end_trial.assert_called_once_with("sub_trialing")
+
+
+def test_charge_launch_filters_to_single_lead_id():
+    rows = [
+        {
+            "id": "lead-keep",
+            "phone": "+15551234567",
+            "email": "keep@test.com",
+            "name": "Keep",
+            "source": "jacob-and-nuno",
+            "stripe_customer_id": "cus_keep",
+            "launch_subscription_id": "sub_keep",
+            "launch_paid_at": None,
+            "card_saved_at": "2026-06-30T00:00:00+00:00",
+        },
+        {
+            "id": "lead-skip",
+            "phone": "+15559876543",
+            "email": "skip@test.com",
+            "name": "Skip",
+            "source": "jacob-and-nuno",
+            "stripe_customer_id": "cus_skip",
+            "launch_subscription_id": "sub_skip",
+            "launch_paid_at": None,
+            "card_saved_at": "2026-06-30T00:00:00+00:00",
+        },
+    ]
+
+    trialing_sub = {"status": "trialing", "cancel_at_period_end": False}
+
+    with patch.dict(
+        os.environ,
+        {"COACHING_STRIPE_SECRET_KEY": "sk_test_x"},
+        clear=False,
+    ), patch(
+        "app.services.coaching_public.get_coaching_supabase",
+        return_value=_FakeSupabase(rows),
+    ), patch(
+        "app.services.stripe_billing.retrieve_subscription",
+        return_value=trialing_sub,
+    ), patch(
+        "app.services.stripe_billing.end_subscription_trial_now",
+        return_value={"id": "sub_keep"},
+    ) as end_trial:
+        from app.services.coaching_public import charge_2on1_presale_launch_subscriptions
+
+        result = charge_2on1_presale_launch_subscriptions(
+            limit=500, dry_run=False, lead_id="lead-keep"
+        )
+
+    assert result["charged"] == 1
+    assert result["scanned"] == 1
+    end_trial.assert_called_once_with("sub_keep")

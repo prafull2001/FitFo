@@ -1354,6 +1354,135 @@ def end_subscription_trial_now(subscription_id: str) -> Dict[str, Any]:
     )
 
 
+# ─── Customer payment history (coach lead profile) ───────────────────────
+
+
+def _iso_from_unix(ts: Any) -> Optional[str]:
+    try:
+        n = int(ts)
+    except (TypeError, ValueError):
+        return None
+    if n <= 0:
+        return None
+    from datetime import datetime, timezone
+
+    return datetime.fromtimestamp(n, tz=timezone.utc).isoformat()
+
+
+def _stripe_obj_dict(obj: Any) -> Dict[str, Any]:
+    if obj is None:
+        return {}
+    to_dict = getattr(obj, "to_dict", None)
+    if callable(to_dict):
+        data = to_dict()
+        return data if isinstance(data, dict) else {}
+    if isinstance(obj, dict):
+        return obj
+    try:
+        return dict(obj)
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def list_customer_payment_history(
+    customer_id: str, *, limit: int = 100
+) -> List[Dict[str, Any]]:
+    """Invoices + one-off charges for a Stripe customer, newest first.
+
+    Dedupes charges that already belong to an invoice so subscription renewals
+    show once. Caps at ``limit`` total rows (default 100).
+    """
+    customer_id = normalize_stripe_customer_id(customer_id) or ""
+    if not customer_id:
+        return []
+    try:
+        stripe = _stripe()
+    except StripeNotConfiguredError:
+        return []
+
+    cap = max(1, min(int(limit), 100))
+    items: List[Dict[str, Any]] = []
+    invoice_ids: set[str] = set()
+    invoice_charge_ids: set[str] = set()
+
+    try:
+        inv_page = stripe.Invoice.list(customer=customer_id, limit=min(cap, 100))
+        for raw in inv_page.auto_paging_iter():
+            inv = _stripe_obj_dict(raw)
+            inv_id = str(inv.get("id") or "").strip()
+            if not inv_id:
+                continue
+            invoice_ids.add(inv_id)
+            charge_id = _stripe_resource_id(inv.get("charge"))
+            if charge_id:
+                invoice_charge_ids.add(charge_id)
+            # Prefer amount_paid when settled; else amount_due for open/failed.
+            status = str(inv.get("status") or "").strip() or "unknown"
+            amount = inv.get("amount_paid") if status == "paid" else inv.get("amount_due")
+            if amount is None:
+                amount = inv.get("total") or inv.get("amount_paid") or 0
+            desc = (inv.get("description") or "").strip()
+            if not desc:
+                lines = inv.get("lines") or {}
+                data = lines.get("data") if isinstance(lines, dict) else None
+                if isinstance(data, list) and data:
+                    first = _stripe_obj_dict(data[0])
+                    desc = (first.get("description") or "").strip()
+            items.append(
+                {
+                    "id": inv_id,
+                    "kind": "invoice",
+                    "amount_cents": int(amount or 0),
+                    "currency": str(inv.get("currency") or "usd").lower(),
+                    "status": status,
+                    "created_at": _iso_from_unix(inv.get("created")),
+                    "description": desc or None,
+                    "hosted_invoice_url": inv.get("hosted_invoice_url") or None,
+                    "receipt_url": None,
+                    "subscription_id": _stripe_resource_id(inv.get("subscription")),
+                    "payment_intent_id": _stripe_resource_id(inv.get("payment_intent")),
+                }
+            )
+            if len(items) >= cap:
+                break
+    except Exception as exc:  # noqa: BLE001
+        _LOG.warning("Invoice.list failed customer=%s: %s", customer_id, exc)
+
+    if len(items) < cap:
+        try:
+            ch_page = stripe.Charge.list(customer=customer_id, limit=min(cap, 100))
+            for raw in ch_page.auto_paging_iter():
+                ch = _stripe_obj_dict(raw)
+                ch_id = str(ch.get("id") or "").strip()
+                if not ch_id or ch_id in invoice_charge_ids:
+                    continue
+                inv_ref = _stripe_resource_id(ch.get("invoice"))
+                if inv_ref and inv_ref in invoice_ids:
+                    continue
+                items.append(
+                    {
+                        "id": ch_id,
+                        "kind": "charge",
+                        "amount_cents": int(ch.get("amount") or 0),
+                        "currency": str(ch.get("currency") or "usd").lower(),
+                        "status": str(ch.get("status") or "").strip() or "unknown",
+                        "created_at": _iso_from_unix(ch.get("created")),
+                        "description": (ch.get("description") or "").strip() or None,
+                        "hosted_invoice_url": None,
+                        "receipt_url": ch.get("receipt_url") or None,
+                        "subscription_id": None,
+                        "payment_intent_id": _stripe_resource_id(ch.get("payment_intent")),
+                    }
+                )
+                if len(items) >= cap:
+                    break
+        except Exception as exc:  # noqa: BLE001
+            _LOG.warning("Charge.list failed customer=%s: %s", customer_id, exc)
+
+    items.sort(key=lambda row: row.get("created_at") or "", reverse=True)
+    return items[:cap]
+
+
 # ─── Webhook verification (used in Slice 4) ──────────────────────────────
 
 

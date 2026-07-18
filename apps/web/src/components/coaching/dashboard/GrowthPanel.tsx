@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { CreditCard, MessageSquare } from "lucide-react";
 
 import type {
@@ -226,7 +226,17 @@ function buildStatCards(overview: CohortOverview): StatCard[] {
   ];
 }
 
-const GRID = "2.2fr 1fr 1.6fr 1fr 0.8fr";
+const GRID = "2fr 1fr 1.4fr 0.9fr 1.5fr";
+
+/** Chargeable unpaid leads first, then newest. */
+function compareLeadsForGrowth(a: CohortLead, b: CohortLead): number {
+  const aUnpaid = leadUnpaidWithCard(a) ? 0 : 1;
+  const bUnpaid = leadUnpaidWithCard(b) ? 0 : 1;
+  if (aUnpaid !== bUnpaid) return aUnpaid - bUnpaid;
+  const at = a.created_at || "";
+  const bt = b.created_at || "";
+  return bt.localeCompare(at);
+}
 
 function HeaderCell({ label, alignRight = false }: { label: string; alignRight?: boolean }) {
   return (
@@ -248,7 +258,10 @@ export interface GrowthPanelProps {
 /** Growth: launch metrics plus a leads table. */
 export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProps) {
   const cards = buildStatCards(overview);
-  const leads = overview.leads ?? [];
+  const leads = useMemo(
+    () => [...(overview.leads ?? [])].sort(compareLeadsForGrowth),
+    [overview.leads],
+  );
   const coach = overview.coach;
   const coachName = (coach.brand_name as string) || (coach.name as string) || "your page";
   const coachHandle =
@@ -261,14 +274,93 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
   const chargeDateLabel = formatChargeDate(launchAt);
 
   const [chargeBusy, setChargeBusy] = useState(false);
+  const [chargingLeadId, setChargingLeadId] = useState<string | null>(null);
   const [chargeError, setChargeError] = useState<string | null>(null);
   const [chargeNote, setChargeNote] = useState<string | null>(null);
   const [cardLinks, setCardLinks] = useState<PresaleCardRepairLink[]>([]);
 
   const coachId = typeof coach.id === "string" ? coach.id : null;
+  const anyChargeBusy = chargeBusy || chargingLeadId != null;
+
+  const handleChargeOne = useCallback(
+    async (lead: CohortLead) => {
+      if (anyChargeBusy || !leadUnpaidWithCard(lead)) return;
+      const label = leadLabel(lead);
+      if (
+        !window.confirm(
+          `Charge ${label} at ${priceLabel}/mo now? This cannot be undone.`,
+        )
+      ) {
+        return;
+      }
+      setChargeError(null);
+      setChargeNote(null);
+      setChargingLeadId(lead.id);
+      const analyticsBase = {
+        coach_id: coachId,
+        handle: coachHandle,
+        unpaid_count: 1,
+        price_cents: priceCents,
+        lead_id: lead.id,
+      };
+      try {
+        trackCoachPresaleChargeStarted({
+          ...analyticsBase,
+          expected_charged: 1,
+        });
+        const result = await chargePresaleLaunch({
+          dryRun: false,
+          limit: 1,
+          leadId: lead.id,
+        });
+        const charged = result.charged ?? result.expected_charged ?? 0;
+        const declined = result.card_declined ?? 0;
+        const failed = result.failed ?? 0;
+        const noPm = result.no_payment_method ?? 0;
+        const links = (result.card_links ?? []).filter((l) => Boolean(l.url));
+        trackCoachPresaleChargeCompleted({
+          ...analyticsBase,
+          charged,
+          card_declined: declined,
+          failed,
+          no_payment_method: noPm,
+          already_paid: result.already_paid ?? 0,
+          emails_sent: result.emails_sent ?? 0,
+          card_links: links.length,
+        });
+        if (links.length) setCardLinks(links);
+        const parts = [
+          charged > 0 ? `Charged ${label}` : null,
+          declined > 0 ? "Card declined" : null,
+          failed > 0 ? "Charge failed" : null,
+          noPm > 0 ? "Needs card link" : null,
+        ].filter(Boolean);
+        setChargeNote(
+          parts.length
+            ? `${parts.join(" · ")}.${links.length ? " Copy the card link below." : " Refresh to see Paid."}`
+            : result.note || "Done.",
+        );
+        if (result.errors?.length && charged <= 0 && links.length === 0) {
+          setChargeError(result.errors.slice(0, 2).join(" · "));
+        }
+        await onRefresh?.();
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Charge failed.";
+        trackCoachPresaleChargeFailed({
+          ...analyticsBase,
+          error: message,
+          error_code: err instanceof CoachingApiError ? err.code : undefined,
+        });
+        setChargeError(message);
+      } finally {
+        setChargingLeadId(null);
+      }
+    },
+    [anyChargeBusy, priceLabel, onRefresh, coachId, coachHandle, priceCents],
+  );
 
   const handleChargeAll = useCallback(async () => {
-    if (chargeBusy || unpaidCount === 0) return;
+    if (anyChargeBusy || unpaidCount === 0) return;
     setChargeError(null);
     setChargeNote(null);
     setCardLinks([]);
@@ -357,7 +449,7 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
       setChargeBusy(false);
     }
   }, [
-    chargeBusy,
+    anyChargeBusy,
     unpaidCount,
     chargeDateLabel,
     priceLabel,
@@ -386,7 +478,7 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
         </div>
         <button
           type="button"
-          disabled={chargeBusy || unpaidCount === 0}
+          disabled={anyChargeBusy || unpaidCount === 0}
           onClick={() => void handleChargeAll()}
           className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[9px] px-3.5 text-[13px] font-bold disabled:opacity-40"
           style={{
@@ -509,6 +601,8 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
             const billing = billingMeta(lead);
             const dateLine = billingDateLine(lead, launchAt);
             const phone = lead.phone?.trim();
+            const canCharge = leadUnpaidWithCard(lead);
+            const rowCharging = chargingLeadId === lead.id;
             const repairUrl =
               cardLinks.find(
                 (l) =>
@@ -543,7 +637,7 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
                       {leadLabel(lead)}
                     </p>
                     <p className="truncate text-[11.5px]" style={{ color: DASHBOARD.textFaint }}>
-                      {phone || "—"}
+                      {phone || "-"}
                     </p>
                   </div>
                 </div>
@@ -561,7 +655,7 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
                   ) : null}
                 </div>
                 <span className="truncate text-[12.5px]" style={{ color: DASHBOARD.textMuted }}>
-                  {lead.last_inbound_text?.trim() || "—"}
+                  {lead.last_inbound_text?.trim() || "-"}
                 </span>
                 <span
                   className="inline-flex h-[22px] items-center justify-self-start rounded-[6px] px-2.5 text-[11px] font-bold"
@@ -569,24 +663,41 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
                 >
                   {status.label}
                 </span>
-                {sms ? (
-                  <a
-                    href={sms}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      void navigator.clipboard.writeText(smsBody).catch(() => undefined);
-                    }}
-                    className="inline-flex h-7 items-center justify-self-end gap-1.5 rounded-lg px-3 text-[12px] font-bold"
-                    style={{ background: DASHBOARD.accentMutedBg, color: DASHBOARD.accentSoft }}
-                  >
-                    <MessageSquare size={12} />
-                    Text
-                  </a>
-                ) : (
-                  <span className="justify-self-end text-[12px]" style={{ color: DASHBOARD.textFaint }}>
-                    —
-                  </span>
-                )}
+                <div
+                  className="flex items-center justify-self-end gap-1.5"
+                  onClick={(e) => e.stopPropagation()}
+                  onKeyDown={(e) => e.stopPropagation()}
+                >
+                  {canCharge ? (
+                    <button
+                      type="button"
+                      disabled={anyChargeBusy}
+                      onClick={() => void handleChargeOne(lead)}
+                      className="inline-flex h-7 items-center gap-1 rounded-lg px-2.5 text-[12px] font-bold disabled:opacity-40"
+                      style={{ background: DASHBOARD.accent, color: "#000" }}
+                    >
+                      <CreditCard size={12} />
+                      {rowCharging ? "…" : "Charge"}
+                    </button>
+                  ) : null}
+                  {sms ? (
+                    <a
+                      href={sms}
+                      onClick={() => {
+                        void navigator.clipboard.writeText(smsBody).catch(() => undefined);
+                      }}
+                      className="inline-flex h-7 items-center gap-1.5 rounded-lg px-3 text-[12px] font-bold"
+                      style={{ background: DASHBOARD.accentMutedBg, color: DASHBOARD.accentSoft }}
+                    >
+                      <MessageSquare size={12} />
+                      Text
+                    </a>
+                  ) : !canCharge ? (
+                    <span className="text-[12px]" style={{ color: DASHBOARD.textFaint }}>
+                      -
+                    </span>
+                  ) : null}
+                </div>
               </div>
             );
           })}

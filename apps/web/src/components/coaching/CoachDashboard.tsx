@@ -41,6 +41,7 @@ import {
   fetchClientDeepDive,
   getCreatorBrain,
   fetchCohort,
+  fetchLeadPaymentHistory,
   sendAutoWelcome,
   getCoachToken,
   syncCoachSessionCookie,
@@ -50,6 +51,7 @@ import {
   type CohortClient,
   type CohortLead,
   type CohortOverview,
+  type LeadPaymentHistoryItem,
 } from "@/lib/coachingApi";
 import { CoachOnboarding } from "./CoachOnboarding";
 import { LaunchCalendarPanel } from "./LaunchCalendarPanel";
@@ -1415,6 +1417,40 @@ function LeadProfileScreen({
   const [deleting, setDeleting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [payments, setPayments] = useState<LeadPaymentHistoryItem[] | null>(null);
+  const [paymentsNote, setPaymentsNote] = useState<string | null>(null);
+  const [paymentsError, setPaymentsError] = useState<string | null>(null);
+  const [paymentsLoading, setPaymentsLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    setPaymentsLoading(true);
+    setPaymentsError(null);
+    setPaymentsNote(null);
+    void fetchLeadPaymentHistory(lead.id)
+      .then((res) => {
+        if (cancelled) return;
+        setPayments(res.items ?? []);
+        setPaymentsNote(res.note ?? null);
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        setPayments([]);
+        setPaymentsError(
+          e instanceof CoachingApiError
+            ? e.message
+            : e instanceof Error
+              ? e.message
+              : "Could not load payment history.",
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setPaymentsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [lead.id]);
 
   const removeLead = async () => {
     if (!canDelete || deleting) return;
@@ -1607,6 +1643,15 @@ function LeadProfileScreen({
             </dl>
           </ProfileCard>
         ) : null}
+
+        <div className="lg:col-span-2">
+          <LeadPaymentsCard
+            loading={paymentsLoading}
+            error={paymentsError}
+            note={paymentsNote}
+            items={payments ?? []}
+          />
+        </div>
       </div>
 
       <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-border-soft bg-surface-muted/30 px-4 py-3 text-sm text-text-muted">
@@ -1699,6 +1744,102 @@ function LeadContactRow({
         ) : null}
       </dd>
     </div>
+  );
+}
+
+function formatPaymentAmount(cents: number, currency: string): string {
+  const code = (currency || "usd").toUpperCase();
+  try {
+    return new Intl.NumberFormat(undefined, {
+      style: "currency",
+      currency: code,
+      maximumFractionDigits: 2,
+    }).format(cents / 100);
+  } catch {
+    return `$${(cents / 100).toFixed(2)}`;
+  }
+}
+
+function paymentStatusClass(status: string): string {
+  const s = status.toLowerCase();
+  if (s === "paid" || s === "succeeded") {
+    return "border-emerald-500/30 bg-emerald-500/10 text-emerald-300";
+  }
+  if (s === "open" || s === "pending") {
+    return "border-amber-500/30 bg-amber-500/10 text-amber-200";
+  }
+  if (s === "failed" || s === "uncollectible" || s === "void") {
+    return "border-red-500/30 bg-red-500/10 text-red-300";
+  }
+  return "border-border-soft bg-surface-muted text-text-secondary";
+}
+
+function LeadPaymentsCard({
+  loading,
+  error,
+  note,
+  items,
+}: {
+  loading: boolean;
+  error: string | null;
+  note: string | null;
+  items: LeadPaymentHistoryItem[];
+}) {
+  return (
+    <ProfileCard title="Stripe payments">
+      {loading ? (
+        <p className="text-sm text-text-muted">Loading charge history…</p>
+      ) : error ? (
+        <p className="text-sm text-red-300">{error}</p>
+      ) : items.length === 0 ? (
+        <p className="text-sm text-text-muted">
+          {note || "No Stripe charges on file for this lead."}
+        </p>
+      ) : (
+        <ul className="divide-y divide-border-soft/60">
+          {items.map((row) => {
+            const link = row.hosted_invoice_url || row.receipt_url || null;
+            const when = formatWhen(row.created_at);
+            return (
+              <li
+                key={`${row.kind}-${row.id}`}
+                className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-text-primary">
+                    {formatPaymentAmount(row.amount_cents, row.currency)}
+                    <span className="ml-2 text-xs font-normal text-text-muted">
+                      {row.kind === "invoice" ? "Invoice" : "Charge"}
+                    </span>
+                  </p>
+                  <p className="mt-0.5 truncate text-xs text-text-muted">
+                    {row.description?.trim() || when || row.id}
+                    {row.description?.trim() && when ? ` · ${when}` : null}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <span
+                    className={`rounded-full border px-2.5 py-0.5 text-xs font-medium capitalize ${paymentStatusClass(row.status)}`}
+                  >
+                    {row.status}
+                  </span>
+                  {link ? (
+                    <a
+                      href={link}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-xs font-semibold text-sky-300 hover:text-sky-200"
+                    >
+                      View
+                    </a>
+                  ) : null}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </ProfileCard>
   );
 }
 

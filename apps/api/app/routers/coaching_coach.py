@@ -1368,6 +1368,39 @@ def delete_my_presale_lead(
         raise HTTPException(status_code=400, detail=f"Could not delete lead: {exc}") from exc
 
 
+@router.get("/me/leads/{lead_id}/payment-history")
+def get_lead_payment_history(
+    lead_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+    limit: int = Query(default=100, ge=1, le=100),
+) -> Dict[str, Any]:
+    """Stripe invoices + charges for one Growth lead (newest first)."""
+    from app.services import stripe_billing
+
+    if not stripe_billing.is_configured():
+        raise HTTPException(
+            status_code=503,
+            detail="Stripe is not configured — payment history unavailable.",
+        )
+    try:
+        return coaching_public.fetch_lead_stripe_payment_history(
+            coach["id"], lead_id, limit=limit
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        _LOG.exception(
+            "lead payment history failed coach=%s lead=%s", coach.get("id"), lead_id
+        )
+        raise HTTPException(
+            status_code=500, detail=f"Could not load payment history: {exc}"
+        ) from exc
+
+
 @router.get("/me/discount-links")
 def list_my_discount_links(
     coach: Dict[str, Any] = Depends(require_coach),
@@ -1500,6 +1533,7 @@ def charge_my_presale_launch(
     coach: Dict[str, Any] = Depends(require_coach),
     limit: int = Query(default=200, ge=1, le=500),
     dry_run: bool = Query(default=False),
+    lead_id: Optional[str] = Query(default=None),
 ) -> Dict[str, Any]:
     """Charge unpaid card-on-file leads for the signed-in coach now.
 
@@ -1507,6 +1541,8 @@ def charge_my_presale_launch(
     tasks were often killed after the HTTP response on deploy platforms).
     Solo coaches end trials or recreate missing/canceled hold subs. Jacob & Nuno
     use the shared 2:1 launch charge path.
+
+    Pass ``lead_id`` to charge a single Growth lead (per-row Charge).
     """
     from app.services import stripe_billing
 
@@ -1516,37 +1552,44 @@ def charge_my_presale_launch(
             detail="Stripe is not configured — launch charge cannot run.",
         )
 
+    only_lead = (lead_id or "").strip() or None
     coach_full = coaching_cohort._full_coach(coach["id"], coach)
     is_2on1 = coaching_cohort._is_jacob_nuno_coach(coach_full)
     kind = "2on1" if is_2on1 else "solo"
     _LOG.info(
-        "coach_presale_charge_started coach=%s kind=%s dry_run=%s limit=%s",
+        "coach_presale_charge_started coach=%s kind=%s dry_run=%s limit=%s lead_id=%s",
         coach.get("id"),
         kind,
         dry_run,
         limit,
+        only_lead,
     )
 
     try:
         if is_2on1:
             result = coaching_public.charge_2on1_presale_launch_subscriptions(
-                limit=limit, dry_run=dry_run
+                limit=limit, dry_run=dry_run, lead_id=only_lead
             )
             result["kind"] = "2on1"
+            if only_lead:
+                result["lead_id"] = only_lead
             _LOG.info(
                 "coach_presale_charge_completed coach=%s kind=2on1 dry_run=%s "
-                "charged=%s declined=%s failed=%s no_pm=%s",
+                "charged=%s declined=%s failed=%s no_pm=%s lead_id=%s",
                 coach.get("id"),
                 dry_run,
                 result.get("charged"),
                 result.get("card_declined"),
                 result.get("failed"),
                 result.get("no_payment_method"),
+                only_lead,
             )
             return result
         result = coaching_public.charge_solo_presale_launch_subscriptions(
-            coach["id"], limit=limit, dry_run=dry_run
+            coach["id"], limit=limit, dry_run=dry_run, lead_id=only_lead
         )
+        if only_lead:
+            result["lead_id"] = only_lead
         _LOG.info(
             "coach_presale_charge_completed coach=%s kind=solo dry_run=%s "
             "charged=%s declined=%s failed=%s no_pm=%s",

@@ -2577,7 +2577,10 @@ def _record_launch_charge_failure(
 
 
 def charge_2on1_presale_launch_subscriptions(
-    *, limit: int = 200, dry_run: bool = False
+    *,
+    limit: int = 200,
+    dry_run: bool = False,
+    lead_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Bill card-down presale leads now — end trials or recreate canceled subs.
 
@@ -2585,6 +2588,8 @@ def charge_2on1_presale_launch_subscriptions(
     clears the pending cancel, ends the trial, and invoices $100 immediately.
     ``fulfill_2on1_presale_launch_charge`` marks the lead paid on
     ``invoice.payment_succeeded``.
+
+    When ``lead_id`` is set, only that lead is charged (Growth per-row Charge).
     """
     from app.services import stripe_billing
 
@@ -2593,13 +2598,22 @@ def charge_2on1_presale_launch_subscriptions(
 
     from app.services import coaching_2on1_launch as launch
 
-    card_down = len(
-        _fetch_2on1_presale_card_down_rows(limit=limit, unpaid_only=True)
-    )
-    reconcile = reconcile_2on1_presale_launch_paid(limit=limit, dry_run=dry_run)
+    only_lead = (lead_id or "").strip() or None
+    card_down_rows = _fetch_2on1_presale_card_down_rows(limit=limit, unpaid_only=True)
+    if only_lead:
+        card_down_rows = [r for r in card_down_rows if str(r.get("id")) == only_lead]
+    card_down = len(card_down_rows)
+
+    # Single-lead charges skip the full-roster Stripe reconcile (slow + unnecessary).
+    if only_lead:
+        reconcile = {"already_paid": 0, "errors": []}
+    else:
+        reconcile = reconcile_2on1_presale_launch_paid(limit=limit, dry_run=dry_run)
     already_paid = int(reconcile.get("already_paid") or 0)
 
     rows = _fetch_2on1_presale_billing_candidates(limit=limit)
+    if only_lead:
+        rows = [r for r in rows if str(r.get("id")) == only_lead]
     charged = 0
     reactivated = 0
     recreated = 0
@@ -2975,19 +2989,95 @@ def _solo_coach_charge_offer(coach_id: str) -> tuple[int, str, str]:
     return amount, currency, f"Coaching with {brand}"
 
 
+def _solo_presale_lead_for_coach(
+    coach_id: str, lead_id: str
+) -> Optional[Dict[str, Any]]:
+    """Load a storefront lead that belongs to this coach's community."""
+    lead_id = (lead_id or "").strip()
+    if not lead_id:
+        return None
+    coach_ids = community_member_coach_ids(coach_id) or [coach_id]
+    supa = get_coaching_supabase()
+    rows = (
+        supa.table("coaching_presale_leads")
+        .select("id, coach_id, email, phone, stripe_customer_id, card_saved_at")
+        .eq("id", lead_id)
+        .in_("coach_id", coach_ids)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    return rows[0] if rows else None
+
+
+def _solo_entitlement_matches_lead(
+    ent: Mapping[str, Any], lead: Mapping[str, Any]
+) -> bool:
+    """True when an entitlement is the charge target for a Growth lead row."""
+    lead_sub = stripe_billing.normalize_stripe_subscription_id(
+        lead.get("launch_subscription_id")
+    )
+    ent_sub = stripe_billing.normalize_stripe_subscription_id(
+        ent.get("stripe_subscription_id")
+    )
+    if lead_sub and ent_sub and lead_sub == ent_sub:
+        return True
+    lead_keys = _solo_buyer_identity_keys(
+        {
+            "email": lead.get("email"),
+            "phone": lead.get("phone"),
+            "buyer_phone": lead.get("phone"),
+            "stripe_customer_id": lead.get("stripe_customer_id"),
+        }
+    )
+    return bool(lead_keys and (lead_keys & _solo_buyer_identity_keys(ent)))
+
+
 def charge_solo_presale_launch_subscriptions(
-    coach_id: str, *, limit: int = 200, dry_run: bool = False
+    coach_id: str,
+    *,
+    limit: int = 200,
+    dry_run: bool = False,
+    lead_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Bill unpaid card-reserve entitlements for a coach now.
 
     Ends Stripe trials when present; recreates missing/canceled/incomplete
     subscriptions and charges immediately (same catch-up model as 2:1 launch).
     ``_fulfill_subscription_payment`` activates access on success.
+
+    When ``lead_id`` is set, only entitlements matching that storefront lead
+    are charged (Growth per-row Charge).
     """
     if not stripe_billing.is_configured():
         raise ValueError("billing_unavailable")
 
+    only_lead = (lead_id or "").strip() or None
     rows, stale_holds = _fetch_solo_presale_unpaid_entitlements(coach_id, limit=limit)
+    if only_lead:
+        lead = _solo_presale_lead_for_coach(coach_id, only_lead)
+        if not lead:
+            return {
+                "dry_run": dry_run,
+                "kind": "solo",
+                "lead_id": only_lead,
+                "card_down": 0,
+                "already_paid": 0,
+                "scanned": 0,
+                "charged": 0,
+                "reactivated": 0,
+                "recreated": 0,
+                "skipped": 0,
+                "no_payment_method": 0,
+                "card_declined": 0,
+                "failed": 0,
+                "errors": [f"{only_lead}: lead not found for this coach"],
+                "card_links": [],
+                "note": "Lead not found.",
+            }
+        rows = [r for r in rows if _solo_entitlement_matches_lead(r, lead)]
+        stale_holds = [r for r in stale_holds if _solo_entitlement_matches_lead(r, lead)]
     # Preview must stay DB-only — Stripe retrieves for ~20 holds blow past the
     # browser's default 15s timeout and Growth never reaches the real charge.
     # Hold sub ⇒ payment_method was required at create time. Customer-only rows
@@ -3272,6 +3362,144 @@ def charge_solo_presale_launch_subscriptions(
         "card_links": card_links[:100],
         "emails_sent": emails_sent,
         "note": note,
+    }
+
+
+def _resolve_lead_stripe_customer_id(
+    coach_id: str, lead_id: str
+) -> tuple[Optional[str], Optional[str], Optional[str]]:
+    """Return ``(customer_id, lead_kind, error)`` for a Growth lead the coach can see.
+
+    Looks up 2:1 launch leads (Jacob/Nuno only) and storefront presale leads,
+    then falls back to entitlements / Stripe subscription.customer.
+    """
+    lead_id = (lead_id or "").strip()
+    if not lead_id:
+        return None, None, "Lead id required."
+
+    from app.services import coaching_cohort
+
+    supa = get_coaching_supabase()
+    coach_full = coaching_cohort._full_coach(coach_id, {"id": coach_id})
+    is_2on1 = coaching_cohort._is_jacob_nuno_coach(coach_full)
+
+    lead: Optional[Dict[str, Any]] = None
+    kind: Optional[str] = None
+
+    if is_2on1:
+        rows = (
+            supa.table("coaching_2on1_presale_leads")
+            .select(
+                "id, email, phone, stripe_customer_id, launch_subscription_id, "
+                "stripe_checkout_session_id"
+            )
+            .eq("id", lead_id)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        if rows:
+            lead = rows[0]
+            kind = "2on1_presale"
+
+    if lead is None:
+        coach_ids = community_member_coach_ids(coach_id) or [coach_id]
+        rows = (
+            supa.table("coaching_presale_leads")
+            .select("id, coach_id, email, phone, stripe_customer_id, card_saved_at")
+            .eq("id", lead_id)
+            .in_("coach_id", coach_ids)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        if rows:
+            lead = rows[0]
+            kind = "presale"
+
+    if lead is None:
+        return None, None, "Lead not found."
+
+    customer_id = stripe_billing.normalize_stripe_customer_id(
+        lead.get("stripe_customer_id")
+    )
+    sub_id = stripe_billing.normalize_stripe_subscription_id(
+        lead.get("launch_subscription_id")
+    )
+
+    if not customer_id and kind == "presale":
+        # Entitlement may hold the real customer/sub after enrichment.
+        try:
+            coach_ids = community_member_coach_ids(coach_id) or [coach_id]
+            ents = (
+                supa.table("coaching_entitlements")
+                .select(
+                    "id, email, buyer_phone, stripe_customer_id, "
+                    "stripe_subscription_id, granted_at, status"
+                )
+                .in_("coach_id", coach_ids)
+                .in_("status", ["reserved", "active"])
+                .limit(500)
+                .execute()
+                .data
+                or []
+            )
+        except Exception:
+            ents = []
+        for ent in ents:
+            if not _solo_entitlement_matches_lead(ent, lead):
+                continue
+            customer_id = stripe_billing.normalize_stripe_customer_id(
+                ent.get("stripe_customer_id")
+            )
+            if not sub_id:
+                sub_id = stripe_billing.normalize_stripe_subscription_id(
+                    ent.get("stripe_subscription_id")
+                )
+            if customer_id:
+                break
+
+    if not customer_id and sub_id:
+        sub = stripe_billing.retrieve_subscription(sub_id)
+        customer_id = stripe_billing.normalize_stripe_customer_id(
+            (sub or {}).get("customer")
+        )
+
+    return customer_id, kind, None
+
+
+def fetch_lead_stripe_payment_history(
+    coach_id: str, lead_id: str, *, limit: int = 100
+) -> Dict[str, Any]:
+    """Stripe invoices + charges for one Growth lead (coach-scoped)."""
+    if not stripe_billing.is_configured():
+        raise ValueError("billing_unavailable")
+
+    customer_id, kind, err = _resolve_lead_stripe_customer_id(coach_id, lead_id)
+    if err == "Lead not found.":
+        raise LookupError(err)
+    if err:
+        raise ValueError(err)
+    if not customer_id:
+        return {
+            "lead_id": lead_id,
+            "kind": kind,
+            "stripe_customer_id": None,
+            "items": [],
+            "note": "No Stripe customer on file for this lead.",
+        }
+
+    items = stripe_billing.list_customer_payment_history(
+        customer_id, limit=limit
+    )
+    return {
+        "lead_id": lead_id,
+        "kind": kind,
+        "stripe_customer_id": customer_id,
+        "items": items,
+        "note": None if items else "No Stripe charges found for this customer.",
     }
 
 
