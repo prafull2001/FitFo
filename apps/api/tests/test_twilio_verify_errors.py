@@ -58,10 +58,12 @@ class TwilioVerifyErrorTests(unittest.TestCase):
         self.assertIn("isn't because of anything you did", message)
         self.assertIn("Apple, Google, or email", message)
 
-    def test_non_geo_error_returns_none(self) -> None:
+    def test_non_geo_error_returns_support_message(self) -> None:
         exc = _exc(code=20404, msg="The requested resource was not found")
         self.assertFalse(twilio_verify.is_verify_geo_permission_error(exc))
-        self.assertIsNone(twilio_verify.user_facing_error(exc))
+        message = twilio_verify.user_facing_error(exc)
+        assert message is not None
+        self.assertIn("support@fitfo.app", message)
 
 
 if __name__ == "__main__":

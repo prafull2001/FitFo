@@ -30,17 +30,15 @@ _COUNTRY_DISPLAY: dict[str, str] = {
     "ID": "Indonesia",
 }
 
-_ALTERNATIVE_SIGNIN_HINT = (
-    "Text verification is temporarily unavailable. Enter the code we emailed you, "
-    "or sign in with Apple, Google, or email instead. "
-    "Need help? Email support@fitfo.app."
+_SMS_OTP_UNAVAILABLE_MESSAGE = (
+    "Text verification isn't available right now. Email support@fitfo.app with "
+    "your phone number and we'll help you sign in. You can also sign in with "
+    "Apple, Google, or email."
 )
 
-_SMS_UNAVAILABLE_HINT = (
-    "Text verification is temporarily unavailable. If you requested a code, check "
-    "your email or wait for our team to text you. You can also sign in with Apple, "
-    "Google, or email."
-)
+SMS_OTP_UNAVAILABLE_MESSAGE = _SMS_OTP_UNAVAILABLE_MESSAGE
+
+_ALTERNATIVE_SIGNIN_HINT = _SMS_OTP_UNAVAILABLE_MESSAGE
 
 
 def log_twilio_rest_exception(
@@ -182,7 +180,7 @@ def user_facing_error(exc: TwilioRestException) -> Optional[str]:
     """
     detail = str(getattr(exc, "msg", None) or exc).lower()
     if "suspend" in detail or getattr(exc, "code", None) in {20003, 20404}:
-        return _SMS_UNAVAILABLE_HINT
+        return _SMS_OTP_UNAVAILABLE_MESSAGE
 
     if is_fraud_guard_error(exc):
         return (
