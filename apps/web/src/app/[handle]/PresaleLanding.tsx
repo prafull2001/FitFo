@@ -444,18 +444,18 @@ export function PresaleLanding({
                           : "Coming soon"}
                   </p>
                 ) : null}
-                <h2
-                  className={`${!chargeNow || landingDiscount ? "mt-2" : ""} text-[30px] font-bold leading-[1.05] tracking-[-0.02em] text-text-primary sm:text-[34px]`}
-                  style={{ fontFamily: "var(--font-display)" }}
-                >
-                  {chargeNow
-                    ? "Join now"
-                    : cardReserve && depositCents > 0
+                {!chargeNow ? (
+                  <h2
+                    className="mt-2 text-[30px] font-bold leading-[1.05] tracking-[-0.02em] text-text-primary sm:text-[34px]"
+                    style={{ fontFamily: "var(--font-display)" }}
+                  >
+                    {cardReserve && depositCents > 0
                       ? "Get in now. Get started."
                       : cardReserve
                         ? "Reserve your spot"
                         : "Get early access"}
-                </h2>
+                  </h2>
+                ) : null}
                 {discountBadge ? (
                   <p className="mt-2 text-[14px] font-medium text-primary">
                     Link locked in — {discountBadge}.
