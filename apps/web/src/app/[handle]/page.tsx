@@ -121,6 +121,8 @@ export default async function CoachStorefrontPage({
     normalizeStoredDuo(store.coaching_duo, store.coach_id) ??
     coachingDuoFor(handle);
   const vsl = resolveVslProps(handle, profile.vsl_video_url);
+  const canBuy =
+    store.checkout_enabled && coachingPriceCents > 0 && !isPresale;
   const launchAt = store.launch_at;
   // Live + presale both use the quiz → name/phone/email → checkout funnel
   // (PresaleLanding cardReserve). Direct "Get coaching" storefront is retired
