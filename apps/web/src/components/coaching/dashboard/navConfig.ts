@@ -56,7 +56,7 @@ export function buildNavSections(opts: {
       badgeTone: "accent",
     },
     { key: "calls", label: "Calls", icon: Video },
-    { key: "webinars", label: "Follow Ups", icon: Megaphone },
+    { key: "webinars", label: "Outreach", icon: Megaphone },
   ];
 
   const tools: NavItem[] = [
@@ -90,7 +90,7 @@ export const VIEW_TITLES: Record<DashboardView, string> = {
   clients: "Clients",
   plans: "Plans",
   calls: "Calls",
-  webinars: "Follow Ups",
+  webinars: "Outreach",
   brain: "Brain",
   growth: "Growth",
   materials: "Materials",

@@ -1643,6 +1643,8 @@ export interface PresaleChargeLaunchResult {
   errors?: string[];
   /** Setup Checkout URLs for buyers whose deposit card was never saved. */
   card_links?: PresaleCardRepairLink[];
+  /** How many re-save emails were sent on charge click. */
+  emails_sent?: number;
   note?: string;
 }
 

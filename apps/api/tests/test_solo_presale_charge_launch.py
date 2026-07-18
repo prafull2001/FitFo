@@ -312,7 +312,10 @@ def test_solo_charge_launch_mints_card_link_when_no_reusable_pm():
     ), patch(
         "app.services.stripe_billing.create_customer_card_setup_session",
         return_value="https://checkout.stripe.com/c/pay/cs_repair",
-    ) as mint_link:
+    ) as mint_link, patch(
+        "app.services.coaching_emails.send_coach_presale_reserve_retry",
+        return_value=True,
+    ) as send_email:
         from app.services.coaching_public import charge_solo_presale_launch_subscriptions
 
         result = charge_solo_presale_launch_subscriptions(
@@ -324,7 +327,10 @@ def test_solo_charge_launch_mints_card_link_when_no_reusable_pm():
     assert len(result["card_links"]) == 1
     assert result["card_links"][0]["url"] == "https://checkout.stripe.com/c/pay/cs_repair"
     assert result["card_links"][0]["phone"] == "+15550001111"
+    assert result["emails_sent"] == 1
     mint_link.assert_called_once()
+    send_email.assert_called_once()
+    assert send_email.call_args.kwargs["buyer_email"] == "tudor@test.com"
 
 
 def test_coach_charge_launch_route_requires_auth():

@@ -1241,7 +1241,7 @@ def send_coach_presale_reserve_retry(
     reserve_url: str,
     name: Optional[str] = None,
 ) -> bool:
-    """Email a waitlist lead whose card reserve never landed — ask them to save again."""
+    """Email a lead whose card never saved - ask them to lock in again."""
     if not buyer_email or "@" not in buyer_email:
         return False
     if not email_send.email_configured():
@@ -1251,51 +1251,39 @@ def send_coach_presale_reserve_retry(
     coach = (coach_label or "your coach").strip() or "your coach"
     coach_esc = _html.escape(coach)
     first = (name or "").strip().split(" ")[0] if name else ""
-    greeting = f"Hey {_html.escape(first)}," if first else "Hey,"
+    first_l = first.lower() if first else "there"
+    greeting = f"hey {_html.escape(first_l)},"
     url = (reserve_url or "").strip() or _BRAND_SITE
     url_esc = _html.escape(url)
 
     html = _fitfo_email_shell(
         eyebrow="Quick fix needed",
-        title="Your spot didn't save.",
+        title="Your card didn't go down.",
         body_html=(
             _fitfo_body_paragraph(greeting)
             + _fitfo_body_paragraph(
-                f"This is Jesse via FitFo — sorry about this. Your spot with {coach_esc} "
-                "didn't fully save on our side, so you're not locked in for launch yet."
-            )
-            + _fitfo_body_paragraph(
-                "Tap below to save your card now ($1 today). You'll be charged the "
-                "founding rate when coaching opens — no extra steps."
+                f"your card didn't go down for {coach_esc}'s coaching. "
+                "tap below to lock your spot now."
             )
             + _fitfo_body_html(
-                f'Link: <a href="{url_esc}" style="color:{_BRAND_ORANGE_BRIGHT};'
+                f'<a href="{url_esc}" style="color:{_BRAND_ORANGE_BRIGHT};'
                 f'text-decoration:none;">{url_esc}</a>'
             )
         ),
         cta_href=url,
-        cta_label="Save my spot",
+        cta_label="Lock my spot",
         footer=f"FitFo · Coaching with {coach}",
     )
 
-    text = "\n".join(
-        [
-            greeting.replace(",", "").strip() + ",",
-            "",
-            f"This is Jesse via FitFo — sorry about this. Your spot with {coach} didn't fully save.",
-            "",
-            f"Save it now ($1 today): {url}",
-            "",
-            "You'll be charged the founding rate when coaching opens.",
-            "",
-            "— Jesse / FitFo",
-        ]
+    text = (
+        f"hey {first_l}, your card didn't go down for {coach}'s coaching. "
+        f"tap here to lock your spot now:\n\n{url}"
     )
 
     try:
         email_send.send_email(
             to=buyer_email.strip().lower(),
-            subject=f"Quick fix — your spot with {coach} didn't save",
+            subject=f"your card didn't go down for {coach}'s coaching",
             html=html,
             text=text,
             reply_to="support@fitfo.app",

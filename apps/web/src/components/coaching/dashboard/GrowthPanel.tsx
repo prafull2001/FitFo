@@ -269,6 +269,7 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
       const declined = result.card_declined ?? 0;
       const failed = result.failed ?? 0;
       const noPm = result.no_payment_method ?? 0;
+      const emailed = result.emails_sent ?? 0;
       const links = (result.card_links ?? []).filter((l) => Boolean(l.url));
       setCardLinks(links);
       const parts = [
@@ -276,10 +277,11 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
         declined > 0 ? `${declined} declined` : null,
         failed > 0 ? `${failed} failed` : null,
         noPm > 0 ? `${noPm} need card link` : null,
+        emailed > 0 ? `emailed ${emailed}` : null,
       ].filter(Boolean);
       setChargeNote(
         parts.length
-          ? `${parts.join(" · ")}.${links.length ? " Copy links below and text them ASAP." : " Refresh to see Paid."}`
+          ? `${parts.join(" · ")}.${links.length ? " Copy links below and text anyone who didn't get email." : " Refresh to see Paid."}`
           : result.note || "Done.",
       );
       if (result.errors?.length && links.length === 0) {

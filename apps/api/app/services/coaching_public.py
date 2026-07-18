@@ -2919,10 +2919,20 @@ def charge_solo_presale_launch_subscriptions(
                     failed=failed,
                 )
 
+    emails_sent = 0
+    if not dry_run and card_links:
+        coach_label = _solo_coach_display_name(coach_id, product_name)
+        emails_sent = _email_solo_card_repair_links(
+            card_links,
+            coach_id=coach_id,
+            handle=handle,
+            coach_label=coach_label,
+        )
+
     if not dry_run:
         _LOG.info(
             "solo presale launch charge coach=%s attempted=%s invoiced=%s "
-            "recreated=%s declined=%s no_pm=%s card_links=%s already_paid=%s",
+            "recreated=%s declined=%s no_pm=%s card_links=%s emailed=%s already_paid=%s",
             coach_id,
             len(rows),
             charged,
@@ -2930,6 +2940,7 @@ def charge_solo_presale_launch_subscriptions(
             card_declined,
             no_payment_method,
             len(card_links),
+            emails_sent,
             already_paid,
         )
 
@@ -2940,8 +2951,8 @@ def charge_solo_presale_launch_subscriptions(
     )
     if card_links:
         note = (
-            f"{len(card_links)} buyer(s) need to re-save their card — "
-            "copy the links below and text them. New deposits now save cards."
+            f"{len(card_links)} buyer(s) need to re-save their card. "
+            f"Emailed {emails_sent}. Copy links below to text the rest."
         )
 
     return {
@@ -2959,6 +2970,7 @@ def charge_solo_presale_launch_subscriptions(
         "failed": failed,
         "errors": errors[:20],
         "card_links": card_links[:100],
+        "emails_sent": emails_sent,
         "note": note,
     }
 
@@ -2978,6 +2990,106 @@ def _solo_coach_handle(coach_id: str) -> str:
         return str((rows[0] or {}).get("handle") or "").strip()
     except Exception:
         return ""
+
+
+def _solo_coach_display_name(coach_id: str, product_name: str) -> str:
+    prefix = "Coaching with "
+    if product_name.startswith(prefix) and len(product_name) > len(prefix):
+        return product_name[len(prefix) :].strip()
+    try:
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_coaches")
+            .select("brand_name, name")
+            .eq("id", coach_id)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        if rows:
+            return str(
+                rows[0].get("brand_name") or rows[0].get("name") or "your coach"
+            ).strip()
+    except Exception:
+        pass
+    return "your coach"
+
+
+def _lookup_presale_lead_name(
+    coach_id: str, *, email: Optional[str], phone: Optional[str]
+) -> Optional[str]:
+    try:
+        q = (
+            get_coaching_supabase()
+            .table("coaching_presale_leads")
+            .select("name")
+            .eq("coach_id", coach_id)
+            .limit(1)
+        )
+        if email:
+            rows = q.eq("email", email.strip().lower()).execute().data or []
+            if rows and rows[0].get("name"):
+                return str(rows[0]["name"]).strip() or None
+        if phone and len(phone) >= 7:
+            rows = (
+                get_coaching_supabase()
+                .table("coaching_presale_leads")
+                .select("name")
+                .eq("coach_id", coach_id)
+                .eq("phone", phone)
+                .limit(1)
+                .execute()
+                .data
+                or []
+            )
+            if rows and rows[0].get("name"):
+                return str(rows[0]["name"]).strip() or None
+    except Exception:
+        _LOG.debug("presale lead name lookup failed", exc_info=True)
+    return None
+
+
+def _email_solo_card_repair_links(
+    card_links: List[Dict[str, Any]],
+    *,
+    coach_id: str,
+    handle: str,
+    coach_label: str,
+) -> int:
+    """Email re-save / buy links to leads who need a card (best-effort)."""
+    from app.services import coaching_emails
+
+    storefront = (
+        f"{stripe_billing.public_web_url().rstrip('/')}/{(handle or 'coaching').strip()}"
+    )
+    sent = 0
+    for link in card_links:
+        email = str(link.get("email") or "").strip().lower()
+        if "@" not in email:
+            continue
+        url = str(link.get("url") or "").strip() or storefront
+        name = link.get("name") or _lookup_presale_lead_name(
+            coach_id, email=email, phone=link.get("phone")
+        )
+        try:
+            ok = coaching_emails.send_coach_presale_reserve_retry(
+                buyer_email=email,
+                coach_label=coach_label,
+                reserve_url=url,
+                name=name,
+            )
+        except Exception:
+            _LOG.warning(
+                "solo card repair email failed email=%s", email, exc_info=True
+            )
+            ok = False
+        if ok:
+            sent += 1
+            link["emailed"] = True
+            if name and not link.get("name"):
+                link["name"] = name
+    return sent
 
 
 def _solo_card_repair_link_for_entitlement(
