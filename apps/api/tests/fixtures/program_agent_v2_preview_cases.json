@@ -1,0 +1,420 @@
+{
+  "schema_version": "program_agent_v2_preview_cases_v1",
+  "cases": [
+    {
+      "id": "clean_one_day_ready",
+      "days": 1,
+      "session_minutes": 75,
+      "limit_per_role": 3,
+      "expect": { "status": "ready", "model_calls": 1, "side_effects_zero": true, "no_raw_snapshot": true }
+    },
+    {
+      "id": "clean_five_day_ready",
+      "days": 5,
+      "session_minutes": 60,
+      "limit_per_role": 3,
+      "expect": { "status": "ready", "model_calls": 1 }
+    },
+    {
+      "id": "clean_six_day_ppl",
+      "days": 6,
+      "session_minutes": 60,
+      "limit_per_role": 3,
+      "expect": { "status": "ready", "max_response_bytes": 750000 }
+    },
+    {
+      "id": "explicit_arnold_preview",
+      "days": 6,
+      "session_minutes": 60,
+      "limit_per_role": 3,
+      "extra": { "preferred_split": "arnold", "split_preference": "arnold" },
+      "expect": { "status": "ready" }
+    },
+    {
+      "id": "context_blocked_missing_days",
+      "days": 1,
+      "expect": {
+        "inject": "missing_days",
+        "status": "blocked",
+        "model_calls": 0,
+        "block_reason_contains": "day"
+      }
+    },
+    {
+      "id": "context_blocked_missing_equipment",
+      "days": 3,
+      "session_minutes": 60,
+      "expect": {
+        "inject": "missing_equipment",
+        "status": "blocked",
+        "model_calls": 0,
+        "block_reason_contains": "equipment"
+      }
+    },
+    {
+      "id": "too_few_available_days",
+      "days": 5,
+      "training_days": ["mon", "wed"],
+      "session_minutes": 60,
+      "expect": { "status": "blocked", "model_calls": 0 }
+    },
+    {
+      "id": "upstream_pain_needs_review",
+      "days": 1,
+      "session_minutes": 75,
+      "limit_per_role": 3,
+      "expect": {
+        "inject": "pain",
+        "status": "needs_review",
+        "has_code": "active_pain_requires_review"
+      }
+    },
+    {
+      "id": "quality_needs_review_default_limit",
+      "days": 1,
+      "session_minutes": 75,
+      "limit_per_role": 5,
+      "expect": { "status": "needs_review", "model_calls": 1 }
+    },
+    {
+      "id": "quality_hard_failure_rejected",
+      "days": 1,
+      "session_minutes": 75,
+      "limit_per_role": 3,
+      "expect": { "inject": "avoid_first", "status": "rejected" }
+    },
+    {
+      "id": "planner_first_response_succeeds",
+      "days": 1,
+      "session_minutes": 75,
+      "limit_per_role": 3,
+      "expect": { "status": "ready", "model_calls": 1 }
+    },
+    {
+      "id": "planner_repair_succeeds",
+      "days": 1,
+      "session_minutes": 75,
+      "limit_per_role": 3,
+      "expect": { "inject": "repair_ok", "model_calls": 2, "status": "ready" }
+    },
+    {
+      "id": "planner_repair_fails",
+      "days": 1,
+      "session_minutes": 75,
+      "limit_per_role": 3,
+      "expect": {
+        "inject": "repair_fail",
+        "status": "error",
+        "has_error_type": "planner_validation_error",
+        "model_calls": 2
+      }
+    },
+    {
+      "id": "planner_transport_failure",
+      "days": 1,
+      "session_minutes": 75,
+      "limit_per_role": 3,
+      "expect": {
+        "inject": "transport",
+        "status": "error",
+        "has_error_type": "planner_transport_error",
+        "model_calls": 1
+      }
+    },
+    {
+      "id": "model_unavailable",
+      "days": 1,
+      "session_minutes": 75,
+      "limit_per_role": 3,
+      "expect": {
+        "inject": "model_unavailable",
+        "status": "error",
+        "has_error_type": "model_unavailable",
+        "model_calls": 1
+      }
+    },
+    {
+      "id": "assembly_input_error",
+      "days": 1,
+      "session_minutes": 75,
+      "limit_per_role": 3,
+      "expect": {
+        "inject": "assembly_input",
+        "status": "error",
+        "has_error_type": "assembly_input_error"
+      }
+    },
+    {
+      "id": "assembly_candidate_error",
+      "days": 1,
+      "session_minutes": 75,
+      "limit_per_role": 3,
+      "expect": {
+        "inject": "assembly_candidate",
+        "status": "error",
+        "has_error_type": "assembly_candidate_error"
+      }
+    },
+    {
+      "id": "assembly_contract_error",
+      "days": 1,
+      "session_minutes": 75,
+      "limit_per_role": 3,
+      "expect": {
+        "inject": "assembly_contract",
+        "status": "error",
+        "has_error_type": "assembly_contract_error"
+      }
+    },
+    {
+      "id": "quality_error",
+      "days": 1,
+      "session_minutes": 75,
+      "limit_per_role": 3,
+      "expect": {
+        "inject": "quality_error",
+        "status": "error",
+        "has_error_type": "quality_error"
+      }
+    },
+    {
+      "id": "unexpected_context_error",
+      "days": 1,
+      "session_minutes": 75,
+      "limit_per_role": 3,
+      "expect": {
+        "inject": "unexpected_context",
+        "status": "error",
+        "has_error_type": "context_error"
+      }
+    },
+    {
+      "id": "unexpected_split_error",
+      "days": 1,
+      "session_minutes": 75,
+      "limit_per_role": 3,
+      "expect": {
+        "inject": "unexpected_split",
+        "status": "error",
+        "has_error_type": "split_error"
+      }
+    },
+    {
+      "id": "unexpected_schedule_error",
+      "days": 1,
+      "session_minutes": 75,
+      "limit_per_role": 3,
+      "expect": {
+        "inject": "unexpected_schedule",
+        "status": "error",
+        "has_error_type": "schedule_error"
+      }
+    },
+    {
+      "id": "unexpected_candidate_error",
+      "days": 1,
+      "session_minutes": 75,
+      "limit_per_role": 3,
+      "expect": {
+        "inject": "unexpected_candidate",
+        "status": "error",
+        "has_error_type": "candidate_error"
+      }
+    },
+    {
+      "id": "unexpected_planning_error",
+      "days": 1,
+      "session_minutes": 75,
+      "limit_per_role": 3,
+      "expect": {
+        "inject": "unexpected_planning",
+        "status": "error",
+        "has_error_type": "internal_error"
+      }
+    },
+    {
+      "id": "unexpected_assembly_error",
+      "days": 1,
+      "session_minutes": 75,
+      "limit_per_role": 3,
+      "expect": {
+        "inject": "unexpected_assembly",
+        "status": "error",
+        "has_error_type": "internal_error"
+      }
+    },
+    {
+      "id": "unexpected_quality_error",
+      "days": 1,
+      "session_minutes": 75,
+      "limit_per_role": 3,
+      "expect": {
+        "inject": "unexpected_quality",
+        "status": "error",
+        "has_error_type": "internal_error"
+      }
+    },
+    {
+      "id": "required_candidate_coverage_blocked",
+      "days": 1,
+      "session_minutes": 75,
+      "limit_per_role": 3,
+      "expect": {
+        "inject": "candidate_blocked",
+        "status": "blocked",
+        "model_calls": 0
+      }
+    },
+    {
+      "id": "diagnostics_enabled",
+      "days": 1,
+      "session_minutes": 75,
+      "limit_per_role": 3,
+      "include_diagnostics": true,
+      "expect": {
+        "status": "ready",
+        "diagnostics_has": ["context_summary", "candidate_summary", "schedule"]
+      }
+    },
+    {
+      "id": "diagnostics_disabled",
+      "days": 1,
+      "session_minutes": 75,
+      "limit_per_role": 3,
+      "include_diagnostics": false,
+      "expect": {
+        "status": "ready",
+        "diagnostics_missing": [
+          "context_summary",
+          "split_selection",
+          "schedule",
+          "candidate_summary",
+          "planning_decision",
+          "assembled_week"
+        ]
+      }
+    },
+    {
+      "id": "diagnostics_disabled_blocked",
+      "days": 1,
+      "include_diagnostics": false,
+      "expect": {
+        "inject": "missing_equipment",
+        "status": "blocked",
+        "diagnostics_missing": ["planning_decision", "context_summary"],
+        "model_calls": 0
+      }
+    },
+    {
+      "id": "diagnostics_disabled_error",
+      "days": 1,
+      "session_minutes": 75,
+      "limit_per_role": 3,
+      "include_diagnostics": false,
+      "expect": {
+        "inject": "transport",
+        "status": "error",
+        "has_error_type": "planner_transport_error",
+        "diagnostics_missing": ["context_summary", "planning_decision", "schedule"]
+      }
+    },
+    {
+      "id": "candidate_summary_capped",
+      "days": 1,
+      "session_minutes": 75,
+      "limit_per_role": 3,
+      "expect": { "status": "ready", "max_top_candidates": 3 }
+    },
+    {
+      "id": "side_effects_zero",
+      "days": 2,
+      "session_minutes": 60,
+      "limit_per_role": 3,
+      "expect": { "status": "ready", "side_effects_zero": true }
+    },
+    {
+      "id": "model_calls_zero_when_blocked",
+      "days": 1,
+      "expect": { "inject": "missing_equipment", "model_calls": 0, "status": "blocked" }
+    },
+    {
+      "id": "raw_snapshot_never_in_response",
+      "days": 1,
+      "session_minutes": 75,
+      "limit_per_role": 3,
+      "expect": { "status": "ready", "no_raw_snapshot": true }
+    },
+    {
+      "id": "sensitive_fields_absent",
+      "days": 1,
+      "session_minutes": 75,
+      "limit_per_role": 3,
+      "expect": { "status": "ready", "no_sensitive": true }
+    },
+    {
+      "id": "model_echo_sensitive_redacted",
+      "days": 1,
+      "session_minutes": 75,
+      "limit_per_role": 3,
+      "expect": { "inject": "echo_sensitive", "status": "ready", "no_sensitive": true }
+    },
+    {
+      "id": "six_day_size_ceiling",
+      "days": 6,
+      "session_minutes": 60,
+      "limit_per_role": 3,
+      "expect": { "status": "ready", "max_response_bytes": 750000 }
+    },
+    {
+      "id": "response_diagnostics_truncated_to_size",
+      "days": 6,
+      "session_minutes": 60,
+      "limit_per_role": 3,
+      "expect": { "inject": "size_reduce", "status": "ready" }
+    },
+    {
+      "id": "response_required_content_too_large",
+      "days": 1,
+      "session_minutes": 75,
+      "limit_per_role": 3,
+      "expect": {
+        "inject": "size_too_large",
+        "status": "error",
+        "has_error_type": "response_too_large"
+      }
+    },
+    {
+      "id": "deterministic_repeat",
+      "days": 1,
+      "session_minutes": 75,
+      "limit_per_role": 3,
+      "expect": { "status": "ready", "deterministic_repeat": true }
+    },
+    {
+      "id": "two_day_ready",
+      "days": 2,
+      "session_minutes": 60,
+      "limit_per_role": 3,
+      "expect": { "status": "ready" }
+    },
+    {
+      "id": "blocked_missing_equipment_no_assembly",
+      "days": 2,
+      "expect": { "inject": "missing_equipment", "status": "blocked", "model_calls": 0 }
+    },
+    {
+      "id": "needs_review_limit_five",
+      "days": 2,
+      "session_minutes": 60,
+      "limit_per_role": 5,
+      "expect": { "status": "needs_review" }
+    },
+    {
+      "id": "transport_error_typed",
+      "days": 1,
+      "session_minutes": 75,
+      "limit_per_role": 3,
+      "expect": { "inject": "transport", "has_error_type": "planner_transport_error" }
+    }
+  ]
+}

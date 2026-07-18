@@ -37,6 +37,11 @@ import {
   getCompletedWorkoutVolume,
   getRoutineDisplayTitle,
 } from "../lib/fitfo";
+import {
+  isRestDayWorkout,
+  shouldShowLogRestDayButton,
+} from "../lib/restDayWorkout";
+import { getStreakDays } from "../lib/stats";
 import { NotificationBellButton } from "../components/NotificationBellButton";
 import { HubMessageCoachBanner } from "../components/coachhub/HubMessageCoachBanner";
 import { PublicLiveBanner } from "../components/coachhub/PublicLiveBanner";
@@ -101,6 +106,8 @@ interface SavedWorkoutsScreenProps {
   onPullToRefresh?: () => void | Promise<void>;
   onRemoveWorkout: (savedWorkoutId: string) => void;
   onResumeWorkout: () => void;
+  /** Logs a rest day to keep an active streak without counting as a workout. */
+  onLogRestDay?: () => Promise<void>;
   /** Cancels the in-progress session without saving it to history. */
   onDiscardWorkout?: () => void;
   /** Opens the active workout finish flow. */
@@ -304,6 +311,12 @@ function getCompletedDurationSec(record: CompletedWorkoutRecord): number | null 
   return Math.floor((endMs - startMs) / 1000);
 }
 
+function restDayErrorMessage(error: unknown): string {
+  return error instanceof Error
+    ? error.message
+    : "Couldn't log rest day. Try again.";
+}
+
 function CompletedTodayWorkoutRow({
   onPress,
   workout,
@@ -314,71 +327,89 @@ function CompletedTodayWorkoutRow({
   theme: ReturnType<typeof getTheme>;
 }) {
   const styles = createStyles(theme);
+  const isRestDay = isRestDayWorkout(workout);
   const volume = getCompletedWorkoutVolume(workout.exercises ?? []);
   const setCount = getCompletedWorkoutSetCount(workout.exercises ?? []);
   const durationSec = getCompletedDurationSec(workout);
   const volumeLabel =
     volume > 0 ? `${Math.round(volume).toLocaleString()} lb` : "-";
   const setsLabel = `${setCount} ${setCount === 1 ? "set" : "sets"}`;
-  const title = getRoutineDisplayTitle({
-    sourceUrl: workout.source_url,
-    title: workout.title,
-    workoutPlan: workout.workout_plan,
-  });
+  const title = isRestDay
+    ? "Rest day logged"
+    : getRoutineDisplayTitle({
+        sourceUrl: workout.source_url,
+        title: workout.title,
+        workoutPlan: workout.workout_plan,
+      });
+  const meta = isRestDay
+    ? "Streak kept"
+    : formatCompletedWorkoutDate(workout.completed_at);
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`View today's completed workout: ${title}`}
+      accessibilityLabel={
+        isRestDay
+          ? "Rest day logged, streak kept"
+          : `View today's completed workout: ${title}`
+      }
       onPress={onPress}
       style={({ pressed }) => [
         styles.completedTodayCard,
         pressed ? styles.bentoPressed : null,
       ]}
     >
-      <Text style={styles.completedTodayEyebrow}>Completed today</Text>
+      <Text style={styles.completedTodayEyebrow}>
+        {isRestDay ? "Rest day" : "Completed today"}
+      </Text>
 
       <View style={styles.completedTodayMainRow}>
         <View style={styles.completedTodayIconWrap}>
-          <Ionicons color={theme.colors.textMuted} name="checkmark" size={16} />
+          <Ionicons
+            color={theme.colors.textMuted}
+            name={isRestDay ? "moon-outline" : "checkmark"}
+            size={16}
+          />
         </View>
         <View style={styles.resumeWorkoutCopy}>
           <Text numberOfLines={1} style={styles.resumeWorkoutTitle}>
             {title}
           </Text>
           <Text numberOfLines={1} style={styles.resumeWorkoutMeta}>
-            {formatCompletedWorkoutDate(workout.completed_at)}
+            {meta}
           </Text>
         </View>
         <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
       </View>
 
-      <View style={styles.completedTodayStatsRow}>
-        <View style={styles.completedTodayStat}>
-          <Text style={styles.completedTodayStatLabel}>Volume</Text>
-          <Text style={styles.completedTodayStatValue} numberOfLines={1}>
-            {volumeLabel}
-          </Text>
+      {isRestDay ? null : (
+        <View style={styles.completedTodayStatsRow}>
+          <View style={styles.completedTodayStat}>
+            <Text style={styles.completedTodayStatLabel}>Volume</Text>
+            <Text style={styles.completedTodayStatValue} numberOfLines={1}>
+              {volumeLabel}
+            </Text>
+          </View>
+          <View style={styles.completedTodayStatDivider} />
+          <View style={styles.completedTodayStat}>
+            <Text style={styles.completedTodayStatLabel}>Sets</Text>
+            <Text style={styles.completedTodayStatValue} numberOfLines={1}>
+              {setsLabel}
+            </Text>
+          </View>
+          {durationSec != null ? (
+            <>
+              <View style={styles.completedTodayStatDivider} />
+              <View style={styles.completedTodayStat}>
+                <Text style={styles.completedTodayStatLabel}>Time</Text>
+                <Text style={styles.completedTodayStatValue} numberOfLines={1}>
+                  {formatClock(durationSec)}
+                </Text>
+              </View>
+            </>
+          ) : null}
         </View>
-        <View style={styles.completedTodayStatDivider} />
-        <View style={styles.completedTodayStat}>
-          <Text style={styles.completedTodayStatLabel}>Sets</Text>
-          <Text style={styles.completedTodayStatValue} numberOfLines={1}>
-            {setsLabel}
-          </Text>
-        </View>
-        {durationSec != null ? (
-          <>
-            <View style={styles.completedTodayStatDivider} />
-            <View style={styles.completedTodayStat}>
-              <Text style={styles.completedTodayStatLabel}>Time</Text>
-              <Text style={styles.completedTodayStatValue} numberOfLines={1}>
-                {formatClock(durationSec)}
-              </Text>
-            </View>
-          </>
-        ) : null}
-      </View>
+      )}
     </Pressable>
   );
 }
@@ -1392,6 +1423,7 @@ export function SavedWorkoutsScreen({
   onPullToRefresh,
   onRemoveWorkout,
   onResumeWorkout,
+  onLogRestDay,
   onDiscardWorkout,
   onEndWorkout,
   onSwapWorkout,
@@ -1426,6 +1458,7 @@ export function SavedWorkoutsScreen({
   const scrollViewRef = useRef<ScrollView | null>(null);
   const [scrollViewportHeight, setScrollViewportHeight] = useState(0);
   const [pullRefreshing, setPullRefreshing] = useState(false);
+  const [loggingRestDay, setLoggingRestDay] = useState(false);
   const [hubSuggestionDismissed, setHubSuggestionDismissed] = useState(false);
   const [suggestionSheetVisible, setSuggestionSheetVisible] = useState(false);
   const [suggestionSheetStep, setSuggestionSheetStep] = useState<"menu" | "swap">("menu");
@@ -1526,6 +1559,11 @@ export function SavedWorkoutsScreen({
     return list[0] ?? null;
   }, [completedByDate, todayIso]);
 
+  const todayCompletedOnlyRest = useMemo(() => {
+    const list = completedByDate.get(todayIso) || [];
+    return list.length > 0 && list.every(isRestDayWorkout);
+  }, [completedByDate, todayIso]);
+
   const todayCardTrackedRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -1544,6 +1582,44 @@ export function SavedWorkoutsScreen({
   }, [onWorkoutCardViewed, todayScheduledWorkout]);
 
   const isViewingToday = selectedDate === todayIso;
+
+  const streakDays = useMemo(
+    () => getStreakDays(completedWorkouts),
+    [completedWorkouts],
+  );
+
+  const showLogRestDayButton = shouldShowLogRestDayButton({
+    isViewingToday,
+    streakDays,
+    hasCompletedToday: Boolean(todayCompletedWorkout),
+    hasActiveWorkout: Boolean(activeWorkout),
+  });
+
+  const confirmLogRestDay = useCallback(() => {
+    if (!onLogRestDay || loggingRestDay) return;
+    Alert.alert(
+      "Log rest day?",
+      "This keeps your streak without counting as a workout.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Log rest day",
+          onPress: () => {
+            void (async () => {
+              setLoggingRestDay(true);
+              try {
+                await onLogRestDay();
+              } catch (error) {
+                Alert.alert("Couldn't log rest day", restDayErrorMessage(error));
+              } finally {
+                setLoggingRestDay(false);
+              }
+            })();
+          },
+        },
+      ],
+    );
+  }, [loggingRestDay, onLogRestDay]);
 
   const handleGoToToday = useCallback(() => {
     setSelectedDate(todayIso);
@@ -1704,6 +1780,16 @@ export function SavedWorkoutsScreen({
       };
     }
     if (todayCompletedWorkout) {
+      if (todayCompletedOnlyRest) {
+        return {
+          accessibilityLabel: "Rest day logged, streak kept",
+          eyebrow: "REST DAY",
+          icon: "moon-outline" as const,
+          onPress: () => onOpenCompletedSession(todayCompletedWorkout),
+          subtitle: "Streak kept",
+          title: "Rest day logged",
+        };
+      }
       const title = getRoutineDisplayTitle({
         sourceUrl: todayCompletedWorkout.source_url,
         title: todayCompletedWorkout.title,
@@ -1821,6 +1907,7 @@ export function SavedWorkoutsScreen({
     suggestedFocusOverride,
     suggestedQuickStartOverride,
     suggestedSavedOverride,
+    todayCompletedOnlyRest,
     todayCompletedWorkout,
     todayScheduledWorkout,
   ]);
@@ -2077,6 +2164,12 @@ export function SavedWorkoutsScreen({
                   theme={theme}
                   userId={userId}
                 />
+              ) : todayCompletedOnlyRest && todayCompletedWorkout ? (
+                <CompletedTodayWorkoutRow
+                  onPress={() => onOpenCompletedSession(todayCompletedWorkout)}
+                  theme={theme}
+                  workout={todayCompletedWorkout}
+                />
               ) : (
                 <HubPrimaryActions
                   assignedByCoachName={assignedByCoachName}
@@ -2183,6 +2276,31 @@ export function SavedWorkoutsScreen({
           ]}
         >
           <View style={styles.hubBottomPanelInner}>
+            {showLogRestDayButton && onLogRestDay ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Log rest day"
+                accessibilityState={{ disabled: loggingRestDay }}
+                disabled={loggingRestDay}
+                onPress={confirmLogRestDay}
+                style={({ pressed }) => [
+                  styles.logRestDayButton,
+                  pressed && !loggingRestDay
+                    ? styles.logRestDayButtonPressed
+                    : null,
+                  loggingRestDay ? styles.logRestDayButtonDisabled : null,
+                ]}
+              >
+                <Ionicons
+                  color={theme.colors.textPrimary}
+                  name="moon-outline"
+                  size={16}
+                />
+                <Text style={styles.logRestDayButtonLabel}>
+                  {loggingRestDay ? "Logging rest day…" : "Log rest day"}
+                </Text>
+              </Pressable>
+            ) : null}
             <HubBottomTabBar
               activeTab={hubBottomTab}
               onTabChange={setHubBottomTab}
@@ -2886,6 +3004,31 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     hubBottomPanelInner: {
       gap: 6,
       paddingBottom: 8,
+    },
+    logRestDayButton: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 8,
+      borderRadius: 14,
+      paddingVertical: 12,
+      minHeight: 46,
+      borderWidth: 1.5,
+      backgroundColor:
+        theme.mode === "dark" ? "#111111" : theme.colors.surfaceMuted,
+      borderColor: theme.colors.borderSoft,
+    },
+    logRestDayButtonPressed: {
+      opacity: 0.82,
+    },
+    logRestDayButtonDisabled: {
+      opacity: 0.55,
+    },
+    logRestDayButtonLabel: {
+      color: theme.colors.textPrimary,
+      fontSize: 14,
+      fontFamily: "Satoshi-Bold",
+      fontWeight: "800",
     },
     hubBottomTabBar: {
       flexDirection: "row",

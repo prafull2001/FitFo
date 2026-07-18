@@ -1,0 +1,511 @@
+{
+  "version": "2026-07-17",
+  "description": "Legacy exercise_catalog.py \u2192 V2 hypertrophy library audit. Legacy catalog unchanged.",
+  "legacy_count": 72,
+  "entries": [
+    {
+      "legacy_id": "bb_bench_press",
+      "legacy_name": "Barbell Bench Press",
+      "recommendation": "keep",
+      "proposed_v2_id": "bb_bench_press",
+      "reason": "Core hypertrophy horizontal press."
+    },
+    {
+      "legacy_id": "db_bench_press",
+      "legacy_name": "Dumbbell Bench Press",
+      "recommendation": "keep",
+      "proposed_v2_id": "db_bench_press",
+      "reason": "Stable dumbbell press retained."
+    },
+    {
+      "legacy_id": "incline_bb_press",
+      "legacy_name": "Incline Barbell Press",
+      "recommendation": "keep",
+      "proposed_v2_id": "incline_bb_press",
+      "reason": "Retained as secondary incline option."
+    },
+    {
+      "legacy_id": "incline_db_press",
+      "legacy_name": "Incline Dumbbell Press",
+      "recommendation": "keep",
+      "proposed_v2_id": "incline_db_press",
+      "reason": "High-value incline press."
+    },
+    {
+      "legacy_id": "decline_db_press",
+      "legacy_name": "Decline Dumbbell Press",
+      "recommendation": "omit_from_v2",
+      "proposed_v2_id": null,
+      "reason": "Redundant with flat/incline pressing for default hypertrophy templates."
+    },
+    {
+      "legacy_id": "smith_bench_press",
+      "legacy_name": "Smith Machine Bench Press",
+      "recommendation": "rename",
+      "proposed_v2_id": "smith_bench_press",
+      "reason": "Kept with shorter V2 display name."
+    },
+    {
+      "legacy_id": "smith_incline_bench_press",
+      "legacy_name": "Smith Machine Incline Bench Press",
+      "recommendation": "rename",
+      "proposed_v2_id": "incline_smith_press",
+      "reason": "Renamed to incline_smith_press for consistency."
+    },
+    {
+      "legacy_id": "smith_squat",
+      "legacy_name": "Smith Machine Squat",
+      "recommendation": "rename",
+      "proposed_v2_id": "smith_squat",
+      "reason": "Retained as stable squat option."
+    },
+    {
+      "legacy_id": "smith_shoulder_press",
+      "legacy_name": "Smith Machine Shoulder Press",
+      "recommendation": "rename",
+      "proposed_v2_id": "smith_shoulder_press",
+      "reason": "Retained as stable vertical press."
+    },
+    {
+      "legacy_id": "smith_bent_over_row",
+      "legacy_name": "Smith Machine Bent-Over Row",
+      "recommendation": "rename",
+      "proposed_v2_id": "smith_bent_over_row",
+      "reason": "Retained as secondary horizontal pull."
+    },
+    {
+      "legacy_id": "single_arm_db_row",
+      "legacy_name": "Single-Arm Dumbbell Row",
+      "recommendation": "keep",
+      "proposed_v2_id": "single_arm_db_row",
+      "reason": "Useful unilateral row."
+    },
+    {
+      "legacy_id": "single_arm_lateral_raise",
+      "legacy_name": "Single-Arm Lateral Raise",
+      "recommendation": "replace",
+      "proposed_v2_id": "cable_lateral_raise",
+      "reason": "Prefer cable/machine laterals for progression; DB single-arm raise omitted as default."
+    },
+    {
+      "legacy_id": "db_fly",
+      "legacy_name": "Dumbbell Fly",
+      "recommendation": "omit_from_v2",
+      "proposed_v2_id": null,
+      "reason": "Inferior progression/stability vs cable fly and pec deck for defaults."
+    },
+    {
+      "legacy_id": "cable_fly",
+      "legacy_name": "Cable Fly",
+      "recommendation": "keep",
+      "proposed_v2_id": "cable_fly",
+      "reason": "Primary chest isolation."
+    },
+    {
+      "legacy_id": "pec_deck",
+      "legacy_name": "Pec Deck",
+      "recommendation": "keep",
+      "proposed_v2_id": "pec_deck",
+      "reason": "Stable machine chest isolation."
+    },
+    {
+      "legacy_id": "machine_chest_press",
+      "legacy_name": "Machine Chest Press",
+      "recommendation": "keep",
+      "proposed_v2_id": "machine_chest_press",
+      "reason": "High-value machine press."
+    },
+    {
+      "legacy_id": "push_up",
+      "legacy_name": "Push-Up",
+      "recommendation": "omit_from_v2",
+      "proposed_v2_id": null,
+      "reason": "Bodyweight default not preferred for full-gym hypertrophy programming."
+    },
+    {
+      "legacy_id": "chest_dip",
+      "legacy_name": "Chest Dip",
+      "recommendation": "replace",
+      "proposed_v2_id": "assisted_chest_dip",
+      "reason": "Prefer assisted/weighted machine-friendly dip variants."
+    },
+    {
+      "legacy_id": "deadlift",
+      "legacy_name": "Barbell Deadlift",
+      "recommendation": "rename",
+      "proposed_v2_id": "conventional_deadlift",
+      "reason": "Renamed; demoted from default hinge vs RDL."
+    },
+    {
+      "legacy_id": "romanian_deadlift",
+      "legacy_name": "Romanian Deadlift",
+      "recommendation": "rename",
+      "proposed_v2_id": "romanian_deadlift",
+      "reason": "Primary hinge for hypertrophy."
+    },
+    {
+      "legacy_id": "bent_over_row",
+      "legacy_name": "Bent-Over Barbell Row",
+      "recommendation": "rename",
+      "proposed_v2_id": "bb_bent_over_row",
+      "reason": "Retained but secondary to chest-supported rows."
+    },
+    {
+      "legacy_id": "db_row",
+      "legacy_name": "Dumbbell Row",
+      "recommendation": "replace",
+      "proposed_v2_id": "single_arm_db_row",
+      "reason": "Merged into single-arm dumbbell row entry."
+    },
+    {
+      "legacy_id": "seated_cable_row",
+      "legacy_name": "Seated Cable Row",
+      "recommendation": "keep",
+      "proposed_v2_id": "seated_cable_row",
+      "reason": "Primary horizontal pull."
+    },
+    {
+      "legacy_id": "lat_pulldown",
+      "legacy_name": "Lat Pulldown",
+      "recommendation": "replace",
+      "proposed_v2_id": "wide_grip_pulldown",
+      "reason": "Split into grip-specific pulldown variants."
+    },
+    {
+      "legacy_id": "pull_up",
+      "legacy_name": "Pull-Up",
+      "recommendation": "replace",
+      "proposed_v2_id": "assisted_pull_up",
+      "reason": "Skill/bodyweight default replaced by assisted machine pull-up."
+    },
+    {
+      "legacy_id": "chin_up",
+      "legacy_name": "Chin-Up",
+      "recommendation": "omit_from_v2",
+      "proposed_v2_id": null,
+      "reason": "Redundant with assisted pull-up / pulldown options for defaults."
+    },
+    {
+      "legacy_id": "t_bar_row",
+      "legacy_name": "T-Bar Row",
+      "recommendation": "keep",
+      "proposed_v2_id": "t_bar_row",
+      "reason": "Secondary horizontal pull."
+    },
+    {
+      "legacy_id": "face_pull",
+      "legacy_name": "Face Pull",
+      "recommendation": "keep",
+      "proposed_v2_id": "face_pull",
+      "reason": "Rear-delt / upper-back accessory."
+    },
+    {
+      "legacy_id": "back_extension",
+      "legacy_name": "Back Extension",
+      "recommendation": "keep",
+      "proposed_v2_id": "back_extension",
+      "reason": "Secondary hinge/hip extension option."
+    },
+    {
+      "legacy_id": "barbell_shrug",
+      "legacy_name": "Barbell Shrug",
+      "recommendation": "keep",
+      "proposed_v2_id": "barbell_shrug",
+      "reason": "Trap isolation."
+    },
+    {
+      "legacy_id": "overhead_press",
+      "legacy_name": "Overhead Press",
+      "recommendation": "replace",
+      "proposed_v2_id": "seated_bb_overhead_press",
+      "reason": "Seated/machine/Smith preferred over standing OHP default."
+    },
+    {
+      "legacy_id": "db_shoulder_press",
+      "legacy_name": "Dumbbell Shoulder Press",
+      "recommendation": "keep",
+      "proposed_v2_id": "db_shoulder_press",
+      "reason": "Primary vertical press option."
+    },
+    {
+      "legacy_id": "arnold_press",
+      "legacy_name": "Arnold Press",
+      "recommendation": "omit_from_v2",
+      "proposed_v2_id": null,
+      "reason": "Novelty rotation pattern; redundant with standard DB press."
+    },
+    {
+      "legacy_id": "lateral_raise",
+      "legacy_name": "Lateral Raise",
+      "recommendation": "rename",
+      "proposed_v2_id": "db_lateral_raise",
+      "reason": "Retained as secondary; cables/machines preferred."
+    },
+    {
+      "legacy_id": "front_raise",
+      "legacy_name": "Front Raise",
+      "recommendation": "omit_from_v2",
+      "proposed_v2_id": null,
+      "reason": "Front delts usually covered by pressing; poor default isolation choice."
+    },
+    {
+      "legacy_id": "rear_delt_fly",
+      "legacy_name": "Rear Delt Fly",
+      "recommendation": "rename",
+      "proposed_v2_id": "db_rear_delt_fly",
+      "reason": "Retained as secondary behind machine/cable options."
+    },
+    {
+      "legacy_id": "cable_lateral_raise",
+      "legacy_name": "Cable Lateral Raise",
+      "recommendation": "keep",
+      "proposed_v2_id": "cable_lateral_raise",
+      "reason": "Primary lateral delt isolation."
+    },
+    {
+      "legacy_id": "upright_row",
+      "legacy_name": "Upright Row",
+      "recommendation": "omit_from_v2",
+      "proposed_v2_id": null,
+      "reason": "Shoulder-impingement risk and redundant with laterals/shrugs."
+    },
+    {
+      "legacy_id": "machine_shoulder_press",
+      "legacy_name": "Machine Shoulder Press",
+      "recommendation": "keep",
+      "proposed_v2_id": "machine_shoulder_press",
+      "reason": "Primary vertical press."
+    },
+    {
+      "legacy_id": "barbell_curl",
+      "legacy_name": "Barbell Curl",
+      "recommendation": "replace",
+      "proposed_v2_id": "ez_bar_curl",
+      "reason": "EZ-bar preferred for wrist comfort."
+    },
+    {
+      "legacy_id": "db_curl",
+      "legacy_name": "Dumbbell Curl",
+      "recommendation": "keep",
+      "proposed_v2_id": "db_curl",
+      "reason": "Secondary biceps option."
+    },
+    {
+      "legacy_id": "hammer_curl",
+      "legacy_name": "Hammer Curl",
+      "recommendation": "keep",
+      "proposed_v2_id": "hammer_curl",
+      "reason": "Neutral-grip arm isolation."
+    },
+    {
+      "legacy_id": "preacher_curl",
+      "legacy_name": "Preacher Curl",
+      "recommendation": "replace",
+      "proposed_v2_id": "machine_preacher_curl",
+      "reason": "Machine/single-arm preacher preferred for stability."
+    },
+    {
+      "legacy_id": "concentration_curl",
+      "legacy_name": "Concentration Curl",
+      "recommendation": "omit_from_v2",
+      "proposed_v2_id": null,
+      "reason": "Redundant with preacher/incline lengthened options."
+    },
+    {
+      "legacy_id": "cable_curl",
+      "legacy_name": "Cable Curl",
+      "recommendation": "keep",
+      "proposed_v2_id": "cable_curl",
+      "reason": "Useful cable biceps option."
+    },
+    {
+      "legacy_id": "tricep_pushdown",
+      "legacy_name": "Tricep Pushdown",
+      "recommendation": "rename",
+      "proposed_v2_id": "straight_bar_pushdown",
+      "reason": "Split into attachment-specific pushdowns."
+    },
+    {
+      "legacy_id": "overhead_tricep_extension",
+      "legacy_name": "Overhead Tricep Extension",
+      "recommendation": "replace",
+      "proposed_v2_id": "single_arm_overhead_cable_extension",
+      "reason": "Prefer cable overhead variants with clearer resistance profiles."
+    },
+    {
+      "legacy_id": "skull_crusher",
+      "legacy_name": "Skull Crusher",
+      "recommendation": "keep",
+      "proposed_v2_id": "skull_crusher",
+      "reason": "Secondary lengthened triceps option."
+    },
+    {
+      "legacy_id": "tricep_dip",
+      "legacy_name": "Tricep Dip",
+      "recommendation": "replace",
+      "proposed_v2_id": "assisted_tricep_dip",
+      "reason": "Assisted/machine dip preferred as default."
+    },
+    {
+      "legacy_id": "tricep_kickback",
+      "legacy_name": "Tricep Kickback",
+      "recommendation": "omit_from_v2",
+      "proposed_v2_id": null,
+      "reason": "Poor loadability and progression quality."
+    },
+    {
+      "legacy_id": "close_grip_bench",
+      "legacy_name": "Close-Grip Bench Press",
+      "recommendation": "replace",
+      "proposed_v2_id": "close_grip_smith_press",
+      "reason": "Smith close-grip preferred for stability as default."
+    },
+    {
+      "legacy_id": "back_squat",
+      "legacy_name": "Barbell Back Squat",
+      "recommendation": "keep",
+      "proposed_v2_id": "back_squat",
+      "reason": "Primary squat pattern."
+    },
+    {
+      "legacy_id": "front_squat",
+      "legacy_name": "Front Squat",
+      "recommendation": "keep",
+      "proposed_v2_id": "front_squat",
+      "reason": "Quad-biased squat option."
+    },
+    {
+      "legacy_id": "leg_press",
+      "legacy_name": "Leg Press",
+      "recommendation": "keep",
+      "proposed_v2_id": "leg_press",
+      "reason": "High-value machine squat pattern."
+    },
+    {
+      "legacy_id": "hack_squat",
+      "legacy_name": "Hack Squat",
+      "recommendation": "keep",
+      "proposed_v2_id": "hack_squat",
+      "reason": "High-value machine squat."
+    },
+    {
+      "legacy_id": "goblet_squat",
+      "legacy_name": "Goblet Squat",
+      "recommendation": "keep",
+      "proposed_v2_id": "goblet_squat",
+      "reason": "Secondary squat for lighter/home contexts."
+    },
+    {
+      "legacy_id": "bulgarian_split_squat",
+      "legacy_name": "Bulgarian Split Squat",
+      "recommendation": "keep",
+      "proposed_v2_id": "bulgarian_split_squat",
+      "reason": "Primary single-leg knee-dominant."
+    },
+    {
+      "legacy_id": "walking_lunge",
+      "legacy_name": "Walking Lunge",
+      "recommendation": "rename",
+      "proposed_v2_id": "walking_lunge_db",
+      "reason": "Retained as secondary single-leg option."
+    },
+    {
+      "legacy_id": "leg_extension",
+      "legacy_name": "Leg Extension",
+      "recommendation": "keep",
+      "proposed_v2_id": "leg_extension",
+      "reason": "Primary quad isolation."
+    },
+    {
+      "legacy_id": "leg_curl",
+      "legacy_name": "Leg Curl",
+      "recommendation": "replace",
+      "proposed_v2_id": "lying_leg_curl",
+      "reason": "Split into seated/lying/single-leg curl variants."
+    },
+    {
+      "legacy_id": "nordic_curl",
+      "legacy_name": "Nordic Curl",
+      "recommendation": "keep",
+      "proposed_v2_id": "nordic_curl",
+      "reason": "Kept as niche, not default."
+    },
+    {
+      "legacy_id": "hip_thrust",
+      "legacy_name": "Hip Thrust",
+      "recommendation": "rename",
+      "proposed_v2_id": "hip_thrust",
+      "reason": "Primary hip extension."
+    },
+    {
+      "legacy_id": "calf_raise",
+      "legacy_name": "Calf Raise",
+      "recommendation": "replace",
+      "proposed_v2_id": "standing_calf_raise",
+      "reason": "Split into standing/seated/press variants."
+    },
+    {
+      "legacy_id": "hip_adduction",
+      "legacy_name": "Hip Adduction",
+      "recommendation": "rename",
+      "proposed_v2_id": "hip_adduction_machine",
+      "reason": "Retained machine adduction."
+    },
+    {
+      "legacy_id": "hip_abduction",
+      "legacy_name": "Hip Abduction",
+      "recommendation": "rename",
+      "proposed_v2_id": "hip_abduction_machine",
+      "reason": "Retained machine abduction."
+    },
+    {
+      "legacy_id": "step_up",
+      "legacy_name": "Step-Up",
+      "recommendation": "keep",
+      "proposed_v2_id": "step_up",
+      "reason": "Secondary single-leg option."
+    },
+    {
+      "legacy_id": "plank",
+      "legacy_name": "Plank",
+      "recommendation": "keep",
+      "proposed_v2_id": "plank",
+      "reason": "Kept as niche anti-extension."
+    },
+    {
+      "legacy_id": "hanging_leg_raise",
+      "legacy_name": "Hanging Leg Raise",
+      "recommendation": "keep",
+      "proposed_v2_id": "hanging_leg_raise",
+      "reason": "Secondary core flexion."
+    },
+    {
+      "legacy_id": "cable_crunch",
+      "legacy_name": "Cable Crunch",
+      "recommendation": "keep",
+      "proposed_v2_id": "cable_crunch",
+      "reason": "Primary loadable core flexion."
+    },
+    {
+      "legacy_id": "crunch",
+      "legacy_name": "Crunch",
+      "recommendation": "omit_from_v2",
+      "proposed_v2_id": null,
+      "reason": "Bodyweight crunch inferior to cable/machine crunch for progressive overload."
+    },
+    {
+      "legacy_id": "russian_twist",
+      "legacy_name": "Russian Twist",
+      "recommendation": "omit_from_v2",
+      "proposed_v2_id": null,
+      "reason": "Rotation/conditioning oriented; not a default hypertrophy core slot."
+    },
+    {
+      "legacy_id": "ab_wheel",
+      "legacy_name": "Ab Wheel Rollout",
+      "recommendation": "rename",
+      "proposed_v2_id": "ab_wheel_rollout",
+      "reason": "Retained anti-extension option."
+    }
+  ]
+}

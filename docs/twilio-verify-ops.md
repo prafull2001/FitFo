@@ -60,16 +60,22 @@ OTP_SEND_LIMIT_PER_IP=3
 
 Twilio Console → **Usage summary**. Expect roughly:
 
-| Product | Typical FitFo use |
-|---------|-------------------|
-| **Verify** | App signup/login OTP (~$0.05/attempt) |
-| **Programmable Messaging** | Coaching presale / admin SMS blasts — **not** OTP |
-| **Authy** | **Not used by FitFo** — investigate if this line appears |
+| Product / usage category | Typical FitFo use |
+|--------------------------|-------------------|
+| **Verify** (`authy-phone-verifications` / `verify-voice-sms`) | Verify success fee (~$0.05) for phone OTP |
+| **Authy** (`authy-sms-outbound`) | **Not a separate product** — Twilio’s legacy label for the **SMS channel cost of Verify OTP**. FitFo does not call the Authy API (`authy-authentications` should be `0`) |
+| **Programmable Messaging** (`sms` / messaging API) | Coaching blasts / missed-day nudges — **off unless** `TWILIO_SMS_ENABLED=1` |
+
+Do **not** try to “turn off Authy” in Console to cut that line — that spend is phone OTP SMS. Cutting it means users can’t get login codes.
+
+Programmable Messaging is kill-switched in `twilio_sms.py` (defaults off). OTP
+is unaffected. To re-enable blasts: set `TWILIO_SMS_ENABLED=1` and a sender
+(`TWILIO_MESSAGING_SERVICE_SID` or `TWILIO_SMS_FROM`), then restart the API.
 
 Red flags:
 
 - Verify attempts **much higher** than new signups (resend spam, bots, SMS pumping).
-- Authy charges with no known integration.
+- `authy-authentications` or `authy-monthly-fees` non-zero (true Authy API — FitFo should never use this).
 - Messaging spike without an intentional blast.
 
 Set **billing alerts** in Twilio Console before launches.

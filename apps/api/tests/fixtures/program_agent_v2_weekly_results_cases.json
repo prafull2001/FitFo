@@ -1,0 +1,605 @@
+{
+  "schema_version": "program_agent_v2_weekly_results_cases_v1",
+  "cases": [
+    {
+      "id": "01_fully_completed_clean_week1",
+      "days": 1,
+      "expect": {
+        "status": "ready_for_adaptation",
+        "no_recommendation": true,
+        "fingerprint_stable": true,
+        "deterministic_repeat": true,
+        "execution_unchanged": true,
+        "same_load": true,
+        "performance_band": "within_target_all_sets"
+      }
+    },
+    {
+      "id": "02_five_day_fully_completed",
+      "days": 5,
+      "expect": {
+        "status": "ready_for_adaptation",
+        "no_recommendation": true,
+        "workout_pct": 100
+      }
+    },
+    {
+      "id": "03_one_skipped_workout",
+      "days": 2,
+      "expect": {
+        "inject": "skip_first_workout",
+        "status": "needs_review",
+        "has_code": "workout_skipped",
+        "ready": true
+      }
+    },
+    {
+      "id": "04_one_partial_workout",
+      "days": 2,
+      "expect": {
+        "inject": "partial_first_workout",
+        "status": "needs_review",
+        "has_code": "workout_partial"
+      }
+    },
+    {
+      "id": "05_missing_workout_result",
+      "days": 2,
+      "expect": {
+        "inject": "missing_workout",
+        "status": "needs_review",
+        "has_code": "missing_workout_result"
+      }
+    },
+    {
+      "id": "06_empty_execution_no_checkin",
+      "days": 1,
+      "expect": {
+        "inject": "empty",
+        "check_in": { "submitted": false },
+        "status": "blocked",
+        "has_code": "insufficient_training_signal",
+        "ready": false
+      }
+    },
+    {
+      "id": "07_empty_execution_actionable_checkin",
+      "days": 1,
+      "expect": {
+        "inject": "empty_actionable",
+        "status": "needs_review",
+        "has_code": "missing_workout_result",
+        "ready": true
+      }
+    },
+    {
+      "id": "08_duplicate_workout_records",
+      "days": 1,
+      "expect": {
+        "inject": "duplicate_workout",
+        "status": "blocked",
+        "has_code": "duplicate_workout_result"
+      }
+    },
+    {
+      "id": "09_duplicate_exercise_records",
+      "days": 1,
+      "expect": {
+        "inject": "duplicate_exercise",
+        "status": "blocked",
+        "has_code": "duplicate_exercise_result",
+        "ready": false
+      }
+    },
+    {
+      "id": "61_incomplete_set_finding",
+      "days": 1,
+      "expect": {
+        "inject": "incomplete_one_set",
+        "has_code": "incomplete_set",
+        "status": "needs_review"
+      }
+    },
+    {
+      "id": "62_extra_sets_cannot_compensate",
+      "days": 1,
+      "expect": {
+        "inject": "four_sets_first_zero_second",
+        "status": "needs_review"
+      }
+    },
+    {
+      "id": "63_unknown_effort_low_confidence_path",
+      "days": 1,
+      "expect": {
+        "inject": "failure_unknown",
+        "has_code": "failure_effort_not_confirmed",
+        "status": "needs_review"
+      }
+    },
+    {
+      "id": "10_unknown_workout",
+      "days": 1,
+      "expect": {
+        "inject": "unknown_workout",
+        "status": "needs_review",
+        "has_code": "unknown_workout"
+      }
+    },
+    {
+      "id": "11_unknown_slot",
+      "days": 1,
+      "expect": {
+        "inject": "unknown_slot",
+        "status": "needs_review",
+        "has_code": "unknown_slot"
+      }
+    },
+    {
+      "id": "12_prescribed_exercise_mismatch",
+      "days": 1,
+      "expect": {
+        "inject": "prescribed_mismatch",
+        "status": "blocked",
+        "has_code": "prescribed_exercise_mismatch"
+      }
+    },
+    {
+      "id": "13_valid_explicit_substitution",
+      "days": 1,
+      "expect": {
+        "inject": "substitute_first",
+        "status": "needs_review",
+        "has_code": "exercise_substituted",
+        "performance_band": "substituted",
+        "ready": true
+      }
+    },
+    {
+      "id": "14_substitution_without_reason",
+      "days": 1,
+      "expect": {
+        "inject": "substitute_no_reason",
+        "status": "needs_review",
+        "has_code": "substitution_reason_missing"
+      }
+    },
+    {
+      "id": "15_performed_non_v2_exercise",
+      "days": 1,
+      "expect": {
+        "inject": "performed_non_v2",
+        "status": "needs_review",
+        "has_code": "performed_exercise_non_v2"
+      }
+    },
+    {
+      "id": "16_performed_role_incompatible_v2",
+      "days": 1,
+      "expect": {
+        "inject": "performed_role_mismatch",
+        "status": "needs_review",
+        "has_code": "performed_exercise_role_mismatch"
+      }
+    },
+    {
+      "id": "17_two_sets_within_range",
+      "days": 1,
+      "expect": {
+        "performance_band": "within_target_all_sets",
+        "status": "ready_for_adaptation"
+      }
+    },
+    {
+      "id": "18_both_sets_at_upper_bound",
+      "days": 1,
+      "expect": {
+        "inject": "upper_bound",
+        "performance_band": "at_upper_bound_all_sets"
+      }
+    },
+    {
+      "id": "19_both_sets_above_upper_bound",
+      "days": 1,
+      "expect": {
+        "inject": "above_range",
+        "performance_band": "above_target_all_sets"
+      }
+    },
+    {
+      "id": "20_one_set_below_range",
+      "days": 1,
+      "expect": {
+        "inject": "below_reps",
+        "performance_band": "below_target_any_set",
+        "status": "ready_for_adaptation"
+      }
+    },
+    {
+      "id": "21_mixed_below_and_above",
+      "days": 1,
+      "expect": {
+        "inject": "mixed_reps",
+        "performance_band": "mixed"
+      }
+    },
+    {
+      "id": "22_only_one_completed_set",
+      "days": 1,
+      "expect": {
+        "inject": "one_set",
+        "performance_band": "incomplete",
+        "has_code": "fewer_than_two_working_sets",
+        "status": "needs_review"
+      }
+    },
+    {
+      "id": "23_three_working_sets_recorded",
+      "days": 1,
+      "expect": {
+        "inject": "three_sets",
+        "has_code": "more_than_two_working_sets",
+        "status": "needs_review"
+      }
+    },
+    {
+      "id": "24_duplicate_set_numbers",
+      "days": 1,
+      "expect": {
+        "inject": "duplicate_set_numbers",
+        "status": "blocked",
+        "has_code": "duplicate_set_number"
+      }
+    },
+    {
+      "id": "25_noncontiguous_set_numbers",
+      "days": 1,
+      "expect": {
+        "inject": "noncontiguous_sets",
+        "has_code": "noncontiguous_set_numbers",
+        "status": "needs_review"
+      }
+    },
+    {
+      "id": "26_failure_effort_confirmed",
+      "days": 1,
+      "expect": {
+        "status": "ready_for_adaptation",
+        "missing_code": "failure_effort_not_confirmed"
+      }
+    },
+    {
+      "id": "27_failure_effort_unknown",
+      "days": 1,
+      "expect": {
+        "inject": "failure_unknown",
+        "has_code": "failure_effort_not_confirmed",
+        "status": "needs_review"
+      }
+    },
+    {
+      "id": "28_not_to_failure_execution",
+      "days": 1,
+      "expect": {
+        "inject": "failure_not_to_failure",
+        "has_code": "failure_effort_not_confirmed",
+        "status": "needs_review"
+      }
+    },
+    {
+      "id": "29_same_load_across_sets",
+      "days": 1,
+      "expect": { "same_load": true }
+    },
+    {
+      "id": "30_different_load_across_sets",
+      "days": 1,
+      "expect": {
+        "inject": "different_load",
+        "same_load": false
+      }
+    },
+    {
+      "id": "31_mixed_load_units",
+      "days": 1,
+      "expect": {
+        "inject": "mixed_load_units",
+        "same_load": null,
+        "has_code": "inconsistent_load_unit",
+        "status": "needs_review"
+      }
+    },
+    {
+      "id": "32_unknown_load_unit",
+      "days": 1,
+      "expect": {
+        "inject": "unknown_load_unit",
+        "has_code": "load_unit_unknown",
+        "status": "needs_review"
+      }
+    },
+    {
+      "id": "33_pain_reported_during_set",
+      "days": 1,
+      "expect": {
+        "inject": "pain_set",
+        "status": "needs_review",
+        "has_code": "pain_reported"
+      }
+    },
+    {
+      "id": "34_pain_region_in_workout",
+      "days": 1,
+      "expect": {
+        "inject": "pain_region_workout",
+        "status": "needs_review",
+        "has_code": "pain_reported"
+      }
+    },
+    {
+      "id": "35_pain_trigger_in_checkin",
+      "days": 1,
+      "expect": {
+        "check_in": {
+          "submitted": true,
+          "recovery": 4,
+          "sleep_quality": 4,
+          "motivation": 4,
+          "pain_triggers": ["horizontal_pressing"]
+        },
+        "has_code": "pain_trigger_reported",
+        "status": "needs_review"
+      }
+    },
+    {
+      "id": "36_poor_recovery",
+      "days": 1,
+      "expect": {
+        "check_in": {
+          "submitted": true,
+          "recovery": 2,
+          "sleep_quality": 4,
+          "motivation": 4,
+          "overall_soreness": 1
+        },
+        "has_code": "poor_recovery",
+        "status": "needs_review"
+      }
+    },
+    {
+      "id": "37_poor_sleep",
+      "days": 1,
+      "expect": {
+        "check_in": {
+          "submitted": true,
+          "recovery": 4,
+          "sleep_quality": 2,
+          "motivation": 4
+        },
+        "has_code": "poor_sleep"
+      }
+    },
+    {
+      "id": "38_high_soreness",
+      "days": 1,
+      "expect": {
+        "check_in": {
+          "submitted": true,
+          "recovery": 4,
+          "sleep_quality": 4,
+          "motivation": 4,
+          "overall_soreness": 4
+        },
+        "has_code": "high_soreness"
+      }
+    },
+    {
+      "id": "39_low_motivation",
+      "days": 1,
+      "expect": {
+        "check_in": {
+          "submitted": true,
+          "recovery": 4,
+          "sleep_quality": 4,
+          "motivation": 2
+        },
+        "has_code": "low_motivation"
+      }
+    },
+    {
+      "id": "40_missing_checkin",
+      "days": 1,
+      "expect": {
+        "check_in": { "submitted": false },
+        "has_code": "check_in_missing",
+        "status": "needs_review",
+        "ready": true
+      }
+    },
+    {
+      "id": "41_incomplete_checkin",
+      "days": 1,
+      "expect": {
+        "check_in": { "submitted": true },
+        "has_code": "check_in_incomplete"
+      }
+    },
+    {
+      "id": "42_disliked_exercise_feedback",
+      "days": 1,
+      "expect": {
+        "inject": "disliked_feedback",
+        "has_code": "exercise_disliked",
+        "status": "needs_review"
+      }
+    },
+    {
+      "id": "43_replacement_requested",
+      "days": 1,
+      "expect": {
+        "inject": "replace_feedback",
+        "has_code": "exercise_replace_requested",
+        "status": "needs_review"
+      }
+    },
+    {
+      "id": "44_completed_workout_exceeds_schedule",
+      "days": 1,
+      "expect": {
+        "inject": "duration_over",
+        "has_code": "workout_duration_over_schedule",
+        "status": "needs_review"
+      }
+    },
+    {
+      "id": "45_completed_workout_duration_missing",
+      "days": 1,
+      "expect": {
+        "inject": "duration_missing",
+        "has_code": "workout_duration_unknown",
+        "status": "needs_review"
+      }
+    },
+    {
+      "id": "46_low_workout_adherence",
+      "days": 2,
+      "expect": {
+        "inject": "skip_first_workout",
+        "has_code": "low_workout_adherence",
+        "status": "needs_review"
+      }
+    },
+    {
+      "id": "47_low_exercise_adherence",
+      "days": 2,
+      "expect": {
+        "inject": "skip_first_workout",
+        "has_code": "low_exercise_adherence"
+      }
+    },
+    {
+      "id": "48_low_set_adherence",
+      "days": 2,
+      "expect": {
+        "inject": "skip_first_workout",
+        "has_code": "low_set_adherence"
+      }
+    },
+    {
+      "id": "49_source_reviewed_week_rejected",
+      "days": 1,
+      "expect": {
+        "inject": "rejected_source",
+        "status": "blocked",
+        "has_code": "reviewed_week_not_executable",
+        "ready": false
+      }
+    },
+    {
+      "id": "50_source_fingerprint_deterministic",
+      "days": 1,
+      "expect": {
+        "fingerprint_stable": true,
+        "deterministic_repeat": true
+      }
+    },
+    {
+      "id": "51_source_fingerprint_changes_with_exercise",
+      "days": 1,
+      "expect": {
+        "inject": "fingerprint_change_source",
+        "fingerprint_changes": true
+      }
+    },
+    {
+      "id": "52_repeated_compilation_deterministic",
+      "days": 1,
+      "expect": { "deterministic_repeat": true }
+    },
+    {
+      "id": "53_execution_input_remains_unchanged",
+      "days": 1,
+      "expect": {
+        "execution_unchanged": true,
+        "no_recommendation": true
+      }
+    },
+    {
+      "id": "54_unknown_expectation_key_rejected",
+      "days": 1,
+      "expect": {
+        "status": "ready_for_adaptation",
+        "missing_code": "raises_unknown_key"
+      }
+    },
+    {
+      "id": "55_liked_keep_feedback_summarized",
+      "days": 1,
+      "expect": {
+        "inject": "liked_keep_feedback",
+        "status": "ready_for_adaptation",
+        "missing_code": "exercise_disliked"
+      }
+    },
+    {
+      "id": "56_free_text_preserved_not_interpreted",
+      "days": 1,
+      "expect": {
+        "check_in": {
+          "submitted": true,
+          "recovery": 4,
+          "sleep_quality": 4,
+          "motivation": 4,
+          "free_text": "I hate squats and my shoulder hurts badly"
+        },
+        "free_text_present": true,
+        "missing_code": "exercise_disliked",
+        "status": "ready_for_adaptation"
+      }
+    },
+    {
+      "id": "57_skipped_exercise_band",
+      "days": 1,
+      "expect": {
+        "inject": "skip_exercise",
+        "performance_band": "skipped",
+        "status": "ready_for_adaptation"
+      }
+    },
+    {
+      "id": "58_missing_load_null_same_load",
+      "days": 1,
+      "expect": {
+        "inject": "missing_load",
+        "same_load": null,
+        "status": "ready_for_adaptation",
+        "missing_code": "insufficient_training_signal"
+      }
+    },
+    {
+      "id": "59_exactly_60_workout_pct_no_low_adherence",
+      "days": 5,
+      "expect": {
+        "inject": "skip_two_of_five",
+        "workout_pct": 60,
+        "missing_code": "low_workout_adherence",
+        "status": "needs_review"
+      }
+    },
+    {
+      "id": "60_no_pain_token_ignored",
+      "days": 1,
+      "expect": {
+        "check_in": {
+          "submitted": true,
+          "recovery": 4,
+          "sleep_quality": 4,
+          "motivation": 4,
+          "pain_regions": ["no_pain"]
+        },
+        "missing_code": "pain_reported",
+        "status": "ready_for_adaptation"
+      }
+    }
+  ]
+}

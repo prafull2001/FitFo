@@ -1,0 +1,279 @@
+{
+  "schema_version": "program_agent_v2_week1_v1",
+  "mode": "initial_week",
+  "status": "ready",
+  "program_name": "Shoulder & Arm Emphasis — PPL + Upper/Lower",
+  "summary": "Five-day intermediate full-gym Week 1 using a Push/Pull/Legs plus Upper/Lower rotation, with deliberate shoulder and arm volume under the Jacob two-sets-to-failure protocol.",
+  "split": {
+    "split_id": "ppl_upper_lower_5",
+    "reason": "Five available training days and hypertrophy goal favor a PPL + Upper/Lower family that spreads press, pull, and leg work while leaving room for shoulder and arm emphasis."
+  },
+  "week": {
+    "week_number": 1,
+    "label": "Week 1 — Foundation",
+    "workouts": [
+      {
+        "workout_id": "w1_push",
+        "day_index": 1,
+        "preferred_weekday": "mon",
+        "name": "Push",
+        "focus": ["chest", "shoulders", "triceps"],
+        "estimated_minutes": 60,
+        "rationale": "Primary press day with lateral delt and triceps isolation for weak-point volume.",
+        "exercises": [
+          {
+            "slot_id": "push_primary_horizontal_press",
+            "order": 1,
+            "role_id": "primary_horizontal_press",
+            "exercise_id": "bb_bench_press",
+            "sets": 2,
+            "rep_range": "3-6",
+            "effort": "failure",
+            "selection_reason": "Primary horizontal press compound for the push session."
+          },
+          {
+            "slot_id": "push_secondary_vertical_press",
+            "order": 2,
+            "role_id": "secondary_vertical_press",
+            "exercise_id": "db_shoulder_press",
+            "sets": 2,
+            "rep_range": "6-8",
+            "effort": "failure",
+            "selection_reason": "Supporting vertical press for shoulder priority."
+          },
+          {
+            "slot_id": "push_lateral_delt",
+            "order": 3,
+            "role_id": "lateral_delt_isolation",
+            "exercise_id": "cable_lateral_raise",
+            "sets": 2,
+            "rep_range": "6-10",
+            "effort": "failure",
+            "selection_reason": "Direct lateral delt work for stated shoulder weak point."
+          },
+          {
+            "slot_id": "push_triceps_pressdown",
+            "order": 4,
+            "role_id": "triceps_pressdown_isolation",
+            "exercise_id": "straight_bar_pushdown",
+            "sets": 2,
+            "rep_range": "6-8",
+            "effort": "failure",
+            "selection_reason": "Cable triceps pressdown isolation for arm priority."
+          }
+        ]
+      },
+      {
+        "workout_id": "w1_pull",
+        "day_index": 2,
+        "preferred_weekday": "tue",
+        "name": "Pull",
+        "focus": ["back", "rear_delts", "biceps"],
+        "estimated_minutes": 60,
+        "rationale": "Vertical/horizontal pull balance with rear-delt and biceps accessories.",
+        "exercises": [
+          {
+            "slot_id": "pull_primary_vertical_pull",
+            "order": 1,
+            "role_id": "primary_vertical_pull",
+            "exercise_id": "assisted_pull_up",
+            "sets": 2,
+            "rep_range": "3-6",
+            "effort": "failure",
+            "selection_reason": "Primary vertical pull compound for full-gym intermediate clients."
+          },
+          {
+            "slot_id": "pull_secondary_horizontal_pull",
+            "order": 2,
+            "role_id": "secondary_horizontal_pull",
+            "exercise_id": "seated_cable_row",
+            "sets": 2,
+            "rep_range": "6-8",
+            "effort": "failure",
+            "selection_reason": "Supporting horizontal pull pairing with vertical work."
+          },
+          {
+            "slot_id": "pull_rear_delt",
+            "order": 3,
+            "role_id": "rear_delt_isolation",
+            "exercise_id": "face_pull",
+            "sets": 2,
+            "rep_range": "6-10",
+            "effort": "failure",
+            "selection_reason": "Rear-delt health balance opposite heavy pressing."
+          },
+          {
+            "slot_id": "pull_biceps_supinated",
+            "order": 4,
+            "role_id": "biceps_supinated_isolation",
+            "exercise_id": "bayesian_cable_curl",
+            "sets": 2,
+            "rep_range": "6-8",
+            "effort": "failure",
+            "selection_reason": "Supinated biceps isolation for arm priority."
+          }
+        ]
+      },
+      {
+        "workout_id": "w1_legs",
+        "day_index": 3,
+        "preferred_weekday": "wed",
+        "name": "Legs",
+        "focus": ["quads", "hamstrings", "glutes"],
+        "estimated_minutes": 60,
+        "rationale": "Lower-body foundation day keeping compounds first.",
+        "exercises": [
+          {
+            "slot_id": "legs_primary_squat",
+            "order": 1,
+            "role_id": "primary_squat",
+            "exercise_id": "back_squat",
+            "sets": 2,
+            "rep_range": "3-6",
+            "effort": "failure",
+            "selection_reason": "Primary squat pattern for full-gym week-1 loading."
+          },
+          {
+            "slot_id": "legs_secondary_hinge",
+            "order": 2,
+            "role_id": "secondary_hinge",
+            "exercise_id": "romanian_deadlift",
+            "sets": 2,
+            "rep_range": "6-8",
+            "effort": "failure",
+            "selection_reason": "Supporting hinge balance to the squat pattern."
+          },
+          {
+            "slot_id": "legs_single_leg",
+            "order": 3,
+            "role_id": "single_leg_knee_dominant",
+            "exercise_id": "bulgarian_split_squat",
+            "sets": 2,
+            "rep_range": "6-8",
+            "effort": "failure",
+            "selection_reason": "Unilateral knee-dominant compound for balance."
+          },
+          {
+            "slot_id": "legs_hamstring_isolation",
+            "order": 4,
+            "role_id": "hamstring_isolation",
+            "exercise_id": "lying_leg_curl",
+            "sets": 2,
+            "rep_range": "6-8",
+            "effort": "failure",
+            "selection_reason": "Hamstring isolation to finish the lower session."
+          }
+        ]
+      },
+      {
+        "workout_id": "w1_upper",
+        "day_index": 4,
+        "preferred_weekday": "fri",
+        "name": "Upper",
+        "focus": ["chest", "back", "shoulders", "arms"],
+        "estimated_minutes": 60,
+        "rationale": "Upper hybrid day adding a second pull/press exposure later in the week.",
+        "exercises": [
+          {
+            "slot_id": "upper_primary_horizontal_pull",
+            "order": 1,
+            "role_id": "primary_horizontal_pull",
+            "exercise_id": "chest_supported_machine_row",
+            "sets": 2,
+            "rep_range": "3-6",
+            "effort": "failure",
+            "selection_reason": "Primary horizontal pull for the upper hybrid day."
+          },
+          {
+            "slot_id": "upper_secondary_horizontal_press",
+            "order": 2,
+            "role_id": "secondary_horizontal_press",
+            "exercise_id": "db_bench_press",
+            "sets": 2,
+            "rep_range": "6-8",
+            "effort": "failure",
+            "selection_reason": "Supporting horizontal press distinct from Monday benching."
+          },
+          {
+            "slot_id": "upper_secondary_vertical_pull",
+            "order": 3,
+            "role_id": "secondary_vertical_pull",
+            "exercise_id": "neutral_grip_pulldown",
+            "sets": 2,
+            "rep_range": "6-8",
+            "effort": "failure",
+            "selection_reason": "Supporting vertical pull for back volume."
+          },
+          {
+            "slot_id": "upper_lateral_delt",
+            "order": 4,
+            "role_id": "lateral_delt_isolation",
+            "exercise_id": "machine_lateral_raise",
+            "sets": 2,
+            "rep_range": "6-10",
+            "effort": "failure",
+            "selection_reason": "Second lateral-delt exposure for shoulder weak-point frequency."
+          }
+        ]
+      },
+      {
+        "workout_id": "w1_lower",
+        "day_index": 5,
+        "preferred_weekday": "sat",
+        "name": "Lower",
+        "focus": ["quads", "hamstrings", "glutes"],
+        "estimated_minutes": 55,
+        "rationale": "Second lower day with a hinge-first pairing and hip extension.",
+        "exercises": [
+          {
+            "slot_id": "lower_primary_hinge",
+            "order": 1,
+            "role_id": "primary_hinge",
+            "exercise_id": "conventional_deadlift",
+            "sets": 2,
+            "rep_range": "3-6",
+            "effort": "failure",
+            "selection_reason": "Primary hinge stimulus later in the week."
+          },
+          {
+            "slot_id": "lower_secondary_squat",
+            "order": 2,
+            "role_id": "secondary_squat",
+            "exercise_id": "front_squat",
+            "sets": 2,
+            "rep_range": "6-8",
+            "effort": "failure",
+            "selection_reason": "Supporting squat pattern distinct from midweek back squat."
+          },
+          {
+            "slot_id": "lower_hip_extension",
+            "order": 3,
+            "role_id": "hip_extension",
+            "exercise_id": "hip_thrust",
+            "sets": 2,
+            "rep_range": "6-8",
+            "effort": "failure",
+            "selection_reason": "Glute-biased hip-extension compound."
+          },
+          {
+            "slot_id": "lower_quad_isolation",
+            "order": 4,
+            "role_id": "quad_isolation",
+            "exercise_id": "leg_extension",
+            "sets": 2,
+            "rep_range": "6-8",
+            "effort": "failure",
+            "selection_reason": "Quad isolation to finish the second lower day."
+          }
+        ]
+      }
+    ]
+  },
+  "assumptions": [
+    "Client has full commercial gym access including cables, free weights, and machines.",
+    "Week 1 prioritizes sustainable loading under two hard sets to failure."
+  ],
+  "warnings": [],
+  "requires_coach_review": false,
+  "review_reasons": []
+}

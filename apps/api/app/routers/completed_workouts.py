@@ -14,6 +14,7 @@ from app.services import (
     friend_challenge_engine,
     friend_notifications,
     fitfo_workout_score_ai,
+    rest_day_streak,
     supabase_db,
 )
 
@@ -56,6 +57,25 @@ async def compute_fitfo_workout_score(
         raise HTTPException(
             status_code=500,
             detail=f"Failed to compute FitFo Score: {exc}",
+        ) from exc
+
+
+@router.post("/rest-day", response_model=CompletedWorkoutResponse)
+def create_rest_day_workout(
+    profile_id: str = Depends(require_profile_id),
+) -> CompletedWorkoutResponse:
+    try:
+        row = rest_day_streak.log_rest_day(profile_id)
+        return CompletedWorkoutResponse(**row)
+    except rest_day_streak.RestDayError as exc:
+        if exc.code == "real_workout_exists":
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to log rest day: {exc}"
         ) from exc
 
 

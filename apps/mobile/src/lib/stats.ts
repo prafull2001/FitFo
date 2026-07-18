@@ -5,6 +5,7 @@ import type {
   ScheduledWorkoutRecord,
 } from "../types";
 import { getRoutineDisplayTitle } from "./fitfo";
+import { isRealCompletedWorkout } from "./restDayWorkout";
 import { MUSCLE_GROUP_LABELS, getMuscleGroupsForPlan } from "./muscleGroups";
 import {
   DEFAULT_SCHEDULE_TIME_MINUTES,
@@ -50,6 +51,9 @@ export function getThisWeekStats(
   let thisWeek = 0;
   let lastWeek = 0;
   for (const workout of workouts) {
+    if (!isRealCompletedWorkout(workout)) {
+      continue;
+    }
     const time = getCompletedTime(workout);
     if (time === 0) {
       continue;
@@ -105,7 +109,7 @@ export function getStreakDays(workouts: CompletedWorkoutRecord[]): number {
 
 // Total number of completed workout sessions on record.
 export function getTotalWorkouts(workouts: CompletedWorkoutRecord[]): number {
-  return workouts.length;
+  return workouts.filter(isRealCompletedWorkout).length;
 }
 
 // Longest run of consecutive active days anywhere in the history (all-time best),

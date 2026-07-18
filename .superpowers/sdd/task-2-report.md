@@ -1,126 +1,98 @@
-# Task 2 Report: Shell + wire orchestrator (Phase 1 chrome)
+# Task 2 Report: HTTP endpoint (no side effects)
 
-## Status: Complete
+## Status: DONE
 
-Branch: `feature/web-coach-dashboard-redesign`
-Commit: `7129b220` — "Wire coach dashboard shell with new nav IA."
+Branch: `program-agent-v2`  
+Commit: `5ca77891` — "Expose POST /completed-workouts/rest-day without win side effects."
 
 ## What was built
 
-### New files
-- `apps/web/src/components/coaching/dashboard/DashboardSidebar.tsx` — 224px
-  sidebar consuming `NavSection[]` from `navConfig`. Active row uses
-  `dash.navActive` (`#1f1f22` bg), idle uses `dash.navIdle`. Icon color is
-  `DASHBOARD.accent` when active, `DASHBOARD.textMuted` when idle. Badge
-  pills: accent tone = black text on `#ff5a14`, danger tone = `DASHBOARD.red`
-  on `DASHBOARD.redBg`. Logo is `/vector-no-bg.png` + coach name, matching the
-  existing (pre-redesign) sidebar and the `.dc.html` reference. Supports
-  `showClose`/`onClose` for the mobile drawer variant.
-- `apps/web/src/components/coaching/dashboard/DashboardTopBar.tsx` — 60px top
-  bar (`dash.topBar`). Renders title, an optional client search + "Add
-  client" button (only when `showClientSearch`), a `notifications` slot
-  (reactNode), and a coach avatar/name button that calls
-  `onOpenProfileMenu`. Added an optional `onMenuClick` prop (hamburger,
-  mobile-only) not explicitly in the brief's prose list, needed to preserve
-  the existing mobile-nav UX — flagged below as a minor scope note.
-- `apps/web/src/components/coaching/dashboard/CoachDashboardShell.tsx` —
-  matches the brief's exact prop type. Sets `--accent: #ff5a14` on the root,
-  renders the desktop sidebar (`hidden md:block`) and manages its own
-  internal mobile-drawer open state (not exposed as a prop, since the brief's
-  `CoachDashboardShellProps` has no such field — the optional `drawer` prop
-  is left as a generic pass-through overlay slot for future use, e.g. a
-  Phase‑2 client drawer). Title is derived internally from
-  `VIEW_TITLES[view]`.
-- `apps/web/src/components/coaching/dashboard/GrowthPlaceholder.tsx` — thin
-  placeholder ("Growth is coming in Phase 5") per the brief's preferred
-  option; `ReferralDashboard` was not wrapped because it isn't used
-  elsewhere in `CoachDashboard.tsx` today and needs coach handle/email props
-  that don't map cleanly onto the authenticated-coach growth view yet.
-- Added `.scrollarea` thin-scrollbar utility to `globals.css` (mirrors the
-  `.dc.html` reference; the app had no equivalent global class yet, only the
-  narrower `.fo-scroll`).
+### Modified files
 
-### Modified: `CoachDashboard.tsx`
-- Removed the local `type View` union, the hand-rolled `NavItem`/`NavSection`
-  types, `navSections`/`navLabels` construction, and `renderSidebar` — all
-  replaced by `buildNavSections(...)` (Task 1) + `<CoachDashboardShell>`.
-- `useState<DashboardView>("today")` replaces `useState<View>("overview")`.
-- Remapped every `setView(...)` call site: `"overview"→"today"`,
-  `"programs"→"plans"` (×3), `"messages"→"inbox"`, `"settings"→"profile"`.
-  `"clients"`, `"calls"`, `"brain"` were unchanged; `"growth"` is new.
-- URL sync: replaced the single-shot `viewParam === "programs"` check with
-  `normalizeViewParam(viewParam)`, so both legacy (`overview`, `programs`,
-  `messages`, `settings`) and new keys resolve on load — gated by a new
-  `deepLinkResolved` state so it only applies once (previously the effect
-  re-ran on every cohort refresh because its dependency `openClientProfile`
-  changes identity on every `overview` update; generalizing the check to
-  *any* view param would have made that pre-existing quirk visibly reset the
-  open client profile / clients-view search on every background refresh, so
-  I added the guard). A second effect writes `viewToSearchParam(view)` back
-  to the URL via `history.replaceState` whenever `view` changes (no router
-  dependency added, consistent with the file's existing `window.location`
-  based approach — there was no `next/navigation` usage anywhere in this
-  file before).
-- Body routing: `today` → `PersonalWelcomeCard` + `LaunchCalendarPanel` +
-  `CoachOverviewPanel`; `clients` unchanged; `plans` → `ProgramsPanel`;
-  `inbox` → `CoachMessagesPanel`; `calls`/`brain` unchanged; `growth` →
-  `GrowthPlaceholder`; `profile` (final `else`) → `CoachSettingsPanel`.
-- Notifications bell and the profile-menu popover are now built once as
-  `notificationsNode` / `profileMenuNode` and passed into
-  `CoachDashboardShell` as the `notifications` / `profileMenu` slots.
-- Removed now-dead `navOpen` state and unused icon imports
-  (`LayoutDashboard`, `Dumbbell`, `UserRound`, `Users`, `Brain`, `Menu`,
-  `Search` — all were only referenced inside the removed sidebar/header
-  code; verified no other usages via grep before removing).
+- `apps/api/app/routers/completed_workouts.py` — new `POST /rest-day` handler
+- `apps/api/tests/test_rest_day_streak.py` — added `RestDayRouterTests` (2 cases)
 
-## Verification
-- `cd apps/web && npx tsc --noEmit` → **exit 0**, no errors.
-- `npx eslint` on all touched/created files → 0 new issues. The 2
-  pre-existing errors + 2 warnings in `CoachDashboard.tsx` (in
-  `ClientProfileScreen`/`CoachLiveControl`, untouched by this task) were
-  confirmed present on `HEAD` before my changes via
-  `git show HEAD:... | eslint --stdin`.
-- `npx vitest run src/components/coaching/dashboard/viewKeys.test.ts` → 2/2
-  pass (Task 1 test, unaffected).
-- Manual browser smoke test of `/coaching/dashboard` was **not completed** —
-  `next dev` in this sandbox hung indefinitely on the first request to that
-  route (and subsequently on `/` too), consistent with a sandboxed
-  networking/loopback issue (`uv_interface_addresses` errors were also seen
-  trying to bind the default dev host) rather than an application bug. I
-  relied on `tsc --noEmit`, eslint, and a careful line-by-line reread of the
-  final JSX/prop wiring instead.
+### Public interface
 
-## Concerns / follow-ups for later tasks
-1. **Clients nav badge lost its count.** The old sidebar showed the total
-   client count on "Clients". The new `navConfig.buildNavSections` expects
-   `clientsAtRisk` (danger-tone "at risk" count), which has no real data
-   source yet (`health.ts`/`attention.ts` land in a later task). Per the
-   plan's "prefer empty/— states over fake numbers" constraint, I passed
-   `clientsAtRisk: 0` (no badge shown) with a `TODO(Task 3)` comment rather
-   than reusing `clientCount` under the wrong semantic (that would've mislit
-   the danger-red badge for a plain roster count).
-2. `DashboardTopBarProps` gained one prop beyond the brief's prose list
-   (`onMenuClick?`) to preserve the pre-existing mobile hamburger/drawer UX;
-   it's optional and additive, shouldn't block later tasks.
-3. Padding/max-width wrapper around panel bodies was preserved as closely as
-   possible to the pre-existing behavior (`max-w-none` for `plans`/`brain`,
-   `max-w-6xl` otherwise) rather than adopting the `.dc.html` reference's
-   1360px max-width — that's a per-panel visual concern better suited to the
-   panel-specific tasks (3–8) than this shell task.
-4. Could not run a live browser smoke test in this environment (see above).
-   Recommend the next task (or a human) do a quick manual pass of
-   `/coaching/dashboard?view=programs` (legacy alias) and
-   `/coaching/dashboard?view=plans` (new key) in a normal dev environment.
+| Route | Method | Response | Notes |
+|-------|--------|----------|-------|
+| `/completed-workouts/rest-day` | POST | `CompletedWorkoutResponse` | 200 on success/idempotent return; 409 when `real_workout_exists`; no background tasks |
 
-## Review fix: duplicate Add client on mobile
+Handler placed after `/fitfo-score`, before `/{completed_workout_id}` (same static-before-dynamic pattern).
 
-**Problem:** `DashboardTopBar` "Add client" button was always visible. The
-Clients view body still has a mobile-only Add client button (`sm:hidden` in
-`CoachDashboard.tsx`), so both showed on mobile.
+### Behavior
 
-**Fix:** Added `hidden sm:inline-flex` on the top-bar button via
-`className={\`${dash.btnAccent} hidden sm:inline-flex\`}` — left
-`dash.btnAccent` unchanged globally (only used in this file).
+1. Authenticates via `require_profile_id`.
+2. Delegates to `rest_day_streak.log_rest_day(profile_id)`.
+3. Maps `RestDayError(code="real_workout_exists")` → HTTP 409.
+4. Other `RestDayError` → HTTP 400.
+5. `SupabaseNotConfiguredError` → HTTP 503; generic failures → HTTP 500.
+6. **No** `BackgroundTasks`: unlike `POST ""`, does not trigger friend streak-pass, community wins, or challenge refresh.
 
-**Verification:**
-- `cd apps/web && npx tsc --noEmit` → **exit 0**, no errors.
+## TDD evidence
+
+### RED — Step 1–2
+
+Added router tests verbatim from brief, then ran:
+
+```bash
+cd apps/api && .venv/bin/python -m pytest tests/test_rest_day_streak.py -k Router -v
+```
+
+Result (expected failure before route):
+
+```
+AttributeError: module 'app.routers.completed_workouts' has no attribute 'rest_day_streak'
+2 failed, 5 deselected
+```
+
+Exit code: 1.
+
+### GREEN — Step 3–4
+
+Implemented route verbatim from brief, then ran full suite:
+
+```bash
+cd apps/api && .venv/bin/python -m pytest tests/test_rest_day_streak.py -v
+```
+
+Result:
+
+```
+7 passed in 0.34s
+```
+
+Exit code: 0.
+
+## Self-review
+
+### Correctness
+
+- Route registration order prevents `/rest-day` being captured by `/{completed_workout_id}`.
+- Error mapping matches brief and Task 1 service contract.
+- Side-effect isolation confirmed: handler has no `BackgroundTasks` param and no `background_tasks.add_task` calls.
+
+### Concerns (minor)
+
+1. **201 vs 200** — Brief interfaces mention "201 on create, 200 on idempotent return", but Step 3 handler and tests use default 200 for both. Implemented exactly as Step 3/test specify; status-code split can be a follow-up if product wants it.
+2. **Router tests mock service** — No end-to-end TestClient test against real DB; consistent with Task 1 scope and brief's mock pattern.
+3. **Import placement in test file** — Router imports added after service tests (matches brief snippet); could move to top in a cleanup pass but not required.
+
+### Lint
+
+No new linter issues on touched files.
+
+## Files changed
+
+```
+apps/api/app/routers/completed_workouts.py   (+19 lines route + import)
+apps/api/tests/test_rest_day_streak.py       (+50 lines router tests)
+```
+
+## Commit
+
+```
+5ca77891 Expose POST /completed-workouts/rest-day without win side effects.
+```
+
+Not pushed (per instructions).

@@ -1,6 +1,15 @@
 import { normalizeEquipmentList, resolveActivePreset } from "./equipment";
 import type { OnboardingGoal, UserOnboarding } from "../types";
 
+export type RecentWorkingSetRow = {
+  exercise_id?: string;
+  exercise_name: string;
+  weight: string;
+  unit: "lb" | "kg";
+  set1_reps: string;
+  set2_reps: string;
+};
+
 export type IntakeFormPrefill = {
   primaryGoal: string;
   secondaryGoal: string;
@@ -15,9 +24,17 @@ export type IntakeFormPrefill = {
   sessionLength: string;
   currentSplit: string;
   currentSplits: string[];
+  /** Legacy yes/no — derived from splitChangePreference on submit. */
   keepCurrentSplit: string;
+  /** no_current_split | keep_exactly | improve_structure | replace_completely */
+  splitChangePreference: string;
   customSplitNotes: string;
+  consecutiveDaysOk: string;
+  dayTimeLimits: Record<string, string>;
+  mostReliableDays: string[];
   equipment: string[];
+  preferredExercises: string[];
+  dislikedExercises: string[];
   exercisesToAvoid: string[];
   height: string;
   currentWeight: string;
@@ -26,7 +43,12 @@ export type IntakeFormPrefill = {
   stress: string;
   soreness: string;
   painFlags: string[];
+  /** Legacy mild|moderate|severe — derived from 1–10 scores on submit. */
   painSeverity: Record<string, string>;
+  /** Per-area severity 1–10 as strings for TextInput. */
+  painSeverityScore: Record<string, string>;
+  painTriggers: Record<string, string[]>;
+  painTrend: Record<string, string>;
   painNotes: string;
   weakPoints: string[];
   cardioPreference: string;
@@ -36,9 +58,7 @@ export type IntakeFormPrefill = {
   trackingWillingness: string[];
   foodRestrictions: string;
   extraNotes: string;
-  // Body stat needed for the BMR term in the diet calc.
   sex: string;
-  // "The Fuel" nutrition intake — feeds the client's diet + coach Diet view.
   allergies: string[];
   allergyNotes: string;
   dietaryRestrictions: string[];
@@ -48,10 +68,43 @@ export type IntakeFormPrefill = {
   medicalNotes: string;
   supplements: string[];
   supplementNotes: string;
+  recentWorkingSets: RecentWorkingSetRow[];
 };
 
 export function intakeText(value: string | null | undefined): string {
   return (value ?? "").trim();
+}
+
+export function dedupeExerciseList(values: string[]): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of values) {
+    const token = raw.trim();
+    if (!token) continue;
+    const key = token.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(token);
+  }
+  return out;
+}
+
+export function scoreToPainSeverityBucket(score: number): "mild" | "moderate" | "severe" {
+  if (score <= 3) return "mild";
+  if (score <= 6) return "moderate";
+  return "severe";
+}
+
+export function mapSplitChangeToKeepCurrent(preference: string): string {
+  if (preference === "keep_exactly") return "yes";
+  if (
+    preference === "improve_structure" ||
+    preference === "replace_completely" ||
+    preference === "no_current_split"
+  ) {
+    return "no";
+  }
+  return "";
 }
 
 export const EMPTY_INTAKE_PREFILL: IntakeFormPrefill = {
@@ -69,8 +122,14 @@ export const EMPTY_INTAKE_PREFILL: IntakeFormPrefill = {
   currentSplit: "",
   currentSplits: [],
   keepCurrentSplit: "",
+  splitChangePreference: "",
   customSplitNotes: "",
+  consecutiveDaysOk: "",
+  dayTimeLimits: {},
+  mostReliableDays: [],
   equipment: [],
+  preferredExercises: [],
+  dislikedExercises: [],
   exercisesToAvoid: [],
   height: "",
   currentWeight: "",
@@ -80,6 +139,9 @@ export const EMPTY_INTAKE_PREFILL: IntakeFormPrefill = {
   soreness: "",
   painFlags: [],
   painSeverity: {},
+  painSeverityScore: {},
+  painTriggers: {},
+  painTrend: {},
   painNotes: "",
   weakPoints: [],
   cardioPreference: "",
@@ -99,6 +161,7 @@ export const EMPTY_INTAKE_PREFILL: IntakeFormPrefill = {
   medicalNotes: "",
   supplements: [],
   supplementNotes: "",
+  recentWorkingSets: [],
 };
 
 // "Limited time" is a schedule constraint, not a goal — session length covers
@@ -209,6 +272,7 @@ export function mapOnboardingToIntakePrefill(
   const secondaryGoal = secondaryCandidate !== primaryGoal ? secondaryCandidate : "";
   const goalDetail = buildGoalDetail(onboarding.goals);
   const equipment = mapOnboardingEquipmentToIntake(onboarding.available_equipment);
+  const hasSplit = Boolean(onboarding.training_split || onboarding.training_splits?.length);
 
   return {
     primaryGoal,
@@ -231,7 +295,8 @@ export function mapOnboardingToIntakePrefill(
           ? [onboarding.training_split]
           : [],
     customSplitNotes: onboarding.custom_split_notes?.trim() || "",
-    keepCurrentSplit: onboarding.training_split ? "yes" : "",
+    keepCurrentSplit: hasSplit ? "yes" : "",
+    splitChangePreference: hasSplit ? "keep_exactly" : "",
   };
 }
 
@@ -250,7 +315,9 @@ export function mergeIntakeFormPrefill<T extends IntakeFormPrefill>(
       const current = result[key];
       if (Array.isArray(value)) {
         if (value.length > 0 && (!Array.isArray(current) || current.length === 0)) {
-          assignable[key] = [...value];
+          assignable[key] = Array.isArray(value[0]) || typeof value[0] === "object"
+            ? value.map((row) => (typeof row === "object" && row ? { ...row } : row))
+            : [...value];
         }
         return;
       }
@@ -258,7 +325,7 @@ export function mergeIntakeFormPrefill<T extends IntakeFormPrefill>(
         const currentKeys =
           current && typeof current === "object" ? Object.keys(current as object) : [];
         if (Object.keys(value).length > 0 && currentKeys.length === 0) {
-          assignable[key] = { ...(value as Record<string, string>) };
+          assignable[key] = { ...(value as Record<string, unknown>) };
         }
         return;
       }
@@ -277,11 +344,16 @@ export function getFirstIncompleteIntakeStep(form: IntakeFormPrefill): number {
   if (!form.experienceLevel) {
     return 1;
   }
+  if (form.trainingDays.length === 0 || !form.sessionLength) {
+    return 2;
+  }
+  if (!form.splitChangePreference && !form.keepCurrentSplit) {
+    return 2;
+  }
   if (
-    form.trainingDays.length === 0 ||
-    !form.sessionLength ||
-    form.currentSplits.length === 0 ||
-    !form.keepCurrentSplit
+    form.splitChangePreference &&
+    form.splitChangePreference !== "no_current_split" &&
+    form.currentSplits.length === 0
   ) {
     return 2;
   }
