@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+from datetime import datetime, timezone
 from typing import Any, Dict, Mapping, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -79,13 +80,26 @@ def _first(result) -> Optional[Dict[str, Any]]:
     return data
 
 
-def _presale_trial_end(_coach: Dict[str, Any]) -> Optional[int]:
-    """Unix timestamp to defer first charge, or None for a live sale.
+def _presale_trial_end(coach: Dict[str, Any]) -> int:
+    """Unix timestamp stored on the $1 deposit session for the monthly sub.
 
-    Storefront presale is always on sale now — charge immediately. Card-hold /
-    launch-day trial reserves are no longer used for fitfo.app/<handle>.
+    Prefer ``launch_at`` when set. If missing or already past, return now — the
+    webhook clears past ``trial_end`` and bills the $100/mo sub immediately after
+    the deposit. Always returns a value so quiz/reserve checkouts (phone present)
+    use deposit mode instead of charging the full month in Checkout.
     """
-    return None
+    raw = coach.get("launch_at")
+    if raw:
+        try:
+            launch = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+            if launch.tzinfo is None:
+                launch = launch.replace(tzinfo=timezone.utc)
+            return int(launch.timestamp())
+        except ValueError:
+            _LOG.warning(
+                "coach %s has unparseable launch_at: %r", coach.get("id"), raw
+            )
+    return int(datetime.now(timezone.utc).timestamp())
 
 
 def _checkout_failure_detail(exc: Exception) -> str:
@@ -404,20 +418,17 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
             separators=(",", ":"),
         )[:500]
 
-    # Presale "reserve now, charged at launch": when the coach is in presale and
-    # has a future launch date, save the card now and let Stripe auto-charge on
-    # that date (subscription trial_end). The reservation grants no access until
-    # the launch-day charge lands — the webhook gates on metadata["reserve"].
-    trial_end = _presale_trial_end(coach)
+    # Quiz / reserve funnel (name + phone): charge $1 today, save the card, and
+    # create the monthly sub in the webhook. Checkout without a phone stays a
+    # normal full-price subscription session (legacy /account checkout).
+    trial_end: Optional[int] = None
     deposit_cents = 0
-    if trial_end is not None:
+    if len(cleaned_phone) >= 7:
+        trial_end = _presale_trial_end(coach)
         metadata["reserve"] = "true"
-        metadata["launch_at"] = str(coach.get("launch_at"))
+        if coach.get("launch_at"):
+            metadata["launch_at"] = str(coach.get("launch_at"))
         metadata["source"] = "storefront_reserve"
-        # Phone is required so we can upsert the lead after card save and ensure
-        # every signup has a launch subscription to charge.
-        if len(cleaned_phone) < 7:
-            raise HTTPException(status_code=422, detail="phone_required")
         deposit_cents = stripe_billing.presale_deposit_cents_for_handle(
             str(coach.get("handle") or "")
         )

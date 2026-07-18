@@ -2,6 +2,10 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { fetchStorefront, type CoachStorefront } from "@/lib/coachingApi";
+import {
+  coachingDuoFor,
+  normalizeStoredDuo,
+} from "../coachingDuos";
 import { WebinarLanding } from "./WebinarLanding";
 
 async function load(handle: string): Promise<CoachStorefront | null> {
@@ -82,21 +86,38 @@ export default async function CreatorWebinarPage({
   if (!store || !webinar?.enabled) notFound();
 
   const profile = store.public_profile;
-  const title = resolveLiveLandingTitle(webinar.title, store.brand_name);
+  const heroName =
+    (profile.display_name || store.brand_name || store.name || handle).trim() ||
+    handle;
+  const title = resolveLiveLandingTitle(webinar.title, heroName);
   const description = (webinar.description || "").trim()
-    ? resolveLiveLandingDescription(webinar.description, null, store.brand_name)
+    ? resolveLiveLandingDescription(webinar.description, null, heroName)
     : null;
+  const specialties = (profile.training_specialties || []).filter(Boolean);
+  const certifications = (profile.certifications || []).filter(Boolean);
+  const coachingDuo =
+    normalizeStoredDuo(store.coaching_duo, store.coach_id) ??
+    coachingDuoFor(handle);
 
   return (
     <WebinarLanding
       handle={store.handle}
       coachId={store.coach_id}
-      brandName={store.brand_name}
-      displayName={profile.display_name || store.name || undefined}
+      brandName={heroName}
+      displayName={
+        profile.display_name && profile.display_name !== heroName
+          ? profile.display_name
+          : store.name && store.name !== heroName
+            ? store.name
+            : undefined
+      }
       motto={profile.one_line_promise || profile.primary_result || undefined}
       bio={profile.bio || undefined}
-      profilePhotoUrl={profile.profile_photo_url}
+      specialties={specialties}
+      certification={certifications[0]}
+      profilePhotoUrl={profile.profile_photo_url || store.share_photo_url}
       socialLinks={profile.social_links || undefined}
+      coachingDuo={coachingDuo}
       title={title}
       description={description}
       startsAt={webinar.starts_at}

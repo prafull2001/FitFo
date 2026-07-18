@@ -264,9 +264,11 @@ def notify_live_reannounce(
         return
 
     coach_label = _coach_name(coach_id)
-    session_title = (title or "").strip() or "Community call"
+    session_title = (title or "").strip() or f"{coach_label}'s community"
     when = _format_scheduled_when(scheduled_start_at)
-    push_body = f"{coach_label} · {when}" if when else f"{coach_label} · {session_title}"
+    # Title names the community; body carries the relative time.
+    push_title = f"Call tonight · {session_title}"
+    push_body = when if when else coach_label
     data: Dict[str, Any] = {
         "type": "coaching_live",
         "kind": "coaching-live-scheduled",
@@ -280,7 +282,7 @@ def notify_live_reannounce(
         _fan_out_live_push(
             coach_id=coach_id,
             is_public=bool(is_public),
-            title="Call tonight",
+            title=push_title,
             body=push_body,
             data=data,
         )

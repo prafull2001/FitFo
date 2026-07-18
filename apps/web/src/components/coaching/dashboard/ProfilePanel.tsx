@@ -41,6 +41,7 @@ import {
   fetchCoachBilling,
   fetchCoachOnboarding,
   fetchMyPresale,
+  fetchStorefront,
   refreshCoachBillingConnect,
   saveCoachOnboarding,
   startCoachBillingConnect,
@@ -140,61 +141,29 @@ function payoutsRowValue(billing: CoachBillingStatus | null): string {
   return "Not connected · FitFo holds funds for you";
 }
 
-/** Subtle section tints — same structure, different temperature so the page scans. */
-const PROFILE_TONE = {
-  share: {
-    label: DASHBOARD.accentSoft,
-    bg: "rgba(255,90,20,0.07)",
-    border: "rgba(255,90,20,0.22)",
-    borderActive: "rgba(255,90,20,0.4)",
-    icon: DASHBOARD.accentSoft,
-  },
-  you: {
-    label: DASHBOARD.textSecondary,
-    bg: DASHBOARD.card,
-    border: DASHBOARD.borderStrong,
-    borderActive: DASHBOARD.borderStrong,
-    icon: DASHBOARD.textSecondary,
-  },
-  settings: {
-    label: "#7dd3fc",
-    bg: "rgba(56,189,248,0.05)",
-    border: "rgba(56,189,248,0.16)",
-    borderActive: "rgba(56,189,248,0.35)",
-    icon: "#7dd3fc",
-  },
-  storefront: {
-    label: "#6ee7b7",
-    bg: "rgba(52,211,153,0.05)",
-    border: "rgba(52,211,153,0.18)",
-    borderActive: "rgba(52,211,153,0.35)",
-    icon: "#6ee7b7",
-  },
+/** One quiet surface for the whole Profile column — accent only on actions. */
+const PROFILE_SURFACE = {
+  label: DASHBOARD.textFaint,
+  bg: DASHBOARD.card,
+  border: DASHBOARD.borderStrong,
+  icon: DASHBOARD.textSecondary,
 } as const;
 
-type ProfileTone = keyof typeof PROFILE_TONE;
-
-function ProfileSectionLabel({
-  children,
-  tone,
-}: {
-  children: ReactNode;
-  tone: ProfileTone;
-}) {
+function ProfileSectionLabel({ children }: { children: ReactNode }) {
   return (
     <p
       className="mb-2 px-0.5 text-[11px] font-bold uppercase tracking-[0.14em]"
-      style={{ color: PROFILE_TONE[tone].label }}
+      style={{ color: PROFILE_SURFACE.label }}
     >
       {children}
     </p>
   );
 }
 
-function profileSurfaceStyle(tone: ProfileTone) {
-  const t = PROFILE_TONE[tone];
-  return { borderColor: t.border, background: t.bg } as const;
-}
+const profileSurfaceStyle = {
+  borderColor: PROFILE_SURFACE.border,
+  background: PROFILE_SURFACE.bg,
+} as const;
 
 /** One settings item — full-width hit target, clear title + status. */
 function SettingsRow({
@@ -204,7 +173,6 @@ function SettingsRow({
   expanded,
   onToggle,
   children,
-  tone = "settings",
 }: {
   icon: LucideIcon;
   label: string;
@@ -212,15 +180,13 @@ function SettingsRow({
   expanded: boolean;
   onToggle: () => void;
   children?: ReactNode;
-  tone?: ProfileTone;
 }) {
-  const t = PROFILE_TONE[tone];
   return (
     <div
       className="overflow-hidden rounded-md border"
       style={{
-        borderColor: expanded ? t.borderActive : t.border,
-        background: t.bg,
+        borderColor: PROFILE_SURFACE.border,
+        background: PROFILE_SURFACE.bg,
       }}
     >
       <button
@@ -232,7 +198,7 @@ function SettingsRow({
           <Icon
             size={18}
             className="shrink-0"
-            style={{ color: expanded ? t.icon : DASHBOARD.textSecondary }}
+            style={{ color: PROFILE_SURFACE.icon }}
           />
           <div className="min-w-0">
             <p className="text-[15px] font-bold leading-tight" style={{ color: DASHBOARD.text }}>
@@ -248,7 +214,7 @@ function SettingsRow({
         </div>
         <span
           className="shrink-0 text-[13px] font-bold"
-          style={{ color: expanded ? t.icon : DASHBOARD.textSecondary }}
+          style={{ color: DASHBOARD.textSecondary }}
         >
           {expanded ? "Close" : "Edit"}
         </span>
@@ -256,7 +222,7 @@ function SettingsRow({
       {expanded && children ? (
         <div
           className="border-t px-4 py-5"
-          style={{ borderColor: t.border }}
+          style={{ borderColor: PROFILE_SURFACE.border }}
         >
           {children}
         </div>
@@ -504,21 +470,21 @@ export function ProfilePanel({
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_420px] xl:items-start">
       <div className="space-y-7">
         <section>
-          <ProfileSectionLabel tone="share">Share</ProfileSectionLabel>
-          <div className="rounded-md border" style={profileSurfaceStyle("share")}>
+          <ProfileSectionLabel>Share</ProfileSectionLabel>
+          <div className="rounded-md border" style={profileSurfaceStyle}>
             <CoachShareLink handle={coachField(coach.handle)} embedded />
           </div>
         </section>
 
         <section>
-          <ProfileSectionLabel tone="you">You</ProfileSectionLabel>
+          <ProfileSectionLabel>You</ProfileSectionLabel>
           <div
             className="flex flex-wrap items-center gap-3.5 rounded-md border px-4 py-4"
-            style={profileSurfaceStyle("you")}
+            style={profileSurfaceStyle}
           >
             <span
               className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-md text-base font-bold"
-              style={{ background: DASHBOARD.accent, color: "#000" }}
+              style={{ background: DASHBOARD.elevated, color: DASHBOARD.text }}
             >
               {photoUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -544,10 +510,9 @@ export function ProfilePanel({
         </section>
 
         <section>
-          <ProfileSectionLabel tone="settings">Settings</ProfileSectionLabel>
+          <ProfileSectionLabel>Settings</ProfileSectionLabel>
           <div className="flex flex-col gap-2.5">
           <SettingsRow
-            tone="settings"
             icon={Store}
             label="Coaching page"
             value={coachingPageValue}
@@ -686,7 +651,6 @@ export function ProfilePanel({
           </SettingsRow>
 
           <SettingsRow
-            tone="settings"
             icon={Wallet}
             label="Pricing"
             value={pricingValue}
@@ -710,7 +674,6 @@ export function ProfilePanel({
           </SettingsRow>
 
           <SettingsRow
-            tone="settings"
             icon={Landmark}
             label="Payouts"
             value={payoutsRowValue(billing)}
@@ -774,7 +737,6 @@ export function ProfilePanel({
           </SettingsRow>
 
           <SettingsRow
-            tone="settings"
             icon={Users}
             label="Community (2-on-1)"
             value={
@@ -796,7 +758,6 @@ export function ProfilePanel({
           </SettingsRow>
 
           <SettingsRow
-            tone="settings"
             icon={Lock}
             label="Password & security"
             value="Change your sign-in password"
@@ -854,11 +815,11 @@ export function ProfilePanel({
         </section>
 
         <section className="space-y-2.5">
-          <ProfileSectionLabel tone="storefront">Storefront</ProfileSectionLabel>
-          <div className="rounded-md border" style={profileSurfaceStyle("storefront")}>
+          <ProfileSectionLabel>Storefront</ProfileSectionLabel>
+          <div className="rounded-md border" style={profileSurfaceStyle}>
             <CoachPresaleSettings coachId={coach.id} onSaved={onSaved} embedded />
           </div>
-          <div className="rounded-md border" style={profileSurfaceStyle("storefront")}>
+          <div className="rounded-md border" style={profileSurfaceStyle}>
             <CoachWebinarSettings coach={coach} onSaved={onSaved} embedded />
           </div>
         </section>
@@ -1417,6 +1378,13 @@ function CoachWebinarSettings({
   const [copied, setCopied] = useState(false);
   const [savedFlash, setSavedFlash] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
+  /** Left brand panel on fitfo.app/<handle>/webinar — from storefront public profile. */
+  const [pageProfile, setPageProfile] = useState<{
+    name: string;
+    motto: string | null;
+    photoUrl: string | null;
+  } | null>(null);
+  const hydratedFromLiveRef = useRef(false);
 
   useEffect(() => {
     setEnabled(Boolean(coach.webinar_enabled));
@@ -1425,7 +1393,65 @@ function CoachWebinarSettings({
     setStartsAt(webinarDateTimeInputValue(coach.webinar_starts_at));
     setLocation(coach.webinar_location || "");
     setCtaLabel(coach.webinar_cta_label || "");
+    hydratedFromLiveRef.current = false;
   }, [coach]);
+
+  // Pull what fans actually see: left profile (photo/name/promise) + any live
+  // event fields (including announced-call date when webinar_starts_at is empty).
+  useEffect(() => {
+    const handle = (coach.handle || "").trim().replace(/^@/, "");
+    if (!handle || !enabled) {
+      setPageProfile(null);
+      return;
+    }
+    let cancelled = false;
+    void fetchStorefront(handle)
+      .then((store) => {
+        if (cancelled || !store) return;
+        const profile = store.public_profile || {};
+        setPageProfile({
+          name:
+            (profile.display_name || store.brand_name || store.name || handle).trim() ||
+            handle,
+          motto: (profile.one_line_promise || profile.primary_result || "").trim() || null,
+          photoUrl: profile.profile_photo_url || store.share_photo_url || null,
+        });
+        const live = store.webinar;
+        if (!live || hydratedFromLiveRef.current) return;
+        hydratedFromLiveRef.current = true;
+        // Prefill empty editor fields from the public page so Date & time matches
+        // what fans see (announced call fallback) instead of looking disconnected.
+        if (!(coach.webinar_title || "").trim() && (live.title || "").trim()) {
+          setTitle(String(live.title));
+        }
+        if (!(coach.webinar_description || "").trim() && (live.description || "").trim()) {
+          setDescription(String(live.description));
+        }
+        if (!(coach.webinar_starts_at || "").trim() && live.starts_at) {
+          setStartsAt(webinarDateTimeInputValue(live.starts_at));
+        }
+        if (!(coach.webinar_location || "").trim() && (live.location || "").trim()) {
+          setLocation(String(live.location));
+        }
+        if (!(coach.webinar_cta_label || "").trim() && (live.cta_label || "").trim()) {
+          setCtaLabel(String(live.cta_label));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setPageProfile(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    coach.handle,
+    coach.webinar_title,
+    coach.webinar_description,
+    coach.webinar_starts_at,
+    coach.webinar_location,
+    coach.webinar_cta_label,
+    enabled,
+  ]);
 
   const publicUrl = webinarPublicUrl(coach.handle);
   const displayUrl = publicUrl
@@ -1598,6 +1624,56 @@ function CoachWebinarSettings({
             <p className="text-[12.5px] font-medium" style={labelStyle}>
               2. What fans see on the page
             </p>
+
+            {pageProfile ? (
+              <div
+                className="flex items-center gap-3 rounded-md border px-3 py-3"
+                style={{ borderColor: DASHBOARD.border, background: DASHBOARD.elevated }}
+              >
+                {pageProfile.photoUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={pageProfile.photoUrl}
+                    alt=""
+                    className="h-12 w-12 shrink-0 rounded-full object-cover ring-1 ring-white/10"
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  <div
+                    className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-[13px] font-bold"
+                    style={{ background: DASHBOARD.card, color: DASHBOARD.accent }}
+                  >
+                    {initialsFrom(pageProfile.name)}
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <p
+                    className="text-[11px] font-bold uppercase tracking-[0.14em]"
+                    style={{ color: DASHBOARD.textMuted }}
+                  >
+                    Left profile (from your storefront)
+                  </p>
+                  <p
+                    className="mt-0.5 truncate text-[14px] font-semibold"
+                    style={{ color: DASHBOARD.text }}
+                  >
+                    {pageProfile.name}
+                  </p>
+                  {pageProfile.motto ? (
+                    <p
+                      className="mt-0.5 truncate text-[12.5px]"
+                      style={{ color: DASHBOARD.textSecondary }}
+                    >
+                      {pageProfile.motto}
+                    </p>
+                  ) : (
+                    <p className="mt-0.5 text-[12px]" style={{ color: DASHBOARD.textMuted }}>
+                      Set your promise on the sales page to show here.
+                    </p>
+                  )}
+                </div>
+              </div>
+            ) : null}
 
             <label className="block">
               <span className="text-[12.5px]" style={labelStyle}>
