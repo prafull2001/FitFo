@@ -22,6 +22,10 @@ import {
   type SocialLinks,
 } from "../coachBrand";
 import {
+  communityNameFor,
+  type CoachingDuo,
+} from "../coachingDuos";
+import {
   CountryPicker,
   countryByCode,
   isValidE164,
@@ -51,8 +55,11 @@ export type WebinarLandingProps = {
   displayName?: string;
   motto?: string;
   bio?: string;
+  specialties?: string[];
+  certification?: string;
   profilePhotoUrl?: string | null;
   socialLinks?: SocialLinks;
+  coachingDuo?: CoachingDuo | null;
   title: string;
   description?: string | null;
   startsAt?: string | null;
@@ -102,8 +109,11 @@ export function WebinarLanding({
   displayName,
   motto,
   bio,
+  specialties = [],
+  certification,
   profilePhotoUrl,
   socialLinks,
+  coachingDuo = null,
   title,
   description,
   startsAt,
@@ -123,6 +133,14 @@ export function WebinarLanding({
   const buttonLabel = (ctaLabel || "").trim() || "Save my spot";
   const firstName = (displayName || brandName).split(/\s+/)[0] || brandName;
   const country = countryByCode(countryCode);
+  const isDuo = Boolean(coachingDuo && coachingDuo.coaches.length >= 1);
+  const duoLayout = coachingDuo?.layout ?? "equal";
+  const duoPhotos = isDuo
+    ? coachingDuo!.coaches.map((c) => ({ name: c.name, photoUrl: c.photoUrl }))
+    : undefined;
+  const communityName =
+    isDuo && duoLayout === "equal" ? communityNameFor(coachingDuo!) : null;
+  const heroName = communityName ?? brandName;
 
   useEffect(() => {
     trackLandingPageOpened("creator_webinar", {
@@ -181,12 +199,16 @@ export function WebinarLanding({
     <main className="flex min-h-[100dvh] w-full flex-col bg-bg lg:min-h-screen lg:flex-row">
       <div className="hidden lg:contents">
         <CoachBrandPanel
-          brandName={brandName}
-          displayName={displayName}
+          brandName={heroName}
+          displayName={communityName ? undefined : displayName}
           motto={motto}
           bio={bio}
+          specialties={specialties}
+          certification={certification}
           profilePhotoUrl={profilePhotoUrl}
           socialLinks={socialLinks}
+          duoPhotos={duoPhotos}
+          duoLayout={duoLayout}
           badgeLabel="Live"
         />
       </div>

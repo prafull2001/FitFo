@@ -299,8 +299,9 @@ export function PresaleLanding({
   const followLabel = ig ? `Follow ${ig}` : followHref ? "Follow along" : null;
   const firstName = (displayName || brandName).trim().split(/\s+/)[0] || brandName;
   const launchWhen = launchAt ? formatLaunchDate(launchAt) : null;
-  // Presale landing is always a live sale — charge today, unlock after checkout.
-  const chargeNow = Boolean(cardReserve);
+  // Deposit reserves ($1 today) keep the early-access copy. chargeNow is only
+  // for a true full-price-today sale with no deposit.
+  const chargeNow = Boolean(cardReserve) && depositCents <= 0;
   const isDuo = Boolean(coachingDuo && coachingDuo.coaches.length >= 1);
   const duoLayout = coachingDuo?.layout ?? "equal";
   const duoPhotos = isDuo

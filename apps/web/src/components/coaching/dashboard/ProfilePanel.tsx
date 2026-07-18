@@ -41,6 +41,7 @@ import {
   fetchCoachBilling,
   fetchCoachOnboarding,
   fetchMyPresale,
+  fetchStorefront,
   refreshCoachBillingConnect,
   saveCoachOnboarding,
   startCoachBillingConnect,
@@ -1377,6 +1378,13 @@ function CoachWebinarSettings({
   const [copied, setCopied] = useState(false);
   const [savedFlash, setSavedFlash] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
+  /** Left brand panel on fitfo.app/<handle>/webinar — from storefront public profile. */
+  const [pageProfile, setPageProfile] = useState<{
+    name: string;
+    motto: string | null;
+    photoUrl: string | null;
+  } | null>(null);
+  const hydratedFromLiveRef = useRef(false);
 
   useEffect(() => {
     setEnabled(Boolean(coach.webinar_enabled));
@@ -1385,7 +1393,65 @@ function CoachWebinarSettings({
     setStartsAt(webinarDateTimeInputValue(coach.webinar_starts_at));
     setLocation(coach.webinar_location || "");
     setCtaLabel(coach.webinar_cta_label || "");
+    hydratedFromLiveRef.current = false;
   }, [coach]);
+
+  // Pull what fans actually see: left profile (photo/name/promise) + any live
+  // event fields (including announced-call date when webinar_starts_at is empty).
+  useEffect(() => {
+    const handle = (coach.handle || "").trim().replace(/^@/, "");
+    if (!handle || !enabled) {
+      setPageProfile(null);
+      return;
+    }
+    let cancelled = false;
+    void fetchStorefront(handle)
+      .then((store) => {
+        if (cancelled || !store) return;
+        const profile = store.public_profile || {};
+        setPageProfile({
+          name:
+            (profile.display_name || store.brand_name || store.name || handle).trim() ||
+            handle,
+          motto: (profile.one_line_promise || profile.primary_result || "").trim() || null,
+          photoUrl: profile.profile_photo_url || store.share_photo_url || null,
+        });
+        const live = store.webinar;
+        if (!live || hydratedFromLiveRef.current) return;
+        hydratedFromLiveRef.current = true;
+        // Prefill empty editor fields from the public page so Date & time matches
+        // what fans see (announced call fallback) instead of looking disconnected.
+        if (!(coach.webinar_title || "").trim() && (live.title || "").trim()) {
+          setTitle(String(live.title));
+        }
+        if (!(coach.webinar_description || "").trim() && (live.description || "").trim()) {
+          setDescription(String(live.description));
+        }
+        if (!(coach.webinar_starts_at || "").trim() && live.starts_at) {
+          setStartsAt(webinarDateTimeInputValue(live.starts_at));
+        }
+        if (!(coach.webinar_location || "").trim() && (live.location || "").trim()) {
+          setLocation(String(live.location));
+        }
+        if (!(coach.webinar_cta_label || "").trim() && (live.cta_label || "").trim()) {
+          setCtaLabel(String(live.cta_label));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setPageProfile(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    coach.handle,
+    coach.webinar_title,
+    coach.webinar_description,
+    coach.webinar_starts_at,
+    coach.webinar_location,
+    coach.webinar_cta_label,
+    enabled,
+  ]);
 
   const publicUrl = webinarPublicUrl(coach.handle);
   const displayUrl = publicUrl
@@ -1558,6 +1624,56 @@ function CoachWebinarSettings({
             <p className="text-[12.5px] font-medium" style={labelStyle}>
               2. What fans see on the page
             </p>
+
+            {pageProfile ? (
+              <div
+                className="flex items-center gap-3 rounded-md border px-3 py-3"
+                style={{ borderColor: DASHBOARD.border, background: DASHBOARD.elevated }}
+              >
+                {pageProfile.photoUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={pageProfile.photoUrl}
+                    alt=""
+                    className="h-12 w-12 shrink-0 rounded-full object-cover ring-1 ring-white/10"
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  <div
+                    className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-[13px] font-bold"
+                    style={{ background: DASHBOARD.card, color: DASHBOARD.accent }}
+                  >
+                    {initialsFrom(pageProfile.name)}
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <p
+                    className="text-[11px] font-bold uppercase tracking-[0.14em]"
+                    style={{ color: DASHBOARD.textMuted }}
+                  >
+                    Left profile (from your storefront)
+                  </p>
+                  <p
+                    className="mt-0.5 truncate text-[14px] font-semibold"
+                    style={{ color: DASHBOARD.text }}
+                  >
+                    {pageProfile.name}
+                  </p>
+                  {pageProfile.motto ? (
+                    <p
+                      className="mt-0.5 truncate text-[12.5px]"
+                      style={{ color: DASHBOARD.textSecondary }}
+                    >
+                      {pageProfile.motto}
+                    </p>
+                  ) : (
+                    <p className="mt-0.5 text-[12px]" style={{ color: DASHBOARD.textMuted }}>
+                      Set your promise on the sales page to show here.
+                    </p>
+                  )}
+                </div>
+              </div>
+            ) : null}
 
             <label className="block">
               <span className="text-[12.5px]" style={labelStyle}>

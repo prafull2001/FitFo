@@ -6,7 +6,6 @@ import { TrackLandingPageOpened } from "@/components/analytics/TrackLandingPageO
 import { CaptureReferralParam } from "@/components/coaching/CaptureReferralParam";
 import { CoachingStickyBuy } from "./CoachingStickyBuy";
 import { PresaleLanding } from "./PresaleLanding";
-import { StorefrontLanding } from "./StorefrontLanding";
 import { bundledCreatorsFor } from "./creatorBundles";
 import {
   coachingDuoFor,
@@ -122,14 +121,12 @@ export default async function CoachStorefrontPage({
     normalizeStoredDuo(store.coaching_duo, store.coach_id) ??
     coachingDuoFor(handle);
   const vsl = resolveVslProps(handle, profile.vsl_video_url);
-  // In presale mode we collect interest (phone) instead of charging.
-  const canBuy = coachingPriceCents > 0 && !isPresale;
-
-  // Presale landing is always on sale: checkout charges today. Falls back to
-  // the phone-only waitlist only when checkout/price isn't ready yet.
   const launchAt = store.launch_at;
+  // Live + presale both use the quiz → name/phone/email → checkout funnel
+  // (PresaleLanding cardReserve). Direct "Get coaching" storefront is retired
+  // so every paid signup captures lead answers the same way.
   const reserveReady =
-    isPresale && store.checkout_enabled && coachingPriceCents > 0;
+    store.checkout_enabled && coachingPriceCents > 0;
   if (reserveReady) {
     return (
       <>
@@ -167,7 +164,7 @@ export default async function CoachStorefrontPage({
     );
   }
 
-  // Pre-launch: a dedicated, fully-branded split-screen waitlist experience.
+  // Pre-launch waitlist when checkout/price isn't ready yet.
   if (isPresale) {
     return (
       <>
@@ -188,43 +185,6 @@ export default async function CoachStorefrontPage({
           bundledCreators={bundledCreatorsFor(handle)}
           coachingDuo={coachingDuo}
           launchAt={store.launch_at}
-          vslVideoUrl={vsl.vslVideoUrl}
-          vslPoster={vsl.vslPoster}
-          vslTitle={vsl.vslTitle}
-          vslDurationLabel={vsl.vslDurationLabel}
-          vslCaption={vsl.vslCaption}
-          vslAspectRatio={vsl.vslAspectRatio}
-        />
-      </>
-    );
-  }
-
-  // Live: the branded split-screen "now enrolling" sales page.
-  if (canBuy) {
-    return (
-      <>
-        <CaptureReferralParam />
-        <TrackLandingPageOpened
-          page="creator_storefront"
-          props={{ handle, coach_id: store.coach_id, card_reserve: true }}
-        />
-        <StorefrontLanding
-          handle={handle}
-          coachId={store.coach_id}
-          brandName={store.brand_name}
-          displayName={displayName}
-          motto={profile.one_line_promise || promise}
-          bio={profile.bio}
-          specialties={specialties}
-          certification={certifications[0]}
-          profilePhotoUrl={profile.profile_photo_url}
-          priceCents={coachingPriceCents}
-          currency={coachingCurrency}
-          checkoutEnabled={store.checkout_enabled}
-          socialLinks={profile.social_links || {}}
-          bestFor={bestFor}
-          primaryResult={profile.primary_result}
-          coachingDuo={coachingDuo}
           vslVideoUrl={vsl.vslVideoUrl}
           vslPoster={vsl.vslPoster}
           vslTitle={vsl.vslTitle}
