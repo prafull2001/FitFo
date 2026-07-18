@@ -329,6 +329,61 @@ def resolve_user_id(*, user_id: Optional[str] = None, username: Optional[str] = 
     return resolved
 
 
+def _notify_pro_granted(
+    user_id: str,
+    *,
+    kind: str,
+    days: Optional[int] = None,
+) -> Dict[str, bool]:
+    """Best-effort push (+ email) so the athlete knows they got Pro."""
+    pushed = False
+    emailed = False
+    if kind == "pass":
+        title = "You have FitFo Pro"
+        body = "FitFo Pro is unlocked on your account. Open the app to use everything."
+    else:
+        n = int(days or 0) or 30
+        title = "You have FitFo Pro"
+        body = (
+            f"You've been given {n} day{'s' if n != 1 else ''} of FitFo Pro. "
+            "Open the app to enjoy it."
+        )
+
+    try:
+        from app.services import expo_push
+
+        tokens = supabase_db.list_expo_push_tokens_for_user_delivery(user_id)
+        if tokens:
+            expo_push.send_push(
+                expo_push_tokens=tokens,
+                title=title,
+                body=body,
+                data={"type": "fitfo_pro_granted", "kind": kind},
+                log_label=f"pro-grant:{user_id}",
+            )
+            pushed = True
+    except Exception as exc:  # noqa: BLE001
+        _LOG.info("pro grant push skipped user=%s: %s", user_id, exc)
+
+    try:
+        from app.services.email_send import send_email
+
+        profile = _load_profile(user_id)
+        to = str(profile.get("email") or "").strip()
+        if to and "@" in to:
+            send_email(
+                to=to,
+                subject=title,
+                text=body,
+                html=f"<p>{body}</p>",
+            )
+            emailed = True
+    except Exception as exc:  # noqa: BLE001
+        _LOG.info("pro grant email skipped user=%s: %s", user_id, exc)
+
+    return {"pushed": pushed, "emailed": emailed}
+
+
 def grant_pro(
     *,
     user_id: Optional[str] = None,
@@ -340,6 +395,7 @@ def grant_pro(
 
     ``kind="pass"`` (default) stamps a permanent creator pass.
     ``kind="bonus"`` extends timed Pro for ``days``.
+    Notifies the user (push + email when available) after a new grant.
     """
     resolved_id = resolve_user_id(user_id=user_id, username=username)
     profile = _load_profile(resolved_id)
@@ -352,16 +408,23 @@ def grant_pro(
             overview["granted_kind"] = "pass"
             overview["already_had_pass"] = True
             overview["username"] = handle or None
+            overview["notified"] = False
             return overview
         supabase_db.redeem_creator_pass(resolved_id, code="ADMIN_GRANT")
+        notify = _notify_pro_granted(resolved_id, kind="pass")
         overview = get_subscription_overview(resolved_id)
         overview["granted_kind"] = "pass"
         overview["already_had_pass"] = False
         overview["username"] = handle or None
+        overview["notified"] = bool(notify.get("pushed") or notify.get("emailed"))
+        overview["notify"] = notify
         return overview
 
     if mode != "bonus":
         raise AdminSubscriptionError("invalid_kind", "kind must be 'pass' or 'bonus'")
     overview = grant_pro_entitlement(user_id=resolved_id, days=days)
+    notify = _notify_pro_granted(resolved_id, kind="bonus", days=days)
     overview["username"] = handle or None
+    overview["notified"] = bool(notify.get("pushed") or notify.get("emailed"))
+    overview["notify"] = notify
     return overview

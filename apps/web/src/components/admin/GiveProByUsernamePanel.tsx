@@ -12,8 +12,19 @@ type GrantProResult = {
   granted_kind?: string;
   granted_days?: number;
   already_had_pass?: boolean;
+  notified?: boolean;
+  notify?: { pushed?: boolean; emailed?: boolean };
   pro_access?: { has_fitfo_pro_access?: boolean; has_creator_pass?: boolean };
 };
+
+function notifySuffix(data: GrantProResult): string {
+  if (!data.notified) return "";
+  const parts: string[] = [];
+  if (data.notify?.pushed) parts.push("push");
+  if (data.notify?.emailed) parts.push("email");
+  if (!parts.length) return " They were notified.";
+  return ` Notified via ${parts.join(" + ")}.`;
+}
 
 async function grantPro(body: {
   username?: string;
@@ -70,10 +81,12 @@ export function GiveProByUsernamePanel({
         setSuccess(
           data.already_had_pass
             ? `@${handle} already has permanent FitFo Pro.`
-            : `Gave permanent FitFo Pro to @${handle}.`,
+            : `Gave permanent FitFo Pro to @${handle}.${notifySuffix(data)}`,
         );
       } else {
-        setSuccess(`Granted ${data.granted_days ?? days} days of Pro to @${handle}.`);
+        setSuccess(
+          `Granted ${data.granted_days ?? days} days of Pro to @${handle}.${notifySuffix(data)}`,
+        );
       }
       setUsername("");
       onGranted?.();
