@@ -21,8 +21,10 @@ import {
 import {
   AccountRecoveryPanel,
   type AuthSummary,
+  type LoginCredential,
   type UsernameAlias,
 } from "@/components/admin/AccountRecoveryPanel";
+import { SignInMethodsPanel } from "@/components/admin/SignInMethodsPanel";
 import { MergeAccountsPanel } from "@/components/admin/MergeAccountsPanel";
 import { SubscriptionAccessPanel } from "@/components/admin/SubscriptionAccessPanel";
 import { StreakRestorePanel } from "@/components/admin/StreakRestorePanel";
@@ -135,6 +137,8 @@ interface DetailUser extends AdminUser {
   profile: Profile & Record<string, unknown>;
   auth?: AuthSummary;
   username_aliases?: UsernameAlias[];
+  login_credentials?: LoginCredential[];
+  credentials_limit?: number;
   subscription_fetch_error?: string | null;
   recent_workouts: {
     id: string;
@@ -1480,6 +1484,26 @@ function UserDetail({
 
       {tab === "account" ? (
         <div className="space-y-4">
+          <section className="rounded-lg border border-border bg-surface p-5">
+            <h3 className="text-xs font-bold uppercase tracking-[0.2em] text-primary">
+              Sign-in methods
+            </h3>
+            <p className="mt-1 text-sm text-text-muted">
+              Every way this account can log in — phone, Apple, Google, password,
+              aliases, and extra login emails.
+            </p>
+            <div className="mt-4">
+              <SignInMethodsPanel
+                userId={p.id}
+                profile={p}
+                auth={detail.auth}
+                usernameAliases={detail.username_aliases}
+                loginCredentials={detail.login_credentials}
+                credentialsLimit={detail.credentials_limit}
+                onUpdated={onRecoveryUpdated}
+              />
+            </div>
+          </section>
           <section className="rounded-lg border border-border bg-surface p-5">
             <h3 className="text-xs font-bold uppercase tracking-[0.2em] text-primary">
               Login recovery

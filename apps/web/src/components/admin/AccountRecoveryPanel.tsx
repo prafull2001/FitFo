@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { KeyRound, Loader2, Mail, Sparkles } from "lucide-react";
+import { Copy, KeyRound, Loader2, Mail, Sparkles } from "lucide-react";
 
 export interface AuthSummary {
   has_password: boolean;
@@ -66,7 +66,45 @@ function clearStoredTempAccess(userId: string) {
   sessionStorage.removeItem(tempAccessStorageKey(userId));
 }
 
-async function recoveryApi<T>(
+async function copyText(text: string): Promise<boolean> {
+  if (typeof document !== "undefined") {
+    const textArea = document.createElement("textarea");
+    textArea.value = text;
+    textArea.style.position = "fixed";
+    textArea.style.left = "-9999px";
+    document.body.appendChild(textArea);
+    textArea.focus();
+    textArea.select();
+    try {
+      if (document.execCommand("copy")) {
+        document.body.removeChild(textArea);
+        return true;
+      }
+    } catch {
+      // fall through to clipboard API
+    } finally {
+      document.body.removeChild(textArea);
+    }
+  }
+  if (!navigator.clipboard?.writeText) return false;
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function tempCredentialsMessage(alias: string, password: string): string {
+  return [
+    "Yo, here's a temporary login credentials. I would recommend linking an email to your account in the app's settings.",
+    "",
+    `Username: @${alias}`,
+    `Password: ${password}`,
+  ].join("\n");
+}
+
+export async function recoveryApi<T>(
   path: string,
   userId: string,
   init?: RequestInit,
@@ -98,7 +136,9 @@ export function AccountRecoveryPanel({
 }) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [busy, setBusy] = useState<"temp" | "email" | "password" | null>(null);
+  const [busy, setBusy] = useState<"temp" | "email" | "password" | "copy-email" | null>(
+    null,
+  );
   const [tempAccess, setTempAccess] = useState<TempAccess | null>(null);
   const [newPassword, setNewPassword] = useState("");
 
@@ -176,6 +216,30 @@ export function AccountRecoveryPanel({
     }
   };
 
+  const copyAndEmailTempCredentials = async () => {
+    if (!tempAccess) return;
+    setBusy("copy-email");
+    setError(null);
+    setNotice(null);
+    const message = tempCredentialsMessage(tempAccess.alias, tempAccess.password);
+    const copied = await copyText(message);
+    const subject = "FitFo temporary login";
+    const mailto = profile.email
+      ? `mailto:${encodeURIComponent(profile.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(message)}`
+      : `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(message)}`;
+    window.open(mailto, "_blank", "noopener,noreferrer");
+    setNotice(
+      copied
+        ? profile.email
+          ? "Message copied. Email draft opened — review and send."
+          : "Message copied. Email draft opened — add the recipient and send."
+        : profile.email
+          ? "Email draft opened. Copy failed, so paste the credentials manually."
+          : "Email draft opened. Copy failed — paste the credentials manually and add a recipient.",
+    );
+    setBusy(null);
+  };
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap gap-2">
@@ -247,16 +311,31 @@ export function AccountRecoveryPanel({
           {profile.email ? (
             <p className="mt-1 font-mono text-xs text-text-muted">or {profile.email}</p>
           ) : null}
-          <button
-            type="button"
-            onClick={() => {
-              setTempAccess(null);
-              clearStoredTempAccess(userId);
-            }}
-            className="mt-2 text-xs text-text-muted hover:text-text-primary"
-          >
-            Dismiss
-          </button>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => void copyAndEmailTempCredentials()}
+              disabled={busy !== null}
+              className="inline-flex h-8 items-center gap-2 rounded-lg bg-primary px-3 text-xs font-semibold text-black disabled:opacity-60"
+            >
+              {busy === "copy-email" ? (
+                <Loader2 size={12} className="animate-spin" />
+              ) : (
+                <Copy size={12} />
+              )}
+              Copy &amp; email
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setTempAccess(null);
+                clearStoredTempAccess(userId);
+              }}
+              className="inline-flex h-8 items-center rounded-lg border border-border-soft px-3 text-xs font-semibold text-text-muted hover:text-text-primary"
+            >
+              Dismiss
+            </button>
+          </div>
         </div>
       ) : null}
     </div>
