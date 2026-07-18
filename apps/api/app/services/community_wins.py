@@ -258,7 +258,11 @@ def _duration_min(workout: Dict[str, Any]) -> Optional[int]:
         sec = (end - start).total_seconds()
         if sec <= 0:
             return None
-        return max(1, int(round(sec / 60)))
+        minutes = max(1, int(round(sec / 60)))
+        # Guard abandoned sessions left open for days (e.g. 3369m on a feed card).
+        if minutes > 300:
+            return None
+        return minutes
     except (TypeError, ValueError):
         return None
 

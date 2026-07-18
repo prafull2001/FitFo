@@ -34,6 +34,7 @@ import {
 } from "../lib/community";
 import {
   formatPrImprovement,
+  resolvePrChip,
   splitWinsFeedWithTopPrs,
 } from "../lib/communityTopPrs";
 import { F } from "../lib/fonts";
@@ -442,9 +443,17 @@ function PostCard({
     ).finally(() => setStarting(false));
   };
 
+  const durationMin =
+    w?.duration_min != null &&
+    Number.isFinite(w.duration_min) &&
+    w.duration_min > 0 &&
+    w.duration_min <= 300
+      ? Math.round(w.duration_min)
+      : null;
+  const prChip = resolvePrChip(post);
   const stats = [
-    w?.duration_min != null
-      ? { label: "Duration", value: `${w.duration_min}m` }
+    durationMin != null
+      ? { label: "Duration", value: `${durationMin}m` }
       : null,
     w?.volume != null
       ? { label: "Volume", value: `${w.volume.toLocaleString()} lb` }
@@ -519,13 +528,13 @@ function PostCard({
         </View>
       ) : null}
 
-          {w.pr ? (
+          {prChip ? (
             <View style={styles.workoutPrRow}>
               <View style={styles.workoutPrBadge}>
                 <Text style={styles.workoutPrBadgeText}>PR</Text>
               </View>
               <Text style={styles.workoutPrText} numberOfLines={1}>
-                {w.pr.replace(/\u00d7/g, "x")}
+                {prChip}
               </Text>
             </View>
           ) : null}
@@ -659,7 +668,7 @@ function TopPrRow({
   ) => void | Promise<void>;
 }) {
   const w = post.workout_summary;
-  const prText = (w?.pr || "").replace(/\u00d7/g, "x");
+  const prText = resolvePrChip(post) || "Personal record";
   const preferKg = /\d(?:\.\d+)?\s*kg\b/i.test(prText);
   const improvement = formatPrImprovement(post, { preferKg });
   const workoutId = (w?.completed_workout_id || "").trim() || null;
@@ -689,7 +698,7 @@ function TopPrRow({
           ) : null}
         </Text>
         <Text style={styles.topPrLift} numberOfLines={1}>
-          {prText || "Personal record"}
+          {prText}
         </Text>
       </View>
       {canStart ? (

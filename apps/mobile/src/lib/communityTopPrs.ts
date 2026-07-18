@@ -3,13 +3,15 @@
  * Kept free of RN / API imports so unit tests stay lightweight.
  *
  * Ranked by how much the athlete improved (weight added over their prior max),
- * not by absolute load.
+ * not by absolute load. Legacy posts without a stored delta still appear so
+ * the strip doesn't go blank — they rank below any known improvements.
  */
 
 export type RankablePrPost = {
   id: string;
   kind: string;
   created_at: string;
+  body?: string | null;
   workout_summary?: {
     pr?: string | null;
     volume?: number | null;
@@ -22,8 +24,33 @@ export type RankablePrPost = {
 
 const KG_TO_LB = 2.20462262;
 
+/** Resolve a displayable PR chip (summary.pr, or parse from post body). */
+export function resolvePrChip(post: RankablePrPost): string | null {
+  const fromSummary = post.workout_summary?.pr?.trim();
+  if (fromSummary) {
+    return fromSummary.replace(/\u00d7/g, "x");
+  }
+  const body = (post.body || "").trim();
+  if (!body) return null;
+  // "New PR: Bench 225 lb x 3"
+  const newPr = body.match(/^New PR:\s*(.+)$/im);
+  if (newPr?.[1]?.trim()) {
+    return newPr[1].trim().replace(/\u00d7/g, "x");
+  }
+  // Multi-PR body: "• Bench: 225 lb x 3"
+  const bullet = body.match(/^[•\-]\s*(.+)$/m);
+  if (bullet?.[1]?.trim()) {
+    return bullet[1].trim().replace(/\u00d7/g, "x");
+  }
+  return null;
+}
+
 export function isCommunityPrPost(post: RankablePrPost): boolean {
-  return post.kind === "pr" || Boolean(post.workout_summary?.pr?.trim());
+  return (
+    post.kind === "pr" ||
+    Boolean(post.workout_summary?.pr?.trim()) ||
+    Boolean(resolvePrChip(post))
+  );
 }
 
 /** Parse weight/reps from a Wins PR chip like "Sldls 135 lb x 6". */
@@ -74,8 +101,15 @@ function prPostScore(post: RankablePrPost): number {
   const deltaLbs = prImprovementLbs(post);
   const pct = prImprovementPct(post);
   const created = Date.parse(post.created_at) || 0;
-  // Primary: pounds improved; then % jump (lighter athletes); then recency.
-  return deltaLbs * 1_000_000 + pct * 1_000 + created / 1e12;
+  // Known improvements always outrank legacy posts (delta=0).
+  // Among legacy, prefer a readable PR chip, then recency — never raw load.
+  const hasChip = resolvePrChip(post) ? 1 : 0;
+  return (
+    deltaLbs * 1_000_000_000 +
+    pct * 1_000_000 +
+    hasChip * 1_000 +
+    created / 1e12
+  );
 }
 
 /** Rank PR wins by improvement size, not absolute weight. */
@@ -83,9 +117,17 @@ export function rankTopPrPosts<T extends RankablePrPost>(
   posts: T[],
   limit = 3,
 ): T[] {
-  // Only posts with a known jump over prior max — never rank by raw load.
-  return posts
-    .filter((post) => isCommunityPrPost(post) && prImprovementLbs(post) > 0)
+  const withImprovement = posts.filter(
+    (post) => isCommunityPrPost(post) && prImprovementLbs(post) > 0,
+  );
+  const pool =
+    withImprovement.length > 0
+      ? withImprovement
+      : posts.filter(
+          (post) => isCommunityPrPost(post) && Boolean(resolvePrChip(post)),
+        );
+
+  return pool
     .slice()
     .sort((a, b) => {
       const diff = prPostScore(b) - prPostScore(a);
