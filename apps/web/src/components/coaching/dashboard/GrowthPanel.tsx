@@ -30,7 +30,7 @@ function storefrontBuyUrl(handle: string | null | undefined): string {
   return clean ? `${origin}/${clean}` : origin;
 }
 
-/** Prefill SMS — buy-now storefront link for Growth outreach. */
+/** Prefill SMS — card didn't save; buy/re-save link for Growth outreach. */
 function buyNowSmsBody(
   name: string | null | undefined,
   coachName: string,
@@ -39,14 +39,11 @@ function buyNowSmsBody(
 ): string {
   const first = firstName(name).toLowerCase() || "there";
   const label = coachName.trim() || "my";
-  if (repairUrl?.trim()) {
-    return (
-      `hey ${first} — your spot with ${label} didn't fully save. ` +
-      `lock it in now here: ${repairUrl.trim()}`
-    );
-  }
-  const url = storefrontBuyUrl(handle);
-  return `hey ${first}, ${label}'s coaching is live — buy now: ${url}`;
+  const url = (repairUrl || "").trim() || storefrontBuyUrl(handle);
+  return (
+    `hey ${first} — your card didn't go down for ${label}'s coaching. ` +
+    `tap here to lock your spot now: ${url}`
+  );
 }
 
 function leadLabel(l: CohortLead): string {
