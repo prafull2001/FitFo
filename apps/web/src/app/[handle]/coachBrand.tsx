@@ -524,7 +524,7 @@ export function CoachRightPanel({
 
   return (
     <section className={`flex flex-1 flex-col ${padCls} ${heightCls} ${justifyCls}`}>
-      <div className={`mx-auto w-full max-w-md ${fitViewport ? "my-auto lg:my-0" : ""}`}>
+      <div className={`mx-auto w-full max-w-md ${fitViewport ? "my-auto" : ""}`}>
         {children}
         <CoachLegalLinks compact={fitViewport} />
       </div>

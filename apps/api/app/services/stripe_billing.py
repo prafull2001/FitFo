@@ -229,17 +229,17 @@ def create_connect_account(*, email: str, coach_id: str, country: str = "US") ->
     return acct.id
 
 
-def create_account_link(*, account_id: str, handle: Optional[str]) -> str:
+def create_account_link(*, account_id: str, handle: Optional[str] = None) -> str:
     """Hosted Connect onboarding URL the coach completes to enable charges."""
     stripe = _stripe()
     base = public_web_url()
-    # Coaches land back on their coaching settings either way; the UI re-checks
-    # account status on return (refresh -> link expired/incomplete).
-    return_path = "/coaching/settings/billing"
+    # Land back on Profile → Payouts; UI re-checks status on return/refresh.
+    _ = handle
+    return_path = "/coaching/dashboard?view=profile&section=payouts"
     link = stripe.AccountLink.create(
         account=account_id,
-        refresh_url=f"{base}{return_path}?stripe=refresh",
-        return_url=f"{base}{return_path}?stripe=return",
+        refresh_url=f"{base}{return_path}&stripe=refresh",
+        return_url=f"{base}{return_path}&stripe=return",
         type="account_onboarding",
     )
     return link.url
@@ -382,13 +382,11 @@ def create_checkout_session(
 ) -> Dict[str, str]:
     """Create a Checkout Session on FitFo's OWN (platform) Stripe account.
 
-    All funds land in the FitFo balance; coaches are paid out separately later.
-    Pricing is built inline from the offer, so no per-coach Price object is
-    needed and the coach does not have to connect Stripe for checkout to work:
-      - subscription : recurring `mode=subscription`
-      - one_time     : `mode=payment`
-      - payment_plan : `mode=subscription` tagged with installment_count
-      - application  : gated upstream (never reaches checkout)
+    ALL funds land in the FitFo balance — never a Connect destination charge.
+    That is deliberate: the 5-day escrow model (coaching_payouts) requires the
+    coach pool to sit on the platform balance so refunds inside the window can
+    cancel pending transfers instead of clawing money back from coach accounts.
+    Coaches are paid via separate stripe.Transfer calls after escrow releases.
 
     When embedded=True (default), uses ui_mode=embedded and returns client_secret
     so the buyer pays inside FitFo's own UI. When embedded=False, returns a

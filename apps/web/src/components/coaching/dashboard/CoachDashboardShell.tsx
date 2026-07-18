@@ -17,6 +17,7 @@ export type CoachDashboardShellProps = {
   search: string;
   onSearchChange: (v: string) => void;
   onAddClient: () => void;
+  onGenerateAccessCode?: () => void;
   notifications: ReactNode;
   profileMenu: ReactNode;
   onOpenProfileMenu: () => void;
@@ -33,6 +34,7 @@ export function CoachDashboardShell({
   search,
   onSearchChange,
   onAddClient,
+  onGenerateAccessCode,
   notifications,
   profileMenu,
   onOpenProfileMenu,
@@ -83,6 +85,7 @@ export function CoachDashboardShell({
           search={search}
           onSearchChange={onSearchChange}
           onAddClient={onAddClient}
+          onGenerateAccessCode={onGenerateAccessCode}
           notifications={notifications}
           coachName={coachName}
           coachPhotoUrl={coachPhotoUrl}

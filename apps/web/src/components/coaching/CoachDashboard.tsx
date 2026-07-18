@@ -30,6 +30,7 @@ import { ImportClientsWizard } from "./ImportClientsWizard";
 import { CoachLoginScreen } from "./CoachLoginScreen";
 import { findRosterClientMatch, applyWelcomeSentToClients } from "@/lib/coachPersonalWelcome";
 import { normalizeClientDisplayName } from "@/lib/clientDisplayName";
+import { formatPresaleAudienceQuizRows } from "@/lib/presaleAudienceQuiz";
 import { ClientNurturePanel } from "./ClientNurturePanel";
 import { ClientOutreachPanel } from "./ClientOutreachPanel";
 
@@ -209,6 +210,11 @@ export function CoachDashboard() {
   }, [creatorBrainCoachId, overview?.stats?.creator_brain_enabled, overview?.stats?.launch]);
   const [justOnboarded, setJustOnboarded] = useState(false);
   const [showAddClient, setShowAddClient] = useState(false);
+  const [addClientMethod, setAddClientMethod] = useState<"hub" | "code">("hub");
+  const openAddClient = useCallback((method: "hub" | "code" = "hub") => {
+    setAddClientMethod(method);
+    setShowAddClient(true);
+  }, []);
   const [showImportClients, setShowImportClients] = useState(false);
   const [programClientId, setProgramClientId] = useState<string | null>(null);
   const [programReviewClientId, setProgramReviewClientId] = useState<string | null>(null);
@@ -941,7 +947,8 @@ export function CoachDashboard() {
       onNavigate={navigateDashboard}
       search={search}
       onSearchChange={setSearch}
-      onAddClient={() => setShowAddClient(true)}
+      onAddClient={() => openAddClient("hub")}
+      onGenerateAccessCode={() => openAddClient("code")}
       notifications={notificationsNode}
       profileMenu={profileMenuNode}
       onOpenProfileMenu={() => setProfileMenuOpen(true)}
@@ -1088,10 +1095,17 @@ export function CoachDashboard() {
               clients={rosterForPrograms}
               onSent={() => void load("refresh")}
             />
-            <div className="flex justify-end sm:hidden">
+            <div className="flex justify-end gap-2 sm:hidden">
               <button
                 type="button"
-                onClick={() => setShowAddClient(true)}
+                onClick={() => openAddClient("code")}
+                className="rounded-xl border border-border-soft px-4 py-2.5 text-sm font-semibold text-text-primary"
+              >
+                Access code
+              </button>
+              <button
+                type="button"
+                onClick={() => openAddClient("hub")}
                 className="rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-black"
               >
                 Add client
@@ -1121,7 +1135,7 @@ export function CoachDashboard() {
         ) : view === "inbox" ? (
           <InboxPanel
             clients={rosterForPrograms}
-            onAddClient={() => setShowAddClient(true)}
+            onAddClient={() => openAddClient("hub")}
             initialClientId={messageClientId}
             initialMessageId={messageHighlightId}
             onInitialMessageHandled={() => setMessageHighlightId(null)}
@@ -1186,6 +1200,7 @@ export function CoachDashboard() {
         <AddClientModal
           existingProfileIds={linkedProfileIds}
           coachHandle={(overview?.coach?.handle as string) || null}
+          initialMethod={addClientMethod}
           onClose={() => setShowAddClient(false)}
           onAdded={() => void load()}
           onOpenImport={() => setShowImportClients(true)}
@@ -1379,6 +1394,7 @@ function LeadProfileScreen({
     { label: "iOS link clicked", when: lead.ios_clicked_at },
     { label: "Android link clicked", when: lead.android_clicked_at },
   ].filter((row) => Boolean(row.when));
+  const quizRows = formatPresaleAudienceQuizRows(lead.audience_quiz);
   const [deleting, setDeleting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -1539,6 +1555,16 @@ function LeadProfileScreen({
             <LeadStatusRow label="Code redeemed" when={lead.code_redeemed_at} />
           </dl>
         </ProfileCard>
+
+        {quizRows.length > 0 ? (
+          <ProfileCard title="Quick quiz">
+            <dl className="space-y-3 text-sm">
+              {quizRows.map((row) => (
+                <DetailRow key={row.label} label={row.label} value={row.value} />
+              ))}
+            </dl>
+          </ProfileCard>
+        ) : null}
 
         {lead.last_inbound_text ? (
           <ProfileCard title="Latest message">

@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Menu, Search } from "lucide-react";
+import { KeyRound, Menu, Search } from "lucide-react";
 
 import { dash } from "./dashboardTheme";
 
@@ -11,6 +11,7 @@ export type DashboardTopBarProps = {
   search?: string;
   onSearchChange?: (value: string) => void;
   onAddClient?: () => void;
+  onGenerateAccessCode?: () => void;
   notifications: ReactNode;
   coachName: string;
   coachPhotoUrl?: string | null;
@@ -31,6 +32,7 @@ export function DashboardTopBar({
   search = "",
   onSearchChange,
   onAddClient,
+  onGenerateAccessCode,
   notifications,
   coachName,
   coachPhotoUrl,
@@ -66,6 +68,16 @@ export function DashboardTopBar({
                 className="w-[140px] bg-transparent text-[13px] text-[#f5f5f4] outline-none placeholder:text-[#71717a] sm:w-[190px]"
               />
             </div>
+            {onGenerateAccessCode ? (
+              <button
+                type="button"
+                onClick={onGenerateAccessCode}
+                className={`${dash.btnGhost} hidden sm:inline-flex gap-1.5`}
+              >
+                <KeyRound size={14} />
+                Access code
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={onAddClient}

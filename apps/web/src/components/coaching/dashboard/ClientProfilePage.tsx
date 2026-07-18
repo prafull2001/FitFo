@@ -68,9 +68,9 @@ function Card({
   className?: string;
 }) {
   return (
-    <section className={`rounded-xl border border-border-soft bg-surface p-5 ${className}`}>
+    <section className={`rounded-xl border border-border-soft bg-surface p-5 sm:p-6 ${className}`}>
       {title || action ? (
-        <div className="mb-3 flex items-center justify-between gap-3">
+        <div className="mb-4 flex items-center justify-between gap-3">
           {title ? (
             <h3 className="text-[11px] font-bold uppercase tracking-wide text-text-muted">{title}</h3>
           ) : (
@@ -291,7 +291,7 @@ export function ClientProfilePage({
       />
 
       {/* sticky back — stays available while scrolling the profile */}
-      <div className="sticky top-0 z-10 -mx-1 mb-4 border-b border-border-soft bg-black/85 px-1 py-2 backdrop-blur">
+      <div className="sticky top-0 z-10 -mx-1 mb-6 border-b border-border-soft bg-black/85 px-1 py-3 backdrop-blur">
         <button
           type="button"
           onClick={onBack}
@@ -303,6 +303,7 @@ export function ClientProfilePage({
       </div>
 
       {/* header */}
+      <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-start gap-4">
         <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-primary-soft text-lg font-bold text-primary-soft-text">
           {initialsFrom(name)}
@@ -324,7 +325,7 @@ export function ClientProfilePage({
             </span>
           </div>
           {headerMeta.length > 0 ? (
-            <p className="mt-1.5 text-sm text-text-secondary">
+            <p className="mt-2 text-sm text-text-secondary">
               {headerMeta.map((part, i) => (
                 <span key={`${part}-${i}`}>
                   {i > 0 ? " · " : null}
@@ -337,11 +338,12 @@ export function ClientProfilePage({
               ))}
             </p>
           ) : null}
-          <p className="mt-0.5 text-xs text-text-faint">
+          <p className="mt-1 text-xs text-text-faint">
             {localClient.email || "No email"} · {billing.label}
           </p>
         </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
+      </div>
+        <div className="flex flex-wrap items-center gap-2.5">
           {!isLinked ? (
             <button
               type="button"
@@ -418,11 +420,11 @@ export function ClientProfilePage({
       </div>
 
       {deleteError ? (
-        <p className="mt-3 text-sm text-red-400">{deleteError}</p>
+        <p className="mt-4 text-sm text-red-400">{deleteError}</p>
       ) : null}
 
       {!isLinked ? (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/35 bg-primary/10 px-4 py-3.5">
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/35 bg-primary/10 px-4 py-3.5">
           <div className="min-w-0">
             <p className="text-sm font-bold text-text-primary">Not linked to a FitFo account yet</p>
             <p className="mt-0.5 text-[13px] text-text-secondary">
@@ -440,29 +442,29 @@ export function ClientProfilePage({
       ) : null}
 
       {/* status summary */}
-      <div className="mt-5 grid grid-cols-2 overflow-hidden rounded-xl border border-border-soft bg-surface-muted sm:grid-cols-3 lg:grid-cols-5">
+      <div className="mt-8 grid grid-cols-2 overflow-hidden rounded-xl border border-border-soft bg-surface-muted sm:grid-cols-3 lg:grid-cols-5">
         {summary.map((cell, i) => (
           <div
             key={cell.label}
-            className={`px-4 py-3.5 ${i > 0 ? "border-l border-border-soft" : ""}`}
+            className={`px-4 py-4 sm:px-5 sm:py-5 ${i > 0 ? "border-l border-border-soft" : ""}`}
           >
             <p className="text-[11px] font-bold uppercase tracking-wide text-text-faint">
               {cell.label}
             </p>
-            <p className="mt-1.5 text-[17px] font-bold text-text-primary">{cell.big}</p>
-            <p className="mt-0.5 text-xs text-text-muted">{cell.sub}</p>
+            <p className="mt-2 text-[17px] font-bold text-text-primary">{cell.big}</p>
+            <p className="mt-1 text-xs text-text-muted">{cell.sub}</p>
           </div>
         ))}
       </div>
 
       {/* sticky tab nav */}
-      <nav className="sticky top-12 z-[5] mt-5 flex gap-1 overflow-x-auto border-b border-border-soft bg-black/80 backdrop-blur">
+      <nav className="sticky top-14 z-[5] mt-8 flex gap-1 overflow-x-auto border-b border-border-soft bg-black/80 backdrop-blur">
         {TABS.map((t) => (
           <button
             key={t.key}
             type="button"
             onClick={() => setTab(t.key)}
-            className={`shrink-0 border-b-2 px-3.5 py-2.5 text-sm font-medium transition ${
+            className={`shrink-0 border-b-2 px-4 py-3.5 text-[13.5px] font-semibold transition ${
               tab === t.key
                 ? "border-primary text-text-primary"
                 : "border-transparent text-text-muted hover:text-text-secondary"
@@ -474,7 +476,7 @@ export function ClientProfilePage({
       </nav>
 
       {/* body */}
-      <div className="mt-6">
+      <div className="mt-8 pb-10">
         {loading ? (
           <p className="text-text-muted">Loading client…</p>
         ) : error ? (
@@ -624,10 +626,10 @@ function OverviewTab({
   const program = data.program;
 
   return (
-    <div className="grid gap-5 lg:grid-cols-[1fr_300px]">
-      <div className="flex min-w-0 flex-col gap-5">
+    <div className="grid gap-8 lg:grid-cols-[1fr_300px] lg:items-start">
+      <div className="flex min-w-0 flex-col gap-8">
         <div>
-          <h3 className="mb-2.5 text-[13px] font-bold text-text-primary">Needs your attention</h3>
+          <h3 className="mb-3.5 text-[13px] font-bold text-text-primary">Needs your attention</h3>
           {attention.length ? (
             <div className="overflow-hidden rounded-xl border border-border-soft bg-surface-muted">
               {attention.map((a, i) => (
@@ -652,7 +654,7 @@ function OverviewTab({
           )}
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-5 sm:grid-cols-2">
           <Card title="Current goal">
             <p className="text-sm font-bold text-text-primary">{goal === "—" ? "No goal set" : goal}</p>
             {motivation ? (
@@ -720,7 +722,7 @@ function OverviewTab({
         </Card>
 
         <div>
-          <h3 className="mb-2.5 text-[13px] font-bold text-text-primary">Intake &amp; questionnaire</h3>
+          <h3 className="mb-3.5 text-[13px] font-bold text-text-primary">Intake &amp; questionnaire</h3>
           <Card>
             <ClientIntakePanel
               intake={data.intake ?? null}
@@ -733,9 +735,9 @@ function OverviewTab({
         </div>
 
         <div>
-          <h3 className="mb-2.5 text-[13px] font-bold text-text-primary">Recent workouts</h3>
+          <h3 className="mb-3.5 text-[13px] font-bold text-text-primary">Recent workouts</h3>
           {activities.length ? (
-            <div className="space-y-2">
+            <div className="space-y-3">
               {activities.map((item) => (
                 <WorkoutListRow
                   key={item.id}
@@ -760,9 +762,9 @@ function OverviewTab({
         </div>
       </div>
 
-      <aside className="flex flex-col gap-3.5">
+      <aside className="flex flex-col gap-5">
         <Card title="Quick context">
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-4">
             <ContextRow label="Health status" value={clientHealth(client).label} />
             <div className="h-px bg-border-soft" />
             <ContextRow

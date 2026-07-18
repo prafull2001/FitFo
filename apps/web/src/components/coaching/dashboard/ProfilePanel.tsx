@@ -16,6 +16,7 @@ import {
   Check,
   Copy,
   ExternalLink,
+  Landmark,
   Lock,
   Megaphone,
   Phone,
@@ -37,13 +38,17 @@ import {
 import { Field, TagInput, inputCls } from "../coachOnboardingUi";
 import {
   clearCoachVsl,
+  fetchCoachBilling,
   fetchCoachOnboarding,
   fetchMyPresale,
+  refreshCoachBillingConnect,
   saveCoachOnboarding,
+  startCoachBillingConnect,
   updateCoachPassword,
   updateCoachProfile,
   uploadCoachAvatar,
   uploadCoachVsl,
+  type CoachBillingStatus,
   type CoachOnboarding as CoachOnboardingData,
   type CoachOnboardingUpdate,
   type CohortStats,
@@ -126,9 +131,27 @@ function applyCreatorFallbacks(
   };
 }
 
-type ProfileEditSection = "page" | "pricing" | "community" | "password";
+type ProfileEditSection = "page" | "pricing" | "payouts" | "community" | "password";
 
-/** One design-system settings row — expands inline so Edit stays scoped. */
+function payoutsRowValue(billing: CoachBillingStatus | null): string {
+  if (!billing) return "Loading…";
+  if (billing.ready) return "Stripe connected · payouts active";
+  if (billing.connected) return "Finish Stripe setup to receive payouts";
+  return "Not connected · FitFo holds funds for you";
+}
+
+function ProfileSectionLabel({ children }: { children: ReactNode }) {
+  return (
+    <p
+      className="mb-2 px-0.5 text-[11px] font-bold uppercase tracking-[0.14em]"
+      style={{ color: DASHBOARD.textFaint }}
+    >
+      {children}
+    </p>
+  );
+}
+
+/** One settings item — full-width hit target, clear title + status. */
 function SettingsRow({
   icon: Icon,
   label,
@@ -146,54 +169,68 @@ function SettingsRow({
 }) {
   return (
     <div
-      className="overflow-hidden rounded-xl border"
+      className="overflow-hidden rounded-md border"
       style={{
-        borderColor: expanded ? DASHBOARD.borderStrong : DASHBOARD.border,
+        borderColor: expanded ? "rgba(255,90,20,0.35)" : DASHBOARD.border,
         background: DASHBOARD.card,
       }}
     >
-      <div className="flex items-center justify-between gap-4 px-[18px] py-[15px]">
-        <div className="flex min-w-0 items-center gap-3">
-          <span
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px]"
-            style={{ background: DASHBOARD.accentMutedBg, color: DASHBOARD.accentSoft }}
-          >
-            <Icon size={15} />
-          </span>
+      <button
+        type="button"
+        onClick={onToggle}
+        className="flex w-full items-center justify-between gap-4 px-4 py-4 text-left transition hover:bg-white/2"
+      >
+        <div className="flex min-w-0 items-center gap-3.5">
+          <Icon
+            size={18}
+            className="shrink-0"
+            style={{ color: expanded ? DASHBOARD.accentSoft : DASHBOARD.textSecondary }}
+          />
           <div className="min-w-0">
-            <p className="text-[13.5px] font-semibold" style={{ color: DASHBOARD.text }}>
+            <p className="text-[15px] font-bold leading-tight" style={{ color: DASHBOARD.text }}>
               {label}
             </p>
-            {!expanded ? (
-              <p className="mt-0.5 truncate text-[12.5px]" style={{ color: DASHBOARD.textMuted }}>
-                {value}
-              </p>
-            ) : null}
+            <p
+              className="mt-1 truncate text-[13px] leading-snug"
+              style={{ color: expanded ? DASHBOARD.textSecondary : DASHBOARD.textMuted }}
+            >
+              {expanded ? "Editing…" : value}
+            </p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={onToggle}
-          className="shrink-0 rounded-lg border px-3.5 py-1.5 text-[12.5px] font-bold transition hover:border-primary/40"
-          style={{
-            borderColor: DASHBOARD.borderStrong,
-            background: DASHBOARD.elevated,
-            color: expanded ? DASHBOARD.accentSoft : DASHBOARD.textSecondary,
-          }}
+        <span
+          className="shrink-0 text-[13px] font-bold"
+          style={{ color: expanded ? DASHBOARD.accentSoft : DASHBOARD.textSecondary }}
         >
           {expanded ? "Close" : "Edit"}
-        </button>
-      </div>
+        </span>
+      </button>
       {expanded && children ? (
         <div
-          className="border-t px-[18px] py-4"
-          style={{ borderColor: DASHBOARD.border, background: DASHBOARD.elevated }}
+          className="border-t px-4 py-5"
+          style={{ borderColor: DASHBOARD.border }}
         >
           {children}
         </div>
       ) : null}
     </div>
   );
+}
+
+function friendlyBillingError(raw: string): string {
+  const msg = raw.trim();
+  if (/signed up for Connect|Connect platform/i.test(msg)) {
+    return "Stripe Connect isn't enabled on this FitFo Stripe account yet. Ask an admin to turn on Connect in Stripe, then try again.";
+  }
+  if (/billing_unavailable|not configured/i.test(msg)) {
+    return "Billing isn't available right now. Try again in a bit.";
+  }
+  // Strip Stripe request ids / noise payloads for coaches.
+  const cleaned = msg
+    .replace(/Request req_[A-Za-z0-9]+[:\s]*/gi, "")
+    .replace(/^Could not start Stripe Connect:\s*/i, "")
+    .trim();
+  return cleaned || "Could not open Stripe Connect. Try again.";
 }
 
 export function ProfilePanel({
@@ -221,12 +258,64 @@ export function ProfilePanel({
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [editSection, setEditSection] = useState<ProfileEditSection | null>(null);
+  const [billing, setBilling] = useState<CoachBillingStatus | null>(null);
+  const [billingBusy, setBillingBusy] = useState(false);
+  const [billingError, setBillingError] = useState<string | null>(null);
+  const stripeReturnHandled = useRef(false);
 
   const openSection = useCallback((section: ProfileEditSection) => {
     setError(null);
     setSaved(false);
+    setBillingError(null);
     setEditSection((prev) => (prev === section ? null : section));
   }, []);
+
+  const loadBilling = useCallback(async () => {
+    try {
+      const status = await fetchCoachBilling();
+      setBilling(status);
+      setBillingError(null);
+    } catch (err) {
+      setBillingError(err instanceof Error ? err.message : "Could not load payout status");
+    }
+  }, []);
+
+  const startConnect = useCallback(async (refresh = false) => {
+    setBillingBusy(true);
+    setBillingError(null);
+    try {
+      const { url } = refresh
+        ? await refreshCoachBillingConnect()
+        : await startCoachBillingConnect();
+      if (!url) throw new Error("Stripe did not return an onboarding link");
+      window.location.href = url;
+    } catch (err) {
+      setBillingError(
+        err instanceof Error ? err.message : "Could not start Stripe Connect",
+      );
+      setBillingBusy(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadBilling();
+  }, [loadBilling]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const section = params.get("section");
+    const stripe = params.get("stripe");
+    if (section === "payouts" || stripe) {
+      setEditSection("payouts");
+    }
+    if (!stripe || stripeReturnHandled.current) return;
+    stripeReturnHandled.current = true;
+    if (stripe === "refresh") {
+      void startConnect(true);
+      return;
+    }
+    void loadBilling();
+  }, [loadBilling, startConnect]);
 
   const resetForm = useCallback(() => {
     const next = applyCreatorFallbacks(coach, creator);
@@ -365,16 +454,25 @@ export function ProfilePanel({
 
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_420px] xl:items-start">
-      <div className="space-y-4">
-        <CoachShareLink handle={coachField(coach.handle)} />
+      <div className="space-y-7">
+        <section>
+          <ProfileSectionLabel>Share</ProfileSectionLabel>
+          <div
+            className="rounded-md border"
+            style={{ borderColor: DASHBOARD.border, background: DASHBOARD.card }}
+          >
+            <CoachShareLink handle={coachField(coach.handle)} embedded />
+          </div>
+        </section>
 
-        <div
-          className="rounded-2xl border p-6"
-          style={{ borderColor: DASHBOARD.border, background: DASHBOARD.card }}
-        >
-          <div className="flex flex-wrap items-center gap-4">
+        <section>
+          <ProfileSectionLabel>You</ProfileSectionLabel>
+          <div
+            className="flex flex-wrap items-center gap-3.5 rounded-md border px-4 py-4"
+            style={{ borderColor: DASHBOARD.border, background: DASHBOARD.card }}
+          >
             <span
-              className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full text-xl font-bold"
+              className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-md text-base font-bold"
               style={{ background: DASHBOARD.accent, color: "#000" }}
             >
               {photoUrl ? (
@@ -390,17 +488,19 @@ export function ProfilePanel({
               )}
             </span>
             <div className="min-w-0">
-              <h2 className="text-[20px] font-extrabold" style={{ color: DASHBOARD.text }}>
+              <h2 className="text-[17px] font-bold" style={{ color: DASHBOARD.text }}>
                 {name || brandName || "Coach"}
               </h2>
-              <p className="mt-0.5 truncate text-[13.5px]" style={{ color: DASHBOARD.textMuted }}>
+              <p className="mt-1 truncate text-[13px]" style={{ color: DASHBOARD.textMuted }}>
                 {[email, cleanHandle ? coachingPageValue : null].filter(Boolean).join(" · ")}
               </p>
             </div>
           </div>
-        </div>
+        </section>
 
-        <div className="flex flex-col gap-2.5">
+        <section>
+          <ProfileSectionLabel>Settings</ProfileSectionLabel>
+          <div className="flex flex-col gap-2.5">
           <SettingsRow
             icon={Store}
             label="Coaching page"
@@ -563,6 +663,69 @@ export function ProfilePanel({
           </SettingsRow>
 
           <SettingsRow
+            icon={Landmark}
+            label="Payouts"
+            value={payoutsRowValue(billing)}
+            expanded={editSection === "payouts"}
+            onToggle={() => openSection("payouts")}
+          >
+            <div className="space-y-3">
+              <p className="text-[12.5px] leading-snug" style={{ color: DASHBOARD.textMuted }}>
+                Connect your Stripe account to receive automatic deposits. Your
+                share of each sale is held for 5 days (refund window), then
+                transferred to your bank. See the Payouts tab for balances.
+              </p>
+              {billing?.ready ? (
+                <div className="text-[12.5px]" style={{ color: DASHBOARD.textSecondary }}>
+                  <p className="font-semibold" style={{ color: DASHBOARD.text }}>
+                    Stripe connected
+                  </p>
+                  <p className="mt-1">
+                    Deposits are active — each payment lands in your account 5
+                    days after the customer is charged.{" "}
+                    <a
+                      href="/coaching/dashboard?view=payouts"
+                      className="font-semibold underline-offset-2 hover:underline"
+                      style={{ color: DASHBOARD.accentSoft }}
+                    >
+                      View earnings
+                    </a>
+                  </p>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={billingBusy}
+                  onClick={() => void startConnect(Boolean(billing?.connected))}
+                  className="rounded-md bg-primary px-5 py-2.5 text-sm font-semibold text-black transition hover:bg-primary-bright disabled:opacity-50"
+                >
+                  {billingBusy
+                    ? "Opening Stripe…"
+                    : billing?.connected
+                      ? "Continue Stripe setup"
+                      : "Connect Stripe"}
+                </button>
+              )}
+              {billing && !billing.ready && billing.connected ? (
+                <button
+                  type="button"
+                  disabled={billingBusy}
+                  onClick={() => void loadBilling()}
+                  className="text-[12.5px] font-semibold underline-offset-2 hover:underline"
+                  style={{ color: DASHBOARD.accentSoft }}
+                >
+                  Refresh status
+                </button>
+              ) : null}
+              {billingError ? (
+                <p className="text-[13px] leading-snug text-red-400">
+                  {friendlyBillingError(billingError)}
+                </p>
+              ) : null}
+            </div>
+          </SettingsRow>
+
+          <SettingsRow
             icon={Users}
             label="Community (2-on-1)"
             value={
@@ -637,11 +800,24 @@ export function ProfilePanel({
               </button>
             </form>
           </SettingsRow>
-        </div>
+          </div>
+        </section>
 
-        <CoachPresaleSettings coachId={coach.id} onSaved={onSaved} />
-
-        <CoachWebinarSettings coach={coach} onSaved={onSaved} />
+        <section className="space-y-2.5">
+          <ProfileSectionLabel>Storefront</ProfileSectionLabel>
+          <div
+            className="rounded-md border"
+            style={{ borderColor: DASHBOARD.border, background: DASHBOARD.card }}
+          >
+            <CoachPresaleSettings coachId={coach.id} onSaved={onSaved} embedded />
+          </div>
+          <div
+            className="rounded-md border"
+            style={{ borderColor: DASHBOARD.border, background: DASHBOARD.card }}
+          >
+            <CoachWebinarSettings coach={coach} onSaved={onSaved} embedded />
+          </div>
+        </section>
       </div>
 
       {/* Live mobile preview */}
@@ -1178,9 +1354,11 @@ function webinarPublicUrl(handle: string | null | undefined): string | null {
 function CoachWebinarSettings({
   coach,
   onSaved,
+  embedded = false,
 }: {
   coach: ProfileCoach;
   onSaved: (updated: CoachProfile) => void;
+  embedded?: boolean;
 }) {
   const [enabled, setEnabled] = useState(Boolean(coach.webinar_enabled));
   const [title, setTitle] = useState(coach.webinar_title || "");
@@ -1193,6 +1371,8 @@ function CoachWebinarSettings({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [savedFlash, setSavedFlash] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(false);
 
   useEffect(() => {
     setEnabled(Boolean(coach.webinar_enabled));
@@ -1207,6 +1387,13 @@ function CoachWebinarSettings({
   const displayUrl = publicUrl
     ? publicUrl.replace(/^https?:\/\//, "").replace(/^www\./, "")
     : null;
+
+  const dirty =
+    title !== (coach.webinar_title || "") ||
+    description !== (coach.webinar_description || "") ||
+    startsAt !== webinarDateTimeInputValue(coach.webinar_starts_at) ||
+    location !== (coach.webinar_location || "") ||
+    ctaLabel !== (coach.webinar_cta_label || "");
 
   const save = async (patch: {
     webinar_enabled?: boolean;
@@ -1227,12 +1414,25 @@ function CoachWebinarSettings({
       setStartsAt(webinarDateTimeInputValue(updated.webinar_starts_at));
       setLocation(updated.webinar_location || "");
       setCtaLabel(updated.webinar_cta_label || "");
+      if (patch.webinar_enabled === undefined) {
+        setSavedFlash(true);
+        window.setTimeout(() => setSavedFlash(false), 1600);
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not update live page.");
     } finally {
       setBusy(false);
     }
   };
+
+  const savePageDetails = () =>
+    void save({
+      webinar_title: title,
+      webinar_description: description,
+      webinar_starts_at: webinarDateTimeToIso(startsAt),
+      webinar_location: location,
+      webinar_cta_label: ctaLabel,
+    });
 
   const copyLink = async () => {
     if (!publicUrl) return;
@@ -1246,74 +1446,40 @@ function CoachWebinarSettings({
   };
 
   const fieldCls =
-    "mt-1.5 w-full rounded-xl border px-3.5 py-2.5 text-[13.5px] outline-none transition focus:border-primary disabled:opacity-50";
+    "mt-1 w-full rounded-md border px-3 py-2.5 text-[13.5px] outline-none transition focus:border-primary disabled:opacity-50";
   const fieldStyle = {
     borderColor: DASHBOARD.borderStrong,
-    background: DASHBOARD.elevated,
+    background: "transparent",
     color: DASHBOARD.text,
   } as const;
+  const labelStyle = { color: DASHBOARD.textSecondary } as const;
 
   return (
     <section
-      className="overflow-hidden rounded-2xl border"
-      style={{
-        borderColor: enabled ? "rgba(255,90,20,0.28)" : DASHBOARD.border,
-        background: enabled
-          ? "linear-gradient(160deg, rgba(255,90,20,0.10) 0%, #151517 36%, #151517 100%)"
-          : DASHBOARD.card,
-      }}
+      className={embedded ? undefined : "overflow-hidden rounded-md border"}
+      style={
+        embedded
+          ? undefined
+          : {
+              borderColor: DASHBOARD.border,
+              background: DASHBOARD.card,
+            }
+      }
     >
-      <div className="flex flex-wrap items-start justify-between gap-3 px-5 py-4">
+      <div className="flex flex-wrap items-start justify-between gap-3 px-4 py-3.5">
         <div className="flex min-w-0 items-start gap-3">
-          <span
-            className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
-            style={{ background: DASHBOARD.accentMutedBg, color: DASHBOARD.accent }}
-          >
-            <Video size={18} />
-          </span>
+          <Video size={16} className="mt-0.5 shrink-0" style={{ color: DASHBOARD.textMuted }} />
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <p
-                className="text-[11px] font-bold uppercase tracking-[0.14em]"
-                style={{ color: DASHBOARD.textFaint }}
-              >
-                Bio link
-              </p>
-              {enabled ? (
-                <span
-                  className="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide"
-                  style={{
-                    background: DASHBOARD.greenBg,
-                    color: DASHBOARD.green,
-                  }}
-                >
-                  Live
-                </span>
-              ) : (
-                <span
-                  className="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide"
-                  style={{
-                    background: DASHBOARD.grayBg,
-                    color: DASHBOARD.textMuted,
-                  }}
-                >
-                  Off
-                </span>
-              )}
-            </div>
-            <h3
-              className="mt-1 text-[17px] font-bold tracking-tight"
-              style={{ color: DASHBOARD.text }}
-            >
-              Live stream page
+            <h3 className="text-[13.5px] font-semibold" style={{ color: DASHBOARD.text }}>
+              Live RSVP page
             </h3>
             <p
-              className="mt-1 max-w-md text-[13px] leading-snug"
-              style={{ color: DASHBOARD.textSecondary }}
+              className="mt-1 max-w-md text-[12.5px] leading-snug"
+              style={{ color: DASHBOARD.textMuted }}
             >
               {enabled
-                ? "People RSVP with their phone, then you text the stream link. Drop it in your bio."
-                : "Turn on to publish a live signup page next to your coaching link."}
+                ? "Share this page in your bio. Fans enter their phone to RSVP — you text them the stream link later."
+                : "Turn on to get a signup page for your next live. Put the link in your bio."}
             </p>
           </div>
         </div>
@@ -1322,7 +1488,7 @@ function CoachWebinarSettings({
           type="button"
           role="switch"
           aria-checked={enabled}
-          aria-label={enabled ? "Turn live page off" : "Turn live page on"}
+          aria-label={enabled ? "Turn live RSVP page off" : "Turn live RSVP page on"}
           disabled={busy}
           onClick={() => void save({ webinar_enabled: !enabled })}
           className="relative h-7 w-12 shrink-0 rounded-full transition disabled:opacity-50"
@@ -1341,183 +1507,159 @@ function CoachWebinarSettings({
 
       {enabled ? (
         <div
-          className="space-y-4 border-t px-5 py-4"
+          className="space-y-5 border-t px-4 py-4"
           style={{ borderColor: DASHBOARD.border }}
         >
           {publicUrl && displayUrl ? (
-            <div
-              className="flex flex-col gap-2 rounded-xl border p-3 sm:flex-row sm:items-center"
-              style={{
-                borderColor: "rgba(255,90,20,0.22)",
-                background: "rgba(0,0,0,0.28)",
-              }}
-            >
-              <div className="min-w-0 flex-1">
+            <div>
+              <p className="text-[12.5px] font-medium" style={labelStyle}>
+                1. Put this in your bio
+              </p>
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
                 <p
-                  className="text-[11px] font-bold uppercase tracking-wide"
-                  style={{ color: DASHBOARD.textMuted }}
-                >
-                  Your link
-                </p>
-                <p
-                  className="mt-0.5 truncate text-[13.5px] font-semibold"
+                  className="min-w-0 truncate text-[13.5px] font-semibold"
                   style={{ color: DASHBOARD.text }}
                   title={displayUrl}
                 >
                   {displayUrl}
                 </p>
-              </div>
-              <div className="flex shrink-0 flex-wrap gap-2">
                 <button
                   type="button"
                   onClick={() => void copyLink()}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-[10px] px-3 text-[13px] font-bold text-black transition hover:brightness-110"
-                  style={{ background: DASHBOARD.accent }}
+                  className="inline-flex items-center gap-1 text-[12.5px] font-semibold transition hover:opacity-80"
+                  style={{ color: DASHBOARD.accentSoft }}
                 >
-                  {copied ? <Check size={14} /> : <Copy size={14} />}
-                  {copied ? "Copied" : "Copy link"}
+                  {copied ? <Check size={13} /> : <Copy size={13} />}
+                  {copied ? "Copied" : "Copy"}
                 </button>
                 <a
                   href={publicUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border px-3 text-[13px] font-bold transition hover:brightness-110"
-                  style={{
-                    borderColor: DASHBOARD.borderStrong,
-                    background: DASHBOARD.elevated,
-                    color: DASHBOARD.text,
-                  }}
+                  className="inline-flex items-center gap-1 text-[12.5px] font-semibold transition hover:opacity-80"
+                  style={{ color: DASHBOARD.textSecondary }}
                 >
-                  <ExternalLink size={14} />
-                  Open
+                  <ExternalLink size={13} />
+                  Preview
                 </a>
               </div>
             </div>
           ) : (
             <p className="text-[13px]" style={{ color: DASHBOARD.textMuted }}>
-              Set a handle in your profile to get your live link.
+              Set a handle on your coaching page first — then you&apos;ll get a live link here.
             </p>
           )}
 
-          <label className="block">
-            <span
-              className="text-[12px] font-bold uppercase tracking-wide"
-              style={{ color: DASHBOARD.textSecondary }}
-            >
-              Title
-            </span>
-            <input
-              value={title}
-              disabled={busy}
-              onChange={(e) => setTitle(e.target.value)}
-              onBlur={() => {
-                if ((title || "") === (coach.webinar_title || "")) return;
-                void save({ webinar_title: title });
-              }}
-              placeholder="e.g. Live with me — Q&A"
-              className={fieldCls}
-              style={fieldStyle}
-            />
-          </label>
+          <div className="space-y-3.5">
+            <p className="text-[12.5px] font-medium" style={labelStyle}>
+              2. What fans see on the page
+            </p>
 
-          <label className="block">
-            <span
-              className="text-[12px] font-bold uppercase tracking-wide"
-              style={{ color: DASHBOARD.textSecondary }}
-            >
-              Description
-            </span>
-            <textarea
-              value={description}
-              disabled={busy}
-              rows={3}
-              onChange={(e) => setDescription(e.target.value)}
-              onBlur={() => {
-                if ((description || "") === (coach.webinar_description || "")) return;
-                void save({ webinar_description: description });
-              }}
-              placeholder="What you'll cover, who it's for…"
-              className={`${fieldCls} resize-y`}
-              style={fieldStyle}
-            />
-          </label>
+            <label className="block">
+              <span className="text-[12.5px]" style={labelStyle}>
+                Event name
+              </span>
+              <input
+                value={title}
+                disabled={busy}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="e.g. Live Q&A this Thursday"
+                className={fieldCls}
+                style={fieldStyle}
+              />
+            </label>
 
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block min-w-0">
-              <span
-                className="text-[12px] font-bold uppercase tracking-wide"
-                style={{ color: DASHBOARD.textSecondary }}
-              >
-                Starts
+            <label className="block">
+              <span className="text-[12.5px]" style={labelStyle}>
+                Date &amp; time
               </span>
               <input
                 type="datetime-local"
                 value={startsAt}
                 disabled={busy}
                 onChange={(e) => setStartsAt(e.target.value)}
-                onBlur={() => {
-                  const nextIso = webinarDateTimeToIso(startsAt);
-                  const prevIso = coach.webinar_starts_at
-                    ? new Date(coach.webinar_starts_at).toISOString()
-                    : "";
-                  if (nextIso === prevIso || (!nextIso && !coach.webinar_starts_at)) return;
-                  void save({ webinar_starts_at: nextIso });
-                }}
                 className={fieldCls}
                 style={{ ...fieldStyle, colorScheme: "dark" }}
               />
             </label>
 
-            <label className="block min-w-0">
-              <span
-                className="text-[12px] font-bold uppercase tracking-wide"
-                style={{ color: DASHBOARD.textSecondary }}
-              >
-                Where
+            <label className="block">
+              <span className="text-[12.5px]" style={labelStyle}>
+                Short description
               </span>
-              <input
-                value={location}
+              <textarea
+                value={description}
                 disabled={busy}
-                onChange={(e) => setLocation(e.target.value)}
-                onBlur={() => {
-                  if ((location || "") === (coach.webinar_location || "")) return;
-                  void save({ webinar_location: location });
-                }}
-                placeholder="In the FitFo app (default)"
-                className={fieldCls}
+                rows={2}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="What you’ll cover…"
+                className={`${fieldCls} resize-y`}
                 style={fieldStyle}
               />
             </label>
           </div>
 
-          <label className="block">
-            <span
-              className="text-[12px] font-bold uppercase tracking-wide"
-              style={{ color: DASHBOARD.textSecondary }}
+          <div>
+            <button
+              type="button"
+              onClick={() => setShowAdvanced((v) => !v)}
+              className="text-[12.5px] font-semibold transition hover:opacity-80"
+              style={{ color: DASHBOARD.textMuted }}
             >
-              Button label{" "}
-              <span className="font-medium normal-case tracking-normal" style={{ color: DASHBOARD.textMuted }}>
-                (optional)
+              {showAdvanced ? "Hide extras" : "Location & button text (optional)"}
+            </button>
+            {showAdvanced ? (
+              <div className="mt-3 space-y-3.5">
+                <label className="block">
+                  <span className="text-[12.5px]" style={labelStyle}>
+                    Where it happens
+                  </span>
+                  <input
+                    value={location}
+                    disabled={busy}
+                    onChange={(e) => setLocation(e.target.value)}
+                    placeholder="In the FitFo app"
+                    className={fieldCls}
+                    style={fieldStyle}
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[12.5px]" style={labelStyle}>
+                    RSVP button text
+                  </span>
+                  <input
+                    value={ctaLabel}
+                    disabled={busy}
+                    onChange={(e) => setCtaLabel(e.target.value)}
+                    placeholder="Save my spot"
+                    className={fieldCls}
+                    style={fieldStyle}
+                  />
+                </label>
+              </div>
+            ) : null}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              disabled={busy || !dirty}
+              onClick={savePageDetails}
+              className="rounded-md bg-primary px-4 py-2 text-[13px] font-semibold text-black transition hover:bg-primary-bright disabled:opacity-40"
+            >
+              {busy ? "Saving…" : "Save page"}
+            </button>
+            {savedFlash && !dirty ? (
+              <span className="text-[12.5px]" style={{ color: DASHBOARD.green }}>
+                Saved
               </span>
-            </span>
-            <input
-              value={ctaLabel}
-              disabled={busy}
-              onChange={(e) => setCtaLabel(e.target.value)}
-              onBlur={() => {
-                if ((ctaLabel || "") === (coach.webinar_cta_label || "")) return;
-                void save({ webinar_cta_label: ctaLabel });
-              }}
-              placeholder="Save my spot"
-              className={fieldCls}
-              style={fieldStyle}
-            />
-          </label>
+            ) : null}
+          </div>
         </div>
       ) : null}
 
       {error ? (
-        <p className="px-5 pb-4 text-[13px] text-red-400">{error}</p>
+        <p className="px-4 pb-4 text-[13px] text-red-400">{error}</p>
       ) : null}
     </section>
   );
@@ -1527,9 +1669,11 @@ function CoachWebinarSettings({
 function CoachPresaleSettings({
   coachId,
   onSaved,
+  embedded = false,
 }: {
   coachId: string;
   onSaved: (updated: CoachProfile) => void;
+  embedded?: boolean;
 }) {
   const [data, setData] = useState<MyPresale | null>(null);
   const [loading, setLoading] = useState(true);
@@ -1585,22 +1729,21 @@ function CoachPresaleSettings({
 
   return (
     <section
-      className="rounded-2xl border px-5 py-4"
-      style={{ borderColor: DASHBOARD.border, background: DASHBOARD.card }}
+      className={embedded ? "px-4 py-3.5" : "rounded-md border px-4 py-3.5"}
+      style={
+        embedded
+          ? undefined
+          : { borderColor: DASHBOARD.border, background: DASHBOARD.card }
+      }
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
-          <span
-            className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px]"
-            style={{ background: DASHBOARD.accentMutedBg, color: DASHBOARD.accentSoft }}
-          >
-            <Megaphone size={15} />
-          </span>
+          <Megaphone size={16} className="mt-0.5 shrink-0" style={{ color: DASHBOARD.textMuted }} />
           <div className="min-w-0">
             <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-text-muted">
               Storefront mode
             </p>
-            <h3 className="mt-0.5 text-[15px] font-semibold" style={{ color: DASHBOARD.text }}>
+            <h3 className="mt-0.5 text-[13.5px] font-semibold" style={{ color: DASHBOARD.text }}>
               Presale
             </h3>
             <p className="mt-1 text-[12.5px] leading-snug" style={{ color: DASHBOARD.textMuted }}>

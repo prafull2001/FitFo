@@ -448,10 +448,7 @@ export function PresaleLanding({
         compact={compactPitch}
       />
 
-      <CoachRightPanel
-        align={compactPitch ? "center" : "start"}
-        fitViewport={lockViewport}
-      >
+      <CoachRightPanel align="center" fitViewport={lockViewport}>
         {status === "done" ? (
           <Confirmation
             brandName={brandName}
@@ -563,63 +560,8 @@ export function PresaleLanding({
                     ))}
                   </div>
                 </div>
-
-                {/* Inline CTA — sticky bar alone is easy to miss / clip in some WebViews */}
-                <button
-                  type="button"
-                  onClick={openModal}
-                  className="group relative mt-5 flex h-14 w-full select-none items-center justify-center gap-2 overflow-hidden rounded-2xl px-6 text-[16px] font-bold tracking-[-0.01em] text-white transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.98]"
-                  style={{
-                    background: "#ff5a14",
-                    boxShadow: "0 16px 44px -14px rgba(255,90,20,.9)",
-                  }}
-                >
-                  <span
-                    aria-hidden
-                    className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-linear-to-r from-transparent via-white/45 to-transparent"
-                  />
-                  <span className="relative z-1 flex items-center gap-2">
-                    {chargeNow
-                      ? "Join now"
-                      : cardReserve && depositCents > 0
-                        ? "Get early access"
-                        : cardReserve
-                          ? "Reserve your spot"
-                          : "Get early access"}
-                    <ArrowRight size={18} />
-                  </span>
-                </button>
-                <p className="mt-2.5 flex items-center justify-center gap-1.5 text-center text-[12.5px] text-text-muted">
-                  <Lock size={13} />
-                  {chargeNow
-                    ? "Charged today · access unlocked right away"
-                    : cardReserve && depositCents > 0
-                      ? `${formatDepositToday(depositCents)} · founding rate locked`
-                      : launchWhen
-                        ? `$0 today · first charge ${launchWhen}`
-                        : "$0 today · charged at launch"}
-                </p>
               </div>
-            ) : (
-              <button
-                type="button"
-                onClick={openModal}
-                className="group relative mt-9 flex h-14 w-full select-none items-center justify-center gap-2 overflow-hidden rounded-2xl px-6 text-[16px] font-bold tracking-[-0.01em] text-white transition-transform duration-150 hover:-translate-y-0.5 active:scale-[0.98]"
-                style={{
-                  background: "#ff5a14",
-                  boxShadow: "0 16px 44px -14px rgba(255,90,20,.9)",
-                }}
-              >
-                <span
-                  aria-hidden
-                  className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-linear-to-r from-transparent via-white/45 to-transparent"
-                />
-                <span className="relative z-1 flex items-center gap-2">
-                  Get early access
-                  <ArrowRight size={18} />
-                </span>
-              </button>
-            )}
+            ) : null}
           </div>
         )}
       </CoachRightPanel>

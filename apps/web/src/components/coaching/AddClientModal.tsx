@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Copy,
   FileSpreadsheet,
+  KeyRound,
   Loader2,
   Mail,
   Search,
@@ -15,13 +16,15 @@ import {
 
 import {
   CoachingApiError,
+  createClientAccessCode,
   createCoachClient,
   inviteClientByEmail,
   searchFitfoProfiles,
+  type ClientAccessCodeResult,
   type ProfileSearchResult,
 } from "@/lib/coachingApi";
 
-type Method = "hub" | "search" | "email";
+type Method = "hub" | "code" | "search" | "email";
 
 export function AddClientModal({
   existingProfileIds,
@@ -29,14 +32,17 @@ export function AddClientModal({
   onClose,
   onAdded,
   onOpenImport,
+  initialMethod = "hub",
 }: {
   existingProfileIds: Set<string>;
   coachHandle?: string | null;
   onClose: () => void;
   onAdded: () => void;
   onOpenImport?: () => void;
+  /** Open directly on generate-code (e.g. from a “Get access code” button). */
+  initialMethod?: Method;
 }) {
-  const [method, setMethod] = useState<Method>("hub");
+  const [method, setMethod] = useState<Method>(initialMethod);
 
   // Search state
   const [query, setQuery] = useState("");
@@ -44,13 +50,14 @@ export function AddClientModal({
   const [searching, setSearching] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  // Email invite state
+  // Access code / email invite state
   const [inviteName, setInviteName] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviting, setInviting] = useState(false);
   const [invited, setInvited] = useState<{ email: string; code: string; sent: boolean } | null>(
     null,
   );
+  const [generated, setGenerated] = useState<ClientAccessCodeResult | null>(null);
 
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
@@ -124,7 +131,8 @@ export function AddClientModal({
     setError(null);
     try {
       const res = await inviteClientByEmail({ email, name: inviteName.trim() || undefined });
-      setInvited({ email: res.email, code: res.claim_code, sent: res.email_sent });
+      const code = res.claim_code_display || res.claim_code;
+      setInvited({ email: res.email, code, sent: res.email_sent });
       onAdded();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not send the invite.");
@@ -133,23 +141,50 @@ export function AddClientModal({
     }
   };
 
+  const generateCode = async () => {
+    if (inviting) return;
+    setInviting(true);
+    setError(null);
+    try {
+      const res = await createClientAccessCode({
+        name: inviteName.trim() || undefined,
+        email: inviteEmail.trim() || undefined,
+      });
+      setGenerated(res);
+      onAdded();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not create an access code.");
+    } finally {
+      setInviting(false);
+    }
+  };
+
   const openMethod = (next: Method) => {
     setError(null);
+    setGenerated(null);
+    setInvited(null);
     setMethod(next);
   };
+
+  const displayGenerated =
+    generated?.claim_code_display || generated?.claim_code || null;
 
   const headline =
     method === "search"
       ? "Find a FitFo account"
       : method === "email"
         ? "Invite by email"
-        : "Add clients";
+        : method === "code"
+          ? "Generate access code"
+          : "Add clients";
   const subline =
     method === "search"
       ? "Search by name or @username to add them instantly."
       : method === "email"
         ? "We email them a personal access code they redeem in the FitFo app."
-        : "Choose one way to add them.";
+        : method === "code"
+          ? "Create a code to text or DM. They redeem it in the FitFo app under Community."
+          : "Generate a code to send, or add someone who already has FitFo.";
 
   return (
     <div
@@ -186,8 +221,16 @@ export function AddClientModal({
             <div className="flex flex-col gap-3">
               <button
                 type="button"
-                onClick={() => openMethod("search")}
+                onClick={() => openMethod("code")}
                 className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-3.5 text-[15px] font-semibold text-black transition hover:bg-primary-bright"
+              >
+                <KeyRound size={17} />
+                Generate access code
+              </button>
+              <button
+                type="button"
+                onClick={() => openMethod("search")}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-border-soft bg-transparent px-4 py-3.5 text-[15px] font-semibold text-text-primary transition hover:border-primary/40 hover:bg-surface"
               >
                 <Search size={17} />
                 Search FitFo
@@ -337,6 +380,106 @@ export function AddClientModal({
           </>
         ) : null}
 
+        {method === "code" ? (
+          <div className="flex-1 overflow-y-auto px-6 py-5">
+            {displayGenerated ? (
+              <div className="flex flex-col items-center gap-3 py-4 text-center">
+                <span className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/15">
+                  <KeyRound size={22} className="text-primary" />
+                </span>
+                <div>
+                  <p className="text-[15px] font-semibold text-text-primary">Code ready</p>
+                  <p className="mt-1 text-[13px] text-text-secondary">
+                    Send this to your client. In the app: Community → Join with access code.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => copy(displayGenerated, "gen")}
+                  className="inline-flex items-center gap-2 rounded-xl border border-border-soft bg-surface px-5 py-3 font-mono text-[20px] font-bold tracking-[0.18em] text-text-primary transition hover:border-primary/40"
+                >
+                  {displayGenerated}
+                  {copied === "gen" ? (
+                    <Check size={16} className="text-primary" />
+                  ) : (
+                    <Copy size={16} className="text-text-muted" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => copy(displayGenerated, "gen")}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-[14px] font-semibold text-black transition hover:bg-primary-bright"
+                >
+                  {copied === "gen" ? <Check size={15} /> : <Copy size={15} />}
+                  {copied === "gen" ? "Copied" : "Copy code"}
+                </button>
+                {generated?.email_sent ? (
+                  <p className="text-[12px] text-primary">Also emailed to {generated.email}.</p>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGenerated(null);
+                    setInviteName("");
+                    setInviteEmail("");
+                  }}
+                  className="mt-1 text-[13px] font-semibold text-primary hover:underline"
+                >
+                  Generate another
+                </button>
+              </div>
+            ) : (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void generateCode();
+                }}
+                className="space-y-3"
+              >
+                <div>
+                  <label className="mb-1 block text-[12.5px] font-medium text-text-secondary">
+                    Client name <span className="text-text-muted">(optional)</span>
+                  </label>
+                  <input
+                    autoFocus
+                    value={inviteName}
+                    onChange={(e) => setInviteName(e.target.value)}
+                    placeholder="Alex Smith"
+                    className="w-full rounded-xl border border-border-soft bg-surface px-3.5 py-2.5 text-[14px] text-text-primary outline-none placeholder:text-text-muted focus:border-primary/50"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[12.5px] font-medium text-text-secondary">
+                    Email <span className="text-text-muted">(optional — we can send the code)</span>
+                  </label>
+                  <input
+                    type="email"
+                    value={inviteEmail}
+                    onChange={(e) => setInviteEmail(e.target.value)}
+                    placeholder="alex@email.com"
+                    className="w-full rounded-xl border border-border-soft bg-surface px-3.5 py-2.5 text-[14px] text-text-primary outline-none placeholder:text-text-muted focus:border-primary/50"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={inviting}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-[14px] font-semibold text-black transition hover:bg-primary-bright disabled:opacity-50"
+                >
+                  {inviting ? (
+                    <Loader2 size={15} className="animate-spin" />
+                  ) : (
+                    <KeyRound size={15} />
+                  )}
+                  {inviting ? "Creating…" : "Generate code"}
+                </button>
+                <p className="text-center text-[12px] text-text-muted">
+                  They show up on your roster as a draft until they redeem the code.
+                </p>
+              </form>
+            )}
+          </div>
+        ) : null}
+
         {method === "email" ? (
           <div className="flex-1 overflow-y-auto px-6 py-5">
             {invited ? (
@@ -433,7 +576,7 @@ export function AddClientModal({
             onClick={onClose}
             className="w-full py-2.5 text-[14px] font-medium text-text-muted transition hover:text-text-primary"
           >
-            {invited ? "Done" : "Cancel"}
+            {invited || generated ? "Done" : "Cancel"}
           </button>
         </div>
       </div>
