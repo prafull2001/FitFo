@@ -136,7 +136,7 @@ export function AccountRecoveryPanel({
 }) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [busy, setBusy] = useState<"temp" | "email" | "password" | "copy-email" | null>(
+  const [busy, setBusy] = useState<"temp" | "email" | "password" | "copy" | null>(
     null,
   );
   const [tempAccess, setTempAccess] = useState<TempAccess | null>(null);
@@ -216,26 +216,17 @@ export function AccountRecoveryPanel({
     }
   };
 
-  const copyAndEmailTempCredentials = async () => {
+  const copyTempCredentials = async () => {
     if (!tempAccess) return;
-    setBusy("copy-email");
+    setBusy("copy");
     setError(null);
     setNotice(null);
     const message = tempCredentialsMessage(tempAccess.alias, tempAccess.password);
     const copied = await copyText(message);
-    const subject = "FitFo temporary login";
-    const mailto = profile.email
-      ? `mailto:${encodeURIComponent(profile.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(message)}`
-      : `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(message)}`;
-    window.open(mailto, "_blank", "noopener,noreferrer");
     setNotice(
       copied
-        ? profile.email
-          ? "Message copied. Email draft opened — review and send."
-          : "Message copied. Email draft opened — add the recipient and send."
-        : profile.email
-          ? "Email draft opened. Copy failed, so paste the credentials manually."
-          : "Email draft opened. Copy failed — paste the credentials manually and add a recipient.",
+        ? "Copied. Paste into email or text."
+        : "Copy failed — select and copy the credentials manually.",
     );
     setBusy(null);
   };
@@ -314,16 +305,16 @@ export function AccountRecoveryPanel({
           <div className="mt-3 flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => void copyAndEmailTempCredentials()}
+              onClick={() => void copyTempCredentials()}
               disabled={busy !== null}
               className="inline-flex h-8 items-center gap-2 rounded-lg bg-primary px-3 text-xs font-semibold text-black disabled:opacity-60"
             >
-              {busy === "copy-email" ? (
+              {busy === "copy" ? (
                 <Loader2 size={12} className="animate-spin" />
               ) : (
                 <Copy size={12} />
               )}
-              Copy &amp; email
+              Copy to email/text
             </button>
             <button
               type="button"
