@@ -733,7 +733,9 @@ function AdminUsersPageInner() {
         tone: "ok",
         text: data.already_had_pass
           ? `@${target.username} already has permanent FitFo Pro.`
-          : `Gave permanent FitFo Pro to @${target.username}.`,
+          : data.notified
+            ? `Gave permanent FitFo Pro to @${target.username}. They were notified.`
+            : `Gave permanent FitFo Pro to @${target.username}.`,
       });
       setGiveProTarget(null);
       void fetchUsers();

@@ -47,6 +47,7 @@ interface SubscriptionOverview {
   granted_days?: number;
   granted_kind?: string;
   already_had_pass?: boolean;
+  notified?: boolean;
 }
 
 function formatWhen(value: string | null | undefined) {
@@ -152,7 +153,11 @@ export function SubscriptionAccessPanel({
         body: JSON.stringify({ user_id: userId, days: grantDays, kind: "bonus" }),
       });
       setOverview(data);
-      setSuccess(`Granted ${grantDays} days of Pro access.`);
+      setSuccess(
+        data.notified
+          ? `Granted ${grantDays} days of Pro access. They were notified.`
+          : `Granted ${grantDays} days of Pro access.`,
+      );
       onUpdated();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Grant failed.");
@@ -181,7 +186,9 @@ export function SubscriptionAccessPanel({
       setSuccess(
         data.already_had_pass
           ? "User already has permanent FitFo Pro."
-          : "Granted permanent FitFo Pro.",
+          : data.notified
+            ? "Granted permanent FitFo Pro. They were notified."
+            : "Granted permanent FitFo Pro.",
       );
       onUpdated();
     } catch (e) {
