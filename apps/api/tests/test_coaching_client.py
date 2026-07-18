@@ -169,7 +169,12 @@ class ClientApiTests(unittest.TestCase):
         with patch(
             "app.routers.coaching_client.coaching_plan_delivery.request_plan_change",
             return_value={"status": "queued", "deliver_at": "2026-06-26T12:00:00+00:00"},
-        ) as queue:
+        ) as queue, patch(
+            # The route kicks the plan-job worker as a background task; keep the
+            # test hermetic (TestClient runs background tasks synchronously).
+            "app.routers.coaching_client.coaching_plan_delivery.process_due_plan_jobs",
+            return_value=0,
+        ) as worker:
             resp = self.client.post(
                 "/coaching/client/plan/change-request",
                 json={"request": "Please swap out knee-heavy movements."},
@@ -177,6 +182,7 @@ class ClientApiTests(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertTrue(resp.json()["ok"])
         self.assertEqual(queue.call_args.args[0], "prof-1")
+        worker.assert_called_once()
 
     def test_nutrition_download_returns_an_attachment(self):
         with patch(
@@ -277,6 +283,10 @@ class LinkServiceTests(unittest.TestCase):
             "app.services.supabase_db.get_profile_by_username",
             return_value={"id": "prof-9", "username": "arjun"},
         ), patch(
+            # Linking also copies the profile's full name onto the roster row.
+            "app.services.supabase_db.get_profile_by_id",
+            return_value={"id": "prof-9", "full_name": "Arjun K"},
+        ), patch(
             "app.services.coaching_client.get_coaching_supabase",
             return_value=_Supabase(store),
         ):
@@ -284,6 +294,7 @@ class LinkServiceTests(unittest.TestCase):
         self.assertEqual(out["profile_id"], "prof-9")
         self.assertEqual(out["linked_username"], "arjun")
         self.assertEqual(store["last_update"]["profile_id"], "prof-9")
+        self.assertEqual(store["last_update"]["name"], "Arjun K")
 
     def test_paid_entitlement_creates_a_roster_row_for_each_coach(self):
         """A member may buy from another coach without stealing their first roster row."""
@@ -664,7 +675,8 @@ class ProfileIntakeSyncTests(unittest.TestCase):
             "app.services.coaching_client._coach_public",
             return_value={"id": "coach-nuno", "name": "Nuno"},
         ), patch(
-            "app.services.coaching_client._active_program",
+            # get_me resolves the visible program via coaching_programs now.
+            "app.services.coaching_programs._active_program",
             return_value=None,
         ), patch(
             "app.services.coaching_client.coaching_plan_delivery.get_plan_delivery",

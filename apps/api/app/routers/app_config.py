@@ -68,7 +68,7 @@ def get_version_requirements(
         None,
         description="Client platform (reserved for future per-platform minimums)",
     ),
-) -> AppVersionRequirementsResponse:
+) -> JSONResponse:
     _ = platform
     minimum = app_version_service.get_minimum_supported_version()
     update_required = False
@@ -77,9 +77,12 @@ def get_version_requirements(
             app_version.strip(),
             minimum,
         )
-    return AppVersionRequirementsResponse(
-        minimum_supported_version=minimum,
-        update_required=update_required,
+    return cached_json_response(
+        {
+            "minimum_supported_version": minimum,
+            "update_required": update_required,
+        },
+        cache_control=CACHE_VERSION,
     )
 
 

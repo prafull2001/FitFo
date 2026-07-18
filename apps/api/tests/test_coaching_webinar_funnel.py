@@ -66,8 +66,9 @@ class CoachingWebinarFunnelTests(unittest.TestCase):
                 "_webinar_signups",
                 return_value=signups,
             ),
-            patch(
-                "app.services.coaching_live._get_session",
+            patch.object(
+                coaching_webinar_funnel,
+                "_get_session",
                 return_value={
                     "id": "session-1",
                     "coach_id": "coach-1",
@@ -76,8 +77,9 @@ class CoachingWebinarFunnelTests(unittest.TestCase):
                     "started_at": "2026-07-17T18:00:00Z",
                 },
             ),
-            patch(
-                "app.services.coaching_public.community_member_coach_ids",
+            patch.object(
+                coaching_webinar_funnel,
+                "community_member_coach_ids",
                 return_value=["coach-1"],
             ),
             patch.object(

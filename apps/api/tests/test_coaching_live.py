@@ -228,6 +228,11 @@ class LiveServiceTests(unittest.TestCase):
                     "uid": 42,
                     "token_expires_at": "2026-06-24T22:00:00+00:00",
                 },
+            ), patch(
+                # Attendance is fire-and-forget in prod; run it inline so the
+                # fake-DB patches are still active when the row is written.
+                "app.services.coaching_live.submit_background",
+                side_effect=lambda fn, *a, **kw: fn(*a, **kw),
             ):
                 return svc.join_session_as_member("prof-1", "s1")
 

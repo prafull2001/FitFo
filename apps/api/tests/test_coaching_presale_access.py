@@ -120,9 +120,24 @@ class PresaleAccessCodeTests(unittest.TestCase):
                 }
             ],
         )
+        def fake_ensure_client_for_coach(profile_id, coach_id, *, email=None, name=None):
+            row = {
+                "id": "client-1",
+                "coach_id": coach_id,
+                "profile_id": profile_id,
+                "email": email,
+                "name": name,
+                "status": "active",
+            }
+            db.tables.setdefault("coaching_clients", []).append(row)
+            return row
+
         with patch.object(access, "get_coaching_supabase", return_value=db), patch(
             "app.services.coaching_community.ensure_default_community",
             return_value={"id": "comm-jesse", "coach_id": "coach-jesse", "name": "Jesse Wilson"},
+        ), patch(
+            "app.services.coaching_client.ensure_client_for_coach",
+            side_effect=fake_ensure_client_for_coach,
         ), patch(
             "app.services.coaching_client.get_client_by_profile",
             return_value=None,

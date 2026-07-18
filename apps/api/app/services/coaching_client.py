@@ -291,15 +291,20 @@ class MissingIntakePhotosError(ValueError):
 def _intake_photos_for_intake(intake_id: str) -> List[Dict[str, Any]]:
     if not intake_id:
         return []
-    rows = (
-        get_coaching_supabase()
-        .table("coaching_intake_photos")
-        .select("photo_url, angle, taken_at")
-        .eq("intake_id", intake_id)
-        .execute()
-        .data
-        or []
-    )
+    try:
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_intake_photos")
+            .select("photo_url, angle, taken_at")
+            .eq("intake_id", intake_id)
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        # Photos are optional decoration on the intake — never let a lookup
+        # failure crash intake/target computation.
+        return []
     out: List[Dict[str, Any]] = []
     for row in rows:
         url = str(row.get("photo_url") or "").strip()

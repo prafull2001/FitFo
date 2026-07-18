@@ -161,7 +161,10 @@ class CsvImportEndpointTests(unittest.TestCase):
             supabase_db,
             "create_or_update_saved_workout",
             side_effect=lambda *a, **kw: self._fake_saved_row(**kw),
-        ) as mock_save:
+        ) as mock_save, patch(
+            "app.routers.csv_imports.freemium_limits.assert_can_save_new_workout",
+            return_value=None,
+        ):
             response = self.client.post(
                 "/imports/workouts/csv",
                 files={"file": ("hevy.csv", HEVY_SAMPLE.encode("utf-8"), "text/csv")},

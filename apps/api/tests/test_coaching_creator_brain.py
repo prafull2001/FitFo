@@ -303,6 +303,8 @@ class IsEnabledForTests(unittest.TestCase):
             self.assertTrue(brain.is_enabled_for({"id": "c1", "handle": "legacy"}))
 
     def test_unrelated_coach(self):
+        # Creator Brain is now available to every coach — the Jacob/Nuno +
+        # allowlist gate was removed, so unrelated coaches are enabled too.
         with mock.patch(
             "app.services.coaching_cohort._jacob_nuno_coach_ids",
             return_value=frozenset(),
@@ -312,7 +314,7 @@ class IsEnabledForTests(unittest.TestCase):
                 {"id": "c1", "handle": "solo", "email": "solo@example.com"}
             ]
             mock_supa.return_value.table.return_value = mock_table
-            self.assertFalse(brain.is_enabled_for({"id": "c1", "handle": "solo"}))
+            self.assertTrue(brain.is_enabled_for({"id": "c1", "handle": "solo"}))
 
 
 if __name__ == "__main__":

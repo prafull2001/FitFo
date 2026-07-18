@@ -25,7 +25,9 @@ class CoachingCohortActivityTests(unittest.TestCase):
         clients = [{"id": "client-1", "profile_id": "profile-1"}]
         workouts_by: dict[str, int] = {}
         last_activity_by: dict[str, str] = {}
-        week_ago = (date.today() - timedelta(days=7)).isoformat()
+        # Fixed window: the fixture timestamps below (2026-06-28/29) must fall
+        # inside it, so derive nothing from date.today().
+        week_ago = "2026-06-25"
 
         class _Result:
             def __init__(self, data):

@@ -66,7 +66,10 @@ class AdminUserStreakTests(unittest.TestCase):
         simulated = set(days)
         simulated.update(missing)
         after = admin_user_streak.streak_stats(simulated, today=date(2026, 7, 15))
-        self.assertEqual(after["current_days"], 11)
+        # Window-fill ignores whether older workouts connect: filling Jul 5
+        # bridges into the pre-existing Jul 4, so the real chain is 12 days
+        # even though the target window itself is 11.
+        self.assertEqual(after["current_days"], 12)
 
     def test_backfill_extends_backward_one_day_at_a_time(self) -> None:
         days = {date(2026, 7, day) for day in range(10, 15)}

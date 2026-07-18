@@ -22,6 +22,11 @@ from pydantic import BaseModel, Field
 from app.routers.deps import require_profile_id
 from app.services import coaching_auth, coaching_public
 from app.services.coaching_db import SupabaseNotConfiguredError
+from app.services.http_cache import (
+    CACHE_COACHES,
+    CACHE_PUBLIC_LIVE,
+    cached_json_response,
+)
 
 router = APIRouter(prefix="/coaching", tags=["coaching"])
 _LOG = logging.getLogger(__name__)
@@ -154,7 +159,7 @@ def list_coaches() -> JSONResponse:
         coaches = []
     except Exception:
         coaches = []
-    return JSONResponse({"coaches": coaches}, status_code=200)
+    return cached_json_response({"coaches": coaches}, cache_control=CACHE_COACHES)
 
 
 @router.get("/storefront/{handle}")
@@ -185,7 +190,7 @@ def public_live_for_slug(slug: str) -> JSONResponse:
 
     try:
         payload = coaching_live.get_public_live_for_slug(slug)
-        return JSONResponse(payload, status_code=200)
+        return cached_json_response(payload, cache_control=CACHE_PUBLIC_LIVE)
     except SupabaseNotConfiguredError as exc:
         return JSONResponse({"error": str(exc)}, status_code=503)
     except Exception:

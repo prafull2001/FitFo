@@ -61,11 +61,12 @@ def _enrich_missing_form_guide(row: dict) -> dict:
     if not _form_guide_is_empty(row):
         return row
 
-    source_id = get_resolver().find_form_guide_source_exercise(row["id"])
-    if not source_id:
+    # Best-effort decoration: a resolver/DB failure must never 500 the request.
+    try:
+        source_id = get_resolver().find_form_guide_source_exercise(row["id"])
+        source = exercise_catalog_db.get_exercise_by_id(source_id) if source_id else None
+    except Exception:  # noqa: BLE001
         return row
-
-    source = exercise_catalog_db.get_exercise_by_id(source_id)
     if not source:
         return row
 
@@ -85,7 +86,10 @@ def _apply_video_fallback(row: dict) -> dict:
     if has_media and row.get("media_match_quality") not in ("equipment_variant", "similar_movement"):
         return _enrich_missing_form_guide(row)
 
-    video = get_resolver().get_video_for_exercise(row["id"])
+    try:
+        video = get_resolver().get_video_for_exercise(row["id"])
+    except Exception:  # noqa: BLE001 — media fallback is best-effort decoration
+        video = None
     if not video:
         return _enrich_missing_form_guide(row)
 

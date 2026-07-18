@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import pytest
@@ -9,20 +9,31 @@ from app.routers import admin_users
 from app.services import revenuecat_api
 
 
+def _iso_z(dt: datetime) -> str:
+    """RevenueCat-style UTC timestamp, e.g. 2026-07-01T00:00:00Z."""
+    return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+_NOW = datetime.now(tz=timezone.utc).replace(microsecond=0)
+_PURCHASED_AT = _NOW - timedelta(days=15)
+_EXPIRES_AT = _NOW + timedelta(days=15)
+_UNSUBSCRIBED_AT = _NOW - timedelta(days=3)
+
+
 def test_subscriber_to_admin_snapshot_active_trial() -> None:
     payload = {
         "subscriber": {
             "entitlements": {
                 "pro": {
-                    "expires_date": "2026-07-01T00:00:00Z",
+                    "expires_date": _iso_z(_EXPIRES_AT),
                     "product_identifier": "fitfo_premium_annual",
-                    "purchase_date": "2026-06-01T00:00:00Z",
+                    "purchase_date": _iso_z(_PURCHASED_AT),
                 }
             },
             "subscriptions": {
                 "fitfo_premium_annual": {
-                    "expires_date": "2026-07-01T00:00:00Z",
-                    "purchase_date": "2026-06-01T00:00:00Z",
+                    "expires_date": _iso_z(_EXPIRES_AT),
+                    "purchase_date": _iso_z(_PURCHASED_AT),
                     "period_type": "trial",
                     "unsubscribe_detected_at": None,
                     "billing_issues_detected_at": None,
@@ -45,17 +56,17 @@ def test_subscriber_to_admin_snapshot_cancelled() -> None:
         "subscriber": {
             "entitlements": {
                 "pro": {
-                    "expires_date": "2026-07-01T00:00:00Z",
+                    "expires_date": _iso_z(_EXPIRES_AT),
                     "product_identifier": "fitfo_premium_monthly",
-                    "purchase_date": "2026-06-01T00:00:00Z",
+                    "purchase_date": _iso_z(_PURCHASED_AT),
                 }
             },
             "subscriptions": {
                 "fitfo_premium_monthly": {
-                    "expires_date": "2026-07-01T00:00:00Z",
-                    "purchase_date": "2026-06-01T00:00:00Z",
+                    "expires_date": _iso_z(_EXPIRES_AT),
+                    "purchase_date": _iso_z(_PURCHASED_AT),
                     "period_type": "normal",
-                    "unsubscribe_detected_at": "2026-06-15T00:00:00Z",
+                    "unsubscribe_detected_at": _iso_z(_UNSUBSCRIBED_AT),
                     "billing_issues_detected_at": None,
                 }
             },
@@ -66,7 +77,7 @@ def test_subscriber_to_admin_snapshot_cancelled() -> None:
 
     assert snapshot is not None
     assert snapshot["revenuecat"]["subscription_status"] == "cancelled"
-    assert snapshot["subscription"]["cancelled_at"] == "2026-06-15T00:00:00+00:00"
+    assert snapshot["subscription"]["cancelled_at"] == _UNSUBSCRIBED_AT.isoformat()
 
 
 def test_fetch_admin_subscription_snapshot_uses_secret_key(
