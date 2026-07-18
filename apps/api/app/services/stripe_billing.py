@@ -537,22 +537,25 @@ def create_presale_reserve_subscription(
     *,
     customer_id: str,
     checkout_session_id: str,
-    trial_end: int,
+    trial_end: Optional[int],
     amount_cents: int,
     currency: str,
     billing_interval: str,
     product_name: str,
     metadata: Mapping[str, str],
     discount_coupon_id: Optional[str] = None,
+    subscription: Optional[Mapping[str, Any]] = None,
 ) -> str:
-    """Create a trialing subscription after a presale setup checkout completes.
+    """Create a subscription after a presale setup checkout completes.
 
-    The buyer only saw setup Checkout (card on file). This queues billing for
-    ``trial_end`` without exposing Stripe's "X days free" trial headline.
+    Pass ``trial_end`` to defer the first charge (card-on-file hold). Omit it
+    (or pass ``None``) to bill immediately — used for launch-day catch-up when
+    the hold sub is missing/canceled or ``trial_end`` already passed.
     """
     stripe = _stripe()
     pm_id = ensure_customer_default_payment_method(
         customer_id,
+        subscription=subscription,
         checkout_session_id=checkout_session_id,
     )
     if not pm_id:
@@ -565,7 +568,6 @@ def create_presale_reserve_subscription(
     params: Dict[str, Any] = {
         "customer": customer_id,
         "default_payment_method": pm_id,
-        "trial_end": int(trial_end),
         "metadata": dict(metadata),
         "items": [
             {
@@ -578,6 +580,10 @@ def create_presale_reserve_subscription(
             }
         ],
     }
+    if trial_end is not None:
+        params["trial_end"] = int(trial_end)
+    else:
+        params["payment_behavior"] = "error_if_incomplete"
     coupon = (discount_coupon_id or metadata.get("discount_coupon_id") or "").strip()
     if coupon:
         params["discounts"] = [{"coupon": coupon}]

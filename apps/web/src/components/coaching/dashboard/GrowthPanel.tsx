@@ -216,11 +216,20 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
       if (!window.confirm(body)) return;
 
       const result = await chargePresaleLaunch({ dryRun: false, limit: 500 });
-      const charged = result.expected_charged ?? result.charged ?? toCharge;
-      setChargeNote(
-        result.note ||
-          `Charging ${charged} lead${charged === 1 ? "" : "s"} — refresh in a moment to see Paid.`,
-      );
+      const charged = result.charged ?? result.expected_charged ?? toCharge;
+      const declined = result.card_declined ?? 0;
+      const failed = result.failed ?? 0;
+      const noPm = result.no_payment_method ?? 0;
+      const parts = [
+        `Charged ${charged}`,
+        declined > 0 ? `${declined} declined` : null,
+        failed > 0 ? `${failed} failed` : null,
+        noPm > 0 ? `${noPm} missing card` : null,
+      ].filter(Boolean);
+      setChargeNote(`${parts.join(" · ")}. Refresh to see Paid.`);
+      if (result.errors?.length) {
+        setChargeError(result.errors.slice(0, 3).join(" · "));
+      }
       await onRefresh?.();
     } catch (err) {
       setChargeError(err instanceof Error ? err.message : "Charge failed.");

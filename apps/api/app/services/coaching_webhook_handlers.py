@@ -347,7 +347,7 @@ def ensure_presale_reserve_subscription(session: Mapping[str, Any]) -> Optional[
     customer_id = stripe_billing.normalize_stripe_customer_id(session.get("customer"))
     trial_end_raw = metadata.get("trial_end")
     amount_raw = metadata.get("reserve_amount_cents")
-    if not (customer_id and trial_end_raw and amount_raw):
+    if not (customer_id and amount_raw):
         _LOG.warning(
             "presale reserve missing billing fields session=%s customer=%s",
             session.get("id"),
@@ -355,11 +355,28 @@ def ensure_presale_reserve_subscription(session: Mapping[str, Any]) -> Optional[
         )
         return None
 
+    # Stripe rejects trial_end in the past (and under ~48h). If launch already
+    # passed — or metadata is stale on a webhook retry — charge immediately so
+    # the buyer is not left with a card on file and no subscription.
+    trial_end: Optional[int] = None
+    if trial_end_raw not in (None, ""):
+        try:
+            trial_end = int(trial_end_raw)
+        except (TypeError, ValueError):
+            trial_end = None
+    if trial_end is not None:
+        now_ts = int(datetime.now(timezone.utc).timestamp())
+        if trial_end <= now_ts:
+            trial_end = None
+        else:
+            floor_ts = now_ts + 50 * 3600
+            trial_end = max(trial_end, floor_ts)
+
     try:
         return stripe_billing.create_presale_reserve_subscription(
             customer_id=customer_id,
             checkout_session_id=str(session.get("id") or ""),
-            trial_end=int(trial_end_raw),
+            trial_end=trial_end,
             amount_cents=int(amount_raw),
             currency=str(metadata.get("reserve_currency") or "usd"),
             billing_interval=str(metadata.get("reserve_interval") or "month"),

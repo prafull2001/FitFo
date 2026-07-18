@@ -74,10 +74,16 @@ def test_solo_charge_launch_dry_run_ends_trial_count():
         "app.services.coaching_public.community_member_coach_ids",
         return_value=["coach-1"],
     ), patch(
+        "app.services.coaching_public._solo_coach_charge_offer",
+        return_value=(10000, "usd", "Coaching with Jesse"),
+    ), patch(
         "app.services.stripe_billing.is_configured",
         return_value=True,
     ), patch(
         "app.services.stripe_billing.normalize_stripe_subscription_id",
+        side_effect=lambda v: v,
+    ), patch(
+        "app.services.stripe_billing.normalize_stripe_customer_id",
         side_effect=lambda v: v,
     ), patch(
         "app.services.stripe_billing.retrieve_subscription",
@@ -121,10 +127,16 @@ def test_solo_charge_launch_ends_trial():
         "app.services.coaching_public.community_member_coach_ids",
         return_value=["coach-1"],
     ), patch(
+        "app.services.coaching_public._solo_coach_charge_offer",
+        return_value=(10000, "usd", "Coaching with Jesse"),
+    ), patch(
         "app.services.stripe_billing.is_configured",
         return_value=True,
     ), patch(
         "app.services.stripe_billing.normalize_stripe_subscription_id",
+        side_effect=lambda v: v,
+    ), patch(
+        "app.services.stripe_billing.normalize_stripe_customer_id",
         side_effect=lambda v: v,
     ), patch(
         "app.services.stripe_billing.retrieve_subscription",
@@ -144,6 +156,117 @@ def test_solo_charge_launch_ends_trial():
     assert result["reactivated"] == 1
     reactivate.assert_called_once_with("sub_trialing")
     end_trial.assert_called_once_with("sub_trialing")
+
+
+def test_solo_charge_launch_recreates_missing_subscription():
+    """Card-on-file hold with no launch sub must still be billable on charge day."""
+    ents = [
+        {
+            "id": "ent-2",
+            "coach_id": "coach-1",
+            "email": "b@test.com",
+            "status": "reserved",
+            "granted_at": None,
+            "created_at": "2026-07-01T00:00:00+00:00",
+            "stripe_customer_id": "cus_2",
+            "stripe_subscription_id": None,
+            "stripe_checkout_session_id": "cs_2",
+        },
+    ]
+
+    with patch(
+        "app.services.coaching_public.get_coaching_supabase",
+        return_value=_FakeSupabase(ents),
+    ), patch(
+        "app.services.coaching_public.community_member_coach_ids",
+        return_value=["coach-1"],
+    ), patch(
+        "app.services.coaching_public._solo_coach_charge_offer",
+        return_value=(10000, "usd", "Coaching with Jesse"),
+    ), patch(
+        "app.services.stripe_billing.is_configured",
+        return_value=True,
+    ), patch(
+        "app.services.stripe_billing.normalize_stripe_subscription_id",
+        side_effect=lambda v: v,
+    ), patch(
+        "app.services.stripe_billing.normalize_stripe_customer_id",
+        side_effect=lambda v: v,
+    ), patch(
+        "app.services.stripe_billing.resolve_customer_payment_method",
+        return_value="pm_1",
+    ), patch(
+        "app.services.stripe_billing.create_presale_reserve_subscription",
+        return_value="sub_new",
+    ) as create_sub:
+        from app.services.coaching_public import charge_solo_presale_launch_subscriptions
+
+        result = charge_solo_presale_launch_subscriptions(
+            "coach-1", limit=50, dry_run=False
+        )
+
+    assert result["charged"] == 1
+    assert result["recreated"] == 1
+    create_sub.assert_called_once()
+    assert create_sub.call_args.kwargs["trial_end"] is None
+    assert create_sub.call_args.kwargs["amount_cents"] == 10000
+
+
+def test_solo_charge_launch_recreates_canceled_subscription():
+    ents = [
+        {
+            "id": "ent-3",
+            "coach_id": "coach-1",
+            "email": "c@test.com",
+            "status": "reserved",
+            "granted_at": None,
+            "created_at": "2026-07-01T00:00:00+00:00",
+            "stripe_customer_id": "cus_3",
+            "stripe_subscription_id": "sub_canceled",
+            "stripe_checkout_session_id": "cs_3",
+        },
+    ]
+    canceled = {"status": "canceled", "cancel_at_period_end": False}
+
+    with patch(
+        "app.services.coaching_public.get_coaching_supabase",
+        return_value=_FakeSupabase(ents),
+    ), patch(
+        "app.services.coaching_public.community_member_coach_ids",
+        return_value=["coach-1"],
+    ), patch(
+        "app.services.coaching_public._solo_coach_charge_offer",
+        return_value=(10000, "usd", "Coaching with Jesse"),
+    ), patch(
+        "app.services.stripe_billing.is_configured",
+        return_value=True,
+    ), patch(
+        "app.services.stripe_billing.normalize_stripe_subscription_id",
+        side_effect=lambda v: v,
+    ), patch(
+        "app.services.stripe_billing.normalize_stripe_customer_id",
+        side_effect=lambda v: v,
+    ), patch(
+        "app.services.stripe_billing.retrieve_subscription",
+        return_value=canceled,
+    ), patch(
+        "app.services.stripe_billing.resolve_customer_payment_method",
+        return_value="pm_1",
+    ), patch(
+        "app.services.stripe_billing.cancel_immediate_subscription",
+    ) as cancel_sub, patch(
+        "app.services.stripe_billing.create_presale_reserve_subscription",
+        return_value="sub_recreated",
+    ):
+        from app.services.coaching_public import charge_solo_presale_launch_subscriptions
+
+        result = charge_solo_presale_launch_subscriptions(
+            "coach-1", limit=50, dry_run=False
+        )
+
+    assert result["charged"] == 1
+    assert result["recreated"] == 1
+    cancel_sub.assert_called_once_with("sub_canceled")
 
 
 def test_coach_charge_launch_route_requires_auth():

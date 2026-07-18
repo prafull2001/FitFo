@@ -2597,13 +2597,19 @@ def charge_2on1_presale_launch_subscriptions(
 def _fetch_solo_presale_unpaid_entitlements(
     coach_id: str, *, limit: int = 200
 ) -> List[Dict[str, Any]]:
-    """Reserved / uncharged solo storefront entitlements for a coach community."""
+    """Reserved / uncharged solo storefront entitlements for a coach community.
+
+    Includes card-on-file holds that never got a launch subscription (webhook
+    create failed) — those still have ``stripe_customer_id`` and must be billed
+    by recreating the sub on charge day.
+    """
     coach_ids = community_member_coach_ids(coach_id) or [coach_id]
     supa = get_coaching_supabase()
     cap = min(max(limit * 3, limit), 1500)
     cols = (
         "id, coach_id, email, status, granted_at, created_at, "
-        "stripe_customer_id, stripe_subscription_id, buyer_phone"
+        "stripe_customer_id, stripe_subscription_id, buyer_phone, "
+        "stripe_checkout_session_id"
     )
     try:
         raw = (
@@ -2617,7 +2623,7 @@ def _fetch_solo_presale_unpaid_entitlements(
             or []
         )
     except Exception:
-        # buyer_phone may be missing pre-migration 143.
+        # Newer columns may be missing pre-migration.
         raw = (
             supa.table("coaching_entitlements")
             .select(
@@ -2636,15 +2642,51 @@ def _fetch_solo_presale_unpaid_entitlements(
     for row in raw:
         if row.get("granted_at"):
             continue
+        customer_id = stripe_billing.normalize_stripe_customer_id(
+            row.get("stripe_customer_id")
+        )
         sub_id = stripe_billing.normalize_stripe_subscription_id(
             row.get("stripe_subscription_id")
         )
-        if not sub_id:
+        if not customer_id and not sub_id:
             continue
-        out.append({**row, "stripe_subscription_id": sub_id})
+        out.append(
+            {
+                **row,
+                "stripe_customer_id": customer_id,
+                "stripe_subscription_id": sub_id,
+            }
+        )
         if len(out) >= limit:
             break
     return out
+
+
+def _solo_coach_charge_offer(coach_id: str) -> tuple[int, str, str]:
+    """amount_cents, currency, product_name for catch-up solo launch charges."""
+    supa = get_coaching_supabase()
+    offers = _load_offers(supa, coach_id)
+    onboarding = _load_coach_onboarding_row(supa, coach_id)
+    brand = "Coaching"
+    try:
+        rows = (
+            supa.table("coaching_coaches")
+            .select("brand_name, name")
+            .eq("id", coach_id)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        if rows:
+            brand = (
+                (rows[0].get("brand_name") or rows[0].get("name") or "").strip()
+                or "Coaching"
+            )
+    except Exception:
+        _LOG.debug("solo charge offer: coach lookup failed", exc_info=True)
+    amount, currency = _resolve_coaching_price(offers, onboarding)
+    return amount, currency, f"Coaching with {brand}"
 
 
 def charge_solo_presale_launch_subscriptions(
@@ -2652,17 +2694,21 @@ def charge_solo_presale_launch_subscriptions(
 ) -> Dict[str, Any]:
     """Bill unpaid card-reserve entitlements for a coach now.
 
-    Ends Stripe trials on reserved entitlements so the first invoice fires
-    immediately. ``_fulfill_subscription_payment`` activates access on success.
+    Ends Stripe trials when present; recreates missing/canceled/incomplete
+    subscriptions and charges immediately (same catch-up model as 2:1 launch).
+    ``_fulfill_subscription_payment`` activates access on success.
     """
     if not stripe_billing.is_configured():
         raise ValueError("billing_unavailable")
 
     rows = _fetch_solo_presale_unpaid_entitlements(coach_id, limit=limit)
+    amount_cents, currency, product_name = _solo_coach_charge_offer(coach_id)
     charged = 0
     reactivated = 0
+    recreated = 0
     already_paid = 0
     skipped = 0
+    no_payment_method = 0
     card_declined = 0
     failed = 0
     errors: List[str] = []
@@ -2671,46 +2717,124 @@ def charge_solo_presale_launch_subscriptions(
 
     for row in rows:
         ent_id = str(row["id"])
-        sub_id = str(row["stripe_subscription_id"])
-        sub = stripe_billing.retrieve_subscription(
-            sub_id,
-            expand=["default_payment_method"],
+        customer_id = stripe_billing.normalize_stripe_customer_id(
+            row.get("stripe_customer_id")
         )
-        status = (sub or {}).get("status")
+        sub_id = stripe_billing.normalize_stripe_subscription_id(
+            row.get("stripe_subscription_id")
+        )
+        checkout_session_id = (
+            str(row.get("stripe_checkout_session_id") or "").strip() or None
+        )
+        sub: Optional[Mapping[str, Any]] = None
 
-        if status == "active":
-            already_paid += 1
-            if not dry_run:
+        if sub_id:
+            sub = stripe_billing.retrieve_subscription(
+                sub_id,
+                expand=["default_payment_method"],
+            )
+            status = (sub or {}).get("status")
+
+            if status == "active":
+                already_paid += 1
+                if not dry_run:
+                    try:
+                        supa.table("coaching_entitlements").update(
+                            {
+                                "access_active": True,
+                                "status": "active",
+                                "granted_at": now,
+                                "revoked_at": None,
+                                "updated_at": now,
+                            }
+                        ).eq("id", ent_id).is_("granted_at", "null").execute()
+                    except Exception as exc:  # noqa: BLE001
+                        errors.append(f"{ent_id}: sync paid: {exc}")
+                continue
+
+            if status == "trialing":
+                if dry_run:
+                    charged += 1
+                    if sub and _subscription_scheduled_to_cancel(sub):
+                        reactivated += 1
+                    continue
                 try:
-                    supa.table("coaching_entitlements").update(
-                        {
-                            "access_active": True,
-                            "status": "active",
-                            "granted_at": now,
-                            "revoked_at": None,
-                            "updated_at": now,
-                        }
-                    ).eq("id", ent_id).is_("granted_at", "null").execute()
+                    if sub and _subscription_scheduled_to_cancel(sub):
+                        stripe_billing.reactivate_subscription(sub_id)
+                        reactivated += 1
+                    stripe_billing.end_subscription_trial_now(sub_id)
+                    charged += 1
                 except Exception as exc:  # noqa: BLE001
-                    errors.append(f"{ent_id}: sync paid: {exc}")
+                    card_declined, failed = _record_launch_charge_failure(
+                        lead_id=ent_id,
+                        errors=errors,
+                        exc=exc,
+                        declined=card_declined,
+                        failed=failed,
+                    )
+                continue
+
+        if not customer_id:
+            skipped += 1
+            errors.append(f"{ent_id}: no stripe customer")
             continue
 
-        if status != "trialing":
-            skipped += 1
-            errors.append(f"{ent_id}: subscription status={status or 'missing'}")
+        pm_id = stripe_billing.resolve_customer_payment_method(
+            customer_id,
+            subscription=sub,
+            checkout_session_id=checkout_session_id,
+        )
+        if not pm_id:
+            no_payment_method += 1
+            errors.append(f"{ent_id}: no payment method on file in Stripe")
             continue
+
+        if (
+            sub_id
+            and sub
+            and (sub.get("status") not in (None, "trialing", "active"))
+            and not dry_run
+        ):
+            stripe_billing.cancel_immediate_subscription(sub_id)
 
         if dry_run:
+            recreated += 1
             charged += 1
-            if sub and _subscription_scheduled_to_cancel(sub):
-                reactivated += 1
             continue
 
         try:
-            if sub and _subscription_scheduled_to_cancel(sub):
-                stripe_billing.reactivate_subscription(sub_id)
-                reactivated += 1
-            stripe_billing.end_subscription_trial_now(sub_id)
+            metadata = {
+                "coach_id": str(row.get("coach_id") or coach_id),
+                "reserve": "true",
+                "entitlement_id": ent_id,
+                "source": "solo_launch_charge",
+            }
+            if row.get("email"):
+                metadata["buyer_email"] = str(row["email"])
+            if row.get("buyer_phone"):
+                metadata["phone"] = str(row["buyer_phone"])
+            new_sub_id = stripe_billing.create_presale_reserve_subscription(
+                customer_id=customer_id,
+                checkout_session_id=checkout_session_id or "",
+                trial_end=None,
+                amount_cents=amount_cents,
+                currency=currency,
+                billing_interval="month",
+                product_name=product_name,
+                metadata=metadata,
+                subscription=sub,
+            )
+            try:
+                supa.table("coaching_entitlements").update(
+                    {
+                        "stripe_subscription_id": new_sub_id,
+                        "stripe_customer_id": customer_id,
+                        "updated_at": now,
+                    }
+                ).eq("id", ent_id).execute()
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"{ent_id}: save sub {new_sub_id}: {exc}")
+            recreated += 1
             charged += 1
         except Exception as exc:  # noqa: BLE001
             card_declined, failed = _record_launch_charge_failure(
@@ -2724,11 +2848,13 @@ def charge_solo_presale_launch_subscriptions(
     if not dry_run:
         _LOG.info(
             "solo presale launch charge coach=%s attempted=%s invoiced=%s "
-            "declined=%s already_paid=%s",
+            "recreated=%s declined=%s no_pm=%s already_paid=%s",
             coach_id,
             len(rows),
             charged,
+            recreated,
             card_declined,
+            no_payment_method,
             already_paid,
         )
 
@@ -2740,9 +2866,9 @@ def charge_solo_presale_launch_subscriptions(
         "scanned": len(rows),
         "charged": charged,
         "reactivated": reactivated,
-        "recreated": 0,
+        "recreated": recreated,
         "skipped": skipped,
-        "no_payment_method": 0,
+        "no_payment_method": no_payment_method,
         "card_declined": card_declined,
         "failed": failed,
         "errors": errors[:20],
