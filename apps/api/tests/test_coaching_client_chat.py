@@ -144,19 +144,16 @@ class ClientChatServiceTests(unittest.TestCase):
         with _wired(db):
             out = svc.get_messages_for_client("prof-1", "coach-1", kind="announcement")
         self.assertFalse(out["can_post"])
-        self.assertEqual(out["messages"][0]["user"]["id"], "coach:coach-1")
-        self.assertTrue(out["messages"][0]["user"]["is_coach"])
-        self.assertEqual(out["messages"][0]["user"]["name"], "TNF")
+        # get_messages_for_client returns router-shaped messages ("author").
+        self.assertEqual(out["messages"][0]["author"]["id"], "coach:coach-1")
+        self.assertTrue(out["messages"][0]["author"]["is_coach"])
+        self.assertEqual(out["messages"][0]["author"]["name"], "TNF")
 
     def test_muted_member_cannot_post_shared_rooms(self):
         from app.services import coaching_client_chat as svc
 
         db = _db()
-        with patch(
-            "app.services.coaching_client_chat.get_coaching_supabase", return_value=db
-        ), patch(
-            "app.services.coaching_chat_store.get_coaching_supabase", return_value=db
-        ), patch(
+        with _wired(db), patch(
             "app.services.coaching_chat_member_mute.get_active_mute",
             return_value={"muted_until": "2027-01-01T00:00:00Z"},
         ):
@@ -280,9 +277,10 @@ class ClientChatServiceTests(unittest.TestCase):
             svc.ensure_standard_shared_rooms("coach-1")
             svc.ensure_standard_shared_rooms("coach-1")
         rooms = db.tables["coaching_chat_rooms"]
-        self.assertEqual(len(rooms), 3)
+        self.assertEqual(len(rooms), 4)
         self.assertEqual(
-            {room["room_type"] for room in rooms}, {"announcement", "general", "ask"}
+            {room["room_type"] for room in rooms},
+            {"announcement", "general", "ask", "presale"},
         )
         self.assertTrue(all(room["whop_channel_id"] is None for room in rooms))
 
@@ -416,6 +414,8 @@ class ClientChatRouterTests(unittest.TestCase):
             return_value={"id": "ent-1", "client_id": "client-1"},
         ), patch(
             "app.routers.coaching_client_chat.coaching_client_chat.get_messages_for_client",
+            # The service now returns router-shaped messages ("author"); the
+            # route passes them through untouched.
             return_value={
                 "current_user_id": "client:client-1",
                 "messages": [
@@ -423,7 +423,7 @@ class ClientChatRouterTests(unittest.TestCase):
                         "id": "msg_1",
                         "content": "Hello",
                         "created_at": "2026-06-24T22:00:00Z",
-                        "user": {"id": "coach:coach-1", "name": "Coach", "is_coach": True},
+                        "author": {"id": "coach:coach-1", "name": "Coach", "is_coach": True},
                     }
                 ],
             },

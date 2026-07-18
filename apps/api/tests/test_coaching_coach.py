@@ -64,12 +64,19 @@ class _Query:
         self._limit = n
         return self
 
+    def range(self, start, end):
+        self._range = (start, end)
+        return self
+
     def execute(self):
         rows = list(self.store.get(self.table, []))
         for col, val in self._eq:
             rows = [r for r in rows if r.get(col) == val]
         for col, val in self._neq:
             rows = [r for r in rows if r.get(col) != val]
+        if getattr(self, "_range", None) is not None:
+            start, end = self._range
+            rows = rows[start : end + 1]
         if self._limit is not None:
             rows = rows[: self._limit]
         return _Result(rows)
@@ -150,7 +157,9 @@ class CoachingCohortTests(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         body = resp.json()
         self.assertEqual(body["coach"]["id"], "coach-1")
-        self.assertEqual(len(body["clients"]), 2)
+        # Cancelled clients are excluded from the roster view.
+        self.assertEqual(len(body["clients"]), 1)
+        self.assertEqual(body["clients"][0]["name"], "Alex")
         # enrichment fields are present with safe defaults
         self.assertEqual(body["clients"][0]["workouts_this_week"], 0)
         self.assertIn("weekly_check_ins", body["clients"][0])

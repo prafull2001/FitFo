@@ -152,6 +152,13 @@ class ListCreatorsWithCountsTests(unittest.TestCase):
                 ),
             ),
             patch(
+                "app.services.corpus_db.corpus_counts_by_creator",
+                side_effect=lambda cids: {
+                    str(cid): {"sources": 0, "chunks": 0, "approved_chunks": 0}
+                    for cid in cids
+                },
+            ),
+            patch(
                 "app.services.corpus_db.get_creator_by_handle",
                 side_effect=lambda platform, handle: next(
                     (

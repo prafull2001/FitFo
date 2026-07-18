@@ -2140,6 +2140,8 @@ def save_instagram_handle(
             profile=embed_fitfo_pro_bypass(profile),
             message="Instagram handle saved.",
         )
+    except supabase_db.InstagramHandleTakenError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except supabase_db.ProfileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except HTTPException:

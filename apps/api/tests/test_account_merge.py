@@ -79,7 +79,7 @@ class MergeAccountTests(unittest.TestCase):
             )
         merge.assert_called_once_with("prof-1", "prof-2")
         self.assertTrue(res.ok)
-        self.assertEqual(res.profile["id"], "prof-1")
+        self.assertEqual(res.profile.id, "prof-1")
         self.assertEqual(res.summary.completed_workouts, 3)
 
     def test_merge_rejects_same_account(self) -> None:

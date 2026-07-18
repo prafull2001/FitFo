@@ -153,6 +153,12 @@ class UsernameTakenError(RuntimeError):
     pass
 
 
+class InstagramHandleTakenError(RuntimeError):
+    """Raised when an Instagram handle is already linked to another profile."""
+
+    pass
+
+
 class EmailInUseError(RuntimeError):
     pass
 
@@ -166,10 +172,25 @@ def is_placeholder_profile_email(email: Optional[str]) -> bool:
     return not clean or clean.endswith(f"@{_PLACEHOLDER_PROFILE_EMAIL_DOMAIN}")
 
 
+def _normalize_supabase_url(url: str) -> str:
+    """Reduce SUPABASE_URL to the project root.
+
+    supabase-py appends ``/rest/v1`` (and ``/auth/v1``, ``/storage/v1``) itself,
+    so an env value that already ends in ``/rest/v1`` doubles the path and every
+    request fails with PGRST125 "Invalid path specified in request URL".
+    """
+    clean = url.strip().rstrip("/")
+    for suffix in ("/rest/v1", "/auth/v1", "/storage/v1"):
+        if clean.endswith(suffix):
+            clean = clean[: -len(suffix)]
+            break
+    return clean.rstrip("/")
+
+
 @lru_cache
 def _client() -> Client:
     _load_env_if_missing()
-    url = (os.environ.get("SUPABASE_URL") or "").strip()
+    url = _normalize_supabase_url(os.environ.get("SUPABASE_URL") or "")
     key = (os.environ.get("SUPABASE_SERVICE_ROLE_KEY") or "").strip()
     if not url or not key:
         raise SupabaseNotConfiguredError(
@@ -3888,10 +3909,23 @@ def update_profile_instagram_handle(
     instagram_status: str | None = None,
 ) -> Dict[str, Any]:
     clean = instagram_handle.strip().lower().lstrip("@")
+    supa = get_supabase()
+    existing = (
+        supa.table("profiles")
+        .select("id, instagram_handle")
+        .eq("instagram_handle", clean)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    if existing and str(existing[0].get("id")) != str(profile_id):
+        raise InstagramHandleTakenError(
+            "That Instagram handle is already linked to another Fitfo account."
+        )
     patch: Dict[str, Any] = {"instagram_handle": clean}
     if instagram_status:
         patch["instagram_status"] = instagram_status
-    supa = get_supabase()
     result = (
         supa.table("profiles")
         .update(patch)

@@ -763,15 +763,18 @@ def _spread_by_domain(contacts: list[dict[str, Any]]) -> list[dict[str, Any]]:
     domains = list(buckets.keys())
     random.shuffle(domains)
     ordered: list[dict[str, Any]] = []
-    while domains:
-        next_domains: list[str] = []
-        for domain in domains:
-            bucket = buckets[domain]
-            if bucket:
-                ordered.append(bucket.pop(0))
-            if bucket:
-                next_domains.append(domain)
-        domains = next_domains
+    last_domain: Optional[str] = None
+    while True:
+        candidates = [d for d in domains if buckets[d]]
+        if not candidates:
+            break
+        # Greedy: always drain the domain with the most remaining contacts
+        # (excluding the one just used) so a large bucket can't force
+        # back-to-back sends at the tail. Ties follow the shuffled order.
+        preferred = [d for d in candidates if d != last_domain] or candidates
+        pick = max(preferred, key=lambda d: len(buckets[d]))
+        ordered.append(buckets[pick].pop(0))
+        last_domain = pick
     return ordered
 
 

@@ -1131,10 +1131,11 @@ def _pick_exercise(
     best_score: Optional[tuple] = None
     for i in range(len(pool)):
         candidate = pool[(start + i) % len(pool)]
-        # Dedupe on the clean display title so two variants of the same lift
-        # never read as a duplicate in the client's week, and on the movement
-        # core so e.g. two kinds of dips never land in the same day.
-        keys = {display_title(candidate["exercise_name"]).lower()}
+        # Dedupe on the rendered title (canonical catalog label when known) so
+        # two variants of the same lift never read as a duplicate in the
+        # client's week, and on the movement core so e.g. two kinds of dips
+        # never land in the same day.
+        keys = _title_keys(candidate["exercise_name"])
         keys |= _movement_keys(candidate["exercise_name"])
         if keys & used_names:
             continue
@@ -1524,6 +1525,7 @@ def _catalog_query_candidates(full_name: str) -> list[str]:
     return list(dict.fromkeys(c for c in candidates if c.strip()))
 
 
+@lru_cache(maxsize=4096)
 def _resolve_catalog_entry(full_name: str) -> Optional[cat.ExerciseEntry]:
     """Match a spec exercise name to the shared catalog; prefer canonical display names."""
     for query in _catalog_query_candidates(full_name):
@@ -1549,6 +1551,35 @@ def _resolve_catalog_entry(full_name: str) -> Optional[cat.ExerciseEntry]:
     except Exception:  # noqa: BLE001
         return None
     return None
+
+
+def _entry_equipment_ok(entry: cat.ExerciseEntry, available: Optional[set[str]]) -> bool:
+    """True when the catalog entry's equipment is all available to the client.
+
+    Guards the canonical relabel in ``_build_week`` so e.g. a bodyweight
+    client's squat never gets rendered as "Barbell Back Squat".
+    """
+    if available is None:
+        return True
+    return all(tok in available for tok in entry.equipment)
+
+
+def _title_keys(name: object) -> set[str]:
+    """Week-dedupe keys for an exercise name.
+
+    The rendered week uses the shared catalog's canonical label when one
+    resolves (see ``_build_week``), so two spec names that canonicalize to the
+    same catalog entry (e.g. "Wide-Grip Lat Pulldown" and "Lat Pulldown") would
+    otherwise render as duplicates. Dedupe on both the stripped display title
+    and the canonical catalog label the client will actually see.
+    """
+    raw = str(name or "")
+    keys = {display_title(raw).lower()}
+    entry = _resolve_catalog_entry(raw)
+    if entry is not None:
+        keys.add(str(entry.name or "").lower())
+    keys.discard("")
+    return keys
 
 
 # ── Incline chest guarantee (FitFo rule 1) ───────────────────────────────────
@@ -1609,20 +1640,20 @@ def _enforce_incline_chest(
         ]
         if not incline_pool:
             continue
-        old_title = display_title(current["exercise_name"]).lower()
+        old_keys = _title_keys(current["exercise_name"])
         # Let the replacement reuse the slot's own title but nothing else's.
         day_others = [ex for j, (_, ex) in enumerate(picks) if j != i]
         replacement = _pick_exercise(
             slot, incline_pool, seed=seed, week=week,
-            used_names=used_names - {old_title},
+            used_names=used_names - old_keys,
             day_exercises=day_others,
             week_exercises=week_exercises,
         )
         if replacement is None:
             continue
         picks[i] = (slot, replacement)
-        used_names.discard(old_title)
-        used_names.add(display_title(replacement["exercise_name"]).lower())
+        used_names -= old_keys
+        used_names |= _title_keys(replacement["exercise_name"])
         return
 
 
@@ -1727,7 +1758,7 @@ def _assign_abs(
         )
         if pick is None:
             continue
-        used_names.add(display_title(pick["exercise_name"]).lower())
+        used_names |= _title_keys(pick["exercise_name"])
         record["abs"] = (slot, pick)
         needed -= 1
 
@@ -1809,7 +1840,7 @@ def _build_week(
             if picked is None:
                 dropped.append(slot)
                 continue
-            used_names.add(display_title(picked["exercise_name"]).lower())
+            used_names |= _title_keys(picked["exercise_name"])
             day_keys |= _movement_keys(picked["exercise_name"])
             picks.append((slot, picked))
             week_exercises.append(picked)
@@ -1844,6 +1875,8 @@ def _build_week(
         for j, (slot, picked) in enumerate(ordered):
             full_name = str(picked.get("exercise_name") or "")
             entry = _resolve_catalog_entry(full_name)
+            if entry is not None and not _entry_equipment_ok(entry, available):
+                entry = None  # never relabel to gear the client doesn't have
             # Prefer the shared catalog label (media + client app) over the stripped
             # display title — e.g. "Low-Incline DB Press" → "Incline Dumbbell Press".
             title = entry.name if entry is not None else display_title(full_name)

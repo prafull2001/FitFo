@@ -87,18 +87,16 @@ class ClientTestimonialTests(unittest.TestCase):
         from app.services import coaching_client_testimonials as svc
 
         db = _db(
-            {
-                "coaching_entitlements": [
-                    {
-                        "id": "ent-1",
-                        "profile_id": "prof-1",
-                        "coach_id": "coach-1",
-                        "client_id": "client-1",
-                        "access_active": True,
-                        "granted_at": START_OLD,
-                    }
-                ],
-            }
+            coaching_entitlements=[
+                {
+                    "id": "ent-1",
+                    "profile_id": "prof-1",
+                    "coach_id": "coach-1",
+                    "client_id": "client-1",
+                    "access_active": True,
+                    "granted_at": START_OLD,
+                }
+            ],
         )
         out = _run(
             db,

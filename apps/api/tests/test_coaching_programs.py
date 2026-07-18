@@ -200,13 +200,14 @@ class CoachingProgramsTests(unittest.TestCase):
 
     def test_active_program_ignores_draft_status(self):
         with patch("app.services.coaching_programs.list_client_programs") as mock_programs:
+            # Only active programs count — drafts awaiting review and archived
+            # plans are never surfaced to the client.
             mock_programs.return_value = [
                 {"id": "draft-newest", "status": "draft"},
                 {"id": "archived-older", "status": "archived"},
             ]
             selected = _active_program("client-1")
-            self.assertIsNotNone(selected)
-            self.assertEqual(selected["id"], "archived-older")
+            self.assertIsNone(selected)
 
             mock_programs.return_value = [
                 {"id": "active-current", "status": "active"},

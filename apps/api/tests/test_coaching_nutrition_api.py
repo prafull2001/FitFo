@@ -198,7 +198,7 @@ class NutritionClientApiTests(unittest.TestCase):
 
     def test_nutrition_requires_link(self):
         with patch(
-            "app.routers.coaching_client.coaching_client.get_client_by_profile",
+            "app.routers.coaching_client.coaching_client.ensure_nutrition_client_for_profile",
             return_value=None,
         ):
             resp = self.client.post(

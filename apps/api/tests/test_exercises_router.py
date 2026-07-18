@@ -264,7 +264,9 @@ class ExercisesRouterTests(unittest.TestCase):
         row = _fake_rows(1)[0]
         row["name"] = "Barbell Bench Press"
         resolver = MagicMock()
-        resolver.resolve_exercise.return_value = SimpleNamespace(exercise_id=row["id"])
+        resolver.resolve_exercise.return_value = SimpleNamespace(
+            exercise_id=row["id"], is_fallback=False
+        )
         with (
             patch("app.routers.exercises.get_resolver", return_value=resolver),
             patch(
@@ -310,7 +312,9 @@ class ExercisesRouterTests(unittest.TestCase):
             source_exercise_id="machine_pec_fly",
         )
         resolver = MagicMock()
-        resolver.resolve_exercise.return_value = SimpleNamespace(exercise_id="pec_deck")
+        resolver.resolve_exercise.return_value = SimpleNamespace(
+            exercise_id="pec_deck", is_fallback=False
+        )
         resolver.get_video_for_exercise.return_value = video
         with (
             patch("app.routers.exercises.get_resolver", return_value=resolver),

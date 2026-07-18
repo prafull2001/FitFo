@@ -121,7 +121,12 @@ class CoachChatServiceTests(unittest.TestCase):
         db = _db()
         with _wired(db):
             rooms = coaching_chat.list_rooms("coach-1")
-        assert {room["room_type"] for room in rooms} == {"announcement", "general", "ask"}
+        assert {room["room_type"] for room in rooms} == {
+            "announcement",
+            "general",
+            "ask",
+            "presale",
+        }
 
     def test_list_rooms_dedupes_private_rows_and_uses_client_names(self) -> None:
         from app.services import coaching_chat

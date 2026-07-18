@@ -131,7 +131,8 @@ class HubServiceTests(unittest.TestCase):
         ent = out["activeEntitlements"][0]
         self.assertEqual(ent["id"], "community:comm-1")
         self.assertEqual(ent["coach"]["id"], "coach-1")
-        self.assertEqual(ent["coach"]["name"], "Rohan")
+        # Hub prefers the community label over the solo coach name.
+        self.assertEqual(ent["coach"]["name"], "Jacob & Nuno")
         self.assertEqual(ent["communityRoom"]["id"], "room-c1")
         self.assertEqual(ent["directRoom"], {})
         self.assertFalse(ent["checkIn"]["submittedThisWeek"])

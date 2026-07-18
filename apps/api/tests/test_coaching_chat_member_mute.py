@@ -118,6 +118,10 @@ class MutedMemberSendTests(unittest.TestCase):
         with patch(
             "app.services.coaching_client_chat.get_coaching_supabase", return_value=db
         ), patch(
+            # Fall through to the chat module's own roster lookup on the fake db.
+            "app.services.coaching_client.ensure_client_for_coach",
+            return_value=None,
+        ), patch(
             "app.services.coaching_chat_member_mute.get_active_mute",
             return_value={"coach_id": "coach-1", "client_id": "client-1", "muted_until": None},
         ):
@@ -150,6 +154,10 @@ class MutedMemberSendTests(unittest.TestCase):
             "app.services.coaching_client_chat.get_coaching_supabase", return_value=db
         ), patch(
             "app.services.coaching_chat_store.get_coaching_supabase", return_value=db
+        ), patch(
+            # Fall through to the chat module's own roster lookup on the fake db.
+            "app.services.coaching_client.ensure_client_for_coach",
+            return_value=None,
         ), patch(
             "app.services.coaching_chat_member_mute.get_active_mute"
         ) as mute_check:

@@ -31,6 +31,7 @@ class EmailAuthTests(unittest.TestCase):
             "coaching_clients": [
                 {
                     "id": "client-1",
+                    "profile_id": "prof-1",
                     "email": "old@app.fitfo",
                     "whop_user_id": "user_old",
                 }

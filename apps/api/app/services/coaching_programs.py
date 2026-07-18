@@ -137,6 +137,31 @@ def _archive_active_for_client(client_id: str) -> None:
     ).eq("client_id", client_id).eq("is_template", False).eq("status", "active").execute()
 
 
+def _run_post_assignment_hooks(client_id: str, assigned: Dict[str, Any]) -> None:
+    """Best-effort side effects after a program row is inserted.
+
+    The assignment itself already succeeded; superseding stale plan jobs and
+    calendar sync are decoration and must never fail the assignment (the same
+    contract update_program uses). Failures are logged, not raised.
+    """
+    try:
+        from app.services.coaching_plan_delivery import supersede_pending_plan_jobs
+
+        supersede_pending_plan_jobs(str(client_id))
+    except Exception:  # noqa: BLE001 — assignment must succeed regardless
+        _LOG.warning(
+            "supersede_pending_plan_jobs failed for client %s", client_id, exc_info=True
+        )
+    try:
+        from app.services.coaching_program_schedule import sync_calendar_for_client_program
+
+        sync_calendar_for_client_program(str(client_id), assigned)
+    except Exception:  # noqa: BLE001 — assignment must succeed regardless
+        _LOG.warning(
+            "calendar sync failed for client %s", client_id, exc_info=True
+        )
+
+
 def create_program(
     coach_id: str,
     *,
@@ -175,12 +200,7 @@ def create_program(
         raise RuntimeError("Failed to create program")
     assigned = res.data[0]
     if is_assigned:
-        from app.services.coaching_plan_delivery import supersede_pending_plan_jobs
-
-        supersede_pending_plan_jobs(str(client_id))
-        from app.services.coaching_program_schedule import sync_calendar_for_client_program
-
-        sync_calendar_for_client_program(client_id, assigned)
+        _run_post_assignment_hooks(str(client_id), assigned)
     return assigned
 
 
@@ -230,11 +250,7 @@ def assign_template_to_client(
     if not res.data:
         raise RuntimeError("Failed to assign program")
     assigned = res.data[0]
-    from app.services.coaching_plan_delivery import supersede_pending_plan_jobs
-    from app.services.coaching_program_schedule import sync_calendar_for_client_program
-
-    supersede_pending_plan_jobs(client_id)
-    sync_calendar_for_client_program(client_id, assigned)
+    _run_post_assignment_hooks(client_id, assigned)
     return assigned
 
 
@@ -318,11 +334,7 @@ def bulk_assign(
                 payload["start_date"] = start_date
             res = supa.table("coaching_programs").insert(payload).execute()
             if res.data:
-                from app.services.coaching_plan_delivery import supersede_pending_plan_jobs
-                from app.services.coaching_program_schedule import sync_calendar_for_client_program
-
-                supersede_pending_plan_jobs(str(cid))
-                sync_calendar_for_client_program(cid, res.data[0])
+                _run_post_assignment_hooks(str(cid), res.data[0])
                 assigned.append(res.data[0])
             else:
                 failed.append(cid)
