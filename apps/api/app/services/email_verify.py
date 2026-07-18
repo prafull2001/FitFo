@@ -61,8 +61,8 @@ def _env_bool(name: str, *, default: bool) -> bool:
 
 
 def email_otp_enabled() -> bool:
-    """Master switch. Defaults to False so the feature is dark until turned on."""
-    return _env_bool("EMAIL_OTP_ENABLED", default=False)
+    """Master switch. On by default; set EMAIL_OTP_ENABLED=0 to disable."""
+    return _env_bool("EMAIL_OTP_ENABLED", default=True)
 
 
 def _otp_secret() -> bytes:

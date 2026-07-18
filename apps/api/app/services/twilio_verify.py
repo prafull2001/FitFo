@@ -31,8 +31,15 @@ _COUNTRY_DISPLAY: dict[str, str] = {
 }
 
 _ALTERNATIVE_SIGNIN_HINT = (
-    "Try signing in with Apple, Google, or email instead, or email support@fitfo.app "
-    "and we'll help you get set up."
+    "Text verification is temporarily unavailable. Enter the code we emailed you, "
+    "or sign in with Apple, Google, or email instead. "
+    "Need help? Email support@fitfo.app."
+)
+
+_SMS_UNAVAILABLE_HINT = (
+    "Text verification is temporarily unavailable. If you requested a code, check "
+    "your email or wait for our team to text you. You can also sign in with Apple, "
+    "Google, or email."
 )
 
 
@@ -173,6 +180,10 @@ def user_facing_error(exc: TwilioRestException) -> Optional[str]:
 
     Returns None when the raw Twilio message should be shown instead.
     """
+    detail = str(getattr(exc, "msg", None) or exc).lower()
+    if "suspend" in detail or getattr(exc, "code", None) in {20003, 20404}:
+        return _SMS_UNAVAILABLE_HINT
+
     if is_fraud_guard_error(exc):
         return (
             "We couldn't send a verification text to that number right now. "

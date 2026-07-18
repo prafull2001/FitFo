@@ -76,6 +76,7 @@ from app.services import (
     google_auth,
     jwt_auth,
     otp_rate_limit,
+    phone_otp_fallback,
     supabase_db,
     twilio_verify,
 )
@@ -169,6 +170,107 @@ def _is_reviewer_request(normalized_phone: str, code: Optional[str] = None) -> b
     if code is None:
         return True
     return code == expected_code
+
+
+def _send_phone_otp_or_fallback(
+    *,
+    normalized_phone: str,
+    existing: Optional[Dict[str, Any]],
+    intent: str,
+    full_name: Optional[str],
+    log_label: str,
+) -> SendOtpResponse:
+    """Deliver a phone login code via Twilio or the email/support fallback."""
+    if phone_otp_fallback.sms_fallback_enabled():
+        result = phone_otp_fallback.send_code(
+            phone=normalized_phone,
+            intent=intent,
+            profile=existing,
+            full_name=full_name,
+        )
+        logger.info(
+            "%s outcome=fallback_%s intent=%s phone_hint=%s delivery=%s",
+            log_label,
+            result.channel,
+            intent,
+            _phone_log_hint(normalized_phone),
+            result.delivery_hint,
+        )
+        return SendOtpResponse(
+            ok=True,
+            status="pending",
+            normalized_phone=normalized_phone,
+            message=result.user_message,
+        )
+
+    try:
+        verification = twilio_verify.send_sms_otp(normalized_phone)
+        twilio_status = str(getattr(verification, "status", "pending"))
+        logger.info(
+            "%s outcome=sms_queued intent=%s phone_hint=%s twilio_status=%s sid=%s",
+            log_label,
+            intent,
+            _phone_log_hint(normalized_phone),
+            twilio_status,
+            getattr(verification, "sid", "") or "",
+        )
+        return SendOtpResponse(
+            ok=True,
+            status=twilio_status,
+            normalized_phone=normalized_phone,
+            message=f"We sent a 6-digit code to {normalized_phone}.",
+        )
+    except (
+        TwilioRestException,
+        twilio_verify.TwilioNotConfiguredError,
+    ) as exc:
+        if not phone_otp_fallback.sms_fallback_on_twilio_error():
+            raise
+        logger.warning(
+            "%s twilio_unavailable falling_back intent=%s phone_hint=%s err=%s",
+            log_label,
+            intent,
+            _phone_log_hint(normalized_phone),
+            str(exc),
+        )
+        result = phone_otp_fallback.send_code(
+            phone=normalized_phone,
+            intent=intent,
+            profile=existing,
+            full_name=full_name,
+        )
+        logger.info(
+            "%s outcome=fallback_after_twilio_%s intent=%s phone_hint=%s delivery=%s",
+            log_label,
+            result.channel,
+            intent,
+            _phone_log_hint(normalized_phone),
+            result.delivery_hint,
+        )
+        return SendOtpResponse(
+            ok=True,
+            status="pending",
+            normalized_phone=normalized_phone,
+            message=result.user_message,
+        )
+
+
+def _phone_otp_code_is_valid(normalized_phone: str, code: str) -> bool:
+    """True when the code matches reviewer bypass, fallback Redis, or Twilio."""
+    if _is_reviewer_request(normalized_phone, code):
+        return True
+
+    use_fallback = (
+        phone_otp_fallback.sms_fallback_enabled()
+        or phone_otp_fallback.has_pending_code(normalized_phone)
+    )
+    if use_fallback:
+        return phone_otp_fallback.check_code(normalized_phone, code)
+
+    verification_check = twilio_verify.check_sms_otp(normalized_phone, code)
+    is_valid = bool(getattr(verification_check, "valid", False))
+    status_value = str(getattr(verification_check, "status", "") or "")
+    return is_valid or status_value.lower() == "approved"
 
 
 def _normalize_and_lookup(
@@ -464,25 +566,12 @@ def send_otp(body: SendOtpRequest, request: Request) -> SendOtpResponse:
             request=request,
         )
 
-        logger.info(
-            "send_otp invoking_twilio intent=%s phone_hint=%s",
-            body.intent,
-            phone_hint,
-        )
-        verification = twilio_verify.send_sms_otp(normalized_phone)
-        twilio_status = str(getattr(verification, "status", "pending"))
-        logger.info(
-            "send_otp outcome=sms_queued intent=%s phone_hint=%s twilio_status=%s sid=%s",
-            body.intent,
-            phone_hint,
-            twilio_status,
-            getattr(verification, "sid", "") or "",
-        )
-        return SendOtpResponse(
-            ok=True,
-            status=twilio_status,
+        return _send_phone_otp_or_fallback(
             normalized_phone=normalized_phone,
-            message=f"We sent a 6-digit code to {normalized_phone}.",
+            existing=existing,
+            intent=body.intent,
+            full_name=body.full_name,
+            log_label="send_otp",
         )
     except HTTPException as exc:
         logger.warning(
@@ -502,6 +591,7 @@ def send_otp(body: SendOtpRequest, request: Request) -> SendOtpResponse:
         supabase_db.SupabaseNotConfiguredError,
         twilio_verify.TwilioNotConfiguredError,
         jwt_auth.JwtNotConfiguredError,
+        email_verify.EmailVerifyNotConfiguredError,
     ) as exc:
         logger.error(
             "send_otp misconfigured intent=%s phone_hint=%s err=%s",
@@ -510,6 +600,20 @@ def send_otp(body: SendOtpRequest, request: Request) -> SendOtpResponse:
             str(exc),
         )
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except email_verify.EmailDeliveryError as exc:
+        logger.error(
+            "send_otp delivery_failed intent=%s phone_hint=%s err=%s",
+            body.intent,
+            phone_hint or "?",
+            str(exc),
+        )
+        raise HTTPException(
+            status_code=502,
+            detail=(
+                "Couldn't send your login code right now. "
+                "Try signing in with Apple, Google, or email instead."
+            ),
+        ) from exc
     except TwilioRestException as exc:
         raise _http_exception_for_twilio_verify(
             exc,
@@ -536,20 +640,11 @@ def verify_otp(body: VerifyOtpRequest) -> VerifyOtpResponse:
 
         # Apple App Review demo bypass — compare against the env-configured
         # reviewer code first so we never round-trip to Twilio for the demo
-        # account. Any other phone number goes through the normal flow.
-        if _is_reviewer_request(normalized_phone, body.code):
-            pass
-        else:
-            verification_check = twilio_verify.check_sms_otp(
-                normalized_phone, body.code
+        # account. Any other phone number goes through fallback or Twilio.
+        if not _phone_otp_code_is_valid(normalized_phone, body.code):
+            raise HTTPException(
+                status_code=400, detail="Invalid or expired verification code."
             )
-
-            is_valid = bool(getattr(verification_check, "valid", False))
-            status_value = str(getattr(verification_check, "status", "") or "")
-            if not is_valid and status_value.lower() != "approved":
-                raise HTTPException(
-                    status_code=400, detail="Invalid or expired verification code."
-                )
 
         is_reviewer = _is_reviewer_request(normalized_phone, body.code)
 
@@ -610,6 +705,7 @@ def verify_otp(body: VerifyOtpRequest) -> VerifyOtpResponse:
         supabase_db.SupabaseNotConfiguredError,
         twilio_verify.TwilioNotConfiguredError,
         jwt_auth.JwtNotConfiguredError,
+        email_verify.EmailVerifyNotConfiguredError,
     ) as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except TwilioRestException as exc:
@@ -636,8 +732,7 @@ def _email_log_hint(email: str) -> str:
 def send_email_otp(body: SendEmailOtpRequest, request: Request) -> SendEmailOtpResponse:
     """Email counterpart to ``send-otp``. Owns the code (Redis) and sends via SES.
 
-    Dark until ``EMAIL_OTP_ENABLED`` is set (returns 404 otherwise), so it stays
-    invisible in production while the SES sandbox exit is pending.
+    Disabled when ``EMAIL_OTP_ENABLED=0`` (returns 404).
     """
     if not email_verify.email_otp_enabled():
         raise HTTPException(status_code=404, detail="Not found.")
@@ -1543,13 +1638,19 @@ def link_phone_send(
             profile_id=profile_id,
             normalized_phone=normalized_phone,
         )
-        verification = twilio_verify.send_sms_otp(normalized_phone)
-        twilio_status = str(getattr(verification, "status", "pending"))
+        profile = supabase_db.get_profile_by_id(profile_id)
+        response = _send_phone_otp_or_fallback(
+            normalized_phone=normalized_phone,
+            existing=profile,
+            intent="login",
+            full_name=str((profile or {}).get("full_name") or ""),
+            log_label="link_phone_send",
+        )
         return LinkPhoneSendResponse(
             ok=True,
-            status=twilio_status,
-            normalized_phone=normalized_phone,
-            message=f"We sent a 6-digit code to {normalized_phone}.",
+            status=response.status,
+            normalized_phone=response.normalized_phone,
+            message=response.message,
         )
     except HTTPException:
         raise
@@ -1558,8 +1659,14 @@ def link_phone_send(
     except (
         supabase_db.SupabaseNotConfiguredError,
         twilio_verify.TwilioNotConfiguredError,
+        email_verify.EmailVerifyNotConfiguredError,
     ) as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except email_verify.EmailDeliveryError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail="Couldn't send your verification code right now. Please try again.",
+        ) from exc
     except TwilioRestException as exc:
         raise _http_exception_for_twilio_verify(
             exc,
@@ -1590,10 +1697,7 @@ def link_phone_verify(
                 "That phone number is already linked to another FitFo account.",
             )
 
-        verification_check = twilio_verify.check_sms_otp(normalized_phone, body.code)
-        is_valid = bool(getattr(verification_check, "valid", False))
-        status_value = str(getattr(verification_check, "status", "") or "")
-        if not is_valid and status_value.lower() != "approved":
+        if not _phone_otp_code_is_valid(normalized_phone, body.code):
             raise HTTPException(
                 status_code=400, detail="That code is incorrect or expired."
             )

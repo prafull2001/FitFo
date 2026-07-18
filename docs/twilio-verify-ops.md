@@ -71,6 +71,11 @@ Set **billing alerts** in Twilio Console before launches.
 3. Enable their country in geo permissions (or add to Safe List for one-off unblock).
 4. Offer Apple/Google sign-in as fallback.
 5. Offer **email sign-up** (Sign Up → “Use email instead”) — no SMS required.
+6. If Twilio is **suspended or platform-wide down**, set on the API:
+   - `SMS_OTP_FALLBACK_ENABLED=1` — phone “Send code” emails the 6-digit code
+     to the user’s linked email (or `support@fitfo.app` with a draft SMS when
+     no email is on file). No app update required.
+   - `EMAIL_OTP_ENABLED=1` (default) — email OTP sign-in path stays live.
 
 ## 6. Deploy / health check
 
