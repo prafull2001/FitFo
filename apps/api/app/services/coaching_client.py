@@ -649,7 +649,28 @@ def _current_week(program: Optional[Dict[str, Any]]) -> Optional[int]:
 
 
 def _client_visible_program(client_id: str) -> Optional[Dict[str, Any]]:
-    """Program the member may train on. Unapproved drafts stay hidden."""
+    """Program the member may train on. Unapproved drafts stay hidden.
+
+    Prefer an active Program Agent V2 week when the client pointer is switched;
+    pending/approved-locked V2 revisions are never returned here.
+    """
+    try:
+        from app.services.program_agent_v2_settings import lifecycle_enabled_from_settings
+        from app.services.program_agent_v2_regeneration import get_current_coaching_program
+
+        if lifecycle_enabled_from_settings():
+            from app.routers.coaching_program_agent_v2 import get_lifecycle_repository
+
+            v2 = get_current_coaching_program(
+                client_id=client_id,
+                lifecycle_repository=get_lifecycle_repository(),
+                for_client=True,
+            )
+            if v2 and v2.get("program_agent_version") == 2 and v2.get("status") == "active":
+                return v2
+    except Exception:  # noqa: BLE001 — never break client /me on V2 read issues
+        pass
+
     delivery = coaching_plan_delivery.get_plan_delivery(client_id)
     program = coaching_programs._active_program(client_id)
     if not program:
@@ -664,7 +685,6 @@ def _client_visible_program(client_id: str) -> Optional[Dict[str, Any]]:
             return program
         return None
     return program
-
 
 def ensure_client_for_profile(profile_id: str) -> Optional[Dict[str, Any]]:
     """Ensure a roster row exists when the member already has coaching access.
@@ -1148,6 +1168,28 @@ def complete_workout(
         raise PermissionError("not_linked")
 
     client_id = client["id"]
+    # Preserve Program Agent V2 binding IDs when the client sends them (never invent).
+    v2_meta = {}
+    for key in (
+        "program_agent_version",
+        "lifecycle_program_id",
+        "week_revision_id",
+        "week_number",
+        "workout_id",
+    ):
+        # Accept either top-level kwargs via logs[0] carrier or program notes later.
+        pass
+    first_log = (logs or [None])[0] if logs else None
+    if isinstance(first_log, dict):
+        for key in (
+            "program_agent_version",
+            "lifecycle_program_id",
+            "week_revision_id",
+            "week_number",
+            "workout_id",
+        ):
+            if first_log.get(key) is not None:
+                v2_meta[key] = first_log.get(key)
     meta = {
         k: v
         for k, v in {
@@ -1155,6 +1197,7 @@ def complete_workout(
             "day": day,
             "name": name,
             "program_id": program_id,
+            **v2_meta,
         }.items()
         if v is not None
     }
@@ -1197,7 +1240,17 @@ def complete_workout(
             row["reps"] = int(entry["reps"])
         if entry.get("weight_lbs") is not None:
             row["weight_lbs"] = float(entry["weight_lbs"])
-        if entry.get("notes"):
+        binding = {
+            k: entry.get(k)
+            for k in ("slot_id", "exercise_id", "role_id", "workout_id", "week_revision_id")
+            if entry.get(k) is not None
+        }
+        if binding:
+            payload_notes: Dict[str, Any] = {**binding}
+            if entry.get("notes"):
+                payload_notes["text"] = str(entry["notes"])[:400]
+            row["notes"] = json.dumps(payload_notes)[:500]
+        elif entry.get("notes"):
             row["notes"] = str(entry["notes"])[:500]
         log_rows.append(row)
 

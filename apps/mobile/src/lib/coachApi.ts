@@ -260,10 +260,18 @@ export async function clearCoachSession(): Promise<void> {
 
 async function coachRequest<T>(
   path: string,
-  opts: { method?: string; body?: unknown; token?: string | null } = {},
+  opts: {
+    method?: string;
+    body?: unknown;
+    token?: string | null;
+    headers?: Record<string, string>;
+  } = {},
 ): Promise<T> {
-  const { method = "GET", body, token } = opts;
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const { method = "GET", body, token, headers: extraHeaders } = opts;
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...(extraHeaders || {}),
+  };
   if (token) headers["X-Coach-Token"] = token;
 
   let res: Response;
@@ -610,6 +618,14 @@ export interface GeneratedProgram {
   model: string | null;
   recommended_split?: string | null;
   split_reason?: string | null;
+  program_agent_version?: number;
+  lifecycle_program_id?: string;
+  week_revision_id?: string;
+  lock_version?: number;
+  requires_coach_review?: boolean;
+  review_reasons?: string[];
+  legacy_still_active?: boolean;
+  publish_required?: boolean;
 }
 
 export interface BulkAssignResult {
@@ -674,10 +690,37 @@ export async function getClientPrograms(token: string, clientId: string): Promis
 
 /** AI-generate a program from the launch brief. */
 export function generateProgram(token: string, input: ProgramGenerateInput): Promise<GeneratedProgram> {
+  const idempotencyKey = `gen-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   return coachRequest<GeneratedProgram>("/programs/generate", {
     method: "POST",
     token,
     body: input,
+    headers: { "Idempotency-Key": idempotencyKey },
+  });
+}
+
+/** Publish a staged Program Agent V2 week (approve + activate; archive legacy). */
+export function publishProgramAgentV2(
+  token: string,
+  input: {
+    clientId: string;
+    lifecycleProgramId: string;
+    weekRevisionId: string;
+    expectedProgramLockVersion: number;
+    acknowledgedReviewCodes?: string[];
+  },
+): Promise<GeneratedProgram & { status?: string; legacy_archived?: boolean }> {
+  const idempotencyKey = `pub-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  return coachRequest(`/coach/program-agent-v2/clients/${encodeURIComponent(input.clientId)}/publish`, {
+    method: "POST",
+    token,
+    body: {
+      lifecycle_program_id: input.lifecycleProgramId,
+      week_revision_id: input.weekRevisionId,
+      expected_program_lock_version: input.expectedProgramLockVersion,
+      acknowledged_review_codes: input.acknowledgedReviewCodes ?? [],
+    },
+    headers: { "Idempotency-Key": idempotencyKey },
   });
 }
 

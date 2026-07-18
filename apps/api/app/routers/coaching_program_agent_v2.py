@@ -488,6 +488,188 @@ def generate_next_week_route(
     return week_revision_summary_to_dict(result)
 
 
+def require_regenerate_feature_enabled() -> bool:
+    from app.services.program_agent_v2_settings import regenerate_v2_pipeline_enabled
+
+    if not regenerate_v2_pipeline_enabled():
+        raise HTTPException(
+            status_code=404,
+            detail="Program Agent V2 regenerate is disabled.",
+        )
+    if not resolve_lifecycle_db_url():
+        raise HTTPException(
+            status_code=404,
+            detail="Program Agent V2 lifecycle database is not configured.",
+        )
+    return True
+
+
+@router.post("/clients/{client_id}/regenerate")
+def regenerate_client_program_route(
+    client_id: str,
+    body: dict[str, Any] | None = None,
+    coach: Dict[str, Any] = Depends(require_coach),
+    _: bool = Depends(require_regenerate_feature_enabled),
+    idempotency_key: str = Depends(_require_idempotency_key),
+    repository: ProgramAgentV2LifecycleRepository = Depends(get_lifecycle_repository),
+) -> dict[str, Any]:
+    from app.services.program_agent_v2_regeneration import (
+        ProgramAgentV2RegenerationAuthorizationError,
+        ProgramAgentV2RegenerationError,
+        ProgramAgentV2RegenerationFeatureDisabledError,
+        ProgramAgentV2RegenerationValidationError,
+        RegenerateClientProgramV2Command,
+        regenerate_client_program_v2,
+        relationship_id_for_client,
+    )
+
+    payload = body or {}
+    if set(payload) - {"plan_review_job_id", "migration_origin"}:
+        extra = sorted(set(payload) - {"plan_review_job_id", "migration_origin"})
+        raise HTTPException(status_code=422, detail=f"Unsupported fields: {', '.join(extra)}")
+    try:
+        command = RegenerateClientProgramV2Command(
+            client_id=client_id,
+            coaching_relationship_id=relationship_id_for_client(client_id),
+            idempotency_key=idempotency_key,
+            actor_id=_coach_actor(coach),
+            plan_review_job_id=payload.get("plan_review_job_id"),
+            migration_origin=str(payload.get("migration_origin") or "regenerate"),
+        )
+        memory_repo = None
+        from app.services.program_agent_v2_settings import memory_enabled_from_settings
+
+        if memory_enabled_from_settings():
+            from app.routers.coaching_program_agent_v2_memory import get_memory_repository
+
+            memory_repo = get_memory_repository()
+        result = regenerate_client_program_v2(
+            command,
+            coach_id=_coach_actor(coach),
+            lifecycle_repository=repository,
+            model_client=get_preview_model_client(),
+            membership_checker=_default_membership_checker,
+            memory_repository=memory_repo,
+        )
+    except ProgramAgentV2RegenerationFeatureDisabledError as exc:
+        raise HTTPException(status_code=404, detail=exc.message) from exc
+    except ProgramAgentV2RegenerationAuthorizationError as exc:
+        raise HTTPException(status_code=403, detail=exc.message) from exc
+    except ProgramAgentV2RegenerationValidationError as exc:
+        raise HTTPException(status_code=422, detail=exc.message) from exc
+    except ProgramAgentV2ModelUnavailableError:
+        raise HTTPException(status_code=503, detail="model unavailable") from None
+    except ProgramAgentV2PlannerTransportError:
+        raise HTTPException(status_code=502, detail="planner transport failure") from None
+    except ProgramAgentV2RegenerationError as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
+    except Exception:  # noqa: BLE001
+        _LOG.exception("program_agent_v2 regenerate unexpected failure")
+        raise HTTPException(
+            status_code=500,
+            detail="Program Agent V2 regenerate failed unexpectedly.",
+        ) from None
+
+    return {
+        **result.program_view,
+        "lifecycle_program_id": result.lifecycle_program_id,
+        "week_revision_id": result.week_revision_id,
+        "lock_version": result.lock_version,
+        "legacy_program_id": result.legacy_program_id,
+        "legacy_still_active": result.legacy_still_active,
+        "client_still_on_legacy": result.client_still_on_legacy,
+        "publish_required": True,
+    }
+
+
+@router.post("/clients/{client_id}/publish")
+def publish_regenerated_program_route(
+    client_id: str,
+    body: dict[str, Any],
+    coach: Dict[str, Any] = Depends(require_coach),
+    _: bool = Depends(require_regenerate_feature_enabled),
+    idempotency_key: str = Depends(_require_idempotency_key),
+    repository: ProgramAgentV2LifecycleRepository = Depends(get_lifecycle_repository),
+) -> dict[str, Any]:
+    from app.services.program_agent_v2_regeneration import (
+        ProgramAgentV2RegenerationAuthorizationError,
+        ProgramAgentV2RegenerationError,
+        ProgramAgentV2RegenerationFeatureDisabledError,
+        ProgramAgentV2RegenerationValidationError,
+        PublishRegeneratedProgramV2Command,
+        publish_regenerated_program_v2,
+    )
+
+    try:
+        command = PublishRegeneratedProgramV2Command.model_validate(
+            {
+                **body,
+                "client_id": client_id,
+                "idempotency_key": idempotency_key,
+                "actor_id": _coach_actor(coach),
+            }
+        )
+        result = publish_regenerated_program_v2(
+            command,
+            coach_id=_coach_actor(coach),
+            lifecycle_repository=repository,
+            membership_checker=_default_membership_checker,
+        )
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=format_contract_validation_issues(exc),
+        ) from exc
+    except ProgramAgentV2RegenerationFeatureDisabledError as exc:
+        raise HTTPException(status_code=404, detail=exc.message) from exc
+    except ProgramAgentV2RegenerationAuthorizationError as exc:
+        raise HTTPException(status_code=403, detail=exc.message) from exc
+    except ProgramAgentV2RegenerationValidationError as exc:
+        raise HTTPException(status_code=422, detail=exc.message) from exc
+    except ProgramAgentV2LifecycleError as exc:
+        raise _map_lifecycle_error(exc) from exc
+    except ProgramAgentV2RegenerationError as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
+    except Exception:  # noqa: BLE001
+        _LOG.exception("program_agent_v2 publish unexpected failure")
+        raise HTTPException(
+            status_code=500,
+            detail="Program Agent V2 publish failed unexpectedly.",
+        ) from None
+
+    return {
+        **result.program_view,
+        "lifecycle_program_id": result.lifecycle_program_id,
+        "week_revision_id": result.week_revision_id,
+        "lock_version": result.lock_version,
+        "legacy_program_id": result.legacy_program_id,
+        "legacy_archived": result.legacy_archived,
+        "status": "active",
+    }
+
+
+@router.get("/clients/{client_id}/current-program")
+def get_current_program_route(
+    client_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+    _: bool = Depends(require_lifecycle_feature_enabled),
+    repository: ProgramAgentV2LifecycleRepository = Depends(get_lifecycle_repository),
+) -> dict[str, Any]:
+    from app.services.program_agent_v2_regeneration import get_current_coaching_program
+
+    if not _default_membership_checker(_coach_actor(coach), client_id):
+        raise HTTPException(status_code=403, detail="coach cannot access client")
+    program = get_current_coaching_program(
+        client_id=client_id,
+        lifecycle_repository=repository,
+        coach_id=_coach_actor(coach),
+        for_client=False,
+    )
+    if program is None:
+        raise HTTPException(status_code=404, detail="program_not_found")
+    return {"program": program}
+
+
 __all__ = [
     "client_router",
     "generation_feature_enabled",
@@ -495,5 +677,6 @@ __all__ = [
     "lifecycle_feature_enabled",
     "require_generation_feature_enabled",
     "require_lifecycle_feature_enabled",
+    "require_regenerate_feature_enabled",
     "router",
 ]

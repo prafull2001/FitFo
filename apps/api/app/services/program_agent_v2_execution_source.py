@@ -149,6 +149,16 @@ def _working_sets_from_logs(logs: list[dict[str, Any]]) -> tuple[CompletedWorkin
 
 def _match_planned_exercise(planned_exercises: tuple[Any, ...], entry: dict[str, Any]) -> Any | None:
     slot_id = str(entry.get("slot_id") or "").strip()
+    if not slot_id:
+        notes = entry.get("notes")
+        if isinstance(notes, str) and notes.strip().startswith("{"):
+            try:
+                meta = json.loads(notes)
+                slot_id = str(meta.get("slot_id") or "").strip()
+            except json.JSONDecodeError:
+                slot_id = ""
+        elif isinstance(notes, dict):
+            slot_id = str(notes.get("slot_id") or "").strip()
     if slot_id:
         for planned in planned_exercises:
             if planned.slot_id == slot_id:
@@ -160,7 +170,6 @@ def _match_planned_exercise(planned_exercises: tuple[Any, ...], entry: dict[str,
         if planned.exercise_id == name or getattr(planned, "exercise_name", None) == name:
             return planned
     return None
-
 
 def _exercise_records_for_workout(
     *,

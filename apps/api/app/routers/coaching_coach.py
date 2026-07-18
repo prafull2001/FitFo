@@ -9,7 +9,19 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, BackgroundTasks, Body, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Body,
+    Depends,
+    File,
+    Form,
+    Header,
+    HTTPException,
+    Query,
+    UploadFile,
+    status,
+)
 from pydantic import BaseModel, Field
 
 from app.services import (
@@ -2143,14 +2155,73 @@ def list_programs(
 async def generate_program(
     body: ProgramGenerateRequest,
     coach: Dict[str, Any] = Depends(require_coach),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
     """Generate a full multi-week program from the coach's launch brief.
 
-    Primary path: the FitFo programming spec engine — split → movement slots →
-    exercise families → weekly validation, fully deterministic. The LLM path
-    remains as a fallback so generation never blocks the coach. Returns a draft
-    the coach reviews and edits before publishing — nothing is persisted here.
+    When Program Agent V2 regenerate is enabled and a client_id is supplied,
+    generation runs through Agent V2 and stages a pending lifecycle week.
+    Otherwise: FitFo spec engine, then LLM fallback. Legacy paths return a
+    draft only (nothing persisted until publish).
     """
+    from app.services.program_agent_v2_settings import regenerate_v2_pipeline_enabled
+
+    if body.client_id and regenerate_v2_pipeline_enabled():
+        from app.routers.coaching_program_agent_v2 import (
+            get_lifecycle_repository,
+            _default_membership_checker,
+        )
+        from app.services.program_agent_v2_model_adapter import get_preview_model_client
+        from app.services.program_agent_v2_regeneration import (
+            ProgramAgentV2RegenerationAuthorizationError,
+            ProgramAgentV2RegenerationError,
+            ProgramAgentV2RegenerationValidationError,
+            RegenerateClientProgramV2Command,
+            regenerate_client_program_v2,
+            relationship_id_for_client,
+        )
+
+        key = (idempotency_key or "").strip() or f"generate-v2-{body.client_id}-{coach['id']}"
+        try:
+            result = regenerate_client_program_v2(
+                RegenerateClientProgramV2Command(
+                    client_id=body.client_id,
+                    coaching_relationship_id=relationship_id_for_client(body.client_id),
+                    idempotency_key=key[:128],
+                    actor_id=str(coach["id"]),
+                    migration_origin="regenerate",
+                ),
+                coach_id=str(coach["id"]),
+                lifecycle_repository=get_lifecycle_repository(),
+                model_client=get_preview_model_client(),
+                membership_checker=_default_membership_checker,
+            )
+        except ProgramAgentV2RegenerationAuthorizationError as exc:
+            raise HTTPException(status_code=403, detail=exc.message) from exc
+        except ProgramAgentV2RegenerationValidationError as exc:
+            raise HTTPException(status_code=422, detail=exc.message) from exc
+        except ProgramAgentV2RegenerationError as exc:
+            raise HTTPException(status_code=400, detail=exc.message) from exc
+        view = result.program_view
+        return {
+            "name": view.get("name"),
+            "description": view.get("description"),
+            "coach_notes": view.get("coach_notes") or "",
+            "weeks": view.get("weeks") or [],
+            "warnings": view.get("warnings") or [],
+            "model": "program_agent_v2",
+            "recommended_split": None,
+            "split_reason": None,
+            "program_agent_version": 2,
+            "lifecycle_program_id": result.lifecycle_program_id,
+            "week_revision_id": result.week_revision_id,
+            "lock_version": result.lock_version,
+            "requires_coach_review": result.requires_coach_review,
+            "review_reasons": list(result.review_reasons),
+            "legacy_still_active": result.legacy_still_active,
+            "publish_required": True,
+        }
+
     client_context: Optional[str] = None
     client_training_split: Optional[str] = None
     client_snapshot: Optional[Dict[str, Any]] = None
@@ -2905,11 +2976,69 @@ def regenerate_plan_review(
     job_id: str,
     body: PlanReviewRegenerateRequest,
     coach: Dict[str, Any] = Depends(require_coach),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
+    from app.services.program_agent_v2_settings import regenerate_v2_pipeline_enabled
+
     try:
         review = coaching_plan_delivery.get_plan_review(coach["id"], job_id)  # validates ownership
         if review.get("status") != "pending_review":
             raise HTTPException(status_code=409, detail="Plan is not pending review.")
+
+        if regenerate_v2_pipeline_enabled():
+            from app.routers.coaching_program_agent_v2 import (
+                _default_membership_checker,
+                get_lifecycle_repository,
+            )
+            from app.services.program_agent_v2_model_adapter import get_preview_model_client
+            from app.services.program_agent_v2_regeneration import (
+                ProgramAgentV2RegenerationError,
+                RegenerateClientProgramV2Command,
+                regenerate_client_program_v2,
+                relationship_id_for_client,
+            )
+
+            client_id = str(review.get("client_id") or "")
+            if not client_id:
+                raise HTTPException(status_code=400, detail="plan review missing client_id")
+            key = (idempotency_key or "").strip() or f"plan-review-v2-{job_id}"
+            result = regenerate_client_program_v2(
+                RegenerateClientProgramV2Command(
+                    client_id=client_id,
+                    coaching_relationship_id=relationship_id_for_client(client_id),
+                    idempotency_key=key[:128],
+                    actor_id=str(coach["id"]),
+                    plan_review_job_id=job_id,
+                    migration_origin="plan_review",
+                ),
+                coach_id=str(coach["id"]),
+                lifecycle_repository=get_lifecycle_repository(),
+                model_client=get_preview_model_client(),
+                membership_checker=_default_membership_checker,
+            )
+            # Keep the plan-review job pending; sync draft weeks for the editor.
+            program_id = review.get("program_id")
+            if program_id:
+                try:
+                    coaching_programs.update_program(
+                        str(program_id),
+                        {
+                            "weeks": result.program_view.get("weeks") or [],
+                            "name": result.program_view.get("name"),
+                            "description": result.program_view.get("description"),
+                        },
+                    )
+                except Exception:  # noqa: BLE001
+                    _LOG.exception("failed to sync V2 weeks onto plan-review draft")
+            detail = coaching_plan_delivery.get_plan_review(coach["id"], job_id)
+            detail["program_agent_version"] = 2
+            detail["lifecycle_program_id"] = result.lifecycle_program_id
+            detail["week_revision_id"] = result.week_revision_id
+            detail["lock_version"] = result.lock_version
+            detail["requires_coach_review"] = result.requires_coach_review
+            detail["publish_required"] = True
+            return detail
+
         coaching_plan_delivery.regenerate_plan_draft(job_id, overrides=body.overrides)
         return coaching_plan_delivery.get_plan_review(coach["id"], job_id)
     except HTTPException:
@@ -2923,6 +3052,10 @@ def regenerate_plan_review(
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
+        from app.services.program_agent_v2_regeneration import ProgramAgentV2RegenerationError
+
+        if isinstance(exc, ProgramAgentV2RegenerationError):
+            raise HTTPException(status_code=400, detail=exc.message) from exc
         raise HTTPException(status_code=400, detail=f"Could not regenerate plan: {exc}") from exc
 
 

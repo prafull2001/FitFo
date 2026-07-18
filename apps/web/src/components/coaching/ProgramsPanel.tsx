@@ -31,6 +31,7 @@ import {
   getClientProgramNotes,
   importProgramFromPhotos,
   listPlanReviews,
+  publishProgramAgentV2,
   regeneratePlanReview,
   removeCoachClient,
   savePlanReview,
@@ -92,6 +93,14 @@ interface Draft {
   name: string;
   description: string;
   weeks: DraftWeek[];
+  /** Program Agent V2 staged week — Publish approves+activates instead of assign-bulk. */
+  programAgentVersion?: number;
+  lifecycleProgramId?: string;
+  weekRevisionId?: string;
+  lockVersion?: number;
+  requiresCoachReview?: boolean;
+  reviewReasons?: string[];
+  publishRequired?: boolean;
 }
 
 type Step = "start" | "build" | "review" | "done";
@@ -451,6 +460,13 @@ function generatedToDraft(result: GeneratedProgram): Draft {
     name: result.name,
     description,
     weeks: programToWeeks({ weeks: result.weeks }),
+    programAgentVersion: result.program_agent_version,
+    lifecycleProgramId: result.lifecycle_program_id,
+    weekRevisionId: result.week_revision_id,
+    lockVersion: result.lock_version,
+    requiresCoachReview: result.requires_coach_review,
+    reviewReasons: result.review_reasons,
+    publishRequired: result.publish_required,
   };
 }
 
@@ -1144,6 +1160,27 @@ export function ProgramsPanel({
     setSaving(true);
     setError(null);
     try {
+      // Program Agent V2: Publish is the explicit approve+activate switch off legacy.
+      if (
+        draft.programAgentVersion === 2 &&
+        draft.lifecycleProgramId &&
+        draft.weekRevisionId &&
+        draft.lockVersion != null &&
+        selectedClientId
+      ) {
+        await publishProgramAgentV2({
+          clientId: selectedClientId,
+          lifecycleProgramId: draft.lifecycleProgramId,
+          weekRevisionId: draft.weekRevisionId,
+          expectedProgramLockVersion: draft.lockVersion,
+          acknowledgedReviewCodes: draft.reviewReasons ?? [],
+        });
+        setBulkResult(null);
+        setLastSaveMode("assign");
+        setStep("done");
+        void loadLibrary();
+        return;
+      }
       const weeks = draftToWeeks(draft);
       if (draft.id) {
         await updateProgram(draft.id, {
@@ -1219,15 +1256,19 @@ export function ProgramsPanel({
   };
 
   const publishLabel =
-    draft.id
+    draft.programAgentVersion === 2 && draft.publishRequired
       ? selectedClient
-        ? `Save changes for ${clientDisplayName(selectedClient)}`
-        : "Save changes"
-      : programTarget === "client" && selectedClient && communitySize > 0
-        ? `Approve & send to ${clientDisplayName(selectedClient)}`
-        : communitySize > 0
-          ? `Approve & send to all ${communitySize}`
-          : "Approve & save";
+        ? `Publish & switch ${clientDisplayName(selectedClient)} to this program`
+        : "Publish & use this program"
+      : draft.id
+        ? selectedClient
+          ? `Save changes for ${clientDisplayName(selectedClient)}`
+          : "Save changes"
+        : programTarget === "client" && selectedClient && communitySize > 0
+          ? `Approve & send to ${clientDisplayName(selectedClient)}`
+          : communitySize > 0
+            ? `Approve & send to all ${communitySize}`
+            : "Approve & save";
 
   const totals = useMemo(() => countTotals(draft), [draft]);
 

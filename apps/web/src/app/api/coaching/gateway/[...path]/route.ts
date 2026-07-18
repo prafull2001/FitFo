@@ -20,6 +20,8 @@ function gatewayTimeoutMs(pathname: string): number {
     path.includes("ai-edit") ||
     path === "programs/generate" ||
     path.endsWith("/programs/generate") ||
+    (path.includes("program-agent-v2") && path.includes("regenerate")) ||
+    (path.includes("program-agent-v2") && path.includes("publish")) ||
     path.includes("nutrition/generate") ||
     (path.includes("plan-reviews/") && path.endsWith("/regenerate")) ||
     path.endsWith("transcribe") ||
@@ -49,6 +51,8 @@ async function proxy(request: NextRequest, path: string[]): Promise<NextResponse
   const token = cookieToken || headerToken;
   if (token) headers.set("X-Coach-Token", token);
   if (passcode) headers.set("X-Coach-Passcode", passcode);
+  const idempotencyKey = request.headers.get("Idempotency-Key")?.trim() || "";
+  if (idempotencyKey) headers.set("Idempotency-Key", idempotencyKey);
 
   const init: RequestInit = {
     method: request.method,
