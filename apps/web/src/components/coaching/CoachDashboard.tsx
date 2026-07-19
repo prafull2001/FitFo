@@ -1016,10 +1016,7 @@ export function CoachDashboard() {
             initialTab={profileInitialTab}
             onBack={leaveClientProfile}
             onOpenMessage={openClientMessage}
-            onBuildProgram={() => {
-              setProgramClientId(selected.id);
-              navigateDashboard("plans");
-            }}
+            onBuildProgram={() => openClientProgramEdit(selected.id)}
             onUpdated={(clientId, patch) => {
               setSelected((prev) =>
                 prev && prev.id === clientId ? { ...prev, ...patch } : prev,
