@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import logging
 from datetime import date, datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 from app.services import coaching_chat_store, coaching_public, supabase_db
 from app.services.coaching_analytics import build_coach_analytics
@@ -672,12 +672,20 @@ def _canonicalize_client_activity_maps(
             workouts_by[canonical] = workouts_by.get(canonical, 0) + count
 
 
+def _lead_has_card_down(lead: Mapping[str, Any]) -> bool:
+    """True when the lead paid or left a card — required for JN Growth."""
+    return bool(lead.get("card_saved_at") or lead.get("launch_paid_at"))
+
+
 def _count_jacob_nuno_2on1_leads() -> int:
+    """Card-down / paid 2:1 leads only — abandoned checkouts do not count."""
     try:
         result = (
             get_coaching_supabase()
             .table("coaching_2on1_presale_leads")
             .select("id", count="exact")
+            .not_.is_("card_saved_at", "null")
+            .limit(0)
             .execute()
         )
         return int(result.count or 0)
@@ -688,7 +696,7 @@ def _count_jacob_nuno_2on1_leads() -> int:
 def _merge_jacob_nuno_2on1_leads(
     coach: Dict[str, Any], leads: List[Dict[str, Any]]
 ) -> List[Dict[str, Any]]:
-    """Jacob & Nuno share one 2:1 presale list — surface it on each coach's overview."""
+    """Jacob & Nuno share one 2:1 list — Growth only shows card-down / paid."""
     if not _is_jacob_nuno_coach(coach):
         return leads
 
@@ -702,7 +710,8 @@ def _merge_jacob_nuno_2on1_leads(
             coach.get("id"),
             exc_info=True,
         )
-        return leads
+        # Still drop waitlist/pipeline rows with no card for JN.
+        return [l for l in leads if _lead_has_card_down(l)]
 
     existing_ids = {l.get("id") for l in leads}
     by_phone: Dict[str, Dict[str, Any]] = {}
@@ -725,6 +734,9 @@ def _merge_jacob_nuno_2on1_leads(
     )
 
     for row in presale_rows:
+        # Payment-gated: abandoned checkouts (no card) never surface on Growth.
+        if not _lead_has_card_down(row):
+            continue
         if row.get("id") in existing_ids:
             continue
         phone = (row.get("phone") or "").strip()
@@ -748,6 +760,8 @@ def _merge_jacob_nuno_2on1_leads(
             }
         )
 
+    # Hard gate: JN Growth never lists waitlist / pipeline / abandoned checkout.
+    leads = [l for l in leads if _lead_has_card_down(l)]
     leads.sort(key=lambda r: r.get("created_at") or "", reverse=True)
 
     # Attach outbound/inbound outreach counts for launch leads.

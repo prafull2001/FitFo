@@ -9,6 +9,7 @@ Sources:
 from __future__ import annotations
 
 import hmac
+import json
 import logging
 import os
 import re
@@ -827,11 +828,11 @@ def public_member_count(coach_id: str, *, handle: Optional[str] = None) -> int:
     """Social-proof count on Discover / coach cards.
 
     Most communities: active clients + community presale leads.
-    Jacob & Nuno: every 2:1 presale lead (same total as the landing counter).
+    Jacob & Nuno: 2:1 leads with a card on file (same total as the landing counter).
     """
     if _is_jacob_nuno_discover_coach(coach_id, handle=handle):
         try:
-            return _count_2on1_presale_spots(get_coaching_supabase())
+            return _count_2on1_presale_card_spots(get_coaching_supabase())
         except Exception:
             return 0
 
@@ -1774,14 +1775,14 @@ TWOON1_PRESALE_LAUNCH_AT = "2026-07-01T00:00:00+00:00"
 _JACOB_NUNO_PRESALE_SOURCE = "jacob-and-nuno"
 
 
-def _2on1_presale_requires_card(source: Optional[str]) -> bool:
-    """Jacob & Nuno presale — card on file is required to claim a spot."""
-    slug = (source or "").strip() or _JACOB_NUNO_PRESALE_SOURCE
-    return slug == _JACOB_NUNO_PRESALE_SOURCE
+def _2on1_presale_requires_card(source: Optional[str] = None) -> bool:
+    """2:1 table is payment-gated — no phone-only waitlist inserts."""
+    _ = source
+    return True
 
 
 def _count_2on1_presale_card_spots(supa: Any) -> int:
-    """Leads with a saved card — used for billing/admin, not the public counter."""
+    """Leads with a saved card — public "people in" + Growth eligibility."""
     res = (
         supa.table("coaching_2on1_presale_leads")
         .select("id", count="exact")
@@ -1793,14 +1794,8 @@ def _count_2on1_presale_card_spots(supa: Any) -> int:
 
 
 def _count_2on1_presale_spots(supa: Any) -> int:
-    """Presale spots claimed — every signup counts on the landing page counter."""
-    res = (
-        supa.table("coaching_2on1_presale_leads")
-        .select("id", count="exact")
-        .limit(0)
-        .execute()
-    )
-    return res.count if res.count is not None else 0
+    """Spots claimed — card on file only (abandoned checkouts do not count)."""
+    return _count_2on1_presale_card_spots(supa)
 
 
 def effective_2on1_presale_max(count: int) -> int:
@@ -1924,10 +1919,9 @@ def start_2on1_presale_checkout(
 ) -> Dict[str, str]:
     """Stripe checkout — $100/mo 2:1 coaching, charged immediately on confirm.
 
-    The public page at fitfo.app/coaching/jacob-and-nuno collects contact info,
-    upserts the lead row, then starts an embedded subscription checkout. Payment
-    is finalized in the webhook (``2on1_launch``), which stamps the lead paid and
-    mints the community access code.
+    Contact + quiz ride in Checkout metadata only. We do **not** insert a lead
+    until payment succeeds (webhook ``fulfill_2on1_launch_paid``), so abandoned
+    checkouts never appear on Growth as "No card".
     """
     from app.services import coaching_2on1_launch as launch
     from app.services import stripe_billing
@@ -1938,26 +1932,6 @@ def start_2on1_presale_checkout(
 
     cleaned_phone = _normalize_presale_phone(phone)
     slug = (source or "").strip() or "jacob-and-nuno"
-
-    supa = get_coaching_supabase()
-    lead_payload: Dict[str, Any] = {
-        "phone": cleaned_phone,
-        "name": (name or "").strip() or None,
-        "email": cleaned_email,
-        "source": slug,
-    }
-    quiz = _normalize_presale_audience_quiz(audience_quiz)
-    if quiz:
-        lead_payload["audience_quiz"] = quiz
-    try:
-        supa.table("coaching_2on1_presale_leads").upsert(
-            lead_payload,
-            on_conflict="phone",
-        ).execute()
-    except Exception:
-        _LOG.warning(
-            "2on1-live: lead upsert failed for phone=%s", cleaned_phone, exc_info=True
-        )
 
     if not stripe_billing.is_configured():
         raise ValueError("billing_unavailable")
@@ -1970,7 +1944,7 @@ def start_2on1_presale_checkout(
     if mismatch:
         raise ValueError(mismatch)
 
-    metadata = {
+    metadata: Dict[str, str] = {
         "2on1_launch": "true",
         "phone": cleaned_phone,
         "source": slug,
@@ -1979,6 +1953,10 @@ def start_2on1_presale_checkout(
         # customer_email on the Session or Stripe rejects a second update.
         "buyer_email": cleaned_email,
     }
+    quiz = _normalize_presale_audience_quiz(audience_quiz)
+    if quiz:
+        # Stripe metadata values must be strings (≤500 chars).
+        metadata["audience_quiz"] = json.dumps(quiz, separators=(",", ":"))[:500]
     base = stripe_billing.public_web_url()
     return_url = (
         f"{base}/coaching/{slug}?paid=1&session_id={{CHECKOUT_SESSION_ID}}"
@@ -2140,9 +2118,9 @@ def fulfill_2on1_launch_paid(session: Mapping[str, Any]) -> None:
     session_id = session.get("id")
     now = datetime.now(timezone.utc).isoformat()
 
-    # Direct purchase from the public page may not have a lead row yet.
+    # First time this buyer appears in the table — only after a successful charge.
     # Charge-now checkout always collects a card — stamp card_saved_at so Growth
-    # BILLING doesn't stay stuck on "No card" when webhooks succeed.
+    # shows Charged / Card down correctly.
     supa = get_coaching_supabase()
     try:
         payload: Dict[str, Any] = {
@@ -2157,6 +2135,16 @@ def fulfill_2on1_launch_paid(session: Mapping[str, Any]) -> None:
             payload["stripe_customer_id"] = customer_id
         if subscription_id:
             payload["launch_subscription_id"] = subscription_id
+        quiz_raw = metadata.get("audience_quiz")
+        if quiz_raw:
+            try:
+                quiz = _normalize_presale_audience_quiz(
+                    json.loads(quiz_raw) if isinstance(quiz_raw, str) else quiz_raw
+                )
+                if quiz:
+                    payload["audience_quiz"] = quiz
+            except Exception:
+                pass
         supa.table("coaching_2on1_presale_leads").upsert(
             payload, on_conflict="phone"
         ).execute()

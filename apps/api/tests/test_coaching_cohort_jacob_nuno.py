@@ -55,12 +55,13 @@ class TestJacobNunoCoachDetection(unittest.TestCase):
 
 
 class TestMergeJacobNunoLeads(unittest.TestCase):
-    def test_merges_presale_rows_for_nuno_email(self) -> None:
+    def test_merges_card_down_presale_rows_for_nuno_email(self) -> None:
         presale = [
             {
                 "id": "lead-1",
                 "name": "Rohan",
                 "phone": "+15555550100",
+                "card_saved_at": "2026-06-23T00:00:00Z",
                 "created_at": "2026-06-23T00:00:00Z",
             }
         ]
@@ -75,6 +76,45 @@ class TestMergeJacobNunoLeads(unittest.TestCase):
         self.assertEqual(len(merged), 1)
         self.assertEqual(merged[0]["kind"], "2on1_presale")
         self.assertEqual(merged[0]["name"], "Rohan")
+
+    def test_skips_abandoned_checkouts_without_card(self) -> None:
+        presale = [
+            {
+                "id": "lead-abandoned",
+                "name": "Salim",
+                "phone": "+15555550999",
+                "created_at": "2026-07-18T00:00:00Z",
+            }
+        ]
+        with patch(
+            "app.services.coaching_2on1_blast.list_leads",
+            return_value=presale,
+        ):
+            merged = _merge_jacob_nuno_2on1_leads(
+                {"id": "coach-nuno", "handle": "nuno", "email": "nuno@fitfo.app"},
+                [],
+            )
+        self.assertEqual(merged, [])
+
+    def test_drops_community_waitlist_without_card(self) -> None:
+        existing = [
+            {
+                "id": "community-1",
+                "name": "Salim",
+                "phone": "+15555550999",
+                "kind": "presale",
+                "created_at": "2026-07-18T00:00:00Z",
+            }
+        ]
+        with patch(
+            "app.services.coaching_2on1_blast.list_leads",
+            return_value=[],
+        ):
+            merged = _merge_jacob_nuno_2on1_leads(
+                {"id": "coach-jacob", "handle": "jacob", "email": "jacob@fitfo.app"},
+                existing,
+            )
+        self.assertEqual(merged, [])
 
     def test_skips_for_unrelated_coach(self) -> None:
         with patch(

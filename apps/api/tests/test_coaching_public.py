@@ -313,16 +313,17 @@ class SoloPresaleScarcityTests(unittest.TestCase):
             stats = get_presale_stats("nobody")
         self.assertIsNone(stats)
 
-    def test_capture_requires_card_for_jacob_nuno(self):
+    def test_capture_requires_card_for_any_2on1_source(self):
         from app.services import coaching_public
 
-        with self.assertRaises(ValueError) as ctx:
-            coaching_public.capture_2on1_presale_lead(
-                phone="+15551234567",
-                name="Test",
-                source="jacob-and-nuno",
-            )
-        self.assertEqual(str(ctx.exception), "card_required")
+        for source in ("jacob-and-nuno", "other-source", None):
+            with self.assertRaises(ValueError) as ctx:
+                coaching_public.capture_2on1_presale_lead(
+                    phone="+15551234567",
+                    name="Test",
+                    source=source,
+                )
+            self.assertEqual(str(ctx.exception), "card_required")
 
 
 class StorefrontRoutePersonalizationTests(unittest.TestCase):
@@ -401,15 +402,15 @@ class StorefrontRoutePersonalizationTests(unittest.TestCase):
 
 
 class PublicMemberCountJacobNunoTests(unittest.TestCase):
-    def test_jacob_nuno_uses_all_2on1_leads_total(self) -> None:
+    def test_jacob_nuno_uses_card_down_2on1_total(self) -> None:
         from app.services import coaching_public as cp
 
         with (
             patch.object(cp, "get_coaching_supabase", return_value=object()),
-            patch.object(cp, "_count_2on1_presale_spots", return_value=482) as count,
+            patch.object(cp, "_count_2on1_presale_card_spots", return_value=120) as count,
         ):
             total = cp.public_member_count("coach-jacob", handle="jacob")
-        self.assertEqual(total, 482)
+        self.assertEqual(total, 120)
         count.assert_called_once()
 
     def test_other_coaches_keep_clients_plus_presale(self) -> None:
