@@ -18,7 +18,7 @@ set -euo pipefail
 
 ENV_FILE="${ENV_FILE:-/opt/FitFo/apps/api/.env}"
 PROJECT_REF="nxfiwraocvmlrubabcbi"
-POOLER_HOST="aws-0-us-east-1.pooler.supabase.com"
+POOLER_HOST="aws-1-us-east-1.pooler.supabase.com"
 POOLER_PORT="6543"
 
 if [[ ! -f "$ENV_FILE" ]]; then
