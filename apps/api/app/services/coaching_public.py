@@ -858,6 +858,96 @@ def public_member_count(coach_id: str, *, handle: Optional[str] = None) -> int:
     return client_count + lead_count
 
 
+def public_member_avatar_urls(
+    coach_id: str,
+    *,
+    handle: Optional[str] = None,
+    limit: int = 4,
+) -> List[str]:
+    """Recent member profile photos for Discover facepiles (avatars only)."""
+    del handle  # reserved for future handle-specific pools (e.g. Jacob & Nuno)
+    capped = max(1, min(int(limit), 8))
+    supa = get_coaching_supabase()
+    coach_ids = community_member_coach_ids(coach_id)
+    profile_ids: List[str] = []
+
+    try:
+        client_rows = (
+            supa.table("coaching_clients")
+            .select("profile_id")
+            .in_("coach_id", coach_ids)
+            .eq("status", "active")
+            .execute()
+            .data
+            or []
+        )
+        for row in client_rows:
+            pid = str(row.get("profile_id") or "").strip()
+            if pid:
+                profile_ids.append(pid)
+    except Exception:
+        pass
+
+    try:
+        from app.services.coaching_community import get_default_community
+
+        community_ids: set[str] = set()
+        for cid in coach_ids:
+            community = get_default_community(cid)
+            comm_id = str((community or {}).get("id") or "").strip()
+            if comm_id:
+                community_ids.add(comm_id)
+        if community_ids:
+            member_rows = (
+                supa.table("coaching_community_members")
+                .select("profile_id")
+                .in_("community_id", list(community_ids))
+                .eq("status", "active")
+                .execute()
+                .data
+                or []
+            )
+            for row in member_rows:
+                pid = str(row.get("profile_id") or "").strip()
+                if pid:
+                    profile_ids.append(pid)
+    except Exception:
+        pass
+
+    unique_profile_ids = list(dict.fromkeys(profile_ids))[:80]
+    if not unique_profile_ids:
+        return []
+
+    urls: List[str] = []
+    try:
+        profile_rows = (
+            supa.table("profiles")
+            .select("avatar_url")
+            .in_("id", unique_profile_ids)
+            .execute()
+            .data
+            or []
+        )
+        for row in profile_rows:
+            url = str(row.get("avatar_url") or "").strip()
+            if url.startswith(("http://", "https://")):
+                urls.append(url)
+    except Exception:
+        return []
+
+    seen: set[str] = set()
+    out: List[str] = []
+    for url in urls:
+        key = url.lower().split("?", 1)[0]
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(url)
+        if len(out) >= capped:
+            break
+    return out
+
+
 # Solo / coach storefront presale scarcity — start at 50, then 100, then +100.
 # Displayed "in" rounds to those buckets so the meter only ticks in big steps.
 PRESALE_SPOT_FLOOR = 50
@@ -1513,6 +1603,10 @@ def list_public_coaches() -> list[Dict[str, Any]]:
                 "pricing_model": pricing_model,
                 "offer_includes": offer_includes,
                 "member_count": public_member_count(
+                    coach["id"],
+                    handle=coach.get("handle"),
+                ),
+                "member_avatar_urls": public_member_avatar_urls(
                     coach["id"],
                     handle=coach.get("handle"),
                 ),

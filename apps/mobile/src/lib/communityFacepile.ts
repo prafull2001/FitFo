@@ -124,7 +124,7 @@ export function buildCoachAvatarUrls(creator: CreatorWorkoutCatalog): string[] {
 
 export function buildMemberFacepileUrls(
   creator: CreatorWorkoutCatalog,
-  maxVisible = 3,
+  maxVisible = 4,
 ): string[] {
   const coachKeys = new Set(
     buildCoachAvatarUrls(creator).map((url) => normalizeAvatarKey(url)),
@@ -144,6 +144,13 @@ export function buildMemberFacepileUrls(
     seen.add(key);
     urls.push(resolved);
   };
+
+  for (const raw of creator.memberAvatarUrls ?? []) {
+    pushUrl(raw);
+    if (urls.length >= maxVisible) {
+      return urls.slice(0, maxVisible);
+    }
+  }
 
   const seed = hashString(creator.id || creator.communityName || creator.name);
   let poolIndex = seed % MEMBER_AVATAR_POOL.length;

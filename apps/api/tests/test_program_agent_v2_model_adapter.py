@@ -12,10 +12,15 @@ import httpx
 from app.services.llm_json import OPENAI_CHAT_URL
 from app.services.program_agent_v2_model_adapter import (
     ProgramAgentV2PreviewModelClient,
+    _normalize_schema_for_openai_strict,
+    _strict_json_schema_response_format,
     get_preview_model_client,
     preview_model_configured,
     preview_timeout_seconds_from_settings,
     resolve_preview_model_id,
+)
+from app.services.program_agent_v2_planner_contracts import (
+    initial_week_planning_decision_json_schema,
 )
 from app.services.program_agent_v2_planner import (
     InitialWeekPlannerModelClient,
@@ -234,6 +239,64 @@ class ModelAdapterTests(unittest.TestCase):
                 )
         self.assertEqual(out, {"ok": True})
         client_cls.assert_not_called()
+
+    def test_openai_strict_requires_all_object_properties(self):
+        raw = {
+            "type": "object",
+            "properties": {
+                "a": {"type": "string"},
+                "b": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
+            },
+            "required": ["a"],
+            "additionalProperties": False,
+            "$defs": {
+                "Inner": {
+                    "type": "object",
+                    "properties": {
+                        "x": {"type": "integer"},
+                        "y": {"type": "string", "default": ""},
+                    },
+                    "required": ["x"],
+                }
+            },
+        }
+        normalized = _normalize_schema_for_openai_strict(raw)
+        self.assertEqual(normalized["required"], ["a", "b"])
+        self.assertNotIn("default", normalized["properties"]["b"])
+        self.assertEqual(normalized["$defs"]["Inner"]["required"], ["x", "y"])
+        self.assertEqual(normalized["$defs"]["Inner"]["additionalProperties"], False)
+
+    def test_planning_decision_schema_is_openai_strict_compatible(self):
+        rf = _strict_json_schema_response_format(
+            initial_week_planning_decision_json_schema()
+        )
+        schema = rf["json_schema"]["schema"]
+
+        def assert_strict(node: Any, path: str = "$") -> None:
+            if isinstance(node, list):
+                for i, item in enumerate(node):
+                    assert_strict(item, f"{path}[{i}]")
+                return
+            if not isinstance(node, dict):
+                return
+            props = node.get("properties")
+            if isinstance(props, dict) and props:
+                self.assertEqual(
+                    set(node.get("required") or []),
+                    set(props.keys()),
+                    msg=f"strict required mismatch at {path}",
+                )
+                self.assertIs(node.get("additionalProperties"), False)
+            for key, value in node.items():
+                if key in {"properties", "$defs", "definitions"} and isinstance(
+                    value, dict
+                ):
+                    for child_name, child in value.items():
+                        assert_strict(child, f"{path}.{key}.{child_name}")
+                else:
+                    assert_strict(value, f"{path}.{key}")
+
+        assert_strict(schema)
 
 
 if __name__ == "__main__":

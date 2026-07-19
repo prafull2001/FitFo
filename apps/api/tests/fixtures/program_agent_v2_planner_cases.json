@@ -22,7 +22,7 @@
         "selected_split_id": "ppl_upper_lower_5",
         "scheduled_weekdays": ["mon", "tue", "wed", "fri", "sat"],
         "available_minutes": 60,
-        "eligible_optional_slot_count": 5
+        "eligible_slot_counts": [5, 5, 5, 7, 7]
       }
     },
     {
@@ -46,7 +46,7 @@
         "selected_split_id": "full_body_1",
         "scheduled_weekdays": ["wed"],
         "available_minutes": 75,
-        "eligible_optional_slot_count": 2
+        "eligible_slot_counts": [7]
       }
     },
     {
@@ -70,7 +70,7 @@
         "selected_split_id": "full_body_ab_2",
         "scheduled_weekdays": ["mon", "thu"],
         "available_minutes": 60,
-        "eligible_optional_slot_count": 2
+        "eligible_slot_counts": [7, 7]
       }
     },
     {
@@ -94,7 +94,7 @@
         "selected_split_id": "upper_lower_full_3",
         "scheduled_weekdays": ["mon", "wed", "fri"],
         "available_minutes": 60,
-        "eligible_optional_slot_count": 3
+        "eligible_slot_counts": [7, 7, 7]
       }
     },
     {
@@ -117,7 +117,8 @@
       "expect": {
         "selected_split_id": "upper_lower_4",
         "scheduled_weekdays": ["mon", "tue", "thu", "fri"],
-        "available_minutes": 60
+        "available_minutes": 60,
+        "eligible_slot_counts": [7, 7, 7, 7]
       }
     },
     {
@@ -139,7 +140,8 @@
       },
       "expect": {
         "selected_split_id": "ppl_6",
-        "scheduled_weekdays": ["mon", "tue", "wed", "thu", "fri", "sat"]
+        "scheduled_weekdays": ["mon", "tue", "wed", "thu", "fri", "sat"],
+        "eligible_slot_counts": [5, 5, 5, 5, 5, 5]
       }
     },
     {
@@ -163,7 +165,10 @@
         "lifts": [],
         "client_constraints": {}
       },
-      "expect": {"selected_split_id": "arnold_6"}
+      "expect": {
+        "selected_split_id": "arnold_6",
+        "eligible_slot_counts": [5, 5, 5, 5, 5, 5]
+      }
     },
     {
       "id": "keep_exactly_valid",

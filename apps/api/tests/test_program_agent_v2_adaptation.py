@@ -60,7 +60,8 @@ _SUPPORTED_EXPECT = frozenset(
         "has_code",
         "missing_code",
         "has_finding",
-        "remain_omitted",
+        "keep_slot",
+        "no_remain_omitted",
         "keep_exercise",
         "sets_all_two",
         "effort_all_failure",
@@ -122,8 +123,17 @@ def _reviewed_stack(*, days: int = 1, session_minutes: int = 75):
     reviewed = _review_stack(
         stack, _decision_from_kind(None, stack[-1]), clear_upstream=True
     )
+    quality_review = reviewed.quality_review.model_copy(
+        update={
+            "status": QualityReviewStatus.PASS,
+            "final_requires_coach_review": False,
+            "final_review_reasons": (),
+        }
+    )
     reviewed = reviewed.model_copy(
         update={
+            "status": QualityReviewStatus.PASS,
+            "quality_review": quality_review,
             "final_requires_coach_review": False,
             "final_review_reasons": (),
         }
@@ -216,10 +226,9 @@ def _keep_all_payload(
     replace_first: bool = False,
     replacement_id: str | None = None,
     ignore_policy_first: bool = False,
-    omit_first_optional: bool = False,
     replace_previous_mismatch: bool = False,
-    reintroduce_omitted: bool = False,
-    remain_role_change: bool = False,
+    omit_first_required: bool = False,
+    add_unknown_slot: bool = False,
     invent_load_fields: bool = False,
     target_week_three: bool = False,
     model_status_blocked: bool = False,
@@ -234,54 +243,15 @@ def _keep_all_payload(
         scheduled = schedule_by_id[skeleton.workout_id]
         slots = []
         for row in contexts[skeleton.workout_id]:
-            if row.week1_status == "omitted_optional":
-                role_id = row.role_id.value
-                if remain_role_change and not replaced:
-                    # flip to a different role when possible
-                    role_id = (
-                        row.spec.allowed_role_ids[-1].value
-                        if getattr(row.spec, "allowed_role_ids", None)
-                        else row.role_id.value
-                    )
-                    if role_id == row.role_id.value:
-                        role_id = "primary_squat"
-                    replaced = True
-                if reintroduce_omitted:
-                    slots.append(
-                        {
-                            "slot_id": row.spec.slot_id,
-                            "action": "keep",
-                            "role_id": row.role_id.value,
-                            "previous_exercise_id": "pendulum_squat",
-                            "selected_exercise_id": "pendulum_squat",
-                            "progression_directive": "repeat_same_load",
-                            "adaptation_reason": "Reintroduce optional slot incorrectly.",
-                        }
-                    )
-                else:
-                    slots.append(
-                        {
-                            "slot_id": row.spec.slot_id,
-                            "action": "remain_omitted",
-                            "role_id": role_id,
-                            "adaptation_reason": "Optional slot omitted in Week 1.",
-                        }
-                    )
-                continue
             policy = policies.get((skeleton.workout_id, row.spec.slot_id))
-            if (
-                omit_first_optional
-                and not omitted
-                and not row.spec.required
-                and row.week1_status == "included"
-            ):
+            if omit_first_required and not omitted and row.spec.required:
+                # Every slot is required now; omitting one must be rejected.
                 slots.append(
                     {
                         "slot_id": row.spec.slot_id,
-                        "action": "omit_optional",
+                        "action": "remain_omitted",
                         "role_id": row.role_id.value,
-                        "previous_exercise_id": row.previous_exercise_id,
-                        "adaptation_reason": "Optional slot omitted due to poor adherence.",
+                        "adaptation_reason": "Drop this movement to shorten the week after fatigue reports.",
                     }
                 )
                 omitted = True
@@ -343,6 +313,17 @@ def _keep_all_payload(
                 slot_payload["rep_range"] = "8-12"
                 replaced = True
             slots.append(slot_payload)
+        if add_unknown_slot and not workouts:
+            # Slot ids from retired skeletons no longer exist; reintroducing
+            # one must be rejected as an extra slot.
+            slots.append(
+                {
+                    "slot_id": "fb_legacy_optional_slot",
+                    "action": "remain_omitted",
+                    "role_id": "core_flexion",
+                    "adaptation_reason": "Bring back the optional finisher slot from the old template.",
+                }
+            )
         workouts.append(
             {
                 "workout_id": skeleton.workout_id,
@@ -767,20 +748,28 @@ class AdaptationEngineTests(unittest.TestCase):
         self.assertEqual(exercise.sets, 2)
         self.assertEqual(exercise.effort, "failure")
 
-    def test_remain_omitted_for_week1_optional(self):
+    def test_all_required_slots_kept_no_omissions(self):
+        # Every slot is required and always eligible now: no slot may be
+        # omitted, and the formerly-optional slots must be adapted as keeps.
         result, _model = _run_adaptation()
-        omitted = {
-            (record.workout_id, record.slot_id)
-            for record in result.provenance.omitted_optional_slots
-        }
-        decision_slots = {
-            (w.workout_id, s.slot_id)
+        actions_by_slot = {
+            (w.workout_id, s.slot_id): s.action
             for w in result.decision.workouts
             for s in w.slots
-            if s.action == SlotAdaptationAction.REMAIN_OMITTED
         }
-        self.assertIn(("full_body", "fb_secondary_horizontal_pull"), decision_slots)
-        self.assertFalse(omitted)
+        self.assertEqual(
+            actions_by_slot[("full_body", "fb_secondary_horizontal_pull")],
+            SlotAdaptationAction.KEEP,
+        )
+        self.assertNotIn(
+            SlotAdaptationAction.REMAIN_OMITTED, set(actions_by_slot.values())
+        )
+        self.assertNotIn(
+            SlotAdaptationAction.OMIT_OPTIONAL, set(actions_by_slot.values())
+        )
+        # full_body_1 skeleton has exactly 7 slots, all present in the decision.
+        self.assertEqual(len(actions_by_slot), 7)
+        self.assertFalse(result.provenance.omitted_optional_slots)
 
     def test_inputs_not_mutated(self):
         (
@@ -1017,28 +1006,26 @@ class AdaptationFixtureTests(unittest.TestCase):
                             replace_previous_mismatch=True,
                         )
                     ]
-                elif expect.get("model_response") == "remain_role_change":
-                    model_responses = [
-                        _keep_all_payload(
-                            reviewed=reviewed,
-                            split=split,
-                            schedule=schedule,
-                            contexts=contexts,
-                            policies=policies,
-                            remain_role_change=True,
-                        )
-                    ]
-                elif expect.get("model_response") == "reintroduce_omitted":
-                    model_responses = [
-                        _keep_all_payload(
-                            reviewed=reviewed,
-                            split=split,
-                            schedule=schedule,
-                            contexts=contexts,
-                            policies=policies,
-                            reintroduce_omitted=True,
-                        )
-                    ]
+                elif expect.get("model_response") == "omit_required_slot":
+                    bad = _keep_all_payload(
+                        reviewed=reviewed,
+                        split=split,
+                        schedule=schedule,
+                        contexts=contexts,
+                        policies=policies,
+                        omit_first_required=True,
+                    )
+                    model_responses = [bad, bad]
+                elif expect.get("model_response") == "extra_unknown_slot":
+                    bad = _keep_all_payload(
+                        reviewed=reviewed,
+                        split=split,
+                        schedule=schedule,
+                        contexts=contexts,
+                        policies=policies,
+                        add_unknown_slot=True,
+                    )
+                    model_responses = [bad, bad]
                 elif expect.get("model_response") == "model_blocked":
                     model_responses = [
                         _keep_all_payload(
@@ -1078,17 +1065,6 @@ class AdaptationFixtureTests(unittest.TestCase):
                         target_week_three=True,
                     )
                     model_responses = [bad, bad]
-                elif expect.get("model_response") == "omit_first_optional":
-                    model_responses = [
-                        _keep_all_payload(
-                            reviewed=reviewed,
-                            split=split,
-                            schedule=schedule,
-                            contexts=contexts,
-                            policies=policies,
-                            omit_first_optional=True,
-                        )
-                    ]
                 else:
                     model_responses = [
                         _keep_all_payload(
@@ -1167,16 +1143,27 @@ class AdaptationFixtureTests(unittest.TestCase):
                         AdaptationFindingCode(expect["has_finding"]),
                         {f.code for f in result.findings},
                     )
-                if expect.get("remain_omitted") and not isinstance(
+                if expect.get("keep_slot") and not isinstance(
                     result, WeeklyAdaptationBlocked
                 ):
-                    remain = {
+                    kept_slots = {
                         s.slot_id
                         for w in result.decision.workouts
                         for s in w.slots
-                        if s.action == SlotAdaptationAction.REMAIN_OMITTED
+                        if s.action == SlotAdaptationAction.KEEP
                     }
-                    self.assertIn(expect["remain_omitted"], remain)
+                    self.assertIn(expect["keep_slot"], kept_slots)
+                if expect.get("no_remain_omitted") and not isinstance(
+                    result, WeeklyAdaptationBlocked
+                ):
+                    actions = {
+                        s.action
+                        for w in result.decision.workouts
+                        for s in w.slots
+                    }
+                    self.assertNotIn(SlotAdaptationAction.REMAIN_OMITTED, actions)
+                    self.assertNotIn(SlotAdaptationAction.OMIT_OPTIONAL, actions)
+                    self.assertFalse(result.provenance.omitted_optional_slots)
                 if expect.get("keep_exercise") and not isinstance(
                     result, WeeklyAdaptationBlocked
                 ):

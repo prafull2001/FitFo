@@ -1,0 +1,12 @@
+diff --git a/build/src/run/ios/options/resolveNativeScheme.js b/build/src/run/ios/options/resolveNativeScheme.js
+--- a/build/src/run/ios/options/resolveNativeScheme.js
++++ b/build/src/run/ios/options/resolveNativeScheme.js
+@@ -130,7 +130,7 @@ function getDefaultNativeScheme(projectRoot, options, xcodeProject) {
+     });
+     // If there are multiple schemes, then the default should be the application.
+     if (resolvedSchemes.length > 1) {
+-        const scheme = resolvedSchemes.find(({ type })=>type === _configplugins().IOSConfig.Target.TargetType.APPLICATION) ?? resolvedSchemes[0];
++        const scheme = resolvedSchemes.find(({ type, osType, name })=>type === _configplugins().IOSConfig.Target.TargetType.APPLICATION && osType === 'iOS' && !/watch/i.test(name)) ?? resolvedSchemes.find(({ type })=>type === _configplugins().IOSConfig.Target.TargetType.APPLICATION) ?? resolvedSchemes[0];
+         debug(`Using default scheme: ${scheme.name}`);
+         return scheme;
+     }

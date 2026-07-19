@@ -265,16 +265,8 @@ def eligible_slots_for_workout(
     *,
     available_minutes: int | None,
 ) -> tuple[RoleSlotSpec, ...]:
-    out: list[RoleSlotSpec] = []
-    for slot in workout.slots:
-        if slot.required:
-            out.append(slot)
-            continue
-        if available_minutes is None:
-            continue
-        if available_minutes >= slot.min_session_minutes:
-            out.append(slot)
-    return tuple(out)
+    """Session length never limits exercise count — every slot is eligible."""
+    return tuple(workout.slots)
 
 
 def omitted_by_time_slots_for_workout(
@@ -282,17 +274,8 @@ def omitted_by_time_slots_for_workout(
     *,
     available_minutes: int | None,
 ) -> tuple[RoleSlotSpec, ...]:
-    eligible_ids = {
-        s.slot_id
-        for s in eligible_slots_for_workout(
-            workout, available_minutes=available_minutes
-        )
-    }
-    return tuple(
-        slot
-        for slot in workout.slots
-        if not slot.required and slot.slot_id not in eligible_ids
-    )
+    """Session length never limits exercise count — nothing is omitted."""
+    return ()
 
 
 # Public re-exports for weekday mapping consumers.

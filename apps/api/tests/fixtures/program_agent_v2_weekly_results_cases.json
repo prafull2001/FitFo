@@ -18,7 +18,10 @@
       "id": "02_five_day_fully_completed",
       "days": 5,
       "expect": {
-        "status": "ready_for_adaptation",
+        "status": "needs_review",
+        "has_code": "source_week_requires_review",
+        "missing_code": "low_workout_adherence",
+        "ready": true,
         "no_recommendation": true,
         "workout_pct": 100
       }

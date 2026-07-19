@@ -16,13 +16,13 @@ import {
 } from "../../lib/communityFacepile";
 import {
   formatMemberCount,
-  formatMemberCountCompact,
 } from "../../lib/coachDiscoverUtils";
 import { getTheme, type ThemeMode } from "../../theme";
 
 const COACH_AVATAR_SIZE = 36;
-const MEMBER_FACEPILE_SIZE = 15;
+const MEMBER_FACEPILE_SIZE = 16;
 const MEMBER_FACEPILE_OVERLAP = 5;
+const MEMBER_FACEPILE_VISIBLE = 4;
 
 function CoachLeadAvatars({
   creator,
@@ -120,10 +120,19 @@ export function CoachDiscoverCard({
 }) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
-  const memberUrls = buildMemberFacepileUrls(creator, 2);
+  const hasMembers = (creator.memberCount ?? 0) > 0;
+  const hasRealMemberAvatars = (creator.memberAvatarUrls?.length ?? 0) > 0;
+  const memberUrls =
+    hasRealMemberAvatars || hasMembers
+      ? buildMemberFacepileUrls(creator, MEMBER_FACEPILE_VISIBLE)
+      : [];
   const coachUrls = buildCoachAvatarUrls(creator);
   const isDuoCoach = coachUrls.length >= 2 || isDuoCommunityCreator(creator);
   const coachName = creator.communityName || creator.name;
+  const memberCountLabel =
+    (creator.memberCount ?? 0) > 0
+      ? formatMemberCount(creator.memberCount)
+      : "Join community";
 
   return (
     <Pressable
@@ -147,21 +156,11 @@ export function CoachDiscoverCard({
         </Text>
       </View>
 
-      <View
-        accessibilityLabel={
-          (creator.memberCount ?? 0) > 0
-            ? formatMemberCount(creator.memberCount)
-            : "Join community"
-        }
-        style={styles.memberShell}
-      >
-        <MemberJoinFacepile urls={memberUrls} styles={styles} />
-        <Text numberOfLines={1} style={styles.joinLabel}>
-          {(creator.memberCount ?? 0) > 0
-            ? formatMemberCountCompact(creator.memberCount)
-            : "Join"}
-        </Text>
-      </View>
+      {memberUrls.length > 0 ? (
+        <View accessibilityLabel={memberCountLabel} style={styles.memberShell}>
+          <MemberJoinFacepile urls={memberUrls} styles={styles} />
+        </View>
+      ) : null}
 
       <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={14} />
     </Pressable>
@@ -349,11 +348,9 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       borderWidth: 1,
       flexDirection: "row",
       flexShrink: 0,
-      gap: 5,
-      maxWidth: 118,
       minHeight: 30,
-      paddingHorizontal: 7,
-      paddingVertical: 4,
+      paddingHorizontal: 8,
+      paddingVertical: 5,
     },
     memberFacepileWrap: {
       flexDirection: "row",
@@ -370,16 +367,6 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
           ? "rgba(255, 255, 255, 0.05)"
           : theme.colors.surface,
       backgroundColor: theme.colors.surfaceMuted,
-    },
-    joinLabel: {
-      color:
-        theme.mode === "dark"
-          ? "rgba(196, 184, 178, 0.78)"
-          : theme.colors.textMuted,
-      fontSize: 10,
-      lineHeight: 12,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "600",
     },
     pressed: {
       opacity: 0.88,

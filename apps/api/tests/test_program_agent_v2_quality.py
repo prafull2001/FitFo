@@ -929,10 +929,12 @@ class QualityMetadataScoreTests(unittest.TestCase):
 
 class QualityAggregationTests(unittest.TestCase):
     def test_two_uncovered_priorities_preserved(self):
+        # Calves are always covered now (fb_calf_or_core is a required slot),
+        # so use two priorities the default full-body day never covers.
         stack = _stack(
             days=1,
             session_minutes=75,
-            extra={"weak_points": ["calves", "shoulders"]},
+            extra={"weak_points": ["arms", "shoulders"]},
         )
         decision = _decision_from_kind(None, stack[-1])
         assembled = _clear_upstream(_assemble_from_stack(stack, decision))
@@ -944,7 +946,7 @@ class QualityAggregationTests(unittest.TestCase):
         )
         pri = [f for f in findings if f.code == QualityFindingCode.PRIORITY_NOT_COVERED]
         self.assertEqual(len(pri), 1)
-        self.assertIn("priority:calves", pri[0].evidence)
+        self.assertIn("priority:arms", pri[0].evidence)
         self.assertIn("priority:shoulders", pri[0].evidence)
         deduped = dedupe_findings(pri + pri)
         self.assertEqual(len(deduped), 1)

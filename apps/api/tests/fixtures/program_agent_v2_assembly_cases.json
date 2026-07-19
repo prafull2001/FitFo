@@ -11,7 +11,8 @@
         "workout_count": 5,
         "week_number": 1,
         "all_sets": 2,
-        "all_effort": "failure"
+        "all_effort": "failure",
+        "slot_counts": [5, 5, 5, 7, 7]
       }
     },
     {
@@ -23,7 +24,8 @@
       "expect": {
         "selected_split_id": "full_body_1",
         "workout_count": 1,
-        "has_omitted_optional": true
+        "slot_counts": [7],
+        "no_omitted_slots": true
       }
     },
     {
@@ -33,7 +35,8 @@
       "training_days": ["mon", "thu"],
       "expect": {
         "selected_split_id": "full_body_ab_2",
-        "workout_count": 2
+        "workout_count": 2,
+        "slot_counts": [7, 7]
       }
     },
     {
@@ -43,7 +46,8 @@
       "training_days": ["mon", "wed", "fri"],
       "expect": {
         "selected_split_id": "upper_lower_full_3",
-        "workout_count": 3
+        "workout_count": 3,
+        "slot_counts": [7, 7, 7]
       }
     },
     {
@@ -53,7 +57,8 @@
       "training_days": ["mon", "tue", "thu", "fri"],
       "expect": {
         "selected_split_id": "upper_lower_4",
-        "workout_count": 4
+        "workout_count": 4,
+        "slot_counts": [7, 7, 7, 7]
       }
     },
     {
@@ -63,7 +68,8 @@
       "training_days": ["mon", "tue", "wed", "thu", "fri", "sat"],
       "expect": {
         "selected_split_id": "ppl_6",
-        "workout_count": 6
+        "workout_count": 6,
+        "slot_counts": [5, 5, 5, 5, 5, 5]
       }
     },
     {
@@ -77,30 +83,30 @@
       },
       "expect": {
         "selected_split_id": "arnold_6",
-        "workout_count": 6
+        "workout_count": 6,
+        "slot_counts": [5, 5, 5, 5, 5, 5]
       }
     },
     {
-      "id": "optional_omitted",
-      "description": "Optional slot explicitly omitted",
+      "id": "omitted_slot_rejected",
+      "description": "Omitting any slot is invalid: every slot is required",
       "days": 1,
       "training_days": ["wed"],
       "session_minutes": 75,
-      "decision": "rank1_omit_optionals",
+      "decision": "omit_any_slot",
       "expect": {
-        "has_omitted_optional": true,
-        "omitted_in_provenance": true
+        "raises": "ProgramAgentV2AssemblyInputMismatchError"
       }
     },
     {
-      "id": "multi_role_optional_included",
-      "description": "Multi-role optional slot included",
+      "id": "multi_role_alternate_included",
+      "description": "Multi-role required slot uses a non-default allowed role",
       "days": 1,
       "training_days": ["wed"],
       "session_minutes": 75,
-      "decision": "include_multi_role_optional",
+      "decision": "multi_role_alternate",
       "expect": {
-        "includes_multi_role_optional": true
+        "multi_role_uses_alternate_role": true
       }
     },
     {

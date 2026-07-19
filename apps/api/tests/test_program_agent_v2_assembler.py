@@ -62,9 +62,9 @@ _SUPPORTED_EXPECT = frozenset(
         "week_number",
         "all_sets",
         "all_effort",
-        "has_omitted_optional",
-        "omitted_in_provenance",
-        "includes_multi_role_optional",
+        "no_omitted_slots",
+        "slot_counts",
+        "multi_role_uses_alternate_role",
         "has_lower_rank_warning",
         "raises",
         "tamper",
@@ -426,36 +426,15 @@ def _tamper_assembled(assembled, *, tamper: str, stack, decision):
     raise AssertionError(f"unknown tamper: {tamper}")
 
 
-def _rank1_decision(planner_input, *, omit_optionals: bool = True) -> dict[str, Any]:
+def _rank1_decision(planner_input) -> dict[str, Any]:
+    """Include every slot (all slots are required) at its default role, rank 1."""
     workouts = []
     for workout in planner_input.workouts:
         slots = []
         for slot in workout.eligible_slots:
-            if (not slot.required) and omit_optionals:
-                slots.append(
-                    {
-                        "slot_id": slot.slot_id,
-                        "action": "omit",
-                        "selected_role_id": None,
-                        "selected_exercise_id": None,
-                        "selection_reason": "Optional omitted for Week 1 focus.",
-                    }
-                )
-                continue
             role_set = next(
                 rs for rs in slot.role_candidate_sets if rs.role_id == slot.default_role_id
             )
-            if not role_set.candidates and not slot.required:
-                slots.append(
-                    {
-                        "slot_id": slot.slot_id,
-                        "action": "omit",
-                        "selected_role_id": None,
-                        "selected_exercise_id": None,
-                        "selection_reason": "No candidates; omit optional.",
-                    }
-                )
-                continue
             top = role_set.candidates[0]
             slots.append(
                 {
@@ -488,28 +467,35 @@ def _rank1_decision(planner_input, *, omit_optionals: bool = True) -> dict[str, 
 
 
 def _decision_from_kind(kind: str | None, planner_input) -> InitialWeekPlanningDecision:
-    if kind in (None, "rank1_omit_optionals"):
-        payload = _rank1_decision(planner_input, omit_optionals=True)
-    elif kind == "include_multi_role_optional":
-        payload = _rank1_decision(planner_input, omit_optionals=False)
+    if kind in (None, "rank1"):
+        payload = _rank1_decision(planner_input)
+    elif kind == "multi_role_alternate":
+        # Select a non-default allowed role on a multi-role (required) slot.
+        payload = _rank1_decision(planner_input)
         workout = planner_input.workouts[0]
         multi = next(
-            s
-            for s in workout.eligible_slots
-            if (not s.required) and len(s.allowed_role_ids) > 1
+            s for s in workout.eligible_slots if len(s.allowed_role_ids) > 1
         )
         role = multi.allowed_role_ids[-1]
         role_set = next(rs for rs in multi.role_candidate_sets if rs.role_id == role)
         if not role_set.candidates:
-            raise unittest.SkipTest("no candidates for alternate optional role")
+            raise unittest.SkipTest("no candidates for alternate role")
         for slot in payload["workouts"][0]["slots"]:
             if slot["slot_id"] == multi.slot_id:
                 slot["action"] = "include"
                 slot["selected_role_id"] = role.value
                 slot["selected_exercise_id"] = role_set.candidates[0].exercise_id
-                slot["selection_reason"] = "Multi-role optional for priority."
+                slot["selection_reason"] = "Alternate allowed role for priority."
+    elif kind == "omit_any_slot":
+        # Invalid under the current skeletons: every slot is required.
+        payload = _rank1_decision(planner_input)
+        slot = payload["workouts"][0]["slots"][-1]
+        slot["action"] = "omit"
+        slot["selected_role_id"] = None
+        slot["selected_exercise_id"] = None
+        slot["selection_reason"] = "Attempted omission (invalid: slot is required)."
     elif kind == "lower_ranked_first_slot":
-        payload = _rank1_decision(planner_input, omit_optionals=True)
+        payload = _rank1_decision(planner_input)
         slot = planner_input.workouts[0].eligible_slots[0]
         role_set = slot.role_candidate_sets[0]
         if len(role_set.candidates) < 2:
@@ -521,7 +507,7 @@ def _decision_from_kind(kind: str | None, planner_input) -> InitialWeekPlanningD
             "selection_reason"
         ] = "Client-specific lower-ranked choice."
     elif kind == "invented_exercise":
-        payload = _rank1_decision(planner_input, omit_optionals=True)
+        payload = _rank1_decision(planner_input)
         payload["workouts"][0]["slots"][0][
             "selected_exercise_id"
         ] = "totally_invented_move_xyz"
@@ -545,7 +531,7 @@ def _assemble_from_stack(stack, decision: InitialWeekPlanningDecision):
 class ProgramAgentV2AssemblerTests(unittest.TestCase):
     def test_valid_five_day_assembles(self):
         stack = _stack(days=5, session_minutes=60)
-        decision = _decision_from_kind("rank1_omit_optionals", stack[-1])
+        decision = _decision_from_kind("rank1", stack[-1])
         assembled = _assemble_from_stack(stack, decision)
         self.assertEqual(assembled.status, "assembled")
         self.assertEqual(assembled.proposal.split.split_id, SplitId.PPL_UPPER_LOWER_5)
@@ -555,7 +541,7 @@ class ProgramAgentV2AssemblerTests(unittest.TestCase):
         for days in range(1, 7):
             with self.subTest(days=days):
                 stack = _stack(days=days, session_minutes=75 if days == 1 else 60)
-                decision = _decision_from_kind("rank1_omit_optionals", stack[-1])
+                decision = _decision_from_kind("rank1", stack[-1])
                 assembled = _assemble_from_stack(stack, decision)
                 self.assertEqual(len(assembled.proposal.week.workouts), days)
 
@@ -567,7 +553,7 @@ class ProgramAgentV2AssemblerTests(unittest.TestCase):
                 "split_change_preference": "keep_exactly",
             },
         )
-        decision = _decision_from_kind("rank1_omit_optionals", stack[-1])
+        decision = _decision_from_kind("rank1", stack[-1])
         assembled = _assemble_from_stack(stack, decision)
         self.assertEqual(assembled.proposal.split.split_id, SplitId.ARNOLD_6)
 
@@ -593,37 +579,44 @@ class ProgramAgentV2AssemblerTests(unittest.TestCase):
             self.assertEqual(workout.day_index, skeleton.day_index)
             self.assertEqual(workout.preferred_weekday, scheduled.preferred_weekday)
 
-    def test_optional_omissions_not_in_proposal_but_in_provenance(self):
+    def test_all_slots_included_no_omissions(self):
         stack = _stack(days=1, session_minutes=75)
-        decision = _decision_from_kind("rank1_omit_optionals", stack[-1])
+        decision = _decision_from_kind("rank1", stack[-1])
         assembled = _assemble_from_stack(stack, decision)
-        self.assertTrue(assembled.provenance.omitted_slot_ids)
-        proposal_slots = {
-            (w.workout_id, e.slot_id)
-            for w in assembled.proposal.week.workouts
-            for e in w.exercises
-        }
-        for key in assembled.provenance.omitted_slot_ids:
-            wid, sid = key.split("/", 1)
-            self.assertNotIn((wid, sid), proposal_slots)
+        self.assertEqual(assembled.provenance.omitted_slot_ids, ())
+        for workout, skeleton in zip(
+            assembled.proposal.week.workouts, stack[2].workouts, strict=True
+        ):
+            self.assertEqual(
+                [e.slot_id for e in workout.exercises],
+                [s.slot_id for s in skeleton.slots],
+            )
 
-    def test_multi_role_optional_uses_selected_role(self):
+    def test_omitting_any_slot_rejected(self):
         stack = _stack(days=1, session_minutes=75)
-        decision = _decision_from_kind("include_multi_role_optional", stack[-1])
+        decision = _decision_from_kind("omit_any_slot", stack[-1])
+        with self.assertRaises(ProgramAgentV2AssemblyInputMismatchError) as ctx:
+            _assemble_from_stack(stack, decision)
+        self.assertTrue(
+            any("required slot omitted" in i for i in ctx.exception.issues)
+        )
+
+    def test_multi_role_slot_uses_selected_role(self):
+        stack = _stack(days=1, session_minutes=75)
+        decision = _decision_from_kind("multi_role_alternate", stack[-1])
         assembled = _assemble_from_stack(stack, decision)
-        optional = next(
+        multi_slot = next(
+            s for s in stack[2].workouts[0].slots if len(s.allowed_role_ids) > 1
+        )
+        prov = next(
             e
             for e in assembled.provenance.selected_exercises
-            if not e.required and len(
-                next(
-                    s
-                    for s in stack[2].workouts[0].slots
-                    if s.slot_id == e.slot_id
-                ).allowed_role_ids
-            )
-            > 1
+            if e.workout_id == stack[2].workouts[0].workout_id
+            and e.slot_id == multi_slot.slot_id
         )
-        self.assertIsNotNone(optional.role_id)
+        self.assertTrue(prov.required)
+        self.assertNotEqual(prov.role_id, multi_slot.default_role_id)
+        self.assertIn(prov.role_id, multi_slot.allowed_role_ids)
 
     def test_exercise_ids_resolve_and_names_match_catalog(self):
         stack = _stack(days=1)
@@ -1460,17 +1453,36 @@ class ProgramAgentV2AssemblerFixtureTests(unittest.TestCase):
                     for w in assembled.proposal.week.workouts:
                         for e in w.exercises:
                             self.assertEqual(e.effort, expect["all_effort"])
-                if expect.get("has_omitted_optional") or expect.get(
-                    "omitted_in_provenance"
-                ):
-                    self.assertTrue(assembled.provenance.omitted_slot_ids)
-                if expect.get("includes_multi_role_optional"):
-                    self.assertTrue(
-                        any(
-                            (not e.required)
-                            for e in assembled.provenance.selected_exercises
+                if expect.get("no_omitted_slots"):
+                    self.assertEqual(assembled.provenance.omitted_slot_ids, ())
+                    for workout, skeleton in zip(
+                        assembled.proposal.week.workouts,
+                        stack[2].workouts,
+                        strict=True,
+                    ):
+                        self.assertEqual(
+                            [e.slot_id for e in workout.exercises],
+                            [s.slot_id for s in skeleton.slots],
                         )
+                if "slot_counts" in expect:
+                    self.assertEqual(
+                        [len(w.exercises) for w in assembled.proposal.week.workouts],
+                        expect["slot_counts"],
                     )
+                if expect.get("multi_role_uses_alternate_role"):
+                    multi_slot = next(
+                        s
+                        for s in stack[2].workouts[0].slots
+                        if len(s.allowed_role_ids) > 1
+                    )
+                    prov = next(
+                        e
+                        for e in assembled.provenance.selected_exercises
+                        if e.workout_id == stack[2].workouts[0].workout_id
+                        and e.slot_id == multi_slot.slot_id
+                    )
+                    self.assertNotEqual(prov.role_id, multi_slot.default_role_id)
+                    self.assertIn(prov.role_id, multi_slot.allowed_role_ids)
                 if expect.get("has_lower_rank_warning"):
                     self.assertTrue(
                         any(

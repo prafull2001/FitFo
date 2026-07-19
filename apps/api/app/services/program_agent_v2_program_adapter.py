@@ -69,7 +69,9 @@ def _workout_to_view(
     return {
         "day": int(workout.day_index),
         "name": str(workout.name),
-        "note": None if client_safe else str(getattr(workout, "rationale", "") or "") or None,
+        # Workout note stays empty — it's the coach's field, not a place for
+        # internal assembly provenance (the rationale lives on the artifact).
+        "note": None,
         "workout_id": workout_id,
         "program_agent_version": 2,
         "lifecycle_program_id": lifecycle_program_id,

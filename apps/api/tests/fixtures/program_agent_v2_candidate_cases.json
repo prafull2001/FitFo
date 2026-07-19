@@ -391,8 +391,8 @@
       }
     },
     {
-      "id": "optional_slot_no_candidates",
-      "description": "Optional slot with no candidates under constrained equipment",
+      "id": "constrained_equipment_blocks_required_slots",
+      "description": "Required slots with no candidates under constrained equipment block the bundle",
       "snapshot": {
         "intake": {
           "primary_goal": "build_muscle",
@@ -408,7 +408,9 @@
       },
       "split_id": "full_body_1",
       "expect": {
-        "notes": "optional accessory roles may be unavailable without cables/machines"
+        "bundle_status": "blocked",
+        "blocked_contains": "required_role_unavailable",
+        "notes": "every slot is required; accessory roles without cables/machines now block"
       }
     },
     {

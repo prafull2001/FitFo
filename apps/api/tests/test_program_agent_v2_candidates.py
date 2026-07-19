@@ -697,7 +697,9 @@ class ProgramAgentV2CandidatesTests(unittest.TestCase):
             explanation["compatible_role_count"],
         )
 
-    def test_optional_unavailable_unconditional(self):
+    def test_default_role_unavailable_blocks_bundle(self):
+        # Every slot is required now: an unavailable default role blocks the
+        # bundle even on the multi-role fb_optional_priority slot.
         ctx = _ctx(
             intake={
                 "extra": {
@@ -706,32 +708,32 @@ class ProgramAgentV2CandidatesTests(unittest.TestCase):
             }
         )
         bundle = build_split_candidate_bundle(ctx, get_split_skeleton("full_body_1"))
-        self.assertEqual(bundle.status, "needs_review")
+        self.assertEqual(bundle.status, "blocked")
         self.assertIn(
-            "optional_role_unavailable: fb_optional_priority/chest_isolation",
-            bundle.review_reasons,
+            "required_role_unavailable: fb_optional_priority/chest_isolation",
+            bundle.blocked_reasons,
         )
-        # Required slots still usable.
+        # All other slots keep usable default-role candidate sets.
         for slot in bundle.workouts[0].slots:
-            if slot.required:
+            self.assertTrue(slot.required)
+            if slot.slot_id != "fb_optional_priority":
                 self.assertNotEqual(
                     slot.role_candidate_sets[0].coverage.status, "unavailable"
                 )
 
-    def test_multi_role_optional_slot_order(self):
+    def test_multi_role_slot_order(self):
         split = get_split_skeleton("full_body_1")
-        optional = next(
-            s
-            for s in split.workouts[0].slots
-            if not s.required and len(s.allowed_role_ids) > 1
+        multi = next(
+            s for s in split.workouts[0].slots if len(s.allowed_role_ids) > 1
         )
-        slot_bundle = build_slot_candidate_bundle(_ctx(), optional)
-        self.assertEqual(slot_bundle.allowed_role_ids, optional.allowed_role_ids)
+        self.assertTrue(multi.required)
+        slot_bundle = build_slot_candidate_bundle(_ctx(), multi)
+        self.assertEqual(slot_bundle.allowed_role_ids, multi.allowed_role_ids)
         self.assertEqual(
             [rs.role_id for rs in slot_bundle.role_candidate_sets],
-            list(optional.allowed_role_ids),
+            list(multi.allowed_role_ids),
         )
-        self.assertEqual(slot_bundle.allowed_role_ids[0], optional.default_role_id)
+        self.assertEqual(slot_bundle.allowed_role_ids[0], multi.default_role_id)
 
     def test_serialization_and_prompt_dict(self):
         ranked = rank_exercises_for_role(_ctx(), "primary_horizontal_press")
