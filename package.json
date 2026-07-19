@@ -26,5 +26,10 @@
     "react-native": "0.81.5",
     "react-native-body-highlighter": "^3.2.0",
     "react-native-svg": "15.12.1"
+  },
+  "pnpm": {
+    "patchedDependencies": {
+      "@expo/cli@54.0.23": "patches/@expo__cli@54.0.23.patch"
+    }
   }
 }
