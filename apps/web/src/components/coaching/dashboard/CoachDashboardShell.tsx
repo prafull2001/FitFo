@@ -14,10 +14,6 @@ export type CoachDashboardShellProps = {
   view: DashboardView;
   sections: NavSection[];
   onNavigate: (view: DashboardView) => void;
-  search: string;
-  onSearchChange: (v: string) => void;
-  onAddClient: () => void;
-  onGenerateAccessCode?: () => void;
   notifications: ReactNode;
   profileMenu: ReactNode;
   onOpenProfileMenu: () => void;
@@ -31,10 +27,6 @@ export function CoachDashboardShell({
   view,
   sections,
   onNavigate,
-  search,
-  onSearchChange,
-  onAddClient,
-  onGenerateAccessCode,
   notifications,
   profileMenu,
   onOpenProfileMenu,
@@ -81,11 +73,6 @@ export function CoachDashboardShell({
       <div className="flex min-w-0 flex-1 flex-col">
         <DashboardTopBar
           title={title}
-          showClientSearch={view === "clients"}
-          search={search}
-          onSearchChange={onSearchChange}
-          onAddClient={onAddClient}
-          onGenerateAccessCode={onGenerateAccessCode}
           notifications={notifications}
           coachName={coachName}
           coachPhotoUrl={coachPhotoUrl}

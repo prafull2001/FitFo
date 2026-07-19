@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { KeyRound, Search } from "lucide-react";
 
 import type { CohortClient } from "@/lib/coachingApi";
 
@@ -12,7 +13,7 @@ import {
   nextAction,
   relativeAgo,
 } from "./clientCells";
-import { DASHBOARD } from "./dashboardTheme";
+import { dash, DASHBOARD } from "./dashboardTheme";
 import { clientHealth, type HealthKey } from "./health";
 
 /** Client · status · last active · next — keeps badges from wrapping. */
@@ -58,6 +59,10 @@ export interface ClientsPanelProps {
   onLoadMoreClients?: () => void;
   onOpenProfile: (client: CohortClient) => void;
   onOpenDrawer: (client: CohortClient) => void;
+  search?: string;
+  onSearchChange?: (value: string) => void;
+  onAddClient?: () => void;
+  onGenerateAccessCode?: () => void;
 }
 
 export function ClientsPanel({
@@ -68,6 +73,10 @@ export function ClientsPanel({
   onLoadMoreClients,
   onOpenProfile,
   onOpenDrawer,
+  search = "",
+  onSearchChange,
+  onAddClient,
+  onGenerateAccessCode,
 }: ClientsPanelProps) {
   const [tab, setTab] = useState<TabKey>("all");
 
@@ -109,6 +118,35 @@ export function ClientsPanel({
 
   return (
     <div className="mx-auto w-full max-w-[1360px] pb-16">
+      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex h-[38px] min-w-0 flex-1 items-center gap-2 rounded-[10px] border border-white/[0.08] bg-[#151517] px-3 sm:max-w-[320px]">
+          <Search size={15} className="shrink-0 text-[#71717a]" />
+          <input
+            value={search}
+            onChange={(e) => onSearchChange?.(e.target.value)}
+            placeholder="Search clients"
+            className="min-w-0 flex-1 bg-transparent text-[13px] text-[#f5f5f4] outline-none placeholder:text-[#71717a]"
+          />
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          {onGenerateAccessCode ? (
+            <button
+              type="button"
+              onClick={onGenerateAccessCode}
+              className={`${dash.btnGhost} gap-1.5`}
+            >
+              <KeyRound size={14} />
+              Access code
+            </button>
+          ) : null}
+          {onAddClient ? (
+            <button type="button" onClick={onAddClient} className={dash.btnAccent}>
+              Add client
+            </button>
+          ) : null}
+        </div>
+      </div>
+
       {hasMoreClients ? (
         <p className="mb-3 text-[12px]" style={{ color: DASHBOARD.textFaint }}>
           Counts reflect loaded clients ({clients.length} of {totalClients})

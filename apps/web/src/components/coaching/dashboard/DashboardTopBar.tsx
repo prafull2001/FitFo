@@ -1,17 +1,12 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { KeyRound, Menu, Search } from "lucide-react";
+import { Menu } from "lucide-react";
 
 import { dash } from "./dashboardTheme";
 
 export type DashboardTopBarProps = {
   title: string;
-  showClientSearch?: boolean;
-  search?: string;
-  onSearchChange?: (value: string) => void;
-  onAddClient?: () => void;
-  onGenerateAccessCode?: () => void;
   notifications: ReactNode;
   coachName: string;
   coachPhotoUrl?: string | null;
@@ -28,11 +23,6 @@ function initialsFrom(name: string): string {
 
 export function DashboardTopBar({
   title,
-  showClientSearch = false,
-  search = "",
-  onSearchChange,
-  onAddClient,
-  onGenerateAccessCode,
   notifications,
   coachName,
   coachPhotoUrl,
@@ -57,36 +47,6 @@ export function DashboardTopBar({
         {title || "Today"}
       </h1>
       <div className="ml-auto flex items-center gap-3">
-        {showClientSearch ? (
-          <>
-            <div className="flex h-[34px] items-center gap-2 rounded-[9px] border border-white/[0.08] bg-[#151517] px-3">
-              <Search size={15} className="shrink-0 text-[#71717a]" />
-              <input
-                value={search}
-                onChange={(e) => onSearchChange?.(e.target.value)}
-                placeholder="Search clients"
-                className="w-[140px] bg-transparent text-[13px] text-[#f5f5f4] outline-none placeholder:text-[#71717a] sm:w-[190px]"
-              />
-            </div>
-            {onGenerateAccessCode ? (
-              <button
-                type="button"
-                onClick={onGenerateAccessCode}
-                className={`${dash.btnGhost} hidden sm:inline-flex gap-1.5`}
-              >
-                <KeyRound size={14} />
-                Access code
-              </button>
-            ) : null}
-            <button
-              type="button"
-              onClick={onAddClient}
-              className={`${dash.btnAccent} hidden sm:inline-flex`}
-            >
-              Add client
-            </button>
-          </>
-        ) : null}
         {notifications}
         <button
           type="button"

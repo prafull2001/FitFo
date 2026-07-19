@@ -1017,10 +1017,6 @@ export function CoachDashboard() {
       view={view}
       sections={navSections}
       onNavigate={navigateDashboard}
-      search={search}
-      onSearchChange={setSearch}
-      onAddClient={() => openAddClient("hub")}
-      onGenerateAccessCode={() => openAddClient("code")}
       notifications={notificationsNode}
       profileMenu={profileMenuNode}
       onOpenProfileMenu={() => setProfileMenuOpen(true)}
@@ -1171,22 +1167,6 @@ export function CoachDashboard() {
               clients={rosterForPrograms}
               onSent={() => void load("refresh")}
             />
-            <div className="flex justify-end gap-2 sm:hidden">
-              <button
-                type="button"
-                onClick={() => openAddClient("code")}
-                className="rounded-xl border border-border-soft px-4 py-2.5 text-sm font-semibold text-text-primary"
-              >
-                Access code
-              </button>
-              <button
-                type="button"
-                onClick={() => openAddClient("hub")}
-                className="rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-black"
-              >
-                Add client
-              </button>
-            </div>
             <ClientsPanel
               clients={filteredClients}
               totalClients={clientCount}
@@ -1195,6 +1175,10 @@ export function CoachDashboard() {
               onLoadMoreClients={() => void loadMoreClients()}
               onOpenProfile={openClient}
               onOpenDrawer={(client) => setDrawerClient(client)}
+              search={search}
+              onSearchChange={setSearch}
+              onAddClient={() => openAddClient("hub")}
+              onGenerateAccessCode={() => openAddClient("code")}
             />
           </div>
         ) : view === "plans" ? (
