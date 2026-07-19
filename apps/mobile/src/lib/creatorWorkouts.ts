@@ -43,6 +43,8 @@ export interface CreatorWorkoutCatalog {
   offerIncludes?: string[];
   /** Active clients + presale waitlist members (community-pooled). */
   memberCount?: number | null;
+  /** Real member profile photos when available (Discover facepile). */
+  memberAvatarUrls?: readonly string[] | null;
   /** Public community / brand label for discover cards. */
   communityName?: string | null;
   /** Side-by-side headshots for duo communities (e.g. Jacob & Nuno). */
@@ -1110,6 +1112,7 @@ export function buildCatalogFromCoachingCoaches(
       pricingModel: coach.pricing_model ?? null,
       offerIncludes: coach.offer_includes ?? [],
       memberCount: coach.member_count ?? null,
+      memberAvatarUrls: coach.member_avatar_urls ?? null,
       communityName,
       duoAvatarUrls: resolveDuoAvatarUrls({
         apiUrls: coach.duo_avatar_urls,

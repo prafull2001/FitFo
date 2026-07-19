@@ -3473,6 +3473,7 @@ export interface CoachingCoachApi {
   pricing_model?: string | null;
   offer_includes?: string[];
   member_count?: number | null;
+  member_avatar_urls?: string[] | null;
   community_name?: string | null;
   duo_avatar_urls?: string[] | null;
 }

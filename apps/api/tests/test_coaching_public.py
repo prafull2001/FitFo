@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
 
@@ -426,6 +426,61 @@ class PublicMemberCountJacobNunoTests(unittest.TestCase):
             )
             total = cp.public_member_count("c1", handle="jesse")
         self.assertEqual(total, 5)
+
+
+class PublicMemberAvatarUrlsTests(unittest.TestCase):
+    def test_prefers_profiles_with_avatar_urls(self) -> None:
+        from app.services import coaching_public as cp
+
+        profiles_table = MagicMock()
+        profiles_table.select.return_value.in_.return_value.execute.return_value = (
+            _FakeResult(
+                [
+                    {"avatar_url": "https://cdn.example/a.jpg"},
+                    {"avatar_url": ""},
+                    {"avatar_url": "https://cdn.example/b.jpg"},
+                    {"avatar_url": "https://cdn.example/a.jpg"},
+                ]
+            )
+        )
+
+        clients_table = MagicMock()
+        clients_table.select.return_value.in_.return_value.eq.return_value.execute.return_value = (
+            _FakeResult([{"profile_id": "p1"}, {"profile_id": "p2"}])
+        )
+
+        members_table = MagicMock()
+        members_table.select.return_value.in_.return_value.eq.return_value.execute.return_value = (
+            _FakeResult([])
+        )
+
+        supa = MagicMock()
+
+        def table(name: str):
+            if name == "coaching_clients":
+                return clients_table
+            if name == "coaching_community_members":
+                return members_table
+            if name == "profiles":
+                return profiles_table
+            return MagicMock()
+
+        supa.table.side_effect = table
+
+        with (
+            patch.object(cp, "community_member_coach_ids", return_value=["c1"]),
+            patch.object(cp, "get_coaching_supabase", return_value=supa),
+            patch(
+                "app.services.coaching_community.get_default_community",
+                return_value=None,
+            ),
+        ):
+            urls = cp.public_member_avatar_urls("c1", limit=4)
+
+        self.assertEqual(
+            urls,
+            ["https://cdn.example/a.jpg", "https://cdn.example/b.jpg"],
+        )
 
 
 if __name__ == "__main__":
