@@ -3,7 +3,9 @@ from __future__ import annotations
 import os
 import re
 
-DEFAULT_MINIMUM_SUPPORTED_VERSION = "2.0.0"
+# Hard floor: clients below this cannot use the app (GET /app/version).
+# Override in prod with MINIMUM_SUPPORTED_VERSION when shipping a new store build.
+DEFAULT_MINIMUM_SUPPORTED_VERSION = "3.0.9"
 _VERSION_PATTERN = re.compile(r"^v?(?P<major>\d+)(?:\.(?P<minor>\d+))?(?:\.(?P<patch>\d+))?")
 
 

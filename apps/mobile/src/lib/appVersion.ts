@@ -5,7 +5,8 @@ import Constants from "expo-constants";
 const VERSION_PATTERN =
   /^v?(?<major>\d+)(?:\.(?<minor>\d+))?(?:\.(?<patch>\d+))?/;
 
-const DEFAULT_BUNDLED_MINIMUM_SUPPORTED_VERSION = "2.0.0";
+/** Offline fail-closed floor when /app/version is unreachable. */
+const DEFAULT_BUNDLED_MINIMUM_SUPPORTED_VERSION = "3.0.9";
 
 export function parseAppVersion(version: string): [number, number, number] {
   const cleaned = (version || "").trim();

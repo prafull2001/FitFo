@@ -232,14 +232,14 @@ function buildStatCards(overview: CohortOverview): StatCard[] {
 
 const GRID = "2fr 1fr 1.4fr 0.9fr 1.5fr";
 
-/** Chargeable unpaid leads first, then newest. */
+/** Oldest signup first — order they joined. */
 function compareLeadsForGrowth(a: CohortLead, b: CohortLead): number {
-  const aUnpaid = leadUnpaidWithCard(a) ? 0 : 1;
-  const bUnpaid = leadUnpaidWithCard(b) ? 0 : 1;
-  if (aUnpaid !== bUnpaid) return aUnpaid - bUnpaid;
   const at = a.created_at || "";
   const bt = b.created_at || "";
-  return bt.localeCompare(at);
+  if (at && bt) return at.localeCompare(bt);
+  if (at) return -1;
+  if (bt) return 1;
+  return 0;
 }
 
 function HeaderCell({ label, alignRight = false }: { label: string; alignRight?: boolean }) {

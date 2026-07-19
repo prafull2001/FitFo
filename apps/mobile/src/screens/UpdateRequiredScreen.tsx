@@ -43,7 +43,7 @@ export function UpdateRequiredScreen({
         />
         <Text style={styles.title}>Update required</Text>
         <Text style={styles.body}>
-          {`Fitfo v2 is required. Update in ${STORE_NAME} to keep using Fitfo.`}
+          {`A newer version of FitFo is required. Update in ${STORE_NAME} to keep using the app.`}
         </Text>
         {currentVersion ? (
           <Text style={styles.versionMeta}>Installed version {currentVersion}</Text>

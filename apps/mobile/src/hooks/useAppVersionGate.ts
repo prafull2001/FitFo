@@ -12,7 +12,17 @@ import {
 
 export type AppVersionGateState = "checking" | "allowed" | "blocked";
 
-const VERSION_GATE_MAX_WAIT_MS = 20_000;
+/** After this, stop spinning and enforce the bundled floor (never fail-open). */
+const VERSION_GATE_MAX_WAIT_MS = 12_000;
+
+function gateFromVersions(
+  currentVersion: string,
+  minimumSupportedVersion: string,
+): Exclude<AppVersionGateState, "checking"> {
+  return isUpdateRequiredForVersion(currentVersion, minimumSupportedVersion)
+    ? "blocked"
+    : "allowed";
+}
 
 export function useAppVersionGate(): AppVersionGateState {
   const [gate, setGate] = useState<AppVersionGateState>("checking");
@@ -37,12 +47,8 @@ export function useAppVersionGate(): AppVersionGateState {
         isUpdateRequiredForVersion(currentVersion, minimum);
       setGate(blocked ? "blocked" : "allowed");
     } catch {
-      // Fail closed against the bundled floor so v1 builds cannot bypass mando offline.
-      setGate(
-        isUpdateRequiredForVersion(currentVersion, bundledMinimum)
-          ? "blocked"
-          : "allowed",
-      );
+      // Fail closed against the bundled floor — never let old builds through offline.
+      setGate(gateFromVersions(currentVersion, bundledMinimum));
     }
   }, []);
 
@@ -70,7 +76,11 @@ export function useAppVersionGate(): AppVersionGateState {
   }, [evaluate]);
 
   if (timedOut && gate === "checking") {
-    return "allowed";
+    // Still waiting on the network — enforce bundled min, never open the app.
+    return gateFromVersions(
+      getNativeAppVersion(),
+      getBundledMinimumSupportedVersion(),
+    );
   }
 
   return gate;
