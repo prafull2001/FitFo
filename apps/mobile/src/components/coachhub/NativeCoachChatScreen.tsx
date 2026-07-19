@@ -54,6 +54,11 @@ interface NativeCoachChatScreenProps {
   themeMode: ThemeMode;
   userId: string;
   onBack: () => void;
+  /**
+   * Inbound / outreach DMs (not a coaching membership). Softens header copy so
+   * we don't call the sender "your coach".
+   */
+  presentation?: "member" | "inbound";
 }
 
 function formatTime(value: string | null): string {
@@ -141,6 +146,7 @@ export function NativeCoachChatScreen({
   themeMode,
   userId,
   onBack,
+  presentation = "member",
 }: NativeCoachChatScreenProps) {
   const theme = getTheme(themeMode);
   const insets = useSafeAreaInsets();
@@ -217,6 +223,7 @@ export function NativeCoachChatScreen({
     [coachId, normalizedKind, userId],
   );
 
+  const inbound = presentation === "inbound";
   const title =
     normalizedKind === "announcement"
       ? "Announcements"
@@ -227,7 +234,9 @@ export function NativeCoachChatScreen({
           : normalizedKind === "ask"
             ? "Ask"
             : normalizedKind === "direct"
-              ? `Message ${coachName}`
+              ? inbound
+                ? coachName
+                : `Message ${coachName}`
               : coachName;
   const subtitle =
     notificationsMuted
@@ -241,7 +250,9 @@ export function NativeCoachChatScreen({
             : normalizedKind === "ask"
               ? "Form videos & progress pics welcome"
               : normalizedKind === "direct"
-                ? "Private with your coach"
+                ? inbound
+                  ? "Direct message"
+                  : "Private with your coach"
                 : "Coaching members";
 
   const scrollToBottom = useCallback(() => {

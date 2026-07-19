@@ -9,6 +9,8 @@ import {
   planProgressSummary,
   resolveActiveCommunity,
   resolveHubEntitlements,
+  resolveOutreachCoach,
+  resolveOutreachCoaches,
 } from "./coachHub";
 import type { CoachingHubResponse } from "./api";
 import type { CoachingProgram } from "../types";
@@ -296,6 +298,109 @@ describe("hasCoachingPlanEntitlement", () => {
       ],
     };
     expect(hasCoachingPlanEntitlement(hub)).toBe(false);
+  });
+
+  it("is false for outreach-only inbound DM access", () => {
+    const hub: CoachingHubResponse = {
+      activeEntitlements: [
+        {
+          id: "outreach:client-1",
+          coach: { id: "coach-1", name: "Jacob", handle: "jacob", avatarUrl: null },
+          offer: null,
+          checkIn: {
+            submittedThisWeek: false,
+            dueAt: null,
+            nextOpensAt: null,
+            lastSubmittedAt: null,
+            daysLeft: null,
+          },
+          communityRoom: {},
+          directRoom: { id: "room-1" },
+          live: { status: "none" },
+        },
+      ],
+      communities: [],
+    };
+    expect(hasCoachingPlanEntitlement(hub)).toBe(false);
+    expect(isCoachingTabMember({ linked: true }, hub, { hubLoading: false })).toBe(
+      false,
+    );
+    expect(resolveOutreachCoach(hub)?.id).toBe("coach-1");
+    expect(resolveOutreachCoaches(hub).map((coach) => coach.id)).toEqual([
+      "coach-1",
+    ]);
+  });
+
+  it("lists every distinct outreach coach for the Messages inbox", () => {
+    const hub: CoachingHubResponse = {
+      activeEntitlements: [
+        {
+          id: "outreach:client-1",
+          coach: {
+            id: "coach-1",
+            name: "Jesse",
+            handle: "jesse",
+            avatarUrl: null,
+          },
+          offer: null,
+          checkIn: {
+            submittedThisWeek: false,
+            dueAt: null,
+            nextOpensAt: null,
+            lastSubmittedAt: null,
+            daysLeft: null,
+          },
+          communityRoom: {},
+          directRoom: { id: "room-1" },
+          live: { status: "none" },
+        },
+        {
+          id: "outreach:client-2",
+          coach: {
+            id: "coach-2",
+            name: "Alex",
+            handle: "alex",
+            avatarUrl: null,
+          },
+          offer: null,
+          checkIn: {
+            submittedThisWeek: false,
+            dueAt: null,
+            nextOpensAt: null,
+            lastSubmittedAt: null,
+            daysLeft: null,
+          },
+          communityRoom: {},
+          directRoom: { id: "room-2" },
+          live: { status: "none" },
+        },
+        {
+          id: "outreach:client-1-dup",
+          coach: {
+            id: "coach-1",
+            name: "Jesse",
+            handle: "jesse",
+            avatarUrl: null,
+          },
+          offer: null,
+          checkIn: {
+            submittedThisWeek: false,
+            dueAt: null,
+            nextOpensAt: null,
+            lastSubmittedAt: null,
+            daysLeft: null,
+          },
+          communityRoom: {},
+          directRoom: { id: "room-1b" },
+          live: { status: "none" },
+        },
+      ],
+      communities: [],
+    };
+    expect(resolveOutreachCoaches(hub).map((coach) => coach.id)).toEqual([
+      "coach-1",
+      "coach-2",
+    ]);
   });
 
   it("is true when a paid coaching entitlement exists", () => {

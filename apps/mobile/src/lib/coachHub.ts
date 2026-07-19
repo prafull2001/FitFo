@@ -90,6 +90,7 @@ export function resolvePresalePreview(
 }
 
 const COMMUNITY_ENTITLEMENT_PREFIX = "community:";
+const OUTREACH_ENTITLEMENT_PREFIX = "outreach:";
 
 /** Synthetic hub rows for community-only members (no paid coaching entitlement). */
 export function isCommunityOnlyHubEntitlement(
@@ -100,16 +101,63 @@ export function isCommunityOnlyHubEntitlement(
   );
 }
 
+/** Webinar / live-outreach waitlist leads — Direct DM only, not a coaching plan. */
+export function isOutreachOnlyHubEntitlement(
+  entitlement: CoachingHubEntitlement | null | undefined,
+): boolean {
+  return Boolean(
+    entitlement?.id?.trim().startsWith(OUTREACH_ENTITLEMENT_PREFIX),
+  );
+}
+
+/** Community or outreach synthetic rows that must not unlock the Coaching tab shell. */
+export function isNonPlanHubEntitlement(
+  entitlement: CoachingHubEntitlement | null | undefined,
+): boolean {
+  return (
+    isCommunityOnlyHubEntitlement(entitlement) ||
+    isOutreachOnlyHubEntitlement(entitlement)
+  );
+}
+
 /**
  * True when the member has a real coaching entitlement that expects a training
- * plan / intake — not just free community access (which still mints a roster row).
+ * plan / intake — not just free community access or inbound outreach DM.
  */
 export function hasCoachingPlanEntitlement(
   hub: CoachingHubResponse | null | undefined,
 ): boolean {
   return resolveHubEntitlements(hub).some(
-    (entitlement) => !isCommunityOnlyHubEntitlement(entitlement),
+    (entitlement) => !isNonPlanHubEntitlement(entitlement),
   );
+}
+
+/** All outreach lead coaches (Community → Messages inbox). */
+export function resolveOutreachCoaches(
+  hub: CoachingHubResponse | null | undefined,
+): CoachingHubEntitlement["coach"][] {
+  const coaches: CoachingHubEntitlement["coach"][] = [];
+  const seen = new Set<string>();
+  for (const entitlement of resolveHubEntitlements(hub)) {
+    if (!isOutreachOnlyHubEntitlement(entitlement)) {
+      continue;
+    }
+    const coach = entitlement.coach;
+    const coachId = coach?.id?.trim();
+    if (!coachId || seen.has(coachId)) {
+      continue;
+    }
+    seen.add(coachId);
+    coaches.push(coach);
+  }
+  return coaches;
+}
+
+/** First outreach lead coach (back-compat). */
+export function resolveOutreachCoach(
+  hub: CoachingHubResponse | null | undefined,
+): CoachingHubEntitlement["coach"] | null {
+  return resolveOutreachCoaches(hub)[0] ?? null;
 }
 
 type CoachingTabMemberMe = { linked?: boolean | null } | null | undefined;

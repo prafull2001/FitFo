@@ -412,6 +412,7 @@ const FILTERS: { key: WebinarRecipientFilter; label: string }[] = [
   { key: "attended", label: "Joined" },
   { key: "no_show", label: "No-show" },
   { key: "awaiting_response", label: "Awaiting" },
+  { key: "replied", label: "Replied" },
   { key: "interested", label: "Interested" },
   { key: "not_interested", label: "Not interested" },
   { key: "clicked_offer", label: "Clicked offer" },
@@ -485,6 +486,7 @@ function ResponsePill({ status, at }: { status: string; at: string | null }) {
   const map: Record<string, [string, string]> = {
     interested: [DASHBOARD.greenBg, DASHBOARD.green],
     not_interested: [DASHBOARD.grayBg, DASHBOARD.textSecondary],
+    replied: [DASHBOARD.blueBg, DASHBOARD.blue],
     awaiting_response: [DASHBOARD.yellowBg, DASHBOARD.yellow],
   };
   const [bg, color] = map[status] ?? [DASHBOARD.grayBg, DASHBOARD.textSecondary];

@@ -2,8 +2,9 @@
 
 After a coach ends a live session, this module creates a campaign and sends a
 coach-initiated thank-you / feedback DM to every eligible attendee, with two
-structured response buttons ("I'm interested" / "Not right now"). Responses are
-recorded as structured data (never inferred from free text) and surfaced in the
+structured response buttons ("I'm interested" / "Not right now"). Button taps
+record interested / not_interested; a free-text reply in the same DM marks the
+recipient as replied (still upgradeable by a later button tap). Surfaced in the
 coach's Outreach tab, with offer-click + conversion attribution.
 
 Reuses the existing DM system:
@@ -39,7 +40,9 @@ SEND_BATCH_SIZE = 50
 
 RESPONSE_INTERESTED = "interested"
 RESPONSE_NOT_INTERESTED = "not_interested"
+RESPONSE_REPLIED = "replied"
 _VALID_RESPONSES = {RESPONSE_INTERESTED, RESPONSE_NOT_INTERESTED}
+_STRUCTURED_RESPONSES = {RESPONSE_INTERESTED, RESPONSE_NOT_INTERESTED}
 
 _INTERESTED_LABEL = "I’m interested"
 _NOT_INTERESTED_LABEL = "Not right now"
@@ -509,6 +512,7 @@ def _recompute_campaign_counts(campaign_id: str) -> Dict[str, Any]:
         "not_interested_count": sum(
             1 for r in rows if r.get("response") == RESPONSE_NOT_INTERESTED
         ),
+        "replied_count": sum(1 for r in rows if r.get("response") == RESPONSE_REPLIED),
         "offer_click_count": sum(1 for r in rows if r.get("offer_clicked_at")),
         "conversion_count": sum(1 for r in rows if r.get("converted_at")),
         "attended_count": sum(
@@ -844,10 +848,11 @@ def _not_interested_metadata(campaign: Dict[str, Any], recipient_id: str) -> Dic
 
 
 def submit_response(profile_id: str, recipient_id: str, response: str) -> Dict[str, Any]:
-    """Record a structured button response. Idempotent + first-response-wins.
+    """Record a structured button response. Idempotent + first structured wins.
 
-    Authorization: the caller's profile must own the recipient record. Only
-    button presses reach here — free-text replies never call this.
+    Authorization: the caller's profile must own the recipient record. Free-text
+    DM replies use :func:`mark_client_dm_reply` instead (``replied``), and a later
+    button tap can still upgrade ``replied`` → interested / not_interested.
     """
     if response not in _VALID_RESPONSES:
         raise WebinarFollowupError("invalid_response")
@@ -862,23 +867,25 @@ def submit_response(profile_id: str, recipient_id: str, response: str) -> Dict[s
     if not campaign:
         raise WebinarFollowupError("campaign_not_found")
 
-    # First-response-wins: if already answered, return current state unchanged.
-    if recipient.get("response"):
+    existing = recipient.get("response")
+    # Structured answer already locked in — keep the first button tap.
+    if existing in _STRUCTURED_RESPONSES:
         return {"recipient": recipient, "already_responded": True}
 
-    # Atomically claim the response: only update when response is still null.
-    updated = (
+    # Atomically claim: null (awaiting) or replied (free-text) can still upgrade.
+    query = (
         _supa()
         .table("webinar_followup_recipients")
         .update({"response": response, "responded_at": _now_iso(), "updated_at": _now_iso()})
         .eq("id", recipient_id)
-        .is_("response", "null")
-        .execute()
-        .data
-        or []
     )
+    if existing == RESPONSE_REPLIED:
+        query = query.eq("response", RESPONSE_REPLIED)
+    else:
+        query = query.is_("response", "null")
+    updated = query.execute().data or []
     if not updated:
-        # Lost the race — someone set it first. Return the stored winner.
+        # Lost the race — someone set a structured answer first.
         return {"recipient": _get_recipient(recipient_id), "already_responded": True}
 
     _append_response_messages(campaign, recipient, response)
@@ -890,6 +897,75 @@ def submit_response(profile_id: str, recipient_id: str, response: str) -> Dict[s
         coaching_offer_id=campaign.get("coaching_offer_id"),
     )
     return {"recipient": _get_recipient(recipient_id), "already_responded": False}
+
+
+def mark_client_dm_reply(coaching_client_id: str) -> int:
+    """Mark awaiting Outreach recipients as ``replied`` after a free-text DM.
+
+    Called when the client sends a Direct message. Does not overwrite structured
+    interested / not_interested answers. Returns how many recipient rows updated.
+    """
+    client_id = str(coaching_client_id or "").strip()
+    if not client_id:
+        return 0
+    try:
+        rows = (
+            _supa()
+            .table("webinar_followup_recipients")
+            .select("id, campaign_id")
+            .eq("coaching_client_id", client_id)
+            .eq("delivery_status", "sent")
+            .is_("response", "null")
+            .execute()
+            .data
+            or []
+        )
+    except Exception:  # noqa: BLE001 — never fail chat send
+        logger.exception("webinar_followup mark_client_dm_reply lookup failed")
+        return 0
+
+    if not rows:
+        return 0
+
+    now = _now_iso()
+    campaign_ids: Set[str] = set()
+    updated = 0
+    for row in rows:
+        rid = str(row.get("id") or "")
+        if not rid:
+            continue
+        try:
+            claimed = (
+                _supa()
+                .table("webinar_followup_recipients")
+                .update(
+                    {
+                        "response": RESPONSE_REPLIED,
+                        "responded_at": now,
+                        "updated_at": now,
+                    }
+                )
+                .eq("id", rid)
+                .is_("response", "null")
+                .execute()
+                .data
+                or []
+            )
+        except Exception:  # noqa: BLE001
+            logger.exception("webinar_followup mark_client_dm_reply update failed")
+            continue
+        if claimed:
+            updated += 1
+            cid = str(row.get("campaign_id") or "")
+            if cid:
+                campaign_ids.add(cid)
+
+    for campaign_id in campaign_ids:
+        try:
+            _recompute_campaign_counts(campaign_id)
+        except Exception:  # noqa: BLE001
+            logger.exception("webinar_followup recompute after reply failed")
+    return updated
 
 
 def _append_response_messages(
@@ -1130,10 +1206,15 @@ def _campaign_summary(row: Dict[str, Any], session: Optional[Dict[str, Any]]) ->
         "attended_count": int(row.get("attended_count") or 0),
         "no_show_count": int(row.get("no_show_count") or 0),
         "awaiting_response_count": max(
-            sent - interested - int(row.get("not_interested_count") or 0), 0
+            sent
+            - interested
+            - int(row.get("not_interested_count") or 0)
+            - int(row.get("replied_count") or 0),
+            0,
         ),
         "interested_count": interested,
         "not_interested_count": int(row.get("not_interested_count") or 0),
+        "replied_count": int(row.get("replied_count") or 0),
         "offer_click_count": clicks,
         "conversion_count": int(row.get("conversion_count") or 0),
         "interest_rate": _rate(interested, sent),
@@ -1175,6 +1256,7 @@ _RECIPIENT_FILTERS = {
     "awaiting_response",
     "interested",
     "not_interested",
+    "replied",
     "clicked_offer",
     "converted",
     "failed_delivery",
@@ -1212,6 +1294,8 @@ def campaign_recipients(
         query = query.eq("response", RESPONSE_INTERESTED)
     elif filter_key == "not_interested":
         query = query.eq("response", RESPONSE_NOT_INTERESTED)
+    elif filter_key == "replied":
+        query = query.eq("response", RESPONSE_REPLIED)
     elif filter_key == "clicked_offer":
         query = query.not_.is_("offer_clicked_at", "null")
     elif filter_key == "converted":

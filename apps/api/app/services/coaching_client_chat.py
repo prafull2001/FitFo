@@ -382,6 +382,13 @@ def send_message_for_client(
         media_filename=media_filename if media_url else None,
     )
     formatted = coaching_chat_store.to_chat_messages([row], coach_id=coach_id)[0]
+    if normalized == "direct":
+        try:
+            from app.services import webinar_followup
+
+            webinar_followup.mark_client_dm_reply(client_id)
+        except Exception:  # noqa: BLE001 — never fail the send
+            pass
     try:
         from app.services import coaching_chat_notifications
 

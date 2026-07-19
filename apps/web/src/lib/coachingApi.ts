@@ -4933,6 +4933,7 @@ export type WebinarCampaignSummary = {
   awaiting_response_count: number;
   interested_count: number;
   not_interested_count: number;
+  replied_count?: number;
   offer_click_count: number;
   conversion_count: number;
   interest_rate: number;
@@ -4950,7 +4951,7 @@ export type WebinarRecipient = {
   /** coaching_clients.id — use this to open the inbox DM thread. */
   coaching_client_id?: string | null;
   delivery_status: "pending" | "sent" | "failed";
-  response_status: "awaiting_response" | "interested" | "not_interested";
+  response_status: "awaiting_response" | "interested" | "not_interested" | "replied";
   responded_at: string | null;
   offer_clicked: boolean;
   offer_clicked_at: string | null;
@@ -4967,6 +4968,7 @@ export type WebinarRecipientFilter =
   | "awaiting_response"
   | "interested"
   | "not_interested"
+  | "replied"
   | "clicked_offer"
   | "converted"
   | "failed_delivery";

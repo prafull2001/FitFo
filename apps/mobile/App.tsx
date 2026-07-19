@@ -164,8 +164,12 @@ import {
 import {
   hasCoachingPlanEntitlement,
   isCoachingTabMember,
+  isCommunityOnlyHubEntitlement,
+  isOutreachOnlyHubEntitlement,
   resolveHubEntitlements,
+  resolveOutreachCoaches,
 } from "./src/lib/coachHub";
+import type { CommunityTab } from "./src/screens/CommunityScreen";
 import {
   clearCachedCoachingMe,
   readCachedCoachingMe,
@@ -1359,6 +1363,11 @@ export default function App() {
   const [isUpgradePaywallVisible, setIsUpgradePaywallVisible] = useState(false);
   // Free community (home FAB → community feed overlay).
   const [isCommunityVisible, setIsCommunityVisible] = useState(false);
+  const [communityInitialTab, setCommunityInitialTab] =
+    useState<CommunityTab | null>(null);
+  const [pendingCommunityCoachDmId, setPendingCommunityCoachDmId] = useState<
+    string | null
+  >(null);
   const [communityFabExpanded, setCommunityFabExpanded] = useState(false);
   const [communityUnreadCount, setCommunityUnreadCount] = useState(0);
   const communityImpressionRef = useRef(false);
@@ -1412,14 +1421,63 @@ export default function App() {
     () => resolveHubEntitlements(coachingHubPayload),
     [coachingHubPayload],
   );
-  const hasCoachingHub = resolvedCoachingHubEntitlements.length > 0;
   const hasMemberCommunity = (coachingHubPayload?.communities?.length ?? 0) > 0;
+  const hasCommunityEntitlement = resolvedCoachingHubEntitlements.some(
+    isCommunityOnlyHubEntitlement,
+  );
   const isCoachingMember = isCoachingTabMember(coachingMe, coachingHubPayload, {
     hubLoading: coachingHubLoading,
   });
+  const hasCoachingPlan = hasCoachingPlanEntitlement(coachingHubPayload);
+  // Real coaching community / plan — not webinar outreach waitlist leads.
   const isHubCommunityMember =
-    Boolean(coachingMe?.linked) || hasCoachingHub || hasMemberCommunity;
+    hasCoachingPlan || hasMemberCommunity || hasCommunityEntitlement;
+  const outreachCoaches = useMemo(
+    () => resolveOutreachCoaches(coachingHubPayload),
+    [coachingHubPayload],
+  );
+  /** Inbound coach DMs for public Community → Messages inbox. */
+  const communityCoachInbox = useMemo(() => {
+    if (hasCoachingPlan) {
+      return null;
+    }
+    if (outreachCoaches.length > 0) {
+      return outreachCoaches;
+    }
+    // Snapshot-only unread path (hub not loaded yet / edge cases).
+    if (unreadCoachDm) {
+      return [
+        {
+          id: unreadCoachDm.coachId,
+          name: unreadCoachDm.coachName,
+          handle: null,
+          avatarUrl: null,
+        },
+      ];
+    }
+    if (pendingCommunityCoachDmId) {
+      return [
+        {
+          id: pendingCommunityCoachDmId,
+          name: "Message",
+          handle: null,
+          avatarUrl: null,
+        },
+      ];
+    }
+    return null;
+  }, [
+    hasCoachingPlan,
+    outreachCoaches,
+    pendingCommunityCoachDmId,
+    unreadCoachDm,
+  ]);
   const hubMessageCoach = useMemo(() => {
+    // Workouts hub banner is for people who joined coaching / a coach community.
+    // Outreach-only inbound DMs live under Community → Messages instead.
+    if (!isHubCommunityMember) {
+      return null;
+    }
     if (unreadCoachDm) {
       return {
         coachId: unreadCoachDm.coachId,
@@ -1428,19 +1486,18 @@ export default function App() {
         preview: unreadCoachDm.preview,
       };
     }
-    if (!isHubCommunityMember) {
-      return null;
-    }
+    const hubCoachEntitlement =
+      resolvedCoachingHubEntitlements.find(
+        (entitlement) => !isOutreachOnlyHubEntitlement(entitlement),
+      ) ?? null;
     const hubCoach =
       coachingMe?.coach ??
-      (resolvedCoachingHubEntitlements[0]?.coach
+      (hubCoachEntitlement?.coach
         ? {
-            id: resolvedCoachingHubEntitlements[0].coach.id,
-            name: resolvedCoachingHubEntitlements[0].coach.name,
-            handle: resolvedCoachingHubEntitlements[0].coach.handle,
-            photo_url: resolvedCoachingHubEntitlements[0].coach.avatarUrl,
-            // Hub entitlements don't carry a brand name; display falls back
-            // to coach name/handle in formatCoachDisplayName.
+            id: hubCoachEntitlement.coach.id,
+            name: hubCoachEntitlement.coach.name,
+            handle: hubCoachEntitlement.coach.handle,
+            photo_url: hubCoachEntitlement.coach.avatarUrl,
             brand_name: null,
           }
         : null);
@@ -2153,6 +2210,7 @@ export default function App() {
   }, [accessToken, activeTab, currentUser?.id, refreshCommunityUnread]);
 
   const handleOpenCommunity = useCallback(() => {
+    setCommunityInitialTab(null);
     setIsCommunityVisible(true);
     setCommunityUnreadCount(0);
     void markCommunityFeedSeen().catch(() => undefined);
@@ -2161,6 +2219,32 @@ export default function App() {
       void AsyncStorage.setItem("fitfo.communityFabSeen", "1").catch(() => undefined);
     }
   }, [communityFabExpanded]);
+
+  const handleCloseCommunity = useCallback(() => {
+    setIsCommunityVisible(false);
+    setCommunityInitialTab(null);
+    setPendingCommunityCoachDmId(null);
+  }, []);
+
+  const openCoachChatThread = useCallback(
+    (chat: { coachId: string; kind: CoachingChatKind; coachName?: string }) => {
+      // Paid coaching members stay in the Coaching tab. Inbound / outreach-only
+      // leads open the Community Messages inbox (optionally deep-linked to a DM).
+      if (hasCoachingPlanEntitlement(coachingHubPayload)) {
+        setActiveTab("coaching");
+        setCoachingSection("coach");
+        setPendingCoachingChat({
+          coachId: chat.coachId,
+          kind: chat.kind,
+        });
+        return;
+      }
+      setPendingCommunityCoachDmId(chat.coachId);
+      setCommunityInitialTab("coach");
+      setIsCommunityVisible(true);
+    },
+    [coachingHubPayload],
+  );
 
   const handleOpenCommunityUpgrade = useCallback(() => {
     setIsCommunityVisible(false);
@@ -2882,27 +2966,27 @@ export default function App() {
     setIsNotificationsVisible(true);
   }, []);
 
-  const openCoachingChatFromNotification = useCallback((data: Record<string, unknown>) => {
-    const parsed = parseCoachingChatNotificationData(data);
-    if (!parsed) {
-      return;
-    }
-    setActiveTab("coaching");
-    setCoachingSection("coach");
-    setPendingCoachingChat(parsed);
-  }, []);
+  const openCoachingChatFromNotification = useCallback(
+    (data: Record<string, unknown>) => {
+      const parsed = parseCoachingChatNotificationData(data);
+      if (!parsed) {
+        return;
+      }
+      openCoachChatThread(parsed);
+    },
+    [openCoachChatThread],
+  );
 
   const openMessageCoachFromHub = useCallback(() => {
     if (!hubMessageCoach) {
       return;
     }
-    setActiveTab("coaching");
-    setCoachingSection("coach");
-    setPendingCoachingChat({
+    openCoachChatThread({
       coachId: hubMessageCoach.coachId,
       kind: "direct",
+      coachName: hubMessageCoach.coachName,
     });
-  }, [hubMessageCoach]);
+  }, [hubMessageCoach, openCoachChatThread]);
 
   const openPublicLives = useCallback(() => {
     setShowPublicLives(true);
@@ -2982,9 +3066,7 @@ export default function App() {
           return;
         case "coaching_chat": {
           const rawKind = action.chatKind === "community" ? "general" : action.chatKind;
-          setActiveTab("coaching");
-          setCoachingSection("coach");
-          setPendingCoachingChat({
+          openCoachChatThread({
             coachId: action.coachId,
             kind: rawKind as CoachingChatKind,
           });
@@ -3012,6 +3094,7 @@ export default function App() {
     [
       handleOpenAddWorkout,
       handleReopenImportFromNotification,
+      openCoachChatThread,
       openLeaderboardFromNotification,
       openRecoveryFromNotification,
     ],
@@ -11046,16 +11129,19 @@ export default function App() {
                 ) : null}
                 <FitFoModal
                   animationType="slide"
-                  onRequestClose={() => setIsCommunityVisible(false)}
+                  onRequestClose={handleCloseCommunity}
                   presentationStyle="fullScreen"
                   reserveSystemChrome={false}
                   visible={isCommunityVisible}
                 >
                   <CommunityScreen
                     accessToken={accessToken}
+                    coachInbox={communityCoachInbox}
+                    initialCoachDmId={pendingCommunityCoachDmId}
+                    initialTab={communityInitialTab}
                     themeMode={themeMode}
                     viewerUserId={currentUser.id}
-                    onClose={() => setIsCommunityVisible(false)}
+                    onClose={handleCloseCommunity}
                     onOpenPaywall={handleOpenCommunityUpgrade}
                     onStartWorkout={handleStartCommunityWorkout}
                   />

@@ -281,6 +281,33 @@ def test_cannot_respond_for_another_client(db):
     assert str(exc.value) == "forbidden"
 
 
+def test_free_text_dm_marks_recipient_replied(db):
+    r = _first_recipient(db)
+    client_id = r["coaching_client_id"]
+    assert client_id
+    updated = webinar_followup.mark_client_dm_reply(client_id)
+    assert updated == 1
+    row = db.tables["webinar_followup_recipients"][0]
+    assert row["response"] == "replied"
+    assert row["responded_at"]
+    campaign = db.tables["webinar_followup_campaigns"][0]
+    assert campaign["replied_count"] == 1
+    summary = webinar_followup.campaign_summaries(COACH)[0]
+    assert summary["awaiting_response_count"] == 1  # other recipient still awaiting
+    assert summary["replied_count"] == 1
+
+
+def test_structured_response_can_upgrade_replied(db):
+    r = _first_recipient(db)
+    webinar_followup.mark_client_dm_reply(r["coaching_client_id"])
+    out = webinar_followup.submit_response(r["client_user_id"], r["id"], "interested")
+    assert out["already_responded"] is False
+    assert out["recipient"]["response"] == "interested"
+    campaign = db.tables["webinar_followup_campaigns"][0]
+    assert campaign["interested_count"] == 1
+    assert campaign.get("replied_count", 0) == 0
+
+
 # ── offer click + attribution ────────────────────────────────────────────────
 
 def test_offer_click_recorded_and_open_is_not_conversion(db):

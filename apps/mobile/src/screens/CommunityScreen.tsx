@@ -13,6 +13,10 @@ import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { CommunityChatPanel } from "../components/CommunityChatPanel";
+import {
+  CommunityCoachInbox,
+  type CommunityInboxCoach,
+} from "../components/CommunityCoachInbox";
 import { Text } from "../components/LocalizedText";
 import { UserProfileSheet } from "../components/UserProfileSheet";
 import { useCoachingCoaches } from "../hooks/useCoachingCoaches";
@@ -30,8 +34,6 @@ import {
   type CommunityPost,
   type CommunityWorkoutStartPayload,
 } from "../lib/community";
-
-type CommunityTab = "wins" | "chat";
 import {
   formatPrImprovement,
   resolvePrChip,
@@ -40,12 +42,9 @@ import {
 import { F } from "../lib/fonts";
 import { getTheme, type ThemeMode } from "../theme";
 
-const GETTING_STARTED_SEEN_KEY = "fitfo.community.gettingStartedSeen";
+export type CommunityTab = "wins" | "chat" | "coach";
 
-const COMMUNITY_TABS: { key: CommunityTab; name: string }[] = [
-  { key: "wins", name: "Wins" },
-  { key: "chat", name: "Chat" },
-];
+const GETTING_STARTED_SEEN_KEY = "fitfo.community.gettingStartedSeen";
 
 interface CommunityScreenProps {
   accessToken: string | null;
@@ -58,6 +57,15 @@ interface CommunityScreenProps {
   onStartWorkout?: (
     payload: CommunityWorkoutStartPayload,
   ) => void | Promise<void>;
+  /**
+   * Inbound coach DMs (webinar / outreach). When set, shows a Messages tab
+   * with an inbox → thread flow inside public Community.
+   */
+  coachInbox?: CommunityInboxCoach[] | null;
+  /** Deep-link into a specific inbound DM when opening the Coach tab. */
+  initialCoachDmId?: string | null;
+  /** Optional tab to open when the sheet mounts / updates. */
+  initialTab?: CommunityTab | null;
 }
 
 /** Paid benefits shown in the contextual upgrade sheet. */
@@ -106,6 +114,9 @@ export function CommunityScreen({
   onClose,
   onOpenPaywall,
   onStartWorkout,
+  coachInbox = null,
+  initialCoachDmId = null,
+  initialTab = null,
 }: CommunityScreenProps) {
   const theme = getTheme(themeMode);
   const styles = useMemo(() => createStyles(theme), [theme]);
@@ -113,7 +124,22 @@ export function CommunityScreen({
   const screenTopInset = useScreenTopInset(4);
   const screenBottomInset = useScreenBottomInset(12);
 
-  const [activeTab, setActiveTab] = useState<CommunityTab>("wins");
+  const hasCoachInbox = (coachInbox?.length ?? 0) > 0 || Boolean(initialCoachDmId);
+
+  const communityTabs = useMemo(() => {
+    const tabs: { key: CommunityTab; name: string }[] = [
+      { key: "wins", name: "Wins" },
+      { key: "chat", name: "Chat" },
+    ];
+    if (hasCoachInbox) {
+      tabs.push({ key: "coach", name: "Messages" });
+    }
+    return tabs;
+  }, [hasCoachInbox]);
+
+  const [activeTab, setActiveTab] = useState<CommunityTab>(
+    initialTab === "coach" && hasCoachInbox ? "coach" : "wins",
+  );
   const [posts, setPosts] = useState<CommunityPost[]>([]);
   const [memberCount, setMemberCount] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -125,6 +151,22 @@ export function CommunityScreen({
   const [profileUserId, setProfileUserId] = useState<string | null>(null);
 
   const didOpenTrack = useRef(false);
+
+  useEffect(() => {
+    if (!initialTab) {
+      return;
+    }
+    if (initialTab === "coach" && !hasCoachInbox) {
+      return;
+    }
+    setActiveTab(initialTab);
+  }, [hasCoachInbox, initialTab]);
+
+  useEffect(() => {
+    if (activeTab === "coach" && !hasCoachInbox) {
+      setActiveTab("wins");
+    }
+  }, [activeTab, hasCoachInbox]);
 
   const openAuthorProfile = useCallback((author: CommunityPost["author"]) => {
     const userId = author.profile_id?.trim();
@@ -183,6 +225,10 @@ export function CommunityScreen({
       setActiveTab(tab);
       if (tab === "chat") {
         trackCommunity(accessToken, "engaged", { surface: "chat_tab" });
+        return;
+      }
+      if (tab === "coach") {
+        trackCommunity(accessToken, "engaged", { surface: "coach_dm_tab" });
         return;
       }
       setLoading(true);
@@ -269,7 +315,7 @@ export function CommunityScreen({
 
       <View style={styles.tabsWrap}>
         <View style={styles.tabs}>
-          {COMMUNITY_TABS.map((tab) => {
+          {communityTabs.map((tab) => {
             const active = tab.key === activeTab;
             return (
               <Pressable
@@ -289,7 +335,17 @@ export function CommunityScreen({
         </View>
       </View>
 
-      {activeTab === "chat" ? (
+      {activeTab === "coach" && accessToken && viewerUserId ? (
+        <View style={styles.coachChatWrap}>
+          <CommunityCoachInbox
+            accessToken={accessToken}
+            coaches={coachInbox ?? []}
+            initialCoachId={initialCoachDmId}
+            themeMode={themeMode}
+            userId={viewerUserId}
+          />
+        </View>
+      ) : activeTab === "chat" ? (
         <CommunityChatPanel accessToken={accessToken} themeMode={themeMode} />
       ) : loading ? (
         <View style={styles.loading}>
@@ -969,6 +1025,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     // Feed
     loading: { flex: 1, alignItems: "center", justifyContent: "center" },
     feedList: { flex: 1 },
+    coachChatWrap: { flex: 1, minHeight: 0 },
     feed: { paddingTop: 8, flexGrow: 1 },
     feedEmpty: { flexGrow: 1, justifyContent: "center" },
     // Sticky top PRs
