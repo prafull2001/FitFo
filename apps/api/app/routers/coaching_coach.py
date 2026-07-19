@@ -3082,7 +3082,9 @@ def regenerate_plan_review(
                 membership_checker=_default_membership_checker,
             )
             # Keep the plan-review job pending; sync draft weeks for the editor.
-            program_id = review.get("program_id")
+            # get_plan_review nests the draft id under "program" — there is no
+            # top-level program_id key.
+            program_id = (review.get("program") or {}).get("id")
             if program_id:
                 try:
                     coaching_programs.update_program(

@@ -9,17 +9,21 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.services.coaching_auth import require_coach
 
+# Mirrors coaching_plan_delivery.get_plan_review: the program id is nested
+# under "program", never a top-level program_id key.
 REVIEW = {
-    "id": "job-1",
+    "job_id": "job-1",
     "client_id": "client-1",
-    "program_id": None,
     "status": "pending_review",
+    "program": {"id": "prog-1", "name": "Old", "description": "", "weeks": []},
 }
+
+V2_WEEKS = [{"week": 1, "workouts": [{"name": "Chest & Back A", "exercises": []}]}]
 
 
 def _stub_result():
     return SimpleNamespace(
-        program_view={},
+        program_view={"weeks": V2_WEEKS, "name": "V2 Program", "description": "v2"},
         lifecycle_program_id="lp-1",
         week_revision_id="wr-1",
         lock_version=1,
@@ -41,10 +45,15 @@ class PlanReviewRegenerateIdempotencyTests(unittest.TestCase):
 
     def _regenerate_twice(self, headers=None):
         captured = []
+        synced = []
 
         def fake_regenerate(command, **kwargs):
             captured.append(command.idempotency_key)
             return _stub_result()
+
+        def fake_update_program(program_id, patch_dict):
+            synced.append((program_id, patch_dict))
+            return {"id": program_id, **patch_dict}
 
         with patch(
             "app.routers.coaching_coach.coaching_plan_delivery.get_plan_review",
@@ -64,6 +73,9 @@ class PlanReviewRegenerateIdempotencyTests(unittest.TestCase):
         ), patch(
             "app.services.program_agent_v2_model_adapter.get_preview_model_client",
             return_value=object(),
+        ), patch(
+            "app.routers.coaching_coach.coaching_programs.update_program",
+            side_effect=fake_update_program,
         ):
             for _ in range(2):
                 resp = self.client.post(
@@ -72,16 +84,24 @@ class PlanReviewRegenerateIdempotencyTests(unittest.TestCase):
                     headers=headers or {},
                 )
                 self.assertEqual(resp.status_code, 200, resp.text)
-        return captured
+        return captured, synced
 
     def test_each_headerless_regenerate_gets_a_distinct_key(self):
-        first, second = self._regenerate_twice()
+        (first, second), _ = self._regenerate_twice()
         self.assertNotEqual(first, second)
 
     def test_client_supplied_key_is_used_verbatim(self):
-        first, second = self._regenerate_twice(headers={"Idempotency-Key": "retry-abc"})
+        (first, second), _ = self._regenerate_twice(headers={"Idempotency-Key": "retry-abc"})
         self.assertEqual(first, "retry-abc")
         self.assertEqual(second, "retry-abc")
+
+    def test_v2_weeks_are_synced_onto_the_draft_program(self):
+        _, synced = self._regenerate_twice()
+        self.assertEqual(len(synced), 2)
+        program_id, patch_dict = synced[0]
+        self.assertEqual(program_id, "prog-1")
+        self.assertEqual(patch_dict["weeks"], V2_WEEKS)
+        self.assertEqual(patch_dict["name"], "V2 Program")
 
 
 if __name__ == "__main__":
