@@ -999,7 +999,8 @@ export function CoachDashboard() {
         className={`mx-auto w-full ${
           view === "inbox"
             ? "h-full"
-            : view === "plans" ||
+            : selected ||
+                view === "plans" ||
                 view === "calls" ||
                 view === "webinars" ||
                 view === "brain" ||

@@ -690,7 +690,7 @@ function OverviewTab({
   const program = data.program;
 
   return (
-    <div className="flex max-w-3xl flex-col gap-6">
+    <div className="flex w-full flex-col gap-6">
       {attention.length > 0 ? (
         <div className="overflow-hidden rounded-xl border border-primary/30 bg-primary/5">
           <p className="border-b border-primary/20 px-4 py-2.5 text-[11px] font-bold uppercase tracking-wide text-primary">
@@ -1770,7 +1770,7 @@ function NotesTab({ data }: { data: ClientDeepDive }) {
   ].filter((c) => c.value);
 
   return (
-    <div className="max-w-[820px] space-y-4">
+    <div className="w-full space-y-4">
       <div className="flex items-center gap-3 rounded-xl border border-border-soft bg-surface p-3">
         <input
           disabled
@@ -1841,7 +1841,7 @@ function ActivityTab({ client, data }: { client: CohortClient; data: ClientDeepD
   const filtered = filter === "All" ? entries : entries.filter((e) => e.cat === filter);
 
   return (
-    <div className="max-w-[760px]">
+    <div className="w-full">
       <div className="mb-5 flex flex-wrap items-center gap-2">
         {ACTIVITY_FILTERS.map((f) => (
           <button

@@ -1,6 +1,6 @@
 {
   "name": "fitfo-mobile",
-  "version": "3.0.9",
+  "version": "3.0.10",
   "main": "index.ts",
   "scripts": {
     "start": "expo start",
