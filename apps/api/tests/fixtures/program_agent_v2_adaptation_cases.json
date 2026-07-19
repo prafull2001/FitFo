@@ -10,7 +10,8 @@
         "week_number": 2,
         "sets_all_two": true,
         "effort_all_failure": true,
-        "remain_omitted": "fb_secondary_horizontal_pull",
+        "keep_slot": "fb_secondary_horizontal_pull",
+        "no_remain_omitted": true,
         "fingerprint_stable": true,
         "deterministic_repeat": true,
         "inputs_unchanged": true
@@ -541,19 +542,19 @@
       }
     },
     {
-      "id": "53_remain_omitted_role_change_rejected",
+      "id": "53_required_slot_omission_rejected",
       "days": 1,
       "expect": {
-        "model_response": "remain_role_change",
+        "model_response": "omit_required_slot",
         "raises": "ProgramAgentV2AdaptationValidationError",
         "model_calls": 2
       }
     },
     {
-      "id": "54_omitted_optional_reintroduction_rejected",
+      "id": "54_unknown_slot_reintroduction_rejected",
       "days": 1,
       "expect": {
-        "model_response": "reintroduce_omitted",
+        "model_response": "extra_unknown_slot",
         "raises": "ProgramAgentV2AdaptationValidationError",
         "model_calls": 2
       }

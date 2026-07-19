@@ -230,20 +230,17 @@ class ProgramAgentV2ScheduleTests(unittest.TestCase):
         b = schedule_initial_week(ctx, split)
         self.assertEqual(a.model_dump(), b.model_dump())
 
-    def test_eligible_slots_45_required_only(self):
+    def test_eligible_slots_ignore_session_minutes(self):
         workout = get_split_skeleton(SplitId.FULL_BODY_1).workouts[0]
-        eligible = eligible_slots_for_workout(workout, available_minutes=45)
-        self.assertTrue(all(s.required for s in eligible))
-        omitted = omitted_by_time_slots_for_workout(workout, available_minutes=45)
-        self.assertTrue(omitted)
-        self.assertTrue(all(not s.required for s in omitted))
+        for minutes in (45, 60, 75, None):
+            eligible = eligible_slots_for_workout(workout, available_minutes=minutes)
+            self.assertEqual(len(eligible), len(workout.slots))
 
-    def test_eligible_slots_60_first_optional(self):
+    def test_no_slots_are_omitted_by_time(self):
         workout = get_split_skeleton(SplitId.FULL_BODY_1).workouts[0]
-        eligible = eligible_slots_for_workout(workout, available_minutes=60)
-        optional = [s for s in eligible if not s.required]
-        self.assertEqual(len(optional), 1)
-        self.assertEqual(optional[0].min_session_minutes, 60)
+        for minutes in (15, 45, None):
+            omitted = omitted_by_time_slots_for_workout(workout, available_minutes=minutes)
+            self.assertEqual(omitted, ())
 
     def test_eligible_slots_75_all_optional(self):
         workout = get_split_skeleton(SplitId.FULL_BODY_1).workouts[0]

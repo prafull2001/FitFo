@@ -932,7 +932,10 @@ class PreviewFixtureTests(unittest.TestCase):
                             _review_with_avoid,
                         )
                     elif inject == "size_reduce":
-                        _patch(contracts_mod, "MAX_PREVIEW_RESPONSE_BYTES", 25_000)
+                        # Ceiling sits between the diagnostics-stripped size
+                        # (~26 KB for six 5-slot days) and the full response
+                        # (~65 KB) so truncation must occur without erroring.
+                        _patch(contracts_mod, "MAX_PREVIEW_RESPONSE_BYTES", 30_000)
                     elif inject == "size_too_large":
                         _patch(contracts_mod, "MAX_PREVIEW_RESPONSE_BYTES", 200)
 

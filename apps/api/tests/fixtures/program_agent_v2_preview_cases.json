@@ -9,26 +9,26 @@
       "expect": { "status": "ready", "model_calls": 1, "side_effects_zero": true, "no_raw_snapshot": true }
     },
     {
-      "id": "clean_five_day_ready",
+      "id": "clean_five_day_needs_review",
       "days": 5,
       "session_minutes": 60,
       "limit_per_role": 3,
-      "expect": { "status": "ready", "model_calls": 1 }
+      "expect": { "status": "needs_review", "model_calls": 1 }
     },
     {
       "id": "clean_six_day_ppl",
       "days": 6,
       "session_minutes": 60,
       "limit_per_role": 3,
-      "expect": { "status": "ready", "max_response_bytes": 750000 }
+      "expect": { "status": "needs_review", "max_response_bytes": 750000 }
     },
     {
       "id": "explicit_arnold_preview",
       "days": 6,
       "session_minutes": 60,
       "limit_per_role": 3,
-      "extra": { "preferred_split": "arnold", "split_preference": "arnold" },
-      "expect": { "status": "ready" }
+      "extra": { "current_split": "arnold", "split_change_preference": "keep_exactly" },
+      "expect": { "status": "needs_review", "split_id": "arnold_6" }
     },
     {
       "id": "context_blocked_missing_days",
@@ -330,7 +330,7 @@
       "days": 2,
       "session_minutes": 60,
       "limit_per_role": 3,
-      "expect": { "status": "ready", "side_effects_zero": true }
+      "expect": { "status": "needs_review", "side_effects_zero": true }
     },
     {
       "id": "model_calls_zero_when_blocked",
@@ -363,14 +363,18 @@
       "days": 6,
       "session_minutes": 60,
       "limit_per_role": 3,
-      "expect": { "status": "ready", "max_response_bytes": 750000 }
+      "expect": { "status": "needs_review", "max_response_bytes": 750000 }
     },
     {
       "id": "response_diagnostics_truncated_to_size",
       "days": 6,
       "session_minutes": 60,
       "limit_per_role": 3,
-      "expect": { "inject": "size_reduce", "status": "ready" }
+      "expect": {
+        "inject": "size_reduce",
+        "status": "needs_review",
+        "max_response_bytes": 30000
+      }
     },
     {
       "id": "response_required_content_too_large",
@@ -391,11 +395,11 @@
       "expect": { "status": "ready", "deterministic_repeat": true }
     },
     {
-      "id": "two_day_ready",
+      "id": "two_day_needs_review",
       "days": 2,
       "session_minutes": 60,
       "limit_per_role": 3,
-      "expect": { "status": "ready" }
+      "expect": { "status": "needs_review" }
     },
     {
       "id": "blocked_missing_equipment_no_assembly",

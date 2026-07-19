@@ -19,7 +19,7 @@
         "name": "Push",
         "focus": ["chest", "shoulders", "triceps"],
         "estimated_minutes": 60,
-        "rationale": "Primary press day with lateral delt and triceps isolation for weak-point volume.",
+        "rationale": "Primary press day with lateral delt, triceps, and chest isolation for weak-point volume.",
         "exercises": [
           {
             "slot_id": "push_primary_horizontal_press",
@@ -60,6 +60,16 @@
             "rep_range": "6-8",
             "effort": "failure",
             "selection_reason": "Cable triceps pressdown isolation for arm priority."
+          },
+          {
+            "slot_id": "push_chest_isolation",
+            "order": 5,
+            "role_id": "chest_isolation",
+            "exercise_id": "cable_fly",
+            "sets": 2,
+            "rep_range": "6-8",
+            "effort": "failure",
+            "selection_reason": "Chest isolation finisher to round out pressing volume."
           }
         ]
       },
@@ -70,7 +80,7 @@
         "name": "Pull",
         "focus": ["back", "rear_delts", "biceps"],
         "estimated_minutes": 60,
-        "rationale": "Vertical/horizontal pull balance with rear-delt and biceps accessories.",
+        "rationale": "Vertical/horizontal pull balance with rear-delt, biceps, and lat accessories.",
         "exercises": [
           {
             "slot_id": "pull_primary_vertical_pull",
@@ -111,6 +121,16 @@
             "rep_range": "6-8",
             "effort": "failure",
             "selection_reason": "Supinated biceps isolation for arm priority."
+          },
+          {
+            "slot_id": "pull_lat_or_trap",
+            "order": 5,
+            "role_id": "lat_isolation",
+            "exercise_id": "cable_pullover",
+            "sets": 2,
+            "rep_range": "6-8",
+            "effort": "failure",
+            "selection_reason": "Lat isolation finisher for direct back width volume."
           }
         ]
       },
@@ -161,7 +181,17 @@
             "sets": 2,
             "rep_range": "6-8",
             "effort": "failure",
-            "selection_reason": "Hamstring isolation to finish the lower session."
+            "selection_reason": "Hamstring isolation after the compound lower work."
+          },
+          {
+            "slot_id": "legs_calf",
+            "order": 5,
+            "role_id": "calf_isolation",
+            "exercise_id": "standing_calf_raise",
+            "sets": 2,
+            "rep_range": "6-10",
+            "effort": "failure",
+            "selection_reason": "Calf isolation to finish the lower session."
           }
         ]
       },
@@ -171,7 +201,7 @@
         "preferred_weekday": "fri",
         "name": "Upper",
         "focus": ["chest", "back", "shoulders", "arms"],
-        "estimated_minutes": 60,
+        "estimated_minutes": 75,
         "rationale": "Upper hybrid day adding a second pull/press exposure later in the week.",
         "exercises": [
           {
@@ -213,6 +243,36 @@
             "rep_range": "6-10",
             "effort": "failure",
             "selection_reason": "Second lateral-delt exposure for shoulder weak-point frequency."
+          },
+          {
+            "slot_id": "upper_arms",
+            "order": 5,
+            "role_id": "biceps_supinated_isolation",
+            "exercise_id": "incline_db_curl",
+            "sets": 2,
+            "rep_range": "6-8",
+            "effort": "failure",
+            "selection_reason": "Second supinated biceps exposure for arm priority."
+          },
+          {
+            "slot_id": "upper_chest_lat_rear",
+            "order": 6,
+            "role_id": "chest_isolation",
+            "exercise_id": "pec_deck",
+            "sets": 2,
+            "rep_range": "6-8",
+            "effort": "failure",
+            "selection_reason": "Chest isolation variation distinct from the push-day cable fly."
+          },
+          {
+            "slot_id": "upper_triceps",
+            "order": 7,
+            "role_id": "triceps_pressdown_isolation",
+            "exercise_id": "rope_pushdown",
+            "sets": 2,
+            "rep_range": "6-8",
+            "effort": "failure",
+            "selection_reason": "Second triceps pressdown exposure for arm priority."
           }
         ]
       },
@@ -222,8 +282,8 @@
         "preferred_weekday": "sat",
         "name": "Lower",
         "focus": ["quads", "hamstrings", "glutes"],
-        "estimated_minutes": 55,
-        "rationale": "Second lower day with a hinge-first pairing and hip extension.",
+        "estimated_minutes": 75,
+        "rationale": "Second lower day with a hinge-first pairing, hip extension, and isolation finishers.",
         "exercises": [
           {
             "slot_id": "lower_primary_hinge",
@@ -263,7 +323,37 @@
             "sets": 2,
             "rep_range": "6-8",
             "effort": "failure",
-            "selection_reason": "Quad isolation to finish the second lower day."
+            "selection_reason": "Quad isolation after the compound pairing."
+          },
+          {
+            "slot_id": "lower_hamstring_isolation",
+            "order": 5,
+            "role_id": "hamstring_isolation",
+            "exercise_id": "seated_leg_curl",
+            "sets": 2,
+            "rep_range": "6-8",
+            "effort": "failure",
+            "selection_reason": "Seated curl variation distinct from the midweek lying curl."
+          },
+          {
+            "slot_id": "lower_calf",
+            "order": 6,
+            "role_id": "calf_isolation",
+            "exercise_id": "seated_calf_raise",
+            "sets": 2,
+            "rep_range": "6-10",
+            "effort": "failure",
+            "selection_reason": "Seated calf variation distinct from the midweek standing raise."
+          },
+          {
+            "slot_id": "lower_glute_or_core",
+            "order": 7,
+            "role_id": "glute_isolation",
+            "exercise_id": "cable_kickback",
+            "sets": 2,
+            "rep_range": "6-8",
+            "effort": "failure",
+            "selection_reason": "Direct glute isolation to close the second lower day."
           }
         ]
       }

@@ -34,6 +34,7 @@ from app.services.program_agent_v2_planner_prompt import (
 )
 from app.services.program_agent_v2_schedule import (
     eligible_slots_for_workout,
+    omitted_by_time_slots_for_workout,
     schedule_initial_week,
 )
 from app.services.program_agent_v2_split_selection import select_initial_split
@@ -118,17 +119,7 @@ def _rank1_decision_from_input(planner_input) -> dict[str, Any]:
     for workout in planner_input.workouts:
         slots = []
         for slot in workout.eligible_slots:
-            if not slot.required:
-                slots.append(
-                    {
-                        "slot_id": slot.slot_id,
-                        "action": "omit",
-                        "selected_role_id": None,
-                        "selected_exercise_id": None,
-                        "selection_reason": "Optional slot omitted to keep Week 1 focused.",
-                    }
-                )
-                continue
+            # Every slot is required in the current skeletons; include them all.
             role_set = next(
                 rs
                 for rs in slot.role_candidate_sets
@@ -385,46 +376,42 @@ class ProgramAgentV2PlannerValidationTests(unittest.TestCase):
         issues = self._validate(decision)
         self.assertTrue(any("slots reordered" in i for i in issues))
 
-    def test_time_ineligible_optional_slot_rejected(self):
-        context, split_selection, split, schedule, bundle = _planning_stack(minutes=45)
-        planner_input = build_initial_week_planner_input(
-            context, split_selection, schedule, split, bundle
-        )
-        valid = parse_program_agent_v2_planning_output(
-            _rank1_decision_from_input(planner_input)
-        )
-        workout = valid.workouts[0]
-        skeleton = split.workouts[0]
-        from app.services.program_agent_v2_schedule import (
-            omitted_by_time_slots_for_workout,
-        )
-
-        ineligible = omitted_by_time_slots_for_workout(
-            skeleton, available_minutes=45
-        )
-        self.assertTrue(ineligible)
-        bad_slot = PlannerSlotDecision(
-            slot_id=ineligible[0].slot_id,
-            action=PlannerSlotAction.INCLUDE,
-            selected_role_id=ineligible[0].default_role_id,
-            selected_exercise_id="cable_fly",
-            selection_reason="should not be allowed",
-        )
-        decision = valid.model_copy(
-            update={
-                "workouts": (
-                    workout.model_copy(update={"slots": (*workout.slots, bad_slot)}),
+    def test_time_never_limits_slot_eligibility_or_validation(self):
+        # Session time no longer gates slot eligibility: even very short
+        # sessions expose every skeleton slot, no slot is omitted by time, and
+        # a decision including every slot validates cleanly.
+        for minutes in (15, 45):
+            context, split_selection, split, schedule, bundle = _planning_stack(
+                minutes=minutes
+            )
+            for skeleton in split.workouts:
+                self.assertEqual(
+                    omitted_by_time_slots_for_workout(
+                        skeleton, available_minutes=minutes
+                    ),
+                    (),
                 )
-            }
-        )
-        issues = validate_initial_week_planning_decision(
-            decision,
-            context=context,
-            split=split,
-            schedule=schedule,
-            candidate_bundle=bundle,
-        )
-        self.assertTrue(any("time-ineligible" in i for i in issues))
+                eligible = eligible_slots_for_workout(
+                    skeleton, available_minutes=minutes
+                )
+                self.assertEqual(
+                    [s.slot_id for s in eligible],
+                    [s.slot_id for s in skeleton.slots],
+                )
+            planner_input = build_initial_week_planner_input(
+                context, split_selection, schedule, split, bundle
+            )
+            valid = parse_program_agent_v2_planning_output(
+                _rank1_decision_from_input(planner_input)
+            )
+            issues = validate_initial_week_planning_decision(
+                valid,
+                context=context,
+                split=split,
+                schedule=schedule,
+                candidate_bundle=bundle,
+            )
+            self.assertEqual(issues, [])
 
     def test_invalid_role_for_slot_rejected(self):
         decision = self._mutate_first_slot(
@@ -450,42 +437,66 @@ class ProgramAgentV2PlannerValidationTests(unittest.TestCase):
         )
 
     def test_role_missing_from_step5_bundle_rejected(self):
-        # Craft a slot decision with a role not present in bundle role sets by
-        # using a multi-role optional with a role that isn't in that slot's sets.
-        context, split_selection, split, schedule, bundle = _planning_stack(minutes=75)
-        planner_input = build_initial_week_planner_input(
-            context, split_selection, schedule, split, bundle
+        # Select an allowed alternate role for a multi-role slot but strip that
+        # role's candidate set from the Step 5 bundle: the decision must be
+        # rejected because the role has no Step 5 backing.
+        workout_view = self.planner_input.workouts[0]
+        multi = next(
+            s for s in workout_view.eligible_slots if len(s.allowed_role_ids) > 1
         )
-        valid = parse_program_agent_v2_planning_output(
-            _rank1_decision_from_input(planner_input)
+        alt_role = next(
+            r for r in multi.allowed_role_ids if r != multi.default_role_id
         )
-        workout = valid.workouts[0]
-        optional = next(s for s in workout.slots if s.action == PlannerSlotAction.OMIT)
-        bad = optional.model_copy(
-            update={
-                "action": PlannerSlotAction.INCLUDE,
-                "selected_role_id": ProgramRoleId.PRIMARY_SQUAT,
-                "selected_exercise_id": "hack_squat",
-                "selection_reason": "wrong role for optional",
-            }
+        role_set = next(
+            rs for rs in multi.role_candidate_sets if rs.role_id == alt_role
         )
-        new_slots = tuple(bad if s.slot_id == optional.slot_id else s for s in workout.slots)
-        decision = valid.model_copy(
+        if not role_set.candidates:
+            self.skipTest("no candidates for alternate role")
+        workout = self.valid.workouts[0]
+        new_slots = tuple(
+            s.model_copy(
+                update={
+                    "action": PlannerSlotAction.INCLUDE,
+                    "selected_role_id": alt_role,
+                    "selected_exercise_id": role_set.candidates[0].exercise_id,
+                    "selection_reason": "Alternate allowed role.",
+                }
+            )
+            if s.slot_id == multi.slot_id
+            else s
+            for s in workout.slots
+        )
+        decision = self.valid.model_copy(
             update={"workouts": (workout.model_copy(update={"slots": new_slots}),)}
+        )
+        stripped_workouts = []
+        for cw in self.candidate_bundle.workouts:
+            cw_slots = tuple(
+                cs.model_copy(
+                    update={
+                        "role_candidate_sets": tuple(
+                            rs
+                            for rs in cs.role_candidate_sets
+                            if rs.role_id != alt_role
+                        )
+                    }
+                )
+                if cs.slot_id == multi.slot_id
+                else cs
+                for cs in cw.slots
+            )
+            stripped_workouts.append(cw.model_copy(update={"slots": cw_slots}))
+        stripped_bundle = self.candidate_bundle.model_copy(
+            update={"workouts": tuple(stripped_workouts)}
         )
         issues = validate_initial_week_planning_decision(
             decision,
-            context=context,
-            split=split,
-            schedule=schedule,
-            candidate_bundle=bundle,
+            context=self.context,
+            split=self.split,
+            schedule=self.schedule,
+            candidate_bundle=stripped_bundle,
         )
-        self.assertTrue(
-            any(
-                "invalid role" in i or "role missing from Step 5" in i
-                for i in issues
-            )
-        )
+        self.assertTrue(any("role missing from Step 5" in i for i in issues))
 
     def test_exercise_missing_from_selected_role_set_rejected(self):
         decision = self._mutate_first_slot(selected_exercise_id="bb_bench_press")
@@ -540,44 +551,47 @@ class ProgramAgentV2PlannerValidationTests(unittest.TestCase):
         issues = self._validate(decision)
         self.assertTrue(any("duplicate exercise" in i for i in issues))
 
-    def test_valid_optional_omission_accepted(self):
+    def test_valid_full_inclusion_accepted(self):
         issues = self._validate(self.valid)
         self.assertEqual(issues, [])
 
-    def test_optional_omission_requires_reason(self):
+    def test_omission_of_formerly_optional_slot_rejected(self):
+        # Every slot is required now, so omitting any slot — even with a
+        # well-formed reason — is invalid.
         workout = self.valid.workouts[0]
-        optional = next(s for s in workout.slots if s.action == PlannerSlotAction.OMIT)
-        bad = optional.model_construct(
-            slot_id=optional.slot_id,
-            action=PlannerSlotAction.OMIT,
-            selected_role_id=None,
-            selected_exercise_id=None,
-            selection_reason="   ",
+        last = workout.slots[-1]
+        omitted = last.model_copy(
+            update={
+                "action": PlannerSlotAction.OMIT,
+                "selected_role_id": None,
+                "selected_exercise_id": None,
+                "selection_reason": "Trimming volume to fit the session.",
+            }
         )
-        new_slots = tuple(bad if s.slot_id == optional.slot_id else s for s in workout.slots)
+        new_slots = (*workout.slots[:-1], omitted)
         decision = self.valid.model_copy(
             update={"workouts": (workout.model_copy(update={"slots": new_slots}),)}
         )
         issues = self._validate(decision)
-        self.assertTrue(any("omission missing reason" in i for i in issues))
+        self.assertTrue(
+            any("required slot omitted" in i and last.slot_id in i for i in issues)
+        )
 
-    def test_valid_multi_role_optional_choice_accepted(self):
+    def test_valid_multi_role_alternate_choice_accepted(self):
         context, split_selection, split, schedule, bundle = _planning_stack(minutes=75)
         planner_input = build_initial_week_planner_input(
             context, split_selection, schedule, split, bundle
         )
         payload = _rank1_decision_from_input(planner_input)
-        # Include the multi-role optional with a non-default allowed role when possible.
+        # Include a multi-role slot with a non-default allowed role.
         workout = planner_input.workouts[0]
         multi = next(
-            s
-            for s in workout.eligible_slots
-            if (not s.required) and len(s.allowed_role_ids) > 1
+            s for s in workout.eligible_slots if len(s.allowed_role_ids) > 1
         )
         role = multi.allowed_role_ids[-1]
         role_set = next(rs for rs in multi.role_candidate_sets if rs.role_id == role)
         if not role_set.candidates:
-            self.skipTest("no candidates for alternate optional role")
+            self.skipTest("no candidates for alternate role")
         for slot in payload["workouts"][0]["slots"]:
             if slot["slot_id"] == multi.slot_id:
                 slot["action"] = "include"
@@ -749,31 +763,44 @@ class ProgramAgentV2PlannerE2ETests(unittest.TestCase):
         self.assertNotIn("working_sets", dumped)
         self.assertNotIn("compound_reps", dumped)
 
-    def test_short_sessions_expose_only_required_slots(self):
+    def test_short_sessions_expose_all_slots_as_required(self):
         context, split_selection, split, schedule, bundle = _planning_stack(minutes=45)
         planner_input = build_initial_week_planner_input(
             context, split_selection, schedule, split, bundle
         )
+        skeleton_by_id = {w.workout_id: w for w in split.workouts}
         for workout in planner_input.workouts:
+            skeleton = skeleton_by_id[workout.workout_id]
+            self.assertEqual(
+                [s.slot_id for s in workout.eligible_slots],
+                [s.slot_id for s in skeleton.slots],
+            )
             self.assertTrue(all(s.required for s in workout.eligible_slots))
 
-    def test_sixty_minute_sessions_expose_first_optional_slots(self):
+    def test_sixty_minute_sessions_expose_all_slots(self):
         context, split_selection, split, schedule, bundle = _planning_stack(minutes=60)
         planner_input = build_initial_week_planner_input(
             context, split_selection, schedule, split, bundle
         )
-        optional = [
-            s for s in planner_input.workouts[0].eligible_slots if not s.required
-        ]
-        self.assertEqual(len(optional), 1)
+        skeleton = split.workouts[0]
+        self.assertEqual(
+            [s.slot_id for s in planner_input.workouts[0].eligible_slots],
+            [s.slot_id for s in skeleton.slots],
+        )
+        self.assertTrue(
+            all(s.required for s in planner_input.workouts[0].eligible_slots)
+        )
 
-    def test_seventy_five_minute_sessions_expose_all_eligible_optional_slots(self):
+    def test_seventy_five_minute_sessions_expose_all_slots(self):
         context, split_selection, split, schedule, bundle = _planning_stack(minutes=75)
         planner_input = build_initial_week_planner_input(
             context, split_selection, schedule, split, bundle
         )
         skeleton = split.workouts[0]
         expected = eligible_slots_for_workout(skeleton, available_minutes=75)
+        self.assertEqual(
+            [s.slot_id for s in expected], [s.slot_id for s in skeleton.slots]
+        )
         self.assertEqual(
             [s.slot_id for s in planner_input.workouts[0].eligible_slots],
             [s.slot_id for s in expected],
@@ -1009,7 +1036,7 @@ _SUPPORTED_EXPECT_KEYS = frozenset(
         "scheduled_weekdays",
         "requires_coach_review",
         "available_minutes",
-        "eligible_optional_slot_count",
+        "eligible_slot_counts",
         "blocked_before_model",
         "repair_call_count",
         "expected_typed_error",
@@ -1162,16 +1189,24 @@ class ProgramAgentV2PlannerFixtureTests(unittest.TestCase):
                     for w in schedule.workouts
                 )
             )
-        if "eligible_optional_slot_count" in expect:
+        if "eligible_slot_counts" in expect:
+            # All skeleton slots are always eligible (time never limits them)
+            # and every slot is required.
             skeleton_by_id = {w.workout_id: w for w in split.workouts}
-            count = 0
+            counts = []
             for scheduled in schedule.workouts:
+                skeleton = skeleton_by_id[scheduled.workout_id]
                 eligible = eligible_slots_for_workout(
-                    skeleton_by_id[scheduled.workout_id],
+                    skeleton,
                     available_minutes=scheduled.available_minutes,
                 )
-                count += sum(1 for slot in eligible if not slot.required)
-            self.assertEqual(count, expect["eligible_optional_slot_count"])
+                self.assertEqual(
+                    [s.slot_id for s in eligible],
+                    [s.slot_id for s in skeleton.slots],
+                )
+                self.assertTrue(all(slot.required for slot in eligible))
+                counts.append(len(eligible))
+            self.assertEqual(counts, expect["eligible_slot_counts"])
 
         if "repair_call_count" in expect or case.get("model"):
             result = generate_initial_week_planning_decision(

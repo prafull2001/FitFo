@@ -75,12 +75,12 @@
       "expect": { "clear_upstream": true, "hard_failure": false }
     },
     {
-      "id": "multi_role_optional_included",
-      "description": "Multi-role optional included remains reviewable",
+      "id": "multi_role_alternate_included",
+      "description": "Multi-role slot with non-default role remains reviewable",
       "days": 1,
       "training_days": ["wed"],
       "session_minutes": 75,
-      "decision": "include_multi_role_optional",
+      "decision": "multi_role_alternate",
       "expect": { "clear_upstream": true, "hard_failure": false }
     },
     {
@@ -203,15 +203,15 @@
     },
     {
       "id": "multi_priority_uncovered_evidence",
-      "description": "Uncovered calves and shoulders preserved in evidence",
+      "description": "Uncovered arms and shoulders preserved in evidence",
       "days": 1,
       "training_days": ["wed"],
       "session_minutes": 75,
-      "extra": { "weak_points": ["calves", "shoulders"] },
+      "extra": { "weak_points": ["arms", "shoulders"] },
       "expect": {
         "clear_upstream": true,
         "has_code": "priority_not_covered",
-        "evidence_contains": ["priority:calves", "priority:shoulders"],
+        "evidence_contains": ["priority:arms", "priority:shoulders"],
         "status": "needs_review"
       }
     },
@@ -318,12 +318,12 @@
       "expect": { "clear_upstream": true, "max_score": 16, "min_score": 0 }
     },
     {
-      "id": "multi_role_optional_no_hard",
-      "description": "Multi-role optional has zero hard failures",
+      "id": "multi_role_alternate_no_hard",
+      "description": "Multi-role slot with non-default role has zero hard failures",
       "days": 1,
       "training_days": ["wed"],
       "session_minutes": 75,
-      "decision": "include_multi_role_optional",
+      "decision": "multi_role_alternate",
       "expect": { "clear_upstream": true, "hard_failure_count": 0 }
     },
     {
