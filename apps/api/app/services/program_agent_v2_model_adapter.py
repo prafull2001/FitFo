@@ -114,9 +114,57 @@ def _loads_json_content(raw: str) -> Mapping[str, Any]:
     return dict(payload)
 
 
+def _normalize_schema_for_openai_strict(node: Any) -> Any:
+    """Make a Pydantic/JSON schema compatible with OpenAI strict structured outputs.
+
+    OpenAI requires every object ``properties`` key to appear in ``required``,
+    and ``additionalProperties: false`` on every object. Optional fields must
+    stay present as nullable (``anyOf`` / ``type: null``), which Pydantic
+    already emits for ``X | None``.
+    """
+    if isinstance(node, list):
+        return [_normalize_schema_for_openai_strict(item) for item in node]
+    if not isinstance(node, Mapping):
+        return node
+
+    out: dict[str, Any] = {}
+    for key, value in node.items():
+        # Defaults are not part of the OpenAI strict contract and can confuse
+        # optional-vs-required checks when Pydantic omits fields from required.
+        if key == "default":
+            continue
+        out[key] = _normalize_schema_for_openai_strict(value)
+
+    if out.get("type") == "object" or "properties" in out:
+        props = out.get("properties")
+        if isinstance(props, Mapping) and props:
+            out["properties"] = {
+                name: _normalize_schema_for_openai_strict(prop)
+                for name, prop in props.items()
+            }
+            out["required"] = list(props.keys())
+            out["additionalProperties"] = False
+
+    defs = out.get("$defs")
+    if isinstance(defs, Mapping):
+        out["$defs"] = {
+            name: _normalize_schema_for_openai_strict(defn)
+            for name, defn in defs.items()
+        }
+
+    defs_alt = out.get("definitions")
+    if isinstance(defs_alt, Mapping):
+        out["definitions"] = {
+            name: _normalize_schema_for_openai_strict(defn)
+            for name, defn in defs_alt.items()
+        }
+
+    return out
+
+
 def _strict_json_schema_response_format(output_schema: Mapping[str, Any]) -> dict[str, Any]:
     """Build OpenAI strict structured-output response_format."""
-    schema = dict(output_schema)
+    schema = _normalize_schema_for_openai_strict(dict(output_schema))
     # OpenAI strict mode expects a root object schema.
     if schema.get("type") != "object":
         schema = {
