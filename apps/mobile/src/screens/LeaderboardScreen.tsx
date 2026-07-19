@@ -1616,6 +1616,15 @@ export function LeaderboardScreen({
     ],
   );
   const totalUsers = Math.max(0, rankedBoard?.total_users ?? 0);
+  const liveActiveCount = useMemo(
+    () => liveEntries.filter((entry) => !entry.is_paused).length,
+    [liveEntries],
+  );
+  const headerBadgeValue = mode === "live" ? liveActiveCount : totalUsers;
+  const headerBadgeAccessibilityLabel =
+    mode === "live"
+      ? `${liveActiveCount.toLocaleString()} athletes training live`
+      : `${totalUsers.toLocaleString()} total users`;
 
   const podiumOrder = useMemo(
     () => (showPodium ? [podium[1], podium[0], podium[2]] : []),
@@ -1827,7 +1836,7 @@ export function LeaderboardScreen({
               </Pressable>
             ) : (
               <LiveUserCountBadge
-                accessibilityLabel={`${totalUsers.toLocaleString()} total users`}
+                accessibilityLabel={headerBadgeAccessibilityLabel}
                 baseBackgroundColor={
                   theme.mode === "dark"
                     ? "rgba(255, 255, 255, 0.06)"
@@ -1842,7 +1851,7 @@ export function LeaderboardScreen({
                 liveColor={LIVE_COLOR}
                 textLiveStyle={styles.headerStatTextLive}
                 textStyle={styles.headerStatText}
-                value={totalUsers}
+                value={headerBadgeValue}
               />
             )}
           </View>
