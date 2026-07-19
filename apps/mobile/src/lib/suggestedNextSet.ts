@@ -195,6 +195,23 @@ export function hasMeaningfulSuggestedNextSet(
   return finitePositive(suggestion.weight) != null;
 }
 
+/** Compact weight × reps line for rest overlay / previews. */
+export function formatSuggestedNextSetPreview(
+  suggestion: SuggestedNextSet | null | undefined,
+): string | null {
+  if (!hasMeaningfulSuggestedNextSet(suggestion) || !suggestion) {
+    return null;
+  }
+  const { weightText, repsText, unit } = suggestion;
+  if (weightText && repsText) {
+    return `${weightText} ${unit} × ${repsText}`;
+  }
+  if (weightText) {
+    return `${weightText} ${unit}`;
+  }
+  return suggestion.helperText;
+}
+
 export function getSuggestedNextSet({
   exerciseName,
   exerciseCategory,

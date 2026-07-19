@@ -221,7 +221,6 @@ export function CoachChatScreen({ session, client, onBack, themeMode = "dark" }:
       <View style={[styles.composer, { paddingBottom: Math.max(insets.bottom + 16, 28) }]}>
         <TextInput
           {...hiddenInputAccessoryProps()}
-          systemFont
           keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
           multiline
           onChangeText={setDraft}
@@ -318,6 +317,7 @@ function createStyles(theme: Theme) {
       borderRadius: 20,
       color: colors.textPrimary,
       flex: 1,
+      fontFamily: F.regular,
       fontSize: 15,
       maxHeight: 120,
       minHeight: 42,

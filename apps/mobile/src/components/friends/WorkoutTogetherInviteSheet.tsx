@@ -11,6 +11,7 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../LocalizedText";
 import { useEntitlements } from "../../context/EntitlementsContext";
+import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
 import type { FriendEntry } from "../../types";
 
@@ -226,17 +227,18 @@ const createStyles = (
     },
     eyebrow: {
       color: theme.colors.primary,
+      fontFamily: F.bold,
       fontSize: 11,
-      fontWeight: "700",
       letterSpacing: 1,
     },
     title: {
       color: theme.colors.textPrimary,
+      fontFamily: F.bold,
       fontSize: 24,
-      fontWeight: "700",
     },
     body: {
       color: theme.colors.textSecondary,
+      fontFamily: F.regular,
       fontSize: 15,
       lineHeight: 22,
     },
@@ -244,6 +246,7 @@ const createStyles = (
     emptyWrap: { gap: 14 },
     emptyFriends: {
       color: theme.colors.textMuted,
+      fontFamily: F.regular,
       fontSize: 13,
       lineHeight: 19,
     },
@@ -265,8 +268,8 @@ const createStyles = (
     },
     addMoreText: {
       color: theme.colors.primary,
+      fontFamily: F.bold,
       fontSize: 14,
-      fontWeight: "700",
     },
     friendRow: {
       flexDirection: "row",
@@ -285,11 +288,12 @@ const createStyles = (
     },
     friendRowText: {
       color: theme.colors.textPrimary,
+      fontFamily: F.semiBold,
       fontSize: 15,
-      fontWeight: "600",
     },
     error: {
       color: theme.colors.error,
+      fontFamily: F.medium,
       fontSize: 13,
     },
     primaryButton: {
@@ -306,7 +310,7 @@ const createStyles = (
     primaryButtonLocked: { opacity: 0.85 },
     primaryButtonText: {
       color: "#FFFFFF",
+      fontFamily: F.bold,
       fontSize: 16,
-      fontWeight: "700",
     },
   });

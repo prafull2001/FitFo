@@ -1503,6 +1503,7 @@ export function LeaderboardScreen({
     accessToken,
     scope === "global" ? mode : rankedMetric,
   );
+  const latestCompletedWorkoutId = completedWorkouts[0]?.id ?? null;
   const [friendsBoard, setFriendsBoard] = useState<LeaderboardResponse | null>(null);
   const [friendsBoardLoading, setFriendsBoardLoading] = useState(false);
   const [friendsBoardError, setFriendsBoardError] = useState<string | null>(null);
@@ -1692,6 +1693,14 @@ export function LeaderboardScreen({
       })
       .finally(() => setFriendsBoardLoading(false));
   }, [accessToken, rankedMetric, scope]);
+
+  useEffect(() => {
+    if (!accessToken || !latestCompletedWorkoutId) {
+      return;
+    }
+    refresh();
+    refreshFriendsBoard();
+  }, [accessToken, latestCompletedWorkoutId, refresh, refreshFriendsBoard]);
 
   const handleFriendMutated = useCallback(() => {
     refreshFriends();

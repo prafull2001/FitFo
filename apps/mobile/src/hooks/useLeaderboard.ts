@@ -6,6 +6,7 @@ import {
 import {
   getMockLeaderboardData,
 } from "../lib/leaderboardMockData";
+import { sortLiveLeaderboardEntries } from "../lib/activeWorkoutPresence";
 import { USE_DEV_MOCK_DATA } from "../lib/devMockData";
 import type {
   LeaderboardMode,
@@ -66,11 +67,20 @@ const _cache: Partial<Record<LeaderboardMode, LeaderboardData["data"] | null>> =
   {};
 /** When each mode was last written — used to refetch after admin/server changes. */
 const _cacheAt: Partial<Record<LeaderboardMode, number>> = {};
+/** Bumped on invalidate so stale in-flight responses cannot repopulate cache. */
+const _fetchGeneration: Partial<Record<LeaderboardMode, number>> = {};
 const CACHE_TTL_MS = 30_000;
 const _inflight: Partial<
   Record<LeaderboardMode, Promise<LeaderboardData["data"]> | null>
 > = {};
 const _subscribers = new Set<() => void>();
+const _workoutRefreshTimers = new Set<ReturnType<typeof setTimeout>>();
+
+function bumpFetchGeneration(mode: LeaderboardMode): number {
+  const next = (_fetchGeneration[mode] ?? 0) + 1;
+  _fetchGeneration[mode] = next;
+  return next;
+}
 
 function isCacheFresh(mode: LeaderboardMode): boolean {
   const at = _cacheAt[mode];
@@ -84,6 +94,25 @@ function notifySubscribers(): void {
   _subscribers.forEach((listener) => listener());
 }
 
+function normalizeLiveLeaderboardResponse(
+  response: LiveWorkoutLeaderboardResponse,
+): LiveWorkoutLeaderboardResponse {
+  const entries = sortLiveLeaderboardEntries(response.entries ?? []);
+  const pinned = response.current_user_entry;
+  if (!pinned) {
+    return { ...response, entries };
+  }
+  const pinnedInList = entries.find((entry) => entry.user_id === pinned.user_id);
+  return {
+    ...response,
+    entries,
+    current_user_entry: pinnedInList ?? {
+      ...pinned,
+      rank: entries.length + 1,
+    },
+  };
+}
+
 function fetchAndCache(
   accessToken: string | null,
   mode: LeaderboardMode,
@@ -92,6 +121,8 @@ function fetchAndCache(
   if (inflight) {
     return inflight;
   }
+
+  const generation = _fetchGeneration[mode] ?? 0;
 
   if (USE_DEV_MOCK_DATA) {
     const mock = getMockLeaderboardData(mode);
@@ -119,12 +150,21 @@ function fetchAndCache(
 
   const promise = request
     .then((result) => {
-      _cache[mode] = result;
+      if ((_fetchGeneration[mode] ?? 0) !== generation) {
+        return result;
+      }
+      const normalized =
+        mode === "live"
+          ? normalizeLiveLeaderboardResponse(result as LiveWorkoutLeaderboardResponse)
+          : result;
+      _cache[mode] = normalized;
       _cacheAt[mode] = Date.now();
-      return result;
+      return normalized;
     })
     .finally(() => {
-      _inflight[mode] = null;
+      if (_inflight[mode] === promise) {
+        _inflight[mode] = null;
+      }
     });
 
   _inflight[mode] = promise;
@@ -134,6 +174,8 @@ function fetchAndCache(
 function invalidateMode(mode: LeaderboardMode): void {
   delete _cache[mode];
   delete _cacheAt[mode];
+  bumpFetchGeneration(mode);
+  _inflight[mode] = null;
   notifySubscribers();
 }
 
@@ -168,6 +210,21 @@ export function refreshLiveWorkoutLeaderboard(accessToken: string | null): void 
 export function refreshLeaderboardCaches(accessToken: string | null): void {
   refreshStreakLeaderboard(accessToken);
   refreshLiveWorkoutLeaderboard(accessToken);
+}
+
+/** Force-refresh score/streak/live boards after a workout is logged. */
+export function refreshLeaderboardAfterWorkout(accessToken: string | null): void {
+  refreshLeaderboardCaches(accessToken);
+  if (!accessToken && !USE_DEV_MOCK_DATA) {
+    return;
+  }
+  for (const delayMs of [1500, 4000]) {
+    const timer = setTimeout(() => {
+      _workoutRefreshTimers.delete(timer);
+      refreshLeaderboardCaches(accessToken);
+    }, delayMs);
+    _workoutRefreshTimers.add(timer);
+  }
 }
 
 /** Read-through access to the in-memory score/streak/live leaderboard cache. */

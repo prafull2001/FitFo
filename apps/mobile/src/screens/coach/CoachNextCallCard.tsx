@@ -277,7 +277,6 @@ export function CoachNextCallCard({
         <>
           <Text style={s.label}>TITLE</Text>
           <TextInput
-            systemFont
             value={title}
             onChangeText={setTitle}
             placeholder="Community call"

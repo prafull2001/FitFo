@@ -14,7 +14,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal, Mapping, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
 from app.routers.admin_auth import require_admin_users_access
@@ -2348,6 +2348,33 @@ def _build_user_engagement_intel(
             for row in scheduled_rows[:5]
         ],
     }
+
+
+@router.get("/{user_id}/data-dump", dependencies=[Depends(require_admin_users_access)])
+def get_user_data_dump(
+    user_id: str,
+    format: Optional[str] = Query(default=None, alias="format"),
+) -> Any:
+    from app.services.admin_user_data_dump import dump_to_csv, fetch_user_data_dump
+
+    payload = fetch_user_data_dump(user_id)
+    if payload.get("_error") == "user not found":
+        raise HTTPException(status_code=404, detail="User not found")
+    if payload.get("_error"):
+        raise HTTPException(status_code=400, detail=str(payload["_error"]))
+
+    if format == "csv":
+        profile = ((payload.get("sections") or {}).get("profile") or {})
+        username = str(profile.get("username") or "user").strip() or "user"
+        csv_body = dump_to_csv(payload)
+        filename = f"fitfo-user-{username}-{user_id[:8]}.csv"
+        return Response(
+            content=csv_body,
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
+
+    return payload
 
 
 @router.get("/{user_id}", dependencies=[Depends(require_admin_users_access)])

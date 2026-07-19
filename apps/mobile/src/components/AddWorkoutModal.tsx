@@ -545,7 +545,12 @@ export function AddWorkoutModal({
               !useCreateWorkoutSheet && Platform.OS === "android"
                 ? { paddingBottom: (isCompactPhone ? 40 : 48) + insets.bottom }
                 : null,
-              useCreateWorkoutSheet ? { paddingBottom: 8 } : null,
+              useCreateWorkoutSheet
+                ? {
+                    paddingBottom:
+                      Math.max(insets.bottom, Platform.OS === "android" ? 24 : 16) + 20,
+                  }
+                : null,
             ]}
             keyboardShouldPersistTaps="handled"
             nestedScrollEnabled

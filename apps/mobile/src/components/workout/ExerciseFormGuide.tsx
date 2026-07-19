@@ -16,7 +16,10 @@ import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
 import { useExerciseFormGuide } from "../../hooks/useExerciseFormGuide";
-import { getExerciseFormCue } from "../../lib/exerciseFormCues";
+import {
+  extractCoachingSegments,
+  getExerciseFormGuideSteps,
+} from "../../lib/exerciseFormCues";
 import {
   trackFormGuideOpened,
   trackFormGuideOpenedDuringWorkout,
@@ -36,6 +39,8 @@ interface ExerciseFormGuideProps {
   themeMode?: ThemeMode;
   /** Pass the active workout id to fire form_guide_opened_during_workout. */
   workoutId?: string;
+  /** Coach/program notes for this movement — used when catalog copy is sparse. */
+  exerciseNotes?: string | null;
 }
 
 export function ExerciseFormGuide({
@@ -45,22 +50,37 @@ export function ExerciseFormGuide({
   onClose,
   themeMode = "dark",
   workoutId,
+  exerciseNotes = null,
 }: ExerciseFormGuideProps) {
   const theme = getTheme(themeMode);
   const C = theme.colors;
   const insets = useScreenInsets();
   const { data, isLoading } = useExerciseFormGuide(exerciseName, exerciseId, visible);
-  const localCue = useMemo(() => getExerciseFormCue(exerciseName), [exerciseName]);
+  const noteSteps = useMemo(
+    () =>
+      extractCoachingSegments(exerciseNotes).map((text, index) => ({
+        step: index + 1,
+        text,
+      })),
+    [exerciseNotes],
+  );
+  const localSteps = useMemo(
+    () => getExerciseFormGuideSteps(exerciseName),
+    [exerciseName],
+  );
   const stepInstructions = useMemo(() => {
     const apiSteps = data?.step_instructions ?? [];
     if (apiSteps.length > 0) {
       return apiSteps;
     }
-    if (!isLoading && localCue) {
-      return [{ step: 1, text: localCue }];
+    if (noteSteps.length > 0) {
+      return noteSteps;
+    }
+    if (!isLoading && localSteps.length > 0) {
+      return localSteps;
     }
     return [];
-  }, [data?.step_instructions, isLoading, localCue]);
+  }, [data?.step_instructions, isLoading, localSteps, noteSteps]);
   const hasWrittenGuide =
     (data?.benefits ?? []).length > 0 ||
     stepInstructions.length > 0 ||
@@ -124,10 +144,18 @@ export function ExerciseFormGuide({
   const hasMedia = !isLoading && !!data?.animation_url;
   const hasPoster = !isLoading && !!data?.poster_url;
   const hasNoMedia = !isLoading && !data?.animation_url && !data?.poster_url;
-  const usingLocalFallback =
+  const stepSectionTitle =
+    (data?.step_instructions ?? []).length > 0
+      ? "How To Do It"
+      : noteSteps.length > 0
+        ? "Coach Notes"
+        : stepInstructions.length > 1
+          ? "How To Do It"
+          : "Quick Form Cue";
+  const showSimilarMovementNote =
     !isLoading &&
-    (data?.step_instructions ?? []).length === 0 &&
-    stepInstructions.length > 0;
+    data?.media_match_quality === "similar_movement" &&
+    Boolean(data?.media_canonical_name?.trim());
 
   return (
     <FitFoModal
@@ -184,6 +212,12 @@ export function ExerciseFormGuide({
             {/* Exercise name */}
             <Text style={styles.exerciseName}>{exerciseName}</Text>
 
+            {showSimilarMovementNote ? (
+              <Text style={styles.mediaMatchNote}>
+                Demo shows {data!.media_canonical_name} — same movement pattern.
+              </Text>
+            ) : null}
+
             {isLoading ? (
               <View style={styles.loadingBlock}>
                 <ActivityIndicator color={C.primary} size="small" />
@@ -223,10 +257,7 @@ export function ExerciseFormGuide({
 
             {/* Step instructions */}
             {stepInstructions.length > 0 ? (
-              <FormSection
-                title={usingLocalFallback ? "Quick Form Cue" : "How To Do It"}
-                styles={styles}
-              >
+              <FormSection title={stepSectionTitle} styles={styles}>
                 <View style={styles.sectionCard}>
                   {stepInstructions.map(({ step, text }, i) => (
                     <StepRow
@@ -414,6 +445,14 @@ function createStyles(C: ReturnType<typeof getTheme>["colors"]) {
       fontFamily: F.bold,
       letterSpacing: -0.4,
       marginBottom: 20,
+    },
+    mediaMatchNote: {
+      color: C.textSecondary,
+      fontSize: 13,
+      fontFamily: F.medium,
+      lineHeight: 18,
+      marginTop: -12,
+      marginBottom: 16,
     },
     loadingBlock: {
       alignItems: "center",

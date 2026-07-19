@@ -112,6 +112,34 @@ export function hasCoachingPlanEntitlement(
   );
 }
 
+type CoachingTabMemberMe = { linked?: boolean | null } | null | undefined;
+
+/**
+ * Whether the Coaching tab should show the member hub (Today/Plan/Fuel/Coach)
+ * instead of Discover + claim-code. Community-only and FitFo Pro nutrition roster
+ * rows must not unlock the coaching member shell.
+ */
+export function isCoachingTabMember(
+  me: CoachingTabMemberMe,
+  hub: CoachingHubResponse | null | undefined,
+  options?: { hubLoading?: boolean },
+): boolean {
+  if (hasCoachingPlanEntitlement(hub)) {
+    return true;
+  }
+  if (!me?.linked) {
+    return false;
+  }
+  const hubLoading = options?.hubLoading ?? false;
+  if (hub === null && hubLoading) {
+    return true;
+  }
+  if (hub !== null) {
+    return false;
+  }
+  return true;
+}
+
 /** Match the hub entitlement tab to the member's community row. */
 export function resolveActiveCommunity(
   active: CoachingHubEntitlement | null | undefined,

@@ -285,7 +285,6 @@ export function LiveChatPanel({
 
       <View style={s.composer}>
         <TextInput
-          systemFont
           value={text}
           onChangeText={setText}
           placeholder={
@@ -420,6 +419,7 @@ function createStyles(mode: ThemeMode) {
       borderRadius: 999,
       backgroundColor: c.surfaceMuted,
       paddingHorizontal: 15,
+      fontFamily: F.regular,
       fontSize: 14,
       color: c.textPrimary,
     },

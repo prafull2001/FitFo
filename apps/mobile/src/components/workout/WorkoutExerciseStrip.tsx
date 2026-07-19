@@ -84,7 +84,6 @@ export default function WorkoutExerciseStrip({
       if (confirmRemoveIndex != null) {
         setConfirmRemoveIndex(null);
       }
-      const canSelect = Boolean(onSelectExercise);
       const now = Date.now();
       const last = lastTapRef.current;
 
@@ -101,18 +100,9 @@ export default function WorkoutExerciseStrip({
 
       lastTapRef.current = { index: idx, time: now };
 
-      if (!canSelect || isCurrent) {
-        return;
+      if (onSelectExercise && !isCurrent) {
+        onSelectExercise(idx);
       }
-
-      const scheduledAt = now;
-      setTimeout(() => {
-        const pending = lastTapRef.current;
-        if (pending?.index === idx && pending.time === scheduledAt) {
-          lastTapRef.current = null;
-          onSelectExercise?.(idx);
-        }
-      }, DOUBLE_TAP_MS);
     },
     [confirmRemoveIndex, onChangeExercise, onSelectExercise],
   );
@@ -157,18 +147,30 @@ export default function WorkoutExerciseStrip({
         >
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`Go to ${ex.name}`}
-            accessibilityHint={
-              onChangeExercise
-                ? "Double tap to replace this exercise. Hold to reorder."
-                : "Hold to reorder."
-            }
-            accessibilityState={{ selected: isCurrent }}
-            delayLongPress={160}
+            accessibilityLabel={`Drag to reorder ${ex.name}`}
+            accessibilityHint="Press and hold, then drag left or right"
+            delayLongPress={120}
+            hitSlop={4}
             onLongPress={() => {
               setConfirmRemoveIndex(null);
               drag();
             }}
+            style={({ pressed }) => [
+              styles.dragHandle,
+              pressed ? styles.dragHandlePressed : null,
+            ]}
+          >
+            <Ionicons color={C.textMuted} name="reorder-three" size={14} />
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Go to ${ex.name}`}
+            accessibilityHint={
+              onChangeExercise
+                ? "Tap to jump to this exercise. Double tap to replace it."
+                : "Tap to jump to this exercise."
+            }
+            accessibilityState={{ selected: isCurrent }}
             onPress={() => handleChipPress(idx, isCurrent)}
             style={({ pressed }) => [
               styles.chip,
@@ -319,6 +321,19 @@ const styles = StyleSheet.create({
     position: "relative",
     paddingTop: 4,
     paddingRight: 4,
+    flexDirection: "row",
+    alignItems: "stretch",
+  },
+  dragHandle: {
+    alignItems: "center",
+    justifyContent: "center",
+    paddingLeft: 2,
+    paddingRight: 4,
+    borderTopLeftRadius: 12,
+    borderBottomLeftRadius: 12,
+  },
+  dragHandlePressed: {
+    opacity: 0.65,
   },
   chip: {
     paddingHorizontal: 10,
@@ -328,7 +343,7 @@ const styles = StyleSheet.create({
     backgroundColor: "transparent",
     borderWidth: 1,
     borderColor: C.borderSoft,
-    minWidth: 80,
+    minWidth: 72,
     gap: 4,
   },
   chipCurrent: {

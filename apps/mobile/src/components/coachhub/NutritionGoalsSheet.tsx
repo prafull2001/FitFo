@@ -216,7 +216,6 @@ export function NutritionGoalsSheet({
                   placeholderTextColor={c.textMuted}
                   selectTextOnFocus
                   style={[styles.calorieInput, { color: c.textPrimary, borderColor: c.borderSoft }]}
-                  systemFont
                   value={draft.calories}
                 />
               ) : (
@@ -325,7 +324,6 @@ function MacroField({
           placeholderTextColor={c.textMuted}
           selectTextOnFocus
           style={[styles.macroInput, { color: c.textPrimary }]}
-          systemFont
           value={value}
         />
         <Text style={[styles.statUnit, { color: c.textMuted }]}>{unit}</Text>

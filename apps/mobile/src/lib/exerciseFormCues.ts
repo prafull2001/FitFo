@@ -269,6 +269,124 @@ function joinUniqueCues(...cues: Array<string | null | undefined>): string | nul
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
+function isUnilateralExerciseName(normalized: string): boolean {
+  return (
+    /\b(single|one)[-\s]arm\b/.test(normalized) ||
+    /\bunilateral\b/.test(normalized) ||
+    /\b(single|one)[-\s]leg\b/.test(normalized)
+  );
+}
+
+type FormGuideStep = { step: number; text: string };
+
+/** Multi-step offline guide when the catalog/API has media but no written copy. */
+export function getExerciseFormGuideSteps(exerciseName: string): FormGuideStep[] {
+  const normalized = normalizeExerciseName(exerciseName);
+  if (!normalized) {
+    return [];
+  }
+
+  const unilateral = isUnilateralExerciseName(normalized);
+
+  if (
+    normalized.includes("pulldown") ||
+    normalized.includes("pull-up") ||
+    normalized.includes("pull up") ||
+    normalized.includes("chin-up") ||
+    normalized.includes("chin up")
+  ) {
+    if (unilateral) {
+      return [
+        {
+          step: 1,
+          text: "Set the handle at head height and stand square to the stack.",
+        },
+        {
+          step: 2,
+          text: "Grip with one hand, brace your core, and keep your torso still.",
+        },
+        {
+          step: 3,
+          text: "Drive your elbow down toward your hip — pull your armpit to your pocket.",
+        },
+        {
+          step: 4,
+          text: "Return with control; don't shrug or twist at the top.",
+        },
+      ];
+    }
+    return [
+      {
+        step: 1,
+        text: "Grip slightly wider than shoulders; sit tall with thighs under the pads.",
+      },
+      {
+        step: 2,
+        text: "Chest up, slight lean back, and brace your core before you pull.",
+      },
+      {
+        step: 3,
+        text: "Drive elbows down toward your ribs until the bar reaches upper chest.",
+      },
+      {
+        step: 4,
+        text: "Control the stretch at the top — keep shoulders down and away from ears.",
+      },
+    ];
+  }
+
+  if (
+    normalized.includes("row") &&
+    !normalized.includes("upright") &&
+    !normalized.includes("lateral")
+  ) {
+    if (unilateral) {
+      return [
+        { step: 1, text: "Hinge forward with a flat back; support yourself on a bench or rack." },
+        { step: 2, text: "Let the working arm hang straight, then pull your elbow to your hip." },
+        { step: 3, text: "Squeeze your shoulder blade in at the bottom — no torso twist." },
+        { step: 4, text: "Lower under control until your arm is fully extended." },
+      ];
+    }
+    return [
+      { step: 1, text: "Set your torso angle and brace — slight hinge or chest-supported." },
+      { step: 2, text: "Pull toward your lower ribs/hip, leading with your elbow." },
+      { step: 3, text: "Pause briefly with shoulder blades squeezed together." },
+      { step: 4, text: "Return with control; don't round your lower back." },
+    ];
+  }
+
+  if (normalized.includes("bench press") || normalized.includes("chest press")) {
+    return [
+      { step: 1, text: "Feet planted, shoulder blades pinched down and back." },
+      { step: 2, text: "Lower with control to mid-chest — elbows about 45° from your torso." },
+      { step: 3, text: "Drive up while keeping wrists stacked over elbows." },
+      { step: 4, text: "Stop just short of locking out if your shoulders feel pinched." },
+    ];
+  }
+
+  if (normalized.includes("squat") || normalized.includes("leg press")) {
+    return [
+      { step: 1, text: "Brace your core and set feet shoulder-width (toes slightly out)." },
+      { step: 2, text: "Sit hips back and down — knees track over mid-foot." },
+      { step: 3, text: "Keep chest up; depth where you can stay balanced and pain-free." },
+      { step: 4, text: "Drive through mid-foot to stand — don't let knees cave in." },
+    ];
+  }
+
+  if (normalized.includes("deadlift") || normalized.includes("rdl") || normalized.includes("romanian")) {
+    return [
+      { step: 1, text: "Hinge at the hips with a soft knee bend; bar stays close to legs." },
+      { step: 2, text: "Keep your back flat and lats tight — don't let the bar drift forward." },
+      { step: 3, text: "Feel tension in hamstrings/glutes at the bottom." },
+      { step: 4, text: "Drive hips forward to stand tall; squeeze glutes at the top." },
+    ];
+  }
+
+  const singleCue = getExerciseFormCue(exerciseName);
+  return singleCue ? [{ step: 1, text: singleCue }] : [];
+}
+
 export function getExerciseFormCue(exerciseName: string): string | null {
   const normalized = normalizeExerciseName(exerciseName);
   if (!normalized) {

@@ -19,6 +19,8 @@ import {
   computeRestRemainingSeconds,
   resolveRestTimerNowMs,
 } from "./workoutRestTimer";
+import { RestCoachTipCard } from "./RestCoachTipCard";
+import type { RestCoachTipPayload } from "../../lib/restCoachTip";
 
 const C = darkColors;
 const COACH_LOGO = require("../../../assets/coach.png");
@@ -38,6 +40,8 @@ interface WorkoutRestOverlayProps {
   nowMs?: number;
   exerciseName: string;
   nextSetLabel: string;
+  /** When true, the detail line is a recommended load (not set x of y). */
+  showRecommendedWeight?: boolean;
   isWorkoutPaused?: boolean;
   pausedAtWallMs?: number | null;
   onDone: () => void;
@@ -47,6 +51,9 @@ interface WorkoutRestOverlayProps {
   onSwitchExercise?: () => void;
   /** Shifts the rest duration (±15s) — must update parent endAtMs. */
   onAdjustRest?: (deltaSeconds: number) => void;
+  /** Internal ad — daily coach tip + join CTA (hidden for community members). */
+  restCoachTip?: RestCoachTipPayload | null;
+  onRestTipJoin?: () => void;
 }
 
 export default function WorkoutRestOverlay({
@@ -56,6 +63,7 @@ export default function WorkoutRestOverlay({
   nowMs: sharedNowMs,
   exerciseName,
   nextSetLabel,
+  showRecommendedWeight = false,
   isWorkoutPaused = false,
   pausedAtWallMs = null,
   onDone,
@@ -63,6 +71,8 @@ export default function WorkoutRestOverlay({
   onCoach,
   onSwitchExercise,
   onAdjustRest,
+  restCoachTip = null,
+  onRestTipJoin,
 }: WorkoutRestOverlayProps) {
   const insets = useDeviceInsets();
   const onDoneRef = useRef(onDone);
@@ -223,7 +233,11 @@ export default function WorkoutRestOverlay({
           accessibilityRole={onSwitchExercise ? "button" : undefined}
           accessibilityLabel={
             onSwitchExercise
-              ? `Up next: ${exerciseName}. ${nextSetLabel}. Tap to swap exercise.`
+              ? `Up next: ${exerciseName}. ${
+                  showRecommendedWeight
+                    ? `Recommended ${nextSetLabel}`
+                    : nextSetLabel
+                }. Tap to swap exercise.`
               : undefined
           }
           disabled={!onSwitchExercise}
@@ -236,7 +250,11 @@ export default function WorkoutRestOverlay({
         >
           <Text style={styles.upNextLabel}>UP NEXT</Text>
           <Text style={styles.upNextExercise}>{exerciseName}</Text>
-          <Text style={styles.upNextSet}>{nextSetLabel}</Text>
+          {showRecommendedWeight ? (
+            <Text style={styles.upNextRecommended}>{nextSetLabel}</Text>
+          ) : (
+            <Text style={styles.upNextSet}>{nextSetLabel}</Text>
+          )}
           {onSwitchExercise ? (
             <View style={styles.swapRow}>
               <Ionicons color={C.primaryBright} name="swap-horizontal" size={15} />
@@ -245,6 +263,12 @@ export default function WorkoutRestOverlay({
           ) : null}
         </Pressable>
       </View>
+
+      {restCoachTip ? (
+        <View style={styles.tipWrap}>
+          <RestCoachTipCard tip={restCoachTip} onJoin={onRestTipJoin} />
+        </View>
+      ) : null}
 
       {/* Continue button */}
       <Pressable onPress={onDone} style={styles.continueBtn}>
@@ -318,7 +342,12 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    gap: 28,
+    gap: 24,
+  },
+  tipWrap: {
+    width: "100%",
+    alignItems: "center",
+    marginBottom: 12,
   },
   ringContainer: {
     width: RING * 2,
@@ -400,6 +429,12 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: C.textMuted,
     marginTop: 2,
+  },
+  upNextRecommended: {
+    fontFamily: F.bold,
+    fontSize: 15,
+    color: C.primaryBright,
+    marginTop: 4,
   },
   swapRow: {
     flexDirection: "row",

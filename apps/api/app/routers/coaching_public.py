@@ -162,6 +162,29 @@ def list_coaches() -> JSONResponse:
     return cached_json_response({"coaches": coaches}, cache_control=CACHE_COACHES)
 
 
+@router.get("/rest-tip")
+def rest_coach_tip(
+    rest_seed: Optional[str] = Query(default=None, max_length=80),
+    profile_id: Optional[str] = Query(default=None, max_length=64),
+) -> Dict[str, Any]:
+    """Daily rotating coach tip + community join CTA for the workout rest overlay."""
+    from app.services import coaching_rest_tips
+
+    try:
+        tip = coaching_rest_tips.get_rest_tip(
+            profile_id=profile_id,
+            rest_seed=rest_seed,
+        )
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception:
+        _LOG.exception("rest-tip failed")
+        tip = None
+    if not tip:
+        return {"tip": None}
+    return {"tip": tip}
+
+
 @router.get("/storefront/{handle}")
 def coach_storefront(handle: str) -> JSONResponse:
     """Public sales page (fitfo.app/<handle>): brand, profile, published offers.

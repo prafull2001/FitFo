@@ -835,7 +835,6 @@ export default function CoachChatView({
         <View style={styles.composer}>
           <View style={styles.inputRow}>
             <TextInput
-              systemFont
               value={input}
               onChangeText={setInput}
               placeholder="Message…"
@@ -1341,6 +1340,7 @@ function createStyles(theme: ReturnType<typeof getTheme>, composerBottomInset: n
       paddingTop: Platform.OS === "ios" ? 8 : 6,
       paddingBottom: Platform.OS === "ios" ? 8 : 6,
       color: colors.textPrimary,
+      fontFamily: F.regular,
       fontSize: 15,
       lineHeight: 20,
       maxHeight: 100,
