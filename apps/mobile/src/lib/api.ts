@@ -1647,10 +1647,14 @@ export async function createCompletedWorkout(
   accessToken: string,
   body: CompletedWorkoutCreateRequest,
 ): Promise<CompletedWorkoutRecord> {
+  // Finishing a workout can be slow on cellular / cold API; the server also
+  // dedupes by started_at so a timeout retry will not double-write.
   const row = await request<CompletedWorkoutRecord>("/completed-workouts", {
     method: "POST",
     accessToken,
     body: JSON.stringify(body),
+    timeoutMs: 45_000,
+    retries: 2,
   });
   return normalizeCompletedWorkoutRecord(row);
 }
