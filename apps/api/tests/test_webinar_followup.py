@@ -368,3 +368,74 @@ def test_attribution_ignores_wrong_coach(db):
         coach_id=OTHER_COACH, offer_id=OFFER, profile_id=r["client_user_id"], membership_id="ent1"
     )
     assert db.tables["webinar_followup_recipients"][0].get("converted_at") is None
+
+
+# ── manual add by username ───────────────────────────────────────────────────
+
+def test_add_recipient_by_username_sends_dm(db, monkeypatch):
+    webinar_followup.process_session_completion(SESSION)
+    cid = str(db.tables["webinar_followup_campaigns"][0]["id"])
+    before = len(db._sent)
+
+    monkeypatch.setattr(
+        supabase_db,
+        "get_profile_by_username",
+        lambda u: {
+            "id": "u_manual",
+            "username": u,
+            "full_name": "Manual User",
+            "email": "manual@x.com",
+            "avatar_url": None,
+        },
+    )
+    monkeypatch.setattr(
+        supabase_db,
+        "get_profile_by_id",
+        lambda pid: {
+            "id": pid,
+            "email": f"{pid}@x.com",
+            "full_name": "Manual User" if pid == "u_manual" else pid.upper(),
+            "username": "manualuser" if pid == "u_manual" else pid,
+            "avatar_url": None,
+        },
+    )
+
+    result = webinar_followup.add_recipient_by_username(
+        COACH, cid, "@ManualUser", audience="attended"
+    )
+    assert result["already_sent"] is False
+    assert result["recipient"]["client_user_id"] == "u_manual"
+    assert result["recipient"]["delivery_status"] == "sent"
+    assert len(db._sent) == before + 1
+    assert db._sent[-1]["content"]
+
+
+def test_add_recipient_by_username_idempotent(db, monkeypatch):
+    webinar_followup.process_session_completion(SESSION)
+    cid = str(db.tables["webinar_followup_campaigns"][0]["id"])
+    monkeypatch.setattr(
+        supabase_db,
+        "get_profile_by_username",
+        lambda u: {
+            "id": "u1",
+            "username": u,
+            "full_name": "U1",
+            "email": "u1@x.com",
+            "avatar_url": None,
+        },
+    )
+    first = webinar_followup.add_recipient_by_username(COACH, cid, "u1")
+    msgs = len(db._sent)
+    second = webinar_followup.add_recipient_by_username(COACH, cid, "u1")
+    assert first["already_sent"] is True or first["recipient"]["delivery_status"] == "sent"
+    assert second["already_sent"] is True
+    assert len(db._sent) == msgs
+
+
+def test_add_recipient_by_username_not_found(db, monkeypatch):
+    webinar_followup.process_session_completion(SESSION)
+    cid = str(db.tables["webinar_followup_campaigns"][0]["id"])
+    monkeypatch.setattr(supabase_db, "get_profile_by_username", lambda u: None)
+    with pytest.raises(webinar_followup.WebinarFollowupError) as exc:
+        webinar_followup.add_recipient_by_username(COACH, cid, "ghost")
+    assert str(exc.value) == "user_not_found"

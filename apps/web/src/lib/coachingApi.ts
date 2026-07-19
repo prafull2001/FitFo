@@ -5001,6 +5001,28 @@ export async function retryWebinarCampaignFailed(
   );
 }
 
+/** Add a FitFo @username to an Outreach campaign and send the post-call DM. */
+export async function addWebinarCampaignRecipient(
+  campaignId: string,
+  input: { username: string; audience?: "attended" | "no_show" },
+): Promise<{
+  recipient: WebinarRecipient;
+  already_sent: boolean;
+  campaign: WebinarCampaignSummary;
+}> {
+  return request(
+    `/webinar-followups/${encodeURIComponent(campaignId)}/recipients`,
+    {
+      auth: "coach",
+      method: "POST",
+      body: {
+        username: input.username,
+        audience: input.audience ?? "attended",
+      },
+    },
+  );
+}
+
 // ─── Stripe Express payouts (escrow) ────────────────────────────────────
 
 export interface ConnectStatus {

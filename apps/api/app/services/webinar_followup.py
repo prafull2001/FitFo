@@ -1266,6 +1266,70 @@ def retry_failed_deliveries(coach_id: str, campaign_id: str) -> Dict[str, Any]:
     return run_campaign(campaign_id, only_failed=True)
 
 
+def add_recipient_by_username(
+    coach_id: str,
+    campaign_id: str,
+    username: str,
+    *,
+    audience: str = AUDIENCE_ATTENDED,
+) -> Dict[str, Any]:
+    """Manually add a FitFo user to an Outreach campaign and send the DM.
+
+    Looks up ``@username``, upserts a recipient row, and sends once (idempotent
+    if they were already messaged for this campaign).
+    """
+    campaign = get_campaign(campaign_id)
+    if not campaign or str(campaign.get("coach_id")) != str(coach_id):
+        raise WebinarFollowupError("forbidden")
+
+    clean = (username or "").strip().lstrip("@").lower()
+    if not clean or len(clean) > 40:
+        raise WebinarFollowupError("invalid_username")
+
+    from app.services.supabase_db import get_profile_by_username
+
+    profile = get_profile_by_username(clean)
+    if not profile or not profile.get("id"):
+        raise WebinarFollowupError("user_not_found")
+
+    profile_id = str(profile["id"])
+    seg = audience if audience in (AUDIENCE_ATTENDED, AUDIENCE_NO_SHOW) else AUDIENCE_ATTENDED
+
+    recipient = _upsert_recipient_row(campaign_id, profile_id, audience=seg)
+    recipient_id = str(recipient.get("id") or "")
+    if not recipient_id:
+        raise WebinarFollowupError("recipient_not_found")
+
+    # Allow switching segment for not-yet-sent manual adds.
+    if (
+        recipient.get("delivery_status") != "sent"
+        and str(recipient.get("audience") or "") != seg
+    ):
+        _supa().table("webinar_followup_recipients").update(
+            {"audience": seg, "updated_at": _now_iso()}
+        ).eq("id", recipient_id).execute()
+        recipient = {**recipient, "audience": seg}
+
+    already_sent = recipient.get("delivery_status") == "sent" and bool(
+        recipient.get("initial_dm_message_id")
+    )
+
+    if not already_sent:
+        ok = _send_one(campaign, recipient)
+        recipient = _get_recipient(recipient_id) or recipient
+        if not ok and recipient.get("delivery_status") == "failed":
+            raise WebinarFollowupError("send_failed")
+        _recompute_campaign_counts(campaign_id)
+        campaign = get_campaign(campaign_id) or campaign
+
+    session = get_session(str(campaign["live_session_id"]))
+    return {
+        "recipient": _recipient_view(recipient),
+        "already_sent": already_sent,
+        "campaign": _campaign_summary(campaign, session),
+    }
+
+
 # ── notifications + analytics ────────────────────────────────────────────────
 
 def _notify_dm(

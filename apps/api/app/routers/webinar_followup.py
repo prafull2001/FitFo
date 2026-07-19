@@ -29,11 +29,14 @@ _ERROR_STATUS = {
     "session_not_found": 404,
     "campaign_not_found": 404,
     "recipient_not_found": 404,
+    "user_not_found": 404,
     "forbidden": 403,
     "offer_required": 400,
     "invalid_offer": 400,
     "invalid_response": 400,
+    "invalid_username": 400,
     "message_too_long": 400,
+    "send_failed": 502,
 }
 
 
@@ -134,6 +137,29 @@ def retry_failed(
 ) -> Dict[str, Any]:
     try:
         return webinar_followup.retry_failed_deliveries(str(coach["id"]), campaign_id)
+    except webinar_followup.WebinarFollowupError as exc:
+        _raise(exc)
+
+
+class AddRecipientRequest(BaseModel):
+    username: str = Field(..., min_length=1, max_length=40)
+    audience: str = Field(default="attended")  # attended | no_show
+
+
+@router.post("/webinar-followups/{campaign_id}/recipients")
+def add_campaign_recipient(
+    campaign_id: str,
+    body: AddRecipientRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Add a FitFo @username to this Outreach campaign and send the DM."""
+    try:
+        return webinar_followup.add_recipient_by_username(
+            str(coach["id"]),
+            campaign_id,
+            body.username,
+            audience=body.audience,
+        )
     except webinar_followup.WebinarFollowupError as exc:
         _raise(exc)
 

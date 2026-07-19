@@ -107,18 +107,26 @@ def test_perfect_first_week_totals():
     assert WEEK_MAX_POINTS == 100
 
 
-def test_current_week_is_projected_not_scored():
+def test_current_week_counts_toward_score():
     weeks = [facts(1, 3, effort_days=3), facts(0, 2, effort_days=2)]
     result = score_weeks(weeks, target_days_per_week=3, today=TODAY)
-    assert result["weeks_scored"] == 1
+    assert result["weeks_scored"] == 2
     current = result["current_week"]
     assert current["workout_days"] == 2
     assert current["projected_points"] > 0
-    # in-progress week never counts toward the all-time total
     closed_only = score_weeks(
         [facts(1, 3, effort_days=3)], target_days_per_week=3, today=TODAY
     )
-    assert result["score"] == closed_only["score"]
+    assert result["score"] == closed_only["score"] + current["projected_points"]
+
+
+def test_first_week_in_progress_earns_score():
+    """Brand-new users should see score move as soon as they log this week."""
+    result = score_weeks(
+        [facts(0, 1, effort_days=1)], target_days_per_week=3, today=TODAY
+    )
+    assert result["score"] > 0
+    assert result["score"] == result["current_week"]["projected_points"]
 
 
 def test_score_is_monotonic_as_history_grows():

@@ -11,10 +11,12 @@ Each Monday-to-Sunday week (in the user's timezone) can earn up to 100 points:
   Effort      up to 10  8 pts for logging real numbers (weight/reps) on workout
                         days + 2 pts for any body measurement that week
 
-The all-time score is the sum of every closed week since the user's first
-activity. It only ever grows — a missed week adds 0 and resets the consistency
-run, but never subtracts. The week in progress is reported separately and is
-folded in once it closes, so the score never moves backwards mid-week.
+The all-time score is the sum of every week since the user's first activity,
+including the week in progress (as projected points so far). It only ever
+grows within a week as workouts are logged — a missed week adds 0 and resets
+the consistency run, but never subtracts. When a week closes, its projected
+points become the locked week total, so the score does not jump at the
+Monday boundary.
 
 Weekly facts come from the `fitfo_score_weeks` SQL RPC (sql/115_fitfo_score.sql);
 this module owns all scoring rules so they stay unit-testable.
@@ -139,6 +141,15 @@ def score_weeks(
 
     current_facts = by_week.get(current_week) or WeekFacts(current_week, 0, 0, 0)
     current_scored = _score_one_week(current_facts, target, run)
+    # Count in-progress week so finishing a workout updates score immediately.
+    # Points only rise as workout_days grow; Monday rollover keeps the same total.
+    if current_facts.workout_days > 0 or current_facts.body_logs > 0:
+        total += current_scored["points"]
+        weeks_scored += 1
+        if current_scored["hit_target"]:
+            weeks_hit += 1
+        best_week_points = max(best_week_points, current_scored["points"])
+        run = current_scored["consistency_run"]
 
     return {
         "score": total,

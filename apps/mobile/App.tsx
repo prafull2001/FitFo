@@ -93,6 +93,8 @@ import {
   ManageProMenuModal,
   type ManageProMenuAction,
 } from "./src/components/ManageProMenuModal";
+import { ActiveWorkoutReplaceConfirmModal } from "./src/components/ActiveWorkoutReplaceConfirmModal";
+import { WorkoutDiscardFeedbackModal } from "./src/components/WorkoutDiscardFeedbackModal";
 import { RemoveWorkoutConfirmModal } from "./src/components/RemoveWorkoutConfirmModal";
 import { UnscheduleWorkoutConfirmModal } from "./src/components/UnscheduleWorkoutConfirmModal";
 import { FirstHubTipModal } from "./src/components/FirstHubTipModal";
@@ -264,6 +266,12 @@ import type { VoiceWorkoutDraft } from "./src/lib/voiceWorkout";
 import * as Application from "expo-application";
 
 import { submitCancelFeedback, type CancelReasonId } from "./src/lib/cancelFeedback";
+import {
+  shouldAskWorkoutDiscardFeedback,
+  type WorkoutDiscardFeedbackContext,
+  type WorkoutDiscardReasonId,
+} from "./src/lib/workoutDiscardFeedback";
+import { countProgress } from "./src/components/workout/workoutUtils";
 import {
   deleteCalendarEventForScheduledWorkout,
   getCalendarAddMode,
@@ -793,34 +801,6 @@ function presentScheduleConflictAlert(
   });
 }
 
-function presentActiveWorkoutReplaceAlert(
-  workoutLabel: string,
-  onConfirm: () => void,
-  dismissCreateModal?: () => void,
-) {
-  const show = () => {
-    Alert.alert(
-      "End current workout?",
-      `Starting a new workout will end "${workoutLabel}". Sets you haven't finished won't be saved.`,
-      [
-        { text: "Keep going", style: "cancel" },
-        {
-          text: "End & start new",
-          style: "destructive",
-          onPress: onConfirm,
-        },
-      ],
-    );
-  };
-
-  if (dismissCreateModal) {
-    dismissCreateModal();
-    InteractionManager.runAfterInteractions(show);
-    return;
-  }
-  show();
-}
-
 function resolveAuthErrorMessage(
   error: unknown,
   fallbackMessage: string,
@@ -1299,7 +1279,9 @@ export default function App() {
   const freeAccessLockedRef = useRef(false);
   const activeSessionFirstSetLoggedRef = useRef(false);
   const activeSessionRef = useRef<ActiveSessionPreview | null>(null);
-  const discardActiveWorkoutRef = useRef<() => void>(() => {});
+  const discardActiveWorkoutRef = useRef<
+    (options?: { askWhy?: boolean }) => void
+  >(() => {});
   const [isAddWorkoutVisible, setIsAddWorkoutVisible] = useState(false);
   const [isLogCardioVisible, setIsLogCardioVisible] = useState(false);
   // When the create modal is opened from the Library, every add method saves
@@ -1346,6 +1328,8 @@ export default function App() {
     useState(false);
   const [isCancellationFeedbackSubmitting, setIsCancellationFeedbackSubmitting] =
     useState(false);
+  const [discardFeedbackContext, setDiscardFeedbackContext] =
+    useState<WorkoutDiscardFeedbackContext | null>(null);
   const [isManageProMenuVisible, setIsManageProMenuVisible] = useState(false);
   const [isManageProPlansVisible, setIsManageProPlansVisible] = useState(false);
   const [isManageProCreatorCodeVisible, setIsManageProCreatorCodeVisible] =
@@ -1361,6 +1345,11 @@ export default function App() {
     afterConfirm?: () => void;
   } | null>(null);
   const [isRemovingSavedWorkout, setIsRemovingSavedWorkout] = useState(false);
+  const [activeWorkoutReplaceConfirm, setActiveWorkoutReplaceConfirm] = useState<{
+    workoutLabel: string;
+    routine?: SavedRoutinePreview;
+    source: WorkoutAnalyticsSource;
+  } | null>(null);
   const [unscheduleWorkoutConfirm, setUnscheduleWorkoutConfirm] = useState<{
     scheduledWorkoutId: string;
     workoutTitle?: string;
@@ -4869,14 +4858,10 @@ export default function App() {
       const existing = activeSessionRef.current;
       if (existing) {
         const workoutLabel = existing.title?.trim() || "your current workout";
-        presentActiveWorkoutReplaceAlert(
-          workoutLabel,
-          () => {
-            discardActiveWorkoutRef.current();
-            beginWorkoutSession(routine, source);
-          },
-          isAddWorkoutVisible ? () => setIsAddWorkoutVisible(false) : undefined,
-        );
+        if (isAddWorkoutVisible) {
+          setIsAddWorkoutVisible(false);
+        }
+        setActiveWorkoutReplaceConfirm({ workoutLabel, routine, source });
         return;
       }
       beginWorkoutSession(routine, source);
@@ -8887,39 +8872,103 @@ export default function App() {
     handleResumeActiveWorkout();
   }, [activeSession, handleResumeActiveWorkout]);
 
-  const handleDiscardActiveWorkout = useCallback(() => {
-    if (!activeSession) {
-      return;
-    }
-
-    const groupId = activeSession.workoutGroupId;
-    if (accessToken && groupId) {
-      void leaveWorkoutGroup(accessToken, groupId);
-    }
-
-    const discardedCoachKey = String(activeSession.startedAt);
-    const userId = currentUser?.id;
-    // Explicit discard: the watch should throw away its HealthKit recording.
-    markAppleWatchSessionOutcome(
-      appleWatchSessionIdFor(userId ?? null, activeSession.startedAt),
-      "discarded",
-    );
-    activeSessionRef.current = null;
-    setActiveSession(null);
-    setIsActiveWorkoutVisible(false);
-    void cancelRestCompleteCue();
-    void LiveWorkoutActivity.end();
-    if (userId) {
-      void clearStoredActiveSession(userId);
-    }
-    setCoachMessagesByStartedAt((prev) => {
-      if (!(discardedCoachKey in prev)) {
-        return prev;
+  const handleDiscardActiveWorkout = useCallback(
+    (options?: { askWhy?: boolean }) => {
+      if (!activeSession) {
+        return;
       }
-      const { [discardedCoachKey]: _removed, ...rest } = prev;
-      return rest;
-    });
-  }, [accessToken, activeSession, currentUser?.id]);
+
+      const askWhy = options?.askWhy !== false;
+      const progress = countProgress(activeSession.exercises ?? []);
+      let pausedMs = activeSession.workoutPausedAccumulatorMs ?? 0;
+      if (
+        activeSession.workoutPausedAtWallMs != null &&
+        Number.isFinite(activeSession.workoutPausedAtWallMs)
+      ) {
+        pausedMs += Date.now() - activeSession.workoutPausedAtWallMs;
+      }
+      const endMs = activeSession.hubTimerFrozenWallMs ?? Date.now();
+      const durationSeconds = Math.max(
+        0,
+        Math.floor((endMs - activeSession.startedAt - pausedMs) / 1000),
+      );
+      const feedbackContext: WorkoutDiscardFeedbackContext = {
+        title: activeSession.title.trim() || "Workout",
+        durationSeconds,
+        setsCompleted: progress.done,
+        exerciseCount: activeSession.exercises?.length ?? 0,
+      };
+
+      const groupId = activeSession.workoutGroupId;
+      if (accessToken && groupId) {
+        void leaveWorkoutGroup(accessToken, groupId);
+      }
+
+      const discardedCoachKey = String(activeSession.startedAt);
+      const userId = currentUser?.id;
+      // Explicit discard: the watch should throw away its HealthKit recording.
+      markAppleWatchSessionOutcome(
+        appleWatchSessionIdFor(userId ?? null, activeSession.startedAt),
+        "discarded",
+      );
+      activeSessionRef.current = null;
+      setActiveSession(null);
+      setIsActiveWorkoutVisible(false);
+      void cancelRestCompleteCue();
+      void LiveWorkoutActivity.end();
+      if (userId) {
+        void clearStoredActiveSession(userId);
+      }
+      setCoachMessagesByStartedAt((prev) => {
+        if (!(discardedCoachKey in prev)) {
+          return prev;
+        }
+        const { [discardedCoachKey]: _removed, ...rest } = prev;
+        return rest;
+      });
+
+      posthog.capture("workout_discarded", {
+        title: feedbackContext.title,
+        duration_seconds: feedbackContext.durationSeconds,
+        sets_completed: feedbackContext.setsCompleted,
+        exercise_count: feedbackContext.exerciseCount,
+      });
+
+      if (askWhy && shouldAskWorkoutDiscardFeedback(feedbackContext)) {
+        setDiscardFeedbackContext(feedbackContext);
+      }
+    },
+    [accessToken, activeSession, currentUser?.id, posthog],
+  );
+
+  const handleDiscardFeedbackSelect = useCallback(
+    (reason: WorkoutDiscardReasonId) => {
+      if (!discardFeedbackContext) {
+        return;
+      }
+      posthog.capture("workout_discard_feedback_submitted", {
+        reason,
+        title: discardFeedbackContext.title,
+        duration_seconds: discardFeedbackContext.durationSeconds,
+        sets_completed: discardFeedbackContext.setsCompleted,
+        exercise_count: discardFeedbackContext.exerciseCount,
+      });
+      setDiscardFeedbackContext(null);
+    },
+    [discardFeedbackContext, posthog],
+  );
+
+  const handleDiscardFeedbackSkip = useCallback(() => {
+    if (discardFeedbackContext) {
+      posthog.capture("workout_discard_feedback_skipped", {
+        title: discardFeedbackContext.title,
+        duration_seconds: discardFeedbackContext.durationSeconds,
+        sets_completed: discardFeedbackContext.setsCompleted,
+        exercise_count: discardFeedbackContext.exerciseCount,
+      });
+    }
+    setDiscardFeedbackContext(null);
+  }, [discardFeedbackContext, posthog]);
 
   useEffect(() => {
     discardActiveWorkoutRef.current = handleDiscardActiveWorkout;
@@ -11323,6 +11372,13 @@ export default function App() {
         visible={isCancellationFeedbackVisible}
       />
 
+      <WorkoutDiscardFeedbackModal
+        onSelect={handleDiscardFeedbackSelect}
+        onSkip={handleDiscardFeedbackSkip}
+        themeMode={themeMode}
+        visible={discardFeedbackContext != null}
+      />
+
       <CustomExerciseSuggestionModal
         onDismiss={() =>
           setWorkoutCelebration((current) =>
@@ -11632,6 +11688,22 @@ export default function App() {
           userId={currentUser?.id ?? null}
         />
       </HubQuickAccessModal>
+
+      <ActiveWorkoutReplaceConfirmModal
+        onCancel={() => setActiveWorkoutReplaceConfirm(null)}
+        onConfirm={() => {
+          const pending = activeWorkoutReplaceConfirm;
+          setActiveWorkoutReplaceConfirm(null);
+          if (!pending) {
+            return;
+          }
+          discardActiveWorkoutRef.current({ askWhy: false });
+          beginWorkoutSession(pending.routine, pending.source);
+        }}
+        themeMode={themeMode}
+        visible={activeWorkoutReplaceConfirm != null}
+        workoutTitle={activeWorkoutReplaceConfirm?.workoutLabel}
+      />
 
       <RemoveWorkoutConfirmModal
         isRemoving={isRemovingSavedWorkout}

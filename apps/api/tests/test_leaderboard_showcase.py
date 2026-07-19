@@ -120,6 +120,31 @@ class TestLeaderboardShowcase(unittest.TestCase):
         self.assertEqual(result, entries)
         self.assertIsNone(pinned)
 
+    @patch("app.services.leaderboard_showcase.jacob_showcase_user_id", return_value="jacob-id")
+    @patch(
+        "app.services.leaderboard_showcase._jacob_profile",
+        return_value={"id": "jacob-id", "full_name": "Jacob Oestreicher"},
+    )
+    def test_viewer_at_limit_is_kept_as_pinned_when_jacob_inserted(self, *_mocks):
+        """Viewer at rank==limit was sliced out of the top list after Jacob pin."""
+        entries = [
+            _entry(rank, f"user-{rank}", streak=100 - rank)
+            for rank in range(1, 10)
+        ] + [_entry(10, "viewer-id", streak=1, is_current_user=True)]
+
+        result, pinned = leaderboard_showcase.apply_streak_showcase(
+            entries,
+            None,
+            viewer_id="viewer-id",
+            limit=10,
+        )
+
+        self.assertTrue(any(entry.user_id == "jacob-id" for entry in result))
+        self.assertFalse(any(entry.user_id == "viewer-id" for entry in result))
+        self.assertIsNotNone(pinned)
+        self.assertEqual(pinned.user_id, "viewer-id")
+        self.assertEqual(pinned.rank, 11)
+
     def test_resolve_avatar_url_absolutizes_relative_paths(self):
         resolved = leaderboard_showcase._resolve_avatar_url(
             "/assets/team/jacob1.jpeg",

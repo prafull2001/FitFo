@@ -1,10 +1,11 @@
-import React from "react";
+import React, { useCallback, useRef } from "react";
 import { FitFoModal } from "../../lib/appInsets";
 import {
   View,
   Pressable,
   StyleSheet,
-  ScrollView,
+  type GestureResponderEvent,
+  type LayoutChangeEvent,
 } from "react-native";
 import { Text } from "../LocalizedText";
 import type { ActiveExercisePreview } from "../../types";
@@ -18,6 +19,9 @@ import {
 import { countProgress, computeVolume, formatClock } from "./workoutUtils";
 
 const C = darkColors;
+
+/** Left = rough (F), right = elite (S). */
+const GRADE_SLIDER_ORDER = [...WORKOUT_SELF_GRADES].reverse() as WorkoutSelfGrade[];
 
 interface WorkoutFinishModalProps {
   exercises: ActiveExercisePreview[];
@@ -49,6 +53,12 @@ export default function WorkoutFinishModal({
   const [selfGrade, setSelfGrade] = React.useState<WorkoutSelfGrade | null>(null);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
 
+  const volumeLabel =
+    roundedVolume > 0 ? `${roundedVolume.toLocaleString()} lb` : "—";
+  const gradeColor = selfGrade
+    ? WORKOUT_SELF_GRADE_META[selfGrade].color
+    : C.textMuted;
+
   const handleConfirm = () => {
     if (isSubmitting) {
       return;
@@ -60,120 +70,162 @@ export default function WorkoutFinishModal({
   return (
     <FitFoModal visible transparent animationType="fade" onRequestClose={onCancel}>
       <Pressable style={styles.backdrop} onPress={onCancel}>
-        <Pressable style={styles.modal}>
-          <View style={styles.modalHeader}>
-            <Text style={styles.eyebrow}>WORKOUT SUMMARY</Text>
-            <Text style={styles.title}>Finish workout?</Text>
+        <Pressable style={styles.modal} onPress={(e) => e.stopPropagation()}>
+          <Text style={styles.title}>Finish workout?</Text>
+
+          <View style={styles.statsRow}>
+            <Text style={styles.statText}>
+              <Text style={styles.statValue}>{progress.done}</Text>
+              <Text style={styles.statUnit}> sets</Text>
+            </Text>
+            <Text style={styles.statDot}>·</Text>
+            <Text style={styles.statText}>
+              <Text style={styles.statValue}>{formatClock(elapsed)}</Text>
+            </Text>
+            <Text style={styles.statDot}>·</Text>
+            <Text style={styles.statText}>
+              <Text style={styles.statValue}>{volumeLabel}</Text>
+            </Text>
           </View>
 
-          <View style={styles.statsGrid}>
-            <StatCell label="Sets" value={String(progress.done)} />
-            <StatCell label="Time" value={formatClock(elapsed)} />
-            <StatCell
-              label="Volume"
-              value={roundedVolume > 0 ? roundedVolume.toLocaleString() : "-"}
-              suffix={roundedVolume > 0 ? "lb" : undefined}
-            />
-          </View>
+          <View style={styles.divider} />
 
           <View style={styles.gradeBlock}>
-            <Text style={styles.gradePrompt}>How good was this workout?</Text>
-            <Text style={styles.gradeSubprompt}>Rank it yourself. S is elite, F is a rough one.</Text>
-            <ScrollView
-              horizontal
-              bounces={false}
-              contentContainerStyle={styles.gradeRow}
-              showsHorizontalScrollIndicator={false}
-            >
-              {WORKOUT_SELF_GRADES.map((grade) => {
-                const selected = selfGrade === grade;
-                const meta = WORKOUT_SELF_GRADE_META[grade];
-                return (
-                  <Pressable
-                    key={grade}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected }}
-                    accessibilityLabel={`Grade ${grade}`}
-                    onPress={() =>
-                      setSelfGrade((prev) => (prev === grade ? null : grade))
-                    }
-                    style={[
-                      styles.gradeChip,
-                      selected ? { borderColor: meta.color, backgroundColor: `${meta.color}22` } : null,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.gradeChipText,
-                        selected ? { color: meta.color } : null,
-                      ]}
-                    >
-                      {grade}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-            {selfGrade ? (
-              <Text style={styles.gradeHint}>{WORKOUT_SELF_GRADE_META[selfGrade].hint}</Text>
-            ) : (
-              <Text style={styles.gradeHintOptional}>Optional, but helps you track quality over time.</Text>
-            )}
+            <View style={styles.gradeTopRow}>
+              <Text style={styles.gradePrompt}>How was it?</Text>
+              <Text style={[styles.gradeLetter, { color: gradeColor }]}>
+                {selfGrade ?? "—"}
+              </Text>
+            </View>
+            <GradeSlider value={selfGrade} onChange={setSelfGrade} />
+            <Text style={styles.gradeHint}>
+              {selfGrade
+                ? WORKOUT_SELF_GRADE_META[selfGrade].hint
+                : "Optional"}
+            </Text>
           </View>
 
           {skippedCount > 0 ? (
-            <View style={styles.skippedWarning}>
-              <Text style={styles.skippedText}>
-                {skippedCount} {skippedCount === 1 ? "set" : "sets"} skipped. That's okay.
-              </Text>
-            </View>
+            <Text style={styles.skippedText}>
+              {skippedCount} {skippedCount === 1 ? "set" : "sets"} skipped
+            </Text>
           ) : null}
 
           <Pressable
             disabled={isSubmitting}
             onPress={handleConfirm}
-            style={[styles.confirmBtn, isSubmitting ? styles.confirmBtnDisabled : null]}
+            style={({ pressed }) => [
+              styles.confirmBtn,
+              isSubmitting ? styles.confirmBtnDisabled : null,
+              pressed && !isSubmitting ? styles.pressed : null,
+            ]}
           >
             <Text style={styles.confirmBtnText}>
               {isSubmitting ? "Saving…" : "Save & finish"}
             </Text>
           </Pressable>
-          {onAddExercise ? (
+
+          <View style={styles.secondaryActions}>
+            {onAddExercise ? (
+              <Pressable
+                disabled={isSubmitting}
+                onPress={onAddExercise}
+                style={({ pressed }) => [pressed ? styles.pressed : null]}
+              >
+                <Text style={styles.secondaryLink}>Add exercise</Text>
+              </Pressable>
+            ) : null}
             <Pressable
-              disabled={isSubmitting}
-              onPress={onAddExercise}
-              style={styles.addExerciseBtn}
+              onPress={onCancel}
+              style={({ pressed }) => [pressed ? styles.pressed : null]}
             >
-              <Text style={styles.addExerciseBtnText} translate={false}>
-                Add another exercise
-              </Text>
+              <Text style={styles.secondaryLinkMuted}>Keep going</Text>
             </Pressable>
-          ) : null}
-          <Pressable onPress={onCancel} style={styles.cancelBtn}>
-            <Text style={styles.cancelBtnText}>Keep going</Text>
-          </Pressable>
+          </View>
         </Pressable>
       </Pressable>
     </FitFoModal>
   );
 }
 
-function StatCell({
-  label,
+function GradeSlider({
   value,
-  suffix,
+  onChange,
 }: {
-  label: string;
-  value: string;
-  suffix?: string;
+  value: WorkoutSelfGrade | null;
+  onChange: (grade: WorkoutSelfGrade | null) => void;
 }) {
+  const trackWidthRef = useRef(0);
+  const index = value == null ? -1 : GRADE_SLIDER_ORDER.indexOf(value);
+  const color =
+    value != null ? WORKOUT_SELF_GRADE_META[value].color : "rgba(255,255,255,0.35)";
+
+  const gradeFromX = useCallback(
+    (x: number) => {
+      const width = trackWidthRef.current;
+      if (width <= 0) return;
+      const t = Math.max(0, Math.min(1, x / width));
+      const nextIndex = Math.round(t * (GRADE_SLIDER_ORDER.length - 1));
+      onChange(GRADE_SLIDER_ORDER[nextIndex] ?? null);
+    },
+    [onChange],
+  );
+
+  const onLayout = (event: LayoutChangeEvent) => {
+    trackWidthRef.current = event.nativeEvent.layout.width;
+  };
+
+  const onTouch = (event: GestureResponderEvent) => {
+    gradeFromX(event.nativeEvent.locationX);
+  };
+
+  const thumbLeft =
+    index < 0
+      ? "50%"
+      : `${(index / (GRADE_SLIDER_ORDER.length - 1)) * 100}%`;
+
   return (
-    <View style={styles.statCell}>
-      <Text style={styles.statValue}>
-        {value}
-        {suffix ? <Text style={styles.statSuffix}> {suffix}</Text> : null}
-      </Text>
-      <Text style={styles.statLabel}>{label}</Text>
+    <View style={styles.sliderWrap}>
+      <Text style={styles.sliderEndLabel}>F</Text>
+      <View
+        accessibilityLabel="Workout grade slider"
+        accessibilityRole="adjustable"
+        accessibilityValue={
+          value ? { text: `Grade ${value}` } : { text: "No grade selected" }
+        }
+        onLayout={onLayout}
+        onStartShouldSetResponder={() => true}
+        onMoveShouldSetResponder={() => true}
+        onResponderGrant={onTouch}
+        onResponderMove={onTouch}
+        style={styles.sliderTrackHit}
+      >
+        <View style={styles.sliderTrack}>
+          {index >= 0 ? (
+            <View
+              style={[
+                styles.sliderFill,
+                {
+                  width: `${(index / (GRADE_SLIDER_ORDER.length - 1)) * 100}%`,
+                  backgroundColor: color,
+                },
+              ]}
+            />
+          ) : null}
+          <View
+            pointerEvents="none"
+            style={[
+              styles.sliderThumb,
+              {
+                left: thumbLeft,
+                backgroundColor: color,
+                opacity: index >= 0 ? 1 : 0.4,
+              },
+            ]}
+          />
+        </View>
+      </View>
+      <Text style={styles.sliderEndLabel}>S</Text>
     </View>
   );
 }
@@ -181,175 +233,166 @@ function StatCell({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.7)",
+    backgroundColor: "rgba(0,0,0,0.72)",
     alignItems: "center",
     justifyContent: "center",
-    padding: 24,
+    padding: 28,
   },
   modal: {
     width: "100%",
-    maxWidth: 340,
-    backgroundColor: C.surface,
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: C.borderSoft,
-    padding: 22,
-    gap: 14,
-  },
-  modalHeader: {
-    alignItems: "center",
-  },
-  eyebrow: {
-    fontFamily: F.bold,
-    fontSize: 10,
-    letterSpacing: 1.6,
-    color: C.primary,
-    marginBottom: 4,
+    maxWidth: 320,
+    backgroundColor: "#111111",
+    borderRadius: 28,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "rgba(255,255,255,0.08)",
+    paddingHorizontal: 24,
+    paddingTop: 28,
+    paddingBottom: 22,
+    gap: 18,
   },
   title: {
     fontFamily: F.bold,
-    fontSize: 22,
-    letterSpacing: -0.3,
+    fontSize: 26,
+    letterSpacing: -0.7,
     color: C.textPrimary,
+    textAlign: "center",
   },
-  statsGrid: {
+  statsRow: {
     flexDirection: "row",
-    paddingVertical: 14,
-    paddingHorizontal: 4,
-    backgroundColor: C.surfaceMuted,
-    borderRadius: 16,
+    alignItems: "baseline",
+    justifyContent: "center",
+    gap: 8,
   },
-  statCell: {
-    flex: 1,
-    alignItems: "center",
+  statText: {
+    color: C.textPrimary,
   },
   statValue: {
-    fontFamily: F.black,
-    fontSize: 20,
-    letterSpacing: -0.5,
+    fontFamily: F.bold,
+    fontSize: 15,
+    letterSpacing: -0.2,
     color: C.textPrimary,
   },
-  statSuffix: {
+  statUnit: {
     fontFamily: F.medium,
-    fontSize: 10,
+    fontSize: 13,
     color: C.textMuted,
   },
-  statLabel: {
-    fontFamily: F.bold,
-    fontSize: 9,
-    letterSpacing: 1.2,
-    color: C.textMuted,
-    marginTop: 2,
+  statDot: {
+    fontFamily: F.medium,
+    fontSize: 13,
+    color: "rgba(255,255,255,0.22)",
+  },
+  divider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: "rgba(255,255,255,0.08)",
   },
   gradeBlock: {
-    gap: 10,
-    paddingVertical: 16,
-    paddingHorizontal: 14,
-    backgroundColor: C.surfaceMuted,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: C.borderSoft,
+    gap: 12,
+  },
+  gradeTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
   },
   gradePrompt: {
-    fontFamily: F.bold,
-    fontSize: 13,
-    letterSpacing: 0.2,
-    color: C.textPrimary,
-    textAlign: "center",
-  },
-  gradeSubprompt: {
     fontFamily: F.medium,
-    fontSize: 12,
-    lineHeight: 17,
-    color: C.textMuted,
+    fontSize: 14,
+    color: C.textSecondary,
+  },
+  gradeLetter: {
+    fontFamily: F.black,
+    fontSize: 28,
+    letterSpacing: -0.6,
+    minWidth: 32,
+    textAlign: "right",
+  },
+  sliderWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  sliderEndLabel: {
+    fontFamily: F.bold,
+    fontSize: 11,
+    letterSpacing: 0.4,
+    color: "rgba(255,255,255,0.28)",
+    width: 12,
     textAlign: "center",
   },
-  gradeRow: {
-    gap: 8,
-    paddingVertical: 4,
-    justifyContent: "center",
-    flexGrow: 1,
+  sliderTrackHit: {
+    flex: 1,
+    paddingVertical: 14,
   },
-  gradeChip: {
-    width: 42,
-    height: 42,
-    borderRadius: 12,
-    backgroundColor: C.surfaceMuted,
-    borderWidth: 1.5,
-    borderColor: C.borderSoft,
-    alignItems: "center",
+  sliderTrack: {
+    height: 2,
+    borderRadius: 999,
+    backgroundColor: "rgba(255,255,255,0.1)",
     justifyContent: "center",
   },
-  gradeChipText: {
-    fontFamily: F.black,
-    fontSize: 18,
-    color: C.textPrimary,
+  sliderFill: {
+    position: "absolute",
+    left: 0,
+    top: 0,
+    bottom: 0,
+    borderRadius: 999,
+    opacity: 0.85,
+  },
+  sliderThumb: {
+    position: "absolute",
+    width: 16,
+    height: 16,
+    borderRadius: 999,
+    marginLeft: -8,
+    borderWidth: 2.5,
+    borderColor: "#111111",
   },
   gradeHint: {
-    fontFamily: F.medium,
+    fontFamily: F.regular,
     fontSize: 12,
-    color: C.textSecondary,
+    color: "rgba(255,255,255,0.35)",
     textAlign: "center",
-  },
-  gradeHintOptional: {
-    fontFamily: F.medium,
-    fontSize: 12,
-    color: C.textMuted,
-    textAlign: "center",
-  },
-  skippedWarning: {
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: 10,
-    backgroundColor: C.errorSoft,
-    borderWidth: 1,
-    borderColor: "rgba(255,90,76,0.25)",
-    alignItems: "center",
   },
   skippedText: {
-    fontFamily: F.medium,
+    fontFamily: F.regular,
     fontSize: 12,
-    color: C.textMuted,
+    color: "rgba(255,255,255,0.35)",
     textAlign: "center",
+    marginTop: -4,
   },
   confirmBtn: {
-    paddingVertical: 14,
-    borderRadius: 16,
+    paddingVertical: 15,
+    borderRadius: 999,
     backgroundColor: C.primary,
     alignItems: "center",
-    marginTop: 4,
+    marginTop: 2,
   },
   confirmBtnDisabled: {
-    opacity: 0.65,
+    opacity: 0.6,
   },
   confirmBtnText: {
     fontFamily: F.bold,
     fontSize: 15,
-    letterSpacing: 0.2,
+    letterSpacing: 0.1,
     color: "#fff",
   },
-  addExerciseBtn: {
-    paddingVertical: 13,
-    borderRadius: 14,
+  secondaryActions: {
+    flexDirection: "row",
     alignItems: "center",
-    backgroundColor: C.surfaceMuted,
-    borderWidth: 1,
-    borderColor: C.borderSoft,
+    justifyContent: "center",
+    gap: 20,
+    paddingTop: 2,
   },
-  addExerciseBtnText: {
-    fontFamily: F.bold,
-    fontSize: 14,
-    letterSpacing: 0.2,
-    color: C.textPrimary,
-  },
-  cancelBtn: {
-    paddingVertical: 12,
-    borderRadius: 12,
-    alignItems: "center",
-  },
-  cancelBtnText: {
+  secondaryLink: {
     fontFamily: F.medium,
     fontSize: 13,
-    color: C.textMuted,
+    color: C.textSecondary,
+  },
+  secondaryLinkMuted: {
+    fontFamily: F.medium,
+    fontSize: 13,
+    color: "rgba(255,255,255,0.35)",
+  },
+  pressed: {
+    opacity: 0.72,
   },
 });

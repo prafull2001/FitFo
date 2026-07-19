@@ -87,7 +87,7 @@ export function LeaderboardRankBanner({
             ) : null}
           </View>
         ) : (
-          <Text style={styles.rankPlaceholder}>Not ranked yet</Text>
+          <Text style={styles.rankPlaceholder}>Finish a workout to join</Text>
         )}
       </View>
 

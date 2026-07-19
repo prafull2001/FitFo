@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Keyboard,
+  KeyboardAvoidingView,
   Platform,
   View,
   Pressable,
@@ -21,6 +23,8 @@ import {
 } from "../../lib/exerciseSubstitutions";
 
 const C = darkColors;
+const LIST_MAX_HEIGHT = 340;
+const LIST_MAX_HEIGHT_KEYBOARD = 160;
 
 interface WorkoutSwapSheetProps {
   exercise: ActiveExercisePreview | null;
@@ -45,6 +49,7 @@ export default function WorkoutSwapSheet({
   const insets = useScreenInsets();
   const slideAnim = useRef(new Animated.Value(600)).current;
   const [query, setQuery] = useState("");
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
   const inputRef = useRef<TextInput>(null);
 
   useEffect(() => {
@@ -58,6 +63,25 @@ export default function WorkoutSwapSheet({
       }).start();
     }
   }, [exercise?.id, initialQuery]);
+
+  useEffect(() => {
+    if (!exercise) {
+      setKeyboardHeight(0);
+      return;
+    }
+    const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvent = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+    const showSub = Keyboard.addListener(showEvent, (event) => {
+      setKeyboardHeight(event.endCoordinates.height);
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      setKeyboardHeight(0);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, [exercise]);
 
   const recommendations = useMemo(() => {
     if (!exercise) return [];
@@ -105,23 +129,45 @@ export default function WorkoutSwapSheet({
     // name; user can tap the explicit custom action below.
   };
 
+  const keyboardOpen = keyboardHeight > 0;
+  const sheetBottomPad = keyboardOpen
+    ? 12
+    : Platform.OS === "android"
+      ? 34 + insets.bottom
+      : 34;
+  const listMaxHeight = keyboardOpen ? LIST_MAX_HEIGHT_KEYBOARD : LIST_MAX_HEIGHT;
+
   return (
     <FitFoModal visible transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <Pressable
           accessibilityLabel="Close swap sheet"
-          onPress={onClose}
+          onPress={() => {
+            Keyboard.dismiss();
+            onClose();
+          }}
           style={StyleSheet.absoluteFillObject}
         />
-        <Animated.View
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          keyboardVerticalOffset={0}
           style={[
-            styles.sheet,
-            { transform: [{ translateY: slideAnim }] },
-            Platform.OS === "android"
-              ? { paddingBottom: 34 + insets.bottom }
+            styles.sheetKeyboardWrap,
+            Platform.OS === "android" && keyboardHeight > 0
+              ? { paddingBottom: keyboardHeight }
               : null,
           ]}
         >
+          <Animated.View
+            style={[
+              styles.sheet,
+              {
+                transform: [{ translateY: slideAnim }],
+                paddingBottom: sheetBottomPad,
+                maxHeight: keyboardOpen ? "72%" : "88%",
+              },
+            ]}
+          >
             <View style={styles.handle} />
 
             <View style={styles.sheetHeader}>
@@ -130,16 +176,18 @@ export default function WorkoutSwapSheet({
                 <Text style={styles.sheetTitle} numberOfLines={2}>
                   {exercise.name}
                 </Text>
-                <Text style={styles.sheetHint}>
-                  Pick a replacement from our library. Sets and rest carry over.
-                </Text>
+                {keyboardOpen ? null : (
+                  <Text style={styles.sheetHint}>
+                    Pick a replacement from our library. Sets and rest carry over.
+                  </Text>
+                )}
               </View>
               <Pressable onPress={onClose} style={styles.closeBtn} hitSlop={8}>
                 <Text style={styles.closeBtnText}>✕</Text>
               </Pressable>
             </View>
 
-            {onDislike ? (
+            {onDislike && !keyboardOpen ? (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Don't use this exercise again"
@@ -183,8 +231,9 @@ export default function WorkoutSwapSheet({
             </Text>
 
             <ScrollView
-              style={styles.listScroll}
+              style={[styles.listScroll, { maxHeight: listMaxHeight }]}
               contentContainerStyle={styles.list}
+              keyboardDismissMode="on-drag"
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
             >
@@ -237,7 +286,7 @@ export default function WorkoutSwapSheet({
               </Pressable>
             ) : null}
 
-            {onEdit ? (
+            {onEdit && !keyboardOpen ? (
               <Pressable
                 onPress={() => {
                   onClose();
@@ -249,7 +298,8 @@ export default function WorkoutSwapSheet({
                 <Text style={styles.editLinkText}>Edit sets, reps & rest instead</Text>
               </Pressable>
             ) : null}
-        </Animated.View>
+          </Animated.View>
+        </KeyboardAvoidingView>
       </View>
     </FitFoModal>
   );
@@ -260,6 +310,9 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: "rgba(0,0,0,0.7)",
     justifyContent: "flex-end",
+  },
+  sheetKeyboardWrap: {
+    width: "100%",
   },
   sheet: {
     backgroundColor: C.surface,
@@ -378,7 +431,8 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   listScroll: {
-    maxHeight: 340,
+    flexGrow: 0,
+    flexShrink: 1,
   },
   list: {
     gap: 8,

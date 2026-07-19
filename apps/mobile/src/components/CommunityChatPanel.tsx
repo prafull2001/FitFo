@@ -11,8 +11,6 @@ import {
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-
 import { Text, TextInput } from "./LocalizedText";
 import { prepareChatContent } from "../lib/chatContent";
 import {
@@ -54,11 +52,9 @@ export function CommunityChatPanel({
   themeMode = "dark",
 }: CommunityChatPanelProps) {
   const theme = getTheme(themeMode);
-  const insets = useSafeAreaInsets();
-  const styles = useMemo(
-    () => createStyles(theme, insets.bottom),
-    [theme, insets.bottom],
-  );
+  // Parent CommunityScreen already applies the home-indicator inset —
+  // composer only needs a small visual gap so we don't double-pad.
+  const styles = useMemo(() => createStyles(theme), [theme]);
   const listRef = useRef<FlatList<CommunityChatMessage>>(null);
 
   const [messages, setMessages] = useState<CommunityChatMessage[]>([]);
@@ -359,10 +355,7 @@ export function CommunityChatPanel({
   );
 }
 
-function createStyles(
-  theme: ReturnType<typeof getTheme>,
-  bottomInset: number,
-) {
+function createStyles(theme: ReturnType<typeof getTheme>) {
   return StyleSheet.create({
     root: { flex: 1 },
     loading: {
@@ -483,7 +476,7 @@ function createStyles(
       gap: 8,
       paddingHorizontal: 12,
       paddingTop: 8,
-      paddingBottom: Math.max(bottomInset, 10),
+      paddingBottom: 6,
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: "rgba(255,255,255,0.08)",
     },

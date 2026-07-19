@@ -153,11 +153,17 @@ interface SavedWorkoutsScreenProps {
   } | null;
 }
 
-const HUB_ORANGE_GRADIENT = ["#FF853D", "#FF6F22", "#E05612"] as const;
-const HUB_BLUE_GRADIENT = ["#6B76F6", "#4758F0", "#3A48D6"] as const;
+const HUB_ORANGE_GRADIENT = ["#FF9A55", "#FF6F22", "#E05612"] as const;
+const HUB_BLUE_GRADIENT = ["#7B86FF", "#4758F0", "#3A48D6"] as const;
+const HUB_ORANGE_LEDGE = "#B8440E";
+const HUB_BLUE_LEDGE = "#2E3AB8";
 
 function hubGradientColors(theme: ReturnType<typeof getTheme>): readonly [string, string, string] {
   return theme.mode === "dark" ? HUB_ORANGE_GRADIENT : HUB_BLUE_GRADIENT;
+}
+
+function hubLedgeColor(theme: ReturnType<typeof getTheme>): string {
+  return theme.mode === "dark" ? HUB_ORANGE_LEDGE : HUB_BLUE_LEDGE;
 }
 
 function isCoachingProgramWorkout(routine: SavedRoutinePreview): boolean {
@@ -1236,73 +1242,85 @@ function HubPrimaryActions({
 
   return (
     <View style={styles.hubPrimaryActions}>
-      <View style={styles.hubPrimaryCardShell}>
-        <Pressable
-          accessibilityLabel={primaryAccessibilityLabel}
-          accessibilityRole="button"
-          onPress={onPressPrimary}
-          style={({ pressed }) => [pressed ? styles.bentoPressed : null]}
+      <Pressable
+        accessibilityLabel={primaryAccessibilityLabel}
+        accessibilityRole="button"
+        onPress={onPressPrimary}
+        style={({ pressed }) => [
+          styles.hubPrimaryCardShell,
+          pressed ? styles.hubPrimaryCardShellPressed : null,
+        ]}
+      >
+        <View
+          pointerEvents="none"
+          style={[styles.hubPrimaryLedge, { backgroundColor: hubLedgeColor(theme) }]}
+        />
+        <LinearGradient
+          colors={[...hubGradientColors(theme)]}
+          end={{ x: 1, y: 1 }}
+          start={{ x: 0, y: 0 }}
+          style={[
+            styles.hubPrimaryGradient,
+            isFirstWorkoutActivation ? styles.hubPrimaryGradientCompact : null,
+          ]}
         >
           <LinearGradient
-            colors={[...hubGradientColors(theme)]}
-            end={{ x: 1, y: 1 }}
-            start={{ x: 0, y: 0 }}
+            colors={["rgba(255,255,255,0.28)", "rgba(255,255,255,0.06)", "transparent"]}
+            end={{ x: 0.5, y: 1 }}
+            pointerEvents="none"
+            start={{ x: 0.5, y: 0 }}
+            style={styles.hubPrimaryGloss}
+          />
+          <View
             style={[
-              styles.hubPrimaryGradient,
-              isFirstWorkoutActivation ? styles.hubPrimaryGradientCompact : null,
+              styles.hubPrimaryBody,
+              isFirstWorkoutActivation ? styles.hubPrimaryBodyCompact : null,
             ]}
           >
             <View
               style={[
-                styles.hubPrimaryBody,
-                isFirstWorkoutActivation ? styles.hubPrimaryBodyCompact : null,
+                styles.hubPrimaryIconWrap,
+                isFirstWorkoutActivation ? styles.hubPrimaryIconWrapCompact : null,
               ]}
             >
-              <View
+              <Ionicons
+                color="#FFFFFF"
+                name={primaryIcon}
+                size={isFirstWorkoutActivation ? 24 : 22}
+              />
+            </View>
+            <View
+              style={[
+                styles.hubPrimaryCopy,
+                isFirstWorkoutActivation ? styles.hubPrimaryCopyCompact : null,
+              ]}
+            >
+              {primaryEyebrow ? (
+                <Text style={styles.hubPrimaryEyebrow}>{primaryEyebrow}</Text>
+              ) : null}
+              <Text
+                numberOfLines={isFirstWorkoutActivation ? 1 : 2}
                 style={[
-                  styles.hubPrimaryIconWrap,
-                  isFirstWorkoutActivation ? styles.hubPrimaryIconWrapCompact : null,
+                  styles.hubPrimaryTitle,
+                  isFirstWorkoutActivation ? styles.hubPrimaryTitleCompact : null,
                 ]}
               >
-                <Ionicons
-                  color="#FFFFFF"
-                  name={primaryIcon}
-                  size={isFirstWorkoutActivation ? 24 : 22}
-                />
-              </View>
-              <View
-                style={[
-                  styles.hubPrimaryCopy,
-                  isFirstWorkoutActivation ? styles.hubPrimaryCopyCompact : null,
-                ]}
-              >
-                {primaryEyebrow ? (
-                  <Text style={styles.hubPrimaryEyebrow}>{primaryEyebrow}</Text>
-                ) : null}
+                {primaryTitle}
+              </Text>
+              {primarySubtitle ? (
                 <Text
-                  numberOfLines={isFirstWorkoutActivation ? 1 : 2}
+                  numberOfLines={2}
                   style={[
-                    styles.hubPrimaryTitle,
-                    isFirstWorkoutActivation ? styles.hubPrimaryTitleCompact : null,
+                    styles.hubPrimarySub,
+                    isFirstWorkoutActivation ? styles.hubPrimarySubCompact : null,
                   ]}
                 >
-                  {primaryTitle}
+                  {primarySubtitle}
                 </Text>
-                {primarySubtitle ? (
-                  <Text
-                    numberOfLines={2}
-                    style={[
-                      styles.hubPrimarySub,
-                      isFirstWorkoutActivation ? styles.hubPrimarySubCompact : null,
-                    ]}
-                  >
-                    {primarySubtitle}
-                  </Text>
-                ) : null}
-              </View>
+              ) : null}
             </View>
-          </LinearGradient>
-        </Pressable>
+          </View>
+        </LinearGradient>
         {onOpenOptions ? (
           <View
             pointerEvents="box-none"
@@ -1364,7 +1382,7 @@ function HubPrimaryActions({
             </View>
           </View>
         )}
-      </View>
+      </Pressable>
 
       {showAssignedByCoach && assignedByCoachName ? (
         <Text numberOfLines={1} style={styles.hubAssignedByInline} translate={false}>
@@ -2832,6 +2850,40 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     hubPrimaryCardShell: {
       position: "relative",
+      borderRadius: theme.radii.large,
+      marginBottom: 3,
+      ...Platform.select({
+        ios: {
+          shadowColor: theme.mode === "dark" ? BRAND_ORANGE : "#4758F0",
+          shadowOffset: { width: 0, height: 8 },
+          shadowOpacity: theme.mode === "dark" ? 0.45 : 0.32,
+          shadowRadius: 16,
+        },
+        android: {
+          elevation: 10,
+          shadowColor: theme.mode === "dark" ? BRAND_ORANGE : "#4758F0",
+        },
+        default: {},
+      }),
+    },
+    hubPrimaryCardShellPressed: {
+      transform: [{ translateY: 2 }],
+      ...Platform.select({
+        ios: {
+          shadowOffset: { width: 0, height: 3 },
+          shadowOpacity: theme.mode === "dark" ? 0.28 : 0.2,
+          shadowRadius: 8,
+        },
+        android: {
+          elevation: 4,
+        },
+        default: {},
+      }),
+    },
+    hubPrimaryLedge: {
+      ...StyleSheet.absoluteFillObject,
+      top: 4,
+      borderRadius: theme.radii.large,
     },
     hubPrimaryMenuButton: {
       alignItems: "center",
@@ -2868,6 +2920,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingBottom: 18,
       borderRadius: theme.radii.large,
       overflow: "hidden",
+      borderWidth: 1,
+      borderColor: "rgba(255, 255, 255, 0.22)",
+      borderBottomColor: "rgba(0, 0, 0, 0.18)",
     },
     hubPrimaryGradientCompact: {
       minHeight: 92,
@@ -2876,11 +2931,15 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingRight: 42,
       paddingBottom: 22,
     },
+    hubPrimaryGloss: {
+      ...StyleSheet.absoluteFillObject,
+    },
     hubPrimaryBody: {
       flexDirection: "row",
       alignItems: "center",
       gap: 14,
       paddingRight: 18,
+      zIndex: 1,
     },
     hubPrimaryBodyCompact: {
       gap: 16,
@@ -2892,7 +2951,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderRadius: 14,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: "rgba(255, 255, 255, 0.16)",
+      backgroundColor: "rgba(255, 255, 255, 0.18)",
+      borderWidth: 1,
+      borderColor: "rgba(255, 255, 255, 0.28)",
+      borderBottomColor: "rgba(0, 0, 0, 0.12)",
       flexShrink: 0,
     },
     hubPrimaryIconWrapCompact: {

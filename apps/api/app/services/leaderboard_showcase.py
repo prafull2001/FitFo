@@ -162,5 +162,22 @@ def apply_streak_showcase(
         adjusted_pinned = current_user_entry.model_copy(
             update={"rank": current_user_entry.rank + 1},
         )
+    elif (
+        adjusted_pinned is None
+        and viewer_id
+        and viewer_id != jacob_user_id
+        and not any(entry.user_id == viewer_id for entry in renumbered)
+    ):
+        # Inserting Jacob can slice the viewer out of the top-N list when they
+        # sat exactly at `limit`. Keep them as the pinned row so the rank banner
+        # does not flip to "not ranked".
+        dropped = next(
+            (entry for entry in others if entry.user_id == viewer_id),
+            None,
+        )
+        if dropped is not None:
+            adjusted_pinned = dropped.model_copy(
+                update={"rank": dropped.rank + 1},
+            )
 
     return [showcase, *renumbered], adjusted_pinned

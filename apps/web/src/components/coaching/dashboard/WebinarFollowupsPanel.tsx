@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Send } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { Plus, Send, UserPlus } from "lucide-react";
 
 import {
+  addWebinarCampaignRecipient,
   fetchWebinarCampaigns,
   fetchWebinarCampaignRecipients,
   retryWebinarCampaignFailed,
@@ -13,6 +14,15 @@ import {
 } from "@/lib/coachingApi";
 import { DASHBOARD } from "./dashboardTheme";
 import { OutreachDmModal, type OutreachDmTarget } from "./OutreachDmModal";
+
+function addRecipientErrorMessage(raw: string): string {
+  const code = raw.trim().toLowerCase();
+  if (code === "user_not_found") return "No FitFo account with that username.";
+  if (code === "invalid_username") return "Enter a valid FitFo username.";
+  if (code === "send_failed") return "Couldn't send the DM. Try again.";
+  if (code === "forbidden") return "You don't have access to this campaign.";
+  return raw || "Couldn't add that person.";
+}
 
 /**
  * Outreach — where coaches review structured campaign responses
@@ -29,6 +39,10 @@ export function WebinarFollowupsPanel() {
   const [retrying, setRetrying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dmTarget, setDmTarget] = useState<OutreachDmTarget | null>(null);
+  const [addUsername, setAddUsername] = useState("");
+  const [addAudience, setAddAudience] = useState<"attended" | "no_show">("attended");
+  const [adding, setAdding] = useState(false);
+  const [addNotice, setAddNotice] = useState<string | null>(null);
 
   const loadCampaigns = useCallback(async () => {
     setLoading(true);
@@ -87,6 +101,44 @@ export function WebinarFollowupsPanel() {
       setRetrying(false);
     }
   }, [selectedId, filter, loadCampaigns, loadRecipients]);
+
+  const handleAddByUsername = useCallback(
+    async (e: FormEvent) => {
+      e.preventDefault();
+      if (!selectedId || adding) return;
+      const username = addUsername.trim().replace(/^@+/, "");
+      if (!username) {
+        setAddNotice("Enter a FitFo username.");
+        return;
+      }
+      setAdding(true);
+      setAddNotice(null);
+      setError(null);
+      try {
+        const result = await addWebinarCampaignRecipient(selectedId, {
+          username,
+          audience: addAudience,
+        });
+        setAddUsername("");
+        setAddNotice(
+          result.already_sent
+            ? `@${username} is already on this campaign.`
+            : `DM sent to @${username}.`,
+        );
+        setCampaigns((prev) =>
+          prev.map((c) => (c.id === result.campaign.id ? result.campaign : c)),
+        );
+        await loadRecipients(selectedId, filter);
+      } catch (err) {
+        setAddNotice(
+          addRecipientErrorMessage(err instanceof Error ? err.message : "Couldn't add."),
+        );
+      } finally {
+        setAdding(false);
+      }
+    },
+    [addAudience, addUsername, adding, filter, loadRecipients, selectedId],
+  );
 
   if (loading) {
     return <div className="p-6 text-sm text-[#a1a1aa]">Loading outreach…</div>;
@@ -218,6 +270,67 @@ export function WebinarFollowupsPanel() {
               </button>
             ) : null}
           </div>
+
+          <form
+            onSubmit={(e) => void handleAddByUsername(e)}
+            className="flex flex-wrap items-end gap-2 border-b px-3 py-3"
+            style={{ borderColor: DASHBOARD.border, background: DASHBOARD.elevated }}
+          >
+            <div className="min-w-[180px] flex-1">
+              <label className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-[#71717a]">
+                <UserPlus size={12} /> Add by username
+              </label>
+              <div className="flex items-center gap-1.5 rounded-[9px] border px-2.5 py-1.5" style={{ borderColor: DASHBOARD.border, background: DASHBOARD.card }}>
+                <span className="text-[13px] text-[#71717a]">@</span>
+                <input
+                  value={addUsername}
+                  onChange={(e) => {
+                    setAddUsername(e.target.value.replace(/^@+/, ""));
+                    setAddNotice(null);
+                  }}
+                  placeholder="username"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  className="w-full bg-transparent text-[13px] text-[#f5f5f4] outline-none placeholder:text-[#52525b]"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-[#71717a]">
+                Segment
+              </label>
+              <select
+                value={addAudience}
+                onChange={(e) =>
+                  setAddAudience(e.target.value === "no_show" ? "no_show" : "attended")
+                }
+                className="rounded-[9px] border px-2.5 py-1.5 text-[13px] outline-none"
+                style={{
+                  borderColor: DASHBOARD.border,
+                  background: DASHBOARD.card,
+                  color: DASHBOARD.text,
+                }}
+              >
+                <option value="attended">Joined</option>
+                <option value="no_show">No-show</option>
+              </select>
+            </div>
+            <button
+              type="submit"
+              disabled={adding || !addUsername.trim()}
+              className="inline-flex h-[34px] items-center gap-1.5 rounded-[9px] px-3 text-[12px] font-bold disabled:opacity-50"
+              style={{ background: DASHBOARD.accent, color: "#000" }}
+            >
+              <Plus size={14} />
+              {adding ? "Sending…" : "Add & DM"}
+            </button>
+            {addNotice ? (
+              <p className="w-full text-[12px]" style={{ color: DASHBOARD.textSecondary }}>
+                {addNotice}
+              </p>
+            ) : null}
+          </form>
 
           {recipientsLoading ? (
             <div className="p-6 text-sm text-[#a1a1aa]">Loading…</div>
