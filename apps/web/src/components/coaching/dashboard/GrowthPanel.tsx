@@ -78,7 +78,7 @@ function soloPaymentOnHold(l: CohortLead): boolean {
 
 function billingMeta(l: CohortLead): { label: string; bg: string; color: string } {
   if (l.launch_paid_at) {
-    return { label: "Paid", bg: DASHBOARD.greenBg, color: DASHBOARD.green };
+    return { label: "Charged", bg: DASHBOARD.greenBg, color: DASHBOARD.green };
   }
   // Solo: On hold only when hold subscription AND card_saved_at are both present.
   if (l.kind === "presale") {
@@ -144,23 +144,29 @@ function formatChargeDate(iso: string | null | undefined): string | null {
   return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
+/** Always surface charged vs not + the relevant date for Growth billing. */
 function billingDateLine(
   lead: CohortLead,
   launchAt: string | null | undefined,
-): string | null {
+): string {
   if (lead.launch_paid_at) {
     const paid = formatChargeDate(lead.launch_paid_at);
-    return paid ? `Charged ${paid}` : "Charged";
+    return paid ? `Charged ${paid}` : "Charged · date unknown";
   }
-  const onHold =
+  const hasCard =
     lead.kind === "presale"
-      ? soloPaymentOnHold(lead)
+      ? soloPaymentOnHold(lead) || leadHasCardOnFile(lead)
       : leadPaymentOnHold(lead) || leadHasCardOnFile(lead);
-  if (onHold) {
+  if (hasCard) {
     const when = formatChargeDate(launchAt);
-    return when ? `Charges ${when}` : "Charge date unset";
+    return when ? `Not charged · due ${when}` : "Not charged · no charge date";
   }
-  return null;
+  return "Not charged";
+}
+
+function joinedDateLine(lead: CohortLead): string | null {
+  const when = formatChargeDate(lead.created_at);
+  return when ? `Joined ${when}` : null;
 }
 
 function leadUnpaidWithCard(l: CohortLead): boolean {
@@ -671,6 +677,7 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
             const status = leadStatus(lead);
             const billing = billingMeta(lead);
             const dateLine = billingDateLine(lead, launchAt);
+            const joinedLine = joinedDateLine(lead);
             const phone = lead.phone?.trim();
             const canCharge = leadUnpaidWithCard(lead);
             const rowCharging = chargingLeadId === lead.id;
@@ -713,6 +720,7 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
                     </p>
                     <p className="truncate text-[11.5px]" style={{ color: DASHBOARD.textFaint }}>
                       {phone || "-"}
+                      {joinedLine ? ` · ${joinedLine}` : ""}
                     </p>
                     {quizSummary ? (
                       <p className="mt-0.5 truncate text-[11px]" style={{ color: DASHBOARD.textMuted }}>
@@ -728,11 +736,14 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
                   >
                     {billing.label}
                   </span>
-                  {dateLine ? (
-                    <p className="mt-1 truncate text-[11px]" style={{ color: DASHBOARD.textFaint }}>
-                      {dateLine}
-                    </p>
-                  ) : null}
+                  <p
+                    className="mt-1 truncate text-[11px]"
+                    style={{
+                      color: lead.launch_paid_at ? DASHBOARD.green : DASHBOARD.textFaint,
+                    }}
+                  >
+                    {dateLine}
+                  </p>
                 </div>
                 <div className="min-w-0">
                   {quizGoal ? (
