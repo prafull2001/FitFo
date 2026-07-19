@@ -976,10 +976,12 @@ export function regeneratePlanReview(
   jobId: string,
   overrides?: Record<string, unknown>,
 ): Promise<PlanReviewDetail> {
+  const idempotencyKey = `regen-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   return coachRequest<PlanReviewDetail>(`/me/plan-reviews/${encodeURIComponent(jobId)}/regenerate`, {
     method: "POST",
     token,
     body: overrides ?? {},
+    headers: { "Idempotency-Key": idempotencyKey },
   });
 }
 

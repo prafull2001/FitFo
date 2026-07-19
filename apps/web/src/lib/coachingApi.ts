@@ -4585,11 +4585,16 @@ export function regeneratePlanReview(
   jobId: string,
   overrides?: Record<string, unknown>,
 ): Promise<PlanReviewDetail> {
+  const idempotencyKey =
+    typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : `regen-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   return request<PlanReviewDetail>(`/me/plan-reviews/${encodeURIComponent(jobId)}/regenerate`, {
     auth: "coach",
     method: "POST",
     body: overrides ? { overrides } : {},
     timeoutMs: AI_REQUEST_TIMEOUT_MS,
+    headers: { "Idempotency-Key": idempotencyKey },
   });
 }
 

@@ -2238,7 +2238,11 @@ async def generate_program(
             relationship_id_for_client,
         )
 
-        key = (idempotency_key or "").strip() or f"generate-v2-{body.client_id}-{coach['id']}"
+        # Fallback must be unique per attempt: generation is nondeterministic,
+        # so a static key + changed fingerprint would 409 every retry.
+        import uuid
+
+        key = (idempotency_key or "").strip() or f"generate-v2-{body.client_id}-{uuid.uuid4().hex}"
         try:
             result = regenerate_client_program_v2(
                 RegenerateClientProgramV2Command(
@@ -3058,7 +3062,11 @@ def regenerate_plan_review(
             client_id = str(review.get("client_id") or "")
             if not client_id:
                 raise HTTPException(status_code=400, detail="plan review missing client_id")
-            key = (idempotency_key or "").strip() or f"plan-review-v2-{job_id}"
+            # Fallback must be unique per attempt: generation is nondeterministic,
+            # so a static key + changed fingerprint would 409 every retry.
+            import uuid
+
+            key = (idempotency_key or "").strip() or f"plan-review-v2-{job_id}-{uuid.uuid4().hex}"
             result = regenerate_client_program_v2(
                 RegenerateClientProgramV2Command(
                     client_id=client_id,
