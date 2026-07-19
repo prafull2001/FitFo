@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { normalizeViewParam, viewToSearchParam, type DashboardView } from "./viewKeys";
+import {
+  buildDashboardSearch,
+  normalizeViewParam,
+  readDashboardLocation,
+  viewToSearchParam,
+  type DashboardView,
+} from "./viewKeys";
 
 describe("viewKeys", () => {
   it("maps legacy and new query params to DashboardView", () => {
@@ -33,5 +39,32 @@ describe("viewKeys", () => {
     for (const v of views) {
       expect(viewToSearchParam(v)).toBe(v);
     }
+  });
+
+  it("round-trips dashboard locations for browser history", () => {
+    const qs = buildDashboardSearch({
+      view: "clients",
+      clientId: "c1",
+      tab: "plan",
+    });
+    expect(qs).toBe("view=clients&client_id=c1&tab=plan");
+    expect(readDashboardLocation(`?${qs}`)).toEqual({
+      view: "clients",
+      clientId: "c1",
+      tab: "plan",
+      reviewClientId: null,
+    });
+
+    const plansQs = buildDashboardSearch({
+      view: "plans",
+      reviewClientId: "c2",
+    });
+    expect(plansQs).toBe("view=plans&review_client_id=c2");
+    expect(readDashboardLocation(`?${plansQs}`)).toEqual({
+      view: "plans",
+      clientId: null,
+      tab: "overview",
+      reviewClientId: "c2",
+    });
   });
 });

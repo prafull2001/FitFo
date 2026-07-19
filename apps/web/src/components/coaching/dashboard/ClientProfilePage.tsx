@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   Camera,
   ChevronLeft,
@@ -188,16 +195,30 @@ export function ClientProfilePage({
     setTab(initialTab);
   }, [client.id, initialTab]);
 
-  // Keep the `tab` query param in sync with in-app tab navigation so a
-  // refreshed or shared URL lands back on the same profile tab.
+  // Keep the `tab` (+ client_id) query params in sync. First paint replaces;
+  // later tab switches push so Chrome Back moves between profile tabs.
+  const tabHistoryReadyRef = useRef(false);
+  useEffect(() => {
+    tabHistoryReadyRef.current = false;
+  }, [client.id]);
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
-    if (params.get("tab") === tab) return;
+    params.set("view", params.get("view") || "clients");
+    params.set("client_id", client.id);
+    if (params.get("tab") === tab && params.get("client_id") === client.id) {
+      tabHistoryReadyRef.current = true;
+      return;
+    }
     params.set("tab", tab);
     const next = `${window.location.pathname}?${params.toString()}${window.location.hash}`;
-    window.history.replaceState(null, "", next);
-  }, [tab]);
+    if (!tabHistoryReadyRef.current) {
+      tabHistoryReadyRef.current = true;
+      window.history.replaceState({ fitfoDashboard: true }, "", next);
+      return;
+    }
+    window.history.pushState({ fitfoDashboard: true }, "", next);
+  }, [tab, client.id]);
 
   const reload = useCallback(() => {
     fetchClientDeepDive(client.id)

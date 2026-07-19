@@ -82,9 +82,8 @@ import { nextAction } from "./dashboard/clientCells";
 import type { AttentionItem } from "./dashboard/attention";
 import { buildNavSections } from "./dashboard/navConfig";
 import {
-  normalizeProfileTabParam,
-  normalizeViewParam,
-  viewToSearchParam,
+  readDashboardLocation,
+  writeDashboardLocation,
   type ClientProfileTab,
   type DashboardView,
 } from "./dashboard/viewKeys";
@@ -236,9 +235,15 @@ export function CoachDashboard() {
   const [messageHighlightId, setMessageHighlightId] = useState<string | null>(null);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [profileInitialTab, setProfileInitialTab] = useState<ClientProfileTab>("overview");
+  /** Skip URL writes while applying browser Back/Forward. */
+  const applyingHistoryRef = useRef(false);
 
   const openClientProfile = useCallback(
-    async (clientId: string, tab: ClientProfileTab = "overview") => {
+    async (
+      clientId: string,
+      tab: ClientProfileTab = "overview",
+      history: "push" | "replace" | "none" = "push",
+    ) => {
       let match = overview?.clients.find((c) => c.id === clientId) ?? null;
       if (!match) {
         try {
@@ -262,7 +267,13 @@ export function CoachDashboard() {
       setProfileInitialTab(tab);
       setSelectedLead(null);
       setSelected(match);
-      setView("today");
+      setView("clients");
+      if (history !== "none" && !applyingHistoryRef.current) {
+        writeDashboardLocation(
+          { view: "clients", clientId: match.id, tab },
+          history,
+        );
+      }
       return true;
     },
     [overview?.clients],
@@ -276,6 +287,9 @@ export function CoachDashboard() {
     setProfileInitialTab("overview");
     setProgramReviewClientId(id);
     setView("plans");
+    if (!applyingHistoryRef.current) {
+      writeDashboardLocation({ view: "plans", reviewClientId: id }, "push");
+    }
   }, []);
 
   const load = useCallback(async (mode: "initial" | "refresh" = "initial") => {
@@ -523,36 +537,67 @@ export function CoachDashboard() {
   const [deepLinkResolved, setDeepLinkResolved] = useState(false);
   useEffect(() => {
     if (!overview || deepLinkResolved || typeof window === "undefined") return;
-    const params = new URLSearchParams(window.location.search);
-    const viewParam = params.get("view")?.trim() ?? null;
-    const reviewClientId = params.get("review_client_id")?.trim();
-    const normalizedView = normalizeViewParam(viewParam);
-    if (normalizedView) {
+    const loc = readDashboardLocation();
+    if (loc.clientId) {
+      void openClientProfile(loc.clientId, loc.tab ?? "overview", "none");
+    } else {
       setSelected(null);
       setSelectedLead(null);
-      setView(normalizedView);
-      if (normalizedView === "plans" && reviewClientId) {
-        setProgramReviewClientId(reviewClientId);
+      setView(loc.view);
+      if (loc.view === "plans" && loc.reviewClientId) {
+        setProgramReviewClientId(loc.reviewClientId);
       }
-    }
-    const clientId = params.get("client_id")?.trim();
-    if (clientId) {
-      void openClientProfile(clientId, normalizeProfileTabParam(params.get("tab")));
+      // Normalize aliases (messages→inbox, etc.) without adding a history entry.
+      writeDashboardLocation(
+        {
+          view: loc.view,
+          reviewClientId: loc.view === "plans" ? loc.reviewClientId : null,
+        },
+        "replace",
+      );
     }
     setDeepLinkResolved(true);
   }, [overview, deepLinkResolved, openClientProfile]);
 
-  // Keep the `view` query param in sync with in-app navigation (dual aliases
-  // are accepted on read; we always write the canonical new key).
+  // Browser Back / Forward — restore dashboard location from the URL instead
+  // of leaving the coach app entirely.
   useEffect(() => {
     if (!deepLinkResolved || typeof window === "undefined") return;
-    const params = new URLSearchParams(window.location.search);
-    const canonical = viewToSearchParam(view);
-    if (params.get("view") === canonical) return;
-    params.set("view", canonical);
-    const next = `${window.location.pathname}?${params.toString()}${window.location.hash}`;
-    window.history.replaceState(null, "", next);
-  }, [view, deepLinkResolved]);
+
+    const onPopState = () => {
+      const loc = readDashboardLocation();
+      applyingHistoryRef.current = true;
+      void (async () => {
+        try {
+          if (loc.clientId) {
+            setProgramReviewClientId(null);
+            setProgramClientId(null);
+            setMessageClientId(null);
+            await openClientProfile(loc.clientId, loc.tab ?? "overview", "none");
+            return;
+          }
+          setSelected(null);
+          setSelectedLead(null);
+          setProfileInitialTab("overview");
+          setProgramClientId(null);
+          setMessageClientId(null);
+          setMessageRoomId(null);
+          setMessageHighlightId(null);
+          setView(loc.view);
+          setProgramReviewClientId(
+            loc.view === "plans" && loc.reviewClientId ? loc.reviewClientId : null,
+          );
+        } finally {
+          queueMicrotask(() => {
+            applyingHistoryRef.current = false;
+          });
+        }
+      })();
+    };
+
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [deepLinkResolved, openClientProfile]);
 
   const submitLogin = async (e: FormEvent) => {
     e.preventDefault();
@@ -592,6 +637,14 @@ export function CoachDashboard() {
   const openClient = useCallback((client: CohortClient) => {
     setSelectedLead(null);
     setSelected(client);
+    setProfileInitialTab("overview");
+    setView("clients");
+    if (!applyingHistoryRef.current) {
+      writeDashboardLocation(
+        { view: "clients", clientId: client.id, tab: "overview" },
+        "push",
+      );
+    }
   }, []);
 
   const markClientMessageRead = useCallback((clientId: string) => {
@@ -651,6 +704,9 @@ export function CoachDashboard() {
       setSelected(null);
       setSelectedLead(null);
       setView("inbox");
+      if (!applyingHistoryRef.current) {
+        writeDashboardLocation({ view: "inbox" }, "push");
+      }
     },
     [markClientMessageRead],
   );
@@ -665,6 +721,35 @@ export function CoachDashboard() {
     setSelected(null);
     setSelectedLead(null);
     setView("plans");
+    if (!applyingHistoryRef.current) {
+      writeDashboardLocation({ view: "plans", reviewClientId: id }, "push");
+    }
+  }, []);
+
+  const navigateDashboard = useCallback((next: DashboardView) => {
+    setSelected(null);
+    setSelectedLead(null);
+    setProfileInitialTab("overview");
+    setDrawerClient(null);
+    setProgramClientId(null);
+    setProgramReviewClientId(null);
+    setMessageClientId(null);
+    setMessageRoomId(null);
+    setMessageHighlightId(null);
+    setView(next);
+    if (!applyingHistoryRef.current) {
+      writeDashboardLocation({ view: next }, "push");
+    }
+  }, []);
+
+  const leaveClientProfile = useCallback(() => {
+    setSelected(null);
+    setSelectedLead(null);
+    setProfileInitialTab("overview");
+    setView("clients");
+    if (!applyingHistoryRef.current) {
+      writeDashboardLocation({ view: "clients" }, "push");
+    }
   }, []);
 
   // Route a client's suggested "next action" to the right surface, mirroring
@@ -688,10 +773,11 @@ export function CoachDashboard() {
     (item: AttentionItem) => {
       switch (item.actionKind) {
         case "review_plan":
-          setSelected(null);
-          setSelectedLead(null);
-          if (item.clientId) setProgramReviewClientId(item.clientId);
-          setView("plans");
+          if (item.clientId) {
+            openClientProgramEdit(item.clientId);
+          } else {
+            navigateDashboard("plans");
+          }
           return;
         case "reply_message":
         case "resolve_billing":
@@ -710,13 +796,19 @@ export function CoachDashboard() {
           return;
         }
         case "view_client":
-          setView("growth");
+          navigateDashboard("growth");
           return;
         default:
           return;
       }
     },
-    [openClient, openClientMessage, overview?.clients],
+    [
+      navigateDashboard,
+      openClient,
+      openClientMessage,
+      openClientProgramEdit,
+      overview?.clients,
+    ],
   );
 
   useEffect(() => {
@@ -753,48 +845,6 @@ export function CoachDashboard() {
       (overview?.clients ?? []).filter((c) => clientHealth(c).key === "at_risk").length,
     [overview?.clients],
   );
-
-  const navigateDashboard = useCallback((next: DashboardView) => {
-    setSelected(null);
-    setSelectedLead(null);
-    setProfileInitialTab("overview");
-    setDrawerClient(null);
-    setProgramClientId(null);
-    setProgramReviewClientId(null);
-    setView(next);
-    if (typeof window !== "undefined") {
-      const params = new URLSearchParams(window.location.search);
-      params.delete("client_id");
-      params.delete("tab");
-      params.delete("review_client_id");
-      params.set("view", viewToSearchParam(next));
-      const qs = params.toString();
-      window.history.replaceState(
-        null,
-        "",
-        `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`,
-      );
-    }
-  }, []);
-
-  const leaveClientProfile = useCallback(() => {
-    setSelected(null);
-    setSelectedLead(null);
-    setProfileInitialTab("overview");
-    setView("clients");
-    if (typeof window !== "undefined") {
-      const params = new URLSearchParams(window.location.search);
-      params.delete("client_id");
-      params.delete("tab");
-      params.set("view", viewToSearchParam("clients"));
-      const qs = params.toString();
-      window.history.replaceState(
-        null,
-        "",
-        `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`,
-      );
-    }
-  }, []);
 
   // ── Email + password gate ──────────────────────────────────────────────
   if (authPhase === "checking") {
@@ -900,21 +950,13 @@ export function CoachDashboard() {
     <NotificationsBell
       items={overview?.notifications ?? []}
       unread={overview?.notifications_unread ?? 0}
-      onViewClients={() => {
-        setSelected(null);
-        setSelectedLead(null);
-        setView("clients");
-      }}
+      onViewClients={() => navigateDashboard("clients")}
       onOpenMessage={openClientMessage}
       onOpenClient={(clientId, tab = "checkins") => {
         void openClientProfile(clientId, tab);
       }}
       onOpenPlanReview={openPlanReview}
-      onViewPrograms={() => {
-        setSelected(null);
-        setSelectedLead(null);
-        setView("plans");
-      }}
+      onViewPrograms={() => navigateDashboard("plans")}
     />
   );
 
@@ -1119,7 +1161,7 @@ export function CoachDashboard() {
               }}
               onOpenDrawer={(client) => setDrawerClient(client)}
               onAttentionAction={runAttentionAction}
-              onGoCalls={() => setView("calls")}
+              onGoCalls={() => navigateDashboard("calls")}
             />
           </div>
         ) : view === "clients" ? (

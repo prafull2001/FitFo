@@ -85,3 +85,58 @@ export function normalizeProfileTabParam(
   if (!raw) return "overview";
   return TAB_ALIASES[raw.trim().toLowerCase()] ?? "overview";
 }
+
+/** Serializable coach-dashboard location for browser history. */
+export type DashboardLocation = {
+  view: DashboardView;
+  clientId?: string | null;
+  tab?: ClientProfileTab | null;
+  reviewClientId?: string | null;
+};
+
+export function readDashboardLocation(
+  search: string = typeof window !== "undefined" ? window.location.search : "",
+): DashboardLocation {
+  const params = new URLSearchParams(search);
+  return {
+    view: normalizeViewParam(params.get("view")) ?? "today",
+    clientId: params.get("client_id")?.trim() || null,
+    tab: normalizeProfileTabParam(params.get("tab")),
+    reviewClientId: params.get("review_client_id")?.trim() || null,
+  };
+}
+
+export function buildDashboardSearch(loc: DashboardLocation): string {
+  const params = new URLSearchParams();
+  params.set("view", viewToSearchParam(loc.view));
+  const clientId = loc.clientId?.trim();
+  if (clientId) {
+    params.set("client_id", clientId);
+    params.set("tab", loc.tab ?? "overview");
+  }
+  const reviewClientId = loc.reviewClientId?.trim();
+  if (reviewClientId) {
+    params.set("review_client_id", reviewClientId);
+  }
+  return params.toString();
+}
+
+/**
+ * Write dashboard query params. Use `push` for in-app navigation so Chrome Back
+ * stays inside the dashboard; `replace` for silent sync / initial hydrate.
+ */
+export function writeDashboardLocation(
+  loc: DashboardLocation,
+  mode: "push" | "replace" = "push",
+): void {
+  if (typeof window === "undefined") return;
+  const qs = buildDashboardSearch(loc);
+  const next = `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`;
+  const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+  if (next === current) return;
+  if (mode === "push") {
+    window.history.pushState({ fitfoDashboard: true }, "", next);
+  } else {
+    window.history.replaceState({ fitfoDashboard: true }, "", next);
+  }
+}
