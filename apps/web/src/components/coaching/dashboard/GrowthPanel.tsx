@@ -20,6 +20,10 @@ import {
   leadHasCardOnFile,
   leadPaymentOnHold,
 } from "@/lib/coaching2on1Launch";
+import {
+  buildLeadIcpProfile,
+  formatPresaleAudienceQuizSummary,
+} from "@/lib/presaleAudienceQuiz";
 import { SITE_URL } from "@/lib/siteUrls";
 
 import { DiscountLinksPanel } from "./DiscountLinksPanel";
@@ -261,6 +265,10 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
   const leads = useMemo(
     () => [...(overview.leads ?? [])].sort(compareLeadsForGrowth),
     [overview.leads],
+  );
+  const icp = useMemo(
+    () => buildLeadIcpProfile(leads.map((l) => l.audience_quiz)),
+    [leads],
   );
   const coach = overview.coach;
   const coachName = (coach.brand_name as string) || (coach.name as string) || "your page";
@@ -581,6 +589,56 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
         ))}
       </div>
 
+      <div
+        className="mb-3.5 rounded-xl border px-4 py-3.5 sm:px-5"
+        style={{ borderColor: DASHBOARD.border, background: DASHBOARD.card }}
+      >
+        <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-2">
+          <div>
+            <p
+              className="text-[11px] font-bold uppercase tracking-[0.08em]"
+              style={{ color: DASHBOARD.textFaint }}
+            >
+              Your ICP
+            </p>
+            <p className="mt-1 text-[15px] font-bold tracking-[-0.01em]" style={{ color: DASHBOARD.text }}>
+              {icp.summary || "Not enough quiz answers yet"}
+            </p>
+          </div>
+          <p className="text-[12px]" style={{ color: DASHBOARD.textMuted }}>
+            {icp.sampleSize > 0
+              ? `From ${icp.sampleSize} coachee${icp.sampleSize === 1 ? "" : "s"} who took the quiz`
+              : "Quiz answers show up as people join your waitlist"}
+          </p>
+        </div>
+        {icp.sampleSize > 0 ? (
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {icp.breakdown.map((row) => (
+              <div
+                key={row.id}
+                className="rounded-lg px-3 py-2.5"
+                style={{ background: DASHBOARD.cardAlt }}
+              >
+                <p className="text-[11px]" style={{ color: DASHBOARD.textFaint }}>
+                  {row.label}
+                </p>
+                <p className="mt-0.5 truncate text-[13px] font-semibold" style={{ color: DASHBOARD.text }}>
+                  {row.top?.label || "-"}
+                </p>
+                {row.top ? (
+                  <p className="mt-0.5 text-[11px]" style={{ color: DASHBOARD.textMuted }}>
+                    {row.top.pct}% ({row.top.count})
+                    {row.runners[0]
+                      ? ` · ${row.runners[0].label} ${row.runners[0].pct}%`
+                      : ""}
+                  </p>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </div>
+
       <DiscountLinksPanel />
 
       <div className="overflow-hidden rounded-xl border" style={{ borderColor: DASHBOARD.border, background: DASHBOARD.cardAlt }}>
@@ -589,9 +647,9 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
             className="grid gap-3 px-5 py-[11px]"
             style={{ gridTemplateColumns: GRID, borderBottom: `1px solid ${DASHBOARD.border}`, background: DASHBOARD.cardDeep }}
           >
-            <HeaderCell label="Lead" />
+            <HeaderCell label="Coachee" />
             <HeaderCell label="Billing" />
-            <HeaderCell label="Last message" />
+            <HeaderCell label="ICP" />
             <HeaderCell label="Status" />
             <HeaderCell label="Action" alignRight />
           </div>
@@ -613,6 +671,10 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
               )?.url ?? null;
             const smsBody = buyNowSmsBody(lead.name, coachName, coachHandle, repairUrl);
             const sms = canLaunchSms(phone) ? launchSmsHref(phone, lead.name, smsBody) : null;
+            const quizSummary = formatPresaleAudienceQuizSummary(lead.audience_quiz);
+            const quizGoal = lead.audience_quiz?.goal
+              ? formatPresaleAudienceQuizSummary({ goal: lead.audience_quiz.goal })
+              : null;
             return (
               <div
                 key={lead.id}
@@ -639,6 +701,11 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
                     <p className="truncate text-[11.5px]" style={{ color: DASHBOARD.textFaint }}>
                       {phone || "-"}
                     </p>
+                    {quizSummary ? (
+                      <p className="mt-0.5 truncate text-[11px]" style={{ color: DASHBOARD.textMuted }}>
+                        {quizSummary}
+                      </p>
+                    ) : null}
                   </div>
                 </div>
                 <div className="min-w-0 justify-self-start">
@@ -654,9 +721,25 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
                     </p>
                   ) : null}
                 </div>
-                <span className="truncate text-[12.5px]" style={{ color: DASHBOARD.textMuted }}>
-                  {lead.last_inbound_text?.trim() || "-"}
-                </span>
+                <div className="min-w-0">
+                  {quizGoal ? (
+                    <span
+                      className="inline-flex h-[22px] max-w-full items-center truncate rounded-[6px] px-2.5 text-[11px] font-semibold"
+                      style={{ background: "rgba(255,90,20,0.12)", color: DASHBOARD.accentSoft }}
+                    >
+                      {quizGoal}
+                    </span>
+                  ) : (
+                    <span className="text-[12px]" style={{ color: DASHBOARD.textFaint }}>
+                      -
+                    </span>
+                  )}
+                  {lead.last_inbound_text?.trim() ? (
+                    <p className="mt-1 truncate text-[11px]" style={{ color: DASHBOARD.textFaint }}>
+                      {lead.last_inbound_text.trim()}
+                    </p>
+                  ) : null}
+                </div>
                 <span
                   className="inline-flex h-[22px] items-center justify-self-start rounded-[6px] px-2.5 text-[11px] font-bold"
                   style={{ background: status.bg, color: status.color }}

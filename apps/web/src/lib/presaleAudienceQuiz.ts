@@ -100,3 +100,80 @@ export function formatPresaleAudienceQuizRows(
     ];
   });
 }
+
+export type LeadIcpBreakdown = {
+  id: PresaleQuizQuestionId;
+  label: string;
+  top: { value: string; label: string; count: number; pct: number } | null;
+  runners: { value: string; label: string; count: number; pct: number }[];
+};
+
+export type LeadIcpProfile = {
+  sampleSize: number;
+  /** One-line “who they are” from the mode of each quiz question. */
+  summary: string | null;
+  breakdown: LeadIcpBreakdown[];
+};
+
+function topCounts(
+  tallies: Map<string, number>,
+  questionId: PresaleQuizQuestionId,
+  sampleSize: number,
+): { value: string; label: string; count: number; pct: number }[] {
+  return [...tallies.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([value, count]) => ({
+      value,
+      label: OPTION_LABELS[`${questionId}:${value}`] ?? value,
+      count,
+      pct: sampleSize > 0 ? Math.round((count / sampleSize) * 100) : 0,
+    }));
+}
+
+/**
+ * Aggregate storefront/quick-quiz answers across leads into a simple ICP snapshot
+ * for Growth (goal · training · experience · age).
+ */
+export function buildLeadIcpProfile(
+  quizzes: Array<PresaleAudienceQuizAnswers | null | undefined>,
+): LeadIcpProfile {
+  const tallies: Record<PresaleQuizQuestionId, Map<string, number>> = {
+    goal: new Map(),
+    frequency: new Map(),
+    experience: new Map(),
+    age: new Map(),
+  };
+  let sampleSize = 0;
+
+  for (const quiz of quizzes) {
+    if (!quiz) continue;
+    const hasAny = PRESALE_AUDIENCE_QUIZ.some((q) => Boolean(quiz[q.id]?.trim()));
+    if (!hasAny) continue;
+    sampleSize += 1;
+    for (const q of PRESALE_AUDIENCE_QUIZ) {
+      const value = quiz[q.id]?.trim();
+      if (!value) continue;
+      tallies[q.id].set(value, (tallies[q.id].get(value) ?? 0) + 1);
+    }
+  }
+
+  const breakdown: LeadIcpBreakdown[] = PRESALE_AUDIENCE_QUIZ.map((q) => {
+    const ranked = topCounts(tallies[q.id], q.id, sampleSize);
+    return {
+      id: q.id,
+      label: QUIZ_ROW_LABELS[q.id],
+      top: ranked[0] ?? null,
+      runners: ranked.slice(1, 3),
+    };
+  });
+
+  const summaryParts = breakdown
+    .map((row) => row.top?.label)
+    .filter((label): label is string => Boolean(label));
+
+  return {
+    sampleSize,
+    summary: summaryParts.length ? summaryParts.join(" · ") : null,
+    breakdown,
+  };
+}

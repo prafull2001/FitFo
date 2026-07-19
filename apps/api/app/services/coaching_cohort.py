@@ -718,6 +718,10 @@ def _merge_jacob_nuno_2on1_leads(
         "code_redeemed_at",
         "pipeline_status",
         "stripe_checkout_session_id",
+        "audience_quiz",
+        "last_inbound_text",
+        "last_inbound_at",
+        "texted_in_at",
     )
 
     for row in presale_rows:
