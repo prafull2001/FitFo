@@ -1086,6 +1086,11 @@ def ensure_client_for_coach(
 
 
 def get_me(profile_id: str, *, my_username: Optional[str] = None) -> Dict[str, Any]:
+    # Fuel and community chat may mint lightweight roster rows (FitFo Pro self-serve,
+    # community-only membership). Coaching tab membership requires paid access.
+    if not _profile_has_paid_coaching(profile_id):
+        return {"linked": False, "my_username": my_username}
+
     client = ensure_client_for_profile(profile_id)
     if not client:
         return {"linked": False, "my_username": my_username}

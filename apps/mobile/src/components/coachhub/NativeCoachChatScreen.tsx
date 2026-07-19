@@ -592,7 +592,6 @@ export function NativeCoachChatScreen({
           ) : null}
           <TextInput
             {...hiddenInputAccessoryProps()}
-            systemFont
             value={draft}
             onChangeText={setDraft}
             placeholder={allowUploads ? "Write a message or attach media…" : "Write a message…"}
@@ -816,7 +815,17 @@ function createStyles(mode: ThemeMode, bottomInset: number) {
       justifyContent: "center",
     },
     // No custom fontFamily — system font keeps emoji/Genmoji as real Unicode.
-    input: { flex: 1, maxHeight: 110, minHeight: 38, paddingTop: 9, paddingBottom: 8, color: c.textPrimary, fontSize: 15, lineHeight: 20 },
+    input: {
+      flex: 1,
+      maxHeight: 110,
+      minHeight: 38,
+      paddingTop: 9,
+      paddingBottom: 8,
+      color: c.textPrimary,
+      fontFamily: F.regular,
+      fontSize: 15,
+      lineHeight: 20,
+    },
     sendButton: { width: 38, height: 38, borderRadius: 15, alignItems: "center", justifyContent: "center", backgroundColor: c.primary },
     sendButtonDisabled: { backgroundColor: c.surfaceStrong },
     readOnlyBanner: {

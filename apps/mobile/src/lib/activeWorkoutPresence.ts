@@ -116,3 +116,65 @@ export function formatLiveExerciseDetail(entry: {
   }
   return null;
 }
+
+export function liveWorkoutCompletionRatio(entry: {
+  completed_set_count?: number;
+  total_set_count?: number;
+}): number {
+  const total = entry.total_set_count ?? 0;
+  const done = entry.completed_set_count ?? 0;
+  if (total <= 0) {
+    return -1;
+  }
+  return done / total;
+}
+
+/** Closest to finishing first — used by the Live leaderboard tab. */
+export function compareLiveLeaderboardByCompletion<
+  T extends {
+    user_id: string;
+    completed_set_count?: number;
+    total_set_count?: number;
+    elapsed_seconds?: number;
+  },
+>(a: T, b: T): number {
+  const ratioA = liveWorkoutCompletionRatio(a);
+  const ratioB = liveWorkoutCompletionRatio(b);
+  if (ratioA !== ratioB) {
+    return ratioB - ratioA;
+  }
+
+  const doneA = a.completed_set_count ?? 0;
+  const doneB = b.completed_set_count ?? 0;
+  if (doneA !== doneB) {
+    return doneB - doneA;
+  }
+
+  const remainA = Math.max(0, (a.total_set_count ?? 0) - doneA);
+  const remainB = Math.max(0, (b.total_set_count ?? 0) - doneB);
+  if (remainA !== remainB) {
+    return remainA - remainB;
+  }
+
+  const elapsedA = a.elapsed_seconds ?? 0;
+  const elapsedB = b.elapsed_seconds ?? 0;
+  if (elapsedA !== elapsedB) {
+    return elapsedA - elapsedB;
+  }
+
+  return String(a.user_id).localeCompare(String(b.user_id));
+}
+
+export function sortLiveLeaderboardEntries<
+  T extends {
+    rank: number;
+    user_id: string;
+    completed_set_count?: number;
+    total_set_count?: number;
+    elapsed_seconds?: number;
+  },
+>(entries: readonly T[]): T[] {
+  return [...entries]
+    .sort(compareLiveLeaderboardByCompletion)
+    .map((entry, index) => ({ ...entry, rank: index + 1 }));
+}

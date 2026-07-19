@@ -696,23 +696,24 @@ class ProfileIntakeSyncTests(unittest.TestCase):
         self.assertEqual(completed, "2026-06-01T00:00:00+00:00")
 
     def test_get_me_reports_profile_level_intake_completion(self):
-        with patch(
+        client_row = {
+            "id": "c-nuno",
+            "coach_id": "coach-nuno",
+            "name": "Member",
+            "status": "active",
+            "tier": None,
+            "intake_completed_at": None,
+        }
+        with patch.object(
+            coaching_client, "_profile_has_paid_coaching", return_value=True
+        ), patch.object(
+            coaching_client, "ensure_client_for_profile", return_value=client_row
+        ), patch(
             "app.services.coaching_client.get_client_by_profile",
             side_effect=[
+                client_row,
                 {
-                    "id": "c-nuno",
-                    "coach_id": "coach-nuno",
-                    "name": "Member",
-                    "status": "active",
-                    "tier": None,
-                    "intake_completed_at": None,
-                },
-                {
-                    "id": "c-nuno",
-                    "coach_id": "coach-nuno",
-                    "name": "Member",
-                    "status": "active",
-                    "tier": None,
+                    **client_row,
                     "intake_completed_at": "2026-06-01T00:00:00+00:00",
                 },
             ],
@@ -739,6 +740,18 @@ class ProfileIntakeSyncTests(unittest.TestCase):
 
         self.assertTrue(payload["linked"])
         self.assertEqual(payload["client"]["intake_completed_at"], "2026-06-01T00:00:00+00:00")
+
+    def test_get_me_unlinked_for_fitfo_pro_roster_without_entitlement(self):
+        with patch.object(
+            coaching_client, "_profile_has_paid_coaching", return_value=False
+        ), patch.object(
+            coaching_client, "ensure_client_for_profile"
+        ) as ensure_client:
+            payload = coaching_client.get_me("profile-1", my_username="arjun")
+
+        self.assertFalse(payload["linked"])
+        self.assertEqual(payload["my_username"], "arjun")
+        ensure_client.assert_not_called()
 
 
 if __name__ == "__main__":

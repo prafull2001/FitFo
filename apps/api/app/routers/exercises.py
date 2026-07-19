@@ -43,6 +43,13 @@ def _form_guide_is_empty(row: dict) -> bool:
     return all(_missing(row.get(field)) for field in _FORM_GUIDE_FIELDS)
 
 
+def _needs_form_guide_enrichment(row: dict) -> bool:
+    """Sparse rows with media but no steps still need written copy backfilled."""
+    if _form_guide_is_empty(row):
+        return True
+    return _missing(row.get("step_instructions"))
+
+
 def _copy_missing_form_guide_fields(row: dict, source: dict) -> None:
     for field in _FORM_GUIDE_FIELDS:
         if _missing(row.get(field)) and not _missing(source.get(field)):
@@ -58,7 +65,7 @@ def _mark_as_closest_demo(row: dict) -> dict:
 
 def _enrich_missing_form_guide(row: dict) -> dict:
     """Backfill written form-guide fields when media exists but copy is sparse."""
-    if not _form_guide_is_empty(row):
+    if not _needs_form_guide_enrichment(row):
         return row
 
     # Best-effort decoration: a resolver/DB failure must never 500 the request.

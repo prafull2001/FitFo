@@ -3,6 +3,7 @@ import {
   convertLoggedWeightString,
   convertWeightValue,
   formatLoggedWeightForUnit,
+  measurementSystemForWeightUnit,
   normalizeWeightUnit,
 } from "./measurementUnits";
 
@@ -30,5 +31,10 @@ describe("measurementUnits weight conversion", () => {
     expect(normalizeWeightUnit("lbs")).toBe("lb");
     expect(normalizeWeightUnit("pounds")).toBe("lb");
     expect(normalizeWeightUnit(undefined)).toBeUndefined();
+  });
+
+  it("maps weight units to measurement systems", () => {
+    expect(measurementSystemForWeightUnit("kg")).toBe("metric");
+    expect(measurementSystemForWeightUnit("lb")).toBe("imperial");
   });
 });

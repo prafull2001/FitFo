@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  formatSuggestedNextSetPreview,
   getSuggestedNextSet,
   hasMeaningfulSuggestedNextSet,
   resolveSuggestedNextSetForWorkoutSet,
@@ -107,6 +108,19 @@ describe("getSuggestedNextSet", () => {
       weightText: "42.5",
       repsText: "6",
     });
+  });
+});
+
+describe("formatSuggestedNextSetPreview", () => {
+  it("formats weight and reps for the rest overlay", () => {
+    const suggestion = getSuggestedNextSet({
+      exerciseName: "Cable Fly",
+      exerciseCategory: "isolation",
+      lastWeight: 30,
+      lastReps: 12,
+      unit: "lb",
+    });
+    expect(formatSuggestedNextSetPreview(suggestion)).toMatch(/^\d+ lb × \d+$/);
   });
 });
 

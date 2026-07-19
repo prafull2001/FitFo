@@ -161,6 +161,7 @@ import {
 } from "./src/lib/authStorage";
 import {
   hasCoachingPlanEntitlement,
+  isCoachingTabMember,
   resolveHubEntitlements,
 } from "./src/lib/coachHub";
 import {
@@ -495,7 +496,6 @@ import {
 } from "./src/lib/v2Migration";
 import { mergeProfilePreservingIdentity } from "./src/lib/profileMerge";
 import { ReferralScreen } from "./src/screens/ReferralScreen";
-import { CoachingScreen } from "./src/screens/CoachingScreen";
 import { CoachingTabScreen } from "./src/screens/CoachingTabScreen";
 import { PublicLiveBanner } from "./src/components/coachhub/PublicLiveBanner";
 import { PublicLivesScreen } from "./src/components/coachhub/PublicLivesScreen";
@@ -550,7 +550,7 @@ import {
   trackCommunity,
 } from "./src/lib/community";
 import { shareSessionWinsToCommunity } from "./src/lib/communityWins";
-import { refreshLeaderboardCaches, refreshStreakLeaderboard, getCachedLeaderboard } from "./src/hooks/useLeaderboard";
+import { refreshLeaderboardAfterWorkout, refreshLeaderboardCaches, refreshStreakLeaderboard, getCachedLeaderboard } from "./src/hooks/useLeaderboard";
 import { resolveCurrentUserStreakDays } from "./src/lib/currentUserStreak";
 import { refetchCoachingCoaches } from "./src/hooks/useCoachingCoaches";
 import { CreatorWorkoutsScreen } from "./src/screens/CreatorWorkoutsScreen";
@@ -790,6 +790,34 @@ function presentScheduleConflictAlert(
   InteractionManager.runAfterInteractions(() => {
     Alert.alert(title, message, buttons);
   });
+}
+
+function presentActiveWorkoutReplaceAlert(
+  workoutLabel: string,
+  onConfirm: () => void,
+  dismissCreateModal?: () => void,
+) {
+  const show = () => {
+    Alert.alert(
+      "End current workout?",
+      `Starting a new workout will end "${workoutLabel}". Sets you haven't finished won't be saved.`,
+      [
+        { text: "Keep going", style: "cancel" },
+        {
+          text: "End & start new",
+          style: "destructive",
+          onPress: onConfirm,
+        },
+      ],
+    );
+  };
+
+  if (dismissCreateModal) {
+    dismissCreateModal();
+    InteractionManager.runAfterInteractions(show);
+    return;
+  }
+  show();
 }
 
 function resolveAuthErrorMessage(
@@ -1264,6 +1292,7 @@ export default function App() {
   const freeAccessLockedRef = useRef(false);
   const activeSessionFirstSetLoggedRef = useRef(false);
   const activeSessionRef = useRef<ActiveSessionPreview | null>(null);
+  const discardActiveWorkoutRef = useRef<() => void>(() => {});
   const [isAddWorkoutVisible, setIsAddWorkoutVisible] = useState(false);
   const [isLogCardioVisible, setIsLogCardioVisible] = useState(false);
   // When the create modal is opened from the Library, every add method saves
@@ -1389,6 +1418,9 @@ export default function App() {
   );
   const hasCoachingHub = resolvedCoachingHubEntitlements.length > 0;
   const hasMemberCommunity = (coachingHubPayload?.communities?.length ?? 0) > 0;
+  const isCoachingMember = isCoachingTabMember(coachingMe, coachingHubPayload, {
+    hubLoading: coachingHubLoading,
+  });
   const isHubCommunityMember =
     Boolean(coachingMe?.linked) || hasCoachingHub || hasMemberCommunity;
   const hubMessageCoach = useMemo(() => {
@@ -1478,6 +1510,8 @@ export default function App() {
   }>({ visible: false, isCheckinPrompt: false });
   const [workoutTogetherVisible, setWorkoutTogetherVisible] = useState(false);
   const [addFriendsVisible, setAddFriendsVisible] = useState(false);
+  const [resumeWorkoutTogetherAfterFriends, setResumeWorkoutTogetherAfterFriends] =
+    useState(false);
   const [workoutTogetherRoutine, setWorkoutTogetherRoutine] =
     useState<SavedRoutinePreview | null>(null);
   const [isWorkoutTogetherSubmitting, setIsWorkoutTogetherSubmitting] =
@@ -4716,7 +4750,7 @@ export default function App() {
     [activationAnalyticsContext],
   );
 
-  const handleStartSession = useCallback(
+  const beginWorkoutSession = useCallback(
     (
       routine?: SavedRoutinePreview,
       source: WorkoutAnalyticsSource = workoutAnalyticsSourceRef.current,
@@ -4734,6 +4768,18 @@ export default function App() {
           sourceRoutine &&
             isStarterDemoWorkoutTitle(sourceRoutine.title, onboardingSex),
         );
+
+      if (
+        resolvedSource === "quick_start" ||
+        resolvedSource === "import" ||
+        resolvedSource === "manual"
+      ) {
+        setIsFirstWorkoutPromptVisible(false);
+        scheduleAddWorkoutCleanup();
+        if (currentUser?.id) {
+          void markFirstWorkoutPromptDismissed(currentUser.id);
+        }
+      }
 
       if (sourceRoutine?.workoutPlan) {
         setActiveSession(
@@ -4784,10 +4830,35 @@ export default function App() {
     },
     [
       activationAnalyticsContext,
+      currentUser?.id,
       latestImportedRoutine,
       onboardingSex,
       resetImportFlow,
+      scheduleAddWorkoutCleanup,
     ],
+  );
+
+  const handleStartSession = useCallback(
+    (
+      routine?: SavedRoutinePreview,
+      source: WorkoutAnalyticsSource = workoutAnalyticsSourceRef.current,
+    ) => {
+      const existing = activeSessionRef.current;
+      if (existing) {
+        const workoutLabel = existing.title?.trim() || "your current workout";
+        presentActiveWorkoutReplaceAlert(
+          workoutLabel,
+          () => {
+            discardActiveWorkoutRef.current();
+            beginWorkoutSession(routine, source);
+          },
+          isAddWorkoutVisible ? () => setIsAddWorkoutVisible(false) : undefined,
+        );
+        return;
+      }
+      beginWorkoutSession(routine, source);
+    },
+    [beginWorkoutSession, isAddWorkoutVisible],
   );
 
   /** Quick-start buttons open a read-only preview; Begin starts the session. */
@@ -6195,8 +6266,6 @@ export default function App() {
 
   const handleStartEmptyWorkout = useCallback(() => {
     setSubmitError(null);
-    setIsAddWorkoutVisible(false);
-    resetImportFlow();
 
     const plan = createEmptyCustomWorkoutPlan("Workout");
     const preview: SavedRoutinePreview = {
@@ -6210,7 +6279,7 @@ export default function App() {
 
     setOpenManualExercisePicker(true);
     handleStartSession(preview, "manual");
-  }, [handleStartSession, resetImportFlow]);
+  }, [handleStartSession]);
 
   // "Build for later": author a workout plan ahead of time WITHOUT starting a
   // live session (the restored "create in advance" flow). Saves an in-progress
@@ -6348,17 +6417,11 @@ export default function App() {
 
   const handleStartGeneratedTodayWorkout = useCallback(
     (workout: GeneratedQuickStartWorkout) => {
-      setIsAddWorkoutVisible(false);
-      setIsFirstWorkoutPromptVisible(false);
-      scheduleAddWorkoutCleanup();
-      if (currentUser?.id) {
-        void markFirstWorkoutPromptDismissed(currentUser.id);
-      }
       const preview = createTodayWorkoutRoutinePreview(workout);
       void recordGeneratedWorkoutSignature(currentUser?.id, workout.signature);
       handleStartSession(preview, "quick_start");
     },
-    [currentUser?.id, handleStartSession, scheduleAddWorkoutCleanup],
+    [currentUser?.id, handleStartSession],
   );
 
   const handleStartCommunityWorkout = useCallback(
@@ -6512,17 +6575,29 @@ export default function App() {
     );
   }, [completedWorkouts, handleStartGeneratedTodayWorkout]);
 
-  const handleStartNextFromCelebration = useCallback(() => {
+  const handleScheduleNextFromCelebration = useCallback(() => {
     if (!workoutCelebration?.nextWorkoutOffer) {
       return;
     }
-    const { preview, generated } = workoutCelebration.nextWorkoutOffer;
-    if (generated) {
-      void recordGeneratedWorkoutSignature(currentUser?.id, generated.signature);
-    }
-    setWorkoutCelebration(null);
-    handleStartSession(preview, "quick_start");
-  }, [currentUser?.id, handleStartSession, workoutCelebration?.nextWorkoutOffer]);
+    const preview = workoutCelebration.nextWorkoutOffer.preview;
+    scheduleNextFromCelebrationRef.current = true;
+    setScheduleAgainError(null);
+    setScheduleAgainTarget({
+      id: preview.id || `next-${Date.now()}`,
+      title: preview.title,
+      description: preview.description ?? null,
+      workoutId: preview.workoutId ?? null,
+      jobId: preview.jobId ?? null,
+      sourceUrl: preview.sourceUrl ?? null,
+      workoutPlan: preview.workoutPlan ?? null,
+      metaLeft: preview.metaLeft,
+      metaRight: preview.metaRight,
+      badgeLabel: preview.badgeLabel ?? null,
+      thumbnailUrl: preview.thumbnailUrl ?? null,
+      savedWorkoutId: preview.savedWorkoutId ?? null,
+      mode: "schedule",
+    });
+  }, [workoutCelebration?.nextWorkoutOffer]);
 
   const handleCelebrationDone = useCallback(() => {
     setWorkoutCelebration(null);
@@ -6917,6 +6992,9 @@ export default function App() {
             ...current.filter((record) => record.id !== optimisticId),
           ]),
         );
+        if (accessToken) {
+          refreshLeaderboardAfterWorkout(accessToken);
+        }
       }
 
       const remainingScheduled = scheduledWorkoutIdToComplete
@@ -7101,7 +7179,7 @@ export default function App() {
           durationSec,
           requestPermission: true,
         });
-        refreshLeaderboardCaches(accessToken);
+        refreshLeaderboardAfterWorkout(accessToken);
 
         const coachingCtx = session.coachingContext;
         // Prefer the explicit context set by the plan's "Start" button. When a
@@ -8820,6 +8898,10 @@ export default function App() {
     });
   }, [accessToken, activeSession, currentUser?.id]);
 
+  useEffect(() => {
+    discardActiveWorkoutRef.current = handleDiscardActiveWorkout;
+  }, [handleDiscardActiveWorkout]);
+
   const handleAppleWatchSessionChange = useCallback(
     (next: ActiveSessionPreview) => {
       activeSessionRef.current = next;
@@ -9289,15 +9371,17 @@ export default function App() {
 
   const openWorkoutTogetherSheet = useCallback(
     (routine?: SavedRoutinePreview | null) => {
-      if (!isPro) {
-        openUpgradePrompt("workout_together");
-        return;
-      }
       setWorkoutTogetherRoutine(routine ?? workoutPreviewRoutine ?? null);
       setWorkoutTogetherVisible(true);
     },
-    [isPro, openUpgradePrompt, workoutPreviewRoutine],
+    [workoutPreviewRoutine],
   );
+
+  const openAddFriendsFromWorkoutTogether = useCallback(() => {
+    setResumeWorkoutTogetherAfterFriends(true);
+    setWorkoutTogetherVisible(false);
+    setAddFriendsVisible(true);
+  }, []);
 
   const handleRemoveSavedWorkout = useCallback(
     (savedWorkoutId: string, options?: { afterConfirm?: () => void }) => {
@@ -9485,6 +9569,7 @@ export default function App() {
               : () => openWorkoutTogetherSheet(null)
           }
           workoutGroupId={activeSession.workoutGroupId ?? null}
+          hideRestCoachPromo={isHubCommunityMember}
         />
       );
     }
@@ -9878,8 +9963,6 @@ export default function App() {
         );
       }
 
-      const isCoachingMember =
-        Boolean(coachingMe?.linked) || hasCoachingHub || hasMemberCommunity;
       const coachingTabDataReady =
         coachingMeHydrated &&
         !coachingHubLoading &&
@@ -9900,7 +9983,39 @@ export default function App() {
           </View>
         );
       }
-      const hubEntitlement = resolvedCoachingHubEntitlements[0];
+
+      if (!isCoachingMember) {
+        return (
+          <View style={{ flex: 1 }}>
+            {accessToken && !coachingHubImmersive ? (
+              <View style={{ paddingHorizontal: 16, marginBottom: 8 }}>
+                <PublicLiveBanner
+                  accessToken={accessToken}
+                  themeMode={themeMode}
+                  onOpen={openPublicLives}
+                />
+              </View>
+            ) : null}
+            <CreatorWorkoutsScreen
+              onOpenCreator={setSelectedCreator}
+              onOpenWorkout={handleOpenSavedRoutine}
+              onStartSession={handleStartSessionWithPreview}
+              onClaimCode={handleClaimCoachingCode}
+              themeMode={themeMode}
+              userId={currentUser.id}
+              userAvatarUrl={currentUser.avatar_url ?? null}
+              userDisplayName={currentUser.full_name ?? null}
+              availableEquipment={currentUser.onboarding?.available_equipment ?? null}
+              variant="coaching"
+            />
+          </View>
+        );
+      }
+
+      const hubEntitlement =
+        resolvedCoachingHubEntitlements.find(
+          (ent) => !ent.id?.startsWith("community:"),
+        ) ?? resolvedCoachingHubEntitlements[0];
       const coachingTabMe: CoachingClientMe = coachingMe?.linked
         ? coachingMe
         : {
@@ -9918,117 +10033,39 @@ export default function App() {
                 : null),
           };
 
-      if (isCoachingMember) {
-        return (
-          <CoachingTabScreen
-            section={coachingSection}
-            onSectionChange={setCoachingSection}
-            me={coachingTabMe}
-            accessToken={accessToken ?? ""}
-            coachingLoading={coachingLoading}
-            onRefresh={refreshCoachingMe}
-            onCompleteWorkout={handleCompleteCoachingWorkout}
-            onViewWorkoutLogs={setViewingWorkoutLogsSessionId}
-            onStartCoachingWorkout={handleStartCoachingWorkout}
-            onScheduleCoachingProgramWeek={handleScheduleCoachingProgramWeek}
-            onSubmitIntake={handleSubmitCoachingIntake}
-            onOpenCoachProfile={(coach) => setSelectedCreator(coach)}
-            onCoachingImmersiveChange={setCoachingHubImmersive}
-            themeMode={themeMode}
-            userId={currentUser.id}
-            userEmail={currentUser.email ?? null}
-            onProfileEmailSaved={handleProfileEmailSaved}
-            userDisplayName={currentUser.full_name ?? null}
-            onboarding={currentUser.onboarding ?? null}
-            pendingCoachingChat={pendingCoachingChat}
-            onPendingCoachingChatHandled={() => setPendingCoachingChat(null)}
-            onOpenPublicLives={openPublicLives}
-            onSaveUsername={handleUpdateUsername}
-            username={currentUser.username ?? null}
-            usernameChangedAt={usernameChangedAt}
-            hub={coachingHubPayload}
-            hubLoading={coachingHubLoading}
-            onRefetchHub={refetchCoachingHub}
-            tabActive={tab === "coaching" && !isPagerSidePage}
-            onBackToWorkouts={() => handleSelectMainTab("saved")}
-          />
-        );
-      }
-
-      const shouldShowCoachingDiscovery =
-        !isPagerSidePage &&
-        (isCoachingDiscoveryVisible ||
-          (!isCoachingConnectionVisible && !coachingMe?.linked));
-
-      if (shouldShowCoachingDiscovery) {
-        return (
-          <View style={{ flex: 1 }}>
-            {accessToken && !coachingHubImmersive ? (
-              <View style={{ paddingHorizontal: 16, marginBottom: 8 }}>
-                <PublicLiveBanner
-                  accessToken={accessToken}
-                  themeMode={themeMode}
-                  onOpen={openPublicLives}
-                />
-              </View>
-            ) : null}
-            <CreatorWorkoutsScreen
-              onBack={
-                isCoachingDiscoveryVisible
-                  ? () => setIsCoachingDiscoveryVisible(false)
-                  : undefined
-              }
-              onOpenConnection={() => {
-                setIsCoachingDiscoveryVisible(false);
-                setIsCoachingConnectionVisible(true);
-              }}
-              onOpenCreator={setSelectedCreator}
-              onOpenWorkout={handleOpenSavedRoutine}
-              onStartSession={handleStartSessionWithPreview}
-              themeMode={themeMode}
-              userId={currentUser.id}
-              userAvatarUrl={currentUser.avatar_url ?? null}
-              userDisplayName={currentUser.full_name ?? null}
-              availableEquipment={currentUser.onboarding?.available_equipment ?? null}
-              variant="coaching"
-            />
-          </View>
-        );
-      }
-
       return (
-        <View style={{ flex: 1, paddingTop: screenTopInset }}>
-          {accessToken && !coachingHubImmersive ? (
-            <View style={{ paddingHorizontal: 16, marginBottom: 8 }}>
-              <PublicLiveBanner
-                accessToken={accessToken}
-                themeMode={themeMode}
-                onOpen={openPublicLives}
-              />
-            </View>
-          ) : null}
-          <CoachingScreen
-            me={coachingMe}
-            accessToken={accessToken}
-            loading={coachingLoading}
-            error={coachingError}
-            onRefresh={() => {
-              if (accessToken) void loadCoachingMe(accessToken);
-            }}
-            onCompleteWorkout={handleCompleteCoachingWorkout}
-            onViewWorkoutLogs={setViewingWorkoutLogsSessionId}
-            onSubmitIntake={handleSubmitCoachingIntake}
-            onClaimCode={handleClaimCoachingCode}
-            onOpenCreatorWorkouts={() => setIsCoachingDiscoveryVisible(true)}
-            onOpenCoachProfile={(coach) => setSelectedCreator(coach)}
-            onCoachingImmersiveChange={setCoachingHubImmersive}
-            onboarding={currentUser.onboarding ?? null}
-            themeMode={themeMode}
-            onSaveUsername={handleUpdateUsername}
-            username={currentUser.username ?? null}
-            usernameChangedAt={usernameChangedAt}
-          />
-        </View>
+        <CoachingTabScreen
+          section={coachingSection}
+          onSectionChange={setCoachingSection}
+          me={coachingTabMe}
+          accessToken={accessToken ?? ""}
+          coachingLoading={coachingLoading}
+          onRefresh={refreshCoachingMe}
+          onCompleteWorkout={handleCompleteCoachingWorkout}
+          onViewWorkoutLogs={setViewingWorkoutLogsSessionId}
+          onStartCoachingWorkout={handleStartCoachingWorkout}
+          onScheduleCoachingProgramWeek={handleScheduleCoachingProgramWeek}
+          onSubmitIntake={handleSubmitCoachingIntake}
+          onOpenCoachProfile={(coach) => setSelectedCreator(coach)}
+          onCoachingImmersiveChange={setCoachingHubImmersive}
+          themeMode={themeMode}
+          userId={currentUser.id}
+          userEmail={currentUser.email ?? null}
+          onProfileEmailSaved={handleProfileEmailSaved}
+          userDisplayName={currentUser.full_name ?? null}
+          onboarding={currentUser.onboarding ?? null}
+          pendingCoachingChat={pendingCoachingChat}
+          onPendingCoachingChatHandled={() => setPendingCoachingChat(null)}
+          onOpenPublicLives={openPublicLives}
+          onSaveUsername={handleUpdateUsername}
+          username={currentUser.username ?? null}
+          usernameChangedAt={usernameChangedAt}
+          hub={coachingHubPayload}
+          hubLoading={coachingHubLoading}
+          onRefetchHub={refetchCoachingHub}
+          tabActive={tab === "coaching" && !isPagerSidePage}
+          onBackToWorkouts={() => handleSelectMainTab("saved")}
+        />
       );
     }
 
@@ -10591,7 +10628,7 @@ export default function App() {
   // and creator subpages keep the global pill for navigation back to Workouts.
   const coachingMemberTabVisible =
     activeTab === "coaching" &&
-    (Boolean(coachingMe?.linked) || hasCoachingHub || hasMemberCommunity) &&
+    isCoachingMember &&
     !selectedCreator &&
     !isCoachingDiscoveryVisible &&
     !isCoachingConnectionVisible;
@@ -10944,6 +10981,7 @@ export default function App() {
                   <CommunityScreen
                     accessToken={accessToken}
                     themeMode={themeMode}
+                    viewerUserId={currentUser.id}
                     onClose={() => setIsCommunityVisible(false)}
                     onOpenPaywall={handleOpenCommunityUpgrade}
                     onStartWorkout={handleStartCommunityWorkout}
@@ -11074,7 +11112,7 @@ export default function App() {
                         ? undefined
                         : handleScheduleAgainFromCelebration
                     }
-                    onStartNextWorkout={handleStartNextFromCelebration}
+                    onScheduleNextWorkout={handleScheduleNextFromCelebration}
                     priorWorkouts={completedWorkouts.filter(
                       (record) => record.id !== workoutCelebration.workout.id,
                     )}
@@ -11660,10 +11698,11 @@ export default function App() {
           <WorkoutTogetherInviteSheet
             friends={friends}
             isSubmitting={isWorkoutTogetherSubmitting}
-            onAddFriends={() => setAddFriendsVisible(true)}
+            onAddFriends={openAddFriendsFromWorkoutTogether}
             onDismiss={() => {
               setWorkoutTogetherVisible(false);
               setWorkoutTogetherRoutine(null);
+              setResumeWorkoutTogetherAfterFriends(false);
             }}
             onInvite={handleInviteFriendsWorkoutTogether}
             themeMode={themeMode}
@@ -11687,6 +11726,10 @@ export default function App() {
               setAddFriendsVisible(false);
               refreshFriends();
               refreshFriendRequests();
+              if (resumeWorkoutTogetherAfterFriends) {
+                setResumeWorkoutTogetherAfterFriends(false);
+                setWorkoutTogetherVisible(true);
+              }
             }}
             onSendRequest={async (userId) => {
               await sendFriendRequestAction(userId);

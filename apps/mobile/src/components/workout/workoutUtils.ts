@@ -6,6 +6,7 @@ import {
   findPreviousSetCursorInWorkoutOrder,
 } from "../../lib/supersetUtils";
 import { isUnilateralExerciseName, sideLabel } from "../../lib/unilateral";
+import type { WeightUnit } from "../../lib/measurementUnits";
 import type {
   ActiveExercisePreview,
   ActiveSetPreview,
@@ -87,6 +88,69 @@ export function resolveExerciseViewCursor(
   }
 
   return { exerciseIndex, setIndex: exercise.sets.length - 1 };
+}
+
+/** Keep the same exercise/set selected after the strip is reordered. */
+export function remapCursorAfterExerciseReorder(
+  previousExercises: readonly ActiveExercisePreview[],
+  nextExercises: readonly ActiveExercisePreview[],
+  cursor: Cursor,
+): Cursor | null {
+  const exerciseId = previousExercises[cursor.exerciseIndex]?.id;
+  const setId =
+    previousExercises[cursor.exerciseIndex]?.sets[cursor.setIndex]?.id;
+  if (!exerciseId || !setId) {
+    return findCursor([...nextExercises]);
+  }
+
+  const exerciseIndex = nextExercises.findIndex(
+    (exercise) => exercise.id === exerciseId,
+  );
+  if (exerciseIndex < 0) {
+    return findCursor([...nextExercises]);
+  }
+
+  const setIndex = nextExercises[exerciseIndex]?.sets.findIndex(
+    (set) => set.id === setId,
+  );
+  if (setIndex == null || setIndex < 0) {
+    return findCursor([...nextExercises]);
+  }
+
+  return { exerciseIndex, setIndex };
+}
+
+/** Index after which new exercises should be inserted (current in-progress exercise). */
+export function resolveInsertAfterExerciseIndex(
+  exercises: readonly ActiveExercisePreview[],
+): number {
+  const progress = findCursor(exercises);
+  if (progress) {
+    return progress.exerciseIndex;
+  }
+  return Math.max(-1, exercises.length - 1);
+}
+
+export function insertExercisesAfterIndex(
+  exercises: readonly ActiveExercisePreview[],
+  additions: readonly ActiveExercisePreview[],
+  insertAfterIndex: number,
+): { exercises: ActiveExercisePreview[]; firstAddedIndex: number } {
+  if (!additions.length) {
+    return { exercises: [...exercises], firstAddedIndex: exercises.length };
+  }
+  const insertAt = Math.min(
+    Math.max(0, insertAfterIndex + 1),
+    exercises.length,
+  );
+  return {
+    exercises: [
+      ...exercises.slice(0, insertAt),
+      ...additions,
+      ...exercises.slice(insertAt),
+    ],
+    firstAddedIndex: insertAt,
+  };
 }
 
 export function applyExerciseJumpNavigation(
@@ -269,9 +333,28 @@ export function applyExerciseSwap(
   });
 }
 
+/** Last explicit set unit in the session, else profile default. */
+export function inferSessionWeightUnitFromExercises(
+  exercises: readonly ActiveExercisePreview[],
+  fallback: WeightUnit,
+): WeightUnit {
+  for (let exerciseIndex = exercises.length - 1; exerciseIndex >= 0; exerciseIndex -= 1) {
+    const sets = exercises[exerciseIndex]?.sets ?? [];
+    for (let setIndex = sets.length - 1; setIndex >= 0; setIndex -= 1) {
+      const unit = sets[setIndex]?.weightUnit;
+      if (unit === "kg" || unit === "lb") {
+        return unit;
+      }
+    }
+  }
+  return fallback;
+}
+
 export function createActiveExercisePreviewFromWorkoutExercise(
   exercise: WorkoutExercise,
+  options?: { defaultWeightUnit?: WeightUnit },
 ): ActiveExercisePreview {
+  const defaultWeightUnit = options?.defaultWeightUnit;
   const id = `ex-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   const setCount = Math.max(1, exercise.sets ?? 3);
   const targetDurationSec = exercise.duration_sec ?? null;
@@ -290,6 +373,7 @@ export function createActiveExercisePreviewFromWorkoutExercise(
     loggedReps: "",
     rir: "",
     completed: false,
+    ...(defaultWeightUnit ? { weightUnit: defaultWeightUnit } : {}),
     ...(side ? { side } : {}),
   });
   // Unilateral: pair a left + right row per working set so each limb logs alone.

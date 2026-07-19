@@ -14,6 +14,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { CommunityChatPanel } from "../components/CommunityChatPanel";
 import { Text } from "../components/LocalizedText";
+import { FriendActionButtons } from "../components/friends/FriendActionButtons";
+import { UserProfileSheet } from "../components/UserProfileSheet";
 import { useCoachingCoaches } from "../hooks/useCoachingCoaches";
 import {
   FitFoModal,
@@ -49,6 +51,7 @@ const COMMUNITY_TABS: { key: CommunityTab; name: string }[] = [
 interface CommunityScreenProps {
   accessToken: string | null;
   themeMode?: ThemeMode;
+  viewerUserId?: string | null;
   onClose: () => void;
   /** Route to the paid coaching upgrade (contextual CTAs). */
   onOpenPaywall?: () => void;
@@ -100,6 +103,7 @@ function compactCount(n: number): string {
 export function CommunityScreen({
   accessToken,
   themeMode = "dark",
+  viewerUserId = null,
   onClose,
   onOpenPaywall,
   onStartWorkout,
@@ -119,8 +123,17 @@ export function CommunityScreen({
   const [showGettingStarted, setShowGettingStarted] = useState(false);
 
   const [upgradeOpen, setUpgradeOpen] = useState(false);
+  const [profileUserId, setProfileUserId] = useState<string | null>(null);
 
   const didOpenTrack = useRef(false);
+
+  const openAuthorProfile = useCallback((author: CommunityPost["author"]) => {
+    const userId = author.profile_id?.trim();
+    if (!userId || (viewerUserId && userId === viewerUserId)) {
+      return;
+    }
+    setProfileUserId(userId);
+  }, [viewerUserId]);
 
   const loadFeed = useCallback(async () => {
     setFeedError(null);
@@ -210,11 +223,14 @@ export function CommunityScreen({
         post={item}
         theme={theme}
         styles={styles}
+        accessToken={accessToken}
+        viewerUserId={viewerUserId}
+        onOpenProfile={openAuthorProfile}
         onStartWorkout={onStartWorkout}
         isWinsFeed
       />
     ),
-    [onStartWorkout, styles, theme],
+    [accessToken, onStartWorkout, openAuthorProfile, styles, theme, viewerUserId],
   );
 
   const listHeader = useMemo(() => {
@@ -288,6 +304,9 @@ export function CommunityScreen({
               posts={topPrs}
               theme={theme}
               styles={styles}
+              accessToken={accessToken}
+              viewerUserId={viewerUserId}
+              onOpenProfile={openAuthorProfile}
               onStartWorkout={onStartWorkout}
             />
           ) : null}
@@ -336,6 +355,14 @@ export function CommunityScreen({
           onCheckout={startCheckout}
         />
       ) : null}
+
+      <UserProfileSheet
+        accessToken={accessToken}
+        onClose={() => setProfileUserId(null)}
+        themeMode={themeMode}
+        userId={profileUserId}
+        viewerUserId={viewerUserId}
+      />
     </View>
   );
 }
@@ -381,12 +408,18 @@ function PostCard({
   post,
   theme,
   styles,
+  accessToken,
+  viewerUserId = null,
+  onOpenProfile,
   onStartWorkout,
   isWinsFeed = false,
 }: {
   post: CommunityPost;
   theme: ReturnType<typeof getTheme>;
   styles: ReturnType<typeof createStyles>;
+  accessToken?: string | null;
+  viewerUserId?: string | null;
+  onOpenProfile?: (author: CommunityPost["author"]) => void;
   onStartWorkout?: (
     payload: CommunityWorkoutStartPayload,
   ) => void | Promise<void>;
@@ -427,6 +460,12 @@ function PostCard({
       ? Math.round(w.duration_min)
       : null;
   const prChip = resolvePrChip(post);
+  const authorUserId = post.author.profile_id?.trim() || null;
+  const canOpenProfile = Boolean(
+    authorUserId &&
+      onOpenProfile &&
+      (!viewerUserId || authorUserId !== viewerUserId),
+  );
   const stats = [
     durationMin != null
       ? { label: "Duration", value: `${durationMin}m` }
@@ -520,28 +559,52 @@ function PostCard({
   return (
     <View style={[styles.card, post.pinned && styles.cardPinned]}>
       <View style={styles.cardHead}>
-        <Avatar author={post.author} styles={styles} />
-        <View style={styles.cardHeadText}>
-          <View style={styles.nameRow}>
-            <Text style={styles.authorName} numberOfLines={1}>
-              {post.author.name}
-            </Text>
-            {post.author.verified ? (
-              <Ionicons
-                name="checkmark-circle"
-                size={13}
-                color={theme.colors.coachAccent}
-              />
+        <Pressable
+          accessibilityRole={canOpenProfile ? "button" : undefined}
+          accessibilityLabel={
+            canOpenProfile
+              ? `View ${post.author.name}'s profile`
+              : undefined
+          }
+          disabled={!canOpenProfile}
+          onPress={() => onOpenProfile?.(post.author)}
+          style={({ pressed }) => [
+            styles.cardHeadProfile,
+            pressed && canOpenProfile ? styles.pressed : null,
+          ]}
+        >
+          <Avatar author={post.author} styles={styles} />
+          <View style={styles.cardHeadText}>
+            <View style={styles.nameRow}>
+              <Text style={styles.authorName} numberOfLines={1}>
+                {post.author.name}
+              </Text>
+              {post.author.verified ? (
+                <Ionicons
+                  name="checkmark-circle"
+                  size={13}
+                  color={theme.colors.coachAccent}
+                />
+              ) : null}
+              <Text style={styles.metaDot}>·</Text>
+              <Text style={styles.metaTime}>{timeAgo(post.created_at)}</Text>
+            </View>
+            {post.author.handle ? (
+              <Text style={styles.metaHandle} numberOfLines={1}>
+                @{post.author.handle}
+              </Text>
             ) : null}
-            <Text style={styles.metaDot}>·</Text>
-            <Text style={styles.metaTime}>{timeAgo(post.created_at)}</Text>
           </View>
-          {post.author.handle ? (
-            <Text style={styles.metaHandle} numberOfLines={1}>
-              @{post.author.handle}
-            </Text>
-          ) : null}
-        </View>
+        </Pressable>
+        {authorUserId ? (
+          <FriendActionButtons
+            accessToken={accessToken ?? null}
+            compact
+            theme={theme}
+            userId={authorUserId}
+            viewerUserId={viewerUserId}
+          />
+        ) : null}
       </View>
 
       {post.status === "answered" ? (
@@ -599,11 +662,17 @@ function TopPrsSticky({
   posts,
   theme,
   styles,
+  accessToken,
+  viewerUserId = null,
+  onOpenProfile,
   onStartWorkout,
 }: {
   posts: CommunityPost[];
   theme: ReturnType<typeof getTheme>;
   styles: ReturnType<typeof createStyles>;
+  accessToken?: string | null;
+  viewerUserId?: string | null;
+  onOpenProfile?: (author: CommunityPost["author"]) => void;
   onStartWorkout?: (
     payload: CommunityWorkoutStartPayload,
   ) => void | Promise<void>;
@@ -621,6 +690,9 @@ function TopPrsSticky({
           post={post}
           theme={theme}
           styles={styles}
+          accessToken={accessToken}
+          viewerUserId={viewerUserId}
+          onOpenProfile={onOpenProfile}
           onStartWorkout={onStartWorkout}
         />
       ))}
@@ -633,12 +705,18 @@ function TopPrRow({
   post,
   theme,
   styles,
+  accessToken,
+  viewerUserId = null,
+  onOpenProfile,
   onStartWorkout,
 }: {
   rank: number;
   post: CommunityPost;
   theme: ReturnType<typeof getTheme>;
   styles: ReturnType<typeof createStyles>;
+  accessToken?: string | null;
+  viewerUserId?: string | null;
+  onOpenProfile?: (author: CommunityPost["author"]) => void;
   onStartWorkout?: (
     payload: CommunityWorkoutStartPayload,
   ) => void | Promise<void>;
@@ -649,6 +727,12 @@ function TopPrRow({
   const improvement = formatPrImprovement(post, { preferKg });
   const workoutId = (w?.completed_workout_id || "").trim() || null;
   const canStart = Boolean(w && onStartWorkout && workoutId);
+  const authorUserId = post.author.profile_id?.trim() || null;
+  const canOpenProfile = Boolean(
+    authorUserId &&
+      onOpenProfile &&
+      (!viewerUserId || authorUserId !== viewerUserId),
+  );
   const [starting, setStarting] = useState(false);
 
   const handleStart = () => {
@@ -662,45 +746,63 @@ function TopPrRow({
     ).finally(() => setStarting(false));
   };
 
-  const body = (
-    <>
-      <Text style={styles.topPrRank}>#{rank}</Text>
-      <Avatar author={post.author} styles={styles} compact />
-      <View style={styles.topPrTextCol}>
-        <Text style={styles.topPrName} numberOfLines={1}>
-          {post.author.name}
-          {improvement ? (
-            <Text style={styles.topPrDelta}> · {improvement}</Text>
-          ) : null}
-        </Text>
-        <Text style={styles.topPrLift} numberOfLines={1}>
-          {prText}
-        </Text>
-      </View>
-      {canStart ? (
-        starting ? (
-          <ActivityIndicator color={theme.colors.primary} size="small" />
-        ) : (
-          <Text style={styles.topPrTry}>Try it</Text>
-        )
-      ) : null}
-    </>
-  );
-
-  if (canStart) {
-    return (
+  return (
+    <View style={styles.topPrRow}>
       <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`Top PR #${rank}: ${post.author.name}, ${prText}`}
-        onPress={handleStart}
-        style={styles.topPrRow}
+        accessibilityRole={canOpenProfile ? "button" : undefined}
+        accessibilityLabel={
+          canOpenProfile
+            ? `View ${post.author.name}'s profile`
+            : `Top PR #${rank}: ${post.author.name}, ${prText}`
+        }
+        disabled={!canOpenProfile}
+        onPress={() => onOpenProfile?.(post.author)}
+        style={({ pressed }) => [
+          styles.topPrProfile,
+          pressed && canOpenProfile ? styles.pressed : null,
+        ]}
       >
-        {body}
+        <Text style={styles.topPrRank}>#{rank}</Text>
+        <Avatar author={post.author} styles={styles} compact />
+        <View style={styles.topPrTextCol}>
+          <Text style={styles.topPrName} numberOfLines={1}>
+            {post.author.name}
+            {improvement ? (
+              <Text style={styles.topPrDelta}> · {improvement}</Text>
+            ) : null}
+          </Text>
+          <Text style={styles.topPrLift} numberOfLines={1}>
+            {prText}
+          </Text>
+        </View>
       </Pressable>
-    );
-  }
-
-  return <View style={styles.topPrRow}>{body}</View>;
+      {authorUserId ? (
+        <FriendActionButtons
+          accessToken={accessToken ?? null}
+          compact
+          theme={theme}
+          userId={authorUserId}
+          viewerUserId={viewerUserId}
+        />
+      ) : null}
+      {canStart ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Try ${post.author.name}'s PR workout`}
+          disabled={starting}
+          onPress={handleStart}
+          hitSlop={8}
+          style={({ pressed }) => [pressed ? styles.pressed : null]}
+        >
+          {starting ? (
+            <ActivityIndicator color={theme.colors.primary} size="small" />
+          ) : (
+            <Text style={styles.topPrTry}>Try it</Text>
+          )}
+        </Pressable>
+      ) : null}
+    </View>
+  );
 }
 
 // ─── Getting started / guidelines ────────────────────────────────────────────
@@ -924,6 +1026,13 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingHorizontal: 16,
       paddingVertical: 8,
     },
+    topPrProfile: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+      minWidth: 0,
+    },
     topPrRank: {
       color: theme.colors.primary,
       fontFamily: F.bold,
@@ -970,7 +1079,18 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderLeftColor: theme.colors.primary,
       paddingLeft: 14,
     },
-    cardHead: { flexDirection: "row", alignItems: "center", gap: 11 },
+    cardHead: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 11,
+    },
+    cardHeadProfile: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 11,
+      minWidth: 0,
+    },
     avatar: { width: 38, height: 38, borderRadius: 19 },
     avatarFallback: {
       backgroundColor: theme.colors.surfaceStrong,
@@ -1055,6 +1175,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     workoutCardPressed: {
       opacity: 0.9,
+    },
+    pressed: {
+      opacity: 0.85,
     },
     workoutHead: {
       flexDirection: "row",

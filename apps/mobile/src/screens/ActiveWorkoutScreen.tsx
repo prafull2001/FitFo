@@ -65,11 +65,12 @@ import type {
   LiftLatestSetSnapshot,
   WorkoutExercise,
 } from "../types";
-import type { MeasurementUnitSystem } from "../lib/measurementUnits";
+import type { MeasurementUnitSystem, WeightUnit } from "../lib/measurementUnits";
 import {
   convertLoggedWeightString,
   formatMetricNumber,
   lbsToKg,
+  measurementSystemForWeightUnit,
   weightUnitForSystem,
 } from "../lib/measurementUnits";
 import type { WorkoutContext as ChatWorkoutContext } from "../lib/chat";
@@ -83,7 +84,11 @@ import {
   applyExerciseSwap,
   applySetNavigation,
   createActiveExercisePreviewFromWorkoutExercise,
+  inferSessionWeightUnitFromExercises,
+  insertExercisesAfterIndex,
+  remapCursorAfterExerciseReorder,
   resolveExerciseJumpCursor,
+  resolveInsertAfterExerciseIndex,
   resolveExerciseViewCursor,
   formatClock,
   computeVolume,
@@ -100,6 +105,8 @@ import {
 } from "../lib/coachSetRecommendation";
 import { matchCatalogExercise } from "../lib/exerciseSubstitutions";
 import {
+  formatSuggestedNextSetPreview,
+  hasMeaningfulSuggestedNextSet,
   resolveSuggestedNextSetForWorkoutSet,
   type SuggestedNextSet,
 } from "../lib/suggestedNextSet";
@@ -111,6 +118,10 @@ import WorkoutTopBar from "../components/workout/WorkoutTopBar";
 import { ExerciseMachineScanModal } from "../components/ExerciseMachineScanModal";
 import { ExerciseFormGuide } from "../components/workout/ExerciseFormGuide";
 import WorkoutRestOverlay from "../components/workout/WorkoutRestOverlay";
+import {
+  fetchRestCoachTip,
+  type RestCoachTipPayload,
+} from "../lib/restCoachTip";
 import {
   adjustRestEndAtMs,
   computeRestEndAtMs,
@@ -159,6 +170,8 @@ interface RestState {
   id: number;
   /** Next set/exercise pinned when rest starts so the overlay stays stable. */
   nextCursor: Cursor;
+  /** Exercise name at rest start — detects mid-rest swaps. */
+  nextExerciseNameAtRestStart: string;
 }
 
 interface ActiveWorkoutScreenProps {
@@ -229,6 +242,8 @@ interface ActiveWorkoutScreenProps {
   workoutGroupId?: string | null;
   /** Live Apple Watch heart rate mirrored into the active session UI. */
   watchHeartRateBpm?: number | null;
+  /** Hide coach tip promos on the rest overlay (existing community members). */
+  hideRestCoachPromo?: boolean;
 }
 
 // ─── Helper functions ─────────────────────────────────────────────────────────
@@ -335,6 +350,7 @@ export function ActiveWorkoutScreen({
   onInviteFriends,
   workoutGroupId = null,
   watchHeartRateBpm = null,
+  hideRestCoachPromo = false,
 }: ActiveWorkoutScreenProps) {
   const posthog = usePostHog();
   const insets = useSafeAreaInsets();
@@ -345,17 +361,23 @@ export function ActiveWorkoutScreen({
   // that strip here — otherwise the card's Log/Skip/Back buttons sit under the
   // gesture bar.
   const androidBottomInset = Platform.OS === "android" ? insets.bottom : 0;
-  const preferredWeightUnit: "lb" | "kg" = weightUnitForSystem(unitSystem);
+  const [sessionWeightUnit, setSessionWeightUnit] = useState<WeightUnit>(() =>
+    inferSessionWeightUnitFromExercises(
+      session.exercises,
+      weightUnitForSystem(unitSystem),
+    ),
+  );
 
   const handleWeightUnitSystemChange = useCallback(
     (next: MeasurementUnitSystem) => {
-      const prevUnit = preferredWeightUnit;
       const nextUnit = weightUnitForSystem(next);
-      if (prevUnit === nextUnit) {
+      if (nextUnit === sessionWeightUnit) {
+        onUnitSystemChange?.(next);
         return;
       }
 
       onUnitSystemChange?.(next);
+      setSessionWeightUnit(nextUnit);
 
       setExercises((prev) => {
         const nextExercises = deepCloneExercises(prev);
@@ -364,7 +386,7 @@ export function ActiveWorkoutScreen({
             if (set.completed || set.skipped) {
               continue;
             }
-            const fromUnit = set.weightUnit ?? prevUnit;
+            const fromUnit = set.weightUnit ?? sessionWeightUnit;
             if (String(set.loggedWeight).trim()) {
               set.loggedWeight = convertLoggedWeightString(
                 set.loggedWeight,
@@ -378,11 +400,14 @@ export function ActiveWorkoutScreen({
         return nextExercises;
       });
     },
-    [onUnitSystemChange, preferredWeightUnit],
+    [onUnitSystemChange, sessionWeightUnit],
   );
 
   // ── Core state ──────────────────────────────────────────────────────────────
-  const [formGuideExercise, setFormGuideExercise] = useState<string | null>(null);
+  const [formGuideTarget, setFormGuideTarget] = useState<{
+    name: string;
+    notes: string | null;
+  } | null>(null);
   const [exercises, setExercises] = useState<ActiveExercisePreview[]>(() =>
     deepCloneExercises(session.exercises),
   );
@@ -391,6 +416,7 @@ export function ActiveWorkoutScreen({
     promptUpgrade("exercise_limit");
   }, [promptUpgrade]);
   const [restState, setRestState] = useState<RestState | null>(null);
+  const [restCoachTip, setRestCoachTip] = useState<RestCoachTipPayload | null>(null);
   const [globalRestSeconds, setGlobalRestSeconds] = useState(
     DEFAULT_REST_BETWEEN_SETS_SEC,
   );
@@ -564,6 +590,51 @@ export function ActiveWorkoutScreen({
     onRestTimerChange?.(restState?.endAtMs ?? null);
   }, [onRestTimerChange, restState?.endAtMs]);
 
+  useEffect(() => {
+    if (!restState || hideRestCoachPromo) {
+      setRestCoachTip(null);
+      return;
+    }
+    let cancelled = false;
+    void fetchRestCoachTip({
+      profileId: userId,
+      restSeed: String(restState.id),
+    }).then((tip) => {
+      if (!cancelled) {
+        setRestCoachTip(tip);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [hideRestCoachPromo, restState?.id, userId]);
+
+  useEffect(() => {
+    if (!restCoachTip) {
+      return;
+    }
+    posthog.capture("rest_tip_viewed", {
+      coach_id: restCoachTip.coach.id,
+      coach_handle: restCoachTip.coach.handle,
+      tip_date: restCoachTip.date,
+      rest_seed: restState?.id ?? null,
+    });
+  }, [posthog, restCoachTip, restState?.id]);
+
+  const handleRestTipJoin = useCallback(() => {
+    if (!restCoachTip) {
+      return;
+    }
+    posthog.capture("rest_tip_cta_clicked", {
+      coach_id: restCoachTip.coach.id,
+      coach_handle: restCoachTip.coach.handle,
+      tip_date: restCoachTip.date,
+      checkout_url: restCoachTip.checkout_url,
+      rest_seed: restState?.id ?? null,
+    });
+    void Linking.openURL(restCoachTip.checkout_url).catch(() => undefined);
+  }, [posthog, restCoachTip, restState?.id]);
+
   // Watch-side ±15/skip commands update the parent session first; reconcile
   // that absolute deadline into the local overlay without restarting it.
   useEffect(() => {
@@ -586,12 +657,17 @@ export function ActiveWorkoutScreen({
         Math.max(1, computeRestRemainingSeconds(endAtMs, effectiveNow));
       const startedAt = deriveRestStartedAtMs(endAtMs, targetSeconds);
       restPeriodIdRef.current += 1;
+      const cursorForRest = current?.nextCursor ?? nextCursor;
+      const exerciseNameAtRest =
+        exercisesRef.current[cursorForRest.exerciseIndex]?.name ?? "";
       return {
         targetSeconds,
         startedAt,
         endAtMs,
         id: restPeriodIdRef.current,
-        nextCursor: current?.nextCursor ?? nextCursor,
+        nextCursor: cursorForRest,
+        nextExerciseNameAtRestStart:
+          current?.nextExerciseNameAtRestStart ?? exerciseNameAtRest,
       };
     });
   }, [pausedAtWallMs, session.restEndAtMs]);
@@ -719,6 +795,8 @@ export function ActiveWorkoutScreen({
         endAtMs: computeRestEndAtMs(startedAt, exerciseRestSeconds),
         id: restPeriodIdRef.current,
         nextCursor,
+        nextExerciseNameAtRestStart:
+          nextExercises[nextCursor.exerciseIndex]?.name ?? "",
       });
     },
     [globalRestSeconds, pausedAtWallMs, resumeWorkoutClock],
@@ -826,7 +904,7 @@ export function ActiveWorkoutScreen({
         elapsed,
         isPaused,
         progress,
-        defaultWeightUnit: preferredWeightUnit,
+        defaultWeightUnit: sessionWeightUnit,
       }),
     [
       session,
@@ -835,7 +913,7 @@ export function ActiveWorkoutScreen({
       elapsed,
       isPaused,
       progress,
-      preferredWeightUnit,
+      sessionWeightUnit,
     ],
   );
 
@@ -855,28 +933,17 @@ export function ActiveWorkoutScreen({
   const handleToggleCurrentSetWeightUnit = useCallback(() => {
     if (!cursor) return;
     hapticSelection();
-    setExercises((prev) => {
-      const next = deepCloneExercises(prev);
-      const set = next[cursor.exerciseIndex].sets[cursor.setIndex];
-      const fromUnit = set.weightUnit ?? preferredWeightUnit;
-      const toUnit = fromUnit === "kg" ? "lb" : "kg";
-      if (String(set.loggedWeight).trim()) {
-        set.loggedWeight = convertLoggedWeightString(
-          set.loggedWeight,
-          fromUnit,
-          toUnit,
-        );
-      }
-      set.weightUnit = toUnit;
-      return next;
-    });
-  }, [cursor, preferredWeightUnit]);
+    const set = exercises[cursor.exerciseIndex]?.sets[cursor.setIndex];
+    const fromUnit = set?.weightUnit ?? sessionWeightUnit;
+    const toUnit: WeightUnit = fromUnit === "kg" ? "lb" : "kg";
+    handleWeightUnitSystemChange(measurementSystemForWeightUnit(toUnit));
+  }, [cursor, exercises, handleWeightUnitSystemChange, sessionWeightUnit]);
 
   const resolveSetSuggestion = useCallback(
     (
       exercise: ActiveExercisePreview,
       setIndex: number,
-      displayUnit: "lb" | "kg" = preferredWeightUnit,
+      displayUnit: "lb" | "kg" = sessionWeightUnit,
     ): SuggestedNextSet | null =>
       resolveSuggestedNextSetForWorkoutSet({
         exercise,
@@ -888,7 +955,7 @@ export function ActiveWorkoutScreen({
           null,
       }),
     [
-      preferredWeightUnit,
+      sessionWeightUnit,
       resolveHistoricalLiftSetSnapshot,
       session.workoutPlan?.workout_type,
     ],
@@ -915,8 +982,8 @@ export function ActiveWorkoutScreen({
         const currentSetUnit =
           cursor != null
             ? (exercises[cursor.exerciseIndex]?.sets[cursor.setIndex]
-                ?.weightUnit ?? preferredWeightUnit)
-            : preferredWeightUnit;
+                ?.weightUnit ?? sessionWeightUnit)
+            : sessionWeightUnit;
         const formatted = formatScannedWeightForDisplay(
           result.weight,
           result.unit,
@@ -935,7 +1002,7 @@ export function ActiveWorkoutScreen({
         );
       }
     },
-    [accessToken, cursor, exercises, preferredWeightUnit, updateCurrentSet],
+    [accessToken, cursor, exercises, sessionWeightUnit, updateCurrentSet],
   );
 
   const logCurrentSet = useCallback(() => {
@@ -961,12 +1028,12 @@ export function ActiveWorkoutScreen({
       set.loggedWeight = finalWeight;
       set.loggedReps = finalReps;
       if (String(finalWeight).trim()) {
-        set.weightUnit = set.weightUnit ?? preferredWeightUnit;
+        set.weightUnit = set.weightUnit ?? sessionWeightUnit;
       }
       set.completed = true;
 
       loggedSetLabel =
-        summarizeLoggedSet(set, preferredWeightUnit) ??
+        summarizeLoggedSet(set, sessionWeightUnit) ??
         `${exercise.name} set ${cursor.setIndex + 1}`;
       nextExercises = next;
       return next;
@@ -994,7 +1061,7 @@ export function ActiveWorkoutScreen({
       elapsed,
       isPaused,
       progress: nextProgress,
-      defaultWeightUnit: preferredWeightUnit,
+      defaultWeightUnit: sessionWeightUnit,
     });
 
     void requestCoachSetRecommendation({
@@ -1020,7 +1087,7 @@ export function ActiveWorkoutScreen({
     isPaused,
     onSetLogged,
     pausedAtWallMs,
-    preferredWeightUnit,
+    sessionWeightUnit,
     startRestAfterLoggedSet,
     session,
     setCoachMessages,
@@ -1055,6 +1122,7 @@ export function ActiveWorkoutScreen({
         loggedReps: "",
         rir: "",
         completed: false,
+        weightUnit: sessionWeightUnit,
       };
       if (unilateral) {
         // Add a full left + right pair so the per-side structure stays intact.
@@ -1083,7 +1151,7 @@ export function ActiveWorkoutScreen({
       }
       return next;
     });
-  }, [cursor]);
+  }, [cursor, sessionWeightUnit]);
 
   const removeLastSet = useCallback(() => {
     if (!cursor) return;
@@ -1151,6 +1219,20 @@ export function ActiveWorkoutScreen({
     [exercises],
   );
 
+  const handleExerciseReorder = useCallback((nextExercises: ActiveExercisePreview[]) => {
+    setViewCursor((view) => {
+      if (!view) {
+        return view;
+      }
+      return remapCursorAfterExerciseReorder(
+        exercisesRef.current,
+        nextExercises,
+        view,
+      );
+    });
+    setExercises(nextExercises);
+  }, []);
+
   const handleFinish = useCallback(
     (difficulty: string | null) => {
       const updatedSession: ActiveSessionPreview = {
@@ -1177,6 +1259,36 @@ export function ActiveWorkoutScreen({
   const restNextExerciseId = activeRestCursor
     ? exercises[activeRestCursor.exerciseIndex]?.id ?? null
     : null;
+  const restExerciseWasSwapped = Boolean(
+    restState &&
+      restExerciseName &&
+      restExerciseName !== restState.nextExerciseNameAtRestStart,
+  );
+  const restSuggestedNextSet = useMemo((): SuggestedNextSet | null => {
+    if (!activeRestCursor || restExerciseWasSwapped) {
+      return null;
+    }
+    const exercise = exercises[activeRestCursor.exerciseIndex];
+    if (!exercise) {
+      return null;
+    }
+    return resolveSetSuggestion(exercise, activeRestCursor.setIndex);
+  }, [
+    activeRestCursor,
+    exercises,
+    restExerciseWasSwapped,
+    resolveSetSuggestion,
+  ]);
+  const restNextDetailLabel = useMemo(() => {
+    if (restExerciseWasSwapped || !hasMeaningfulSuggestedNextSet(restSuggestedNextSet)) {
+      return restNextSetLabel;
+    }
+    return formatSuggestedNextSetPreview(restSuggestedNextSet) ?? restNextSetLabel;
+  }, [
+    restExerciseWasSwapped,
+    restNextSetLabel,
+    restSuggestedNextSet,
+  ]);
 
   // ── Rest completion notification (background / locked phone) ───────────────
   useEffect(() => {
@@ -1440,7 +1552,11 @@ export function ActiveWorkoutScreen({
       if (!canAddWorkoutExercise(count, isPro)) {
         break;
       }
-      additions.push(createActiveExercisePreviewFromWorkoutExercise(exercise));
+      additions.push(
+        createActiveExercisePreviewFromWorkoutExercise(exercise, {
+          defaultWeightUnit: sessionWeightUnit,
+        }),
+      );
       count += 1;
     }
     if (!additions.length) {
@@ -1448,20 +1564,29 @@ export function ActiveWorkoutScreen({
       return;
     }
     setExercises((prev) => {
-      const next = [...prev, ...additions];
-      const target = resolveExerciseJumpCursor(next, prev.length);
-      if (!target) {
-        return next;
+      const insertAfter = resolveInsertAfterExerciseIndex(prev);
+      const { exercises: next, firstAddedIndex } = insertExercisesAfterIndex(
+        prev,
+        additions,
+        insertAfter,
+      );
+      if (!findCursor(prev)) {
+        const target = resolveExerciseJumpCursor(next, firstAddedIndex);
+        if (!target) {
+          return next;
+        }
+        return applySetNavigation(next, target);
       }
-      return applySetNavigation(next, target);
+      return next;
     });
+    setViewCursor(null);
     setIsExercisePickerVisible(false);
     setRestState(null);
     setShowFinish(false);
     if (additions.length < incoming.length) {
       handleExerciseLimitReached();
     }
-  }, [exercises.length, handleExerciseLimitReached, isPro]);
+  }, [exercises.length, handleExerciseLimitReached, isPro, sessionWeightUnit]);
 
   const handleExercisePicked = useCallback((exercise: WorkoutExercise) => {
     handleExercisesPicked([exercise]);
@@ -1474,11 +1599,11 @@ export function ActiveWorkoutScreen({
 
   const plateCalculatorUnit = useMemo((): "lb" | "kg" => {
     if (!cursor) {
-      return preferredWeightUnit;
+      return sessionWeightUnit;
     }
     const set = exercises[cursor.exerciseIndex]?.sets[cursor.setIndex];
-    return set?.weightUnit ?? preferredWeightUnit;
-  }, [cursor, exercises, preferredWeightUnit]);
+    return set?.weightUnit ?? sessionWeightUnit;
+  }, [cursor, exercises, sessionWeightUnit]);
 
   const suggestedPlateTotalWeight = useMemo(() => {
     if (!cursor) {
@@ -1542,7 +1667,7 @@ export function ActiveWorkoutScreen({
             exercises={exercises}
             currentExerciseIndex={cursor?.exerciseIndex ?? exercises.length - 1}
             currentSetIndex={cursor?.setIndex ?? 0}
-            onReorder={setExercises}
+            onReorder={handleExerciseReorder}
             onSelectExercise={handleSelectExercise}
             onChangeExercise={handleChangeExerciseAtIndex}
             onRemoveExercise={handleRemoveExerciseAtIndex}
@@ -1567,7 +1692,7 @@ export function ActiveWorkoutScreen({
               .map((item, revIdx) => {
                 const stackIdx = stack.length - 1 - revIdx;
                 const isTop = stackIdx === 0;
-                const setDisplayUnit = item.set.weightUnit ?? preferredWeightUnit;
+                const setDisplayUnit = item.set.weightUnit ?? sessionWeightUnit;
                 const suggestedNextSet = resolveSetSuggestion(
                   item.exercise,
                   item.setIndex,
@@ -1583,7 +1708,7 @@ export function ActiveWorkoutScreen({
                 );
                 const previousWeightText = formatPreviousWeightText(
                   historicalSet,
-                  preferredWeightUnit,
+                  sessionWeightUnit,
                 );
                 const previousRepsText = formatPreviousRepsText(historicalSet);
                 return (
@@ -1607,7 +1732,7 @@ export function ActiveWorkoutScreen({
                       isTop
                         ? (v) => {
                             const currentUnit =
-                              item.set.weightUnit ?? preferredWeightUnit;
+                              item.set.weightUnit ?? sessionWeightUnit;
                             updateCurrentSet({
                               loggedWeight: v,
                               weightUnit: currentUnit,
@@ -1644,7 +1769,11 @@ export function ActiveWorkoutScreen({
                     }
                     onOpenFormGuide={
                       isTop
-                        ? () => setFormGuideExercise(item.exercise.name)
+                        ? () =>
+                            setFormGuideTarget({
+                              name: item.exercise.name,
+                              notes: item.exercise.notes,
+                            })
                         : () => {}
                     }
                     onToggleWeightUnit={
@@ -1668,7 +1797,7 @@ export function ActiveWorkoutScreen({
                     previousRepsText={previousRepsText}
                     personalRecordLabel={liftSummary?.personalRecordLabel ?? null}
                     suggestedNextSet={suggestedNextSet}
-                    weightUnit={preferredWeightUnit}
+                    weightUnit={sessionWeightUnit}
                   />
                 );
               })}
@@ -1692,7 +1821,11 @@ export function ActiveWorkoutScreen({
           endAtMs={restState.endAtMs}
           targetSeconds={restState.targetSeconds}
           exerciseName={restExerciseName}
-          nextSetLabel={restNextSetLabel}
+          nextSetLabel={restNextDetailLabel}
+          showRecommendedWeight={
+            !restExerciseWasSwapped &&
+            hasMeaningfulSuggestedNextSet(restSuggestedNextSet)
+          }
           isWorkoutPaused={isPaused}
           pausedAtWallMs={pausedAtWallMs}
           onDone={handleRestDone}
@@ -1704,6 +1837,8 @@ export function ActiveWorkoutScreen({
               ? () => openSwapSheet(restNextExerciseId)
               : undefined
           }
+          restCoachTip={hideRestCoachPromo ? null : restCoachTip}
+          onRestTipJoin={handleRestTipJoin}
         />
       ) : null}
 
@@ -1814,7 +1949,7 @@ export function ActiveWorkoutScreen({
                 }
               : undefined
           }
-          onReorder={setExercises}
+          onReorder={handleExerciseReorder}
           onBrowseExercises={handleBrowseExercises}
           canAddExercise={canAddExercise}
           onExerciseLimitReached={handleExerciseLimitReached}
@@ -1825,22 +1960,34 @@ export function ActiveWorkoutScreen({
             }
             // Reuse the shared builder so quick-added unilateral movements get
             // paired left/right sets just like catalog picks.
-            const newExercise = createActiveExercisePreviewFromWorkoutExercise({
-              name,
-              sets: 3,
-              reps: 10,
-              duration_sec: null,
-              rest_sec: null,
-              notes: null,
-            });
+            const newExercise = createActiveExercisePreviewFromWorkoutExercise(
+              {
+                name,
+                sets: 3,
+                reps: 10,
+                duration_sec: null,
+                rest_sec: null,
+                notes: null,
+              },
+              { defaultWeightUnit: sessionWeightUnit },
+            );
             setExercises((prev) => {
-              const next = [...prev, newExercise];
-              const target = resolveExerciseJumpCursor(next, next.length - 1);
-              if (!target) {
-                return next;
+              const insertAfter = resolveInsertAfterExerciseIndex(prev);
+              const { exercises: next, firstAddedIndex } = insertExercisesAfterIndex(
+                prev,
+                [newExercise],
+                insertAfter,
+              );
+              if (!findCursor(prev)) {
+                const target = resolveExerciseJumpCursor(next, firstAddedIndex);
+                if (!target) {
+                  return next;
+                }
+                return applySetNavigation(next, target);
               }
-              return applySetNavigation(next, target);
+              return next;
             });
+            setViewCursor(null);
             setRestState(null);
             setShowFinish(false);
           }}
@@ -1913,9 +2060,10 @@ export function ActiveWorkoutScreen({
       {/* Form guide sheet */}
       {/* exerciseId omitted: workout exercise ids are local keys, not DB catalog ids; name-resolve is correct */}
       <ExerciseFormGuide
-        exerciseName={formGuideExercise ?? ""}
-        visible={formGuideExercise !== null}
-        onClose={() => setFormGuideExercise(null)}
+        exerciseName={formGuideTarget?.name ?? ""}
+        exerciseNotes={formGuideTarget?.notes ?? null}
+        visible={formGuideTarget !== null}
+        onClose={() => setFormGuideTarget(null)}
         workoutId={session.sourceWorkoutId ?? undefined}
       />
 
@@ -1927,7 +2075,7 @@ export function ActiveWorkoutScreen({
         onPromptUpgrade={() => promptUpgrade("warmup_calculator")}
         userId={userId}
         visible={warmUpExerciseId != null}
-        weightUnit={preferredWeightUnit}
+        weightUnit={sessionWeightUnit}
       />
 
       <PlateCalculatorSheet

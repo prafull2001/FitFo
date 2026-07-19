@@ -16,7 +16,7 @@ import {
 } from "react-native";
 import { Text } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
-import { FitFoModal, useScreenInsets } from "../lib/appInsets";
+import { FitFoModal, useDeviceInsets } from "../lib/appInsets";
 import CoachChatView from "./CoachChatView";
 import { F } from "../lib/fonts";
 import { getTheme, type ThemeMode } from "../theme";
@@ -53,13 +53,16 @@ export default function CoachSheet({
   onApplySwap,
 }: CoachSheetProps) {
   const theme = getTheme(themeMode);
-  const insets = useScreenInsets();
-  /** Modals often report 0 bottom inset — use a small fallback only then. */
-  const composerBottomInset =
-    insets.bottom > 0 ? insets.bottom : Platform.OS === "ios" ? 8 : 6;
+  const deviceInsets = useDeviceInsets();
+  /** Sheet owns home-indicator / nav-bar spacing; composer keeps a small visual gap only. */
+  const sheetBottomInset =
+    Platform.OS === "android"
+      ? 34 + deviceInsets.bottom
+      : Math.max(deviceInsets.bottom, 8);
+  const composerBottomInset = 6;
   const styles = useMemo(
-    () => createStyles(theme),
-    [theme],
+    () => createStyles(theme, sheetBottomInset),
+    [theme, sheetBottomInset],
   );
 
   const coachStatusBlink = useRef(new Animated.Value(1)).current;
@@ -97,6 +100,7 @@ export default function CoachSheet({
       transparent
       animationType="slide"
       onRequestClose={onClose}
+      reserveSystemChrome={false}
     >
       <View style={styles.backdrop}>
         <Pressable style={styles.backdropTouch} onPress={onClose} />
@@ -148,7 +152,10 @@ export default function CoachSheet({
   );
 }
 
-function createStyles(theme: ReturnType<typeof getTheme>) {
+function createStyles(
+  theme: ReturnType<typeof getTheme>,
+  sheetBottomInset: number,
+) {
   const { colors } = theme;
   return StyleSheet.create({
     backdrop: {
@@ -166,7 +173,7 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       backgroundColor: colors.surface,
       borderTopLeftRadius: 28,
       borderTopRightRadius: 28,
-      paddingBottom: 0,
+      paddingBottom: sheetBottomInset,
       height: Math.round(Dimensions.get("window").height * 0.7),
       maxHeight: "96%",
       borderTopWidth: StyleSheet.hairlineWidth,

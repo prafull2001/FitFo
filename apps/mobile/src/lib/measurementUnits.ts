@@ -99,6 +99,12 @@ export function weightUnitForSystem(system: MeasurementUnitSystem): WeightUnit {
   return system === "metric" ? "kg" : "lb";
 }
 
+export function measurementSystemForWeightUnit(
+  unit: WeightUnit,
+): MeasurementUnitSystem {
+  return unit === "kg" ? "metric" : "imperial";
+}
+
 /** Normalize persisted set unit fields (`weightUnit`, `weight_unit`, legacy variants). */
 export function normalizeWeightUnit(value: unknown): WeightUnit | undefined {
   const raw = typeof value === "string" ? value.trim().toLowerCase() : "";

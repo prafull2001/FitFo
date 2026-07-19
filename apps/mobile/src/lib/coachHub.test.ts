@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   checkInBadgeLabel,
   hasCoachingPlanEntitlement,
+  isCoachingTabMember,
   liveBadgeLabel,
   planCardState,
   planProgressSummary,
@@ -208,6 +209,60 @@ describe("resolveHubEntitlements", () => {
     expect(resolved).toHaveLength(1);
     expect(resolved[0]?.id).toBe("community:comm-1");
     expect(resolved[0]?.coach.id).toBe("coach-1");
+  });
+});
+
+describe("isCoachingTabMember", () => {
+  it("is false for community-only hub access", () => {
+    const hub: CoachingHubResponse = {
+      activeEntitlements: [],
+      communities: [
+        {
+          id: "comm-1",
+          name: "Jacob & Nuno",
+          coachId: "coach-1",
+          coach: { id: "coach-1", name: "Jacob", handle: "jacob", avatarUrl: null },
+        },
+      ],
+    };
+    expect(
+      isCoachingTabMember({ linked: true }, hub, { hubLoading: false }),
+    ).toBe(false);
+  });
+
+  it("is false for phantom linked state with an empty loaded hub", () => {
+    expect(
+      isCoachingTabMember({ linked: true }, { activeEntitlements: [] }, { hubLoading: false }),
+    ).toBe(false);
+  });
+
+  it("is true for paid coaching entitlements", () => {
+    const hub: CoachingHubResponse = {
+      activeEntitlements: [
+        {
+          id: "ent-1",
+          coach: { id: "coach-1", name: "Jacob", handle: "jacob", avatarUrl: null },
+          offer: { id: "offer-1", title: "Coaching" },
+          checkIn: {
+            submittedThisWeek: false,
+            dueAt: null,
+            nextOpensAt: null,
+            lastSubmittedAt: null,
+            daysLeft: null,
+          },
+          communityRoom: {},
+          directRoom: {},
+          live: { status: "none" },
+        },
+      ],
+    };
+    expect(isCoachingTabMember({ linked: false }, hub)).toBe(true);
+  });
+
+  it("keeps the member shell while hub is still loading after redeem", () => {
+    expect(
+      isCoachingTabMember({ linked: true }, null, { hubLoading: true }),
+    ).toBe(true);
   });
 });
 

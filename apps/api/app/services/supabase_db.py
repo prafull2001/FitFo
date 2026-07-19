@@ -1842,7 +1842,7 @@ def fetch_live_workout_leaderboard(
     *,
     limit: int = 50,
 ) -> List[Dict[str, Any]]:
-    """Athletes mid-workout with a fresh heartbeat, longest session first."""
+    """Athletes mid-workout with a fresh heartbeat, closest to finishing first."""
     supa = get_supabase()
     result = supa.rpc(
         "live_workout_leaderboard",

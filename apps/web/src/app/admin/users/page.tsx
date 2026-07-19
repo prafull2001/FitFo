@@ -9,6 +9,7 @@ import {
   KeyRound,
   LayoutGrid,
   MessageCircle,
+  Database,
   type LucideIcon,
 } from "lucide-react";
 
@@ -28,6 +29,7 @@ import { SignInMethodsPanel } from "@/components/admin/SignInMethodsPanel";
 import { MergeAccountsPanel } from "@/components/admin/MergeAccountsPanel";
 import { SubscriptionAccessPanel } from "@/components/admin/SubscriptionAccessPanel";
 import { StreakRestorePanel } from "@/components/admin/StreakRestorePanel";
+import { UserDataOverloadPanel } from "@/components/admin/UserDataOverloadPanel";
 import { AdminConfirmModal } from "@/components/admin/AdminConfirmModal";
 import {
   GiveProByUsernamePanel,
@@ -1353,10 +1355,11 @@ function UserRow({
 
 // ── Detail panel ─────────────────────────────────────────────────────────
 
-type DetailTab = "overview" | "coaching" | "account" | "billing" | "streak";
+type DetailTab = "overview" | "coaching" | "account" | "billing" | "streak" | "data";
 
 const DETAIL_TABS: { id: DetailTab; label: string; icon: LucideIcon }[] = [
   { id: "overview", label: "Overview", icon: LayoutGrid },
+  { id: "data", label: "Data overload", icon: Database },
   { id: "coaching", label: "Coaching", icon: MessageCircle },
   { id: "account", label: "Login & merge", icon: KeyRound },
   { id: "billing", label: "Pro & billing", icon: CreditCard },
@@ -1463,6 +1466,10 @@ function UserDetail({
       </div>
 
       {tab === "overview" ? <UserOverviewTab detail={detail} /> : null}
+
+      {tab === "data" ? (
+        <UserDataOverloadPanel userId={p.id} username={p.username} />
+      ) : null}
 
       {tab === "coaching" ? (
         <section className="rounded-lg border border-border bg-surface p-5">

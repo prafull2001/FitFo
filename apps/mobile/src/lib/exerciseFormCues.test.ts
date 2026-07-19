@@ -6,6 +6,7 @@ import {
   extractPlanCoachNotes,
   formatCoachCueLines,
   getExerciseFormCue,
+  getExerciseFormGuideSteps,
   resolveActiveSetCueLines,
   resolveCoachCueLines,
   resolveWorkoutFormCue,
@@ -166,5 +167,12 @@ describe("exerciseFormCues", () => {
     });
     expect(lines.every((line) => !/reps?/i.test(line))).toBe(true);
     expect(lines).toEqual(["Retract shoulders, press up and in"]);
+  });
+
+  it("returns multi-step unilateral pulldown guidance for sparse catalog rows", () => {
+    const steps = getExerciseFormGuideSteps("Single-Arm Lat Pulldown");
+    expect(steps.length).toBeGreaterThanOrEqual(3);
+    expect(steps.some((step) => /elbow/i.test(step.text))).toBe(true);
+    expect(steps.some((step) => /one hand|single/i.test(step.text))).toBe(true);
   });
 });

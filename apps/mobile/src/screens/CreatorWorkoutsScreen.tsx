@@ -41,6 +41,7 @@ import type { SavedRoutinePreview } from "../types";
 import { sortDiscoverCoaches } from "../lib/coachDiscoverUtils";
 import { CoachDiscoverCard, CoachDiscoverCards } from "../components/coaching/CoachDiscoverCard";
 import { FitfoLoadingAnimation } from "../components/FitfoLoadingAnimation";
+import { CoachingClaimCodeForm } from "../components/coaching/CoachingClaimCodeForm";
 import { CoachingPageHeader } from "../components/coaching/CoachingPageHeader";
 import { COACHING_PAGE } from "../components/coaching/coachingTabStyles";
 
@@ -56,6 +57,8 @@ interface CreatorWorkoutsScreenProps {
   embeddedInCoachingTab?: boolean;
   /** Keeps a path for clients who are already working with a coach. */
   onOpenConnection?: () => void;
+  /** Redeem a coaching access code without leaving Discover. */
+  onClaimCode?: (code: string) => Promise<void>;
   /** When true, hide the join-code CTA and show a shortcut into the member hub. */
   isCommunityMember?: boolean;
   /** Primary community label for the member shortcut card. */
@@ -371,6 +374,7 @@ export function CreatorWorkoutsScreen({
   availableEquipment = null,
   variant = "discover",
   onOpenConnection,
+  onClaimCode,
   isCommunityMember = false,
   memberCommunityName = null,
   onOpenCommunity,
@@ -387,6 +391,7 @@ export function CreatorWorkoutsScreen({
   const [activeFilter, setActiveFilter] = useState<DiscoverFilter>(
     isCoachingTab ? "coaches" : "all",
   );
+  const [claimCodeExpanded, setClaimCodeExpanded] = useState(false);
 
   useEffect(() => {
     setActiveFilter(isCoachingTab ? "coaches" : "all");
@@ -575,33 +580,50 @@ export function CreatorWorkoutsScreen({
             <Ionicons color="rgba(255,255,255,0.82)" name="chevron-forward" size={18} />
           </LinearGradient>
         </Pressable>
-      ) : onOpenConnection ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Enter a coaching access code"
-          onPress={onOpenConnection}
-          style={({ pressed }) => [pressed ? styles.pressed : null]}
-        >
-          <LinearGradient
-            colors={
-              theme.mode === "dark"
-                ? ["#FF853D", "#FF6F22", "#E05612"]
-                : ["#6B76F6", "#4758F0", "#3A48D6"]
-            }
-            end={{ x: 1, y: 1 }}
-            start={{ x: 0, y: 0 }}
-            style={styles.connectionCard}
+      ) : onClaimCode || onOpenConnection ? (
+        <>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Enter a coaching access code"
+            onPress={() => {
+              if (onClaimCode) {
+                setClaimCodeExpanded((open) => !open);
+                return;
+              }
+              onOpenConnection?.();
+            }}
+            style={({ pressed }) => [pressed ? styles.pressed : null]}
           >
-            <View style={styles.connectionIcon}>
-              <Ionicons color="#FFFFFF" name="key-outline" size={20} />
+            <LinearGradient
+              colors={
+                theme.mode === "dark"
+                  ? ["#FF853D", "#FF6F22", "#E05612"]
+                  : ["#6B76F6", "#4758F0", "#3A48D6"]
+              }
+              end={{ x: 1, y: 1 }}
+              start={{ x: 0, y: 0 }}
+              style={styles.connectionCard}
+            >
+              <View style={styles.connectionIcon}>
+                <Ionicons color="#FFFFFF" name="key-outline" size={20} />
+              </View>
+              <View style={styles.connectionCopy}>
+                <Text style={styles.connectionTitle}>Join a Coaching Community</Text>
+                <Text style={styles.connectionBody}>Enter your access code to get linked.</Text>
+              </View>
+              <Ionicons
+                color="rgba(255,255,255,0.82)"
+                name={claimCodeExpanded ? "chevron-up" : "chevron-forward"}
+                size={18}
+              />
+            </LinearGradient>
+          </Pressable>
+          {onClaimCode && claimCodeExpanded ? (
+            <View style={styles.claimCodePanel}>
+              <CoachingClaimCodeForm compact onClaimCode={onClaimCode} themeMode={themeMode} />
             </View>
-            <View style={styles.connectionCopy}>
-              <Text style={styles.connectionTitle}>Join a Coaching Community</Text>
-              <Text style={styles.connectionBody}>Enter your access code to get linked.</Text>
-            </View>
-            <Ionicons color="rgba(255,255,255,0.82)" name="chevron-forward" size={18} />
-          </LinearGradient>
-        </Pressable>
+          ) : null}
+        </>
       ) : null}
     </View>
   );
@@ -1129,6 +1151,15 @@ function createStyles(theme: ReturnType<typeof getTheme>, accent: string) {
       paddingHorizontal: 16,
       paddingVertical: 15,
       overflow: "hidden",
+    },
+    claimCodePanel: {
+      marginTop: 12,
+      borderRadius: 16,
+      backgroundColor: theme.colors.surface,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: theme.colors.borderSoft,
+      paddingHorizontal: 16,
+      paddingVertical: 16,
     },
     connectionIcon: {
       width: 40,

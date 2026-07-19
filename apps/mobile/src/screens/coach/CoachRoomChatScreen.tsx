@@ -473,7 +473,6 @@ export function CoachRoomChatScreen({
         ) : null}
         <TextInput
           {...hiddenInputAccessoryProps()}
-          systemFont
           keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
           multiline
           onChangeText={setDraft}
@@ -639,7 +638,7 @@ function createStyles(theme: Theme) {
       borderRadius: 20,
       color: colors.textPrimary,
       flex: 1,
-      // System font so emoji stay real Unicode (Satoshi breaks Genmoji → [OBJ]).
+      fontFamily: F.regular,
       fontSize: 15,
       maxHeight: 120,
       minHeight: 42,

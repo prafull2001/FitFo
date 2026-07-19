@@ -101,7 +101,7 @@ interface WorkoutCelebrationScreenProps {
   onDone: () => void;
   onOpenRecovery?: () => void;
   onScheduleAgain?: () => void;
-  onStartNextWorkout?: () => void;
+  onScheduleNextWorkout?: () => void;
   priorWorkouts?: readonly CompletedWorkoutRecord[];
   profile?: UserProfile | null;
   streakDays?: number;
@@ -120,7 +120,7 @@ export function WorkoutCelebrationScreen({
   onDone,
   onOpenRecovery,
   onScheduleAgain,
-  onStartNextWorkout,
+  onScheduleNextWorkout,
   priorWorkouts = [],
   profile = null,
   streakDays = 0,
@@ -269,13 +269,13 @@ export function WorkoutCelebrationScreen({
     onScheduleAgain?.();
   };
 
-  const handleStartNextWorkout = () => {
-    posthog.capture("workout_celebration_start_next_tapped", {
+  const handleScheduleNextWorkout = () => {
+    posthog.capture("workout_celebration_schedule_next_tapped", {
       workout_id: workout.id,
       next_workout_title: nextWorkoutOffer?.title ?? null,
       streak_days: streakDays,
     });
-    onStartNextWorkout?.();
+    onScheduleNextWorkout?.();
   };
 
   return (
@@ -378,7 +378,7 @@ export function WorkoutCelebrationScreen({
           </View>
         ) : null}
 
-        {nextWorkoutOffer && onStartNextWorkout ? (
+        {nextWorkoutOffer && onScheduleNextWorkout ? (
           <View style={styles.loopCard}>
             <View style={styles.nextSessionBlock}>
               <Text style={styles.loopEyebrow}>UP NEXT</Text>
@@ -390,16 +390,16 @@ export function WorkoutCelebrationScreen({
               </Text>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`Start ${nextWorkoutOffer.title}`}
-                onPress={handleStartNextWorkout}
+                accessibilityLabel={`Schedule ${nextWorkoutOffer.title}`}
+                onPress={handleScheduleNextWorkout}
                 style={({ pressed }) => [
                   styles.scheduleNextButton,
                   pressed ? styles.scheduleNextButtonPressed : null,
                 ]}
               >
-                <Ionicons color="#fff" name="play" size={18} />
+                <Ionicons color="#fff" name="calendar-outline" size={18} />
                 <Text numberOfLines={1} style={styles.scheduleNextButtonText}>
-                  Start next workout
+                  Schedule this workout
                 </Text>
               </Pressable>
             </View>
