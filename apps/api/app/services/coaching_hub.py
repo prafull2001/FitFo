@@ -70,6 +70,126 @@ def _hub_coach_display(coach: Optional[Dict[str, Any]]) -> Optional[Dict[str, An
     }
 
 
+def _hub_person_display(coach: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Individual coach identity for Direct DMs — never collapse to the duo label."""
+    if not coach:
+        return None
+    return {
+        "id": coach.get("id"),
+        "name": coach.get("name"),
+        "handle": coach.get("handle"),
+        "avatarUrl": coach.get("photo_url") or coach.get("avatarUrl"),
+    }
+
+
+def _direct_partner_coach_ids(coach_id: Optional[str]) -> List[str]:
+    """Coach ids a member can privately message for this entitlement (2:1 / equal duo)."""
+    cid = str(coach_id or "").strip()
+    if not cid:
+        return []
+    ordered: List[str] = []
+    seen: set[str] = set()
+
+    def _add(raw: Any) -> None:
+        value = str(raw or "").strip()
+        if not value or value in seen:
+            return
+        seen.add(value)
+        ordered.append(value)
+
+    _add(cid)
+    try:
+        from app.services.coaching_2on1_launch import launch_coach_ids
+
+        launch_ids = [str(item).strip() for item in launch_coach_ids() if item]
+        if cid in set(launch_ids):
+            for item in launch_ids:
+                _add(item)
+            return ordered
+    except Exception:
+        pass
+
+    try:
+        from app.services.coaching_public import community_member_coach_ids
+
+        for item in community_member_coach_ids(cid):
+            _add(item)
+    except Exception:
+        pass
+    return ordered
+
+
+def _client_ids_by_coach_for_profile(
+    profile_id: str, coach_ids: List[str]
+) -> Dict[str, str]:
+    ids = [str(cid).strip() for cid in coach_ids if cid]
+    if not profile_id or not ids:
+        return {}
+    try:
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_clients")
+            .select("id, coach_id")
+            .eq("profile_id", profile_id)
+            .in_("coach_id", ids)
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        return {}
+    out: Dict[str, str] = {}
+    for row in rows:
+        coach_id = str(row.get("coach_id") or "").strip()
+        client_id = str(row.get("id") or "").strip()
+        if coach_id and client_id and coach_id not in out:
+            out[coach_id] = client_id
+    return out
+
+
+def _direct_coaches_for_entitlement(
+    *,
+    profile_id: str,
+    coach_id: Optional[str],
+    primary_client_id: Optional[str],
+) -> List[Dict[str, Any]]:
+    """Per-person Direct targets for 2:1 / equal-duo communities.
+
+    Solo coaches return [] so the client keeps using the single ``directRoom``.
+    """
+    partner_ids = _direct_partner_coach_ids(coach_id)
+    if len(partner_ids) <= 1:
+        return []
+
+    client_by_coach = _client_ids_by_coach_for_profile(profile_id, partner_ids)
+    primary = str(coach_id or "").strip()
+    if primary and primary_client_id and primary not in client_by_coach:
+        client_by_coach[primary] = str(primary_client_id)
+
+    out: List[Dict[str, Any]] = []
+    for partner_id in partner_ids:
+        coach = coaching_entitlements._coach_public(partner_id) or {"id": partner_id}
+        person = _hub_person_display(coach) or {
+            "id": partner_id,
+            "name": None,
+            "handle": None,
+            "avatarUrl": None,
+        }
+        client_id = client_by_coach.get(partner_id)
+        direct = (
+            coaching_client_chat.find_direct_room(partner_id, client_id)
+            if client_id
+            else None
+        )
+        out.append(
+            {
+                **person,
+                "directRoom": {"id": direct["id"]} if direct else {},
+            }
+        )
+    return out
+
+
 def _leaderboard_entry_payload(row: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "rank": int(row.get("rank") or 0),
@@ -321,6 +441,7 @@ def _entitlement_from_community(
         "communityRoom": {"id": community_room["id"]} if community_room else {},
         "presaleRoom": {"id": presale_room["id"]} if presale_room else {},
         "directRoom": {},
+        "directCoaches": [],
         "live": coaching_live.summary_for_coach(coach_id, now=now),
         "testimonial": coaching_client_testimonials.hub_block(synthetic_ent, now=now),
     }
@@ -374,6 +495,7 @@ def _entitlement_from_outreach_lead(
         "communityRoom": {"id": community_room["id"]} if community_room else {},
         "presaleRoom": {},
         "directRoom": {"id": direct["id"]} if direct else {},
+        "directCoaches": [],
         "live": coaching_live.summary_for_coach(coach_id, now=now),
         "testimonial": coaching_client_testimonials.hub_block(synthetic_ent, now=now),
     }
@@ -407,6 +529,11 @@ def get_hub(profile_id: str, *, now: Optional[datetime] = None) -> Dict[str, Any
             if coach_id and client_id
             else None
         )
+        direct_coaches = _direct_coaches_for_entitlement(
+            profile_id=profile_id,
+            coach_id=coach_id,
+            primary_client_id=client_id,
+        )
 
         out.append(
             {
@@ -425,6 +552,7 @@ def get_hub(profile_id: str, *, now: Optional[datetime] = None) -> Dict[str, Any
                 "communityRoom": {"id": community["id"]} if community else {},
                 "presaleRoom": {"id": presale_room["id"]} if presale_room else {},
                 "directRoom": {"id": direct["id"]} if direct else {},
+                "directCoaches": direct_coaches,
                 "live": coaching_live.summary_for_coach(coach_id, now=now) if coach_id else {"status": "none"},
                 "testimonial": coaching_client_testimonials.hub_block(
                     ent,
@@ -446,6 +574,11 @@ def get_hub(profile_id: str, *, now: Optional[datetime] = None) -> Dict[str, Any
             continue
         synthetic = _entitlement_from_community(community, today=today, now=now)
         if synthetic:
+            synthetic["directCoaches"] = _direct_coaches_for_entitlement(
+                profile_id=profile_id,
+                coach_id=str(coach_id),
+                primary_client_id=None,
+            )
             out.append(synthetic)
             covered_coach_ids.add(str(coach_id))
 

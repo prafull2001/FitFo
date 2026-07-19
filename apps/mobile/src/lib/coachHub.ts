@@ -40,6 +40,7 @@ function entitlementFromCommunity(community: CoachingHubCommunity): CoachingHubE
     checkIn: EMPTY_CHECK_IN,
     communityRoom: {},
     directRoom: {},
+    directCoaches: [],
     live: { status: "none" },
   };
 }

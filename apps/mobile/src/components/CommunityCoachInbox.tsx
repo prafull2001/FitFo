@@ -60,6 +60,8 @@ interface CommunityCoachInboxProps {
   themeMode?: ThemeMode;
   /** Deep-link into a specific thread when the Coach tab opens. */
   initialCoachId?: string | null;
+  /** True while a DM thread is open (parent can hide Community chrome). */
+  onThreadActiveChange?: (active: boolean) => void;
 }
 
 export function CommunityCoachInbox({
@@ -68,6 +70,7 @@ export function CommunityCoachInbox({
   coaches,
   themeMode = "dark",
   initialCoachId = null,
+  onThreadActiveChange,
 }: CommunityCoachInboxProps) {
   const theme = getTheme(themeMode);
   const styles = useMemo(() => createStyles(theme), [theme]);
@@ -84,6 +87,11 @@ export function CommunityCoachInbox({
       setSelectedCoachId(next);
     }
   }, [initialCoachId]);
+
+  useEffect(() => {
+    onThreadActiveChange?.(Boolean(selectedCoachId));
+    return () => onThreadActiveChange?.(false);
+  }, [onThreadActiveChange, selectedCoachId]);
 
   const load = useCallback(
     async (background = false) => {
@@ -150,7 +158,26 @@ export function CommunityCoachInbox({
     });
   }, [channels, coaches]);
 
-  const selected = rows.find((row) => row.coachId === selectedCoachId) ?? null;
+  const selected =
+    rows.find((row) => row.coachId === selectedCoachId) ??
+    (selectedCoachId
+      ? (() => {
+          const coach = coaches.find((item) => item.id === selectedCoachId);
+          return {
+            coachId: selectedCoachId,
+            coachName: coach
+              ? formatCoachDisplayName({
+                  coachName: coach.name,
+                  brandName: null,
+                  handle: coach.handle,
+                })
+              : "Message",
+            avatarUrl: coach?.avatarUrl ?? null,
+            preview: "",
+            createdAt: null,
+          };
+        })()
+      : null);
 
   if (selected) {
     return (

@@ -650,12 +650,15 @@ export function NativeCoachChatScreen({
   );
 }
 
+const CHAT_GUTTER = 16;
+
 function createStyles(mode: ThemeMode, bottomInset: number) {
   const theme = getTheme(mode);
   const c = theme.colors;
+  const composerBottomPad = Math.max(bottomInset + 10, 16);
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: c.background },
-    subheaderWrap: { alignItems: "center", marginTop: 6, paddingBottom: 12 },
+    subheaderWrap: { alignItems: "center", marginTop: 4, paddingBottom: 10 },
     subheader: {
       flexDirection: "row",
       alignItems: "center",
@@ -716,17 +719,35 @@ function createStyles(mode: ThemeMode, bottomInset: number) {
     },
     retryButtonPressed: { opacity: 0.88 },
     retryText: { fontFamily: F.bold, fontSize: 14, color: c.textPrimary },
-    messages: { paddingHorizontal: 18, paddingTop: 8, paddingBottom: 20, gap: 14 },
+    messages: {
+      paddingHorizontal: CHAT_GUTTER,
+      paddingTop: 8,
+      paddingBottom: 20,
+      gap: 14,
+    },
     emptyMessages: { flexGrow: 1, alignItems: "center", justifyContent: "center", padding: 28 },
     emptyState: { alignItems: "center", maxWidth: 290 },
     emptyIcon: { width: 52, height: 52, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: c.surfaceMuted, marginBottom: 14 },
     emptyTitle: { fontFamily: F.display, fontSize: 21, color: c.textPrimary, marginBottom: 7 },
     emptyCopy: { fontFamily: F.regular, fontSize: 14, lineHeight: 20, color: c.textSecondary, textAlign: "center" },
-    messageRow: { flexDirection: "row", alignItems: "flex-end", gap: 8, maxWidth: "88%" },
+    messageRow: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      gap: 8,
+      maxWidth: "84%",
+    },
     messageRowMine: { alignSelf: "flex-end" },
-    avatar: { width: 30, height: 30, borderRadius: 12, backgroundColor: c.surfaceStrong, alignItems: "center", justifyContent: "center", marginBottom: 17 },
+    avatar: {
+      width: 30,
+      height: 30,
+      borderRadius: 12,
+      backgroundColor: c.surfaceStrong,
+      alignItems: "center",
+      justifyContent: "center",
+      marginTop: 2,
+    },
     avatarText: { fontFamily: F.bold, fontSize: 12, color: c.textSecondary },
-    messageColumn: { alignItems: "flex-start", flexShrink: 1 },
+    messageColumn: { alignItems: "flex-start", flexShrink: 1, minWidth: 0 },
     messageColumnMine: { alignItems: "flex-end" },
     authorRow: { flexDirection: "row", alignItems: "center", gap: 6 },
     author: { fontFamily: F.semiBold, fontSize: 12, color: c.textSecondary, marginBottom: 4, marginLeft: 3 },
@@ -789,7 +810,14 @@ function createStyles(mode: ThemeMode, bottomInset: number) {
       paddingTop: 4,
       paddingBottom: 8,
     },
-    composerShell: { paddingHorizontal: 14, paddingTop: 10, paddingBottom: Math.max(bottomInset + 16, 28), backgroundColor: c.surface, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.borderSoft },
+    composerShell: {
+      paddingHorizontal: CHAT_GUTTER,
+      paddingTop: 10,
+      paddingBottom: composerBottomPad,
+      backgroundColor: c.surface,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: c.borderSoft,
+    },
     pendingMediaRow: {
       flexDirection: "row",
       alignItems: "center",
@@ -818,7 +846,18 @@ function createStyles(mode: ThemeMode, bottomInset: number) {
       justifyContent: "center",
       backgroundColor: c.background,
     },
-    composer: { flexDirection: "row", alignItems: "flex-end", gap: 8, borderWidth: 1, borderColor: c.borderSoft, borderRadius: 20, paddingLeft: 8, paddingVertical: 6, paddingRight: 6, backgroundColor: c.background },
+    composer: {
+      flexDirection: "row",
+      alignItems: "flex-end",
+      gap: 8,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      borderRadius: 20,
+      paddingLeft: 14,
+      paddingVertical: 6,
+      paddingRight: 6,
+      backgroundColor: c.background,
+    },
     attachButton: {
       width: 34,
       height: 38,
@@ -832,6 +871,7 @@ function createStyles(mode: ThemeMode, bottomInset: number) {
       minHeight: 38,
       paddingTop: 9,
       paddingBottom: 8,
+      paddingRight: 4,
       color: c.textPrimary,
       fontFamily: F.regular,
       fontSize: 15,
@@ -840,7 +880,7 @@ function createStyles(mode: ThemeMode, bottomInset: number) {
     sendButton: { width: 38, height: 38, borderRadius: 15, alignItems: "center", justifyContent: "center", backgroundColor: c.primary },
     sendButtonDisabled: { backgroundColor: c.surfaceStrong },
     readOnlyBanner: {
-      paddingHorizontal: 18,
+      paddingHorizontal: CHAT_GUTTER,
       paddingTop: 10,
       paddingBottom: Math.max(bottomInset, 12),
       borderTopWidth: StyleSheet.hairlineWidth,

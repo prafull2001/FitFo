@@ -98,7 +98,7 @@ function createStyles(mode: ThemeMode) {
       flexDirection: "row",
       alignItems: "center",
       minHeight: SIDE_BTN,
-      paddingHorizontal: 4,
+      paddingHorizontal: 8,
     },
     sideBtn: {
       width: SIDE_BTN,

@@ -413,14 +413,37 @@ def is_presale_preview_member(profile_id: str, coach_id: str) -> bool:
 def _ensure_chat_client(
     profile_id: str, coach_id: str, ent: Dict[str, Any]
 ) -> Dict[str, Any]:
-    """Attach a coaching_clients row for chat when the entitlement lacks client_id."""
-    if ent.get("client_id"):
-        return ent
+    """Attach a coaching_clients row for the requested coach.
+
+    For 2:1 / equal-duo, the paid entitlement may hang on the owner coach while
+    chat opens under a partner id. Never reuse a ``client_id`` that belongs to a
+    different coach — that breaks private-room membership checks.
+    """
     from app.services.coaching_client import ensure_client_for_coach
+
+    existing_client_id = str(ent.get("client_id") or "").strip()
+    wanted_coach_id = str(coach_id or "").strip()
+    if existing_client_id and wanted_coach_id:
+        try:
+            rows = (
+                get_coaching_supabase()
+                .table("coaching_clients")
+                .select("id, coach_id")
+                .eq("id", existing_client_id)
+                .limit(1)
+                .execute()
+                .data
+                or []
+            )
+            row = rows[0] if rows else None
+            if row and str(row.get("coach_id") or "").strip() == wanted_coach_id:
+                return ent
+        except Exception:
+            pass
 
     client = ensure_client_for_coach(profile_id, coach_id)
     if client:
-        return {**ent, "client_id": client.get("id")}
+        return {**ent, "client_id": client.get("id"), "coach_id": coach_id}
     return ent
 
 

@@ -149,6 +149,8 @@ export function CommunityScreen({
 
   const [upgradeOpen, setUpgradeOpen] = useState(false);
   const [profileUserId, setProfileUserId] = useState<string | null>(null);
+  /** DM thread open — hide Community chrome so chat owns safe-area margins. */
+  const [coachThreadActive, setCoachThreadActive] = useState(false);
 
   const didOpenTrack = useRef(false);
 
@@ -288,52 +290,57 @@ export function CommunityScreen({
     <View
       style={[
         styles.screen,
-        { paddingBottom: screenBottomInset },
+        // Chat thread owns its own home-indicator padding.
+        { paddingBottom: coachThreadActive ? 0 : screenBottomInset },
       ]}
     >
-      {/* Header — single status-bar inset (modal uses reserveSystemChrome={false}). */}
-      <View style={[styles.header, { paddingTop: screenTopInset }]}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Close community"
-          hitSlop={10}
-          onPress={onClose}
-          style={styles.headerBtn}
-        >
-          <Ionicons name="chevron-down" size={22} color={theme.colors.textPrimary} />
-        </Pressable>
-        <View style={styles.headerCenter}>
-          <Text style={styles.headerTitle}>Community</Text>
-          {memberCount != null ? (
-            <Text style={styles.headerSub} translate={false}>
-              {compactCount(memberCount)} members
-            </Text>
-          ) : null}
-        </View>
-        <View style={styles.headerBtn} />
-      </View>
-
-      <View style={styles.tabsWrap}>
-        <View style={styles.tabs}>
-          {communityTabs.map((tab) => {
-            const active = tab.key === activeTab;
-            return (
-              <Pressable
-                key={tab.key}
-                onPress={() => void switchTab(tab.key)}
-                style={[styles.tab, active && styles.tabActive]}
-              >
-                <Text
-                  numberOfLines={1}
-                  style={[styles.tabText, active && styles.tabTextActive]}
-                >
-                  {tab.name}
+      {!coachThreadActive ? (
+        <>
+          {/* Header — single status-bar inset (modal uses reserveSystemChrome={false}). */}
+          <View style={[styles.header, { paddingTop: screenTopInset }]}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Close community"
+              hitSlop={10}
+              onPress={onClose}
+              style={styles.headerBtn}
+            >
+              <Ionicons name="chevron-down" size={22} color={theme.colors.textPrimary} />
+            </Pressable>
+            <View style={styles.headerCenter}>
+              <Text style={styles.headerTitle}>Community</Text>
+              {memberCount != null ? (
+                <Text style={styles.headerSub} translate={false}>
+                  {compactCount(memberCount)} members
                 </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      </View>
+              ) : null}
+            </View>
+            <View style={styles.headerBtn} />
+          </View>
+
+          <View style={styles.tabsWrap}>
+            <View style={styles.tabs}>
+              {communityTabs.map((tab) => {
+                const active = tab.key === activeTab;
+                return (
+                  <Pressable
+                    key={tab.key}
+                    onPress={() => void switchTab(tab.key)}
+                    style={[styles.tab, active && styles.tabActive]}
+                  >
+                    <Text
+                      numberOfLines={1}
+                      style={[styles.tabText, active && styles.tabTextActive]}
+                    >
+                      {tab.name}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        </>
+      ) : null}
 
       {activeTab === "coach" && accessToken && viewerUserId ? (
         <View style={styles.coachChatWrap}>
@@ -343,6 +350,7 @@ export function CommunityScreen({
             initialCoachId={initialCoachDmId}
             themeMode={themeMode}
             userId={viewerUserId}
+            onThreadActiveChange={setCoachThreadActive}
           />
         </View>
       ) : activeTab === "chat" ? (

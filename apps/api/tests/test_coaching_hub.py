@@ -137,6 +137,81 @@ class HubServiceTests(unittest.TestCase):
         self.assertEqual(ent["directRoom"], {})
         self.assertFalse(ent["checkIn"]["submittedThisWeek"])
 
+    def test_hub_2on1_lists_both_direct_coaches(self):
+        from app.services import coaching_hub as svc
+
+        db = _db(
+            coaching_entitlements=[
+                {
+                    "id": "ent-1",
+                    "profile_id": "prof-1",
+                    "coach_id": "coach-1",
+                    "offer_id": "offer-1",
+                    "client_id": "client-1",
+                    "access_active": True,
+                }
+            ],
+            coaching_coaches=[
+                {
+                    "id": "coach-1",
+                    "name": "Jacob",
+                    "handle": "jacoboestreicher",
+                    "photo_url": "u1",
+                },
+                {
+                    "id": "coach-2",
+                    "name": "Nuno",
+                    "handle": "nunoliftz",
+                    "photo_url": "u2",
+                },
+            ],
+            coaching_clients=[
+                {
+                    "id": "client-1",
+                    "profile_id": "prof-1",
+                    "coach_id": "coach-1",
+                    "created_at": "2026-01-01T00:00:00Z",
+                },
+                {
+                    "id": "client-2",
+                    "profile_id": "prof-1",
+                    "coach_id": "coach-2",
+                    "created_at": "2026-01-01T00:00:00Z",
+                },
+            ],
+            coaching_chat_rooms=[
+                {
+                    "id": "room-d1",
+                    "coach_id": "coach-1",
+                    "client_id": "client-1",
+                    "room_type": "private",
+                    "whop_channel_id": "chat_feed_d1",
+                },
+                {
+                    "id": "room-d2",
+                    "coach_id": "coach-2",
+                    "client_id": "client-2",
+                    "room_type": "private",
+                    "whop_channel_id": "chat_feed_d2",
+                },
+            ],
+        )
+
+        with patch(
+            "app.services.coaching_hub._direct_partner_coach_ids",
+            return_value=["coach-1", "coach-2"],
+        ):
+            out = _run(db, lambda: svc.get_hub("prof-1", now=NOW))
+
+        ents = out["activeEntitlements"]
+        self.assertEqual(len(ents), 1)
+        direct_coaches = ents[0]["directCoaches"]
+        self.assertEqual([c["id"] for c in direct_coaches], ["coach-1", "coach-2"])
+        self.assertEqual(direct_coaches[0]["name"], "Jacob")
+        self.assertEqual(direct_coaches[1]["name"], "Nuno")
+        self.assertEqual(direct_coaches[0]["directRoom"]["id"], "room-d1")
+        self.assertEqual(direct_coaches[1]["directRoom"]["id"], "room-d2")
+
 
 class HubRouterTests(unittest.TestCase):
     def setUp(self):

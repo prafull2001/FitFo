@@ -101,7 +101,13 @@ type SubView =
   | { name: "checkin" }
   | { name: "dailyCheckin" }
   | { name: "live" }
-  | { name: "chat"; kind: CoachingChatKind }
+  | {
+      name: "chat";
+      kind: CoachingChatKind;
+      /** Override when opening a specific 2:1 partner DM. */
+      coachId?: string;
+      coachName?: string;
+    }
   | { name: "manage" }
   | { name: "testimonial" }
   | { name: "plan" };
@@ -242,7 +248,11 @@ export function CoachHub({
     if (!pendingChat) {
       return;
     }
-    const index = entitlements.findIndex((entry) => entry.coach.id === pendingChat.coachId);
+    const index = entitlements.findIndex(
+      (entry) =>
+        entry.coach.id === pendingChat.coachId ||
+        (entry.directCoaches ?? []).some((coach) => coach.id === pendingChat.coachId),
+    );
     if (index >= 0) {
       setSelected(index);
     }
@@ -253,8 +263,19 @@ export function CoachHub({
     if (chatEnabled !== true) {
       return;
     }
+    const pendingName =
+      entitlements
+        .flatMap((entry) => entry.directCoaches ?? [])
+        .find((coach) => coach.id === pendingChat.coachId)?.name?.trim() ||
+      entitlements.find((entry) => entry.coach.id === pendingChat.coachId)?.coach.name?.trim() ||
+      undefined;
     setActiveCoachingChat({ coachId: pendingChat.coachId, kind: pendingChat.kind });
-    setView({ name: "chat", kind: pendingChat.kind });
+    setView({
+      name: "chat",
+      kind: pendingChat.kind,
+      coachId: pendingChat.coachId,
+      coachName: pendingName,
+    });
     if (userId.trim()) {
       void primeCoachingChatSeenFromSnapshot({
         accessToken,
@@ -286,8 +307,15 @@ export function CoachHub({
     communityName: communities[0]?.name,
   });
   const coachId = active.coach.id;
+  const directCoaches = (active.directCoaches ?? []).filter((coach) =>
+    Boolean(coach?.id),
+  );
+  const hasDuoDirect = directCoaches.length > 1;
 
-  const openChat = (kind: CoachingChatKind) => {
+  const openChat = (
+    kind: CoachingChatKind,
+    target?: { coachId: string; coachName?: string | null },
+  ) => {
     if (chatEnabled === false) {
       Alert.alert(
         "Messaging unavailable",
@@ -295,16 +323,45 @@ export function CoachHub({
       );
       return;
     }
-    setActiveCoachingChat({ coachId, kind });
-    setView({ name: "chat", kind });
+    const targetCoachId = target?.coachId?.trim() || coachId;
+    // Prefer the person name for partner DMs — do not collapse to "Jacob & Nuno".
+    const targetCoachName =
+      target?.coachName?.trim() ||
+      (targetCoachId === coachId ? coachName : targetCoachId);
+    setActiveCoachingChat({ coachId: targetCoachId, kind });
+    setView({
+      name: "chat",
+      kind,
+      coachId: targetCoachId,
+      coachName: targetCoachName,
+    });
     if (userId.trim()) {
       void primeCoachingChatSeenFromSnapshot({
         accessToken,
         userId,
-        coachId,
+        coachId: targetCoachId,
         kind,
       });
     }
+  };
+
+  const openDirectChat = (target?: {
+    coachId: string;
+    coachName?: string | null;
+  }) => {
+    if (target?.coachId) {
+      openChat("direct", target);
+      return;
+    }
+    if (hasDuoDirect) {
+      const first = directCoaches[0]!;
+      openChat("direct", {
+        coachId: first.id,
+        coachName: first.name,
+      });
+      return;
+    }
+    openChat("direct");
   };
 
   const goHub = () => {
@@ -435,7 +492,7 @@ export function CoachHub({
           onPress={
             onViewCoachProfile ? () => onViewCoachProfile(active.coach) : undefined
           }
-          onMessagePress={() => openChat("direct")}
+          onMessagePress={() => openDirectChat()}
         />
 
         {multiple ? (
@@ -554,14 +611,61 @@ export function CoachHub({
               </Pressable>
             ) : null}
 
+            {hasDuoDirect ? (
+              <View style={s.linkList}>
+                {directCoaches.map((coach, index) => {
+                  const personName =
+                    coach.name?.trim() || coach.handle?.trim() || "Coach";
+                  return (
+                    <HubLinkRow
+                      key={coach.id}
+                      themeMode={themeMode}
+                      icon="mail-outline"
+                      title={`Message ${personName}`}
+                      muted={isChannelMutedInMap(mutedChats, coach.id, "direct")}
+                      onPress={() =>
+                        openDirectChat({
+                          coachId: coach.id,
+                          coachName: personName,
+                        })
+                      }
+                      isLast={index === directCoaches.length - 1 && isCoachTab}
+                    />
+                  );
+                })}
+              </View>
+            ) : null}
+
             {isCoachTab ? (
               <View style={s.chatTileRow}>
-                {[
-                  { key: "direct" as const, icon: "mail-outline" as const, title: "DM" },
-                  { key: "general" as const, icon: "chatbubbles-outline" as const, title: "General" },
-                  { key: "announcement" as const, icon: "megaphone-outline" as const, title: "News" },
-                  { key: "ask" as const, icon: "help-circle-outline" as const, title: "Ask" },
-                ].map((row) => {
+                {(
+                  [
+                    ...(hasDuoDirect
+                      ? []
+                      : [
+                          {
+                            key: "direct" as const,
+                            icon: "mail-outline" as const,
+                            title: "DM",
+                          },
+                        ]),
+                    {
+                      key: "general" as const,
+                      icon: "chatbubbles-outline" as const,
+                      title: "General",
+                    },
+                    {
+                      key: "announcement" as const,
+                      icon: "megaphone-outline" as const,
+                      title: "News",
+                    },
+                    {
+                      key: "ask" as const,
+                      icon: "help-circle-outline" as const,
+                      title: "Ask",
+                    },
+                  ] as const
+                ).map((row) => {
                   const muted = isChannelMutedInMap(mutedChats, coachId, row.key);
                   return (
                     <Pressable
@@ -584,14 +688,18 @@ export function CoachHub({
             ) : (
               <View style={s.linkList}>
                 {[
-                  {
-                    key: "direct",
-                    icon: "mail-outline" as const,
-                    title: "Coach DM",
-                    kind: "direct" as const,
-                    onPress: () => openChat("direct"),
-                    comingSoon: false,
-                  },
+                  ...(hasDuoDirect
+                    ? []
+                    : [
+                        {
+                          key: "direct",
+                          icon: "mail-outline" as const,
+                          title: "Coach DM",
+                          kind: "direct" as const,
+                          onPress: () => openDirectChat(),
+                          comingSoon: false,
+                        },
+                      ]),
                   {
                     key: "general",
                     icon: "chatbubbles-outline" as const,
@@ -709,8 +817,8 @@ export function CoachHub({
         {view.name === "chat" ? (
           <NativeCoachChatScreen
             accessToken={accessToken}
-            coachId={coachId}
-            coachName={coachName}
+            coachId={view.coachId ?? coachId}
+            coachName={view.coachName ?? coachName}
             kind={view.kind}
             themeMode={themeMode}
             userId={userId}

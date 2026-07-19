@@ -3634,6 +3634,10 @@ export interface CoachingHubTestimonial {
   submittedQuote?: string | null;
 }
 
+export interface CoachingHubDirectCoach extends CoachingHubCoach {
+  directRoom?: CoachingHubRoomRef;
+}
+
 export interface CoachingHubEntitlement {
   id: string;
   coach: CoachingHubCoach;
@@ -3643,6 +3647,11 @@ export interface CoachingHubEntitlement {
   communityRoom: CoachingHubRoomRef;
   presaleRoom?: CoachingHubRoomRef;
   directRoom: CoachingHubRoomRef;
+  /**
+   * Per-person Direct targets for 2:1 / equal-duo communities. When present
+   * with 2+ coaches, the Coach tab should offer a DM per person.
+   */
+  directCoaches?: CoachingHubDirectCoach[];
   live: CoachingHubLive;
   testimonial?: CoachingHubTestimonial;
 }
