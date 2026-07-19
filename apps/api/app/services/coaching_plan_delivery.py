@@ -2010,19 +2010,21 @@ def get_plan_delivery(client_id: str) -> Optional[Dict[str, Any]]:
         "change_pending": bool(pending and ready),
         "change_request": pending.get("change_request") if pending else None,
     }
-    if not delivery.get("nutrition_markdown"):
-        try:
-            coach_plan = coaching_nutrition_service.get_client_nutrition_plan(client_id)
-        except LookupError:
-            coach_plan = None
-        if coach_plan:
-            markdown = coach_plan.get("nutrition_markdown")
-            if markdown:
-                delivery["nutrition_markdown"] = markdown
-            if not delivery.get("nutrition_plan") and coach_plan.get("nutrition_plan"):
-                delivery["nutrition_plan"] = coach_plan["nutrition_plan"]
-            if delivery.get("status") in {None, "failed", "superseded"} and coach_plan["status"]["status"] != "none":
-                delivery["status"] = "ready"
+    # Live coach edits write coaching_nutrition_targets. Prefer those over a
+    # stale ready plan job so client POV updates immediately after coach save.
+    try:
+        coach_plan = coaching_nutrition_service.get_client_nutrition_plan(client_id)
+    except LookupError:
+        coach_plan = None
+    if coach_plan and coach_plan.get("status", {}).get("status") != "none":
+        markdown = coach_plan.get("nutrition_markdown")
+        if markdown:
+            delivery["nutrition_markdown"] = markdown
+        plan = coach_plan.get("nutrition_plan")
+        if plan:
+            delivery["nutrition_plan"] = plan
+        if delivery.get("status") in {None, "failed", "superseded"}:
+            delivery["status"] = "ready"
     return delivery
 
 

@@ -71,7 +71,7 @@ class GoalAnchorTests(unittest.TestCase):
         self.assertIn(entry.id, ga.REGRESSION_CHAINS["squat"])
         self.assertIn("Regressed", reason or "")
 
-    def test_detailed_notes_are_substantial(self):
+    def test_detailed_notes_stay_short(self):
         note = ga.build_detailed_exercise_note(
             exercise_name="Goblet Squat",
             substitution_group="squat",
@@ -84,8 +84,8 @@ class GoalAnchorTests(unittest.TestCase):
             injuries_text="lower back tightness",
             is_anchor_slot=True,
         )
-        self.assertGreater(len(note), 120)
-        self.assertIn("anchor", note.lower())
+        self.assertLessEqual(len(note), 160)
+        self.assertIn("main squat", note.lower())
         self.assertIn("rep", note.lower())
         # Pain guidance should reference the relevant flag without dropping the movement.
         self.assertIn("lower back", note.lower())

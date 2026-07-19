@@ -6,6 +6,8 @@ import { getTheme, type ThemeMode } from "../../theme";
 
 interface HubMessageCoachBannerProps {
   coachName: string;
+  /** When set, banner highlights an unread coach DM. */
+  preview?: string | null;
   onPress: () => void;
   themeMode?: ThemeMode;
   style?: StyleProp<ViewStyle>;
@@ -13,29 +15,49 @@ interface HubMessageCoachBannerProps {
 
 export function HubMessageCoachBanner({
   coachName,
+  preview = null,
   onPress,
   themeMode = "dark",
   style,
 }: HubMessageCoachBannerProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
+  const hasUnread = Boolean(preview?.trim());
 
   return (
     <Pressable
       accessibilityHint="Opens a direct chat with your coach"
-      accessibilityLabel={`Message coach, ${coachName}`}
+      accessibilityLabel={
+        hasUnread
+          ? `New message from ${coachName}`
+          : `Message coach, ${coachName}`
+      }
       accessibilityRole="button"
       onPress={onPress}
-      style={({ pressed }) => [styles.banner, pressed ? styles.bannerPressed : null, style]}
+      style={({ pressed }) => [
+        styles.banner,
+        hasUnread ? styles.bannerUnread : null,
+        pressed ? styles.bannerPressed : null,
+        style,
+      ]}
     >
-      <View style={styles.iconWrap}>
-        <Ionicons color={theme.colors.textMuted} name="chatbubble-outline" size={18} />
+      <View style={[styles.iconWrap, hasUnread ? styles.iconWrapUnread : null]}>
+        <Ionicons
+          color={hasUnread ? "#fff" : theme.colors.textMuted}
+          name={hasUnread ? "mail" : "chatbubble-outline"}
+          size={18}
+        />
       </View>
       <View style={styles.copy}>
-        <Text style={styles.eyebrow}>Your coach</Text>
+        <Text style={styles.eyebrow}>{hasUnread ? "New coach DM" : "Your coach"}</Text>
         <Text numberOfLines={1} style={styles.title} translate={false}>
-          Message {coachName}
+          {hasUnread ? coachName : `Message ${coachName}`}
         </Text>
+        {hasUnread ? (
+          <Text numberOfLines={2} style={styles.preview} translate={false}>
+            {preview}
+          </Text>
+        ) : null}
       </View>
       <Ionicons color={theme.colors.textPrimary} name="chevron-forward" size={18} />
     </Pressable>
@@ -58,6 +80,10 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       borderColor: isDark ? "rgba(255, 255, 255, 0.08)" : theme.colors.border,
       ...theme.shadows.softCard,
     },
+    bannerUnread: {
+      borderColor: theme.colors.primary,
+      backgroundColor: isDark ? "rgba(255, 111, 34, 0.12)" : "rgba(71, 88, 240, 0.08)",
+    },
     bannerPressed: {
       opacity: 0.9,
       transform: [{ scale: 0.992 }],
@@ -70,6 +96,9 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       justifyContent: "center",
       backgroundColor: isDark ? "rgba(255, 255, 255, 0.05)" : theme.colors.surfaceMuted,
       flexShrink: 0,
+    },
+    iconWrapUnread: {
+      backgroundColor: theme.colors.primary,
     },
     copy: {
       flex: 1,
@@ -91,6 +120,13 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       fontFamily: "Satoshi-Medium",
       fontWeight: "600",
       letterSpacing: -0.3,
+    },
+    preview: {
+      color: theme.colors.textSecondary,
+      fontSize: 13,
+      lineHeight: 17,
+      fontFamily: "Satoshi-Regular",
+      marginTop: 2,
     },
   });
 }

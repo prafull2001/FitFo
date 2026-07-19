@@ -49,8 +49,7 @@ def _ex(
         "sets": sets,
         "reps": reps,
         "rest_sec": rest_sec,
-        "notes": "All 2 sets to failure — that failure should land inside the "
-        f"{reps} rep range.",
+        "notes": f"2 sets to failure in the {reps} range.",
     }
 
 

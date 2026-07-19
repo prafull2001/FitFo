@@ -144,10 +144,11 @@ interface SavedWorkoutsScreenProps {
   userId?: string | null;
   /** Opens the app-level public live viewer (same banner as Coaching tab). */
   onOpenPublicLives?: () => void;
-  /** Community members only — opens direct coach chat from the hub. */
+  /** Opens direct coach chat from the hub (unread preview pops when set). */
   messageCoach?: {
     coachName: string;
     coachPhotoUrl?: string | null;
+    preview?: string | null;
     onPress: () => void;
   } | null;
 }
@@ -1139,7 +1140,7 @@ function HubQuickLinksList({
                 },
               ]}
             >
-              <Ionicons color={accent} name={link.iconName} size={20} />
+              <Ionicons color={accent} name={link.iconName} size={21} />
               {link.hasNotif ? <View style={styles.hubQuickLinkBadge} /> : null}
             </View>
             <View style={styles.listRowTextBlock}>
@@ -2090,6 +2091,16 @@ export function SavedWorkoutsScreen({
           />
         ) : null}
 
+        {messageCoach ? (
+          <HubMessageCoachBanner
+            coachName={messageCoach.coachName}
+            preview={messageCoach.preview}
+            onPress={messageCoach.onPress}
+            themeMode={themeMode}
+            style={styles.hubMessageCoachBanner}
+          />
+        ) : null}
+
         <View style={styles.calendarSection}>
           <View style={isViewingToday ? styles.dateEmptyMergedCard : null}>
             <View style={styles.dateHeaderRow}>
@@ -2429,6 +2440,10 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     hubPublicLiveBanner: {
       marginTop: 10,
+      marginBottom: 14,
+    },
+    hubMessageCoachBanner: {
+      marginTop: 4,
       marginBottom: 14,
     },
     hubMessageCoachBelowRank: {
@@ -2948,14 +2963,15 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flexDirection: "row",
       alignItems: "center",
       gap: 14,
-      paddingTop: 14,
-      paddingBottom: 15,
+      paddingTop: 17,
+      paddingBottom: 17,
       paddingHorizontal: 6,
+      minHeight: 70,
     },
     hubQuickLinkIcon: {
-      width: 44,
-      height: 44,
-      borderRadius: 14,
+      width: 48,
+      height: 48,
+      borderRadius: 15,
       alignItems: "center",
       justifyContent: "center",
       flexShrink: 0,

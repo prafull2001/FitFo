@@ -5,6 +5,7 @@ import type { RefObject } from "react";
 import type { View } from "react-native";
 
 import { APP_STORE_URL, PLAY_STORE_URL } from "./storeUrls";
+import { STORY_EXPORT_HEIGHT, STORY_EXPORT_WIDTH } from "./storyShareLayout";
 
 const FITFO_BUNDLE_ID = "com.fitfo.mobile";
 
@@ -78,6 +79,8 @@ export async function shareCardViewToInstagramStories(
       format: "png",
       quality: 1,
       result: "tmpfile",
+      width: STORY_EXPORT_WIDTH,
+      height: STORY_EXPORT_HEIGHT,
     });
   } catch {
     return {

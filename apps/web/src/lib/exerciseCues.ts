@@ -10,7 +10,7 @@
 import type { CatalogExercise } from "./exercisesApi";
 
 const CUES: Record<string, string> = {
-  squat: "Brace hard, control the descent, drive through mid-foot.",
+  squat: "Brace hard, control the descent.",
   lunge: "Controlled step, knee tracks the toes, drive through the front heel.",
   hinge: "Hips back, soft knees, feel the hamstrings, neutral spine.",
   horizontal_push: "Control the lower, press hard, keep the shoulder blades set.",

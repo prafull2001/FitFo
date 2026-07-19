@@ -873,7 +873,8 @@ function CheckinsTab({ data, onUpdated }: { data: ClientDeepDive; onUpdated: () 
 
       <Card title="Check-in frequency">
         <p className="mb-3 text-sm text-text-secondary">
-          How often this client submits progress photos, weight, and notes. Defaults to weekly.
+          Full questionnaire + progress photos open on Mondays when set to Weekly. Daily
+          check-in (weight, steps, cardio, strength) is available every day.
         </p>
         <div className="flex flex-wrap gap-2">
           {[
@@ -903,9 +904,9 @@ function CheckinsTab({ data, onUpdated }: { data: ClientDeepDive; onUpdated: () 
         {cadenceError ? <p className="mt-2 text-sm text-red-400">{cadenceError}</p> : null}
       </Card>
 
-      <Card title={`Daily pulse (${data.checkins?.length ?? 0})`}>
+      <Card title={`Daily check-in (${data.checkins?.length ?? 0})`}>
         <p className="mb-3 text-sm text-text-secondary">
-          Rotating 1–5 taps: Workout ×2, Nutrition ×2, Cardio ×2, Overall ×1.
+          Weight, steps, cardio, and strength training — plus optional pulse scores.
         </p>
         {(data.checkins?.length ?? 0) > 0 ? (
           <div className="space-y-2">
@@ -929,6 +930,13 @@ function CheckinsTab({ data, onUpdated }: { data: ClientDeepDive; onUpdated: () 
                 { key: "cardio", label: "Cardio", rows: bySection("cardio") },
                 { key: "overall", label: "Overall", rows: bySection("overall") },
               ].filter((s) => s.rows.length);
+              const objectiveBits = [
+                gnum(d, "weight") != null ? `${gnum(d, "weight")} lb` : null,
+                gnum(d, "daily_steps") != null ? `${gnum(d, "daily_steps")} steps` : null,
+                gstr(d, "workout_completed")
+                  ? `Strength: ${prettify(gstr(d, "workout_completed")!)}`
+                  : null,
+              ].filter(Boolean);
               return (
                 <div
                   key={i}
@@ -937,6 +945,9 @@ function CheckinsTab({ data, onUpdated }: { data: ClientDeepDive; onUpdated: () 
                   <div className="text-sm font-semibold text-text-primary">
                     {fmtDate(gv(d, "date") ?? gv(d, "submitted_at"))}
                   </div>
+                  {objectiveBits.length ? (
+                    <div className="mt-1 text-xs text-text-secondary">{objectiveBits.join(" · ")}</div>
+                  ) : null}
                   {sections.length ? (
                     <div className="mt-2 space-y-2">
                       {sections.map((sec) => (
@@ -952,9 +963,9 @@ function CheckinsTab({ data, onUpdated }: { data: ClientDeepDive; onUpdated: () 
                         </div>
                       ))}
                     </div>
-                  ) : (
-                    <div className="mt-1 text-xs text-text-muted">Submitted (no pulse answers)</div>
-                  )}
+                  ) : !objectiveBits.length ? (
+                    <div className="mt-1 text-xs text-text-muted">Submitted (no details)</div>
+                  ) : null}
                 </div>
               );
             })}
@@ -1272,6 +1283,15 @@ function ProgressTab({ data }: { data: ClientDeepDive }) {
 
   const measurements = data.measurements ?? [];
   const prs = data.prs ?? [];
+  const cardioLogs = data.cardio_logs ?? [];
+  const cardioMinutes7d = useMemo(() => {
+    const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    return cardioLogs.reduce((sum, row) => {
+      const t = new Date(String(gv(row, "date") || gv(row, "created_at") || "")).getTime();
+      if (!Number.isFinite(t) || t < cutoff) return sum;
+      return sum + (gnum(row, "duration_min") ?? 0);
+    }, 0);
+  }, [cardioLogs]);
 
   return (
     <div className="space-y-5">
@@ -1308,6 +1328,37 @@ function ProgressTab({ data }: { data: ClientDeepDive }) {
           )}
         </Card>
       </div>
+
+      <Card title="Cardio">
+        {cardioLogs.length ? (
+          <>
+            <p className="mb-3 text-sm text-text-secondary">
+              {cardioMinutes7d > 0
+                ? `${cardioMinutes7d} min logged in the last 7 days`
+                : "Recent sessions"}
+            </p>
+            <div className="flex flex-col gap-2.5">
+              {cardioLogs.slice(0, 12).map((row, i) => (
+                <div key={String(gv(row, "id") ?? i)} className="flex items-center justify-between text-sm">
+                  <span className="font-semibold text-text-primary">
+                    {prettify(gstr(row, "modality") || "Cardio")}
+                    {gnum(row, "duration_min") != null ? (
+                      <span className="ml-2 font-medium text-text-secondary">
+                        {gnum(row, "duration_min")} min
+                      </span>
+                    ) : null}
+                  </span>
+                  <span className="text-xs text-text-muted">
+                    {fmtDate(gv(row, "date") ?? gv(row, "created_at"))}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </>
+        ) : (
+          <EmptyNote>No cardio sessions logged yet.</EmptyNote>
+        )}
+      </Card>
 
       <Card
         title="Progress photos"

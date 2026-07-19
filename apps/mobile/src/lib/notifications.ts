@@ -1000,15 +1000,21 @@ Notifications.setNotificationHandler({
         shouldShowList: false,
       };
     }
-    // Coaching chat uses in-app UI + inbox while open; polling already catches up
-    // silently in the foreground. Suppress duplicate/stale banners (notably on Android).
+    // Suppress channel chat banners while the app is open (in-app UI covers it).
+    // Direct coach DMs still pop — post-call outreach needs to interrupt.
     if (kind === "coaching-chat" && AppState.currentState === "active") {
-      return {
-        shouldPlaySound: false,
-        shouldSetBadge: false,
-        shouldShowBanner: false,
-        shouldShowList: false,
-      };
+      const chatKind =
+        typeof notification.request.content.data?.chatKind === "string"
+          ? notification.request.content.data.chatKind
+          : "";
+      if (chatKind !== "direct") {
+        return {
+          shouldPlaySound: false,
+          shouldSetBadge: false,
+          shouldShowBanner: false,
+          shouldShowList: false,
+        };
+      }
     }
     return {
       shouldPlaySound: true,

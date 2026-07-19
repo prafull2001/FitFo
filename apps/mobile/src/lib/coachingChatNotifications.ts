@@ -160,6 +160,12 @@ async function syncCoachingChatNotificationsInner(args: {
         continue;
       }
 
+      // Keep Direct coach DMs unread until the member opens the thread — Home
+      // banner + Coach DM tab need that signal. Other channels sync seen via poll.
+      if (normalizedKind === "direct") {
+        continue;
+      }
+
       // Server Expo push is the only alert path — polling just syncs seen state
       // so we never double-notify (remote push + local banner) for one message.
       await markCoachingChatSeen(userId, channel.coach_id, normalizedKind, channel.message_id);
@@ -167,6 +173,49 @@ async function syncCoachingChatNotificationsInner(args: {
   } catch {
     // polling is best-effort
   }
+}
+
+/** Latest unread coach→member Direct DM for Home popup / Coach hub. */
+export async function getUnreadCoachDirectDm(args: {
+  accessToken: string;
+  userId: string;
+}): Promise<{
+  coachId: string;
+  coachName: string;
+  preview: string;
+  messageId: string;
+} | null> {
+  const { accessToken, userId } = args;
+  if (!accessToken || !userId) {
+    return null;
+  }
+  try {
+    const snapshot = await getCoachingChatSnapshot(accessToken);
+    for (const channel of snapshot.channels) {
+      if (normalizeCoachingChatKind(channel.kind) !== "direct") {
+        continue;
+      }
+      if (!channel.message_id || channel.is_mine) {
+        continue;
+      }
+      if (await isCoachingChatMuted(userId, channel.coach_id, "direct")) {
+        continue;
+      }
+      const seenId = await readSeenMessageId(userId, channel.coach_id, "direct");
+      if (seenId === channel.message_id) {
+        continue;
+      }
+      return {
+        coachId: channel.coach_id,
+        coachName: channel.coach_name || "Your coach",
+        preview: channel.preview || "New message",
+        messageId: channel.message_id,
+      };
+    }
+  } catch {
+    return null;
+  }
+  return null;
 }
 
 export async function syncCoachingChatNotifications(args: {

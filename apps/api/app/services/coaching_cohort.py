@@ -2016,6 +2016,7 @@ def get_client_deep_dive(coach: Dict[str, Any], client_id: str) -> Optional[Dict
         "weight": by_related("coaching_weight_trend", "*", "date", 180),
         "measurements": by_related("coaching_body_measurements", "*", "date", 20),
         "prs": by_related("coaching_client_prs", "*", "created_at", 100),
+        "cardio_logs": by_related("coaching_cardio_logs", "*", "date", 60),
         "weekly_check_ins": _weekly_check_ins_for_client(
             supa, client_id, limit=12, related_ids=related_ids
         ),

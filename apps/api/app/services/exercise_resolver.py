@@ -7,17 +7,11 @@ Resolution order for resolve_exercise():
   4. Fuzzy score in [SUGGESTION_THRESHOLD, AUTO_MATCH_THRESHOLD) → save suggestion, return None
   5. Unmatched → save query; generic fallback only if allow_generic_fallback=True
 
-resolve_closest_media_exercise() is a display-only fallback for form guides:
-when a workout name does not resolve to a catalog exercise, it returns the
-closest approved exercise that already has media.
+resolve_closest_media_exercise() exists for internal tooling only — the public
+exercise resolve API does not substitute another exercise's demo.
 
-Video fallback order for get_video_for_exercise():
-  1. Exact exercise media (animation_path or poster_path)
-  2. Similar exercise name with direct media
-  3. Explicit fallback_ids in priority order
-  4. Same movement_pattern + same primary_muscle_group
-  5. Same primary_muscle_group
-  6. Hardcoded generic category exercise
+get_video_for_exercise() returns exact media for that exercise only.
+Missing or similar_movement media → None (client shows a placeholder).
 """
 from __future__ import annotations
 
@@ -222,71 +216,27 @@ class ExerciseResolver:
         return None
 
     def get_video_for_exercise(self, exercise_id: str) -> Optional[VideoResult]:
-        """5-step video fallback chain. Returns None only if no media exists anywhere."""
-        # Step 1: Exact media
+        """Exact demo only — never borrow another exercise's video.
+
+        Missing / inexact media → None so clients show a placeholder instead of
+        a mismatched demo (App Store feedback: videos that don't match).
+        """
         ex = self._db.get_exercise_by_id(exercise_id)
         if ex is None:
             return None
 
         media = self._db.get_media_for_exercise(exercise_id)
         has_direct_media = bool(media and (media.get("animation_path") or media.get("poster_path")))
-        media_quality = ex.get("media_match_quality")
-        if has_direct_media and media_quality not in ("equipment_variant", "similar_movement"):
-            return self._make_video_result(exercise_id, media, is_fallback=False, reason=None)
+        if not has_direct_media:
+            return None
 
-        # Step 2: Similar exercise name with direct media
-        name_match = self._find_closest_media_exercise(
-            ex.get("name") or exercise_id,
-            exclude_id=exercise_id,
-            min_score=MEDIA_NAME_MATCH_THRESHOLD,
-        )
-        if name_match:
-            matched_id, _score, _alias = name_match
-            m = self._db.get_media_for_exercise(matched_id)
-            if m and (m.get("animation_path") or m.get("poster_path")):
-                return self._make_video_result(exercise_id, m, is_fallback=True,
-                                               reason="similar_name")
+        media_quality = str(ex.get("media_match_quality") or "exact").strip().lower()
+        # Import-time "similar_movement" means the file was attached to the wrong
+        # (or only loosely related) exercise — do not surface it as a demo.
+        if media_quality == "similar_movement":
+            return None
 
-        # Step 3: Explicit fallback_ids
-        for fallback_id in self._db.get_fallbacks_for_exercise(exercise_id):
-            m = self._db.get_media_for_exercise(fallback_id)
-            if m and (m.get("animation_path") or m.get("poster_path")):
-                return self._make_video_result(exercise_id, m, is_fallback=True,
-                                               reason="explicit_fallback")
-
-        if has_direct_media:
-            return self._make_video_result(exercise_id, media, is_fallback=False, reason=None)
-
-        # Step 4: Same movement_pattern + same primary_muscle_group
-        mp = ex.get("movement_pattern")
-        pmg = ex.get("primary_muscle_group")
-        if mp and pmg:
-            m = self._db.find_exercise_with_media_by_pattern_and_muscle(
-                mp, pmg, exclude_id=exercise_id, require_pattern_match=True
-            )
-            if m:
-                return self._make_video_result(exercise_id, m, is_fallback=True,
-                                               reason="same_movement_pattern_and_primary_muscle")
-
-        # Step 5: Same primary_muscle_group only
-        if pmg:
-            m = self._db.find_exercise_with_media_by_pattern_and_muscle(
-                mp or "", pmg, exclude_id=exercise_id, require_pattern_match=False
-            )
-            if m:
-                return self._make_video_result(exercise_id, m, is_fallback=True,
-                                               reason="same_primary_muscle")
-
-        # Step 6: Generic category
-        category = ex.get("category") or ex.get("coarse_group", "")
-        fallback_id = _CATEGORY_FALLBACKS.get(category)
-        if fallback_id and fallback_id != exercise_id:
-            m = self._db.get_media_for_exercise(fallback_id)
-            if m and (m.get("animation_path") or m.get("poster_path")):
-                return self._make_video_result(exercise_id, m, is_fallback=True,
-                                               reason="generic_category")
-
-        return None
+        return self._make_video_result(exercise_id, media, is_fallback=False, reason=None)
 
     def find_form_guide_source_exercise(self, exercise_id: str) -> Optional[str]:
         """Return an exercise id whose written form guide can backfill a sparse row."""

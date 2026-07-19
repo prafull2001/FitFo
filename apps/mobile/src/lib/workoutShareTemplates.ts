@@ -1,3 +1,5 @@
+import { STORY_LAYOUT_HEIGHT, STORY_LAYOUT_WIDTH } from "./storyShareLayout";
+
 export type ShareFieldId =
   | "title"
   | "duration"
@@ -94,8 +96,9 @@ export const WORKOUT_SHARE_TEMPLATES: readonly ShareTemplateDefinition[] = [
   },
 ] as const;
 
-export const WORKOUT_SHARE_CARD_WIDTH = 320;
-export const WORKOUT_SHARE_CARD_HEIGHT = 380;
+/** Logical share canvas — Instagram Stories 9:16. */
+export const WORKOUT_SHARE_CARD_WIDTH = STORY_LAYOUT_WIDTH;
+export const WORKOUT_SHARE_CARD_HEIGHT = STORY_LAYOUT_HEIGHT;
 
 export function getShareTemplate(id: ShareTemplateId): ShareTemplateDefinition {
   return (

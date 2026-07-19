@@ -14,7 +14,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { CommunityChatPanel } from "../components/CommunityChatPanel";
 import { Text } from "../components/LocalizedText";
-import { FriendActionButtons } from "../components/friends/FriendActionButtons";
 import { UserProfileSheet } from "../components/UserProfileSheet";
 import { useCoachingCoaches } from "../hooks/useCoachingCoaches";
 import {
@@ -223,14 +222,13 @@ export function CommunityScreen({
         post={item}
         theme={theme}
         styles={styles}
-        accessToken={accessToken}
         viewerUserId={viewerUserId}
         onOpenProfile={openAuthorProfile}
         onStartWorkout={onStartWorkout}
         isWinsFeed
       />
     ),
-    [accessToken, onStartWorkout, openAuthorProfile, styles, theme, viewerUserId],
+    [onStartWorkout, openAuthorProfile, styles, theme, viewerUserId],
   );
 
   const listHeader = useMemo(() => {
@@ -304,7 +302,6 @@ export function CommunityScreen({
               posts={topPrs}
               theme={theme}
               styles={styles}
-              accessToken={accessToken}
               viewerUserId={viewerUserId}
               onOpenProfile={openAuthorProfile}
               onStartWorkout={onStartWorkout}
@@ -358,6 +355,7 @@ export function CommunityScreen({
 
       <UserProfileSheet
         accessToken={accessToken}
+        hideFriendActions
         onClose={() => setProfileUserId(null)}
         themeMode={themeMode}
         userId={profileUserId}
@@ -408,7 +406,6 @@ function PostCard({
   post,
   theme,
   styles,
-  accessToken,
   viewerUserId = null,
   onOpenProfile,
   onStartWorkout,
@@ -417,7 +414,6 @@ function PostCard({
   post: CommunityPost;
   theme: ReturnType<typeof getTheme>;
   styles: ReturnType<typeof createStyles>;
-  accessToken?: string | null;
   viewerUserId?: string | null;
   onOpenProfile?: (author: CommunityPost["author"]) => void;
   onStartWorkout?: (
@@ -596,15 +592,6 @@ function PostCard({
             ) : null}
           </View>
         </Pressable>
-        {authorUserId ? (
-          <FriendActionButtons
-            accessToken={accessToken ?? null}
-            compact
-            theme={theme}
-            userId={authorUserId}
-            viewerUserId={viewerUserId}
-          />
-        ) : null}
       </View>
 
       {post.status === "answered" ? (
@@ -662,7 +649,6 @@ function TopPrsSticky({
   posts,
   theme,
   styles,
-  accessToken,
   viewerUserId = null,
   onOpenProfile,
   onStartWorkout,
@@ -670,7 +656,6 @@ function TopPrsSticky({
   posts: CommunityPost[];
   theme: ReturnType<typeof getTheme>;
   styles: ReturnType<typeof createStyles>;
-  accessToken?: string | null;
   viewerUserId?: string | null;
   onOpenProfile?: (author: CommunityPost["author"]) => void;
   onStartWorkout?: (
@@ -690,7 +675,6 @@ function TopPrsSticky({
           post={post}
           theme={theme}
           styles={styles}
-          accessToken={accessToken}
           viewerUserId={viewerUserId}
           onOpenProfile={onOpenProfile}
           onStartWorkout={onStartWorkout}
@@ -705,7 +689,6 @@ function TopPrRow({
   post,
   theme,
   styles,
-  accessToken,
   viewerUserId = null,
   onOpenProfile,
   onStartWorkout,
@@ -714,7 +697,6 @@ function TopPrRow({
   post: CommunityPost;
   theme: ReturnType<typeof getTheme>;
   styles: ReturnType<typeof createStyles>;
-  accessToken?: string | null;
   viewerUserId?: string | null;
   onOpenProfile?: (author: CommunityPost["author"]) => void;
   onStartWorkout?: (
@@ -776,15 +758,6 @@ function TopPrRow({
           </Text>
         </View>
       </Pressable>
-      {authorUserId ? (
-        <FriendActionButtons
-          accessToken={accessToken ?? null}
-          compact
-          theme={theme}
-          userId={authorUserId}
-          viewerUserId={viewerUserId}
-        />
-      ) : null}
       {canStart ? (
         <Pressable
           accessibilityRole="button"

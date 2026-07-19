@@ -326,6 +326,59 @@ def _entitlement_from_community(
     }
 
 
+def _outreach_waitlist_clients(profile_id: str) -> List[Dict[str, Any]]:
+    """Waitlist leads created by post-call / live outreach DMs."""
+    try:
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_clients")
+            .select("id, coach_id, profile_id, status, source")
+            .eq("profile_id", profile_id)
+            .eq("status", "waitlist")
+            .in_("source", ["webinar_followup", "live_outreach"])
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        return []
+    return [r for r in rows if r.get("coach_id") and r.get("id")]
+
+
+def _entitlement_from_outreach_lead(
+    lead: Dict[str, Any],
+    *,
+    today,
+    now: datetime,
+) -> Optional[Dict[str, Any]]:
+    """Synthetic hub row so outreach recipients can open Coach → DM."""
+    coach_id = str(lead.get("coach_id") or "")
+    client_id = str(lead.get("id") or "")
+    if not coach_id or not client_id:
+        return None
+    coach = coaching_entitlements._coach_public(coach_id) or {}
+    direct = coaching_client_chat.find_direct_room(coach_id, client_id)
+    community_room = coaching_client_chat.find_community_room(coach_id)
+    synthetic_ent = {"coach_id": coach_id, "client_id": client_id}
+    return {
+        "id": f"outreach:{client_id}",
+        "coach": _hub_coach_display(coach) or {
+            "id": coach_id,
+            "name": coach.get("name"),
+            "handle": coach.get("handle"),
+            "avatarUrl": coach.get("photo_url"),
+        },
+        "offer": None,
+        "subscription": _community_subscription_block(),
+        "checkIn": _checkin_block(None, today),
+        "communityRoom": {"id": community_room["id"]} if community_room else {},
+        "presaleRoom": {},
+        "directRoom": {"id": direct["id"]} if direct else {},
+        "live": coaching_live.summary_for_coach(coach_id, now=now),
+        "testimonial": coaching_client_testimonials.hub_block(synthetic_ent, now=now),
+    }
+
+
 def get_hub(profile_id: str, *, now: Optional[datetime] = None) -> Dict[str, Any]:
     now = now or datetime.now(timezone.utc)
     today = now.date()
@@ -395,5 +448,18 @@ def get_hub(profile_id: str, *, now: Optional[datetime] = None) -> Dict[str, Any
         if synthetic:
             out.append(synthetic)
             covered_coach_ids.add(str(coach_id))
+
+    # Post-call outreach waitlist leads — surface Coach hub + Direct DM tab.
+    for lead in _outreach_waitlist_clients(profile_id):
+        coach_id = str(lead.get("coach_id") or "")
+        client_id = str(lead.get("id") or "")
+        if not coach_id or not client_id or coach_id in covered_coach_ids:
+            continue
+        synthetic = _entitlement_from_outreach_lead(
+            lead, today=today, now=now
+        )
+        if synthetic:
+            out.append(synthetic)
+            covered_coach_ids.add(coach_id)
 
     return {"activeEntitlements": out, "communities": communities}

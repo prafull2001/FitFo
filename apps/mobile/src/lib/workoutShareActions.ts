@@ -4,6 +4,7 @@ import { captureRef } from "react-native-view-shot";
 import type { RefObject } from "react";
 import type { View } from "react-native";
 
+import { STORY_EXPORT_HEIGHT, STORY_EXPORT_WIDTH } from "./storyShareLayout";
 import type { WorkoutShareStats } from "./workoutShareStats";
 
 export type ShareCardActionResult =
@@ -22,6 +23,8 @@ export async function captureShareCardView(
       format: "png",
       quality: 1,
       result: "tmpfile",
+      width: STORY_EXPORT_WIDTH,
+      height: STORY_EXPORT_HEIGHT,
     });
     return { ok: true, uri };
   } catch {

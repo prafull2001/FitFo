@@ -395,8 +395,7 @@ class VideoFallbackTests(unittest.TestCase):
         self.assertEqual(result.source_exercise_id, "overhead_press")
         self.assertEqual(result.video_key, "overhead-press")
 
-    def test_step2_explicit_fallback_used_when_no_direct_media(self):
-        # machine_shoulder_press has no media; fallback to overhead_press which has media
+    def test_no_cross_exercise_video_when_direct_media_missing(self):
         alias_map = {k: list(v) for k, v in _ALIAS_MAP.items()}
         alias_map["overhead_press"] = ["Overhead Press"]
         db = MockDb(
@@ -406,24 +405,9 @@ class VideoFallbackTests(unittest.TestCase):
         )
         r = _resolver(db)
         result = r.get_video_for_exercise("machine_shoulder_press")
-        self.assertIsNotNone(result)
-        self.assertTrue(result.is_fallback)
-        self.assertEqual(result.fallback_reason, "explicit_fallback")
-        self.assertEqual(result.source_exercise_id, "overhead_press")
+        self.assertIsNone(result)
 
-    def test_step3_similar_name_used_when_no_direct_media_or_fallbacks(self):
-        db = MockDb(
-            media={"dumbbell_incline_bench_press": _MEDIA["dumbbell_incline_bench_press"]},
-            fallbacks={},
-        )
-        r = _resolver(db)
-        result = r.get_video_for_exercise("incline_db_press")
-        self.assertIsNotNone(result)
-        self.assertTrue(result.is_fallback)
-        self.assertEqual(result.fallback_reason, "similar_name")
-        self.assertEqual(result.source_exercise_id, "dumbbell_incline_bench_press")
-
-    def test_inexact_direct_media_can_be_upgraded_to_better_name_match(self):
+    def test_similar_movement_media_returns_none(self):
         exercises = [
             {"id": "incline_bb_press", "name": "Incline Barbell Press",
              "category": "chest", "movement": "compound",
@@ -433,19 +417,7 @@ class VideoFallbackTests(unittest.TestCase):
              "animation_path": "movekit/v1/videos/barbell-bench-press.mp4",
              "media_match_quality": "similar_movement",
              "image_key": "barbell-bench-press"},
-            {"id": "barbell_incline_bench_press", "name": "Barbell Incline Bench Press",
-             "category": "chest", "movement": "compound",
-             "movement_pattern": "horizontal_push", "primary_muscle_group": "chest",
-             "status": "approved", "catalog_visible": True,
-             "poster_path": "movekit/v1/posters/barbell-incline-bench-press.webp",
-             "animation_path": "movekit/v1/videos/barbell-incline-bench-press.mp4",
-             "media_match_quality": "exact",
-             "image_key": "barbell-incline-bench-press"},
         ]
-        alias_map = {
-            "incline_bb_press": ["Incline Barbell Press"],
-            "barbell_incline_bench_press": ["Barbell Incline Bench Press"],
-        }
         media = {
             "incline_bb_press": {
                 "exercise_id": "incline_bb_press",
@@ -455,53 +427,16 @@ class VideoFallbackTests(unittest.TestCase):
                 "poster_url": None,
                 "animation_url": None,
             },
-            "barbell_incline_bench_press": {
-                "exercise_id": "barbell_incline_bench_press",
-                "video_key": "barbell-incline-bench-press",
-                "poster_path": "movekit/v1/posters/barbell-incline-bench-press.webp",
-                "animation_path": "movekit/v1/videos/barbell-incline-bench-press.mp4",
-                "poster_url": None,
-                "animation_url": None,
-            },
         }
-        db = MockDb(exercises=exercises, alias_map=alias_map, media=media, fallbacks={})
+        db = MockDb(
+            exercises=exercises,
+            alias_map={"incline_bb_press": ["Incline Barbell Press"]},
+            media=media,
+            fallbacks={},
+        )
         r = _resolver(db)
         result = r.get_video_for_exercise("incline_bb_press")
-        self.assertIsNotNone(result)
-        self.assertTrue(result.is_fallback)
-        self.assertEqual(result.fallback_reason, "similar_name")
-        self.assertEqual(result.source_exercise_id, "barbell_incline_bench_press")
-        self.assertEqual(result.animation_path, "movekit/v1/videos/barbell-incline-bench-press.mp4")
-
-    def test_step4_pattern_and_muscle_match_used_when_no_fallbacks(self):
-        # machine_shoulder_press: no media, no fallbacks, but overhead_press has same pattern+muscle
-        alias_map = {k: list(v) for k, v in _ALIAS_MAP.items()}
-        alias_map["overhead_press"] = ["Overhead Press"]
-        db = MockDb(
-            media={"overhead_press": _MEDIA["overhead_press"]},
-            fallbacks={},
-            alias_map=alias_map,
-        )
-        # overhead_press has animation_path set in _EXERCISES fixture
-        r = _resolver(db)
-        result = r.get_video_for_exercise("machine_shoulder_press")
-        self.assertIsNotNone(result)
-        self.assertTrue(result.is_fallback)
-        self.assertEqual(result.fallback_reason, "same_movement_pattern_and_primary_muscle")
-
-    def test_step6_generic_category_fallback_when_nothing_else(self):
-        # All exercises have no media and no fallbacks
-        no_media_db = MockDb(media={}, fallbacks={})
-        # Remove animation/poster paths from exercises fixture
-        for ex in no_media_db._exercises:
-            ex["poster_path"] = None
-            ex["animation_path"] = None
-        r = _resolver(no_media_db)
-        result = r.get_video_for_exercise("machine_shoulder_press")
-        # step 6: generic category ("shoulders" → some fallback exercise id)
-        # result may be None if generic exercise also has no media
-        if result is not None:
-            self.assertEqual(result.fallback_reason, "generic_category")
+        self.assertIsNone(result)
 
     def test_returns_none_when_exercise_not_found(self):
         db = MockDb(media={}, fallbacks={})

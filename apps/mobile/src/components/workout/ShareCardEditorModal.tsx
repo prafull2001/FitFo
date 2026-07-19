@@ -4,6 +4,7 @@ import {
   ScrollView,
   StyleSheet,
   TextInput,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -69,6 +70,12 @@ export function ShareCardEditorModal({
   onSave,
 }: ShareCardEditorModalProps) {
   const insets = useScreenInsets();
+  const { width: windowWidth } = useWindowDimensions();
+  const stageScale = Math.min(1, (windowWidth - 48) / WORKOUT_SHARE_CARD_WIDTH);
+  const stageWidth = WORKOUT_SHARE_CARD_WIDTH * stageScale;
+  const stageHeight = WORKOUT_SHARE_CARD_HEIGHT * stageScale;
+  const stageOffsetX = (WORKOUT_SHARE_CARD_WIDTH * (1 - stageScale)) / 2;
+  const stageOffsetY = (WORKOUT_SHARE_CARD_HEIGHT * (1 - stageScale)) / 2;
   const template = getShareTemplate(templateId);
   const [draft, setDraft] = useState<ShareCardCustomization>(customization);
   const [draftVisibleFields, setDraftVisibleFields] = useState<ShareFieldId[]>(visibleFields);
@@ -206,23 +213,35 @@ export function ShareCardEditorModal({
         >
           <Text style={styles.hint}>Drag elements to reposition. Tap one to edit its text.</Text>
 
-          <View style={styles.cardStage}>
-            <WorkoutShareCard
-              backgroundColor={backgroundColor}
-              backgroundImageUri={backgroundImageUri}
-              customization={draft}
-              editorMode
-              exercises={exercises}
-              onCustomElementMove={updateCustomElementPosition}
-              onOffsetChange={updateOffset}
-              onSelectElement={setSelectedElementId}
-              overlayImageUri={overlayImageUri}
-              selectedElementId={selectedElementId}
-              stats={stats}
-              templateId={templateId}
-              username={username}
-              visibleFields={draftVisibleFields}
-            />
+          <View style={[styles.cardStage, { width: stageWidth, height: stageHeight }]}>
+            <View
+              style={{
+                width: WORKOUT_SHARE_CARD_WIDTH,
+                height: WORKOUT_SHARE_CARD_HEIGHT,
+                transform: [
+                  { translateX: -stageOffsetX },
+                  { translateY: -stageOffsetY },
+                  { scale: stageScale },
+                ],
+              }}
+            >
+              <WorkoutShareCard
+                backgroundColor={backgroundColor}
+                backgroundImageUri={backgroundImageUri}
+                customization={draft}
+                editorMode
+                exercises={exercises}
+                onCustomElementMove={updateCustomElementPosition}
+                onOffsetChange={updateOffset}
+                onSelectElement={setSelectedElementId}
+                overlayImageUri={overlayImageUri}
+                selectedElementId={selectedElementId}
+                stats={stats}
+                templateId={templateId}
+                username={username}
+                visibleFields={draftVisibleFields}
+              />
+            </View>
           </View>
 
           {selectedField && selectedField !== "brand" && selectedField !== "main" ? (

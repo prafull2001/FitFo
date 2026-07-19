@@ -370,6 +370,45 @@ class ChatSnapshotTests(unittest.TestCase):
         self.assertEqual(by_kind["direct"]["author_id"], "coach:coach-1")
         self.assertFalse(by_kind["direct"]["is_mine"])
 
+    def test_snapshot_includes_waitlist_leads(self):
+        from app.services import coaching_chat_notifications as notif
+
+        db = _db(
+            clients=[
+                {
+                    "id": "client-wait",
+                    "coach_id": "coach-1",
+                    "profile_id": "prof-1",
+                    "name": "Johnny",
+                    "email": "j@b.com",
+                    "status": "waitlist",
+                }
+            ],
+            messages=[
+                {
+                    "id": "m-dm",
+                    "coach_id": "coach-1",
+                    "chat_kind": "direct",
+                    "client_id": "client-wait",
+                    "sender_is_coach": True,
+                    "sender_client_id": None,
+                    "content": "Thanks for hopping on",
+                    "created_at": "2026-07-18T12:00:00Z",
+                },
+            ],
+        )
+        with patch(
+            "app.services.coaching_chat_notifications.get_coaching_supabase",
+            return_value=db,
+        ), patch(
+            "app.services.coaching_chat_store.get_coaching_supabase", return_value=db
+        ):
+            channels = notif.get_chat_snapshot_for_profile("prof-1")
+
+        self.assertEqual(len(channels), 1)
+        self.assertEqual(channels[0]["kind"], "direct")
+        self.assertEqual(channels[0]["message_id"], "m-dm")
+
 
 class ClientChatRouterTests(unittest.TestCase):
     def setUp(self):

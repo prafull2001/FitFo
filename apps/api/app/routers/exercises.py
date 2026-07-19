@@ -56,10 +56,16 @@ def _copy_missing_form_guide_fields(row: dict, source: dict) -> None:
             row[field] = source[field]
 
 
-def _mark_as_closest_demo(row: dict) -> dict:
+def _strip_inexact_media(row: dict) -> dict:
+    """Never return a mismatched demo clip — placeholder instead."""
+    quality = str(row.get("media_match_quality") or "").strip().lower()
+    if quality != "similar_movement":
+        return row
     row = dict(row)
-    row["media_match_quality"] = "similar_movement"
-    row["media_canonical_name"] = row.get("name") or row.get("id")
+    row["poster_url"] = None
+    row["animation_url"] = None
+    row["poster_path"] = None
+    row["animation_path"] = None
     return row
 
 
@@ -79,42 +85,31 @@ def _enrich_missing_form_guide(row: dict) -> dict:
 
     row = dict(row)
     _copy_missing_form_guide_fields(row, source)
-    if _missing(row.get("media_match_quality")):
-        row["media_match_quality"] = "similar_movement"
-    if _missing(row.get("media_canonical_name")) and source.get("name"):
-        row["media_canonical_name"] = source["name"]
+    # Written cues may come from a related exercise; never re-label media as a
+    # "similar" demo — that would hide or misattribute an exact video.
     return row
 
 
 def _apply_video_fallback(row: dict) -> dict:
-    """Attach media from the canonical video fallback chain when direct URLs are missing."""
-    row = dict(row)
+    """Attach exact media only. No cross-exercise demo substitution."""
+    row = _strip_inexact_media(dict(row))
     has_media = row.get("poster_url") or row.get("animation_url")
-    if has_media and row.get("media_match_quality") not in ("equipment_variant", "similar_movement"):
+    if has_media:
         return _enrich_missing_form_guide(row)
 
     try:
         video = get_resolver().get_video_for_exercise(row["id"])
-    except Exception:  # noqa: BLE001 — media fallback is best-effort decoration
+    except Exception:  # noqa: BLE001 — media lookup is best-effort decoration
         video = None
-    if not video:
+    if not video or video.is_fallback:
         return _enrich_missing_form_guide(row)
 
     row["poster_url"] = video.poster_url
     row["animation_url"] = video.animation_url
     row["poster_path"] = video.poster_path
     row["animation_path"] = video.animation_path
-
-    if video.is_fallback:
-        source = exercise_catalog_db.get_exercise_by_id(video.source_exercise_id)
-        if source:
-            _copy_missing_form_guide_fields(row, source)
-
-        row["media_match_quality"] = "similar_movement"
-        source_name = video.source_exercise_id
-        if source and source.get("name"):
-            source_name = source["name"]
-        row["media_canonical_name"] = source_name
+    if _missing(row.get("media_match_quality")):
+        row["media_match_quality"] = "exact"
 
     return _enrich_missing_form_guide(row)
 
@@ -142,13 +137,8 @@ def resolve_exercise(
         resolved = None
 
     if resolved is None:
-        for query in queries:
-            resolved = resolver.resolve_closest_media_exercise(query)
-            if resolved is not None:
-                row = exercise_catalog_db.get_exercise_by_id(resolved.exercise_id)
-                if row is None:
-                    raise HTTPException(status_code=404, detail="Exercise not found.")
-                return ExerciseResponse(**_mark_as_closest_demo(_apply_video_fallback(row)))
+        # Do not substitute a different exercise's demo video. Client shows a
+        # placeholder when resolve/media is missing.
         raise HTTPException(status_code=404, detail="Exercise not found.")
 
     row = exercise_catalog_db.get_exercise_by_id(resolved.exercise_id)

@@ -96,6 +96,14 @@ function formatWebinarWhen(iso: string | null | undefined): string | null {
   return `${weekday}, ${month} ${day} · ${clock} EST`;
 }
 
+/** True once the scheduled live start time has elapsed. */
+function isWebinarDatePassed(iso: string | null | undefined): boolean {
+  if (!iso) return false;
+  const t = new Date(iso);
+  if (Number.isNaN(t.getTime())) return false;
+  return t.getTime() < Date.now();
+}
+
 /** Venue for public live RSVP — defaults to in-app when the coach left location blank. */
 function resolveLiveVenue(location: string | null | undefined): string {
   const trimmed = (location || "").trim();
@@ -128,9 +136,13 @@ export function WebinarLanding({
   const [codeCopied, setCodeCopied] = useState(false);
   const submittingRef = useRef(false);
 
-  const whenLabel = formatWebinarWhen(startsAt);
+  const datePassed = isWebinarDatePassed(startsAt);
+  // Hide the date once the live has passed — page becomes a waitlist signup.
+  const whenLabel = datePassed ? null : formatWebinarWhen(startsAt);
   const venueLabel = resolveLiveVenue(location);
-  const buttonLabel = (ctaLabel || "").trim() || "Save my spot";
+  const buttonLabel = datePassed
+    ? "Join waitlist"
+    : (ctaLabel || "").trim() || "Save my spot";
   const firstName = (displayName || brandName).split(/\s+/)[0] || brandName;
   const country = countryByCode(countryCode);
   const isDuo = Boolean(coachingDuo && coachingDuo.coaches.length >= 1);
@@ -189,10 +201,16 @@ export function WebinarLanding({
       } catch (err) {
         submittingRef.current = false;
         setStatus("idle");
-        setError(err instanceof Error ? err.message : "Could not save your spot.");
+        setError(
+          err instanceof Error
+            ? err.message
+            : datePassed
+              ? "Could not join the waitlist."
+              : "Could not save your spot.",
+        );
       }
     },
-    [name, phone, country.dial, handle, coachId, status],
+    [name, phone, country.dial, handle, coachId, status, datePassed],
   );
 
   return (
@@ -247,6 +265,11 @@ export function WebinarLanding({
                       Join {firstName}&apos;s live call in the FitFo app.
                     </p>
                   </div>
+                ) : datePassed ? (
+                  <p className="mt-2 text-[14px] leading-relaxed text-text-secondary">
+                    You&apos;re on the waitlist. We&apos;ll text you when{" "}
+                    {firstName}&apos;s next live is set.
+                  </p>
                 ) : (
                   <p className="mt-2 text-[14px] leading-relaxed text-text-secondary">
                     Join {firstName}&apos;s live call in the FitFo app. The
@@ -375,6 +398,12 @@ export function WebinarLanding({
                   status={status}
                   error={error}
                   buttonLabel={buttonLabel}
+                  loadingLabel={datePassed ? "Joining…" : "Saving…"}
+                  footerNote={
+                    datePassed
+                      ? "Free to join. We'll text you about the next live."
+                      : "Free to join. Live call is in the FitFo app."
+                  }
                   onName={setName}
                   onPhone={setPhone}
                   onCountry={setCountryCode}
@@ -421,6 +450,8 @@ function SignupFields({
   status,
   error,
   buttonLabel,
+  loadingLabel = "Saving…",
+  footerNote = "Free to join. Live call is in the FitFo app.",
   onName,
   onPhone,
   onCountry,
@@ -431,6 +462,8 @@ function SignupFields({
   status: "idle" | "loading" | "done";
   error: string | null;
   buttonLabel: string;
+  loadingLabel?: string;
+  footerNote?: string;
   onName: (v: string) => void;
   onPhone: (v: string) => void;
   onCountry: (v: string) => void;
@@ -480,12 +513,10 @@ function SignupFields({
         disabled={status === "loading"}
         className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#ff5a14] text-[15px] font-bold text-white transition hover:-translate-y-0.5 disabled:opacity-60"
       >
-        {status === "loading" ? "Saving…" : buttonLabel}
+        {status === "loading" ? loadingLabel : buttonLabel}
         {status !== "loading" ? <ArrowRight size={16} /> : null}
       </button>
-      <p className="text-center text-[12px] text-text-muted">
-        Free to join. Live call is in the FitFo app.
-      </p>
+      <p className="text-center text-[12px] text-text-muted">{footerNote}</p>
 
       {countryOpen ? (
         <CountryPicker

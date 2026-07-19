@@ -359,15 +359,19 @@ def notify_new_chat_message(
 
 
 def get_chat_snapshot_for_profile(profile_id: str) -> List[Dict[str, Any]]:
-    """Latest message per chat channel for polling clients on mobile."""
+    """Latest message per chat channel for polling clients on mobile.
+
+    Includes waitlist leads (post-call outreach) so coach DMs surface on Home
+    and in the Coach hub without requiring an active paid roster status.
+    """
     from app.services import coaching_chat_store
 
     clients = (
         get_coaching_supabase()
         .table("coaching_clients")
-        .select("id, coach_id, profile_id, name, preferred_name, email")
+        .select("id, coach_id, profile_id, name, preferred_name, email, status")
         .eq("profile_id", profile_id)
-        .eq("status", "active")
+        .in_("status", ["active", "waitlist", "paused"])
         .execute()
         .data
         or []

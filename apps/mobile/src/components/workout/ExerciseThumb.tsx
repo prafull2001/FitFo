@@ -1,9 +1,8 @@
 import { Image } from "expo-image";
-import { Image as RNImage, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
 import { useExerciseFormGuide } from "../../hooks/useExerciseFormGuide";
-import { getExerciseImage } from "../../lib/workoutImages";
 import { getTheme, type ThemeMode } from "../../theme";
 
 export type ExerciseThumbSize = "compact" | "large";
@@ -44,7 +43,13 @@ export function ExerciseThumb({
     exerciseId,
     !posterUrl,
   );
-  const resolvedPosterUrl = posterUrl ?? data?.poster_url ?? undefined;
+  const mediaIsExact =
+    !data?.media_match_quality ||
+    data.media_match_quality === "exact" ||
+    data.media_match_quality === "equipment_variant";
+  // Never show a mismatched exercise poster — empty placeholder instead.
+  const resolvedPosterUrl =
+    posterUrl ?? (mediaIsExact ? data?.poster_url ?? undefined : undefined);
 
   const containerStyle = [
     styles.thumb,
@@ -82,21 +87,7 @@ export function ExerciseThumb({
     );
   }
 
-  // Fall back to local static image
-  const localImage = getExerciseImage(exerciseName);
-  if (localImage) {
-    return (
-      <View style={containerStyle}>
-        <RNImage
-          source={localImage}
-          style={{ width: box, height: box }}
-          resizeMode="cover"
-        />
-      </View>
-    );
-  }
-
-  // Placeholder icon
+  // Placeholder icon when we don't have an exact demo for this exercise.
   return (
     <ExercisePlaceholder
       accent={accent}

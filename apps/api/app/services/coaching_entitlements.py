@@ -424,13 +424,43 @@ def _ensure_chat_client(
     return ent
 
 
+_DIRECT_CHAT_CLIENT_STATUSES = frozenset({"waitlist", "active", "paused"})
+
+
+def _linked_client_for_direct_chat(
+    profile_id: str, coach_id: str
+) -> Optional[Dict[str, Any]]:
+    """Roster row that already has (or can receive) a coach DM — includes waitlist leads."""
+    if not profile_id or not coach_id:
+        return None
+    try:
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_clients")
+            .select("id, coach_id, profile_id, status, source")
+            .eq("profile_id", profile_id)
+            .eq("coach_id", coach_id)
+            .in_("status", sorted(_DIRECT_CHAT_CLIENT_STATUSES))
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        return None
+    return rows[0] if rows else None
+
+
 def require_chat_access(profile_id: str, coach_id: str, *, kind: str) -> Dict[str, Any]:
-    """Gate native chat: paid entitlement (incl. duo partners), or community membership.
+    """Gate native chat: paid entitlement, community membership, or waitlist DM lead.
 
     Direct DMs used to require an exact ``coach_id`` entitlement and skipped the
     community-membership fallback. That broke Jacob & Nuno: members often have
     access under one partner while the hub opens chat under the other, and
     community-only members saw ``no_entitlement`` on private coach messaging.
+
+    Post-call outreach creates ``waitlist`` leads — those must open Direct chat
+    even without a paid entitlement or community membership.
     """
     normalized = (kind or "general").strip().lower()
     if normalized == "community":
@@ -470,17 +500,30 @@ def require_chat_access(profile_id: str, coach_id: str, *, kind: str) -> Dict[st
             profile_id, coach_id, require_entitlement_for_coach_group(profile_id, coach_id)
         )
     except PermissionError:
-        if not is_community_member_for_coach(profile_id, coach_id):
-            raise PermissionError("no_entitlement") from None
+        pass
 
-    from app.services.coaching_client import ensure_client_for_coach
+    if is_community_member_for_coach(profile_id, coach_id):
+        from app.services.coaching_client import ensure_client_for_coach
 
-    client = ensure_client_for_coach(profile_id, coach_id)
-    if not client:
-        raise PermissionError("not_linked")
-    return {
-        "coach_id": coach_id,
-        "profile_id": profile_id,
-        "client_id": client.get("id"),
-        "access_active": True,
-    }
+        client = ensure_client_for_coach(profile_id, coach_id)
+        if not client:
+            raise PermissionError("not_linked")
+        return {
+            "coach_id": coach_id,
+            "profile_id": profile_id,
+            "client_id": client.get("id"),
+            "access_active": True,
+        }
+
+    # Outreach / webinar follow-up leads: Direct only.
+    if normalized == "direct":
+        lead = _linked_client_for_direct_chat(profile_id, coach_id)
+        if lead:
+            return {
+                "coach_id": coach_id,
+                "profile_id": profile_id,
+                "client_id": lead.get("id"),
+                "access_active": True,
+            }
+
+    raise PermissionError("no_entitlement")

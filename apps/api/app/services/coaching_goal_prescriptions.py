@@ -72,10 +72,7 @@ def cap_reps(reps: str, max_reps: int = FAILURE_MAX_REPS) -> str:
 
 def failure_note(sets: int | str, reps: str) -> str:
     """The standard coach note: both sets to failure, inside the rep range."""
-    return (
-        f"All {sets} sets to failure — that failure should land inside the "
-        f"{reps} rep range."
-    )
+    return f"{sets} sets to failure in the {reps} range."
 
 
 @dataclass(frozen=True)

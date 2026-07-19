@@ -2730,6 +2730,8 @@ export interface ClientDeepDive {
   weight: { date: string; weight_lbs: number | null }[];
   measurements: Record<string, unknown>[];
   prs: Record<string, unknown>[];
+  /** Client-logged cardio sessions (from daily check-in + manual logs). */
+  cardio_logs?: Record<string, unknown>[];
   weekly_check_ins: Record<string, unknown>[];
   consents: Record<string, unknown>[];
   /** Habit definitions, recent completion logs, and streaks. */

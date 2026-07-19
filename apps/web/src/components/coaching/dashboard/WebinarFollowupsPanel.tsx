@@ -12,22 +12,14 @@ import {
   type WebinarRecipientFilter,
 } from "@/lib/coachingApi";
 import { DASHBOARD } from "./dashboardTheme";
+import { OutreachDmModal, type OutreachDmTarget } from "./OutreachDmModal";
 
 /**
  * Outreach — where coaches review structured campaign responses
  * (who's interested, awaiting, declined, clicked, converted, or failed) without
  * reading every DM thread. Separate from normal DM conversations.
  */
-export type OpenOutreachDmArgs = {
-  threadId: string | null;
-  clientId: string | null;
-};
-
-export function WebinarFollowupsPanel({
-  onOpenThread,
-}: {
-  onOpenThread?: (args: OpenOutreachDmArgs) => void;
-}) {
+export function WebinarFollowupsPanel() {
   const [campaigns, setCampaigns] = useState<WebinarCampaignSummary[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [recipients, setRecipients] = useState<WebinarRecipient[]>([]);
@@ -36,6 +28,7 @@ export function WebinarFollowupsPanel({
   const [recipientsLoading, setRecipientsLoading] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [dmTarget, setDmTarget] = useState<OutreachDmTarget | null>(null);
 
   const loadCampaigns = useCallback(async () => {
     setLoading(true);
@@ -264,13 +257,16 @@ export function WebinarFollowupsPanel({
                       <td className="px-3 py-2 text-[#a1a1aa]">{r.offer_clicked ? "✓" : "—"}</td>
                       <td className="px-3 py-2 text-[#a1a1aa]">{r.converted ? "✓" : "—"}</td>
                       <td className="px-3 py-2">
-                        {(r.dm_thread_id || r.coaching_client_id) && onOpenThread ? (
+                        {r.dm_thread_id || r.coaching_client_id ? (
                           <button
                             type="button"
                             onClick={() =>
-                              onOpenThread({
-                                threadId: r.dm_thread_id,
-                                clientId: r.coaching_client_id ?? null,
+                              setDmTarget({
+                                clientName: r.client_name,
+                                clientAvatarUrl: r.client_avatar_url,
+                                coachingClientId: r.coaching_client_id ?? null,
+                                dmThreadId: r.dm_thread_id,
+                                audience: r.audience,
                               })
                             }
                             className="rounded-[7px] px-2 py-1 text-[12px] font-semibold"
@@ -289,6 +285,10 @@ export function WebinarFollowupsPanel({
             </div>
           )}
         </div>
+      ) : null}
+
+      {dmTarget ? (
+        <OutreachDmModal target={dmTarget} onClose={() => setDmTarget(null)} />
       ) : null}
     </div>
   );

@@ -2275,6 +2275,9 @@ export async function submitCoachingCheckin(
     workout_completed?: string;
     nutrition_on_plan?: string;
     weight?: number;
+    daily_steps?: number;
+    cardio_minutes?: number;
+    cardio_modality?: string;
     mood?: number;
     sleep_hours?: number;
     soreness?: number;
@@ -3842,6 +3845,9 @@ export interface WeeklyCheckInStatus {
   submitted_this_period?: boolean;
   submitted_today?: boolean;
   can_submit_new?: boolean;
+  full_checkin_open?: boolean;
+  full_checkin_monday_only?: boolean;
+  next_full_checkin_date?: string;
   interval_days?: number;
   frequency_label?: string;
   due_at: string;

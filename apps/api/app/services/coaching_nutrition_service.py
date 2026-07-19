@@ -688,6 +688,10 @@ def update_client_diet(client_id: str, patch: Mapping[str, Any]) -> Dict[str, An
     if not client:
         raise LookupError("client_not_found")
     update_targets(client_id, patch, source="coach")
+    try:
+        _sync_ready_plan_job_nutrition(client_id, get_client_nutrition_plan(client_id))
+    except Exception:
+        _LOG.warning("diet update: ready job sync failed client=%s", client_id, exc_info=True)
     return get_client_diet(client_id)
 
 
@@ -1497,7 +1501,9 @@ def update_client_nutrition_plan(
             ).execute()
         except Exception as exc:  # noqa: BLE001
             _LOG.warning("failed to update live nutrition skeleton for %s: %s", client_id, exc)
-    return get_client_nutrition_plan(client_id)
+    review = get_client_nutrition_plan(client_id)
+    _sync_ready_plan_job_nutrition(client_id, review)
+    return review
 
 
 async def preview_client_nutrition_agent(
@@ -1601,6 +1607,48 @@ def generate_and_store_client_meal_plan(
     }
 
 
+def _sync_ready_plan_job_nutrition(client_id: str, plan: Mapping[str, Any]) -> None:
+    """Keep the latest ready plan job in sync with live coach edits."""
+    try:
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_plan_jobs")
+            .select("id")
+            .eq("client_id", client_id)
+            .eq("status", "ready")
+            .order("created_at", desc=True)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        _LOG.warning("sync ready job nutrition: list failed client=%s", client_id, exc_info=True)
+        return
+    if not rows:
+        return
+    job_id = rows[0].get("id")
+    if not job_id:
+        return
+    patch: Dict[str, Any] = {
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    if plan.get("nutrition_plan") is not None:
+        patch["nutrition_plan"] = plan.get("nutrition_plan")
+    if plan.get("nutrition_markdown") is not None:
+        patch["nutrition_markdown"] = plan.get("nutrition_markdown")
+    if plan.get("meal_plan") is not None:
+        patch["meal_plan"] = plan.get("meal_plan")
+    try:
+        get_coaching_supabase().table("coaching_plan_jobs").update(patch).eq(
+            "id", job_id
+        ).execute()
+    except Exception:
+        _LOG.warning(
+            "sync ready job nutrition: update failed job=%s", job_id, exc_info=True
+        )
+
+
 def send_client_nutrition_plan(client_id: str) -> Dict[str, Any]:
     """Mark nutrition as delivered to the client (push notification)."""
     from app.services import coaching_notifications
@@ -1611,6 +1659,7 @@ def send_client_nutrition_plan(client_id: str) -> Dict[str, Any]:
     plan = get_client_nutrition_plan(client_id)
     if plan["status"]["status"] == "none":
         raise ValueError("nutrition_plan_empty")
+    _sync_ready_plan_job_nutrition(client_id, plan)
     profile_id = str(client.get("profile_id") or "").strip()
     if profile_id:
         coaching_notifications.notify_client_nutrition_ready(

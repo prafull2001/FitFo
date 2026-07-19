@@ -8,12 +8,15 @@ check-in) that the coach dashboard already reads.
 
 from __future__ import annotations
 
+import logging
 import os
 from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from app.services.coaching_db import get_coaching_supabase
 from app.services import client_training_profile, coaching_plan_delivery, coaching_programs
+
+_LOG = logging.getLogger(__name__)
 
 CLIENT_COLS = (
     "id, coach_id, name, preferred_name, email, status, tier, profile_id, "
@@ -1710,11 +1713,75 @@ _DAILY_CHECKIN_KEYS = (
     "workout_hardness",
     "bored",
     "notes",
+    "daily_steps",
 )
 
 
+def _mirror_daily_checkin_logs(
+    client_id: str,
+    *,
+    the_date: str,
+    weight: Any = None,
+    daily_steps: Any = None,
+    cardio_minutes: Any = None,
+    cardio_modality: Any = None,
+) -> None:
+    """Best-effort mirror of daily objective fields into log tables for Progress."""
+    supa = get_coaching_supabase()
+    if weight is not None:
+        try:
+            lbs = float(weight)
+        except (TypeError, ValueError):
+            lbs = None
+        if lbs is not None and lbs > 0:
+            try:
+                supa.table("coaching_weight_logs").upsert(
+                    {
+                        "client_id": client_id,
+                        "date": the_date,
+                        "weight_lbs": lbs,
+                    },
+                    on_conflict="client_id,date",
+                ).execute()
+            except Exception:
+                _LOG.warning("daily checkin: weight log failed", exc_info=True)
+    if daily_steps is not None:
+        try:
+            steps = max(0, int(daily_steps))
+        except (TypeError, ValueError):
+            steps = None
+        if steps is not None:
+            try:
+                from app.services import coaching_nutrition_service
+
+                coaching_nutrition_service.sync_steps(
+                    client_id, steps, source="manual", on_date=the_date
+                )
+            except Exception:
+                _LOG.warning("daily checkin: steps log failed", exc_info=True)
+    if cardio_minutes is not None:
+        try:
+            mins = max(0, int(cardio_minutes))
+        except (TypeError, ValueError):
+            mins = 0
+        if mins > 0:
+            modality = str(cardio_modality or "other").strip().lower() or "other"
+            try:
+                supa.table("coaching_cardio_logs").insert(
+                    {
+                        "client_id": client_id,
+                        "date": the_date,
+                        "modality": modality[:40],
+                        "duration_min": mins,
+                        "notes": "daily_checkin",
+                    }
+                ).execute()
+            except Exception:
+                _LOG.warning("daily checkin: cardio log failed", exc_info=True)
+
+
 def submit_checkin(profile_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
-    """Upsert today's optional daily pulse for a coaching client."""
+    """Upsert today's daily check-in (objective fields + optional pulse)."""
     from app.services import daily_checkin_pulse
 
     client = get_client_by_profile(profile_id)
@@ -1767,6 +1834,16 @@ def submit_checkin(profile_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
             if cleaned not in _WORKOUT_COMPLETED:
                 raise ValueError("invalid_workout_completed")
             payload[key] = cleaned
+        elif key == "daily_steps":
+            try:
+                payload[key] = max(0, int(value))
+            except (TypeError, ValueError) as exc:
+                raise ValueError("invalid_daily_steps") from exc
+        elif key == "weight":
+            try:
+                payload[key] = float(value)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("invalid_weight") from exc
         else:
             payload[key] = value
     res = (
@@ -1777,7 +1854,16 @@ def submit_checkin(profile_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
     )
     if not res.data:
         raise RuntimeError("Failed to save check-in")
-    return res.data[0]
+    saved = res.data[0]
+    _mirror_daily_checkin_logs(
+        client["id"],
+        the_date=the_date,
+        weight=payload.get("weight", body.get("weight")),
+        daily_steps=payload.get("daily_steps", body.get("daily_steps")),
+        cardio_minutes=body.get("cardio_minutes"),
+        cardio_modality=body.get("cardio_modality"),
+    )
+    return saved
 
 
 def get_today_checkin(profile_id: str, *, on_date: Optional[str] = None) -> Dict[str, Any]:
@@ -1794,7 +1880,7 @@ def get_today_checkin(profile_id: str, *, on_date: Optional[str] = None) -> Dict
         .table("coaching_daily_checkins")
         .select(
             "id, date, pulse, soreness, hunger, nutrition_on_plan, workout_hardness, bored, "
-            "workout_completed, mood, sleep_hours, notes, submitted_at"
+            "workout_completed, mood, sleep_hours, notes, weight, daily_steps, submitted_at"
         )
         .eq("client_id", client["id"])
         .eq("date", the_date)

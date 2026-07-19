@@ -520,6 +520,9 @@ export function resolveCoachCueLines({
 
 const ACTIVE_SET_SKIP_PATTERNS = [
   /goal-anchor/i,
+  /anchor for your/i,
+  /main \w+ lift/i,
+  /progress this first/i,
   /keep this pattern every week/i,
   /when you earn it/i,
   /baseline week/i,
@@ -532,6 +535,10 @@ const ACTIVE_SET_SKIP_PATTERNS = [
   /^target\s+\d/i,
   /hit the top of the rep range/i,
   /every set was pain-free/i,
+  /sets? to failure/i,
+  /failure should land/i,
+  /in the .+ range\.?$/i,
+  /^\d+×\d/i,
 ];
 
 const ACTIVE_SET_PRIORITY_PATTERNS = [
@@ -624,10 +631,9 @@ export function resolveActiveSetCueLines({
     lines.push(trimmed);
   };
 
-  // Prefer coach-written cues first when present — mechanical catalog cues
-  // are a fallback, not a replacement for the coach's note.
+  // Prefer one short form cue in-set; plan notes stay on the plan screen.
   for (const segment of segments) {
-    if (lines.length >= 3) {
+    if (lines.length >= 1) {
       break;
     }
     if (
@@ -639,25 +645,13 @@ export function resolveActiveSetCueLines({
     add(segment);
   }
 
-  if (mechanical && lines.length < 3) {
+  if (mechanical && lines.length < 1) {
     add(mechanical);
   }
 
-  if (targetDurationSec != null) {
-    const durationLine = `Hold steady for ${formatExerciseDurationSeconds(targetDurationSec)}`;
-    if (
-      !lines.some(
-        (line) =>
-          line.includes(formatExerciseDurationSeconds(targetDurationSec)) ||
-          line.includes(`${targetDurationSec}s`),
-      )
-    ) {
-      if (lines.length >= 3) {
-        lines.pop();
-      }
-      add(durationLine);
-    }
+  if (targetDurationSec != null && lines.length === 0) {
+    add(`Hold steady for ${formatExerciseDurationSeconds(targetDurationSec)}`);
   }
 
-  return lines.slice(0, 3);
+  return lines.slice(0, 1);
 }

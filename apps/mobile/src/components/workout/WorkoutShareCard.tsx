@@ -663,14 +663,16 @@ const styles = StyleSheet.create({
   card: {
     width: WORKOUT_SHARE_CARD_WIDTH,
     height: WORKOUT_SHARE_CARD_HEIGHT,
-    borderRadius: 22,
+    // Square corners so Instagram Stories gets a true full-bleed 9:16 frame.
+    borderRadius: 0,
     overflow: "hidden",
   },
   cardContent: {
     flex: 1,
-    paddingHorizontal: 18,
-    paddingTop: 16,
-    paddingBottom: 14,
+    paddingHorizontal: 24,
+    // Keep primary content inside Instagram's top/bottom chrome safe zones.
+    paddingTop: 48,
+    paddingBottom: 36,
   },
   backgroundScrim: {
     ...StyleSheet.absoluteFillObject,
@@ -680,8 +682,8 @@ const styles = StyleSheet.create({
     alignSelf: "center",
     width: "72%",
     aspectRatio: 4 / 5,
-    maxHeight: 118,
-    marginBottom: 8,
+    maxHeight: 220,
+    marginBottom: 12,
     borderRadius: 14,
     overflow: "hidden",
   },
@@ -705,12 +707,12 @@ const styles = StyleSheet.create({
   },
   cardTitle: {
     fontFamily: F.bold,
-    fontSize: 18,
+    fontSize: 28,
     color: TEXT,
-    letterSpacing: -0.2,
+    letterSpacing: -0.4,
   },
   cardTitleSpacer: {
-    height: 18,
+    height: 28,
   },
   cardBody: {
     flex: 1,
@@ -728,19 +730,19 @@ const styles = StyleSheet.create({
     gap: 7,
   },
   logo: {
-    width: 24,
-    height: 21,
+    width: 28,
+    height: 24,
   },
   brandName: {
     fontFamily: F.display,
-    fontSize: 20,
+    fontSize: 24,
     color: TEXT,
     letterSpacing: -0.4,
   },
   handle: {
     flex: 1,
     fontFamily: F.medium,
-    fontSize: 13,
+    fontSize: 15,
     color: TEXT,
     textAlign: "right",
   },
@@ -765,18 +767,18 @@ const styles = StyleSheet.create({
   },
   statValue: {
     fontFamily: F.condensedBlack,
-    fontSize: 28,
-    lineHeight: 30,
+    fontSize: 36,
+    lineHeight: 38,
     color: TEXT,
     textAlign: "center",
   },
   statValueLarge: {
-    fontSize: 34,
-    lineHeight: 36,
+    fontSize: 44,
+    lineHeight: 46,
   },
   statLabel: {
     fontFamily: F.medium,
-    fontSize: 11,
+    fontSize: 12,
     color: MUTED,
     textAlign: "center",
   },
@@ -831,7 +833,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 10,
     width: "100%",
-    minHeight: 132,
+    minHeight: 220,
     paddingTop: 8,
   },
   equalizerColumn: {
@@ -841,8 +843,8 @@ const styles = StyleSheet.create({
   },
   equalizerTrack: {
     width: "100%",
-    maxWidth: 28,
-    height: 108,
+    maxWidth: 32,
+    height: 180,
     borderRadius: 8,
     backgroundColor: BAR_TRACK,
     justifyContent: "flex-end",
@@ -872,7 +874,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    minHeight: 150,
+    minHeight: 260,
   },
   statsGrid: {
     flexDirection: "row",

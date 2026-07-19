@@ -324,20 +324,15 @@ def build_detailed_exercise_note(
         parts.append(_sentence(cue))
 
     if failure_protocol:
-        parts.append(
-            f"All {sets} sets to failure — that failure should land inside the {reps} rep range."
-        )
+        parts.append(f"{sets} sets to failure in the {reps} range.")
     elif effort_text:
         parts.append(_sentence(effort_text))
     else:
-        rir = _EXPERIENCE_RIR.get(experience_level, "1–2 reps in reserve")
+        rir = _EXPERIENCE_RIR.get(experience_level, "1–2 RIR")
         parts.append(f"{sets}×{reps}, {rir}.")
 
     if anchor_hit and pattern in REGRESSION_CHAINS:
-        parts.append(
-            f"This is the anchor for your {pattern.replace('_', ' ')} goal — "
-            "it stays in the plan every week and gets progressed first."
-        )
+        parts.append(f"Main {pattern.replace('_', ' ')} lift — progress this first.")
 
     relevant = relevant_pain_flags(pattern, pain_flags)
     if relevant:
@@ -348,17 +343,12 @@ def build_detailed_exercise_note(
         )
         flags_txt = "/".join(f.replace("_", " ") for f in relevant)
         if worst == 0:
-            parts.append(
-                f"Your {flags_txt} shouldn't limit this — warm up well and back off only if anything feels sharp."
-            )
+            parts.append(f"Warm up well; ease off if {flags_txt} feels sharp.")
         else:
-            parts.append(
-                f"If your {flags_txt} flares here, drop the load or shorten the range first — "
-                "only skip it if pain is sharp."
-            )
+            parts.append(f"If {flags_txt} flares, drop load or range.")
 
     if experience_level in {"zero_to_three_months", "returning_after_layoff"} and anchor_hit:
-        parts.append("Own the technique before you chase load.")
+        parts.append("Own technique before load.")
 
     if progression_hint:
         parts.append(_sentence(progression_hint))

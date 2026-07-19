@@ -106,7 +106,10 @@ export function ExerciseFormGuide({
         }
         return;
       }
-      if (!data?.animation_url) {
+      const quality = data?.media_match_quality;
+      const mediaOk =
+        !quality || quality === "exact" || quality === "equipment_variant";
+      if (!mediaOk || !data?.animation_url) {
         return;
       }
       try {
@@ -126,7 +129,7 @@ export function ExerciseFormGuide({
     return () => {
       cancelled = true;
     };
-  }, [visible, data?.animation_url, exerciseName, player]);
+  }, [visible, data?.animation_url, data?.media_match_quality, exerciseName, player]);
 
   // Fire analytics when the sheet opens
   useEffect(() => {
@@ -141,9 +144,12 @@ export function ExerciseFormGuide({
   const styles = useMemo(() => createStyles(C), [C]);
   const bottomPad = Math.max(insets.bottom, 16);
   const sheetTopInset = insets.top + 20;
-  const hasMedia = !isLoading && !!data?.animation_url;
-  const hasPoster = !isLoading && !!data?.poster_url;
-  const hasNoMedia = !isLoading && !data?.animation_url && !data?.poster_url;
+  const mediaIsExact =
+    !data?.media_match_quality || data.media_match_quality === "exact" ||
+    data.media_match_quality === "equipment_variant";
+  const hasMedia = !isLoading && mediaIsExact && !!data?.animation_url;
+  const hasPoster = !isLoading && mediaIsExact && !!data?.poster_url;
+  const hasNoMedia = !isLoading && !hasMedia && !hasPoster;
   const stepSectionTitle =
     (data?.step_instructions ?? []).length > 0
       ? "How To Do It"
@@ -152,11 +158,6 @@ export function ExerciseFormGuide({
         : stepInstructions.length > 1
           ? "How To Do It"
           : "Quick Form Cue";
-  const showSimilarMovementNote =
-    !isLoading &&
-    data?.media_match_quality === "similar_movement" &&
-    Boolean(data?.media_canonical_name?.trim());
-
   return (
     <FitFoModal
       visible={visible}
@@ -211,12 +212,6 @@ export function ExerciseFormGuide({
           >
             {/* Exercise name */}
             <Text style={styles.exerciseName}>{exerciseName}</Text>
-
-            {showSimilarMovementNote ? (
-              <Text style={styles.mediaMatchNote}>
-                Demo shows {data!.media_canonical_name} — same movement pattern.
-              </Text>
-            ) : null}
 
             {isLoading ? (
               <View style={styles.loadingBlock}>

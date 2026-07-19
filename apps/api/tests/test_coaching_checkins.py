@@ -10,7 +10,8 @@ from app.main import app
 from app.routers.deps import require_profile_id
 from tests.coaching_fakes import FakeSupabase
 
-TODAY = date(2026, 6, 24)  # a mid-week day
+TODAY = date(2026, 6, 24)  # a mid-week day (Wed)
+MONDAY = date(2026, 6, 22)  # full questionnaire day for weekly cadence
 WEEK_START = TODAY - timedelta(days=TODAY.weekday())  # Monday of that week
 
 ANGLED_PHOTOS = [
@@ -290,7 +291,7 @@ class CheckinServiceTests(unittest.TestCase):
                 weight=181.5,
                 notes="good week",
                 photo_urls=ANGLED_PHOTOS,
-                today=TODAY,
+                today=MONDAY,
             ),
         )
         self.assertEqual(out["week_start_date"], WEEK_START.isoformat())
@@ -311,9 +312,17 @@ class CheckinServiceTests(unittest.TestCase):
                     weight=180,
                     notes="",
                     photo_urls=[{"url": "https://x/front.jpg", "angle": "front"}],
-                    today=TODAY,
+                    today=MONDAY,
                 ),
             )
+
+    def test_weekly_status_blocks_midweek_submit(self):
+        from app.services import coaching_checkins as svc
+
+        out = self._run(_db(), lambda: svc.get_status("prof-1", "coach-1", today=TODAY))
+        self.assertFalse(out["can_submit_new"])
+        self.assertFalse(out["full_checkin_open"])
+        self.assertTrue(out["full_checkin_monday_only"])
 
     def test_normalize_legacy_photo_urls(self):
         from app.services import coaching_checkins as svc
@@ -330,36 +339,51 @@ class CheckinServiceTests(unittest.TestCase):
 
         def go():
             svc.submit(
-                "prof-1", "coach-1", weight=180, notes="", photo_urls=ANGLED_PHOTOS, today=TODAY
+                "prof-1", "coach-1", weight=180, notes="", photo_urls=ANGLED_PHOTOS, today=MONDAY
             )
             # Align stored submitted_at with the frozen test day (service uses wall clock).
-            db.tables["coaching_checkins"][0]["submitted_at"] = "2026-06-24T12:00:00Z"
+            db.tables["coaching_checkins"][0]["submitted_at"] = "2026-06-22T12:00:00Z"
             svc.submit(
-                "prof-1", "coach-1", weight=181, notes="", photo_urls=ANGLED_PHOTOS, today=TODAY
+                "prof-1", "coach-1", weight=181, notes="", photo_urls=ANGLED_PHOTOS, today=MONDAY
             )
 
         with self.assertRaises(svc.AlreadySubmittedTodayError):
             self._run(db, go)
 
-    def test_submit_on_different_days_same_period(self):
+    def test_weekly_submit_blocked_midweek(self):
         from app.services import coaching_checkins as svc
 
         db = _db()
-        self._run(
-            db,
-            lambda: svc.submit(
-                "prof-1", "coach-1", weight=180, notes="", photo_urls=ANGLED_PHOTOS, today=TODAY
-            ),
-        )
-        next_day = TODAY + timedelta(days=1)
+        with self.assertRaises(svc.CheckinNotOpenError):
+            self._run(
+                db,
+                lambda: svc.submit(
+                    "prof-1",
+                    "coach-1",
+                    weight=180,
+                    notes="",
+                    photo_urls=ANGLED_PHOTOS,
+                    today=TODAY,
+                ),
+            )
+
+    def test_shorter_cadence_allows_midweek_submit(self):
+        from app.services import coaching_checkins as svc
+
+        db = _db(interval_days=2)
         out = self._run(
             db,
             lambda: svc.submit(
-                "prof-1", "coach-1", weight=181, notes="", photo_urls=ANGLED_PHOTOS, today=next_day
+                "prof-1",
+                "coach-1",
+                weight=181,
+                notes="",
+                photo_urls=ANGLED_PHOTOS,
+                today=TODAY,
             ),
         )
         self.assertEqual(out["weight"], 181)
-        self.assertEqual(len(db.tables["coaching_checkins"]), 2)
+        self.assertEqual(len(db.tables["coaching_checkins"]), 1)
 
     def test_update_checkin(self):
         from app.services import coaching_checkins as svc
@@ -393,7 +417,7 @@ class CheckinServiceTests(unittest.TestCase):
             self._run(
                 db,
                 lambda: svc.submit(
-                    "prof-1", "coach-1", weight=1, notes="", photo_urls=ANGLED_PHOTOS, today=TODAY
+                    "prof-1", "coach-1", weight=1, notes="", photo_urls=ANGLED_PHOTOS, today=MONDAY
                 ),
             )
 

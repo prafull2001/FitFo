@@ -478,9 +478,20 @@ class AlreadySubmittedError(AlreadySubmittedTodayError):
     """Backward-compatible alias for daily cap errors."""
 
 
+class CheckinNotOpenError(Exception):
+    """Full questionnaire + photos only open on Mondays (weekly cadence)."""
+
+
 def week_start(d: date) -> date:
     """Monday of the calendar week containing ``d``."""
     return d - timedelta(days=d.weekday())
+
+
+def _weekly_full_checkin_open(day: date, interval_days: int) -> bool:
+    """Weekly cadence: questionnaire + photos only on Mondays."""
+    if interval_days != DEFAULT_INTERVAL_DAYS:
+        return True
+    return day.weekday() == 0
 
 
 def interval_label(interval_days: int) -> str:
@@ -607,17 +618,30 @@ def status_for_client(client_id: str, *, today: Optional[date] = None) -> Dict[s
         last = {**last, "photo_urls": normalize_photo_urls(last.get("photo_urls"))}
     submitted_today = _submitted_on_day(client_id, day)
     submitted = latest_in_period is not None
+    open_today = _weekly_full_checkin_open(day, interval_days)
+    next_monday = day if day.weekday() == 0 else day + timedelta(days=(7 - day.weekday()))
 
     return {
         "week_start_date": period_start.isoformat(),
         "submitted_this_week": submitted,
         "submitted_this_period": submitted,
         "submitted_today": submitted_today,
-        "can_submit_new": not submitted_today,
+        "can_submit_new": bool(not submitted_today and open_today),
+        "full_checkin_open": open_today,
+        "full_checkin_monday_only": interval_days == DEFAULT_INTERVAL_DAYS,
+        "next_full_checkin_date": (
+            next_monday.isoformat()
+            if interval_days == DEFAULT_INTERVAL_DAYS
+            else day.isoformat()
+        ),
         "interval_days": interval_days,
         "frequency_label": interval_label(interval_days),
         "due_at": due_at.isoformat(),
-        "next_opens_at": due_at.isoformat(),
+        "next_opens_at": (
+            next_monday.isoformat()
+            if interval_days == DEFAULT_INTERVAL_DAYS and not open_today
+            else due_at.isoformat()
+        ),
         "days_left": max(0, (due_at - day).days),
         "last_checkin": last,
     }
@@ -680,6 +704,8 @@ def submit(
 
     if _submitted_on_day(client_id, day):
         raise AlreadySubmittedTodayError()
+    if not _weekly_full_checkin_open(day, interval_days):
+        raise CheckinNotOpenError("full_checkin_monday_only")
 
     angled = require_angled_photos(normalize_photo_urls(photo_urls))
 

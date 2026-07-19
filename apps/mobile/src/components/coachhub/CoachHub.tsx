@@ -557,6 +557,7 @@ export function CoachHub({
             {isCoachTab ? (
               <View style={s.chatTileRow}>
                 {[
+                  { key: "direct" as const, icon: "mail-outline" as const, title: "DM" },
                   { key: "general" as const, icon: "chatbubbles-outline" as const, title: "General" },
                   { key: "announcement" as const, icon: "megaphone-outline" as const, title: "News" },
                   { key: "ask" as const, icon: "help-circle-outline" as const, title: "Ask" },
@@ -583,6 +584,14 @@ export function CoachHub({
             ) : (
               <View style={s.linkList}>
                 {[
+                  {
+                    key: "direct",
+                    icon: "mail-outline" as const,
+                    title: "Coach DM",
+                    kind: "direct" as const,
+                    onPress: () => openChat("direct"),
+                    comingSoon: false,
+                  },
                   {
                     key: "general",
                     icon: "chatbubbles-outline" as const,

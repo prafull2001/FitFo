@@ -91,7 +91,7 @@ export function ShareCustomizerModal({
   onShare,
 }: ShareCustomizerModalProps) {
   const insets = useScreenInsets();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const carouselRef = useRef<FlatList<(typeof WORKOUT_SHARE_TEMPLATES)[number]>>(null);
   const captureRefs = useRef<Record<ShareTemplateId, View | null>>({
     "classic-stats": null,
@@ -116,10 +116,16 @@ export function ShareCustomizerModal({
   const [localSharing, setLocalSharing] = useState(false);
 
   const instagramShareAvailable = isInstagramStoriesShareAvailable();
-  const cardWidth = Math.min(WORKOUT_SHARE_CARD_WIDTH, width - 48);
-  const cardHeight = (cardWidth / WORKOUT_SHARE_CARD_WIDTH) * WORKOUT_SHARE_CARD_HEIGHT;
+  // Fit the 9:16 story canvas into the share sheet without clipping.
+  const maxPreviewWidth = width - 48;
+  const maxPreviewHeight = height * 0.52;
+  const cardScale = Math.min(
+    maxPreviewWidth / WORKOUT_SHARE_CARD_WIDTH,
+    maxPreviewHeight / WORKOUT_SHARE_CARD_HEIGHT,
+  );
+  const cardWidth = WORKOUT_SHARE_CARD_WIDTH * cardScale;
+  const cardHeight = WORKOUT_SHARE_CARD_HEIGHT * cardScale;
   const snapInterval = cardWidth + CARD_GAP;
-  const cardScale = cardWidth / WORKOUT_SHARE_CARD_WIDTH;
 
   const activeTemplate = WORKOUT_SHARE_TEMPLATES[activeIndex] ?? WORKOUT_SHARE_TEMPLATES[0];
   const activeTemplateId = activeTemplate.id;
@@ -670,7 +676,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   cardFrame: {
-    borderRadius: 22,
+    // Soft preview frame only — the exported story canvas itself is square.
+    borderRadius: 18,
     overflow: "hidden",
     position: "relative",
   },

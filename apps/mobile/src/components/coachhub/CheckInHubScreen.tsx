@@ -46,13 +46,18 @@ export function CheckInHubScreen({
   const intervalDays = status?.interval_days ?? 7;
   const daysLeft = status?.days_left ?? null;
   const cadence = intervalDays === 7 ? "Weekly" : checkInFrequencyLabel(intervalDays);
+  const mondayOnly = status?.full_checkin_monday_only ?? intervalDays === 7;
+  const openToday = status?.full_checkin_open ?? status?.can_submit_new ?? true;
+  const canStart = !submitted && (status?.can_submit_new ?? openToday);
 
   const done = weeksIn(history);
   const kicker = submitted
     ? "ALL CAUGHT UP"
-    : done === 0
-      ? "YOUR FIRST CHECK-IN"
-      : `READY FOR WEEK ${done + 1}?`;
+    : !openToday && mondayOnly
+      ? "OPENS MONDAYS"
+      : done === 0
+        ? "YOUR FIRST CHECK-IN"
+        : `READY FOR WEEK ${done + 1}?`;
 
   const dueLabel = checkInBadgeLabel({
     submittedThisWeek: false,
@@ -63,7 +68,9 @@ export function CheckInHubScreen({
     ? daysLeft != null && daysLeft > 0
       ? `Checked in · next opens in ${daysLeft} ${daysLeft === 1 ? "day" : "days"}`
       : "Checked in for this period"
-    : `${dueLabel} · about a minute · photos + weight`;
+    : !openToday && mondayOnly
+      ? "Full questionnaire + photos open on Mondays"
+      : `${dueLabel} · about a minute · photos + weight`;
 
   const weight = latestWeight(history);
   const delta = sinceStartDelta(history);
@@ -97,12 +104,12 @@ export function CheckInHubScreen({
           </View>
         </View>
         <Text style={s.heroMeta}>{metaLine}</Text>
-        {submitted ? null : (
+        {canStart ? (
           <Pressable onPress={onStart} style={s.heroBtn} accessibilityRole="button">
             <Text style={s.heroBtnText}>Start check-in</Text>
             <Ionicons name="arrow-forward" size={16} color="#fff" />
           </Pressable>
-        )}
+        ) : null}
       </LinearGradient>
 
       {/* Weight card */}

@@ -101,7 +101,7 @@ class ExercisesRouterTests(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.json()["id"], "bb_bench_press")
 
-    def test_get_exercise_applies_video_fallback_when_direct_media_missing(self):
+    def test_get_exercise_does_not_borrow_another_exercise_video(self):
         row = _fake_rows(1)[0]
         row.update({
             "id": "pec_deck",
@@ -111,6 +111,10 @@ class ExercisesRouterTests(unittest.TestCase):
             "animation_url": None,
             "media_match_quality": None,
             "media_canonical_name": None,
+            "benefits": [],
+            "step_instructions": [],
+            "common_mistakes": [],
+            "about": None,
         })
         source_row = _fake_rows(1)[0]
         source_row.update({
@@ -131,6 +135,7 @@ class ExercisesRouterTests(unittest.TestCase):
         )
         resolver = MagicMock()
         resolver.get_video_for_exercise.return_value = video
+        resolver.find_form_guide_source_exercise.return_value = "machine_pec_fly"
         with (
             self._patch_get(row),
             patch("app.routers.exercises.get_resolver", return_value=resolver),
@@ -143,16 +148,14 @@ class ExercisesRouterTests(unittest.TestCase):
 
         self.assertEqual(resp.status_code, 200)
         body = resp.json()
-        self.assertEqual(body["animation_url"], video.animation_url)
-        self.assertEqual(body["media_match_quality"], "similar_movement")
-        self.assertEqual(body["media_canonical_name"], "Machine Pec Fly")
+        self.assertIsNone(body["animation_url"])
+        self.assertIsNone(body["poster_url"])
+        # Written cues may still be backfilled; video must not.
         self.assertEqual(body["benefits"], ["Isolates the chest."])
         self.assertEqual(
             body["step_instructions"],
             [{"step": 1, "text": "Set the handles at chest height."}],
         )
-        self.assertEqual(body["common_mistakes"], ["Rushing the stretch."])
-        self.assertEqual(body["about"], "A seated chest fly machine.")
 
     def test_get_exercise_enriches_form_guide_when_media_exists_without_copy(self):
         row = _fake_rows(1)[0]
@@ -240,7 +243,7 @@ class ExercisesRouterTests(unittest.TestCase):
             [{"step": 1, "text": "Drive elbows down to your sides."}],
         )
 
-    def test_get_exercise_upgrades_inexact_direct_media(self):
+    def test_get_exercise_strips_similar_movement_media(self):
         row = _fake_rows(1)[0]
         row.update({
             "id": "incline_bb_press",
@@ -251,39 +254,23 @@ class ExercisesRouterTests(unittest.TestCase):
             "animation_url": "https://example.r2.dev/movekit/v1/videos/barbell-bench-press.mp4",
             "media_match_quality": "similar_movement",
             "media_canonical_name": "Barbell Bench Press",
+            "benefits": [],
+            "step_instructions": [],
         })
-        source_row = _fake_rows(1)[0]
-        source_row.update({
-            "id": "barbell_incline_bench_press",
-            "name": "Barbell Incline Bench Press",
-            "benefits": ["Targets the upper chest."],
-        })
-        video = SimpleNamespace(
-            poster_path="movekit/v1/posters/barbell-incline-bench-press.webp",
-            animation_path="movekit/v1/videos/barbell-incline-bench-press.mp4",
-            poster_url="https://example.r2.dev/movekit/v1/posters/barbell-incline-bench-press.webp",
-            animation_url="https://example.r2.dev/movekit/v1/videos/barbell-incline-bench-press.mp4",
-            is_fallback=True,
-            source_exercise_id="barbell_incline_bench_press",
-        )
         resolver = MagicMock()
-        resolver.get_video_for_exercise.return_value = video
+        resolver.get_video_for_exercise.return_value = None
+        resolver.find_form_guide_source_exercise.return_value = None
         with (
             self._patch_get(row),
             patch("app.routers.exercises.get_resolver", return_value=resolver),
-            patch(
-                "app.routers.exercises.exercise_catalog_db.get_exercise_by_id",
-                return_value=source_row,
-            ),
         ):
             resp = self.client.get("/exercises/incline_bb_press")
 
         self.assertEqual(resp.status_code, 200)
         body = resp.json()
-        self.assertEqual(body["animation_url"], video.animation_url)
+        self.assertIsNone(body["animation_url"])
+        self.assertIsNone(body["poster_url"])
         self.assertEqual(body["media_match_quality"], "similar_movement")
-        self.assertEqual(body["media_canonical_name"], "Barbell Incline Bench Press")
-        self.assertEqual(body["benefits"], ["Targets the upper chest."])
 
     def test_no_auth_required(self):
         """Public endpoint — no Authorization header needed."""
@@ -324,7 +311,7 @@ class ExercisesRouterTests(unittest.TestCase):
             source="exercise_router",
         )
 
-    def test_resolve_applies_video_fallback_for_name_only_workouts(self):
+    def test_resolve_does_not_borrow_video_for_name_only_workouts(self):
         row = _fake_rows(1)[0]
         row.update({
             "id": "pec_deck",
@@ -335,6 +322,10 @@ class ExercisesRouterTests(unittest.TestCase):
             "animation_url": None,
             "media_match_quality": None,
             "media_canonical_name": None,
+            "benefits": [],
+            "step_instructions": [],
+            "common_mistakes": [],
+            "about": None,
         })
         source_row = _fake_rows(1)[0]
         source_row.update({
@@ -358,6 +349,7 @@ class ExercisesRouterTests(unittest.TestCase):
             exercise_id="pec_deck", is_fallback=False
         )
         resolver.get_video_for_exercise.return_value = video
+        resolver.find_form_guide_source_exercise.return_value = "machine_pec_fly"
         with (
             patch("app.routers.exercises.get_resolver", return_value=resolver),
             patch(
@@ -370,48 +362,21 @@ class ExercisesRouterTests(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         body = resp.json()
         self.assertEqual(body["id"], "pec_deck")
-        self.assertEqual(body["animation_url"], video.animation_url)
-        self.assertEqual(body["media_canonical_name"], "Machine Pec Fly")
+        self.assertIsNone(body["animation_url"])
         self.assertEqual(body["benefits"], ["Isolates the chest."])
-        self.assertEqual(
-            body["step_instructions"],
-            [{"step": 1, "text": "Set the handles at chest height."}],
-        )
-        self.assertEqual(body["common_mistakes"], ["Rushing the stretch."])
-        self.assertEqual(body["about"], "A seated chest fly machine.")
 
-    def test_resolve_uses_closest_media_exercise_when_name_is_unmatched(self):
-        row = _fake_rows(1)[0]
-        row.update({
-            "id": "dumbbell_incline_bench_press",
-            "name": "Dumbbell Incline Bench Press",
-            "media_match_quality": "exact",
-            "media_canonical_name": None,
-            "benefits": ["Builds the upper chest."],
-            "step_instructions": [{"step": 1, "text": "Set the bench to an incline."}],
-        })
+    def test_resolve_does_not_substitute_closest_media_exercise(self):
         resolver = MagicMock()
         resolver.resolve_exercise.return_value = None
         resolver.resolve_closest_media_exercise.return_value = SimpleNamespace(
             exercise_id="dumbbell_incline_bench_press",
         )
 
-        with (
-            patch("app.routers.exercises.get_resolver", return_value=resolver),
-            patch(
-                "app.routers.exercises.exercise_catalog_db.get_exercise_by_id",
-                return_value=row,
-            ),
-        ):
+        with patch("app.routers.exercises.get_resolver", return_value=resolver):
             resp = self.client.get("/exercises/resolve?name=Incline+press")
 
-        self.assertEqual(resp.status_code, 200)
-        body = resp.json()
-        self.assertEqual(body["id"], "dumbbell_incline_bench_press")
-        self.assertEqual(body["animation_url"], row["animation_url"])
-        self.assertEqual(body["media_match_quality"], "similar_movement")
-        self.assertEqual(body["media_canonical_name"], "Dumbbell Incline Bench Press")
-        self.assertEqual(body["benefits"], ["Builds the upper chest."])
+        self.assertEqual(resp.status_code, 404)
+        resolver.resolve_closest_media_exercise.assert_not_called()
 
     def test_resolve_returns_404_when_not_found(self):
         resolver = MagicMock()

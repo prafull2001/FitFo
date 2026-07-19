@@ -531,7 +531,7 @@ export function AddWorkoutModal({
 
           <View style={styles.pageSafeArea}>
           <ScrollView
-            bounces={false}
+            bounces
             contentContainerStyle={[
               useCreateWorkoutSheet ? styles.createSheetContent : styles.cardContent,
               !useCreateWorkoutSheet && isCompactPhone ? styles.cardContentCompact : null,
@@ -547,8 +547,9 @@ export function AddWorkoutModal({
                 : null,
               useCreateWorkoutSheet
                 ? {
-                    paddingBottom:
-                      Math.max(insets.bottom, Platform.OS === "android" ? 24 : 16) + 20,
+                    // Root sheet already insets the home indicator; keep extra
+                    // scroll slack so Cardio / last actions aren't clipped.
+                    paddingBottom: 36,
                   }
                 : null,
             ]}
@@ -1482,11 +1483,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       ...theme.shadows.softCard,
     },
     createWorkoutAltActions: {
-      flex: 1,
+      // Size to content — do not flex-shrink under a tall Push card (that
+      // clipped the Cardio row at the bottom of the sheet).
       marginTop: 16,
-      minHeight: 0,
+      paddingBottom: 8,
       gap: 12,
-      justifyContent: "flex-end",
     },
     cardioAccent: {
       color: theme.mode === "dark" ? "#2DD4BF" : "#0F766E",

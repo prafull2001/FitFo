@@ -122,7 +122,7 @@ describe("exerciseFormCues", () => {
     ).toEqual(["Lead with elbows, no swinging"]);
   });
 
-  it("keeps active-set cues short and drops plan-level coaching paragraphs", () => {
+  it("keeps active-set cues to one short line and drops plan-level notes", () => {
     const note =
       "This is a goal-anchor movement for your horizontal push work — we keep this pattern every week. " +
       "Target 3×5-9 at RPE 8-9. Last set to 1 rep shy — dial in form and loads. " +
@@ -133,22 +133,20 @@ describe("exerciseFormCues", () => {
       exerciseNotes: note,
       targetReps: 5,
     });
-    expect(lines.length).toBeLessThanOrEqual(3);
-    expect(lines.some((line) => /last set|rep shy/i.test(line))).toBe(true);
-    expect(lines.some((line) => /feet planted/i.test(line))).toBe(true);
+    expect(lines.length).toBeLessThanOrEqual(1);
     expect(lines.every((line) => !/goal-anchor|baseline week|advanced:/i.test(line))).toBe(
       true,
     );
   });
 
-  it("surfaces coach notes ahead of catalog mechanical cues", () => {
+  it("surfaces one coach note ahead of catalog mechanical cues", () => {
     const lines = resolveActiveSetCueLines({
       exerciseName: "Barbell Bench Press",
       exerciseNotes: "Pause one count on the chest. Drive through your heels.",
       targetReps: 5,
     });
+    expect(lines).toHaveLength(1);
     expect(lines[0]).toMatch(/pause one count/i);
-    expect(lines.some((line) => /feet planted/i.test(line))).toBe(true);
   });
 
   it("falls back to a short coach note when only plan-level lines exist", () => {

@@ -118,7 +118,7 @@ class ClaimRequest(BaseModel):
 
 
 class CheckinRequest(BaseModel):
-    """Optional daily pulse — every field is skippable."""
+    """Daily check-in — objective vitals + optional pulse. Every field skippable."""
 
     date: Optional[str] = None
     # Rotating 1–5 tap answers: { question_id: 1..5 }
@@ -127,6 +127,9 @@ class CheckinRequest(BaseModel):
     workout_completed: Optional[str] = None
     nutrition_on_plan: Optional[str] = None
     weight: Optional[float] = None
+    daily_steps: Optional[int] = Field(default=None, ge=0)
+    cardio_minutes: Optional[int] = Field(default=None, ge=0)
+    cardio_modality: Optional[str] = Field(default=None, max_length=40)
     mood: Optional[int] = Field(default=None, ge=1, le=5)
     sleep_hours: Optional[float] = None
     soreness: Optional[int] = Field(default=None, ge=1, le=5)
@@ -1166,6 +1169,8 @@ async def submit_weekly_checkin(
         raise HTTPException(status_code=409, detail="already_submitted_today")
     except coaching_checkins.AlreadySubmittedError:
         raise HTTPException(status_code=409, detail="already_submitted_today")
+    except coaching_checkins.CheckinNotOpenError:
+        raise HTTPException(status_code=403, detail="full_checkin_monday_only")
     except PermissionError:
         raise HTTPException(status_code=403, detail="no_entitlement")
     except SupabaseNotConfiguredError as exc:

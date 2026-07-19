@@ -655,30 +655,6 @@ export function CoachDashboard() {
     [markClientMessageRead],
   );
 
-  const openOutreachDm = useCallback(
-    (args: { threadId: string | null; clientId: string | null }) => {
-      const clientId = (args.clientId || "").trim();
-      const threadId = (args.threadId || "").trim();
-      setSelected(null);
-      setSelectedLead(null);
-      if (clientId) {
-        markClientMessageRead(clientId);
-        setMessageClientId(clientId);
-        setMessageRoomId(threadId || null);
-        setMessageHighlightId(null);
-        setView("inbox");
-        return;
-      }
-      if (threadId) {
-        setMessageClientId(null);
-        setMessageRoomId(threadId);
-        setMessageHighlightId(null);
-        setView("inbox");
-      }
-    },
-    [markClientMessageRead],
-  );
-
   const openClientProgramEdit = useCallback((clientId: string) => {
     const id = clientId.trim();
     if (!id) return;
@@ -1210,7 +1186,7 @@ export function CoachDashboard() {
         ) : view === "calls" ? (
           <CallsPanel coachId={overview.coach.id} />
         ) : view === "webinars" ? (
-          <WebinarFollowupsPanel onOpenThread={openOutreachDm} />
+          <WebinarFollowupsPanel />
         ) : view === "brain" ? (
           <BrainPanel enabled={creatorBrainEnabled} />
         ) : view === "growth" ? (

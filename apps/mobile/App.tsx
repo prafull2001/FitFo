@@ -520,6 +520,7 @@ import {
 } from "./src/lib/notificationInbox";
 import {
   COACHING_CHAT_NOTIFICATION_KIND,
+  getUnreadCoachDirectDm,
   markCoachingChatSeenFromPush,
   parseCoachingChatNotificationData,
   syncCoachingChatNotifications,
@@ -1243,6 +1244,12 @@ export default function App() {
     coachId: string;
     kind: CoachingChatKind;
   } | null>(null);
+  const [unreadCoachDm, setUnreadCoachDm] = useState<{
+    coachId: string;
+    coachName: string;
+    preview: string;
+    messageId: string;
+  } | null>(null);
   const [pendingPublicLive, setPendingPublicLive] = useState(false);
   const [pendingPublicLiveSessionId, setPendingPublicLiveSessionId] = useState<string | null>(
     null,
@@ -1424,6 +1431,14 @@ export default function App() {
   const isHubCommunityMember =
     Boolean(coachingMe?.linked) || hasCoachingHub || hasMemberCommunity;
   const hubMessageCoach = useMemo(() => {
+    if (unreadCoachDm) {
+      return {
+        coachId: unreadCoachDm.coachId,
+        coachName: unreadCoachDm.coachName,
+        coachPhotoUrl: null as string | null,
+        preview: unreadCoachDm.preview,
+      };
+    }
     if (!isHubCommunityMember) {
       return null;
     }
@@ -1451,8 +1466,14 @@ export default function App() {
         handle: hubCoach.handle,
       }),
       coachPhotoUrl: hubCoach.photo_url ?? null,
+      preview: null as string | null,
     };
-  }, [coachingMe?.coach, isHubCommunityMember, resolvedCoachingHubEntitlements]);
+  }, [
+    coachingMe?.coach,
+    isHubCommunityMember,
+    resolvedCoachingHubEntitlements,
+    unreadCoachDm,
+  ]);
   const needsCoachingIntake = Boolean(
     !coachingHubLoading &&
       coachingHubPayload !== null &&
@@ -3307,10 +3328,6 @@ export default function App() {
     if (!isAuthReady || !accessToken?.trim() || !currentUser?.id) {
       return;
     }
-    if (!coachingMe?.linked && !hasCoachingHub) {
-      return;
-    }
-
     void syncCoachingChatMutesFromServer({
       accessToken,
       userId: currentUser.id,
@@ -3321,6 +3338,12 @@ export default function App() {
         accessToken,
         userId: currentUser.id,
         appIsActive: AppState.currentState === "active",
+      });
+      void getUnreadCoachDirectDm({
+        accessToken,
+        userId: currentUser.id,
+      }).then((unread) => {
+        setUnreadCoachDm(unread);
       });
     };
 
@@ -3339,7 +3362,7 @@ export default function App() {
       clearInterval(interval);
       appStateSub.remove();
     };
-  }, [isAuthReady, accessToken, currentUser?.id, coachingMe?.linked, hasCoachingHub]);
+  }, [isAuthReady, accessToken, currentUser?.id]);
 
   useEffect(
     () => () => {
@@ -9884,6 +9907,7 @@ export default function App() {
               ? {
                   coachName: hubMessageCoach.coachName,
                   coachPhotoUrl: hubMessageCoach.coachPhotoUrl,
+                  preview: hubMessageCoach.preview,
                   onPress: openMessageCoachFromHub,
                 }
               : null

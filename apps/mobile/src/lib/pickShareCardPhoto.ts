@@ -2,6 +2,7 @@ import { ActionSheetIOS, Alert, Platform } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
 
+import { STORY_EXPORT_HEIGHT, STORY_EXPORT_WIDTH } from "./storyShareLayout";
 import {
   WORKOUT_SHARE_CARD_HEIGHT,
   WORKOUT_SHARE_CARD_WIDTH,
@@ -55,8 +56,8 @@ async function exportShareCardPhoto(
     const resize =
       target === "background"
         ? {
-            width: WORKOUT_SHARE_CARD_WIDTH * 2,
-            height: WORKOUT_SHARE_CARD_HEIGHT * 2,
+            width: STORY_EXPORT_WIDTH,
+            height: STORY_EXPORT_HEIGHT,
           }
         : {
             width: 640,

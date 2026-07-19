@@ -49,6 +49,8 @@ interface UserProfileSheetProps {
   onClose: () => void;
   /** Opens the friend challenge composer for this profile. */
   onChallengePress?: () => void;
+  /** Temporarily hide Add/Accept friend request actions (e.g. community). */
+  hideFriendActions?: boolean;
 }
 
 function profileDisplayName(profile: FriendProfileResponse): string {
@@ -110,6 +112,7 @@ export function UserProfileSheet({
   themeMode = "dark",
   onClose,
   onChallengePress,
+  hideFriendActions = false,
 }: UserProfileSheetProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
@@ -314,7 +317,7 @@ export function UserProfileSheet({
                 </Pressable>
               </View>
 
-              {!isSelf && accessToken && profile ? (
+              {!hideFriendActions && !isSelf && accessToken && profile ? (
                 <FriendActionButtons
                   accessToken={accessToken}
                   accentColor={theme.colors.primary}

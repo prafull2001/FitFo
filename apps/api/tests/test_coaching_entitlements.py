@@ -113,6 +113,53 @@ class EntitlementHelperTests(unittest.TestCase):
         self.assertEqual(ent["client_id"], "client-community")
         self.assertEqual(ent["coach_id"], "coach-2")
 
+    def test_require_chat_access_direct_allows_waitlist_outreach_lead(self):
+        from app.services import coaching_entitlements as svc
+
+        with patch(
+            "app.services.coaching_entitlements.require_entitlement_for_coach_group",
+            side_effect=PermissionError("no_entitlement"),
+        ), patch(
+            "app.services.coaching_entitlements.is_community_member_for_coach",
+            return_value=False,
+        ), patch(
+            "app.services.coaching_entitlements.is_presale_preview_member",
+            return_value=False,
+        ), patch(
+            "app.services.coaching_entitlements._linked_client_for_direct_chat",
+            return_value={
+                "id": "client-waitlist",
+                "status": "waitlist",
+                "source": "webinar_followup",
+            },
+        ):
+            ent = svc.require_chat_access("prof-1", "coach-jesse", kind="direct")
+        self.assertEqual(ent["client_id"], "client-waitlist")
+        self.assertEqual(ent["coach_id"], "coach-jesse")
+
+    def test_require_chat_access_general_still_blocks_waitlist_only(self):
+        from app.services import coaching_entitlements as svc
+
+        with patch(
+            "app.services.coaching_entitlements.require_entitlement_for_coach_group",
+            side_effect=PermissionError("no_entitlement"),
+        ), patch(
+            "app.services.coaching_entitlements.is_community_member_for_coach",
+            return_value=False,
+        ), patch(
+            "app.services.coaching_entitlements.is_presale_preview_member",
+            return_value=False,
+        ), patch(
+            "app.services.coaching_entitlements._linked_client_for_direct_chat",
+            return_value={
+                "id": "client-waitlist",
+                "status": "waitlist",
+                "source": "webinar_followup",
+            },
+        ):
+            with self.assertRaises(PermissionError):
+                svc.require_chat_access("prof-1", "coach-jesse", kind="general")
+
     @patch("app.services.coaching_entitlements.is_active_community_member", return_value=False)
     @patch("app.services.coaching_entitlements.get_active_entitlements")
     def test_can_view_community_leaderboard_allows_launch_entitlement(
