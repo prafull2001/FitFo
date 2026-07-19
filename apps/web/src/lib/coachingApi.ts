@@ -4945,6 +4945,8 @@ export type WebinarRecipient = {
   client_avatar_url: string | null;
   audience?: "attended" | "no_show";
   dm_thread_id: string | null;
+  /** coaching_clients.id — use this to open the inbox DM thread. */
+  coaching_client_id?: string | null;
   delivery_status: "pending" | "sent" | "failed";
   response_status: "awaiting_response" | "interested" | "not_interested";
   responded_at: string | null;

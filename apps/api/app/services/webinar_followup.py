@@ -1238,6 +1238,7 @@ def _recipient_view(row: Dict[str, Any]) -> Dict[str, Any]:
         response_status = "awaiting_response"
     else:
         response_status = row.get("response") or "awaiting_response"
+    coaching_client_id = row.get("coaching_client_id")
     return {
         "id": str(row["id"]),
         "client_user_id": str(row.get("client_user_id")),
@@ -1245,6 +1246,7 @@ def _recipient_view(row: Dict[str, Any]) -> Dict[str, Any]:
         "client_avatar_url": profile.get("avatar_url"),
         "audience": row.get("audience") or AUDIENCE_ATTENDED,
         "dm_thread_id": row.get("dm_thread_id"),
+        "coaching_client_id": str(coaching_client_id) if coaching_client_id else None,
         "delivery_status": row.get("delivery_status"),
         "response_status": response_status,
         "responded_at": row.get("responded_at"),

@@ -232,6 +232,7 @@ export function CoachDashboard() {
   const clearProgramClientId = useCallback(() => setProgramClientId(null), []);
   const clearProgramReviewClientId = useCallback(() => setProgramReviewClientId(null), []);
   const [messageClientId, setMessageClientId] = useState<string | null>(null);
+  const [messageRoomId, setMessageRoomId] = useState<string | null>(null);
   const [messageHighlightId, setMessageHighlightId] = useState<string | null>(null);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [profileInitialTab, setProfileInitialTab] = useState<ClientProfileTab>("overview");
@@ -645,10 +646,35 @@ export function CoachDashboard() {
     (clientId: string, messageId?: string) => {
       markClientMessageRead(clientId);
       setMessageClientId(clientId);
+      setMessageRoomId(null);
       setMessageHighlightId(messageId ?? null);
       setSelected(null);
       setSelectedLead(null);
       setView("inbox");
+    },
+    [markClientMessageRead],
+  );
+
+  const openOutreachDm = useCallback(
+    (args: { threadId: string | null; clientId: string | null }) => {
+      const clientId = (args.clientId || "").trim();
+      const threadId = (args.threadId || "").trim();
+      setSelected(null);
+      setSelectedLead(null);
+      if (clientId) {
+        markClientMessageRead(clientId);
+        setMessageClientId(clientId);
+        setMessageRoomId(threadId || null);
+        setMessageHighlightId(null);
+        setView("inbox");
+        return;
+      }
+      if (threadId) {
+        setMessageClientId(null);
+        setMessageRoomId(threadId);
+        setMessageHighlightId(null);
+        setView("inbox");
+      }
     },
     [markClientMessageRead],
   );
@@ -1171,9 +1197,11 @@ export function CoachDashboard() {
             clients={rosterForPrograms}
             onAddClient={() => openAddClient("hub")}
             initialClientId={messageClientId}
+            initialRoomId={messageRoomId}
             initialMessageId={messageHighlightId}
             onInitialMessageHandled={() => setMessageHighlightId(null)}
             onInitialClientHandled={() => setMessageClientId(null)}
+            onInitialRoomHandled={() => setMessageRoomId(null)}
             onClientUnreadCleared={markClientMessageRead}
             onOpenClientProgram={openClientProgramEdit}
             onOpenClientProfile={(clientId) => void openClientProfile(clientId, "overview")}
@@ -1182,7 +1210,7 @@ export function CoachDashboard() {
         ) : view === "calls" ? (
           <CallsPanel coachId={overview.coach.id} />
         ) : view === "webinars" ? (
-          <WebinarFollowupsPanel onOpenThread={() => setView("inbox")} />
+          <WebinarFollowupsPanel onOpenThread={openOutreachDm} />
         ) : view === "brain" ? (
           <BrainPanel enabled={creatorBrainEnabled} />
         ) : view === "growth" ? (

@@ -18,10 +18,15 @@ import { DASHBOARD } from "./dashboardTheme";
  * (who's interested, awaiting, declined, clicked, converted, or failed) without
  * reading every DM thread. Separate from normal DM conversations.
  */
+export type OpenOutreachDmArgs = {
+  threadId: string | null;
+  clientId: string | null;
+};
+
 export function WebinarFollowupsPanel({
   onOpenThread,
 }: {
-  onOpenThread?: (threadId: string) => void;
+  onOpenThread?: (args: OpenOutreachDmArgs) => void;
 }) {
   const [campaigns, setCampaigns] = useState<WebinarCampaignSummary[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -259,9 +264,15 @@ export function WebinarFollowupsPanel({
                       <td className="px-3 py-2 text-[#a1a1aa]">{r.offer_clicked ? "✓" : "—"}</td>
                       <td className="px-3 py-2 text-[#a1a1aa]">{r.converted ? "✓" : "—"}</td>
                       <td className="px-3 py-2">
-                        {r.dm_thread_id && onOpenThread ? (
+                        {(r.dm_thread_id || r.coaching_client_id) && onOpenThread ? (
                           <button
-                            onClick={() => onOpenThread(r.dm_thread_id!)}
+                            type="button"
+                            onClick={() =>
+                              onOpenThread({
+                                threadId: r.dm_thread_id,
+                                clientId: r.coaching_client_id ?? null,
+                              })
+                            }
                             className="rounded-[7px] px-2 py-1 text-[12px] font-semibold"
                             style={{ background: DASHBOARD.grayBg, color: DASHBOARD.textSecondary }}
                           >

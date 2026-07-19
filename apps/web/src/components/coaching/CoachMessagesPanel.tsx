@@ -65,8 +65,6 @@ import { FitfoChatEmptyState } from "./FitfoChatEmptyState";
 import {
   clientDisplayName,
   clientInitials,
-  goalLabel,
-  planWeekLabel,
   relativeAgo,
 } from "./dashboard/clientCells";
 import { inboxStatusForClient, waitingOnYou } from "./dashboard/inboxStatus";
@@ -181,9 +179,11 @@ export function CoachMessagesPanel({
   clients,
   onAddClient,
   initialClientId,
+  initialRoomId,
   initialMessageId,
   onInitialMessageHandled,
   onInitialClientHandled,
+  onInitialRoomHandled,
   onClientUnreadCleared,
   onOpenClientProgram,
   onOpenClientProfile,
@@ -193,10 +193,13 @@ export function CoachMessagesPanel({
   clients: CohortClient[];
   onAddClient?: () => void;
   initialClientId?: string | null;
+  /** Open an existing chat room by id (Outreach Open DM). */
+  initialRoomId?: string | null;
   /** When set, open the thread and scroll/flash this message (e.g. from a program-editor reminder). */
   initialMessageId?: string | null;
   onInitialMessageHandled?: () => void;
   onInitialClientHandled?: () => void;
+  onInitialRoomHandled?: () => void;
   onClientUnreadCleared?: (clientId: string) => void;
   onOpenClientProgram?: (clientId: string) => void;
   onOpenClientProfile?: (clientId: string) => void;
@@ -221,6 +224,7 @@ export function CoachMessagesPanel({
   const { hasReminder, toggleReminder } = useCoachingChatReminders();
   const initialized = useRef(false);
   const openingClientRef = useRef<string | null>(null);
+  const openingRoomRef = useRef<string | null>(null);
   const chatHostRef = useRef<HTMLDivElement | null>(null);
 
   // Whop elements must initialize on the client only (touches window).
@@ -257,7 +261,57 @@ export function CoachMessagesPanel({
   }, [load]);
 
   useEffect(() => {
+    if (!initialRoomId || loading || !config?.enabled) return;
+    if (openingRoomRef.current === initialRoomId) return;
+
+    const existing = rooms.find((room) => room.id === initialRoomId);
+    if (existing) {
+      openingRoomRef.current = initialRoomId;
+      if (existing.client_id) onClientUnreadCleared?.(existing.client_id);
+      setActiveRoomId(existing.id);
+      setDmFilter("all");
+      onInitialRoomHandled?.();
+      openingRoomRef.current = null;
+      return;
+    }
+
+    // Room may not be in the cached list yet — refetch once, then select.
+    openingRoomRef.current = initialRoomId;
+    setDmFilter("all");
+    let cancelled = false;
+    void listChatRooms()
+      .then(({ rooms: list }) => {
+        if (cancelled) return;
+        const normalized = dedupePrivateRooms(list);
+        setRooms(normalized);
+        const match = normalized.find((room) => room.id === initialRoomId);
+        if (match) {
+          if (match.client_id) onClientUnreadCleared?.(match.client_id);
+          setActiveRoomId(match.id);
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) {
+          openingRoomRef.current = null;
+          onInitialRoomHandled?.();
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    config?.enabled,
+    initialRoomId,
+    loading,
+    onClientUnreadCleared,
+    onInitialRoomHandled,
+    rooms,
+  ]);
+
+  useEffect(() => {
     if (!initialClientId || loading || !config?.enabled) return;
+    if (initialRoomId) return;
     if (openingClientRef.current === initialClientId) return;
 
     const existing = rooms.find(
@@ -266,6 +320,7 @@ export function CoachMessagesPanel({
     if (existing) {
       onClientUnreadCleared?.(initialClientId);
       setActiveRoomId(existing.id);
+      setDmFilter("all");
       onInitialClientHandled?.();
       return;
     }
@@ -282,6 +337,7 @@ export function CoachMessagesPanel({
       .then(({ room }) => {
         setRooms((prev) => dedupePrivateRooms([room, ...prev]));
         setActiveRoomId(room.id);
+        setDmFilter("all");
       })
       .catch(() => undefined)
       .finally(() => {
@@ -292,6 +348,7 @@ export function CoachMessagesPanel({
     clients,
     config?.enabled,
     initialClientId,
+    initialRoomId,
     loading,
     onInitialClientHandled,
     onClientUnreadCleared,
@@ -1178,32 +1235,6 @@ function DirectClientChat({
         <div className="min-w-0 flex-1">
           <p className="truncate text-[14.5px] font-bold" style={{ color: DASHBOARD.text }}>
             {clientName}
-          </p>
-          <p className="mt-0.5 truncate text-[12px]" style={{ color: DASHBOARD.textMuted }}>
-            {!cohortClient ? (
-              "Private thread"
-            ) : (
-              <>
-                {goalLabel(cohortClient) !== "—" ? goalLabel(cohortClient) : "Client"}
-                {planWeekLabel(cohortClient) !== "—"
-                  ? ` · ${planWeekLabel(cohortClient)}`
-                  : null}
-                {(() => {
-                  const status = inboxStatusForClient(cohortClient);
-                  if (!status) return null;
-                  return (
-                    <>
-                      {" · "}
-                      <span style={{ color: DASHBOARD.accentSoft }}>
-                        {status.label
-                          .toLowerCase()
-                          .replace(/\b\w/g, (c) => c.toUpperCase())}
-                      </span>
-                    </>
-                  );
-                })()}
-              </>
-            )}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">

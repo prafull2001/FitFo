@@ -7,9 +7,12 @@ export interface InboxPanelProps {
   clients: CohortClient[];
   onAddClient?: () => void;
   initialClientId?: string | null;
+  /** Open a specific chat room by id (e.g. Outreach → Open DM). */
+  initialRoomId?: string | null;
   initialMessageId?: string | null;
   onInitialMessageHandled?: () => void;
   onInitialClientHandled?: () => void;
+  onInitialRoomHandled?: () => void;
   onClientUnreadCleared?: (clientId: string) => void;
   onOpenClientProgram?: (clientId: string) => void;
   onOpenClientProfile?: (clientId: string) => void;
