@@ -1,4 +1,4 @@
-"""Checkout Session params for Stripe Managed Payments."""
+"""Checkout Session params for coaching — card-only, no Cash App Pay."""
 
 from __future__ import annotations
 
@@ -20,7 +20,8 @@ def _offer(**overrides):
     return base
 
 
-def test_create_checkout_session_enables_managed_payments():
+def test_create_checkout_session_is_card_only():
+    """Coaching Checkout locks to cards so Cash App Pay cannot be saved."""
     fake_session = SimpleNamespace(id="cs_test_1", client_secret="sec_1", url=None)
     mock_stripe = MagicMock()
     mock_stripe.checkout.Session.create.return_value = fake_session
@@ -28,11 +29,6 @@ def test_create_checkout_session_enables_managed_payments():
     with (
         patch.object(stripe_billing, "_stripe", return_value=mock_stripe),
         patch.object(stripe_billing, "managed_payments_enabled", return_value=True),
-        patch.object(
-            stripe_billing,
-            "managed_payments_tax_code",
-            return_value="txcd_10000000",
-        ),
     ):
         out = stripe_billing.create_checkout_session(
             offer=_offer(),
@@ -45,14 +41,15 @@ def test_create_checkout_session_enables_managed_payments():
 
     assert out["id"] == "cs_test_1"
     kwargs = mock_stripe.checkout.Session.create.call_args.kwargs
-    assert kwargs["managed_payments"] == {"enabled": True}
+    assert kwargs["payment_method_types"] == ["card"]
+    # Managed Payments rejects payment_method_types — card-only wins.
+    assert "managed_payments" not in kwargs
     assert kwargs["ui_mode"] == "embedded"
     assert "payment_method_collection" not in kwargs
     assert "automatic_tax" not in kwargs
-    assert "payment_method_types" not in kwargs
     assert "customer_update" not in kwargs
     product_data = kwargs["line_items"][0]["price_data"]["product_data"]
-    assert product_data["tax_code"] == "txcd_10000000"
+    assert "tax_code" not in product_data
     assert kwargs["billing_address_collection"] == "required"
 
 
@@ -78,6 +75,7 @@ def test_create_checkout_session_presale_reserve_charges_dollar_deposit():
 
     kwargs = mock_stripe.checkout.Session.create.call_args.kwargs
     assert "managed_payments" not in kwargs
+    assert kwargs["payment_method_types"] == ["card"]
     assert kwargs["mode"] == "payment"
     assert kwargs["ui_mode"] == "embedded"
     assert kwargs["line_items"][0]["price_data"]["unit_amount"] == 100
@@ -90,7 +88,7 @@ def test_create_checkout_session_presale_reserve_charges_dollar_deposit():
 
 
 def test_create_checkout_session_presale_deposit_saves_card_without_managed_payments():
-    """Deposit + Managed Payments cannot use setup_future_usage — MP must be off."""
+    """Deposit + card-only cannot use Managed Payments."""
     fake_session = SimpleNamespace(id="cs_test_dep", client_secret="sec_dep", url=None)
     mock_stripe = MagicMock()
     mock_stripe.checkout.Session.create.return_value = fake_session
@@ -117,6 +115,7 @@ def test_create_checkout_session_presale_deposit_saves_card_without_managed_paym
 
     kwargs = mock_stripe.checkout.Session.create.call_args.kwargs
     assert kwargs["mode"] == "payment"
+    assert kwargs["payment_method_types"] == ["card"]
     assert "managed_payments" not in kwargs
     assert kwargs["line_items"][0]["price_data"]["unit_amount"] == 100
     assert kwargs["metadata"]["deposit_cents"] == "100"
@@ -132,6 +131,25 @@ def test_presale_deposit_cents_charge_full_price_today():
     assert stripe_billing.presale_deposit_cents_for_handle("jesse") == 0
     assert stripe_billing.presale_deposit_cents_for_handle("gabeoreki") == 0
     assert stripe_billing.presale_deposit_cents_for_handle("rohan") == 0
+
+
+def test_create_customer_card_setup_session_is_card_only():
+    fake_session = SimpleNamespace(id="cs_setup", url="https://checkout.stripe.com/setup")
+    mock_stripe = MagicMock()
+    mock_stripe.checkout.Session.create.return_value = fake_session
+
+    with patch.object(stripe_billing, "_stripe", return_value=mock_stripe):
+        url = stripe_billing.create_customer_card_setup_session(
+            customer_id="cus_123",
+            return_url="https://fitfo.app/ok",
+            metadata={"repair_card": "true"},
+        )
+
+    assert url.startswith("https://checkout.stripe.com/")
+    kwargs = mock_stripe.checkout.Session.create.call_args.kwargs
+    assert kwargs["mode"] == "setup"
+    assert kwargs["payment_method_types"] == ["card"]
+    assert "managed_payments" not in kwargs
 
 
 def test_create_checkout_session_can_disable_managed_payments():
@@ -154,5 +172,6 @@ def test_create_checkout_session_can_disable_managed_payments():
 
     kwargs = mock_stripe.checkout.Session.create.call_args.kwargs
     assert "managed_payments" not in kwargs
+    assert kwargs["payment_method_types"] == ["card"]
     product_data = kwargs["line_items"][0]["price_data"]["product_data"]
     assert "tax_code" not in product_data

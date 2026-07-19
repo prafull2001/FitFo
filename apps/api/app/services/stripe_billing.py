@@ -397,11 +397,13 @@ def create_checkout_session(
         billed at launch. Managed Payments is off for this path (it rejects
         setup_future_usage and mode=setup).
 
-    Managed Payments (merchant of record) is enabled by default for higher
-    approval rates / tax handling. Managed Payments only supports ui_mode
-    ``hosted`` and ``embedded`` — not Checkout Elements (``custom``). Do not
-    pass unsupported Checkout params (payment_method_*, automatic_tax, Connect
-    transfer fields, etc.).
+    Coaching Checkout is **card-only**. Cash App Pay / wallets have been saving
+    as the default PM then declining off-session launch charges as fraud. We
+    lock ``payment_method_types=["card"]`` and therefore skip Managed Payments
+    on these sessions (MP rejects ``payment_method_*`` params).
+
+    Managed Payments only supports ui_mode ``hosted`` and ``embedded`` — not
+    Checkout Elements (``custom``).
     """
     stripe = _stripe()
     offer_type = offer["offer_type"]
@@ -414,9 +416,6 @@ def create_checkout_session(
         recurring = {"interval": offer.get("billing_interval") or "month"}
 
     product_data: Dict[str, Any] = {"name": offer.get("name") or "Coaching"}
-    # Inline products need an eligible tax_code for Managed Payments tax calc.
-    if managed_payments_enabled():
-        product_data["tax_code"] = managed_payments_tax_code()
 
     price_data: Dict[str, Any] = {
         "currency": offer.get("currency") or "usd",
@@ -426,11 +425,15 @@ def create_checkout_session(
     if recurring:
         price_data["recurring"] = recurring
 
+    # Card only — required for reliable off-session renewals / launch charges.
+    card_only = {"payment_method_types": ["card"]}
+
     if trial_end is not None:
         if not recurring:
             raise ValueError("trial_end requires a subscription offer")
-        # Always charge a deposit (default $1) — never mode=setup (Managed
-        # Payments rejects it). Card saved for the launch subscription.
+        # Always charge a deposit (default $1) — never mode=setup. Card saved
+        # for the launch subscription. No Managed Payments (setup_future_usage
+        # + payment_method_types).
         deposit = max(
             _DEFAULT_PRESALE_DEPOSIT_CENTS,
             int(deposit_cents or 0) or _DEFAULT_PRESALE_DEPOSIT_CENTS,
@@ -470,6 +473,7 @@ def create_checkout_session(
                     "message": f"Pay {deposit_label} today · full rate at launch"
                 },
             },
+            **card_only,
         }
     else:
         common = {
@@ -478,12 +482,10 @@ def create_checkout_session(
             "client_reference_id": metadata.get("offer_id"),
             "mode": "subscription" if recurring else "payment",
             # Full billing address is required on every charge. Embedded Checkout
-            # collects it inline. Managed Payments also requires name + billing
-            # address for tax.
+            # collects it inline.
             "billing_address_collection": "required",
+            **card_only,
         }
-        if managed_payments_enabled():
-            common["managed_payments"] = {"enabled": True}
 
         if recurring:
             sub_data: Dict[str, Any] = {"metadata": dict(metadata)}
@@ -497,10 +499,6 @@ def create_checkout_session(
                 # the webhook cancels the subscription once N invoices are paid.
                 sub_data["metadata"]["installment_count"] = str(installments)
             common["subscription_data"] = sub_data
-            # Subscription Checkout always attaches a reusable payment_method to
-            # the Customer (including $X first-week promos — first invoice > $0).
-            # Do not set payment_method_collection here: Managed Payments rejects
-            # several payment_method_* Checkout params.
 
     if embedded:
         # Managed Payments rejects ui_mode=custom (Checkout Elements). Embedded
@@ -659,9 +657,9 @@ def create_customer_card_setup_session(
         "cancel_url": return_url,
         "metadata": dict(metadata),
         "billing_address_collection": "required",
+        # Repair links must collect a real card — not Cash App Pay / wallets.
+        "payment_method_types": ["card"],
     }
-    if managed_payments_enabled():
-        params["managed_payments"] = {"enabled": True}
     # customer already set — do not also pass customer_email.
     _ = customer_email
     session = stripe.checkout.Session.create(**params)
