@@ -1,7 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { Camera, ChevronLeft, KeyRound, Lock, MessageSquare, Pencil, Trash2, Video, X } from "lucide-react";
+import {
+  Camera,
+  ChevronLeft,
+  KeyRound,
+  Lock,
+  MessageSquare,
+  MoreHorizontal,
+  Pencil,
+  Trash2,
+  Video,
+  X,
+} from "lucide-react";
 
 import { CoachPrivateCallOverlay } from "@/components/calls/CoachPrivateCallOverlay";
 
@@ -144,6 +155,7 @@ export function ClientProfilePage({
   const [editOpen, setEditOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [callOpen, setCallOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [localClient, setLocalClient] = useState(client);
   const isLinked = Boolean(localClient.profile_id);
 
@@ -215,17 +227,14 @@ export function ClientProfilePage({
   const name = clientLabel(localClient);
   const health = clientHealth(localClient);
   const billing = billingLabel(localClient);
-  const goal = goalLabel(localClient);
   const plan = planWeekLabel(localClient);
   const action = nextAction(localClient);
-  // Omit empty goal/plan placeholders so we don't render "— · — · Coaching since…"
   const headerMeta = [
-    goal !== "—" ? goal : null,
-    plan !== "—" ? plan : null,
-    localClient.created_at ? `Coaching since ${fmtDate(localClient.created_at)}` : null,
     localClient.last_activity_at
       ? `Active ${relativeTime(localClient.last_activity_at)}`
       : null,
+    plan !== "—" ? plan : null,
+    localClient.created_at ? `Since ${fmtDate(localClient.created_at)}` : null,
   ].filter((part): part is string => Boolean(part));
 
   const summary = useMemo(() => {
@@ -245,32 +254,31 @@ export function ClientProfilePage({
     const latestCheckinIso = checkinDateIso(latestCheckin);
     return [
       {
-        label: "Workout adherence",
+        label: "Workouts",
         big: workoutPct != null ? pctLabel(workoutPct) : String(thisWeek),
         sub: `${thisWeek} this week`,
+        tab: "workouts" as const,
       },
       {
-        label: "Weight trend",
+        label: "Weight",
         big: trend ? `${trend.latest.toFixed(1)} lb` : "—",
         sub: trend ? deltaLabel(trend.delta, "lb") || "No 30d change" : "No weigh-ins",
+        tab: "progress" as const,
       },
       {
-        label: "Nutrition adherence",
+        label: "Nutrition",
         big: nutritionPct != null ? pctLabel(nutritionPct) : "—",
         sub: nutritionPct != null ? "last cycle" : "No data yet",
+        tab: "nutrition" as const,
       },
       {
-        label: "Latest check-in",
+        label: "Check-in",
         big: latestCheckinIso ? relativeTime(latestCheckinIso) : "—",
         sub: latestCheckin ? checkinFeeling(latestCheckin) ?? "Submitted" : "None yet",
-      },
-      {
-        label: "Next action",
-        big: action.label,
-        sub: action.active ? "Needs you" : "All clear",
+        tab: "checkins" as const,
       },
     ];
-  }, [data, action]);
+  }, [data]);
 
   const handleClientSaved = (patch: Partial<CohortClient>) => {
     setLocalClient((prev) => ({ ...prev, ...patch }));
@@ -290,75 +298,58 @@ export function ClientProfilePage({
         onClose={() => setCallOpen(false)}
       />
 
-      {/* sticky back — stays available while scrolling the profile */}
-      <div className="sticky top-0 z-10 -mx-1 mb-6 border-b border-border-soft bg-black/85 px-1 py-3 backdrop-blur">
+      <div className="sticky top-0 z-10 -mx-1 mb-5 border-b border-border-soft bg-black/85 px-1 py-2.5 backdrop-blur">
         <button
           type="button"
           onClick={onBack}
-          className="inline-flex items-center gap-1 rounded-lg px-1.5 py-1.5 text-sm font-semibold text-text-secondary transition hover:bg-surface-muted hover:text-text-primary"
+          className="inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-sm font-semibold text-text-secondary transition hover:bg-surface-muted hover:text-text-primary"
         >
           <ChevronLeft size={18} />
-          Back to clients
+          Clients
         </button>
       </div>
 
-      {/* header */}
-      <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap items-start gap-4">
-        <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-primary-soft text-lg font-bold text-primary-soft-text">
-          {initialsFrom(name)}
-        </span>
-        <div className="min-w-[260px] flex-1">
-          <div className="flex flex-wrap items-center gap-3">
-            <h1
-              className="text-2xl font-bold text-text-primary"
-              style={{ fontFamily: "var(--font-display)" }}
-            >
-              {name}
-            </h1>
-            <span
-              className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-bold"
-              style={{ background: health.bg, color: health.color }}
-            >
-              <span className="h-1.5 w-1.5 rounded-full" style={{ background: health.color }} />
-              {health.label}
-            </span>
-          </div>
-          {headerMeta.length > 0 ? (
-            <p className="mt-2 text-sm text-text-secondary">
-              {headerMeta.map((part, i) => (
-                <span key={`${part}-${i}`}>
-                  {i > 0 ? " · " : null}
-                  {part.startsWith("Active ") ? (
-                    <span className="text-text-muted">{part}</span>
-                  ) : (
-                    part
-                  )}
-                </span>
-              ))}
+      {/* header — identity + primary actions only */}
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex min-w-0 items-start gap-3.5">
+          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-primary-soft text-base font-bold text-primary-soft-text">
+            {initialsFrom(name)}
+          </span>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1
+                className="truncate text-[22px] font-bold tracking-tight text-text-primary"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
+                {name}
+              </h1>
+              <span
+                className="inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-bold"
+                style={{ background: health.bg, color: health.color }}
+              >
+                <span className="h-1.5 w-1.5 rounded-full" style={{ background: health.color }} />
+                {health.label}
+              </span>
+            </div>
+            <p className="mt-1 truncate text-[13px] text-text-muted">
+              {[
+                ...headerMeta,
+                localClient.email || null,
+                billing.label !== "—" ? billing.label : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             </p>
-          ) : null}
-          <p className="mt-1 text-xs text-text-faint">
-            {localClient.email || "No email"} · {billing.label}
-          </p>
+          </div>
         </div>
-      </div>
-        <div className="flex flex-wrap items-center gap-2.5">
-          {!isLinked ? (
-            <button
-              type="button"
-              onClick={() => setInviteOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-[10px] bg-primary px-3.5 py-2 text-sm font-bold text-black transition hover:bg-primary-bright"
-            >
-              <KeyRound size={15} /> Access code
-            </button>
-          ) : null}
+
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setEditOpen(true)}
+            onClick={() => onOpenMessage?.(localClient.id)}
             className="inline-flex items-center gap-1.5 rounded-[10px] border border-border-soft bg-surface-muted px-3.5 py-2 text-sm font-bold text-text-primary transition hover:border-primary/40"
           >
-            <Pencil size={14} /> Edit info
+            <MessageSquare size={15} /> Message
           </button>
           <button
             type="button"
@@ -377,58 +368,108 @@ export function ClientProfilePage({
           >
             <Video size={15} /> Call
           </button>
-          <button
-            type="button"
-            onClick={() => onOpenMessage?.(localClient.id)}
-            className="inline-flex items-center gap-1.5 rounded-[10px] border border-border-soft bg-surface-muted px-3.5 py-2 text-sm font-bold text-text-primary transition hover:border-primary/40"
-          >
-            <MessageSquare size={15} /> Message
-          </button>
-          {onBuildProgram ? (
+          <div className="relative">
             <button
               type="button"
-              onClick={onBuildProgram}
-              className="rounded-[10px] border border-border-soft bg-surface-muted px-3.5 py-2 text-sm font-bold text-text-primary transition hover:border-primary/40"
+              aria-expanded={moreOpen}
+              aria-haspopup="menu"
+              onClick={() => setMoreOpen((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-[10px] border border-border-soft bg-surface-muted px-3 py-2 text-sm font-bold text-text-primary transition hover:border-primary/40"
             >
-              Edit plan
+              <MoreHorizontal size={16} />
+              More
             </button>
-          ) : null}
-          <button
-            type="button"
-            onClick={() => setTab("notes")}
-            className="rounded-[10px] border border-border-soft bg-surface-muted px-3.5 py-2 text-sm font-bold text-text-primary transition hover:border-primary/40"
-          >
-            Add note
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab("checkins")}
-            className="rounded-[10px] border border-border-soft bg-surface-muted px-3.5 py-2 text-sm font-bold text-text-primary transition hover:border-primary/40"
-          >
-            Check-ins
-          </button>
-          <button
-            type="button"
-            disabled={deleting}
-            onClick={() => void deleteClient()}
-            className="inline-flex items-center gap-1.5 rounded-[10px] border border-border-soft bg-surface-muted px-3.5 py-2 text-sm font-bold text-text-muted transition hover:border-red-400/40 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Trash2 size={14} />
-            {deleting ? "Deleting…" : "Delete"}
-          </button>
+            {moreOpen ? (
+              <>
+                <button
+                  type="button"
+                  aria-label="Close menu"
+                  className="fixed inset-0 z-20 cursor-default"
+                  onClick={() => setMoreOpen(false)}
+                />
+                <div
+                  role="menu"
+                  className="absolute right-0 z-30 mt-1.5 w-48 overflow-hidden rounded-xl border border-border-soft bg-surface py-1 shadow-lg"
+                >
+                  {!isLinked ? (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMoreOpen(false);
+                        setInviteOpen(true);
+                      }}
+                      className="flex w-full items-center gap-2 px-3.5 py-2.5 text-left text-sm font-semibold text-text-primary hover:bg-surface-muted"
+                    >
+                      <KeyRound size={14} /> Access code
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      setEditOpen(true);
+                    }}
+                    className="flex w-full items-center gap-2 px-3.5 py-2.5 text-left text-sm font-semibold text-text-primary hover:bg-surface-muted"
+                  >
+                    <Pencil size={14} /> Edit info
+                  </button>
+                  {onBuildProgram ? (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMoreOpen(false);
+                        onBuildProgram();
+                      }}
+                      className="flex w-full items-center gap-2 px-3.5 py-2.5 text-left text-sm font-semibold text-text-primary hover:bg-surface-muted"
+                    >
+                      Edit plan
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      setTab("notes");
+                    }}
+                    className="flex w-full items-center gap-2 px-3.5 py-2.5 text-left text-sm font-semibold text-text-primary hover:bg-surface-muted"
+                  >
+                    Add note
+                  </button>
+                  <div className="my-1 h-px bg-border-soft" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={deleting}
+                    onClick={() => {
+                      setMoreOpen(false);
+                      void deleteClient();
+                    }}
+                    className="flex w-full items-center gap-2 px-3.5 py-2.5 text-left text-sm font-semibold text-red-300 hover:bg-surface-muted disabled:opacity-50"
+                  >
+                    <Trash2 size={14} />
+                    {deleting ? "Deleting…" : "Delete client"}
+                  </button>
+                </div>
+              </>
+            ) : null}
+          </div>
         </div>
       </div>
 
       {deleteError ? (
-        <p className="mt-4 text-sm text-red-400">{deleteError}</p>
+        <p className="mt-3 text-sm text-red-400">{deleteError}</p>
       ) : null}
 
       {!isLinked ? (
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/35 bg-primary/10 px-4 py-3.5">
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/35 bg-primary/10 px-4 py-3">
           <div className="min-w-0">
-            <p className="text-sm font-bold text-text-primary">Not linked to a FitFo account yet</p>
+            <p className="text-sm font-bold text-text-primary">Not linked yet</p>
             <p className="mt-0.5 text-[13px] text-text-secondary">
-              Create an access code they redeem in the app to join your roster.
+              Send an access code so they can join in the app.
             </p>
           </div>
           <button
@@ -441,30 +482,55 @@ export function ClientProfilePage({
         </div>
       ) : null}
 
-      {/* status summary */}
-      <div className="mt-8 grid grid-cols-2 overflow-hidden rounded-xl border border-border-soft bg-surface-muted sm:grid-cols-3 lg:grid-cols-5">
+      {action.active ? (
+        <button
+          type="button"
+          onClick={() => {
+            if (action.label.toLowerCase().includes("intake")) setTab("overview");
+            else if (action.label.toLowerCase().includes("check")) setTab("checkins");
+            else if (action.label.toLowerCase().includes("message")) {
+              onOpenMessage?.(localClient.id);
+            } else setTab("overview");
+          }}
+          className="mt-5 flex w-full items-center justify-between gap-3 rounded-xl border border-primary/40 bg-primary/10 px-4 py-3 text-left transition hover:bg-primary/15"
+        >
+          <div className="min-w-0">
+            <p className="text-[11px] font-bold uppercase tracking-wide text-primary">Next up</p>
+            <p className="mt-0.5 text-sm font-bold text-text-primary">{action.label}</p>
+          </div>
+          <span className="shrink-0 text-xs font-semibold text-primary">Go →</span>
+        </button>
+      ) : null}
+
+      {/* clickable status strip */}
+      <div className="mt-5 grid grid-cols-2 overflow-hidden rounded-xl border border-border-soft bg-surface-muted sm:grid-cols-4">
         {summary.map((cell, i) => (
-          <div
+          <button
             key={cell.label}
-            className={`px-4 py-4 sm:px-5 sm:py-5 ${i > 0 ? "border-l border-border-soft" : ""}`}
+            type="button"
+            onClick={() => setTab(cell.tab)}
+            className={`px-4 py-3.5 text-left transition hover:bg-surface sm:px-5 sm:py-4 ${
+              i > 0 ? "border-l border-border-soft" : ""
+            } ${i === 2 ? "border-t border-border-soft sm:border-t-0" : ""} ${
+              i === 3 ? "border-t border-border-soft sm:border-t-0" : ""
+            }`}
           >
             <p className="text-[11px] font-bold uppercase tracking-wide text-text-faint">
               {cell.label}
             </p>
-            <p className="mt-2 text-[17px] font-bold text-text-primary">{cell.big}</p>
-            <p className="mt-1 text-xs text-text-muted">{cell.sub}</p>
-          </div>
+            <p className="mt-1.5 text-base font-bold text-text-primary">{cell.big}</p>
+            <p className="mt-0.5 text-xs text-text-muted">{cell.sub}</p>
+          </button>
         ))}
       </div>
 
-      {/* sticky tab nav */}
-      <nav className="sticky top-14 z-[5] mt-8 flex gap-1 overflow-x-auto border-b border-border-soft bg-black/80 backdrop-blur">
+      <nav className="sticky top-12 z-[5] mt-6 flex gap-0.5 overflow-x-auto border-b border-border-soft bg-black/80 backdrop-blur">
         {TABS.map((t) => (
           <button
             key={t.key}
             type="button"
             onClick={() => setTab(t.key)}
-            className={`shrink-0 border-b-2 px-4 py-3.5 text-[13.5px] font-semibold transition ${
+            className={`shrink-0 border-b-2 px-3.5 py-3 text-[13px] font-semibold transition ${
               tab === t.key
                 ? "border-primary text-text-primary"
                 : "border-transparent text-text-muted hover:text-text-secondary"
@@ -475,8 +541,7 @@ export function ClientProfilePage({
         ))}
       </nav>
 
-      {/* body */}
-      <div className="mt-8 pb-10">
+      <div className="mt-6 pb-10">
         {loading ? (
           <p className="text-text-muted">Loading client…</p>
         ) : error ? (
@@ -593,12 +658,20 @@ function OverviewTab({
   );
 
   const attention = useMemo(() => {
-    const items: { tag: string; title: string; meta: string }[] = [];
+    const items: {
+      tag: string;
+      title: string;
+      meta: string;
+      go: ClientProfileTab | "message";
+    }[] = [];
     if ((client.unread_message_count ?? 0) > 0) {
       items.push({
         tag: "MESSAGE",
-        title: `${client.unread_message_count} unread message${client.unread_message_count === 1 ? "" : "s"}`,
+        title: `${client.unread_message_count} unread message${
+          client.unread_message_count === 1 ? "" : "s"
+        }`,
         meta: client.pending_message_preview?.trim() || "Open the thread to reply",
+        go: "message",
       });
     }
     for (const flag of client.review_flags ?? []) {
@@ -606,86 +679,74 @@ function OverviewTab({
         tag: (flag.flag_kind || "FLAG").toUpperCase().slice(0, 12),
         title: flag.flag_reason?.trim() || prettify(flag.flag_kind) || "Needs review",
         meta: "Flagged for coach review",
-      });
-    }
-    const latest = data.weekly_check_ins?.[0];
-    if (latest) {
-      const iso = checkinDateIso(latest);
-      items.push({
-        tag: "CHECK-IN",
-        title: "Latest check-in",
-        meta: iso ? `Submitted ${relativeTime(iso)}` : "Submitted recently",
+        go: "overview",
       });
     }
     return items;
-  }, [client, data]);
+  }, [client]);
 
   const goal = goalLabel(client);
-  const motivation = data.intake?.motivation?.trim() || null;
   const latestCheckin = data.weekly_check_ins?.[0] ?? null;
   const program = data.program;
 
   return (
-    <div className="grid gap-8 lg:grid-cols-[1fr_300px] lg:items-start">
-      <div className="flex min-w-0 flex-col gap-8">
-        <div>
-          <h3 className="mb-3.5 text-[13px] font-bold text-text-primary">Needs your attention</h3>
-          {attention.length ? (
-            <div className="overflow-hidden rounded-xl border border-border-soft bg-surface-muted">
-              {attention.map((a, i) => (
-                <div
-                  key={`${a.tag}-${i}`}
-                  className="flex items-center gap-3 border-b border-border-soft/60 px-4 py-3 last:border-0"
-                >
-                  <span className="inline-flex h-5 shrink-0 items-center rounded-md bg-primary-soft px-2 text-[10.5px] font-bold text-primary-soft-text">
-                    {a.tag}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold text-text-primary">{a.title}</p>
-                    <p className="truncate text-xs text-text-muted">{a.meta}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <Card>
-              <EmptyNote>Nothing needs your attention right now.</EmptyNote>
-            </Card>
-          )}
+    <div className="flex max-w-3xl flex-col gap-6">
+      {attention.length > 0 ? (
+        <div className="overflow-hidden rounded-xl border border-primary/30 bg-primary/5">
+          <p className="border-b border-primary/20 px-4 py-2.5 text-[11px] font-bold uppercase tracking-wide text-primary">
+            Needs you
+          </p>
+          {attention.map((a, i) => (
+            <button
+              key={`${a.tag}-${i}`}
+              type="button"
+              onClick={() => {
+                if (a.go === "message") onGoToTab("messages");
+                else onGoToTab(a.go);
+              }}
+              className="flex w-full items-center gap-3 border-b border-border-soft/50 px-4 py-3 text-left last:border-0 hover:bg-surface-muted/60"
+            >
+              <span className="inline-flex h-5 shrink-0 items-center rounded-md bg-primary-soft px-2 text-[10.5px] font-bold text-primary-soft-text">
+                {a.tag}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-semibold text-text-primary">{a.title}</p>
+                <p className="truncate text-xs text-text-muted">{a.meta}</p>
+              </div>
+            </button>
+          ))}
         </div>
+      ) : null}
 
-        <div className="grid gap-5 sm:grid-cols-2">
-          <Card title="Current goal">
-            <p className="text-sm font-bold text-text-primary">{goal === "—" ? "No goal set" : goal}</p>
-            {motivation ? (
-              <p className="mt-2 text-xs leading-relaxed text-text-muted">
-                <span className="text-text-faint">Why it matters — </span>
-                {motivation}
-              </p>
-            ) : (
-              <p className="mt-2 text-xs text-text-muted">
-                No goal notes yet. Add context from the client&apos;s brief.
-              </p>
-            )}
-          </Card>
-          <Card title="Latest check-in">
-            {latestCheckin ? (
-              <CheckinVitals checkin={latestCheckin} />
-            ) : (
-              <EmptyNote>No check-ins submitted yet.</EmptyNote>
-            )}
-          </Card>
-        </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Card
+          title="Latest check-in"
+          action={
+            <button
+              type="button"
+              onClick={() => onGoToTab("checkins")}
+              className="text-xs font-semibold text-primary transition hover:text-primary-bright"
+            >
+              All →
+            </button>
+          }
+        >
+          {latestCheckin ? (
+            <CheckinVitals checkin={latestCheckin} />
+          ) : (
+            <EmptyNote>No check-ins yet.</EmptyNote>
+          )}
+        </Card>
 
         <Card
-          title="Current plan"
+          title="Plan"
           action={
             <button
               type="button"
               onClick={() => onGoToTab("plan")}
               className="text-xs font-semibold text-primary transition hover:text-primary-bright"
             >
-              Open full plan →
+              Open →
             </button>
           }
         >
@@ -706,13 +767,13 @@ function OverviewTab({
               </p>
             </div>
           ) : (
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <EmptyNote>No program assigned yet.</EmptyNote>
+            <div className="flex flex-col gap-3">
+              <EmptyNote>No program assigned.</EmptyNote>
               {onBuildProgram ? (
                 <button
                   type="button"
                   onClick={onBuildProgram}
-                  className="rounded-[10px] bg-primary px-3.5 py-2 text-sm font-bold text-black transition hover:bg-primary-bright"
+                  className="w-fit rounded-[10px] bg-primary px-3.5 py-2 text-sm font-bold text-black transition hover:bg-primary-bright"
                 >
                   Build program
                 </button>
@@ -720,77 +781,62 @@ function OverviewTab({
             </div>
           )}
         </Card>
-
-        <div>
-          <h3 className="mb-3.5 text-[13px] font-bold text-text-primary">Intake &amp; questionnaire</h3>
-          <Card>
-            <ClientIntakePanel
-              intake={data.intake ?? null}
-              mobile={data.mobile ?? null}
-              weight={data.weight}
-              weeklyCheckIns={data.weekly_check_ins}
-              progressPhotos={data.progress_photos}
-            />
-          </Card>
-        </div>
-
-        <div>
-          <h3 className="mb-3.5 text-[13px] font-bold text-text-primary">Recent workouts</h3>
-          {activities.length ? (
-            <div className="space-y-3">
-              {activities.map((item) => (
-                <WorkoutListRow
-                  key={item.id}
-                  title={item.title}
-                  subtitle={[
-                    relativeTime(item.completedAt),
-                    item.durationMin ? `${item.durationMin} min` : null,
-                    item.setCount ? `${item.setCount} sets` : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                  source={item.source}
-                  onClick={() => onGoToTab("workouts")}
-                />
-              ))}
-            </div>
-          ) : (
-            <Card>
-              <EmptyNote>No workouts logged yet.</EmptyNote>
-            </Card>
-          )}
-        </div>
       </div>
 
-      <aside className="flex flex-col gap-5">
-        <Card title="Quick context">
-          <div className="flex flex-col gap-4">
-            <ContextRow label="Health status" value={clientHealth(client).label} />
-            <div className="h-px bg-border-soft" />
-            <ContextRow
-              label="Last active"
-              value={client.last_activity_at ? relativeTime(client.last_activity_at) : "—"}
-            />
-            <ContextRow label="Next action" value={nextAction(client).label} />
-          </div>
+      {goal !== "—" ? (
+        <Card title="Goal">
+          <p className="text-sm leading-relaxed text-text-primary line-clamp-3">{goal}</p>
         </Card>
-        {client.pending_message_preview ? (
-          <Card title="Latest message">
-            <p className="text-[13px] leading-relaxed text-text-secondary">
-              “{client.pending_message_preview}”
-            </p>
-          </Card>
-        ) : null}
-      </aside>
-    </div>
-  );
-}
+      ) : null}
 
-function ContextRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div>
-      <p className="text-[11px] text-text-muted">{label}</p>
-      <p className="text-[13px] font-semibold text-text-primary">{value}</p>
+      <div>
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <h3 className="text-[13px] font-bold text-text-primary">Recent workouts</h3>
+          <button
+            type="button"
+            onClick={() => onGoToTab("workouts")}
+            className="text-xs font-semibold text-primary transition hover:text-primary-bright"
+          >
+            All →
+          </button>
+        </div>
+        {activities.length ? (
+          <div className="space-y-2">
+            {activities.slice(0, 3).map((item) => (
+              <WorkoutListRow
+                key={item.id}
+                title={item.title}
+                subtitle={[
+                  relativeTime(item.completedAt),
+                  item.durationMin ? `${item.durationMin} min` : null,
+                  item.setCount ? `${item.setCount} sets` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+                source={item.source}
+                onClick={() => onGoToTab("workouts")}
+              />
+            ))}
+          </div>
+        ) : (
+          <Card>
+            <EmptyNote>No workouts logged yet.</EmptyNote>
+          </Card>
+        )}
+      </div>
+
+      <div>
+        <h3 className="mb-3 text-[13px] font-bold text-text-primary">Intake</h3>
+        <Card>
+          <ClientIntakePanel
+            intake={data.intake ?? null}
+            mobile={data.mobile ?? null}
+            weight={data.weight}
+            weeklyCheckIns={data.weekly_check_ins}
+            progressPhotos={data.progress_photos}
+          />
+        </Card>
+      </div>
     </div>
   );
 }
