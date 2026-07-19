@@ -238,11 +238,11 @@ function buildStatCards(overview: CohortOverview): StatCard[] {
 
 const GRID = "2fr 1fr 1.4fr 0.9fr 1.5fr";
 
-/** Oldest signup first — order they joined. */
+/** Newest signup first — latest joined at the top. */
 function compareLeadsForGrowth(a: CohortLead, b: CohortLead): number {
   const at = a.created_at || "";
   const bt = b.created_at || "";
-  if (at && bt) return at.localeCompare(bt);
+  if (at && bt) return bt.localeCompare(at);
   if (at) return -1;
   if (bt) return 1;
   return 0;
