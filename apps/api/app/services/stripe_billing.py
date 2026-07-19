@@ -497,6 +497,10 @@ def create_checkout_session(
                 # the webhook cancels the subscription once N invoices are paid.
                 sub_data["metadata"]["installment_count"] = str(installments)
             common["subscription_data"] = sub_data
+            # Subscription Checkout always attaches a reusable payment_method to
+            # the Customer (including $X first-week promos — first invoice > $0).
+            # Do not set payment_method_collection here: Managed Payments rejects
+            # several payment_method_* Checkout params.
 
     if embedded:
         # Managed Payments rejects ui_mode=custom (Checkout Elements). Embedded
@@ -1260,6 +1264,46 @@ def ensure_coach_discount_coupon(
                 "name": f"Coach discount {pct}% × {months} mo",
             }
 
+    try:
+        stripe.Coupon.retrieve(coupon_id)
+        return coupon_id
+    except Exception:
+        pass
+    try:
+        stripe.Coupon.create(**create_kwargs)
+    except Exception:
+        stripe.Coupon.retrieve(coupon_id)
+    return coupon_id
+
+
+def ensure_coach_intro_price_coupon(
+    *,
+    amount_off_cents: int,
+    currency: str = "usd",
+    intro_price_cents: int,
+    price_cents: int,
+) -> str:
+    """Once coupon that makes the first invoice equal ``intro_price_cents``.
+
+    Cached per (price, intro) so coaches with different monthly rates get the
+    correct amount_off. Used for "$X first week" discount links.
+    """
+    amount_off = int(amount_off_cents)
+    if amount_off < 1:
+        raise ValueError("invalid_amount_off")
+    cur = (currency or "usd").strip().lower() or "usd"
+    coupon_id = (
+        f"fitfo_coach_intro{int(intro_price_cents)}_p{int(price_cents)}_{cur}_once"
+    )
+    dollars = f"${int(intro_price_cents) / 100:.2f}".replace(".00", "")
+    create_kwargs: Dict[str, Any] = {
+        "id": coupon_id,
+        "amount_off": amount_off,
+        "currency": cur,
+        "duration": "once",
+        "name": f"Coach intro {dollars} first week",
+    }
+    stripe = _stripe()
     try:
         stripe.Coupon.retrieve(coupon_id)
         return coupon_id

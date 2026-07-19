@@ -101,11 +101,19 @@ export function formatPresaleAudienceQuizRows(
   });
 }
 
+export type LeadIcpOptionStat = {
+  value: string;
+  label: string;
+  count: number;
+  pct: number;
+};
+
 export type LeadIcpBreakdown = {
   id: PresaleQuizQuestionId;
   label: string;
-  top: { value: string; label: string; count: number; pct: number } | null;
-  runners: { value: string; label: string; count: number; pct: number }[];
+  top: LeadIcpOptionStat | null;
+  /** Every quiz option for this question, ranked by count (zeros included). */
+  options: LeadIcpOptionStat[];
 };
 
 export type LeadIcpProfile = {
@@ -115,19 +123,29 @@ export type LeadIcpProfile = {
   breakdown: LeadIcpBreakdown[];
 };
 
-function topCounts(
+function optionStats(
   tallies: Map<string, number>,
-  questionId: PresaleQuizQuestionId,
+  question: PresaleQuizQuestion,
   sampleSize: number,
-): { value: string; label: string; count: number; pct: number }[] {
-  return [...tallies.entries()]
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .map(([value, count]) => ({
-      value,
-      label: OPTION_LABELS[`${questionId}:${value}`] ?? value,
-      count,
-      pct: sampleSize > 0 ? Math.round((count / sampleSize) * 100) : 0,
-    }));
+): LeadIcpOptionStat[] {
+  const known = new Set(question.options.map((o) => o.value));
+  const extras = [...tallies.keys()].filter((value) => !known.has(value));
+  const values = [...question.options.map((o) => o.value), ...extras.sort()];
+  return values
+    .map((value) => {
+      const count = tallies.get(value) ?? 0;
+      return {
+        value,
+        label: OPTION_LABELS[`${question.id}:${value}`] ?? value,
+        count,
+        pct: sampleSize > 0 ? Math.round((count / sampleSize) * 100) : 0,
+      };
+    })
+    .sort(
+      (a, b) =>
+        b.count - a.count ||
+        values.indexOf(a.value) - values.indexOf(b.value),
+    );
 }
 
 /**
@@ -158,12 +176,12 @@ export function buildLeadIcpProfile(
   }
 
   const breakdown: LeadIcpBreakdown[] = PRESALE_AUDIENCE_QUIZ.map((q) => {
-    const ranked = topCounts(tallies[q.id], q.id, sampleSize);
+    const options = optionStats(tallies[q.id], q, sampleSize);
     return {
       id: q.id,
       label: QUIZ_ROW_LABELS[q.id],
-      top: ranked[0] ?? null,
-      runners: ranked.slice(1, 3),
+      top: options.find((o) => o.count > 0) ?? null,
+      options,
     };
   });
 

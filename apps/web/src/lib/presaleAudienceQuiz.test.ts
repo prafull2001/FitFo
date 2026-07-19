@@ -50,13 +50,20 @@ describe("buildLeadIcpProfile", () => {
 
     expect(profile.sampleSize).toBe(3);
     expect(profile.summary).toContain("Build muscle");
-    expect(profile.breakdown.find((r) => r.id === "goal")?.top?.value).toBe(
+    const goal = profile.breakdown.find((r) => r.id === "goal");
+    expect(goal?.top?.value).toBe("build_muscle");
+    expect(goal?.top?.pct).toBe(67);
+    expect(goal?.options.map((o) => o.value)).toEqual([
       "build_muscle",
-    );
-    expect(profile.breakdown.find((r) => r.id === "goal")?.top?.pct).toBe(67);
+      "lose_fat",
+      "get_stronger",
+      "general_fitness",
+    ]);
+    expect(goal?.options.find((o) => o.value === "get_stronger")?.count).toBe(0);
     expect(profile.breakdown.find((r) => r.id === "experience")?.top?.value).toBe(
       "beginner",
     );
+    expect(profile.breakdown.find((r) => r.id === "age")?.options).toHaveLength(5);
   });
 
   it("handles no quiz data", () => {

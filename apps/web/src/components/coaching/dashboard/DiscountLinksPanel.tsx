@@ -14,11 +14,29 @@ import {
 
 import { DASHBOARD } from "./dashboardTheme";
 
+type OfferKind = "percent" | "intro_week";
+
+function formatIntroDollars(cents: number): string {
+  const dollars = cents / 100;
+  return Number.isInteger(dollars) ? `$${dollars}` : `$${dollars.toFixed(2)}`;
+}
+
 function durationLabel(link: CoachDiscountLink): string {
+  if (link.intro_price_cents != null && link.intro_price_cents >= 100) {
+    const days = link.intro_days && link.intro_days > 0 ? link.intro_days : 7;
+    return days === 7 ? "First week" : `First ${days} days`;
+  }
   const months = link.discount_duration_months;
   if (months == null) return "Forever";
   if (months <= 1) return "First month";
   return `First ${months} months`;
+}
+
+function offerLabel(link: CoachDiscountLink): string {
+  if (link.intro_price_cents != null && link.intro_price_cents >= 100) {
+    return `${formatIntroDollars(link.intro_price_cents)} first week`;
+  }
+  return `${link.discount_pct ?? 0}% off`;
 }
 
 export function DiscountLinksPanel() {
@@ -27,7 +45,9 @@ export function DiscountLinksPanel() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [code, setCode] = useState("");
+  const [offerKind, setOfferKind] = useState<OfferKind>("percent");
   const [pct, setPct] = useState(20);
+  const [introDollars, setIntroDollars] = useState(1);
   const [duration, setDuration] = useState<"1" | "3" | "forever">("1");
   const [maxUses, setMaxUses] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -54,13 +74,22 @@ export function DiscountLinksPanel() {
     setBusy(true);
     setError(null);
     try {
-      const res = await createDiscountLink({
-        code: code.trim().toUpperCase(),
-        discount_pct: pct,
-        forever: duration === "forever",
-        discount_duration_months: duration === "forever" ? null : Number(duration),
-        max_uses: maxUses.trim() ? Number(maxUses) : null,
-      });
+      const res =
+        offerKind === "intro_week"
+          ? await createDiscountLink({
+              code: code.trim().toUpperCase(),
+              intro_price_cents: Math.round(Math.max(1, introDollars) * 100),
+              intro_days: 7,
+              max_uses: maxUses.trim() ? Number(maxUses) : null,
+            })
+          : await createDiscountLink({
+              code: code.trim().toUpperCase(),
+              discount_pct: pct,
+              forever: duration === "forever",
+              discount_duration_months:
+                duration === "forever" ? null : Number(duration),
+              max_uses: maxUses.trim() ? Number(maxUses) : null,
+            });
       setItems((prev) => [res.item, ...prev]);
       setCode("");
       setMaxUses("");
@@ -125,7 +154,8 @@ export function DiscountLinksPanel() {
             </h3>
           </div>
           <p className="mt-1 text-[12.5px]" style={{ color: DASHBOARD.textMuted }}>
-            Share a link — buyers get percent off coaching when they check out.
+            Share a link — buyers get percent off or $ for the first week. Checkout
+            always saves their card.
           </p>
         </div>
       </div>
@@ -134,6 +164,31 @@ export function DiscountLinksPanel() {
         className="space-y-3 border-t px-5 py-4"
         style={{ borderColor: DASHBOARD.border }}
       >
+        <div className="flex flex-wrap gap-1.5">
+          {(
+            [
+              ["percent", "% off"],
+              ["intro_week", "$ first week"],
+            ] as const
+          ).map(([value, label]) => {
+            const active = offerKind === value;
+            return (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setOfferKind(value)}
+                className="h-8 rounded-md px-3 text-[12px] font-semibold"
+                style={{
+                  background: active ? DASHBOARD.accentMutedBg : DASHBOARD.elevated,
+                  color: active ? DASHBOARD.accentSoft : DASHBOARD.textMuted,
+                }}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end">
           <label className="block min-w-[140px] flex-1">
             <span
@@ -145,7 +200,7 @@ export function DiscountLinksPanel() {
             <input
               value={code}
               onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))}
-              placeholder="SUMMER20"
+              placeholder={offerKind === "intro_week" ? "WEEK1" : "SUMMER20"}
               maxLength={24}
               className="mt-1 h-9 w-full rounded border px-3 text-[13px] outline-none"
               style={{
@@ -155,49 +210,76 @@ export function DiscountLinksPanel() {
               }}
             />
           </label>
-          <label className="block w-[88px]">
-            <span
-              className="text-[11px] font-semibold uppercase tracking-wide"
-              style={{ color: DASHBOARD.textFaint }}
-            >
-              % off
-            </span>
-            <input
-              type="number"
-              min={1}
-              max={90}
-              value={pct}
-              onChange={(e) => setPct(Number(e.target.value) || 1)}
-              className="mt-1 h-9 w-full rounded border px-3 text-[13px] outline-none"
-              style={{
-                borderColor: DASHBOARD.borderStrong,
-                background: DASHBOARD.elevated,
-                color: DASHBOARD.text,
-              }}
-            />
-          </label>
-          <label className="block min-w-[140px]">
-            <span
-              className="text-[11px] font-semibold uppercase tracking-wide"
-              style={{ color: DASHBOARD.textFaint }}
-            >
-              Applies
-            </span>
-            <select
-              value={duration}
-              onChange={(e) => setDuration(e.target.value as "1" | "3" | "forever")}
-              className="mt-1 h-9 w-full rounded border px-3 text-[13px] outline-none"
-              style={{
-                borderColor: DASHBOARD.borderStrong,
-                background: DASHBOARD.elevated,
-                color: DASHBOARD.text,
-              }}
-            >
-              <option value="1">First month</option>
-              <option value="3">First 3 months</option>
-              <option value="forever">Forever</option>
-            </select>
-          </label>
+          {offerKind === "percent" ? (
+            <>
+              <label className="block w-[88px]">
+                <span
+                  className="text-[11px] font-semibold uppercase tracking-wide"
+                  style={{ color: DASHBOARD.textFaint }}
+                >
+                  % off
+                </span>
+                <input
+                  type="number"
+                  min={1}
+                  max={90}
+                  value={pct}
+                  onChange={(e) => setPct(Number(e.target.value) || 1)}
+                  className="mt-1 h-9 w-full rounded border px-3 text-[13px] outline-none"
+                  style={{
+                    borderColor: DASHBOARD.borderStrong,
+                    background: DASHBOARD.elevated,
+                    color: DASHBOARD.text,
+                  }}
+                />
+              </label>
+              <label className="block min-w-[140px]">
+                <span
+                  className="text-[11px] font-semibold uppercase tracking-wide"
+                  style={{ color: DASHBOARD.textFaint }}
+                >
+                  Applies
+                </span>
+                <select
+                  value={duration}
+                  onChange={(e) => setDuration(e.target.value as "1" | "3" | "forever")}
+                  className="mt-1 h-9 w-full rounded border px-3 text-[13px] outline-none"
+                  style={{
+                    borderColor: DASHBOARD.borderStrong,
+                    background: DASHBOARD.elevated,
+                    color: DASHBOARD.text,
+                  }}
+                >
+                  <option value="1">First month</option>
+                  <option value="3">First 3 months</option>
+                  <option value="forever">Forever</option>
+                </select>
+              </label>
+            </>
+          ) : (
+            <label className="block w-[100px]">
+              <span
+                className="text-[11px] font-semibold uppercase tracking-wide"
+                style={{ color: DASHBOARD.textFaint }}
+              >
+                $ first week
+              </span>
+              <input
+                type="number"
+                min={1}
+                max={500}
+                step={1}
+                value={introDollars}
+                onChange={(e) => setIntroDollars(Number(e.target.value) || 1)}
+                className="mt-1 h-9 w-full rounded border px-3 text-[13px] outline-none"
+                style={{
+                  borderColor: DASHBOARD.borderStrong,
+                  background: DASHBOARD.elevated,
+                  color: DASHBOARD.text,
+                }}
+              />
+            </label>
+          )}
           <label className="block w-[100px]">
             <span
               className="text-[11px] font-semibold uppercase tracking-wide"
@@ -255,7 +337,7 @@ export function DiscountLinksPanel() {
                   <p className="text-[13px] font-semibold" style={{ color: DASHBOARD.text }}>
                     {link.code}{" "}
                     <span style={{ color: DASHBOARD.accentSoft }}>
-                      · {link.discount_pct}% off
+                      · {offerLabel(link)}
                     </span>
                   </p>
                   <p className="mt-0.5 truncate text-[11.5px]" style={{ color: DASHBOARD.textFaint }}>

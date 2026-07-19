@@ -569,8 +569,11 @@ export type PresaleSpotStats = {
 export type LandingDiscountPreview = {
   handle: string;
   code: string;
-  discount_pct: number;
+  discount_pct: number | null;
   discount_duration_months: number | null;
+  /** Fixed first-invoice price for "$X first week" links. */
+  intro_price_cents?: number | null;
+  intro_days?: number | null;
 };
 
 /** Public preview for ?discount=CODE on coach landing pages. */
@@ -816,6 +819,8 @@ export interface CoachDiscountLink {
   kind: string;
   discount_pct: number | null;
   discount_duration_months: number | null;
+  intro_price_cents?: number | null;
+  intro_days?: number | null;
   max_uses: number | null;
   used_count: number;
   active: boolean;
@@ -833,9 +838,11 @@ export function listDiscountLinks(): Promise<{ items: CoachDiscountLink[] }> {
 
 export function createDiscountLink(input: {
   code: string;
-  discount_pct: number;
+  discount_pct?: number | null;
   discount_duration_months?: number | null;
   forever?: boolean;
+  intro_price_cents?: number | null;
+  intro_days?: number | null;
   max_uses?: number | null;
   notes?: string | null;
 }): Promise<{ item: CoachDiscountLink }> {

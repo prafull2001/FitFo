@@ -60,18 +60,42 @@ class CoachingCheckoutRequest(BaseModel):
 
 
 def _resolve_checkout_discount(
-    coach_id: str, raw_code: Optional[str]
+    coach_id: str,
+    raw_code: Optional[str],
+    *,
+    amount_cents: Optional[int] = None,
+    currency: str = "usd",
 ) -> Optional[Dict[str, Any]]:
     if not raw_code or not str(raw_code).strip():
         return None
     from app.services import coaching_promo
 
     try:
-        return coaching_promo.resolve_discount_for_checkout(coach_id, raw_code)
+        return coaching_promo.resolve_discount_for_checkout(
+            coach_id,
+            raw_code,
+            amount_cents=amount_cents,
+            currency=currency,
+        )
     except ValueError as exc:
         detail = str(exc)
         status = 404 if detail == "discount_not_found" else 409
         raise HTTPException(status_code=status, detail=detail) from exc
+
+
+def _discount_metadata(discount: Mapping[str, Any]) -> Dict[str, str]:
+    meta: Dict[str, str] = {
+        "discount_code": str(discount["code"]),
+        "promo_code_id": str(discount["id"]),
+        "discount_coupon_id": str(discount["stripe_coupon_id"]),
+    }
+    if discount.get("discount_pct") is not None:
+        meta["discount_pct"] = str(discount["discount_pct"])
+    if discount.get("intro_price_cents") is not None:
+        meta["intro_price_cents"] = str(discount["intro_price_cents"])
+    if discount.get("intro_days") is not None:
+        meta["intro_days"] = str(discount["intro_days"])
+    return meta
 
 
 def _first(result) -> Optional[Dict[str, Any]]:
@@ -287,7 +311,12 @@ def create_checkout(body: CheckoutRequest) -> Dict[str, str]:
     return_url = f"{base}/{handle}/success?session_id={{CHECKOUT_SESSION_ID}}"
     cancel_url = f"{base}/{handle}?checkout=cancelled"
 
-    discount = _resolve_checkout_discount(str(offer["coach_id"]), body.discount_code)
+    discount = _resolve_checkout_discount(
+        str(offer["coach_id"]),
+        body.discount_code,
+        amount_cents=int(offer.get("amount_cents") or 0) or None,
+        currency=str(offer.get("currency") or "usd"),
+    )
     meta: Dict[str, str] = {
         "coach_id": str(offer["coach_id"]),
         "offer_id": str(offer["id"]),
@@ -298,10 +327,7 @@ def create_checkout(body: CheckoutRequest) -> Dict[str, str]:
     if body.community_invite_code and body.community_invite_code.strip():
         meta["community_invite_code"] = body.community_invite_code.strip().upper()
     if discount:
-        meta["discount_code"] = str(discount["code"])
-        meta["promo_code_id"] = str(discount["id"])
-        meta["discount_coupon_id"] = str(discount["stripe_coupon_id"])
-        meta["discount_pct"] = str(discount["discount_pct"])
+        meta.update(_discount_metadata(discount))
 
     try:
         session = stripe_billing.create_checkout_session(
@@ -399,12 +425,14 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
     if body.community_invite_code and body.community_invite_code.strip():
         metadata["community_invite_code"] = body.community_invite_code.strip().upper()
 
-    discount = _resolve_checkout_discount(str(coach["id"]), body.discount_code)
+    discount = _resolve_checkout_discount(
+        str(coach["id"]),
+        body.discount_code,
+        amount_cents=amount_cents,
+        currency=currency,
+    )
     if discount:
-        metadata["discount_code"] = str(discount["code"])
-        metadata["promo_code_id"] = str(discount["id"])
-        metadata["discount_coupon_id"] = str(discount["stripe_coupon_id"])
-        metadata["discount_pct"] = str(discount["discount_pct"])
+        metadata.update(_discount_metadata(discount))
 
     cleaned_phone = (body.phone or "").strip()
     cleaned_name = (body.name or "").strip()
@@ -422,6 +450,8 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
     # Quiz funnel (name + phone + audience quiz): charge the full monthly
     # subscription today. Legacy $1 deposit / launch-date reserve is retired —
     # buyers keep the quiz + contact steps, then pay for coaching immediately.
+    # Intro-week promos ($X first invoice) still use mode=subscription so Stripe
+    # always saves a reusable payment_method on the customer.
     trial_end: Optional[int] = None
     deposit_cents = 0
     if len(cleaned_phone) >= 7:

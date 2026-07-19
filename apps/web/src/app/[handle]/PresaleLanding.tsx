@@ -33,7 +33,8 @@ import {
   toE164,
 } from "@/components/coaching/phoneInput";
 import {
-  discountDurationLabel,
+  landingDiscountLabel,
+  landingDiscountShortLabel,
   useLandingDiscount,
 } from "@/hooks/useLandingDiscount";
 
@@ -276,8 +277,9 @@ export function PresaleLanding({
   const landingDiscount = useLandingDiscount(handle, priceCents);
   const hasPrice = Boolean(priceCents && priceCents > 0);
   const basePriceCents = hasPrice ? priceCents! : 0;
+  const isIntroWeek = Boolean(landingDiscount?.isIntroWeek);
   const displayPriceCents =
-    landingDiscount && landingDiscount.discountedPriceCents > 0
+    landingDiscount && landingDiscount.discountedPriceCents > 0 && !isIntroWeek
       ? landingDiscount.discountedPriceCents
       : basePriceCents;
   const foundingPrice = hasPrice ? formatMoney(displayPriceCents, currency) : null;
@@ -287,12 +289,12 @@ export function PresaleLanding({
   // When a promo link is active, strike the undiscounted founding rate instead.
   const regularPrice = hasPrice
     ? formatMoney(
-        landingDiscount ? basePriceCents : basePriceCents + 5000,
+        landingDiscount && !isIntroWeek ? basePriceCents : basePriceCents + 5000,
         currency,
       )
     : null;
   const discountBadge = landingDiscount
-    ? `${landingDiscount.discount_pct}% off ${discountDurationLabel(landingDiscount.discount_duration_months)}`
+    ? landingDiscountLabel(landingDiscount)
     : null;
   const ig = instagramHandle(socialLinks.instagram_url);
   const followHref =
@@ -478,7 +480,7 @@ export function PresaleLanding({
                 {landingDiscount || chargeNow || !cardReserve ? (
                   <p className="text-[12px] font-bold uppercase tracking-[0.18em] text-primary">
                     {landingDiscount
-                      ? `${landingDiscount.code} · ${landingDiscount.discount_pct}% off`
+                      ? `${landingDiscount.code} · ${landingDiscountShortLabel(landingDiscount)}`
                       : chargeNow
                         ? "Open now"
                         : launchWhen
@@ -544,15 +546,28 @@ export function PresaleLanding({
                       </p>
                     </div>
                     <div className="text-right">
-                      {regularPrice ? (
-                        <span className="block text-[13px] font-medium text-text-muted line-through">
-                          {regularPrice}
-                        </span>
-                      ) : null}
-                      <span className="text-[30px] font-bold leading-none tracking-tight text-text-primary">
-                        {foundingPrice}
-                      </span>
-                      <span className="text-[13px] font-medium text-text-muted">/mo</span>
+                      {isIntroWeek && landingDiscount?.intro_price_cents != null ? (
+                        <>
+                          <span className="text-[30px] font-bold leading-none tracking-tight text-text-primary">
+                            {formatMoney(landingDiscount.intro_price_cents, currency)}
+                          </span>
+                          <span className="block text-[12px] font-medium text-text-muted">
+                            first week · then {founding}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          {regularPrice ? (
+                            <span className="block text-[13px] font-medium text-text-muted line-through">
+                              {regularPrice}
+                            </span>
+                          ) : null}
+                          <span className="text-[30px] font-bold leading-none tracking-tight text-text-primary">
+                            {foundingPrice}
+                          </span>
+                          <span className="text-[13px] font-medium text-text-muted">/mo</span>
+                        </>
+                      )}
                     </div>
                   </div>
 
@@ -625,12 +640,11 @@ export function PresaleLanding({
             </div>
             {landingDiscount && founding ? (
               <p className="text-center text-[12.5px] font-medium text-text-secondary">
-                <span className="text-primary">{landingDiscount.discount_pct}% off</span>
+                <span className="text-primary">{landingDiscountLabel(landingDiscount)}</span>
                 {" · "}
-                {founding}
-                {landingDiscount.discount_duration_months == null
-                  ? ""
-                  : ` · ${discountDurationLabel(landingDiscount.discount_duration_months)}`}
+                {landingDiscount.isIntroWeek
+                  ? `${founding} after`
+                  : founding}
               </p>
             ) : null}
           </div>

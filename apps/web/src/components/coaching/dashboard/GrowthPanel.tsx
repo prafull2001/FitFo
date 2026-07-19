@@ -619,20 +619,33 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
                 className="rounded-lg px-3 py-2.5"
                 style={{ background: DASHBOARD.cardAlt }}
               >
-                <p className="text-[11px]" style={{ color: DASHBOARD.textFaint }}>
+                <p className="mb-1.5 text-[11px]" style={{ color: DASHBOARD.textFaint }}>
                   {row.label}
                 </p>
-                <p className="mt-0.5 truncate text-[13px] font-semibold" style={{ color: DASHBOARD.text }}>
-                  {row.top?.label || "-"}
-                </p>
-                {row.top ? (
-                  <p className="mt-0.5 text-[11px]" style={{ color: DASHBOARD.textMuted }}>
-                    {row.top.pct}% ({row.top.count})
-                    {row.runners[0]
-                      ? ` · ${row.runners[0].label} ${row.runners[0].pct}%`
-                      : ""}
-                  </p>
-                ) : null}
+                <ul className="flex flex-col gap-1">
+                  {row.options.map((opt) => (
+                    <li
+                      key={opt.value}
+                      className="flex items-baseline justify-between gap-2 text-[11.5px]"
+                    >
+                      <span
+                        className="min-w-0 truncate"
+                        style={{
+                          color: opt.count > 0 ? DASHBOARD.text : DASHBOARD.textFaint,
+                          fontWeight: opt.value === row.top?.value ? 600 : 400,
+                        }}
+                      >
+                        {opt.label}
+                      </span>
+                      <span
+                        className="shrink-0 tabular-nums"
+                        style={{ color: DASHBOARD.textMuted }}
+                      >
+                        {opt.pct}% ({opt.count})
+                      </span>
+                    </li>
+                  ))}
+                </ul>
               </div>
             ))}
           </div>

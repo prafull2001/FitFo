@@ -1434,9 +1434,13 @@ def list_my_discount_links(
 
 class DiscountLinkCreateRequest(BaseModel):
     code: str = Field(..., min_length=3, max_length=24)
-    discount_pct: int = Field(..., ge=1, le=90)
+    # Percent-off OR $X first week (intro). Exactly one style required.
+    discount_pct: Optional[int] = Field(default=None, ge=1, le=90)
     # 1 = first month only; omit/null = forever; 2–36 = first N months
     discount_duration_months: Optional[int] = Field(default=1, ge=1, le=36)
+    # Fixed first-invoice price in cents (e.g. 100 = $1 for first week).
+    intro_price_cents: Optional[int] = Field(default=None, ge=100, le=50_000)
+    intro_days: Optional[int] = Field(default=7, ge=1, le=31)
     max_uses: Optional[int] = Field(default=None, ge=1, le=100_000)
     expires_at: Optional[str] = Field(default=None, max_length=40)
     notes: Optional[str] = Field(default=None, max_length=500)
@@ -1460,14 +1464,23 @@ def create_my_discount_link(
     if not handle:
         raise HTTPException(status_code=400, detail="handle_required")
 
+    is_intro = body.intro_price_cents is not None
+    if is_intro == (body.discount_pct is not None):
+        raise HTTPException(
+            status_code=400,
+            detail="Provide either discount_pct or intro_price_cents, not both.",
+        )
+
     duration = None if body.forever else body.discount_duration_months
     try:
         item = coaching_promo.create_discount_link(
             coach["id"],
             handle=handle,
             code=body.code,
-            discount_pct=body.discount_pct,
-            discount_duration_months=duration,
+            discount_pct=None if is_intro else body.discount_pct,
+            discount_duration_months=None if is_intro else duration,
+            intro_price_cents=body.intro_price_cents if is_intro else None,
+            intro_days=body.intro_days if is_intro else None,
             max_uses=body.max_uses,
             expires_at=body.expires_at,
             notes=body.notes,

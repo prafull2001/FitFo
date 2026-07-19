@@ -7,7 +7,8 @@ import { CoachVslPlayer } from "./CoachVslPlayer";
 import { CoachingStickyBuy } from "./CoachingStickyBuy";
 import { communityNameFor, duoPricingOutcomes, type CoachingDuo } from "./coachingDuos";
 import {
-  discountDurationLabel,
+  landingDiscountLabel,
+  landingDiscountShortLabel,
   useLandingDiscount,
 } from "@/hooks/useLandingDiscount";
 
@@ -174,12 +175,14 @@ export function StorefrontLanding({
   const firstName = (displayName || brandName).trim().split(/\s+/)[0] || brandName;
   const headlineName = communityName ?? firstName;
   const landingDiscount = useLandingDiscount(handle, priceCents);
+  const isIntroWeek = Boolean(landingDiscount?.isIntroWeek);
   const displayPriceCents =
-    landingDiscount && landingDiscount.discountedPriceCents > 0
+    landingDiscount && landingDiscount.discountedPriceCents > 0 && !isIntroWeek
       ? landingDiscount.discountedPriceCents
       : priceCents;
   const price = formatMoney(displayPriceCents, currency);
-  const originalPrice = landingDiscount ? formatMoney(priceCents, currency) : null;
+  const originalPrice =
+    landingDiscount && !isIntroWeek ? formatMoney(priceCents, currency) : null;
   const benefits = isDuo
     ? [
         "Nutrition tracking inside the FitFo app",
@@ -229,7 +232,7 @@ export function StorefrontLanding({
             >
               <p className="text-[12px] font-bold uppercase tracking-[0.18em] text-primary">
                 {landingDiscount
-                  ? `${landingDiscount.code} · ${landingDiscount.discount_pct}% off`
+                  ? `${landingDiscount.code} · ${landingDiscountShortLabel(landingDiscount)}`
                   : isDuo
                     ? "Coaching community"
                     : "Online coaching"}
@@ -242,7 +245,7 @@ export function StorefrontLanding({
               </h2>
               <p className="mt-3 text-[14.5px] leading-relaxed text-text-secondary">
                 {landingDiscount
-                  ? `Your link locks in ${landingDiscount.discount_pct}% off ${discountDurationLabel(landingDiscount.discount_duration_months)}.`
+                  ? `Your link locks in ${landingDiscountLabel(landingDiscount)}.`
                   : isDuo
                     ? coachingDuo?.tagline ||
                       "Custom programming and direct coaching from both coaches, inside the FitFo app."
