@@ -50,7 +50,6 @@ import {
   deletePresaleLead,
   markCoachNotificationsRead,
   type CoachNotification,
-  type CoachProfile,
   type CohortClient,
   type CohortLead,
   type CohortOverview,
@@ -1325,7 +1324,7 @@ export function CoachDashboard() {
           />
         ) : view === "landing" ? (
           <LandingEditorPanel
-            coach={overview.coach as CoachProfile}
+            coach={overview.coach}
             creator={overview.creator}
             onBack={() => navigateDashboard("profile")}
             onSaved={() => void load("refresh")}

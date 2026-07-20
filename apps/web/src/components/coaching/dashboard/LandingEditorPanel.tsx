@@ -7,7 +7,6 @@ import { CoachMarketingLanding } from "@/components/coaching/CoachMarketingLandi
 import {
   fetchCoachOnboarding,
   type CoachOnboarding,
-  type CoachProfile,
   type LinkedCreatorProfile,
 } from "@/lib/coachingApi";
 import { SITE_URL } from "@/lib/siteUrls";
@@ -15,11 +14,21 @@ import type { SalesPagePreviewDraft } from "../CoachingClientPreview";
 import { OnboardingSummary } from "./ProfilePanel";
 import { DASHBOARD } from "./dashboardTheme";
 
+type LandingCoach = {
+  id: string;
+  name?: string | null;
+  brand_name?: string | null;
+  handle?: string | null;
+  bio?: string | null;
+  pitch?: string | null;
+  photo_url?: string | null;
+};
+
 type LandingEditorPanelProps = {
-  coach: CoachProfile;
+  coach: LandingCoach;
   creator?: LinkedCreatorProfile | null;
   onBack: () => void;
-  onSaved?: (updated: Partial<CoachProfile>) => void;
+  onSaved?: () => void;
 };
 
 function coachField(v: unknown): string {
@@ -133,7 +142,7 @@ export function LandingEditorPanel({
     null;
 
   const handleSaved = useCallback(() => {
-    onSaved?.({});
+    onSaved?.();
   }, [onSaved]);
 
   return (
@@ -228,8 +237,8 @@ export function LandingEditorPanel({
                   coachId={coach.id}
                   brandName={brandName}
                   displayName={displayName}
-                  motto={motto}
-                  bio={coachField(coach.bio) || null}
+                  motto={motto ?? undefined}
+                  bio={coachField(coach.bio) || undefined}
                   profilePhotoUrl={photoUrl}
                   priceCents={priceCents}
                   socialLinks={socialLinks}
