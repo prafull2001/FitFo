@@ -138,14 +138,19 @@ class MergePhoneSendTests(unittest.TestCase):
                 "app.routers.auth._normalize_and_lookup",
                 return_value=("+15559990000", OTHER_PROFILE),
             ),
+            patch.dict("os.environ", {"OTP_PROVIDER": "twilio"}, clear=False),
             patch("app.services.twilio_verify.send_sms_otp") as send_otp,
         ):
+            from app.services import otp_provider
+
+            otp_provider.reset_otp_provider_cache()
             send_otp.return_value.status = "pending"
             res = merge_phone_send(
                 MergePhoneSendRequest(phone="+15559990000"),
                 _request(),
                 profile_id="prof-1",
             )
+            otp_provider.reset_otp_provider_cache()
         send_otp.assert_called_once_with("+15559990000")
         self.assertEqual(res.normalized_phone, "+15559990000")
 

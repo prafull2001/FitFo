@@ -89,14 +89,16 @@ export function OtpVerificationScreen({
     return () => clearInterval(timer);
   }, [sentAt]);
 
-  const trimmedCode = code.replace(/\D/g, "").slice(0, 6);
+  // Telnyx Verify SMS uses 5-digit codes; email OTP stays 6-digit.
+  const codeLength = channel === "email" ? 6 : 5;
+  const trimmedCode = code.replace(/\D/g, "").slice(0, codeLength);
   const title =
     intent === "signup"
       ? channel === "email"
         ? "Verify Your Email"
         : "Verify Your Number"
       : "Enter Your Code";
-  const canSubmit = trimmedCode.length === 6 && !isSubmitting;
+  const canSubmit = trimmedCode.length === codeLength && !isSubmitting;
 
   return (
     <KeyboardAvoidingView
@@ -153,7 +155,7 @@ export function OtpVerificationScreen({
                 <Text style={styles.titleDot}>.</Text>
               </Text>
               <Text adjustsFontSizeToFit minimumFontScale={0.85} numberOfLines={2} style={styles.sub}>
-                6-digit code sent to{" "}
+                {codeLength}-digit code sent to{" "}
                 <Text style={styles.phone}>{phone}</Text>
               </Text>
             </View>
@@ -164,9 +166,10 @@ export function OtpVerificationScreen({
               onPress={() => inputRef.current?.focus()}
               style={styles.codeRow}
             >
-              {Array.from({ length: 6 }, (_, index) => {
+              {Array.from({ length: codeLength }, (_, index) => {
                 const digit = trimmedCode[index] || "";
-                const isActive = index === trimmedCode.length && trimmedCode.length < 6;
+                const isActive =
+                  index === trimmedCode.length && trimmedCode.length < codeLength;
 
                 return (
                   <View
@@ -194,8 +197,10 @@ export function OtpVerificationScreen({
               }
               autoFocus
               keyboardType="number-pad"
-              maxLength={6}
-              onChangeText={(value) => setCode(value.replace(/\D/g, "").slice(0, 6))}
+              maxLength={codeLength}
+              onChangeText={(value) =>
+                setCode(value.replace(/\D/g, "").slice(0, codeLength))
+              }
               showSoftInputOnFocus
               style={styles.hiddenInput}
               textContentType="oneTimeCode"

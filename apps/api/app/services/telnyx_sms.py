@@ -1,8 +1,8 @@
 """Outbound SMS via the Telnyx v2 Messages API + webhook signature checks.
 
 The marketing/engagement channel for the Telnyx number (+1-914-340-7889,
-messaging profile "FitFo"). Separate from ``twilio_verify`` (OTP stays on
-Twilio) and ``twilio_sms`` / ``sendblue`` (legacy blast channels).
+messaging profile "FitFo"). Separate from ``telnyx_verify`` (login OTP) and
+``twilio_sms`` / ``sendblue`` (legacy blast channels).
 
 Mirrors the ``email_send.py`` / ``twilio_sms.py`` idiom: lazy .env load, a
 ``*_configured()`` probe, and ``send_sms`` that raises on hard failure so

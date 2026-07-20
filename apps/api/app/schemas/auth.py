@@ -98,7 +98,8 @@ class SendOtpResponse(BaseModel):
 class VerifyOtpRequest(BaseModel):
     phone: str = Field(..., min_length=7, max_length=32)
     country_code: Optional[str] = Field(default=None, min_length=2, max_length=2)
-    code: str = Field(..., min_length=6, max_length=6, pattern=r"^\d{6}$")
+    # Telnyx Verify SMS OTPs are 5 digits (Twilio rollback historically used 6).
+    code: str = Field(..., min_length=5, max_length=6, pattern=r"^\d{5,6}$")
     intent: AuthIntent
     full_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
 

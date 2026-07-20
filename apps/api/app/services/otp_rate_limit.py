@@ -1,7 +1,12 @@
-"""Rate limits for Twilio Verify OTP and Messaging SMS — each attempt costs money.
+"""Rate limits for SMS OTP (Telnyx/Twilio Verify) and Messaging SMS.
 
 Phone/IP/global counters use Redis when available so all API workers share one
 budget. Falls back to in-process limiters if Redis is down.
+
+Device/session send limits are not enforced here: /auth/send-otp and
+/auth/verify-otp do not currently accept a stable installation or device
+identifier. When the mobile app starts sending one, add a per-device Redis
+window (suggested: 5 sends / hour) alongside the phone and IP guards below.
 """
 
 from __future__ import annotations
@@ -23,13 +28,21 @@ twilio_messaging_limiter = RateLimiter()
 # Email OTP fallback when Redis is unavailable (per-process, best-effort).
 email_otp_send_limiter = RateLimiter()
 
+_GENERIC_RATE_LIMIT_DETAIL = "Too many attempts. Please try again later."
+
 
 class TwilioRateLimitedError(RuntimeError):
-    """Raised by Twilio send wrappers when a hard budget is exhausted."""
+    """Raised by SMS send wrappers when a hard budget is exhausted."""
 
-    def __init__(self, message: str = "Twilio rate limit exceeded.") -> None:
+    def __init__(
+        self, message: str = "Too many attempts. Please try again later."
+    ) -> None:
         super().__init__(message)
         self.message = message
+
+
+# Backward-compatible alias used by Twilio Messaging and older call sites.
+OtpRateLimitedError = TwilioRateLimitedError
 
 
 def _shared_window_check(
@@ -89,25 +102,26 @@ def client_ip(request: Request) -> str:
     return "unknown"
 
 
-def enforce_twilio_verify_global_budget() -> None:
-    """Hard account-wide Verify send ceiling (last line of defense vs OTP spam)."""
+def enforce_otp_send_global_budget() -> None:
+    """Hard account-wide OTP send ceiling (last line of defense vs OTP spam)."""
     global_limit = _env_int("OTP_SEND_GLOBAL_LIMIT", 120)
     global_window = _env_float("OTP_SEND_GLOBAL_WINDOW_SECONDS", 3600.0)
     if not _shared_window_check(
-        "twilio:verify:global",
+        "otp:verify:global",
         limit=global_limit,
         window_seconds=global_window,
         process_limiter=otp_send_limiter,
     ):
         logger.error(
-            "twilio_verify_global_budget_exhausted limit=%s window=%ss",
+            "otp_send_global_budget_exhausted limit=%s window=%ss",
             global_limit,
             int(global_window),
         )
-        raise TwilioRateLimitedError(
-            "Text verification is temporarily unavailable. "
-            "Try again later, or sign in with Apple, Google, or email."
-        )
+        raise TwilioRateLimitedError(_GENERIC_RATE_LIMIT_DETAIL)
+
+
+# Backward-compatible name used by the Twilio Verify path.
+enforce_twilio_verify_global_budget = enforce_otp_send_global_budget
 
 
 def enforce_twilio_messaging_budget(*, to: str) -> None:
@@ -149,13 +163,21 @@ def enforce_send_otp_rate_limit(
     normalized_phone: str,
     request: Request,
 ) -> None:
-    """Raise HTTP 429 when send-otp would exceed configured Twilio spend guards."""
+    """Raise HTTP 429 when send-otp would exceed configured spend/abuse guards.
+
+    Defaults (intentionally lenient for real-world NAT / TestFlight):
+      * phone: 8 / 15 minutes + 20 / hour
+      * IP: 60 / hour
+      * resend cooldown: 20 seconds
+    """
     cooldown_seconds = _env_float(
-        "OTP_SEND_COOLDOWN_SECONDS", 60.0, minimum=0.0
+        "OTP_SEND_COOLDOWN_SECONDS", 20.0, minimum=0.0
     )
-    phone_limit = _env_int("OTP_SEND_LIMIT_PER_PHONE", 3)
+    phone_limit = _env_int("OTP_SEND_LIMIT_PER_PHONE", 8)
     phone_window = _env_float("OTP_SEND_PHONE_WINDOW_SECONDS", 900.0)
-    ip_limit = _env_int("OTP_SEND_LIMIT_PER_IP", 8)
+    phone_hour_limit = _env_int("OTP_SEND_LIMIT_PER_PHONE_HOUR", 20)
+    phone_hour_window = _env_float("OTP_SEND_PHONE_HOUR_WINDOW_SECONDS", 3600.0)
+    ip_limit = _env_int("OTP_SEND_LIMIT_PER_IP", 60)
     ip_window = _env_float("OTP_SEND_IP_WINDOW_SECONDS", 3600.0)
 
     ip = client_ip(request)
@@ -167,10 +189,7 @@ def enforce_send_otp_rate_limit(
     ):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=(
-                "Too many code requests from this network. "
-                "Wait an hour and try again, or sign in with Apple or Google."
-            ),
+            detail=_GENERIC_RATE_LIMIT_DETAIL,
         )
 
     if cooldown_seconds > 0 and not _shared_window_check(
@@ -181,7 +200,7 @@ def enforce_send_otp_rate_limit(
     ):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Please wait a minute before requesting another code.",
+            detail=_GENERIC_RATE_LIMIT_DETAIL,
         )
 
     if not _shared_window_check(
@@ -192,10 +211,18 @@ def enforce_send_otp_rate_limit(
     ):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=(
-                "Too many code requests for this number. "
-                "Wait 15 minutes and try again, or sign in with Apple or Google."
-            ),
+            detail=_GENERIC_RATE_LIMIT_DETAIL,
+        )
+
+    if not _shared_window_check(
+        f"otp:phone:hour:{normalized_phone}",
+        limit=phone_hour_limit,
+        window_seconds=phone_hour_window,
+        process_limiter=otp_send_limiter,
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=_GENERIC_RATE_LIMIT_DETAIL,
         )
 
 
@@ -204,10 +231,13 @@ def enforce_verify_otp_rate_limit(
     normalized_phone: str,
     request: Request | None = None,
 ) -> None:
-    """Throttle Verify check attempts (costs money + brute-force surface)."""
-    phone_limit = _env_int("OTP_VERIFY_LIMIT_PER_PHONE", 8)
+    """Throttle Verify check attempts (costs money + brute-force surface).
+
+    Defaults: 10 attempts / phone / 15 minutes; 60 attempts / IP / hour.
+    """
+    phone_limit = _env_int("OTP_VERIFY_LIMIT_PER_PHONE", 10)
     phone_window = _env_float("OTP_VERIFY_PHONE_WINDOW_SECONDS", 900.0)
-    ip_limit = _env_int("OTP_VERIFY_LIMIT_PER_IP", 40)
+    ip_limit = _env_int("OTP_VERIFY_LIMIT_PER_IP", 60)
     ip_window = _env_float("OTP_VERIFY_IP_WINDOW_SECONDS", 3600.0)
 
     if request is not None:
@@ -220,7 +250,7 @@ def enforce_verify_otp_rate_limit(
         ):
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail="Too many verification attempts from this network. Wait and try again.",
+                detail=_GENERIC_RATE_LIMIT_DETAIL,
             )
 
     if not _shared_window_check(
@@ -231,7 +261,7 @@ def enforce_verify_otp_rate_limit(
     ):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Too many incorrect codes. Wait 15 minutes and request a new code.",
+            detail=_GENERIC_RATE_LIMIT_DETAIL,
         )
 
 
@@ -250,7 +280,7 @@ def enforce_link_phone_send_rate_limit(
 
     if request is not None:
         ip = client_ip(request)
-        ip_limit = _env_int("OTP_SEND_LIMIT_PER_IP", 8)
+        ip_limit = _env_int("OTP_SEND_LIMIT_PER_IP", 60)
         ip_window = _env_float("OTP_SEND_IP_WINDOW_SECONDS", 3600.0)
         if ip != "unknown" and not _shared_window_check(
             f"otp:ip:{ip}",
@@ -260,10 +290,7 @@ def enforce_link_phone_send_rate_limit(
         ):
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail=(
-                    "Too many code requests from this network. "
-                    "Wait an hour and try again."
-                ),
+                detail=_GENERIC_RATE_LIMIT_DETAIL,
             )
 
     if cooldown_seconds > 0 and not _shared_window_check(
@@ -274,7 +301,7 @@ def enforce_link_phone_send_rate_limit(
     ):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Please wait a minute before requesting another code.",
+            detail=_GENERIC_RATE_LIMIT_DETAIL,
         )
 
     if not _shared_window_check(
@@ -285,7 +312,7 @@ def enforce_link_phone_send_rate_limit(
     ):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Too many verification attempts. Wait an hour and try again.",
+            detail=_GENERIC_RATE_LIMIT_DETAIL,
         )
 
     if not _shared_window_check(
@@ -296,7 +323,7 @@ def enforce_link_phone_send_rate_limit(
     ):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Too many code requests for this number. Wait an hour and try again.",
+            detail=_GENERIC_RATE_LIMIT_DETAIL,
         )
 
 

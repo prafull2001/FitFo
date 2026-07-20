@@ -316,7 +316,7 @@ export function SignInMethodsModal({
   const handleVerifyPhoneCode = useCallback(async () => {
     const code = codeInput.trim();
     if (!otpPhone || !code) {
-      setFlowError("Enter the 6-digit code we texted you.");
+      setFlowError("Enter the 5-digit code we texted you.");
       return;
     }
     setBusy("phone-verify");
@@ -546,9 +546,9 @@ export function SignInMethodsModal({
                             autoFocus
                             editable={busy === null}
                             keyboardType="number-pad"
-                            maxLength={8}
+                            maxLength={5}
                             onChangeText={setCodeInput}
-                            placeholder="6-digit code"
+                            placeholder="5-digit code"
                             placeholderTextColor={theme.colors.textMuted}
                             style={styles.input}
                             value={codeInput}
@@ -790,9 +790,9 @@ export function SignInMethodsModal({
                               autoComplete="one-time-code"
                               editable={busy === null}
                               keyboardType="number-pad"
-                              maxLength={8}
+                              maxLength={5}
                               onChangeText={setCodeInput}
-                              placeholder="6-digit code"
+                              placeholder="5-digit code"
                               placeholderTextColor={theme.colors.textMuted}
                               style={styles.input}
                               value={codeInput}

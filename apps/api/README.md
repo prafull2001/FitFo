@@ -43,12 +43,12 @@ Add these to `apps/api/.env`:
 - `EXERCISE_MEDIA_BASE_URL`
 - `CELERY_BROKER_URL`
 - `OPENAI_API_KEY`
-- `TWILIO_ACCOUNT_SID`
-- `TWILIO_AUTH_TOKEN`
-- `TWILIO_SERVICE_SID`
-- `TWILIO_VERIFY_FRIENDLY_NAME`
+- `OTP_PROVIDER` (default `telnyx`)
+- `TELNYX_API_KEY` / `TELNYX_VERIFY_PROFILE_ID` (when `OTP_PROVIDER=telnyx`)
+- `TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN` / `TWILIO_SERVICE_SID` (manual Twilio rollback only)
+- See `docs/telnyx-verify-otp.md` for UAT enablement
 
-To confirm the droplet’s `.env` matches a working Twilio account (does not print secrets):
+To confirm a Twilio rollback account (does not print secrets):
 
 ```bash
 cd apps/api && ./venv/bin/python check_twilio_env.py

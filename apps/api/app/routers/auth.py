@@ -75,8 +75,10 @@ from app.services import (
     email_verify,
     google_auth,
     jwt_auth,
+    otp_provider,
     otp_rate_limit,
     supabase_db,
+    telnyx_verify,
     twilio_verify,
 )
 
@@ -90,11 +92,8 @@ INSTAGRAM_HANDLE_RE = re.compile(r"^[a-z0-9_](?:[a-z0-9._]{0,28}[a-z0-9_])?$")
 
 
 def _phone_log_hint(canonical_e164: str) -> str:
-    """Last 4 subscriber digits only — avoids full phone numbers in logs."""
-    digits = "".join(ch for ch in (canonical_e164 or "") if ch.isdigit())
-    if len(digits) >= 4:
-        return f"***{digits[-4:]}"
-    return "***"
+    """Masked E.164 for logs (e.g. +1******1234) — never log full numbers."""
+    return telnyx_verify.mask_phone_e164(canonical_e164)
 
 
 def _http_exception_for_twilio_verify(
@@ -145,8 +144,8 @@ def _reviewer_credentials() -> Optional[Tuple[str, str]]:
     or None when the bypass is not configured.
 
     Setting REVIEWER_PHONE + REVIEWER_OTP_CODE on the API lets the App Review
-    team sign in without Twilio-delivered SMS. These credentials go in App
-    Store Connect → App Review Information → Demo Account.
+    team sign in without SMS delivery. These credentials go in App Store
+    Connect → App Review Information → Demo Account.
     """
     phone = (os.environ.get("REVIEWER_PHONE") or "").strip()
     code = (os.environ.get("REVIEWER_OTP_CODE") or "").strip()
@@ -174,8 +173,49 @@ def _is_reviewer_request(normalized_phone: str, code: Optional[str] = None) -> b
 def _sms_otp_unavailable_http() -> HTTPException:
     return HTTPException(
         status_code=503,
-        detail=twilio_verify.SMS_OTP_UNAVAILABLE_MESSAGE,
+        detail=otp_provider.SMS_OTP_UNAVAILABLE_MESSAGE,
     )
+
+
+def _http_exception_for_otp_provider_errors(
+    exc: Exception,
+    *,
+    log_label: str,
+    phone_hint: str = "?",
+) -> HTTPException | None:
+    """Map provider-specific failures to safe client HTTP errors, or None."""
+    if isinstance(exc, otp_rate_limit.TwilioRateLimitedError):
+        return HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=str(exc) or "Too many attempts. Please try again later.",
+        )
+    if isinstance(exc, telnyx_verify.TelnyxVerifyRateLimitedError):
+        return HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many attempts. Please try again later.",
+        )
+    if isinstance(
+        exc,
+        (
+            telnyx_verify.TelnyxVerifyNotConfiguredError,
+            telnyx_verify.TelnyxVerifyUnavailableError,
+            twilio_verify.TwilioNotConfiguredError,
+        ),
+    ):
+        logger.error(
+            "%s otp_provider_unavailable phone_hint=%s err=%s",
+            log_label,
+            phone_hint,
+            type(exc).__name__,
+        )
+        return _sms_otp_unavailable_http()
+    if isinstance(exc, TwilioRestException):
+        return _http_exception_for_twilio_verify(
+            exc,
+            log_label=log_label,
+            phone_hint=phone_hint,
+        )
+    return None
 
 
 def _send_phone_otp(
@@ -184,40 +224,51 @@ def _send_phone_otp(
     intent: str,
     log_label: str,
 ) -> SendOtpResponse:
-    """Deliver a phone login code via Twilio only."""
+    """Deliver a phone login code via the configured OTP provider (no fallback)."""
+    provider = otp_provider.get_otp_provider()
     try:
-        verification = twilio_verify.send_sms_otp(normalized_phone)
+        result = provider.send_code(normalized_phone)
     except otp_rate_limit.TwilioRateLimitedError as exc:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=str(exc),
+            detail=str(exc) or "Too many attempts. Please try again later.",
         ) from exc
-    twilio_status = str(getattr(verification, "status", "pending"))
+    except telnyx_verify.TelnyxVerifyRateLimitedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many attempts. Please try again later.",
+        ) from exc
+    status_value = result.status or "pending"
     logger.info(
-        "%s outcome=sms_queued intent=%s phone_hint=%s twilio_status=%s sid=%s",
+        "%s outcome=sms_queued intent=%s phone_hint=%s provider=%s status=%s",
         log_label,
         intent,
         _phone_log_hint(normalized_phone),
-        twilio_status,
-        getattr(verification, "sid", "") or "",
+        result.provider,
+        status_value,
     )
     return SendOtpResponse(
         ok=True,
-        status=twilio_status,
+        status=status_value,
         normalized_phone=normalized_phone,
-        message=f"We sent a 6-digit code to {normalized_phone}.",
+        message=f"We sent a verification code to {normalized_phone}.",
     )
 
 
 def _phone_otp_code_is_valid(normalized_phone: str, code: str) -> bool:
-    """True when the code matches reviewer bypass or Twilio."""
+    """True when the code matches reviewer bypass or the configured OTP provider."""
     if _is_reviewer_request(normalized_phone, code):
         return True
 
-    verification_check = twilio_verify.check_sms_otp(normalized_phone, code)
-    is_valid = bool(getattr(verification_check, "valid", False))
-    status_value = str(getattr(verification_check, "status", "") or "")
-    return is_valid or status_value.lower() == "approved"
+    outcome = otp_provider.get_otp_provider().verify_code(normalized_phone, code)
+    if outcome == otp_provider.OtpVerifyOutcome.ACCEPTED:
+        return True
+    if outcome == otp_provider.OtpVerifyOutcome.MAX_ATTEMPTS_EXCEEDED:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many attempts. Please try again later.",
+        )
+    return False
 
 
 def _normalize_and_lookup(
@@ -543,20 +594,22 @@ def send_otp(body: SendOtpRequest, request: Request) -> SendOtpResponse:
             str(exc),
         )
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except twilio_verify.TwilioNotConfiguredError as exc:
-        logger.error(
-            "send_otp twilio_unavailable intent=%s phone_hint=%s err=%s",
-            body.intent,
-            phone_hint or "?",
-            str(exc),
-        )
-        raise _sms_otp_unavailable_http() from exc
-    except TwilioRestException as exc:
-        raise _http_exception_for_twilio_verify(
+    except (
+        twilio_verify.TwilioNotConfiguredError,
+        telnyx_verify.TelnyxVerifyNotConfiguredError,
+        telnyx_verify.TelnyxVerifyUnavailableError,
+        telnyx_verify.TelnyxVerifyRateLimitedError,
+        otp_rate_limit.TwilioRateLimitedError,
+        TwilioRestException,
+    ) as exc:
+        mapped = _http_exception_for_otp_provider_errors(
             exc,
             log_label="send_otp",
             phone_hint=phone_hint or "?",
-        ) from exc
+        )
+        if mapped is not None:
+            raise mapped from exc
+        raise
     except Exception as exc:
         logger.exception(
             "send_otp unexpected failure intent=%s phone_hint=%s",
@@ -581,8 +634,8 @@ def verify_otp(body: VerifyOtpRequest, request: Request) -> VerifyOtpResponse:
         )
 
         # Apple App Review demo bypass — compare against the env-configured
-        # reviewer code first so we never round-trip to Twilio for the demo
-        # account. Any other phone number goes through fallback or Twilio.
+        # reviewer code first so we never round-trip to the SMS provider for
+        # the demo account. Any other phone uses the configured OTP provider.
         if not _phone_otp_code_is_valid(normalized_phone, body.code):
             raise HTTPException(
                 status_code=400, detail="Invalid or expired verification code."
@@ -645,19 +698,27 @@ def verify_otp(body: VerifyOtpRequest, request: Request) -> VerifyOtpResponse:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except (
         supabase_db.SupabaseNotConfiguredError,
-        twilio_verify.TwilioNotConfiguredError,
         jwt_auth.JwtNotConfiguredError,
         email_verify.EmailVerifyNotConfiguredError,
     ) as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except TwilioRestException as exc:
-        raise _http_exception_for_twilio_verify(
+    except (
+        twilio_verify.TwilioNotConfiguredError,
+        telnyx_verify.TelnyxVerifyNotConfiguredError,
+        telnyx_verify.TelnyxVerifyUnavailableError,
+        telnyx_verify.TelnyxVerifyRateLimitedError,
+        TwilioRestException,
+    ) as exc:
+        mapped = _http_exception_for_otp_provider_errors(
             exc,
             log_label="verify_otp",
             phone_hint=(
                 _phone_log_hint(normalized_phone) if normalized_phone else "?"
             ),
-        ) from exc
+        )
+        if mapped is not None:
+            raise mapped from exc
+        raise
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Failed to verify OTP: {exc}") from exc
 
@@ -1405,12 +1466,7 @@ def _resolve_merge_source_profile(body: MergeAccountRequest) -> Dict[str, Any]:
         otp_rate_limit.enforce_verify_otp_rate_limit(
             normalized_phone=normalized_phone,
         )
-        verification_check = twilio_verify.check_sms_otp(
-            normalized_phone, body.code or ""
-        )
-        is_valid = bool(getattr(verification_check, "valid", False))
-        status_value = str(getattr(verification_check, "status", "") or "")
-        if not is_valid and status_value.lower() != "approved":
+        if not _phone_otp_code_is_valid(normalized_phone, body.code or ""):
             raise HTTPException(
                 status_code=400, detail="That code is incorrect or expired."
             )
@@ -1599,14 +1655,22 @@ def link_phone_send(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except supabase_db.SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except twilio_verify.TwilioNotConfiguredError as exc:
-        raise _sms_otp_unavailable_http() from exc
-    except TwilioRestException as exc:
-        raise _http_exception_for_twilio_verify(
+    except (
+        twilio_verify.TwilioNotConfiguredError,
+        telnyx_verify.TelnyxVerifyNotConfiguredError,
+        telnyx_verify.TelnyxVerifyUnavailableError,
+        telnyx_verify.TelnyxVerifyRateLimitedError,
+        otp_rate_limit.TwilioRateLimitedError,
+        TwilioRestException,
+    ) as exc:
+        mapped = _http_exception_for_otp_provider_errors(
             exc,
             log_label="link_phone_send",
             phone_hint=_phone_log_hint(normalized_phone),
-        ) from exc
+        )
+        if mapped is not None:
+            raise mapped from exc
+        raise
     except Exception as exc:
         raise HTTPException(
             status_code=500, detail=f"Failed to send the verification code: {exc}"
@@ -1658,17 +1722,23 @@ def link_phone_verify(
         raise
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except (
-        supabase_db.SupabaseNotConfiguredError,
-        twilio_verify.TwilioNotConfiguredError,
-    ) as exc:
+    except supabase_db.SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except TwilioRestException as exc:
-        raise _http_exception_for_twilio_verify(
+    except (
+        twilio_verify.TwilioNotConfiguredError,
+        telnyx_verify.TelnyxVerifyNotConfiguredError,
+        telnyx_verify.TelnyxVerifyUnavailableError,
+        telnyx_verify.TelnyxVerifyRateLimitedError,
+        TwilioRestException,
+    ) as exc:
+        mapped = _http_exception_for_otp_provider_errors(
             exc,
             log_label="link_phone_verify",
             phone_hint=_phone_log_hint(normalized_phone),
-        ) from exc
+        )
+        if mapped is not None:
+            raise mapped from exc
+        raise
     except Exception as exc:
         raise HTTPException(
             status_code=500, detail=f"Failed to link the phone number: {exc}"
@@ -1868,30 +1938,39 @@ def merge_phone_send(
             normalized_phone=normalized_phone,
             request=request,
         )
-        verification = twilio_verify.send_sms_otp(normalized_phone)
-        twilio_status = str(getattr(verification, "status", "pending"))
+        response = _send_phone_otp(
+            normalized_phone=normalized_phone,
+            intent="login",
+            log_label="merge_phone_send",
+        )
         return MergePhoneSendResponse(
             ok=True,
-            status=twilio_status,
-            normalized_phone=normalized_phone,
-            message=f"We sent a 6-digit code to {normalized_phone}.",
+            status=response.status,
+            normalized_phone=response.normalized_phone,
+            message=response.message,
         )
     except HTTPException:
         raise
-    except otp_rate_limit.TwilioRateLimitedError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=str(exc),
-        ) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except (
-        supabase_db.SupabaseNotConfiguredError,
-        twilio_verify.TwilioNotConfiguredError,
-    ) as exc:
+    except supabase_db.SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except TwilioRestException as exc:
-        raise HTTPException(status_code=400, detail=str(exc.msg or exc)) from exc
+    except (
+        twilio_verify.TwilioNotConfiguredError,
+        telnyx_verify.TelnyxVerifyNotConfiguredError,
+        telnyx_verify.TelnyxVerifyUnavailableError,
+        telnyx_verify.TelnyxVerifyRateLimitedError,
+        otp_rate_limit.TwilioRateLimitedError,
+        TwilioRestException,
+    ) as exc:
+        mapped = _http_exception_for_otp_provider_errors(
+            exc,
+            log_label="merge_phone_send",
+            phone_hint=_phone_log_hint(normalized_phone),
+        )
+        if mapped is not None:
+            raise mapped from exc
+        raise
     except Exception as exc:
         raise HTTPException(
             status_code=500, detail=f"Failed to send the verification code: {exc}"
@@ -1936,13 +2015,23 @@ def merge_account(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except (
-        supabase_db.SupabaseNotConfiguredError,
-        twilio_verify.TwilioNotConfiguredError,
-    ) as exc:
+    except supabase_db.SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except TwilioRestException as exc:
-        raise HTTPException(status_code=400, detail=str(exc.msg or exc)) from exc
+    except (
+        twilio_verify.TwilioNotConfiguredError,
+        telnyx_verify.TelnyxVerifyNotConfiguredError,
+        telnyx_verify.TelnyxVerifyUnavailableError,
+        telnyx_verify.TelnyxVerifyRateLimitedError,
+        TwilioRestException,
+    ) as exc:
+        mapped = _http_exception_for_otp_provider_errors(
+            exc,
+            log_label="merge_account",
+            phone_hint="?",
+        )
+        if mapped is not None:
+            raise mapped from exc
+        raise
     except Exception as exc:
         raise HTTPException(
             status_code=500, detail=f"Failed to merge accounts: {exc}"

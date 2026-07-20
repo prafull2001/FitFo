@@ -146,9 +146,25 @@ class ProgramAgentV2CandidatesTests(unittest.TestCase):
                 self.assertIn(eid, _ids(ranked))
 
     def test_equipment_and_semantics(self):
+        # Cable alone cannot satisfy barbell+bench options.
         self.assertNotIn(
             "bb_bench_press",
-            _ids(rank_exercises_for_role(_ctx(intake={"equipment": ["barbell"]}), "primary_horizontal_press")),
+            _ids(
+                rank_exercises_for_role(
+                    _ctx(intake={"equipment": ["cable"]}),
+                    "primary_horizontal_press",
+                )
+            ),
+        )
+        # Intake "barbell" expands like V1 and unlocks a bench.
+        self.assertIn(
+            "bb_bench_press",
+            _ids(
+                rank_exercises_for_role(
+                    _ctx(intake={"equipment": ["barbell"]}),
+                    "primary_horizontal_press",
+                )
+            ),
         )
         self.assertIn(
             "bb_bench_press",
@@ -697,29 +713,44 @@ class ProgramAgentV2CandidatesTests(unittest.TestCase):
             explanation["compatible_role_count"],
         )
 
-    def test_default_role_unavailable_blocks_bundle(self):
-        # Every slot is required now: an unavailable default role blocks the
-        # bundle even on the multi-role fb_optional_priority slot.
+    def test_default_role_unavailable_uses_alternative_roles(self):
+        # Multi-role slots stay plannable when the default role is empty but an
+        # allowed alternate still has coverage.
         ctx = _ctx(
             intake={
                 "extra": {
-                    "avoid_exercises": ["cable_fly", "low_cable_fly", "pec_deck"]
+                    "avoid_exercises": [
+                        "cable_fly",
+                        "low_cable_fly",
+                        "pec_deck",
+                        "db_fly",
+                    ]
                 }
             }
         )
         bundle = build_split_candidate_bundle(ctx, get_split_skeleton("full_body_1"))
-        self.assertEqual(bundle.status, "blocked")
-        self.assertIn(
-            "required_role_unavailable: fb_optional_priority/chest_isolation",
-            bundle.blocked_reasons,
+        self.assertEqual(bundle.status, "needs_review")
+        self.assertEqual(bundle.blocked_reasons, ())
+        self.assertTrue(
+            any(
+                r.startswith("default_role_unavailable: fb_optional_priority/")
+                for r in bundle.review_reasons
+            )
         )
-        # All other slots keep usable default-role candidate sets.
-        for slot in bundle.workouts[0].slots:
-            self.assertTrue(slot.required)
-            if slot.slot_id != "fb_optional_priority":
-                self.assertNotEqual(
-                    slot.role_candidate_sets[0].coverage.status, "unavailable"
-                )
+        self.assertTrue(
+            any(
+                r.startswith("alternative_role_available: fb_optional_priority/")
+                for r in bundle.review_reasons
+            )
+        )
+
+    def test_dumbbell_only_full_body_ab_is_plannable(self):
+        # Intake "dumbbells" must expand like V1 (dumbbell+bench+bodyweight) and
+        # keep FB/FB regeneratable instead of hard-blocking every compound.
+        ctx = _ctx(intake={"equipment": ["dumbbells"], "training_days": ["mon", "thu"]})
+        bundle = build_split_candidate_bundle(ctx, get_split_skeleton("full_body_ab_2"))
+        self.assertNotEqual(bundle.status, "blocked")
+        self.assertEqual(bundle.blocked_reasons, ())
 
     def test_multi_role_slot_order(self):
         split = get_split_skeleton("full_body_1")

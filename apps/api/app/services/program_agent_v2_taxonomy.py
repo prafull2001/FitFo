@@ -334,6 +334,8 @@ FULL_GYM_EQUIPMENT: frozenset[str] = frozenset(EQUIPMENT_TOKENS)
 _EQUIPMENT_ALIASES: dict[str, str] = {
     "db": "dumbbell",
     "dumbbells": "dumbbell",
+    "adjustable_dumbbell": "dumbbell",
+    "adjustable_dumbbells": "dumbbell",
     "bb": "barbell",
     "barbells": "barbell",
     "cables": "cable",
@@ -344,11 +346,45 @@ _EQUIPMENT_ALIASES: dict[str, str] = {
     "ez-bar": "ez_bar",
     "pull-up bar": "pull_up_bar",
     "pullup bar": "pull_up_bar",
+    "pullup_bar": "pull_up_bar",
     "dip bars": "dip_station",
     "dip station": "dip_station",
     "body weight": "bodyweight",
+    "bodyweight_only": "bodyweight",
     "bands": "resistance_band",
     "resistance band": "resistance_band",
+    "resistance_bands": "resistance_band",
+}
+
+# Intake token → catalog tokens it unlocks (parity with V1 coaching_dynamic_program).
+_EQUIPMENT_GRANTS: dict[str, frozenset[str]] = {
+    "barbell": frozenset({"barbell", "bench", "ez_bar"}),
+    "barbells": frozenset({"barbell", "bench", "ez_bar"}),
+    "dumbbell": frozenset({"dumbbell", "bench"}),
+    "dumbbells": frozenset({"dumbbell", "bench"}),
+    "adjustable_dumbbell": frozenset({"dumbbell", "bench"}),
+    "adjustable_dumbbells": frozenset({"dumbbell", "bench"}),
+    "home_gym": frozenset({"dumbbell", "bench", "barbell"}),
+    "machine": frozenset({"machine"}),
+    "machines": frozenset({"machine"}),
+    "cable": frozenset({"cable"}),
+    "cables": frozenset({"cable"}),
+    "kettlebell": frozenset({"kettlebell"}),
+    "kettlebells": frozenset({"kettlebell"}),
+    "bench": frozenset({"bench"}),
+    "smith_machine": frozenset({"smith_machine"}),
+    "ez_bar": frozenset({"ez_bar"}),
+    "bands": frozenset({"resistance_band"}),
+    "resistance_bands": frozenset({"resistance_band"}),
+    "resistance_band": frozenset({"resistance_band"}),
+    "pull_up_bar": frozenset({"pull_up_bar"}),
+    "pullup_bar": frozenset({"pull_up_bar"}),
+    "dip_station": frozenset({"dip_station"}),
+    "squat_rack": frozenset({"barbell", "bench"}),
+    "bodyweight": frozenset({"bodyweight"}),
+    "bodyweight_only": frozenset({"bodyweight"}),
+    "body_weight": frozenset({"bodyweight"}),
+    "ab_wheel": frozenset({"ab_wheel"}),
 }
 
 
@@ -380,13 +416,26 @@ def normalize_equipment_token(raw: object) -> str:
 
 
 def expand_equipment_filter(equipment: list[str] | tuple[str, ...] | set[str]) -> frozenset[str]:
+    """Expand intake equipment into catalog tokens.
+
+    Matches V1 coaching equipment grants: free-weight selections unlock a bench,
+    and bodyweight is always available once any equipment resolves.
+    """
     tokens: set[str] = set()
     for item in equipment:
-        key = str(item or "").strip().lower()
-        if key in {"full_commercial_gym", "full_gym", "commercial_gym"}:
+        key = str(item or "").strip().lower().replace(" ", "_").replace("-", "_")
+        while "__" in key:
+            key = key.replace("__", "_")
+        if key in {"full_commercial_gym", "full_gym", "commercial_gym", "gym"}:
             tokens |= set(FULL_GYM_EQUIPMENT)
+            continue
+        grants = _EQUIPMENT_GRANTS.get(key)
+        if grants:
+            tokens |= set(grants)
             continue
         tok = normalize_equipment_token(item)
         if tok:
             tokens.add(tok)
+    if tokens:
+        tokens.add(EquipmentToken.BODYWEIGHT.value)
     return frozenset(tokens)
