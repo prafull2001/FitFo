@@ -6,9 +6,11 @@ import {
   AtSign,
   Check,
   Copy,
+  Link2,
   Loader2,
   Mail,
   MessageSquareText,
+  Send,
 } from "lucide-react";
 
 import { AdminPageHeader, ADMIN_PAGE_MAIN_CLASS } from "@/components/admin/AdminPageHeader";
@@ -16,6 +18,16 @@ import { AdminLoginGate } from "@/components/admin/AdminLoginGate";
 
 const API = "/api/admin/power-users";
 const CONTACTED_KEY = "fitfo.admin.power-users.contacted";
+
+type MessageChannel = "both" | "push" | "email";
+
+interface OutreachLink {
+  id: string;
+  label: string;
+  insert_text: string;
+  kind: string;
+  code?: string;
+}
 
 interface PowerUser {
   user_id: string;
@@ -105,9 +117,27 @@ export default function AdminPowerUsersPage() {
   const [emailOnly, setEmailOnly] = useState(false);
   const [contacted, setContacted] = useState<Record<string, string>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [outreachLinks, setOutreachLinks] = useState<OutreachLink[]>([]);
+  const [massOpen, setMassOpen] = useState(false);
+  const [massChannel, setMassChannel] = useState<MessageChannel>("both");
+  const [massTitle, setMassTitle] = useState("Quick chat about FitFo?");
+  const [massDraft, setMassDraft] = useState("");
+  const [massSkipContacted, setMassSkipContacted] = useState(true);
+  const [massSending, setMassSending] = useState(false);
+  const [massNotice, setMassNotice] = useState<string | null>(null);
 
   useEffect(() => {
     setContacted(loadContacted());
+  }, []);
+
+  useEffect(() => {
+    void fetch(`${API}/outreach-links`, { cache: "no-store" })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const payload = (await res.json()) as { links?: OutreachLink[] };
+        setOutreachLinks(payload.links ?? []);
+      })
+      .catch(() => setOutreachLinks([]));
   }, []);
 
   const load = useCallback(async () => {
@@ -183,7 +213,125 @@ export default function AdminPowerUsersPage() {
     return emailOnly ? list.filter((u) => Boolean(u.email)) : list;
   }, [data, emailOnly]);
 
+  const massTargets = useMemo(() => {
+    if (!massSkipContacted) return users;
+    return users.filter((u) => !contacted[u.user_id]);
+  }, [contacted, massSkipContacted, users]);
+
   const contactedCount = users.filter((u) => contacted[u.user_id]).length;
+
+  const openMassDm = () => {
+    const firstLink =
+      outreachLinks.find((l) => l.kind === "pro_trial" || l.kind === "pro_pass")
+        ?.insert_text ||
+      outreachLinks[0]?.insert_text ||
+      "";
+    const base = [
+      "Hey {name},",
+      "",
+      "I'm Arjun, the founder of FitFo. You're one of our most active users and I'd love to hear how you actually train with the app.",
+      "",
+      "Would you be up for a quick 15-minute call this week? Just reply with a couple times that work.",
+      "",
+      "Arjun",
+      "Founder, FitFo",
+    ].join("\n");
+    setMassDraft(
+      firstLink && !base.includes(firstLink) ? `${base}\n\n${firstLink}` : base,
+    );
+    setMassTitle("Quick chat about FitFo?");
+    setMassNotice(null);
+    setMassOpen(true);
+  };
+
+  const insertOutreachText = (text: string) => {
+    const clean = text.trim();
+    if (!clean) return;
+    setMassDraft((prev) => {
+      const trimmed = prev.trimEnd();
+      if (trimmed.includes(clean)) return trimmed;
+      return trimmed ? `${trimmed}\n\n${clean}` : clean;
+    });
+    setMassOpen(true);
+  };
+
+  const handleMassSend = async () => {
+    if (massSending) return;
+    const message = massDraft.trim();
+    if (!message) {
+      setMassNotice("Write a message first.");
+      return;
+    }
+    if (massTargets.length === 0) {
+      setMassNotice("No matching users to message.");
+      return;
+    }
+    if (
+      !window.confirm(
+        `Send to ${massTargets.length} power users via ${
+          massChannel === "both" ? "push + email" : massChannel
+        }?`,
+      )
+    ) {
+      return;
+    }
+    setMassSending(true);
+    setMassNotice(null);
+    try {
+      const res = await fetch(`${API}/message`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          user_ids: massTargets.map((u) => u.user_id),
+          channel: massChannel,
+          title: massTitle.trim() || "Message from FitFo",
+          subject: massTitle.trim() || "Message from FitFo",
+          body: message,
+          dry_run: false,
+        }),
+      });
+      if (res.status === 401) {
+        setNeedsLogin(true);
+        return;
+      }
+      if (!res.ok) {
+        const detail = await res.text();
+        throw new Error(detail || `HTTP ${res.status}`);
+      }
+      const result = (await res.json()) as {
+        push_sent: number;
+        email_sent: number;
+        push_failed: number;
+        email_failed: number;
+      };
+      setMassNotice(
+        `Sent push ${result.push_sent}` +
+          (result.push_failed ? ` (${result.push_failed} failed)` : "") +
+          ` · email ${result.email_sent}` +
+          (result.email_failed ? ` (${result.email_failed} failed)` : "") +
+          ".",
+      );
+      setMassOpen(false);
+      // Mark messaged users contacted in this browser.
+      setContacted((prev) => {
+        const next = { ...prev };
+        const now = new Date().toISOString();
+        for (const user of massTargets) {
+          next[user.user_id] = now;
+        }
+        try {
+          window.localStorage.setItem(CONTACTED_KEY, JSON.stringify(next));
+        } catch {
+          // best-effort
+        }
+        return next;
+      });
+    } catch (exc) {
+      setMassNotice(exc instanceof Error ? exc.message : "Couldn't send.");
+    } finally {
+      setMassSending(false);
+    }
+  };
 
   if (needsLogin) return <AdminLoginGate />;
 
@@ -191,9 +339,18 @@ export default function AdminPowerUsersPage() {
     <main className={ADMIN_PAGE_MAIN_CLASS}>
       <AdminPageHeader
         title="Power users"
-        description="Your most active users, ranked by workouts completed recently — reach out and book user interviews. The email button opens a prewritten invite; check people off as you contact them."
+        description="Your most active users, ranked by workouts completed recently — reach out and book user interviews. Mass message sends a FitFo push and/or email; individual Email opens a prewritten invite."
         actions={
           <>
+            <button
+              type="button"
+              onClick={openMassDm}
+              disabled={loading || massTargets.length === 0}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50"
+            >
+              <Send size={14} />
+              Mass DM{massTargets.length ? ` (${massTargets.length})` : ""}
+            </button>
             <button
               type="button"
               onClick={() => void copyAllEmails()}
@@ -269,6 +426,112 @@ export default function AdminPowerUsersPage() {
       {error ? (
         <p className="mb-4 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-700">
           {error}
+        </p>
+      ) : null}
+
+      {outreachLinks.length > 0 ? (
+        <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2.5">
+          <span className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+            <Link2 size={12} /> Codes & links
+          </span>
+          {outreachLinks.map((link) => (
+            <button
+              key={link.id}
+              type="button"
+              onClick={() => insertOutreachText(link.insert_text)}
+              className="rounded-full border border-border bg-surface-muted px-2.5 py-1 text-xs font-semibold text-primary hover:bg-primary/10"
+              title={link.insert_text}
+            >
+              {link.label}
+            </button>
+          ))}
+          <span className="text-[11px] text-text-muted">
+            Tap to drop into Mass DM
+          </span>
+        </div>
+      ) : null}
+
+      {massOpen ? (
+        <div className="mb-4 space-y-3 rounded-lg border border-border bg-surface p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-sm font-semibold text-text-primary">
+              Mass DM · {massTargets.length} users
+            </div>
+            <button
+              type="button"
+              onClick={() => setMassOpen(false)}
+              className="text-sm text-text-muted hover:text-text-primary"
+            >
+              Cancel
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            <label className="flex items-center gap-2 text-text-secondary">
+              Channel
+              <select
+                value={massChannel}
+                onChange={(e) =>
+                  setMassChannel(e.target.value as MessageChannel)
+                }
+                className="rounded-lg border border-border bg-surface-muted px-2 py-1 text-text-primary"
+              >
+                <option value="both">Push + email</option>
+                <option value="push">Push only</option>
+                <option value="email">Email only</option>
+              </select>
+            </label>
+            <label className="flex items-center gap-2 text-text-secondary">
+              <input
+                type="checkbox"
+                checked={massSkipContacted}
+                onChange={(e) => setMassSkipContacted(e.target.checked)}
+              />
+              Skip already contacted
+            </label>
+          </div>
+          <input
+            value={massTitle}
+            onChange={(e) => setMassTitle(e.target.value)}
+            placeholder="Push title / email subject"
+            className="w-full rounded-lg border border-border bg-surface-muted px-3 py-2 text-sm text-text-primary outline-none"
+          />
+          <textarea
+            value={massDraft}
+            onChange={(e) => setMassDraft(e.target.value)}
+            rows={8}
+            placeholder="Hey {name}, …"
+            className="w-full resize-y rounded-lg border border-border bg-surface-muted px-3 py-2 text-sm leading-relaxed text-text-primary outline-none"
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            {outreachLinks.map((link) => (
+              <button
+                key={`mass-${link.id}`}
+                type="button"
+                onClick={() => insertOutreachText(link.insert_text)}
+                className="rounded-full bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary"
+              >
+                + {link.label}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => void handleMassSend()}
+              disabled={massSending || !massDraft.trim() || massTargets.length === 0}
+              className="ml-auto inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50"
+            >
+              <Send size={14} />
+              {massSending ? "Sending…" : `Send to ${massTargets.length}`}
+            </button>
+          </div>
+          <p className="text-[11px] text-text-muted">
+            Use {"{name}"} for first name. Push uses the title above; email uses it as the subject.
+          </p>
+        </div>
+      ) : null}
+
+      {massNotice ? (
+        <p className="mb-4 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text-secondary">
+          {massNotice}
         </p>
       ) : null}
 

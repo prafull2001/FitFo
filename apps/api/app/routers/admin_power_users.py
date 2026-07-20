@@ -1,21 +1,29 @@
 """Admin power-users list for user-interview outreach (FITFO-472).
 
 Ranks app users by recent completed-workout activity so the founder can see
-who the real power users are and reach out (email / Instagram DM) to book
-user interviews. Read-only; contact happens in the founder's own inbox.
+who the real power users are and reach out (email / Instagram DM / mass push
++ email) to book user interviews.
 """
 
 from __future__ import annotations
 
+import html
 import logging
+import re
 from collections import Counter
 from datetime import datetime, timedelta, timezone
-from typing import Any, Optional
+from typing import Any, List, Literal, Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 
 from app.routers.admin_auth import require_admin_users_access
-from app.services.supabase_db import get_supabase, is_placeholder_profile_email
+from app.services import admin_managed_codes, email_send, expo_push
+from app.services.supabase_db import (
+    get_supabase,
+    is_placeholder_profile_email,
+    list_primary_expo_push_tokens_for_users,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +31,7 @@ router = APIRouter(prefix="/admin/power-users", tags=["admin-power-users"])
 
 _PAGE_SIZE = 1000
 _WORKOUT_ROW_CAP = 500_000
+_PUSH_BODY_MAX = 500
 
 
 def _parse_dt(value: Any) -> Optional[datetime]:
@@ -171,4 +180,221 @@ def list_power_users(
             1 for count in recent_counts.values() if count >= min_recent_workouts
         ),
         "users": users,
+    }
+
+
+def _first_name(full_name: Any, username: Any = None) -> str:
+    text = str(full_name or "").strip()
+    if text:
+        return text.split()[0]
+    handle = str(username or "").strip().lstrip("@")
+    return handle or "there"
+
+
+def _render_copy(template: str, *, full_name: Any = None, username: Any = None) -> str:
+    name = _first_name(full_name, username)
+    out = (template or "").strip()
+    for token in ("{name}", "{Name}", "{{name}}", "{{Name}}"):
+        out = out.replace(token, name)
+    return out
+
+
+@router.get("/outreach-links")
+def list_outreach_links(
+    _: None = Depends(require_admin_users_access),
+) -> dict[str, Any]:
+    """Active Pro codes + static links FitFo can drop into mass messages."""
+    links: list[dict[str, Any]] = [
+        {
+            "id": "site",
+            "label": "fitfo.app",
+            "insert_text": "https://fitfo.app",
+            "kind": "link",
+        },
+        {
+            "id": "pro",
+            "label": "FitFo Pro",
+            "insert_text": "https://fitfo.app — open the app and upgrade to Pro",
+            "kind": "link",
+        },
+    ]
+    try:
+        codes = admin_managed_codes.list_managed_codes()
+    except Exception as exc:  # noqa: BLE001
+        logger.info("power-users outreach codes skipped: %s", exc)
+        codes = []
+    for row in codes:
+        if not row.get("active"):
+            continue
+        code = str(row.get("code") or "").strip()
+        if not code:
+            continue
+        kind = str(row.get("code_type") or "pro_trial")
+        label = str(row.get("label") or code).strip() or code
+        links.append(
+            {
+                "id": str(row.get("id") or code),
+                "label": code,
+                "insert_text": f"use code {code} in the FitFo app for {label}",
+                "kind": kind,
+                "code": code,
+            }
+        )
+    return {"links": links}
+
+
+class PowerUsersMessageRequest(BaseModel):
+    user_ids: List[str] = Field(..., min_length=1, max_length=200)
+    channel: Literal["push", "email", "both"] = "both"
+    title: str = Field(default="Message from FitFo", min_length=1, max_length=120)
+    subject: Optional[str] = Field(default=None, max_length=200)
+    body: str = Field(..., min_length=1, max_length=4000)
+    deep_link: Optional[str] = Field(default=None, max_length=300)
+    dry_run: bool = False
+
+
+@router.post("/message")
+def message_power_users(
+    body: PowerUsersMessageRequest,
+    _: None = Depends(require_admin_users_access),
+) -> dict[str, Any]:
+    """Mass-message selected power users via Expo push and/or email.
+
+    Personalizes ``{name}``. There is no FitFo-staff in-app DM for general
+    users — push + email is the admin outreach channel.
+    """
+    user_ids = [str(uid).strip() for uid in body.user_ids if str(uid).strip()]
+    # Preserve order, drop dupes.
+    user_ids = list(dict.fromkeys(user_ids))
+    if not user_ids:
+        raise HTTPException(status_code=400, detail="user_ids_required")
+
+    template = body.body.strip()
+    if not template:
+        raise HTTPException(status_code=400, detail="message_required")
+
+    supa = get_supabase()
+    profiles_by_id: dict[str, dict[str, Any]] = {}
+    for start in range(0, len(user_ids), 100):
+        chunk = user_ids[start : start + 100]
+        page = (
+            supa.table("profiles")
+            .select("id, full_name, username, email")
+            .in_("id", chunk)
+            .execute()
+            .data
+            or []
+        )
+        for profile in page:
+            profiles_by_id[str(profile.get("id") or "")] = profile
+
+    send_push = body.channel in ("push", "both")
+    send_email = body.channel in ("email", "both")
+    token_map = (
+        list_primary_expo_push_tokens_for_users(user_ids) if send_push else {}
+    )
+
+    push_candidates = 0
+    email_candidates = 0
+    for uid in user_ids:
+        profile = profiles_by_id.get(uid) or {}
+        if send_push and token_map.get(uid):
+            push_candidates += 1
+        email = str(profile.get("email") or "").strip()
+        if (
+            send_email
+            and email
+            and not is_placeholder_profile_email(email)
+        ):
+            email_candidates += 1
+
+    if body.dry_run:
+        return {
+            "dry_run": True,
+            "requested": len(user_ids),
+            "push_candidates": push_candidates,
+            "email_candidates": email_candidates,
+            "push_sent": 0,
+            "email_sent": 0,
+            "push_failed": 0,
+            "email_failed": 0,
+        }
+
+    push_sent = 0
+    push_failed = 0
+    email_sent = 0
+    email_failed = 0
+    subject_template = (body.subject or body.title or "Message from FitFo").strip()
+    deep_link = (body.deep_link or "").strip() or None
+
+    for uid in user_ids:
+        profile = profiles_by_id.get(uid) or {}
+        content = _render_copy(
+            template,
+            full_name=profile.get("full_name"),
+            username=profile.get("username"),
+        )
+        subject = _render_copy(
+            subject_template,
+            full_name=profile.get("full_name"),
+            username=profile.get("username"),
+        )
+
+        if send_push:
+            token = token_map.get(uid)
+            if token:
+                try:
+                    push_body = content
+                    if len(push_body) > _PUSH_BODY_MAX:
+                        push_body = push_body[: _PUSH_BODY_MAX - 1].rstrip() + "…"
+                    data: dict[str, Any] = {"kind": "admin_power_users"}
+                    if deep_link:
+                        data["deepLink"] = deep_link
+                    expo_push.send_push(
+                        expo_push_tokens=[token],
+                        title=body.title.strip(),
+                        body=push_body,
+                        data=data,
+                        log_label=f"power-users:{uid[:8]}",
+                    )
+                    push_sent += 1
+                except Exception:  # noqa: BLE001
+                    logger.exception("power-users push failed user=%s", uid)
+                    push_failed += 1
+
+        if send_email:
+            email = str(profile.get("email") or "").strip()
+            if email and not is_placeholder_profile_email(email):
+                try:
+                    if not email_send.email_configured():
+                        email_failed += 1
+                        continue
+                    html_body = (
+                        "<p style='white-space:pre-wrap;font-family:sans-serif;"
+                        "font-size:15px;line-height:1.5;color:#111'>"
+                        f"{html.escape(content)}</p>"
+                    )
+                    # Collapse excessive blank lines for HTML readability.
+                    html_body = re.sub(r"\n{3,}", "\n\n", html_body)
+                    email_send.send_email(
+                        to=email,
+                        subject=subject,
+                        html=html_body,
+                        text=content,
+                        reply_to="arjun@fitfo.app",
+                    )
+                    email_sent += 1
+                except Exception:  # noqa: BLE001
+                    logger.exception("power-users email failed user=%s", uid)
+                    email_failed += 1
+
+    return {
+        "dry_run": False,
+        "requested": len(user_ids),
+        "push_candidates": push_candidates,
+        "email_candidates": email_candidates,
+        "push_sent": push_sent,
+        "email_sent": email_sent,
+        "push_failed": push_failed,
+        "email_failed": email_failed,
     }
