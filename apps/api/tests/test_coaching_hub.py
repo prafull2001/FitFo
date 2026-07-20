@@ -95,6 +95,9 @@ class HubServiceTests(unittest.TestCase):
         self.assertEqual(c1["live"]["status"], "live")
         self.assertEqual(c1["communityRoom"]["id"], "room-c1")
         self.assertEqual(c1["directRoom"]["id"], "room-d1")
+        self.assertTrue(c1["subscription"]["isSubscription"])
+        self.assertEqual(c1["subscription"]["interval"], "month")
+        self.assertFalse(c1["subscription"]["canManageBilling"])
 
         c2 = next(e for e in ents if e["coach"]["id"] == "coach-2")
         self.assertIsNone(c2["offer"])
@@ -102,6 +105,7 @@ class HubServiceTests(unittest.TestCase):
         self.assertEqual(c2["live"]["status"], "scheduled")
         self.assertEqual(c2["communityRoom"], {})
         self.assertEqual(c2["directRoom"], {})
+        self.assertTrue(c2["subscription"]["isSubscription"])
 
     def test_hub_empty_when_no_access(self):
         from app.services import coaching_hub as svc

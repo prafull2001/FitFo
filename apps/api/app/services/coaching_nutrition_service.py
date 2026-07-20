@@ -1231,6 +1231,59 @@ def try_start_nutrition_enrichment(client_id: str) -> bool:
     return bool(res.data)
 
 
+def _finish_nutrition_enrichment_claim(
+    client_id: str,
+    patch: Mapping[str, Any],
+    *,
+    source: str,
+) -> bool:
+    """Conditionally finish/release an enrichment claim.
+
+    ``source=llm_generating`` is the claim token. A coach edit changes the source
+    to ``coach``, so the conditional update becomes a no-op instead of allowing
+    a slow enrichment response to overwrite newer manual targets.
+    """
+    payload: Dict[str, Any] = {
+        "source": source,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    for key in (
+        "calories",
+        "protein_g",
+        "carbs_g",
+        "fat_g",
+        "water_oz",
+        "steps",
+        "meals_per_day",
+    ):
+        if key in patch and patch[key] is not None:
+            value = _as_int(patch[key])
+            if value is not None and value >= 0:
+                payload[key] = value
+    if "nutrition_markdown" in patch:
+        payload["nutrition_markdown"] = (
+            str(patch.get("nutrition_markdown") or "").strip() or None
+        )
+    if "nutrition_document" in patch:
+        document = patch.get("nutrition_document")
+        payload["nutrition_document"] = (
+            nutrition_document.normalize_document(document)
+            if isinstance(document, Mapping)
+            else None
+        )
+
+    result = (
+        get_coaching_supabase()
+        .table("coaching_nutrition_targets")
+        .update(payload)
+        .eq("client_id", client_id)
+        .eq("source", "llm_generating")
+        .select("client_id")
+        .execute()
+    )
+    return bool(result.data)
+
+
 def run_nutrition_llm_enrichment(client_id: str) -> None:
     """Background task: replace the intake draft with an LLM-authored nutrition plan."""
     row = _read_targets_row(client_id) or {}
@@ -1249,7 +1302,11 @@ def run_nutrition_llm_enrichment(client_id: str) -> None:
         }
         patch["nutrition_markdown"] = nutrition_markdown.strip()
         patch["nutrition_document"] = document
-        update_targets(client_id, patch, source="llm")
+        if not _finish_nutrition_enrichment_claim(client_id, patch, source="llm"):
+            _LOG.info(
+                "nutrition enrichment superseded by a newer edit for %s", client_id
+            )
+            return
         # Prefetch recipes so the coach sees them when opening Nutrition.
         try:
             prefetch_client_meal_plan(client_id)
@@ -1258,7 +1315,9 @@ def run_nutrition_llm_enrichment(client_id: str) -> None:
     except Exception as exc:  # noqa: BLE001 - keep the intake draft on failure
         _LOG.warning("nutrition LLM enrichment failed for %s: %s", client_id, exc)
         try:
-            update_targets(client_id, {"source": "draft_fallback"}, source="draft_fallback")
+            _finish_nutrition_enrichment_claim(
+                client_id, {}, source="draft_fallback"
+            )
         except Exception:  # noqa: BLE001
             pass
 

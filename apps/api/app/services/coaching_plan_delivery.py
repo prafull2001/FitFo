@@ -827,6 +827,9 @@ def update_plan_review_nutrition(
 
     if not update:
         return
+    # Nutrition edits must advance the row version so an in-flight recipe
+    # generation cannot commit a result built from the previous targets.
+    update["updated_at"] = _now().isoformat()
     get_coaching_supabase().table("coaching_plan_jobs").update(update).eq("id", job_id).execute()
 
 
@@ -848,6 +851,7 @@ def generate_job_meal_plan(job_id: str, *, coach_id: str) -> Dict[str, Any]:
         raise ValueError(f"job_not_pending_review:{job.get('status')}")
 
     job = _ensure_job_nutrition(job)
+    generation_version = str(job.get("updated_at") or "").strip() or None
     plan = job.get("nutrition_plan") if isinstance(job.get("nutrition_plan"), dict) else {}
     skeleton = (
         job.get("nutrition_skeleton")
@@ -867,14 +871,24 @@ def generate_job_meal_plan(job_id: str, *, coach_id: str) -> Dict[str, Any]:
         restrictions=restrictions,
     )
     fp = nutrition_ai.fingerprint_for(plan, skeleton)
-    get_coaching_supabase().table("coaching_plan_jobs").update(
+    update_query = get_coaching_supabase().table("coaching_plan_jobs").update(
         {
             "meal_plan": meal_plan,
             "meal_plan_fingerprint": fp,
             "nutrition_skeleton": skeleton,
             "nutrition_plan": {**plan, "meals_per_day": skeleton.get("meals_per_day") or plan.get("meals_per_day")},
+            "updated_at": _now().isoformat(),
         }
-    ).eq("id", job_id).execute()
+    ).eq("id", job_id)
+    if generation_version is not None:
+        update_query = update_query.eq("updated_at", generation_version)
+    updated = update_query.select("id").execute().data or []
+    if not updated:
+        return {
+            "status": "superseded",
+            "meal_plan_dirty": True,
+            "source": meal_plan.get("source"),
+        }
 
     return {
         "status": "completed",

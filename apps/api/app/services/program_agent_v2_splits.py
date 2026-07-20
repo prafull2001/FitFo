@@ -959,7 +959,7 @@ _PPL_UPPER_LOWER_5 = SplitSkeleton(
             "pull",
             2,
             "Pull",
-            ("back", "rear_delts", "biceps"),
+            ("back", "biceps"),
             (
                 _req(
                     "pull_primary_vertical_pull",
@@ -974,10 +974,10 @@ _PPL_UPPER_LOWER_5 = SplitSkeleton(
                     "Supporting horizontal pull.",
                 ),
                 _req(
-                    "pull_rear_delt",
+                    "pull_biceps_neutral",
                     3,
-                    ProgramRoleId.REAR_DELT_ISOLATION,
-                    "Rear delt isolation.",
+                    ProgramRoleId.BICEPS_NEUTRAL_ISOLATION,
+                    "Neutral-grip biceps isolation.",
                 ),
                 _req(
                     "pull_biceps_supinated",
@@ -1188,7 +1188,7 @@ _PPL_6 = SplitSkeleton(
             "pull_a",
             2,
             "Pull A",
-            ("back", "rear_delts", "biceps"),
+            ("back", "biceps"),
             (
                 _req(
                     "pull_a_primary_vertical_pull",
@@ -1203,10 +1203,10 @@ _PPL_6 = SplitSkeleton(
                     "Supporting horizontal pull.",
                 ),
                 _req(
-                    "pull_a_rear_delt",
+                    "pull_a_biceps_neutral",
                     3,
-                    ProgramRoleId.REAR_DELT_ISOLATION,
-                    "Rear delt isolation.",
+                    ProgramRoleId.BICEPS_NEUTRAL_ISOLATION,
+                    "Neutral-grip biceps isolation.",
                 ),
                 _req(
                     "pull_a_biceps_supinated",
@@ -1248,10 +1248,10 @@ _PPL_6 = SplitSkeleton(
                     "Supporting horizontal press.",
                 ),
                 _req(
-                    "push_b_lateral_delt",
+                    "push_b_triceps_pressdown",
                     3,
-                    ProgramRoleId.LATERAL_DELT_ISOLATION,
-                    "Lateral delt isolation.",
+                    ProgramRoleId.TRICEPS_PRESSDOWN_ISOLATION,
+                    "Triceps pressdown isolation.",
                 ),
                 _req(
                     "push_b_triceps_overhead",
@@ -1271,7 +1271,7 @@ _PPL_6 = SplitSkeleton(
             "pull_b",
             5,
             "Pull B",
-            ("back", "rear_delts", "biceps"),
+            ("back", "biceps"),
             (
                 _req(
                     "pull_b_primary_horizontal_pull",
@@ -1286,10 +1286,10 @@ _PPL_6 = SplitSkeleton(
                     "Supporting vertical pull.",
                 ),
                 _req(
-                    "pull_b_rear_delt",
+                    "pull_b_biceps_supinated",
                     3,
-                    ProgramRoleId.REAR_DELT_ISOLATION,
-                    "Rear delt isolation.",
+                    ProgramRoleId.BICEPS_SUPINATED_ISOLATION,
+                    "Supinated biceps isolation.",
                 ),
                 _req(
                     "pull_b_biceps_neutral",

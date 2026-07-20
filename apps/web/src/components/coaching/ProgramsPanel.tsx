@@ -64,6 +64,7 @@ import {
 import { NutritionAgentPanel, type NutritionAgentStateChange } from "./NutritionAgentPanel";
 import { NutritionPlanDocumentView } from "./NutritionPlanDocumentView";
 import { resolveNutritionDocument, type NutritionDocument } from "@/lib/nutritionDocument";
+import type { NutritionMacroEdit } from "@/lib/nutritionMacroCommit";
 import { formatIntakeGoal } from "@/lib/clientIntakeDisplay";
 import { normalizeClientDisplayName } from "@/lib/clientDisplayName";
 
@@ -154,6 +155,28 @@ const primaryBtn =
   "inline-flex items-center gap-2 rounded-[14px] bg-primary px-6 py-3.5 text-[15px] font-bold text-black shadow-[0_8px_24px_rgba(255,90,20,0.25)] transition hover:bg-primary-bright disabled:cursor-not-allowed disabled:opacity-50";
 const ghostBtn =
   "inline-flex items-center gap-2 rounded-[13px] border border-border-soft px-5 py-3 text-sm font-medium text-text-secondary transition hover:text-text-primary";
+
+function clientPlanToAgentState(plan: ClientNutritionPlan): NutritionAgentStateChange {
+  return {
+    nutritionMarkdown: plan.nutrition_markdown ?? "",
+    nutritionPlan: plan.nutrition_plan ?? null,
+    nutritionSkeleton: plan.nutrition_skeleton ?? null,
+    mealPlan: plan.meal_plan ?? null,
+    mealPlanDirty: Boolean(plan.meal_plan_dirty ?? true),
+    mealPlanFingerprint: plan.meal_plan_fingerprint ?? null,
+  };
+}
+
+function planReviewToAgentState(detail: PlanReviewDetail): NutritionAgentStateChange {
+  return {
+    nutritionMarkdown: detail.nutrition_markdown ?? "",
+    nutritionPlan: detail.nutrition_plan ?? null,
+    nutritionSkeleton: detail.nutrition_skeleton ?? null,
+    mealPlan: detail.meal_plan ?? null,
+    mealPlanDirty: Boolean(detail.meal_plan_dirty ?? true),
+    mealPlanFingerprint: detail.meal_plan_fingerprint ?? null,
+  };
+}
 
 function stripEmDash(text: string): string {
   return text.replace(/\s*—\s*/g, " ").replace(/\s+/g, " ").trim();
@@ -585,6 +608,7 @@ export function ProgramsPanel({
   const [mealPlan, setMealPlan] = useState<PlanReviewDetail["meal_plan"]>(null);
   const [mealPlanDirty, setMealPlanDirty] = useState(true);
   const [mealPlanFingerprint, setMealPlanFingerprint] = useState<string | null>(null);
+  const nutritionMutationVersionRef = useRef(0);
   const [editorTab, setEditorTab] = useState<"workout" | "cardio" | "nutrition">("workout");
   const pendingEditorTabRef = useRef<"workout" | "cardio" | "nutrition" | null>(
     initialEditorTab ?? null,
@@ -965,8 +989,10 @@ export function ProgramsPanel({
 
   const refreshPlanReviewNutrition = async () => {
     if (!reviewingJobId) return;
+    const requestVersion = nutritionMutationVersionRef.current;
     try {
       const detail = await fetchPlanReview(reviewingJobId);
+      if (requestVersion !== nutritionMutationVersionRef.current) return;
       applyNutritionEditorState(detail, detail.client_name || reviewClientName || "Client");
     } catch {
       // Keep existing nutrition state if a quiet poll fails.
@@ -974,11 +1000,40 @@ export function ProgramsPanel({
   };
 
   const loadClientNutritionForEditor = async (clientId: string, clientName: string) => {
+    const requestVersion = nutritionMutationVersionRef.current;
     try {
       const res = await fetchClientNutritionPlan(clientId);
+      if (requestVersion !== nutritionMutationVersionRef.current) return;
       applyNutritionEditorState(res.plan, clientName);
     } catch {
       // Editor still works without a loaded nutrition plan.
+    }
+  };
+
+  const persistNutritionMacro = async (
+    edit: NutritionMacroEdit,
+  ): Promise<NutritionAgentStateChange> => {
+    nutritionMutationVersionRef.current += 1;
+    try {
+      let next: NutritionAgentStateChange;
+      if (reviewingJobId) {
+        const detail = await savePlanReview(reviewingJobId, {
+          nutrition_plan: edit.nutritionPlan,
+        });
+        next = planReviewToAgentState(detail);
+      } else {
+        if (!selectedClientId) throw new Error("Choose a client before editing nutrition targets.");
+        const patch: Parameters<typeof updateClientNutritionPlan>[1] = {
+          [edit.key]: edit.value,
+        };
+        const { plan } = await updateClientNutritionPlan(selectedClientId, patch);
+        next = clientPlanToAgentState(plan);
+      }
+      nutritionMutationVersionRef.current += 1;
+      return next;
+    } catch (error) {
+      nutritionMutationVersionRef.current += 1;
+      throw error;
     }
   };
 
@@ -1570,6 +1625,7 @@ export function ProgramsPanel({
             (selectedClient ? clientDisplayName(selectedClient) : "Client")
           }
           onNutritionStateChange={(next) => {
+            nutritionMutationVersionRef.current += 1;
             setNutritionMarkdown(next.nutritionMarkdown);
             setNutritionPlan(next.nutritionPlan);
             setNutritionSkeleton(next.nutritionSkeleton);
@@ -1588,6 +1644,7 @@ export function ProgramsPanel({
               ),
             );
           }}
+          onNutritionMacroPersist={persistNutritionMacro}
           onNutritionMarkdownChange={(value) => {
             setNutritionMarkdown(value);
             setNutritionDocument(
@@ -3031,12 +3088,15 @@ function NutritionEditorStep({
   const [clientDeep, setClientDeep] = useState<ClientDeepDive | null>(null);
   const [clientDeepLoading, setClientDeepLoading] = useState(true);
   const hadNoPlanRef = useRef(false);
+  const nutritionMutationVersionRef = useRef(0);
 
   const refresh = async (opts?: { quiet?: boolean }) => {
+    const requestVersion = nutritionMutationVersionRef.current;
     if (!opts?.quiet) setLoading(true);
     setError(null);
     try {
       const res = await fetchClientNutritionPlan(clientId);
+      if (requestVersion !== nutritionMutationVersionRef.current) return;
       setPlan(res.plan);
       setMarkdown(res.plan.nutrition_markdown ?? "");
       if (res.plan.status.status === "none") {
@@ -3108,6 +3168,21 @@ function NutritionEditorStep({
     notifyNutritionCreated(res.plan);
     setNotice("Nutrition plan saved.");
     onUpdated();
+  };
+
+  const persistMacro = async (edit: NutritionMacroEdit): Promise<NutritionAgentStateChange> => {
+    nutritionMutationVersionRef.current += 1;
+    try {
+      const patch: Parameters<typeof updateClientNutritionPlan>[1] = {
+        [edit.key]: edit.value,
+      };
+      const { plan: savedPlan } = await updateClientNutritionPlan(clientId, patch);
+      nutritionMutationVersionRef.current += 1;
+      return clientPlanToAgentState(savedPlan);
+    } catch (saveError) {
+      nutritionMutationVersionRef.current += 1;
+      throw saveError;
+    }
   };
 
   const enriching = plan?.enrichment_status === "running";
@@ -3210,7 +3285,9 @@ function NutritionEditorStep({
               mealPlanFingerprint={plan?.meal_plan_fingerprint ?? null}
               enrichmentRunning={enriching}
               onPollRefresh={() => refresh({ quiet: true })}
+              onMacroPersist={persistMacro}
               onStateChange={(next) => {
+                nutritionMutationVersionRef.current += 1;
                 setMarkdown(next.nutritionMarkdown);
                 setPlan((current) =>
                   current
@@ -3222,7 +3299,9 @@ function NutritionEditorStep({
                         meal_plan: next.mealPlan ?? current.meal_plan,
                         meal_plan_dirty: next.mealPlanDirty,
                         meal_plan_fingerprint:
-                          next.mealPlanFingerprint ?? current.meal_plan_fingerprint,
+                          next.mealPlanFingerprint !== undefined
+                            ? next.mealPlanFingerprint
+                            : current.meal_plan_fingerprint,
                       }
                     : current,
                 );
@@ -3562,6 +3641,9 @@ function BuildStep(props: {
   mealPlanFingerprint?: string | null;
   nutritionClientName: string;
   onNutritionStateChange?: (next: NutritionAgentStateChange) => void;
+  onNutritionMacroPersist?: (
+    edit: NutritionMacroEdit,
+  ) => Promise<NutritionAgentStateChange>;
   onNutritionMarkdownChange: (value: string) => void;
   onPollNutritionRefresh?: () => void;
 }) {
@@ -3602,6 +3684,7 @@ function BuildStep(props: {
     mealPlanFingerprint = null,
     nutritionClientName,
     onNutritionStateChange,
+    onNutritionMacroPersist,
     onNutritionMarkdownChange,
     onPollNutritionRefresh,
   } = props;
@@ -3749,7 +3832,7 @@ function BuildStep(props: {
 
       {isNutritionEditor ? (
         <>
-          {reviewingJobId && onNutritionStateChange ? (
+          {reviewingJobId && onNutritionStateChange && onNutritionMacroPersist ? (
             <NutritionAgentPanel
               mode="planReview"
               jobId={reviewingJobId}
@@ -3761,9 +3844,10 @@ function BuildStep(props: {
               mealPlanDirty={mealPlanDirty}
               mealPlanFingerprint={mealPlanFingerprint}
               onPollRefresh={onPollNutritionRefresh}
+              onMacroPersist={onNutritionMacroPersist}
               onStateChange={onNutritionStateChange}
             />
-          ) : selectedClientId && onNutritionStateChange ? (
+          ) : selectedClientId && onNutritionStateChange && onNutritionMacroPersist ? (
             <NutritionAgentPanel
               mode="clientDiet"
               clientId={selectedClientId}
@@ -3775,6 +3859,7 @@ function BuildStep(props: {
               mealPlanDirty={mealPlanDirty}
               mealPlanFingerprint={mealPlanFingerprint}
               onPollRefresh={onPollNutritionRefresh}
+              onMacroPersist={onNutritionMacroPersist}
               onStateChange={onNutritionStateChange}
             />
           ) : (
