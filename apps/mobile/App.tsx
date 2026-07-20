@@ -7811,25 +7811,10 @@ export default function App() {
     if (!accessToken || !currentUser || isAvatarBusy) {
       return;
     }
-    posthog.capture(
-      currentUser.avatar_url?.trim()
-        ? "onboarding_profile_photo_continued"
-        : "onboarding_profile_photo_continued_without_photo",
-      { user_id: currentUser.id },
-    );
-    await completeSignupOnboardingAfterInstagram();
-  }, [
-    accessToken,
-    completeSignupOnboardingAfterInstagram,
-    currentUser,
-    isAvatarBusy,
-  ]);
-
-  const handleProfilePhotoOnboardingSkip = useCallback(async () => {
-    if (!accessToken || !currentUser || isAvatarBusy) {
+    if (!currentUser.avatar_url?.trim()) {
       return;
     }
-    posthog.capture("onboarding_profile_photo_skipped", {
+    posthog.capture("onboarding_profile_photo_continued", {
       user_id: currentUser.id,
     });
     await completeSignupOnboardingAfterInstagram();
@@ -11045,9 +11030,6 @@ export default function App() {
                 void handleProfilePhotoOnboardingContinue();
               }}
               onManagePhoto={handleManageProfilePhoto}
-              onSkip={() => {
-                void handleProfilePhotoOnboardingSkip();
-              }}
               themeMode={themeMode}
             />
           ) : needsUsername ? (

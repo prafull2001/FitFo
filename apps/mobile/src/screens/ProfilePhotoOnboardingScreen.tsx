@@ -21,7 +21,6 @@ interface ProfilePhotoOnboardingScreenProps {
   onBack?: () => void;
   onContinue: () => void;
   onManagePhoto: () => void;
-  onSkip: () => void;
   themeMode?: ThemeMode;
 }
 
@@ -33,7 +32,6 @@ export function ProfilePhotoOnboardingScreen({
   onBack,
   onContinue,
   onManagePhoto,
-  onSkip,
   themeMode = "dark",
 }: ProfilePhotoOnboardingScreenProps) {
   const theme = getTheme(themeMode);
@@ -41,6 +39,7 @@ export function ProfilePhotoOnboardingScreen({
   const insets = useSafeAreaInsets();
   const topInset = useScreenTopInset(8);
   const hasPhoto = Boolean(avatarUrl?.trim());
+  const canContinue = hasPhoto && !isBusy;
 
   return (
     <View style={styles.root}>
@@ -63,28 +62,13 @@ export function ProfilePhotoOnboardingScreen({
         ) : (
           <View style={styles.headerSide} />
         )}
-
-        <Pressable
-          accessibilityLabel="Skip profile photo setup"
-          accessibilityRole="button"
-          disabled={isBusy}
-          hitSlop={8}
-          onPress={onSkip}
-          style={({ pressed }) => [
-            styles.headerSide,
-            styles.headerSideRight,
-            isBusy && styles.headerSideDisabled,
-            pressed && styles.headerSidePressed,
-          ]}
-        >
-          <Text style={styles.headerSkipText}>Skip</Text>
-        </Pressable>
+        <View style={styles.headerSide} />
       </View>
 
       <View style={styles.content}>
         <Text style={styles.title}>Profile photo</Text>
         <Text style={styles.subtitle}>
-          Optional. Add a photo so friends recognize you on FitFo.
+          Add a photo so friends recognize you on FitFo. Required to continue.
         </Text>
 
         <View style={styles.avatarSection}>
@@ -146,13 +130,16 @@ export function ProfilePhotoOnboardingScreen({
 
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
         <Pressable
+          accessibilityHint={
+            hasPhoto ? undefined : "Add a profile photo before continuing"
+          }
           accessibilityRole="button"
-          disabled={isBusy}
+          disabled={!canContinue}
           onPress={onContinue}
           style={({ pressed }) => [
             styles.primaryButton,
-            isBusy && styles.primaryButtonDisabled,
-            pressed && !isBusy && styles.primaryButtonPressed,
+            !canContinue && styles.primaryButtonDisabled,
+            pressed && canContinue && styles.primaryButtonPressed,
           ]}
         >
           {isBusy ? (
@@ -185,19 +172,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       minHeight: 44,
       minWidth: 44,
     },
-    headerSideRight: {
-      alignItems: "flex-end",
-    },
     headerSideDisabled: {
       opacity: 0.5,
     },
     headerSidePressed: {
       opacity: 0.65,
-    },
-    headerSkipText: {
-      color: theme.colors.textSecondary,
-      fontFamily: F.medium,
-      fontSize: 16,
     },
     content: {
       flex: 1,
