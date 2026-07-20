@@ -308,17 +308,23 @@ export function CoachMarketingLanding({
   priceCents,
   currency = "usd",
   socialLinks,
+  vslVideoUrl,
   vslPoster,
   testimonials = [],
   specialties = [],
 }: CoachMarketingLandingProps) {
   const [modalOpen, setModalOpen] = useState(false);
   const [stickyVisible, setStickyVisible] = useState(false);
+  const [vslPlaying, setVslPlaying] = useState(false);
+  const vslRef = useRef<HTMLVideoElement>(null);
 
   const coachName = (displayName || brandName).trim() || "your coach";
+  const coachFirstName = coachName.split(/\s+/)[0] || coachName;
   const photo =
     profilePhotoUrl?.trim() ||
     (handle.toLowerCase() === "gabeoreki" ? "/assets/team/gabe.jpg" : null);
+  const vslSrc = (vslVideoUrl || "").trim();
+  const vslPosterSrc = (vslPoster || photo || "").trim();
   const priceLabel = formatMoney(priceCents, currency);
   const igUrl =
     socialLinks?.instagram_url?.trim() ||
@@ -433,30 +439,80 @@ export function CoachMarketingLanding({
             ) : null}
           </div>
 
-          <button
-            type="button"
-            onClick={openModal}
-            aria-label="Join coaching"
-            className="group relative mx-auto aspect-[9/16] w-full max-w-[320px] overflow-hidden rounded-[28px] border border-white/12 bg-[#100e11] text-left shadow-[0_40px_90px_-40px_rgba(0,0,0,.95)]"
+          <div
+            id="vslFrame"
+            className="relative mx-auto aspect-[9/16] w-full max-w-[320px] overflow-hidden rounded-[28px] border border-white/12 bg-[#050406] text-left shadow-[0_40px_90px_-40px_rgba(0,0,0,.95)]"
           >
-            {photo ? (
-              <Image
-                src={photo}
-                alt={coachName}
-                fill
-                priority
-                className="object-cover transition duration-500 group-hover:scale-[1.03]"
-                style={{ objectPosition: "center 18%" }}
-                sizes="320px"
-              />
+            {vslSrc ? (
+              <>
+                <video
+                  ref={vslRef}
+                  src={vslSrc}
+                  poster={vslPosterSrc || undefined}
+                  playsInline
+                  controls={vslPlaying}
+                  preload={vslPosterSrc ? "none" : "metadata"}
+                  className="absolute inset-0 h-full w-full object-cover"
+                  onPlay={() => setVslPlaying(true)}
+                  onEnded={() => setVslPlaying(false)}
+                />
+                {!vslPlaying ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const el = vslRef.current;
+                      if (!el) return;
+                      void el.play().then(() => setVslPlaying(true)).catch(() => undefined);
+                    }}
+                    className="absolute inset-0 z-[1] flex flex-col items-center justify-center gap-3"
+                    aria-label="Play video"
+                  >
+                    {vslPosterSrc ? (
+                      <span
+                        aria-hidden
+                        className="absolute inset-0 bg-cover bg-center"
+                        style={{
+                          backgroundImage: `url(${vslPosterSrc})`,
+                          filter: "brightness(0.45)",
+                        }}
+                      />
+                    ) : null}
+                    <span className="relative z-[1] flex h-16 w-16 items-center justify-center rounded-full bg-[#ff5a14] text-2xl text-white shadow-[0_12px_40px_-8px_rgba(255,90,20,.9)] transition hover:scale-105">
+                      ▶
+                    </span>
+                  </button>
+                ) : null}
+              </>
             ) : (
-              <div className="absolute inset-0 bg-gradient-to-br from-[#2a1810] to-[#100e11]" />
+              <button
+                type="button"
+                onClick={openModal}
+                className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center"
+                aria-label="VSL placeholder — join to start"
+              >
+                {photo ? (
+                  <span
+                    aria-hidden
+                    className="absolute inset-0 bg-cover bg-center opacity-25"
+                    style={{
+                      backgroundImage: `url(${photo})`,
+                      filter: "saturate(0.7) brightness(0.35)",
+                    }}
+                  />
+                ) : null}
+                <span className="relative z-[1] flex h-16 w-16 items-center justify-center rounded-full bg-[#ff5a14] text-2xl text-white shadow-[0_12px_40px_-8px_rgba(255,90,20,.9)]">
+                  ▶
+                </span>
+                <p className="relative z-[1] max-w-[220px] text-[13px] leading-relaxed text-[#a1a1aa]">
+                  VSL goes here — 2.5–3.5 min vertical video from your coach.
+                </p>
+              </button>
             )}
-            <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-black/20" />
-            <span className="absolute left-4 top-4 rounded-full border border-white/20 bg-black/40 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#ff8a4c]">
-              {vslPoster ? "Watch" : "Your coach"}
+
+            <span className="pointer-events-none absolute left-4 top-4 z-[2] rounded-full border border-[#ff8a4c]/50 bg-black/50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#ff8a4c]">
+              {coachFirstName}
             </span>
-            <div className="absolute inset-x-0 bottom-0 p-5">
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[2] bg-gradient-to-t from-black/90 via-black/50 to-transparent p-5 pt-16">
               <p
                 className="text-[22px] font-bold text-white"
                 style={{ fontFamily: DISPLAY_FONT }}
@@ -470,7 +526,7 @@ export function CoachMarketingLanding({
                 Join now · {priceLabel}/mo
               </p>
             </div>
-          </button>
+          </div>
         </div>
       </section>
 
