@@ -232,6 +232,8 @@ export function CoachDashboard() {
   const clearProgramClientId = useCallback(() => setProgramClientId(null), []);
   const clearProgramReviewClientId = useCallback(() => setProgramReviewClientId(null), []);
   const [messageClientId, setMessageClientId] = useState<string | null>(null);
+  /** Survives leaving inbox (program/profile) so the thread reopens on return. */
+  const [lastInboxClientId, setLastInboxClientId] = useState<string | null>(null);
   const [messageRoomId, setMessageRoomId] = useState<string | null>(null);
   const [messageHighlightId, setMessageHighlightId] = useState<string | null>(null);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
@@ -573,7 +575,6 @@ export function CoachDashboard() {
           if (loc.clientId) {
             setProgramReviewClientId(null);
             setProgramClientId(null);
-            setMessageClientId(null);
             await openClientProfile(loc.clientId, loc.tab ?? "overview", "none");
             return;
           }
@@ -581,9 +582,13 @@ export function CoachDashboard() {
           setSelectedLead(null);
           setProfileInitialTab("overview");
           setProgramClientId(null);
-          setMessageClientId(null);
-          setMessageRoomId(null);
-          setMessageHighlightId(null);
+          if (loc.view === "inbox") {
+            setMessageClientId((prev) => prev ?? lastInboxClientId);
+          } else {
+            setMessageClientId(null);
+            setMessageRoomId(null);
+            setMessageHighlightId(null);
+          }
           setView(loc.view);
           setProgramReviewClientId(
             loc.view === "plans" && loc.reviewClientId ? loc.reviewClientId : null,
@@ -598,7 +603,7 @@ export function CoachDashboard() {
 
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, [deepLinkResolved, openClientProfile]);
+  }, [deepLinkResolved, lastInboxClientId, openClientProfile]);
 
   const submitLogin = async (e: FormEvent) => {
     e.preventDefault();
@@ -700,6 +705,7 @@ export function CoachDashboard() {
     (clientId: string, messageId?: string) => {
       markClientMessageRead(clientId);
       setMessageClientId(clientId);
+      setLastInboxClientId(clientId);
       setMessageRoomId(null);
       setMessageHighlightId(messageId ?? null);
       setSelected(null);
@@ -719,6 +725,9 @@ export function CoachDashboard() {
     // Program → Nutrition editor (not a bare workout-only draft).
     setProgramReviewClientId(id);
     setProgramClientId(null);
+    // Keep the DM selected so returning to inbox reopens this thread.
+    setMessageClientId(id);
+    setLastInboxClientId(id);
     setSelected(null);
     setSelectedLead(null);
     setView("plans");
@@ -727,21 +736,28 @@ export function CoachDashboard() {
     }
   }, []);
 
-  const navigateDashboard = useCallback((next: DashboardView) => {
-    setSelected(null);
-    setSelectedLead(null);
-    setProfileInitialTab("overview");
-    setDrawerClient(null);
-    setProgramClientId(null);
-    setProgramReviewClientId(null);
-    setMessageClientId(null);
-    setMessageRoomId(null);
-    setMessageHighlightId(null);
-    setView(next);
-    if (!applyingHistoryRef.current) {
-      writeDashboardLocation({ view: next }, "push");
-    }
-  }, []);
+  const navigateDashboard = useCallback(
+    (next: DashboardView) => {
+      setSelected(null);
+      setSelectedLead(null);
+      setProfileInitialTab("overview");
+      setDrawerClient(null);
+      setProgramClientId(null);
+      setProgramReviewClientId(null);
+      if (next === "inbox") {
+        setMessageClientId((prev) => prev ?? lastInboxClientId);
+      } else {
+        setMessageClientId(null);
+        setMessageRoomId(null);
+        setMessageHighlightId(null);
+      }
+      setView(next);
+      if (!applyingHistoryRef.current) {
+        writeDashboardLocation({ view: next }, "push");
+      }
+    },
+    [lastInboxClientId],
+  );
 
   const leaveClientProfile = useCallback(() => {
     setSelected(null);
@@ -1247,16 +1263,29 @@ export function CoachDashboard() {
           <InboxPanel
             clients={rosterForPrograms}
             onAddClient={() => openAddClient("hub")}
-            initialClientId={messageClientId}
+            initialClientId={messageClientId ?? lastInboxClientId}
             initialRoomId={messageRoomId}
             initialMessageId={messageHighlightId}
             onInitialMessageHandled={() => setMessageHighlightId(null)}
             onInitialClientHandled={() => setMessageClientId(null)}
             onInitialRoomHandled={() => setMessageRoomId(null)}
             onClientUnreadCleared={markClientMessageRead}
+            onActiveDirectClientChange={(clientId) => {
+              // Ignore null on remount (rooms not loaded yet) so we don't wipe
+              // the client we're about to restore.
+              if (clientId) setLastInboxClientId(clientId);
+            }}
             onOpenClientProgram={openClientProgramEdit}
-            onOpenClientProfile={(clientId) => void openClientProfile(clientId, "overview")}
-            onOpenClientCheckIns={(clientId) => void openClientProfile(clientId, "checkins")}
+            onOpenClientProfile={(clientId) => {
+              setLastInboxClientId(clientId);
+              setMessageClientId(clientId);
+              void openClientProfile(clientId, "overview");
+            }}
+            onOpenClientCheckIns={(clientId) => {
+              setLastInboxClientId(clientId);
+              setMessageClientId(clientId);
+              void openClientProfile(clientId, "checkins");
+            }}
           />
         ) : view === "calls" ? (
           <CallsPanel coachId={overview.coach.id} />

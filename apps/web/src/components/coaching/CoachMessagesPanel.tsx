@@ -188,6 +188,7 @@ export function CoachMessagesPanel({
   onOpenClientProgram,
   onOpenClientProfile,
   onOpenClientCheckIns,
+  onActiveDirectClientChange,
   containerClassName = "flex h-[calc(100vh-9rem)] gap-1.5",
 }: {
   clients: CohortClient[];
@@ -204,6 +205,8 @@ export function CoachMessagesPanel({
   onOpenClientProgram?: (clientId: string) => void;
   onOpenClientProfile?: (clientId: string) => void;
   onOpenClientCheckIns?: (clientId: string) => void;
+  /** Fired when the open private DM client changes (or clears). */
+  onActiveDirectClientChange?: (clientId: string | null) => void;
   /** Override the root layout classes — lets host shells size this to their own chrome. */
   containerClassName?: string;
 }) {
@@ -481,6 +484,11 @@ export function CoachMessagesPanel({
   const activeRoom = rooms.find((r) => r.id === activeRoomId) ?? null;
   const activeDirectClientId =
     activeRoom?.room_type === "private" ? activeRoom.client_id : null;
+
+  useEffect(() => {
+    onActiveDirectClientChange?.(activeDirectClientId ?? null);
+  }, [activeDirectClientId, onActiveDirectClientChange]);
+
   const activeDirectClientName = useMemo(() => {
     if (!activeDirectClientId) return null;
     const client = clients.find((item) => item.id === activeDirectClientId);

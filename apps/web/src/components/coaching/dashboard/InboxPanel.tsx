@@ -17,6 +17,8 @@ export interface InboxPanelProps {
   onOpenClientProgram?: (clientId: string) => void;
   onOpenClientProfile?: (clientId: string) => void;
   onOpenClientCheckIns?: (clientId: string) => void;
+  /** Fired when the open private DM client changes (or clears). */
+  onActiveDirectClientChange?: (clientId: string | null) => void;
 }
 
 /**
