@@ -36,6 +36,29 @@ export interface CoachPublicProfileJson {
   vsl_video_url?: string | null;
   social_links?: CoachSocialLinks;
   show_not_best_for_publicly?: boolean;
+  /**
+   * Free-form marketing landing overrides for fitfo.app/{handle}.
+   * Empty fields fall back to product defaults. Tokens: {name} {firstName}
+   * {price} {pricePhrase} {monthly} {fullMonthly}.
+   */
+  landing_copy?: {
+    headline?: string;
+    subcopy?: string;
+    cta_label?: string;
+    then_line?: string;
+    week_heading?: string;
+    week?: { day?: string; title?: string; body?: string }[];
+    features_heading?: string;
+    features?: { day?: string; title?: string; body?: string }[];
+    record_heading?: string;
+    record_bullets?: string[];
+    pricing_heading?: string;
+    pricing_includes?: string[];
+    join_title?: string;
+    join_blurb?: string;
+    faq?: { q?: string; a?: string }[];
+    testimonials?: string[];
+  };
 }
 
 export interface CoachDisplayInput {

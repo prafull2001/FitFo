@@ -4399,6 +4399,9 @@ def _build_public_profile(
         "vsl_video_url": _first_nonempty(pub.get("vsl_video_url")),
         "social_links": social,
     }
+    landing_copy = pub.get("landing_copy")
+    if isinstance(landing_copy, dict) and landing_copy:
+        profile["landing_copy"] = landing_copy
     show_not_best = pub.get("show_not_best_for_publicly")
     if show_not_best is not None:
         profile["show_not_best_for_publicly"] = bool(show_not_best)

@@ -23,6 +23,10 @@ import {
   landingDiscountLabel,
   useLandingDiscount,
 } from "@/hooks/useLandingDiscount";
+import {
+  fillLandingTokens,
+  type LandingCopy,
+} from "@/lib/landingCopy";
 import { SITE_LOGO_SRC } from "@/lib/siteUrls";
 
 const DISPLAY_FONT = "var(--font-clash), var(--font-sans), sans-serif";
@@ -121,7 +125,24 @@ export type CoachMarketingLandingProps = {
   vslPoster?: string | null;
   testimonials?: string[];
   specialties?: string[];
+  /** Coach-edited landing overrides from the dashboard. */
+  landingCopy?: LandingCopy | null;
 };
+
+function highlightPhrase(text: string, phrase: string): ReactNode {
+  if (!phrase || !text.includes(phrase)) return text;
+  const parts = text.split(phrase);
+  return parts.flatMap((part, i) =>
+    i === 0
+      ? [part]
+      : [
+          <em key={i} className="not-italic text-[#ff6a2c]">
+            {phrase}
+          </em>,
+          part,
+        ],
+  );
+}
 
 function useInView<T extends HTMLElement = HTMLElement>() {
   const ref = useRef<T>(null);
@@ -233,6 +254,7 @@ export function CoachMarketingLanding({
   vslPoster,
   testimonials = [],
   specialties = [],
+  landingCopy = null,
 }: CoachMarketingLandingProps) {
   const [modalOpen, setModalOpen] = useState(false);
   const [stickyVisible, setStickyVisible] = useState(false);
@@ -268,22 +290,102 @@ export function CoachMarketingLanding({
   const heroPricePhrase = isIntroWeek
     ? `${todayLabel} your first week`
     : `${ctaPriceLabel} to start`;
+  const tokens = {
+    name: coachName,
+    firstName: coachFirstName,
+    price: ctaPriceLabel,
+    pricePhrase: heroPricePhrase,
+    monthly: monthlyLabel,
+    fullMonthly: fullMonthlyLabel,
+  };
+  const fill = (template: string | undefined, fallback: string) => {
+    const raw = (template || "").trim();
+    return raw ? fillLandingTokens(raw, tokens) : fallback;
+  };
+  const ctaPrefix = fill(landingCopy?.cta_label, "Join now");
   const ctaButtonLabel = isIntroWeek
-    ? `Join now · ${todayLabel} first week`
-    : `Join now · ${ctaPriceLabel}`;
-  const thenLine = isIntroWeek
-    ? `Then ${fullMonthlyLabel}/mo. Cancel anytime.`
-    : `Then ${monthlyLabel}/mo. Cancel anytime.`;
+    ? `${ctaPrefix} · ${todayLabel} first week`
+    : `${ctaPrefix} · ${ctaPriceLabel}`;
+  const thenLine = fill(
+    landingCopy?.then_line,
+    isIntroWeek
+      ? `Then ${fullMonthlyLabel}/mo. Cancel anytime.`
+      : `Then ${monthlyLabel}/mo. Cancel anytime.`,
+  );
+  const customHeadline = (landingCopy?.headline || "").trim()
+    ? fillLandingTokens(landingCopy!.headline!.trim(), tokens)
+    : null;
   const igUrl =
     socialLinks?.instagram_url?.trim() ||
     (handle.trim() ? `https://instagram.com/${handle.replace(/^@/, "")}` : null);
   const igHandle =
     instagramHandle(igUrl || undefined) ||
     (handle.trim() ? `@${handle.replace(/^@/, "")}` : null);
-  const heroLine = motto?.trim() || bio?.trim() || null;
-  const week = weekCopy(coachFirstName);
-  const docs = docsCopy(coachFirstName);
-  const faqs = faqsCopy(coachFirstName);
+  const heroLine =
+    fill(landingCopy?.subcopy, "") ||
+    motto?.trim() ||
+    bio?.trim() ||
+    null;
+  const defaultWeek = weekCopy(coachFirstName);
+  const week =
+    landingCopy?.week && landingCopy.week.length > 0
+      ? landingCopy.week.map((w, i) => ({
+          day: fill(w.day, defaultWeek[i]?.day ?? `Day ${i + 1}`),
+          title: fill(w.title, defaultWeek[i]?.title ?? ""),
+          body: fill(w.body, defaultWeek[i]?.body ?? ""),
+        }))
+      : defaultWeek;
+  const defaultDocs = docsCopy(coachFirstName);
+  const docs =
+    landingCopy?.features && landingCopy.features.length > 0
+      ? landingCopy.features.map((f, i) => ({
+          title: fill(f.title, defaultDocs[i]?.title ?? ""),
+          body: fill(f.body, defaultDocs[i]?.body ?? ""),
+        }))
+      : defaultDocs;
+  const defaultFaqs = faqsCopy(coachFirstName);
+  const faqs =
+    landingCopy?.faq && landingCopy.faq.length > 0
+      ? landingCopy.faq
+          .filter((f) => (f.q || "").trim())
+          .map((f) => ({
+            q: fill(f.q, ""),
+            a: fill(f.a, ""),
+          }))
+      : defaultFaqs;
+  const weekHeading = fill(
+    landingCopy?.week_heading,
+    `You train. The plan keeps up. ${coachFirstName} stays on it.`,
+  );
+  const featuresHeading = fill(
+    landingCopy?.features_heading,
+    "Plain answers, feature by feature.",
+  );
+  const recordHeading = fill(
+    landingCopy?.record_heading,
+    `${coachFirstName} actually sees your week.`,
+  );
+  const recordBullets =
+    landingCopy?.record_bullets && landingCopy.record_bullets.length > 0
+      ? landingCopy.record_bullets.map((b) => fill(b, b))
+      : [
+          `${coachFirstName} reads your intake and approves your plan.`,
+          `Rough week? ${coachFirstName} writes back.`,
+          "Weekly adjustments from what you logged.",
+        ];
+  const pricingHeading = fill(
+    landingCopy?.pricing_heading,
+    "Everything included. One price.",
+  );
+  const joinTitle = fill(landingCopy?.join_title, `Join ${coachFirstName}.`);
+  const joinBlurb = fill(
+    landingCopy?.join_blurb,
+    "Pay today. Get your code. Start in FitFo.",
+  );
+  const winQuotes =
+    landingCopy?.testimonials && landingCopy.testimonials.length > 0
+      ? landingCopy.testimonials
+      : testimonials;
 
   const openModal = useCallback(() => setModalOpen(true), []);
   const closeModal = useCallback(() => setModalOpen(false), []);
@@ -309,14 +411,17 @@ export function CoachMarketingLanding({
     };
   }, [modalOpen]);
 
-  const wins = testimonials.filter(Boolean).slice(0, 6);
-  const pricingIncludes = [
-    `Plan approved by ${coachFirstName}`,
-    "Weekly training + nutrition reviews",
-    `Direct support from ${coachFirstName}`,
-    "Form feedback and plan changes",
-    "Community in FitFo",
-  ] as const;
+  const wins = winQuotes.filter(Boolean).slice(0, 6);
+  const pricingIncludes =
+    landingCopy?.pricing_includes && landingCopy.pricing_includes.length > 0
+      ? landingCopy.pricing_includes.map((line) => fill(line, line))
+      : [
+          `Plan approved by ${coachFirstName}`,
+          "Weekly training + nutrition reviews",
+          `Direct support from ${coachFirstName}`,
+          "Form feedback and plan changes",
+          "Community in FitFo",
+        ];
 
   return (
     <div className="relative min-h-screen w-full bg-[#070608] text-[#f5f5f4]">
@@ -364,8 +469,17 @@ export function CoachMarketingLanding({
               className="mt-4 text-[clamp(2rem,4.6vw,3.4rem)] font-bold leading-[1.08] tracking-[-0.03em]"
               style={{ fontFamily: DISPLAY_FONT }}
             >
-              {coachFirstName} on your plan,{" "}
-              <em className="not-italic text-[#ff6a2c]">for {heroPricePhrase}</em>.
+              {customHeadline ? (
+                highlightPhrase(customHeadline, heroPricePhrase)
+              ) : (
+                <>
+                  {coachFirstName} on your plan,{" "}
+                  <em className="not-italic text-[#ff6a2c]">
+                    for {heroPricePhrase}
+                  </em>
+                  .
+                </>
+              )}
             </h1>
             {heroLine ? (
               <p className="mt-4 max-w-[520px] text-[15.5px] leading-relaxed text-[#a1a1aa]">
@@ -504,12 +618,12 @@ export function CoachMarketingLanding({
               className="mt-3 max-w-[640px] text-[clamp(1.6rem,3.5vw,2.4rem)] font-bold leading-tight tracking-[-0.02em]"
               style={{ fontFamily: DISPLAY_FONT }}
             >
-              You train. The plan keeps up. {coachFirstName} stays on it.
+              {weekHeading}
             </h2>
           </Reveal>
           <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {week.map((w, i) => (
-              <Reveal key={w.day} delay={i * 0.05}>
+              <Reveal key={`${w.day}-${w.title}-${i}`} delay={i * 0.05}>
                 <div className="h-full rounded-2xl border border-white/[0.08] bg-white/[0.02] p-5">
                   <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#ff8a4c]">
                     {w.day}
@@ -552,12 +666,12 @@ export function CoachMarketingLanding({
               className="mt-3 max-w-[560px] text-[clamp(1.6rem,3.5vw,2.4rem)] font-bold tracking-[-0.02em]"
               style={{ fontFamily: DISPLAY_FONT }}
             >
-              Plain answers, feature by feature.
+              {featuresHeading}
             </h2>
           </Reveal>
           <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {docs.map((d, i) => (
-              <Reveal key={d.title} delay={i * 0.04}>
+              <Reveal key={`${d.title}-${i}`} delay={i * 0.04}>
                 <div className="h-full rounded-2xl border border-white/[0.08] bg-white/[0.02] p-5">
                   <h3 className="text-[16px] font-bold text-[#f5f5f4]">{d.title}</h3>
                   <p className="mt-2 text-[13.5px] leading-relaxed text-[#a1a1aa]">{d.body}</p>
@@ -580,34 +694,18 @@ export function CoachMarketingLanding({
               className="mt-3 text-[clamp(1.5rem,3.2vw,2.2rem)] font-bold tracking-[-0.02em]"
               style={{ fontFamily: DISPLAY_FONT }}
             >
-              {coachFirstName} actually sees your week.
+              {recordHeading}
             </h2>
             <ul className="mt-6 space-y-4">
-              {[
-                [
-                  `${coachFirstName} reads your intake`,
-                  " and approves your plan.",
-                ],
-                [
-                  "Check-ins get answered.",
-                  ` Rough week? ${coachFirstName} writes back.`,
-                ],
-                [
-                  "Weekly adjustments.",
-                  " Training and nutrition from what you logged.",
-                ],
-              ].map(([bold, rest]) => (
+              {recordBullets.map((line) => (
                 <li
-                  key={bold}
+                  key={line}
                   className="flex gap-3 text-[14.5px] leading-relaxed text-[#d4d4d8]"
                 >
                   <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#ff5a14] text-[11px] font-black text-[#0a0604]">
                     ✓
                   </span>
-                  <span>
-                    <b className="text-[#f5f5f4]">{bold}</b>
-                    {rest}
-                  </span>
+                  <span>{line}</span>
                 </li>
               ))}
             </ul>
@@ -676,7 +774,7 @@ export function CoachMarketingLanding({
               className="mt-3 text-[clamp(1.6rem,3.5vw,2.4rem)] font-bold tracking-[-0.02em]"
               style={{ fontFamily: DISPLAY_FONT }}
             >
-              Everything included. One price.
+              {pricingHeading}
             </h2>
           </Reveal>
           <Reveal delay={0.06}>
@@ -739,10 +837,10 @@ export function CoachMarketingLanding({
               className="mt-3 text-[clamp(1.5rem,3.5vw,2.1rem)] font-bold tracking-[-0.02em]"
               style={{ fontFamily: DISPLAY_FONT }}
             >
-              Join {coachFirstName}.
+              {joinTitle}
             </h2>
             <p className="mx-auto mt-3 max-w-[420px] text-[15px] leading-relaxed text-[#a1a1aa]">
-              Pay today. Get your code. Start in FitFo.
+              {joinBlurb}
             </p>
             <CtaButton onClick={openModal} className="mt-7 w-full max-w-[360px]">
               {ctaButtonLabel} →

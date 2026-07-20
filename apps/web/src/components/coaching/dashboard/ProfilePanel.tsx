@@ -58,6 +58,14 @@ import {
   type LinkedCreatorProfile,
   type MyPresale,
 } from "@/lib/coachingApi";
+import {
+  formatBlockLines,
+  formatFaqLines,
+  parseBlockLines,
+  parseFaqLines,
+  parsePipeLines,
+  type LandingCopy,
+} from "@/lib/landingCopy";
 import { normalizeImageFile } from "@/lib/normalizeImageFile";
 import { SITE_URL } from "@/lib/siteUrls";
 
@@ -514,7 +522,7 @@ export function ProfilePanel({
           <div className="flex flex-col gap-2.5">
           <SettingsRow
             icon={Store}
-            label="Coaching page"
+            label="Landing page"
             value={coachingPageValue}
             expanded={editSection === "page"}
             onToggle={() => openSection("page")}
@@ -910,6 +918,33 @@ function OnboardingSummary({
   const [vslError, setVslError] = useState<string | null>(null);
   const vslInputRef = useRef<HTMLInputElement>(null);
 
+  const lc = (pub?.landing_copy ?? {}) as LandingCopy;
+  const [headline, setHeadline] = useState(lc.headline ?? "");
+  const [subcopy, setSubcopy] = useState(
+    lc.subcopy || pub?.one_line_promise || onboarding.one_line_promise || "",
+  );
+  const [ctaLabel, setCtaLabel] = useState(lc.cta_label ?? "");
+  const [thenLine, setThenLine] = useState(lc.then_line ?? "");
+  const [weekHeading, setWeekHeading] = useState(lc.week_heading ?? "");
+  const [weekLines, setWeekLines] = useState(formatBlockLines(lc.week));
+  const [featuresHeading, setFeaturesHeading] = useState(lc.features_heading ?? "");
+  const [featureLines, setFeatureLines] = useState(formatBlockLines(lc.features));
+  const [recordHeading, setRecordHeading] = useState(lc.record_heading ?? "");
+  const [recordBullets, setRecordBullets] = useState(
+    (lc.record_bullets ?? []).join("\n"),
+  );
+  const [pricingHeading, setPricingHeading] = useState(lc.pricing_heading ?? "");
+  const [pricingIncludes, setPricingIncludes] = useState<string[]>(
+    lc.pricing_includes?.filter(Boolean) ?? [],
+  );
+  const [joinTitle, setJoinTitle] = useState(lc.join_title ?? "");
+  const [joinBlurb, setJoinBlurb] = useState(lc.join_blurb ?? "");
+  const [faqLines, setFaqLines] = useState(formatFaqLines(lc.faq));
+  const [testimonials, setTestimonials] = useState<string[]>(
+    (lc.testimonials?.length ? lc.testimonials : pub?.testimonials)?.filter(Boolean) ??
+      [],
+  );
+
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -976,6 +1011,33 @@ function OnboardingSummary({
       const cleanBestFor = bestFor.map((s) => s.trim()).filter(Boolean);
       const cleanCerts = certifications.map((s) => s.trim()).filter(Boolean);
 
+      const landing_copy: LandingCopy = {
+        headline: trimOrUndef(headline),
+        subcopy: trimOrUndef(subcopy),
+        cta_label: trimOrUndef(ctaLabel),
+        then_line: trimOrUndef(thenLine),
+        week_heading: trimOrUndef(weekHeading),
+        week: parseBlockLines(weekLines),
+        features_heading: trimOrUndef(featuresHeading),
+        features: parseBlockLines(featureLines),
+        record_heading: trimOrUndef(recordHeading),
+        record_bullets: parsePipeLines(recordBullets),
+        pricing_heading: trimOrUndef(pricingHeading),
+        pricing_includes: pricingIncludes.map((s) => s.trim()).filter(Boolean),
+        join_title: trimOrUndef(joinTitle),
+        join_blurb: trimOrUndef(joinBlurb),
+        faq: parseFaqLines(faqLines),
+        testimonials: testimonials.map((s) => s.trim()).filter(Boolean),
+      };
+      // Drop empty arrays so defaults still apply on the public page.
+      const cleanLanding = Object.fromEntries(
+        Object.entries(landing_copy).filter(([, v]) => {
+          if (v == null || v === "") return false;
+          if (Array.isArray(v) && v.length === 0) return false;
+          return true;
+        }),
+      ) as LandingCopy;
+
       const nextPub: CoachPublicProfileData = {
         ...(pub ?? {}),
         one_line_promise: trimOrUndef(promise),
@@ -989,6 +1051,8 @@ function OnboardingSummary({
         clients_helped: numOrNull(clientsHelped),
         social_links: socialLinks,
         vsl_video_url: vslUrl.trim() || null,
+        testimonials: testimonials.map((s) => s.trim()).filter(Boolean),
+        landing_copy: Object.keys(cleanLanding).length ? cleanLanding : null,
       };
 
       const patch: CoachOnboardingUpdate = {
@@ -1034,9 +1098,10 @@ function OnboardingSummary({
       {showPage ? (
         <div className="mb-4 flex items-center justify-between gap-3">
           <div>
-            <h2 className="text-sm font-semibold text-text-primary">Sales page copy</h2>
+            <h2 className="text-sm font-semibold text-text-primary">Landing page</h2>
             <p className="mt-0.5 text-[12.5px] text-text-muted">
-              Promise, audience, and proof on your public page.
+              Edit everything on fitfo.app/{cleanHandle || "you"} — leave blank for defaults.
+              Tokens: {"{name}"} {"{firstName}"} {"{price}"} {"{pricePhrase}"} {"{monthly}"}.
             </p>
           </div>
           {cleanHandle ? (
@@ -1079,12 +1144,46 @@ function OnboardingSummary({
 
         {showPage ? (
           <>
-        <Field label="One-line promise" hint="The headline result">
+        <Field
+          label="Hero headline"
+          hint="Full H1. Example: {firstName} on your plan, for {pricePhrase}."
+        >
+          <textarea
+            value={headline}
+            onChange={(e) => setHeadline(e.target.value)}
+            rows={2}
+            placeholder="{firstName} on your plan, for {pricePhrase}."
+            className={inputCls}
+          />
+        </Field>
+
+        <Field label="Hero subcopy" hint="Under the headline">
           <input
-            value={promise}
-            onChange={(e) => setPromise(e.target.value)}
-            placeholder="I'm going to get you fit."
-            maxLength={120}
+            value={subcopy}
+            onChange={(e) => {
+              setSubcopy(e.target.value);
+              setPromise(e.target.value);
+            }}
+            placeholder="I'm going to get you aesthetic."
+            maxLength={160}
+            className={inputCls}
+          />
+        </Field>
+
+        <Field label="CTA label" hint='Shown as "{label} · {price}"'>
+          <input
+            value={ctaLabel}
+            onChange={(e) => setCtaLabel(e.target.value)}
+            placeholder="Join now"
+            className={inputCls}
+          />
+        </Field>
+
+        <Field label="Then line" hint="Under the CTA button">
+          <input
+            value={thenLine}
+            onChange={(e) => setThenLine(e.target.value)}
+            placeholder="Then {fullMonthly}/mo. Cancel anytime."
             className={inputCls}
           />
         </Field>
@@ -1301,6 +1400,115 @@ function OnboardingSummary({
             />
           </div>
         </Field>
+
+        <div className="border-t border-border-soft pt-4">
+          <p className="mb-3 text-[12px] font-semibold uppercase tracking-wide text-text-muted">
+            Page sections
+          </p>
+          <div className="flex flex-col gap-5">
+            <Field label="Week section heading">
+              <input
+                value={weekHeading}
+                onChange={(e) => setWeekHeading(e.target.value)}
+                placeholder="You train. The plan keeps up. {firstName} stays on it."
+                className={inputCls}
+              />
+            </Field>
+            <Field
+              label="Week cards"
+              hint="One per line: Day | Title | Body"
+            >
+              <textarea
+                value={weekLines}
+                onChange={(e) => setWeekLines(e.target.value)}
+                rows={5}
+                placeholder={"Day 1 | Start in minutes | Pay, open FitFo…"}
+                className={inputCls}
+              />
+            </Field>
+            <Field label="Features heading">
+              <input
+                value={featuresHeading}
+                onChange={(e) => setFeaturesHeading(e.target.value)}
+                placeholder="Plain answers, feature by feature."
+                className={inputCls}
+              />
+            </Field>
+            <Field label="Feature cards" hint="One per line: Title | Body">
+              <textarea
+                value={featureLines}
+                onChange={(e) => setFeatureLines(e.target.value)}
+                rows={5}
+                placeholder={"Onboarding | {firstName} reviews your schedule…"}
+                className={inputCls}
+              />
+            </Field>
+            <Field label="On-record heading">
+              <input
+                value={recordHeading}
+                onChange={(e) => setRecordHeading(e.target.value)}
+                placeholder="{firstName} actually sees your week."
+                className={inputCls}
+              />
+            </Field>
+            <Field label="On-record bullets" hint="One per line">
+              <textarea
+                value={recordBullets}
+                onChange={(e) => setRecordBullets(e.target.value)}
+                rows={3}
+                placeholder={"{firstName} reads your intake and approves your plan."}
+                className={inputCls}
+              />
+            </Field>
+            <Field label="Pricing heading">
+              <input
+                value={pricingHeading}
+                onChange={(e) => setPricingHeading(e.target.value)}
+                placeholder="Everything included. One price."
+                className={inputCls}
+              />
+            </Field>
+            <Field label="Pricing includes">
+              <TagInput
+                items={pricingIncludes}
+                onChange={setPricingIncludes}
+                placeholder={`Plan approved by your coach`}
+              />
+            </Field>
+            <Field label="Join title">
+              <input
+                value={joinTitle}
+                onChange={(e) => setJoinTitle(e.target.value)}
+                placeholder="Join {firstName}."
+                className={inputCls}
+              />
+            </Field>
+            <Field label="Join blurb">
+              <input
+                value={joinBlurb}
+                onChange={(e) => setJoinBlurb(e.target.value)}
+                placeholder="Pay today. Get your code. Start in FitFo."
+                className={inputCls}
+              />
+            </Field>
+            <Field label="Testimonials" hint="One quote per tag">
+              <TagInput
+                items={testimonials}
+                onChange={setTestimonials}
+                placeholder="Best coaching I've had"
+              />
+            </Field>
+            <Field label="FAQ" hint="One per line: Question | Answer">
+              <textarea
+                value={faqLines}
+                onChange={(e) => setFaqLines(e.target.value)}
+                rows={5}
+                placeholder={"Who builds my plan? | {firstName}."}
+                className={inputCls}
+              />
+            </Field>
+          </div>
+        </div>
           </>
         ) : null}
 
@@ -1317,7 +1525,7 @@ function OnboardingSummary({
               ? "Saving…"
               : showPricing
                 ? "Save price"
-                : "Save sales page"}
+                : "Save landing page"}
           </button>
           {saved ? <span className="text-sm text-primary">Saved</span> : null}
         </div>

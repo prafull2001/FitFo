@@ -168,6 +168,7 @@ export default async function CoachStorefrontPage({
             vslPoster={vsl.vslPoster}
             testimonials={testimonials}
             specialties={specialties}
+            landingCopy={profile.landing_copy ?? null}
           />
         ) : (
           <PresaleLanding

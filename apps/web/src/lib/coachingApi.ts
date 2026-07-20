@@ -313,6 +313,8 @@ export interface StorefrontPublicProfile {
     youtube_url?: string;
     website_url?: string;
   };
+  /** Coach-editable marketing landing overrides. */
+  landing_copy?: CoachLandingCopyData | null;
 }
 
 export interface CoachStorefront {
@@ -2149,6 +2151,25 @@ export interface CoachOnboarding {
   raw?: Record<string, unknown> | null;
 }
 
+export interface CoachLandingCopyData {
+  headline?: string;
+  subcopy?: string;
+  cta_label?: string;
+  then_line?: string;
+  week_heading?: string;
+  week?: { day?: string; title?: string; body?: string }[];
+  features_heading?: string;
+  features?: { day?: string; title?: string; body?: string }[];
+  record_heading?: string;
+  record_bullets?: string[];
+  pricing_heading?: string;
+  pricing_includes?: string[];
+  join_title?: string;
+  join_blurb?: string;
+  faq?: { q?: string; a?: string }[];
+  testimonials?: string[];
+}
+
 export interface CoachPublicProfileData {
   display_name?: string;
   handle?: string;
@@ -2175,6 +2196,8 @@ export interface CoachPublicProfileData {
   best_for?: string[];
   client_requirements?: string;
   show_not_best_for_publicly?: boolean;
+  /** Editable marketing landing overrides for fitfo.app/{handle}. */
+  landing_copy?: CoachLandingCopyData | null;
 }
 
 export interface CoachPrivateProfileData {
