@@ -35,9 +35,9 @@ const SECTION_LABEL: Record<string, string> = {
 
 const STRENGTH_OPTIONS: { id: string; label: string }[] = [
   { id: "yes", label: "Yes" },
-  { id: "modified", label: "Modified" },
-  { id: "skipped", label: "Skipped" },
-  { id: "rest_day", label: "Rest day" },
+  { id: "modified", label: "Mod" },
+  { id: "skipped", label: "Skip" },
+  { id: "rest_day", label: "Rest" },
 ];
 
 type Phase = "summary" | "vitals" | "pulse" | "done";
@@ -204,8 +204,20 @@ export function DailyCheckInScreen({
     void persistPulse(next).catch(() => undefined);
   };
 
-  const strengthLabel =
-    STRENGTH_OPTIONS.find((o) => o.id === strength)?.label ?? (strength ? strength : "—");
+  const strengthLabel = (() => {
+    switch (strength) {
+      case "yes":
+        return "Yes";
+      case "modified":
+        return "Modified";
+      case "skipped":
+        return "Skipped";
+      case "rest_day":
+        return "Rest";
+      default:
+        return strength ? strength : "—";
+    }
+  })();
 
   if (phase === "done") {
     return (
@@ -299,38 +311,43 @@ export function DailyCheckInScreen({
           <View style={s.progressTrack}>
             <View style={[s.progressFill, { width: `${Math.round(progress * 100)}%` }]} />
           </View>
-          <Text style={s.stepMeta}>Today’s numbers</Text>
-          <Text style={s.prompt}>Quick daily log</Text>
+          <Text style={s.stepMeta}>Today</Text>
+          <Text style={s.prompt}>Daily log</Text>
 
-          <Text style={s.fieldLabel}>Weight (lb)</Text>
-          <TextInput
-            value={weight}
-            onChangeText={setWeight}
-            keyboardType="decimal-pad"
-            placeholder="e.g. 175"
-            placeholderTextColor={theme.colors.textMuted}
-            style={s.input}
-          />
+          <View style={s.fieldRow}>
+            <View style={s.fieldHalf}>
+              <Text style={s.fieldLabel}>Weight (lb)</Text>
+              <TextInput
+                value={weight}
+                onChangeText={setWeight}
+                keyboardType="decimal-pad"
+                placeholder="175"
+                placeholderTextColor={theme.colors.textMuted}
+                style={s.input}
+              />
+            </View>
+            <View style={s.fieldHalf}>
+              <Text style={s.fieldLabel}>Steps</Text>
+              <TextInput
+                value={steps}
+                onChangeText={setSteps}
+                keyboardType="number-pad"
+                placeholder="8500"
+                placeholderTextColor={theme.colors.textMuted}
+                style={s.input}
+              />
+            </View>
+          </View>
 
-          <Text style={s.fieldLabel}>Steps</Text>
-          <TextInput
-            value={steps}
-            onChangeText={setSteps}
-            keyboardType="number-pad"
-            placeholder="e.g. 8500"
-            placeholderTextColor={theme.colors.textMuted}
-            style={s.input}
-          />
-
-          <Text style={s.fieldLabel}>Strength training</Text>
-          <View style={s.chipRow}>
+          <Text style={s.fieldLabel}>Strength</Text>
+          <View style={s.chipGrid}>
             {STRENGTH_OPTIONS.map((opt) => {
               const active = strength === opt.id;
               return (
                 <Pressable
                   key={opt.id}
                   onPress={() => setStrength(opt.id)}
-                  style={[s.chip, active ? s.chipActive : null]}
+                  style={[s.chipCell, active ? s.chipActive : null]}
                 >
                   <Text style={[s.chipText, active ? s.chipTextActive : null]}>
                     {opt.label}
@@ -341,7 +358,7 @@ export function DailyCheckInScreen({
           </View>
 
           <Text style={s.fieldLabel}>Cardio</Text>
-          <View style={s.chipRow}>
+          <View style={s.chipPair}>
             {[
               { v: true, label: "Yes" },
               { v: false, label: "No" },
@@ -351,7 +368,7 @@ export function DailyCheckInScreen({
                 <Pressable
                   key={String(opt.v)}
                   onPress={() => setDidCardio(opt.v)}
-                  style={[s.chip, active ? s.chipActive : null]}
+                  style={[s.chipFlex, active ? s.chipActive : null]}
                 >
                   <Text style={[s.chipText, active ? s.chipTextActive : null]}>
                     {opt.label}
@@ -362,12 +379,12 @@ export function DailyCheckInScreen({
           </View>
           {didCardio === true ? (
             <>
-              <Text style={s.fieldLabel}>Cardio minutes</Text>
+              <Text style={s.fieldLabel}>Minutes</Text>
               <TextInput
                 value={cardioMinutes}
                 onChangeText={setCardioMinutes}
                 keyboardType="number-pad"
-                placeholder="e.g. 30"
+                placeholder="30"
                 placeholderTextColor={theme.colors.textMuted}
                 style={s.input}
               />
@@ -488,7 +505,15 @@ function createStyles(themeMode: ThemeMode) {
     vitalsBody: {
       paddingHorizontal: 24,
       paddingTop: 12,
-      gap: 12,
+      gap: 10,
+    },
+    fieldRow: {
+      flexDirection: "row",
+      gap: 10,
+    },
+    fieldHalf: {
+      flex: 1,
+      gap: 6,
     },
     metricGrid: {
       flexDirection: "row",
@@ -558,20 +583,20 @@ function createStyles(themeMode: ThemeMode) {
     },
     prompt: {
       fontFamily: F.bold,
-      fontSize: 28,
-      lineHeight: 34,
+      fontSize: 26,
+      lineHeight: 32,
       color: c.textPrimary,
       letterSpacing: -0.4,
-      marginBottom: 8,
+      marginBottom: 4,
     },
     fieldLabel: {
       fontFamily: F.semiBold,
-      fontSize: 14,
+      fontSize: 13,
       color: c.textSecondary,
-      marginTop: 4,
+      marginTop: 2,
     },
     input: {
-      height: 48,
+      height: 46,
       borderRadius: 14,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: c.borderSoft,
@@ -581,15 +606,34 @@ function createStyles(themeMode: ThemeMode) {
       fontSize: 16,
       color: c.textPrimary,
     },
-    chipRow: {
+    chipGrid: {
       flexDirection: "row",
       flexWrap: "wrap",
       gap: 8,
     },
-    chip: {
-      paddingHorizontal: 14,
-      paddingVertical: 10,
+    chipPair: {
+      flexDirection: "row",
+      gap: 8,
+    },
+    chipCell: {
+      flexGrow: 1,
+      flexBasis: "40%",
+      minHeight: 44,
+      paddingVertical: 11,
       borderRadius: 12,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: c.surfaceMuted,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: c.borderSoft,
+    },
+    chipFlex: {
+      flex: 1,
+      minHeight: 44,
+      paddingVertical: 11,
+      borderRadius: 12,
+      alignItems: "center",
+      justifyContent: "center",
       backgroundColor: c.surfaceMuted,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: c.borderSoft,

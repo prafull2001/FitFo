@@ -27,79 +27,84 @@ import { SITE_LOGO_SRC } from "@/lib/siteUrls";
 
 const DISPLAY_FONT = "var(--font-clash), var(--font-sans), sans-serif";
 
-const WEEK = [
-  {
-    day: "Day 1",
-    title: "Start in minutes",
-    body: "Pay, get your access code, and open FitFo. Your coach reviews your intake and locks in your first plan.",
-  },
-  {
-    day: "Train days",
-    title: "Sessions that fit your week",
-    body: "Your plan matches the days you can train. When life gets busy, flag it and next week bends instead of falling apart.",
-  },
-  {
-    day: "Check-ins",
-    title: "Your coach stays on it",
-    body: "Log weight, sessions, and how you feel. A human reads what matters and answers.",
-  },
-  {
-    day: "Weekly",
-    title: "Plan reviewed against reality",
-    body: "Calories and training reviewed against what you actually logged. Adjustments come approved by your coach.",
-  },
-] as const;
+function weekCopy(name: string) {
+  return [
+    {
+      day: "Day 1",
+      title: "Start in minutes",
+      body: `Pay, open FitFo. ${name} locks in your first plan.`,
+    },
+    {
+      day: "Train days",
+      title: "Sessions that fit",
+      body: "Built around the days you can train. Life gets busy — next week bends.",
+    },
+    {
+      day: "Check-ins",
+      title: `${name} stays on it`,
+      body: "Log weight, sessions, how you feel. They read it and answer.",
+    },
+    {
+      day: "Weekly",
+      title: "Plan vs reality",
+      body: `${name} reviews what you logged and adjusts.`,
+    },
+  ] as const;
+}
 
-const DOCS = [
-  {
-    title: "Onboarding",
-    body: "Tell us your schedule, equipment, and goal. Your coach reviews and approves the plan before you train for real.",
-  },
-  {
-    title: "Training",
-    body: "Sessions match the days you can train and the equipment you have. When a week goes sideways, the plan bends around it.",
-  },
-  {
-    title: "Check-ins",
-    body: "Quick updates on sleep, energy, and progress. When you write something that matters, your coach reads it and answers.",
-  },
-  {
-    title: "Nutrition",
-    body: "Targets reviewed weekly against what you logged — not what you meant to do. Every change is coach-approved.",
-  },
-  {
-    title: "Community",
-    body: "Wins, questions, and people chasing the same goal. Your coach posts and replies as themselves.",
-  },
-  {
-    title: "Membership",
-    body: "Pay today, then monthly. Cancel anytime. Coaching lives in the FitFo app with your access code.",
-  },
-] as const;
+function docsCopy(name: string) {
+  return [
+    {
+      title: "Onboarding",
+      body: `${name} reviews your schedule, gear, and goal — then approves the plan.`,
+    },
+    {
+      title: "Training",
+      body: "Sessions match your days and equipment. Bad week? The plan bends.",
+    },
+    {
+      title: "Check-ins",
+      body: `Quick updates. When it matters, ${name} reads it and answers.`,
+    },
+    {
+      title: "Nutrition",
+      body: `Targets from what you logged. ${name} approves every change.`,
+    },
+    {
+      title: "Community",
+      body: `${name} posts and replies as themselves.`,
+    },
+    {
+      title: "Membership",
+      body: "Pay today, then monthly. Cancel anytime. Lives in FitFo.",
+    },
+  ] as const;
+}
 
-
-const DEFAULT_FAQS = [
-  {
-    q: "Who actually builds my plan?",
-    a: "Your coach. Your intake gets read, your plan gets approved by a person with their name on it, and your check-ins get answered by someone who read what you wrote.",
-  },
-  {
-    q: "What am I charged?",
-    a: "You’re charged today for your first month, then monthly until you cancel. Cancel anytime — no long contracts.",
-  },
-  {
-    q: "Do I need a gym or experience?",
-    a: "No. Your plan is built from your equipment, schedule, and level. Day one starts with a session you can actually do.",
-  },
-  {
-    q: "How is this different from a workout app?",
-    a: "Apps give everyone the same plan and don’t care if you stop. Here, a coach reviews what you actually did each week and your plan bends around your real life.",
-  },
-  {
-    q: "What happens after I pay?",
-    a: "You get an access code by email. Download FitFo, create your account, enter the code, and coaching starts.",
-  },
-] as const;
+function faqsCopy(name: string) {
+  return [
+    {
+      q: "Who builds my plan?",
+      a: `${name}. They approve your plan and answer your check-ins.`,
+    },
+    {
+      q: "What am I charged?",
+      a: "Today for your first period, then monthly. Cancel anytime.",
+    },
+    {
+      q: "Do I need a gym?",
+      a: "No. Built from your equipment, schedule, and level.",
+    },
+    {
+      q: "How is this different from an app?",
+      a: `${name} reviews what you actually did each week. The plan bends around your life.`,
+    },
+    {
+      q: "What happens after I pay?",
+      a: "Get your code, download FitFo, redeem — you’re in.",
+    },
+  ] as const;
+}
 
 export type CoachMarketingLandingProps = {
   handle: string;
@@ -275,10 +280,10 @@ export function CoachMarketingLanding({
   const igHandle =
     instagramHandle(igUrl || undefined) ||
     (handle.trim() ? `@${handle.replace(/^@/, "")}` : null);
-  const heroLine =
-    motto?.trim() ||
-    bio?.trim() ||
-    `Real coaching with ${coachName}. A plan that adjusts to what you actually did — not another PDF you follow alone.`;
+  const heroLine = motto?.trim() || bio?.trim() || null;
+  const week = weekCopy(coachFirstName);
+  const docs = docsCopy(coachFirstName);
+  const faqs = faqsCopy(coachFirstName);
 
   const openModal = useCallback(() => setModalOpen(true), []);
   const closeModal = useCallback(() => setModalOpen(false), []);
@@ -305,6 +310,13 @@ export function CoachMarketingLanding({
   }, [modalOpen]);
 
   const wins = testimonials.filter(Boolean).slice(0, 6);
+  const pricingIncludes = [
+    `Plan approved by ${coachFirstName}`,
+    "Weekly training + nutrition reviews",
+    `Direct support from ${coachFirstName}`,
+    "Form feedback and plan changes",
+    "Community in FitFo",
+  ] as const;
 
   return (
     <div className="relative min-h-screen w-full bg-[#070608] text-[#f5f5f4]">
@@ -341,7 +353,7 @@ export function CoachMarketingLanding({
         <div className="relative mx-auto grid max-w-[1100px] gap-10 px-5 pb-16 pt-10 sm:px-8 lg:grid-cols-[1.05fr_0.95fr] lg:items-center lg:gap-14 lg:pt-16">
           <div>
             <div className="flex flex-col items-start gap-2.5">
-              <Eyebrow>Coached by {coachName}, not by an app</Eyebrow>
+              <Eyebrow>{coachName}</Eyebrow>
               {discountBadge ? (
                 <span className="inline-flex rounded-full border border-[#ff6a2c]/40 bg-[#ff5a14]/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">
                   {landingDiscount?.code} · {discountBadge}
@@ -352,12 +364,14 @@ export function CoachMarketingLanding({
               className="mt-4 text-[clamp(2rem,4.6vw,3.4rem)] font-bold leading-[1.08] tracking-[-0.03em]"
               style={{ fontFamily: DISPLAY_FONT }}
             >
-              A coach on your plan every week,{" "}
+              {coachFirstName} on your plan,{" "}
               <em className="not-italic text-[#ff6a2c]">for {heroPricePhrase}</em>.
             </h1>
-            <p className="mt-4 max-w-[520px] text-[15.5px] leading-relaxed text-[#a1a1aa]">
-              {heroLine}
-            </p>
+            {heroLine ? (
+              <p className="mt-4 max-w-[520px] text-[15.5px] leading-relaxed text-[#a1a1aa]">
+                {heroLine}
+              </p>
+            ) : null}
             {specialties.length > 0 ? (
               <div className="mt-4 flex flex-wrap gap-2">
                 {specialties.slice(0, 4).map((s) => (
@@ -454,7 +468,7 @@ export function CoachMarketingLanding({
                   ▶
                 </span>
                 <p className="relative z-[1] max-w-[220px] text-[13px] leading-relaxed text-[#a1a1aa]">
-                  VSL goes here — 2.5–3.5 min vertical video from your coach.
+                  VSL goes here — 2.5–3.5 min from {coachFirstName}.
                 </p>
               </button>
             )}
@@ -490,11 +504,11 @@ export function CoachMarketingLanding({
               className="mt-3 max-w-[640px] text-[clamp(1.6rem,3.5vw,2.4rem)] font-bold leading-tight tracking-[-0.02em]"
               style={{ fontFamily: DISPLAY_FONT }}
             >
-              You train. The plan keeps up. Your coach stays on it.
+              You train. The plan keeps up. {coachFirstName} stays on it.
             </h2>
           </Reveal>
           <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {WEEK.map((w, i) => (
+            {week.map((w, i) => (
               <Reveal key={w.day} delay={i * 0.05}>
                 <div className="h-full rounded-2xl border border-white/[0.08] bg-white/[0.02] p-5">
                   <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#ff8a4c]">
@@ -523,7 +537,7 @@ export function CoachMarketingLanding({
               This is what it looks like inside.
             </h2>
             <p className="mt-3 text-[15px] leading-relaxed text-[#a1a1aa]">
-              Train, check in, talk to real people, and hear from your coach — all in FitFo.
+              Train, check in, hear from {coachFirstName} — all in FitFo.
             </p>
           </Reveal>
           <FitFoAppShowcase className="mt-10" />
@@ -542,7 +556,7 @@ export function CoachMarketingLanding({
             </h2>
           </Reveal>
           <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {DOCS.map((d, i) => (
+            {docs.map((d, i) => (
               <Reveal key={d.title} delay={i * 0.04}>
                 <div className="h-full rounded-2xl border border-white/[0.08] bg-white/[0.02] p-5">
                   <h3 className="text-[16px] font-bold text-[#f5f5f4]">{d.title}</h3>
@@ -561,26 +575,26 @@ export function CoachMarketingLanding({
       <section className="border-y border-white/[0.06] bg-[#0c0a0d] px-5 py-20 sm:px-8">
         <div className="mx-auto grid max-w-[1100px] gap-10 lg:grid-cols-2 lg:items-center">
           <Reveal>
-            <Eyebrow>A real coach, on record</Eyebrow>
+            <Eyebrow>{coachFirstName}, on record</Eyebrow>
             <h2
               className="mt-3 text-[clamp(1.5rem,3.2vw,2.2rem)] font-bold tracking-[-0.02em]"
               style={{ fontFamily: DISPLAY_FONT }}
             >
-              Your coach actually sees your week.
+              {coachFirstName} actually sees your week.
             </h2>
             <ul className="mt-6 space-y-4">
               {[
                 [
-                  "Your intake gets read by your coach",
-                  ", and your plan gets approved by a person with their name on it.",
+                  `${coachFirstName} reads your intake`,
+                  " and approves your plan.",
                 ],
                 [
-                  "Your check-ins get answered.",
-                  " Rough week, plateau, schedule blew up — you hear back from someone who read what you wrote.",
+                  "Check-ins get answered.",
+                  ` Rough week? ${coachFirstName} writes back.`,
                 ],
                 [
                   "Weekly adjustments.",
-                  " Training and nutrition reviewed against what you logged, not a generic template.",
+                  " Training and nutrition from what you logged.",
                 ],
               ].map(([bold, rest]) => (
                 <li
@@ -696,13 +710,7 @@ export function CoachMarketingLanding({
                   : "Charged today"}
               </div>
               <ul className="mt-6 space-y-3">
-                {[
-                  "A plan built from your intake, approved by your coach",
-                  "Weekly reviews of training and nutrition against your logs",
-                  "Direct coaching support when you need it",
-                  "Form feedback and plan adjustments",
-                  "Community accountability in FitFo",
-                ].map((item) => (
+                {pricingIncludes.map((item) => (
                   <li
                     key={item}
                     className="flex gap-3 text-[14px] leading-snug text-[#d4d4d8]"
@@ -731,11 +739,10 @@ export function CoachMarketingLanding({
               className="mt-3 text-[clamp(1.5rem,3.5vw,2.1rem)] font-bold tracking-[-0.02em]"
               style={{ fontFamily: DISPLAY_FONT }}
             >
-              Join {coachName}&apos;s coaching.
+              Join {coachFirstName}.
             </h2>
             <p className="mx-auto mt-3 max-w-[420px] text-[15px] leading-relaxed text-[#a1a1aa]">
-              Drop your details, pay today, and get your access code. Coaching starts as soon as
-              payment clears.
+              Pay today. Get your code. Start in FitFo.
             </p>
             <CtaButton onClick={openModal} className="mt-7 w-full max-w-[360px]">
               {ctaButtonLabel} →
@@ -750,7 +757,7 @@ export function CoachMarketingLanding({
               Questions
             </h2>
             <div className="mt-6 space-y-2">
-              {DEFAULT_FAQS.map((f) => (
+              {faqs.map((f) => (
                 <details
                   key={f.q}
                   className="group rounded-2xl border border-white/[0.08] bg-white/[0.02] px-5 py-1 open:bg-white/[0.04]"
