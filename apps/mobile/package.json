@@ -4,7 +4,8 @@
   "main": "index.ts",
   "scripts": {
     "start": "expo start",
-    "android": "expo run:android",
+    "android": "node scripts/run-android.js",
+    "android:release": "node scripts/bundle-android-release.js",
     "ios": "node scripts/run-ios.js",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",

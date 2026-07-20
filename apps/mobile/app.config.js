@@ -80,7 +80,7 @@ export default {
       edgeToEdgeEnabled: true,
       predictiveBackGestureEnabled: false,
       package: "com.fitfo.mobile",
-      versionCode: 112,
+      versionCode: 113,
       intentFilters: [
         {
           action: "VIEW",
@@ -229,6 +229,7 @@ export default {
       "./plugins/withGoogleSignInPodfile.js",
       "./plugins/withAndroidNodeBinaryPath.js",
       "./plugins/withAndroidGradleJvmArgs.js",
+      "./plugins/withAndroidGradleNodeEnv.js",
       "./plugins/withAndroidReleaseSigning.js",
       "./plugins/withAndroidExcludeAgoraScreenSharing.js",
       "./plugins/withAndroidForegroundServiceTrim.js",
