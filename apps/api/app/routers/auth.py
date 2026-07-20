@@ -251,7 +251,7 @@ def _send_phone_otp(
         ok=True,
         status=status_value,
         normalized_phone=normalized_phone,
-        message=f"We sent a 6-digit code to {normalized_phone}.",
+        message=f"We sent a verification code to {normalized_phone}.",
     )
 
 

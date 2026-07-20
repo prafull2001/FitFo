@@ -350,7 +350,7 @@ class TelnyxAuthEndpointTests(unittest.TestCase):
             resp = auth_router.verify_otp(
                 VerifyOtpRequest(
                     phone="+15551234567",
-                    code="123456",
+                    code="12345",
                     intent="login",
                 ),
                 _request(),
@@ -381,7 +381,7 @@ class TelnyxAuthEndpointTests(unittest.TestCase):
                 auth_router.verify_otp(
                     VerifyOtpRequest(
                         phone="+15551234567",
-                        code="000000",
+                        code="00000",
                         intent="login",
                     ),
                     _request(),
@@ -405,7 +405,7 @@ class TelnyxAuthEndpointTests(unittest.TestCase):
                 auth_router.verify_otp(
                     VerifyOtpRequest(
                         phone="+15551234567",
-                        code="123456",
+                        code="12345",
                         intent="login",
                     ),
                     _request(),
@@ -431,7 +431,7 @@ class TelnyxAuthEndpointTests(unittest.TestCase):
                 auth_router.verify_otp(
                     VerifyOtpRequest(
                         phone="+15551234567",
-                        code="123456",
+                        code="12345",
                         intent="login",
                     ),
                     _request(),
