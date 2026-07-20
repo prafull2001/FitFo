@@ -2209,17 +2209,6 @@ export default function App() {
     return () => clearInterval(timer);
   }, [accessToken, activeTab, currentUser?.id, refreshCommunityUnread]);
 
-  const handleOpenCommunity = useCallback(() => {
-    setCommunityInitialTab(null);
-    setIsCommunityVisible(true);
-    setCommunityUnreadCount(0);
-    void markCommunityFeedSeen().catch(() => undefined);
-    if (communityFabExpanded) {
-      setCommunityFabExpanded(false);
-      void AsyncStorage.setItem("fitfo.communityFabSeen", "1").catch(() => undefined);
-    }
-  }, [communityFabExpanded]);
-
   const handleCloseCommunity = useCallback(() => {
     setIsCommunityVisible(false);
     setCommunityInitialTab(null);
@@ -2245,6 +2234,41 @@ export default function App() {
     },
     [coachingHubPayload],
   );
+
+  /** Wins feed unread + inbound coach DM (Messages) for the planet FAB badge. */
+  const communityFabUnreadCount = useMemo(() => {
+    const coachUnread = !hasCoachingPlan && unreadCoachDm ? 1 : 0;
+    return Math.min(99, communityUnreadCount + coachUnread);
+  }, [communityUnreadCount, hasCoachingPlan, unreadCoachDm]);
+
+  const handleOpenCommunity = useCallback(() => {
+    if (communityFabExpanded) {
+      setCommunityFabExpanded(false);
+      void AsyncStorage.setItem("fitfo.communityFabSeen", "1").catch(() => undefined);
+    }
+
+    // Most important first: unread coach DM → that Messages thread.
+    if (!hasCoachingPlan && unreadCoachDm) {
+      openCoachChatThread({
+        coachId: unreadCoachDm.coachId,
+        kind: "direct",
+        coachName: unreadCoachDm.coachName,
+      });
+      return;
+    }
+
+    // Otherwise Wins (newest posts first) and clear the feed badge.
+    setPendingCommunityCoachDmId(null);
+    setCommunityInitialTab("wins");
+    setIsCommunityVisible(true);
+    setCommunityUnreadCount(0);
+    void markCommunityFeedSeen().catch(() => undefined);
+  }, [
+    communityFabExpanded,
+    hasCoachingPlan,
+    openCoachChatThread,
+    unreadCoachDm,
+  ]);
 
   const handleOpenCommunityUpgrade = useCallback(() => {
     setIsCommunityVisible(false);
@@ -11124,7 +11148,7 @@ export default function App() {
                     onPress={handleOpenCommunity}
                     showLabel={communityFabExpanded}
                     themeMode={themeMode}
-                    unreadCount={communityUnreadCount}
+                    unreadCount={communityFabUnreadCount}
                   />
                 ) : null}
                 <FitFoModal
@@ -11769,6 +11793,7 @@ export default function App() {
           accessToken={accessToken}
           completedWorkouts={completedWorkouts}
           onClose={() => setHubSubpage(null)}
+          onHopInWorkout={handleHopInFromLive}
           themeMode={themeMode}
           userId={currentUser?.id ?? null}
         />

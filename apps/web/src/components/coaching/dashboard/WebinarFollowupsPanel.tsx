@@ -104,6 +104,31 @@ export function WebinarFollowupsPanel() {
     [campaigns, selectedId],
   );
 
+  /** Interested / replied / declined first, then awaiting — newest response on top. */
+  const sortedRecipients = useMemo(() => {
+    const rank = (status: WebinarRecipient["response_status"]): number => {
+      switch (status) {
+        case "interested":
+          return 0;
+        case "replied":
+          return 1;
+        case "not_interested":
+          return 2;
+        case "awaiting_response":
+        default:
+          return 3;
+      }
+    };
+    return [...recipients].sort((a, b) => {
+      const byStatus = rank(a.response_status) - rank(b.response_status);
+      if (byStatus !== 0) return byStatus;
+      const aAt = a.responded_at || a.offer_clicked_at || "";
+      const bAt = b.responded_at || b.offer_clicked_at || "";
+      if (aAt || bAt) return bAt.localeCompare(aAt);
+      return a.client_name.localeCompare(b.client_name);
+    });
+  }, [recipients]);
+
   const handleRetry = useCallback(async () => {
     if (!selectedId) return;
     setRetrying(true);
@@ -577,7 +602,7 @@ export function WebinarFollowupsPanel() {
                   </tr>
                 </thead>
                 <tbody>
-                  {recipients.map((r) => (
+                  {sortedRecipients.map((r) => (
                     <tr key={r.id} className="border-t" style={{ borderColor: DASHBOARD.borderSubtle }}>
                       <td className="px-3 py-2">
                         <div className="flex items-center gap-2">

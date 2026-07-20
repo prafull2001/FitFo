@@ -210,8 +210,18 @@ export default function AdminPowerUsersPage() {
 
   const users = useMemo(() => {
     const list = data?.users ?? [];
-    return emailOnly ? list.filter((u) => Boolean(u.email)) : list;
-  }, [data, emailOnly]);
+    const filtered = emailOnly ? list.filter((u) => Boolean(u.email)) : list;
+    // Contacted / responded first (newest mark on top), then the rest in workout rank.
+    return [...filtered].sort((a, b) => {
+      const aDone = Boolean(contacted[a.user_id]);
+      const bDone = Boolean(contacted[b.user_id]);
+      if (aDone !== bDone) return aDone ? -1 : 1;
+      if (aDone && bDone) {
+        return (contacted[b.user_id] || "").localeCompare(contacted[a.user_id] || "");
+      }
+      return 0;
+    });
+  }, [contacted, data, emailOnly]);
 
   const massTargets = useMemo(() => {
     if (!massSkipContacted) return users;

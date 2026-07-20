@@ -20,6 +20,7 @@ import {
 } from "../components/CommunityCoachInbox";
 import { Text } from "../components/LocalizedText";
 import { UserProfileSheet } from "../components/UserProfileSheet";
+import { WorkoutLiftHistory } from "../components/WorkoutLiftHistory";
 import { useCoachingCoaches } from "../hooks/useCoachingCoaches";
 import {
   ApiError,
@@ -34,7 +35,6 @@ import {
 import { largestCoachCommunityName } from "../lib/coachDiscoverUtils";
 import {
   dedupeWinsFeedPosts,
-  formatWorkoutSummarySet,
   getCommunityFeed,
   getCommunityMe,
   trackCommunity,
@@ -441,6 +441,7 @@ export function CommunityScreen({
             style={styles.feedList}
             data={feedPosts}
             keyExtractor={(p) => p.id}
+            nestedScrollEnabled
             renderItem={renderPost}
             ListHeaderComponent={listHeader}
             contentContainerStyle={[
@@ -500,7 +501,6 @@ export function CommunityScreen({
         {viewingWorkout ? (
           <WorkoutSummaryScreen
             completedByName={viewingWorkout.completedByName}
-            initiallyShowExercises
             onBack={() => setViewingWorkout(null)}
             themeMode={themeMode}
             viewOnly
@@ -614,13 +614,6 @@ function PostCard({
     void onViewWorkout(post);
   };
 
-  const durationMin =
-    w?.duration_min != null &&
-    Number.isFinite(w.duration_min) &&
-    w.duration_min > 0 &&
-    w.duration_min <= 300
-      ? Math.round(w.duration_min)
-      : null;
   const prChip = resolvePrChip(post);
   const authorUserId = post.author.profile_id?.trim() || null;
   const canOpenProfile = Boolean(
@@ -629,13 +622,9 @@ function PostCard({
       (!viewerUserId || authorUserId !== viewerUserId),
   );
   const stats = [
-    durationMin != null
-      ? { label: "Duration", value: `${durationMin}m` }
-      : null,
     w?.volume != null
       ? { label: "Volume", value: `${w.volume.toLocaleString()} lb` }
       : null,
-    w?.streak != null ? { label: "Streak", value: String(w.streak) } : null,
   ].filter(Boolean) as { label: string; value: string }[];
 
   const workoutCardInner = w ? (
@@ -656,15 +645,39 @@ function PostCard({
         <Text style={styles.workoutTitle} numberOfLines={1}>
           {w.title ?? "Workout"}
         </Text>
-        {canStart || canView ? (
-          <View style={styles.workoutStartPill}>
-            {starting || (canView && openingWorkout) ? (
+        {canView ? (
+          <Pressable
+            accessibilityHint="Opens the workout summary"
+            accessibilityLabel={`View ${w.title ?? "workout"}`}
+            accessibilityRole="button"
+            disabled={openingWorkout}
+            hitSlop={8}
+            onPress={handleView}
+            style={({ pressed }) => [
+              styles.workoutStartPill,
+              pressed ? styles.pressed : null,
+            ]}
+          >
+            {openingWorkout ? (
               <ActivityIndicator color={theme.colors.primary} size="small" />
             ) : (
               <>
-                <Text style={styles.workoutStartLabel}>
-                  {canView ? "View" : startLabel}
-                </Text>
+                <Text style={styles.workoutStartLabel}>View</Text>
+                <Ionicons
+                  name="chevron-forward"
+                  size={12}
+                  color={theme.colors.primary}
+                />
+              </>
+            )}
+          </Pressable>
+        ) : canStart ? (
+          <View style={styles.workoutStartPill}>
+            {starting ? (
+              <ActivityIndicator color={theme.colors.primary} size="small" />
+            ) : (
+              <>
+                <Text style={styles.workoutStartLabel}>{startLabel}</Text>
                 <Ionicons
                   name="chevron-forward"
                   size={12}
@@ -719,30 +732,7 @@ function PostCard({
       ) : null}
 
       {isWinsFeed && lifts.length > 0 ? (
-        <View style={styles.workoutLifts}>
-          {lifts.map((lift, liftIndex) => {
-            const setLine = (lift.sets || [])
-              .map(formatWorkoutSummarySet)
-              .filter(Boolean)
-              .join("  ·  ");
-            return (
-              <View
-                key={`${lift.name}-${liftIndex}`}
-                style={[
-                  styles.workoutLiftRow,
-                  liftIndex > 0 ? styles.workoutLiftRowSpaced : null,
-                ]}
-              >
-                <Text style={styles.workoutLiftName} numberOfLines={2}>
-                  {lift.name}
-                </Text>
-                {setLine ? (
-                  <Text style={styles.workoutLiftSets}>{setLine}</Text>
-                ) : null}
-              </View>
-            );
-          })}
-        </View>
+        <WorkoutLiftHistory lifts={lifts} themeMode={theme.mode} />
       ) : null}
     </>
   ) : null;
@@ -803,21 +793,13 @@ function PostCard({
       ) : null}
 
       {w ? (
-        canStart || canView ? (
+        canStart ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityHint={
-              canView
-                ? "Opens the full session with every lift"
-                : "Opens this workout so you can do it"
-            }
-            accessibilityLabel={
-              canView
-                ? `View ${w.title ?? "workout"}`
-                : `${startLabel} ${w.title ?? "workout"}`
-            }
-            disabled={starting || (canView && openingWorkout)}
-            onPress={canView ? handleView : handleStart}
+            accessibilityHint="Opens this workout so you can do it"
+            accessibilityLabel={`${startLabel} ${w.title ?? "workout"}`}
+            disabled={starting}
+            onPress={handleStart}
             style={({ pressed }) => [
               styles.workoutCard,
               pressed ? styles.workoutCardPressed : null,
@@ -1424,33 +1406,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: F.semiBold,
       fontSize: 13,
       letterSpacing: -0.2,
-    },
-    workoutLifts: {
-      marginTop: 12,
-      paddingTop: 11,
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: theme.colors.borderSoft,
-      gap: 0,
-    },
-    workoutLiftRow: {
-      gap: 3,
-    },
-    workoutLiftRowSpaced: {
-      marginTop: 10,
-    },
-    workoutLiftName: {
-      color: theme.colors.textPrimary,
-      fontFamily: F.semiBold,
-      fontSize: 13.5,
-      letterSpacing: -0.2,
-    },
-    workoutLiftSets: {
-      color: theme.colors.textSecondary,
-      fontFamily: F.medium,
-      fontSize: 13,
-      lineHeight: 18,
-      fontVariant: ["tabular-nums"],
-      letterSpacing: -0.1,
     },
     // Getting started
     guideCard: {

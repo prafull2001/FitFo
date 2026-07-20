@@ -30,7 +30,19 @@ import { useChallenges } from "../hooks/useChallenges";
 import { useFriendRequests } from "../hooks/useFriendRequests";
 import { useLeaderboard } from "../hooks/useLeaderboard";
 import { useScreenTopInset, FitFoModal } from "../lib/appInsets";
-import { fetchFriendsStreakLeaderboard, fetchReferralSummary, type ReferralSummary } from "../lib/api";
+import {
+  fetchFriendsStreakLeaderboard,
+  fetchLiveWorkoutLeaderboard,
+  fetchReferralSummary,
+  type ReferralSummary,
+} from "../lib/api";
+import {
+  formatElapsedDuration,
+  formatLiveExerciseDetail,
+  interpolateLiveElapsedSeconds,
+  sortLiveLeaderboardEntries,
+} from "../lib/activeWorkoutPresence";
+import { resolveLiveHopInPreview } from "../lib/liveHopIn";
 import { resolvePublicAvatarUrl } from "../lib/avatarUrl";
 import { useFriends } from "../hooks/useFriends";
 import { F } from "../lib/fonts";
@@ -41,6 +53,9 @@ import type {
   LeaderboardMode,
   LeaderboardResponse,
   LeaderboardScope,
+  LiveHopInResponse,
+  LiveWorkoutLeaderboardEntry,
+  LiveWorkoutLeaderboardResponse,
 } from "../types";
 
 interface LeaderboardScreenProps {
@@ -49,6 +64,7 @@ interface LeaderboardScreenProps {
   completedWorkouts?: readonly CompletedWorkoutRecord[];
   onClose?: () => void;
   themeMode?: ThemeMode;
+  onHopInWorkout?: (payload: LiveHopInResponse) => void | Promise<void>;
 }
 
 const MEDAL_COLORS = ["#E8B923", "#B8BFC8", "#C4884A"] as const;
@@ -58,6 +74,7 @@ const LEADERBOARD_TOP_TIER_SIZE = 1_000;
 const LEADERBOARD_DISPLAY_LIMIT = 10;
 const LEADERBOARD_COMMUNITY_SIZE = 20_000;
 const TOTAL_USERS_POLL_MS = 15_000;
+const LIVE_BOARD_POLL_MS = 5_000;
 
 function LiveUserCountBadge({
   accessibilityLabel,
@@ -68,6 +85,7 @@ function LiveUserCountBadge({
   textLiveStyle,
   textStyle,
   value,
+  onPress,
 }: {
   accessibilityLabel: string;
   baseBackgroundColor: string;
@@ -77,6 +95,7 @@ function LiveUserCountBadge({
   textLiveStyle: TextStyle;
   textStyle: TextStyle;
   value: number;
+  onPress?: () => void;
 }) {
   const [displayValue, setDisplayValue] = useState(0);
   const [isTicking, setIsTicking] = useState(false);
@@ -167,7 +186,7 @@ function LiveUserCountBadge({
     outputRange: [baseBackgroundColor, "rgba(34, 197, 94, 0.12)"],
   });
 
-  return (
+  const chip = (
     <Animated.View
       style={[
         chipStyle,
@@ -196,6 +215,23 @@ function LiveUserCountBadge({
         {displayValue.toLocaleString()}
       </Text>
     </Animated.View>
+  );
+
+  if (!onPress) {
+    return chip;
+  }
+
+  return (
+    <Pressable
+      accessibilityHint="Shows athletes training live right now"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityRole="button"
+      hitSlop={8}
+      onPress={onPress}
+      style={({ pressed }) => [pressed ? { opacity: 0.85 } : null]}
+    >
+      {chip}
+    </Pressable>
   );
 }
 
@@ -373,25 +409,67 @@ function formatRankLabel(rank: number): string {
   return `Part of ${LEADERBOARD_COMMUNITY_SIZE.toLocaleString()}`;
 }
 
+function displayMetricValue(
+  entry: LeaderboardEntry,
+  metric: "score" | "streak",
+): number {
+  if (metric === "streak") {
+    return Math.max(0, entry.current_streak_days ?? 0);
+  }
+  return displayFitfoScore(entry);
+}
+
+function metricUnit(metric: "score" | "streak", value: number): string {
+  if (metric === "streak") {
+    return value === 1 ? "day" : "days";
+  }
+  return value === 1 ? "pt" : "pts";
+}
+
+function firstVsSecondDetail(
+  allRanked: LeaderboardEntry[],
+  metric: "score" | "streak",
+): string | null {
+  const first = entryByRank(allRanked, 1);
+  const second = entryByRank(allRanked, 2);
+  if (!first || !second) {
+    return null;
+  }
+  const firstValue = displayMetricValue(first, metric);
+  const secondValue = displayMetricValue(second, metric);
+  if (firstValue <= 0 && secondValue <= 0) {
+    return null;
+  }
+  const gap = Math.abs(firstValue - secondValue);
+  const unit = metricUnit(metric, gap);
+  if (gap <= 0) {
+    return `#1 and #2 are tied at ${firstValue.toLocaleString()} ${metricUnit(metric, firstValue)}`;
+  }
+  return `${gap.toLocaleString()} ${unit} between #1 and #2`;
+}
+
 function buildRankHeroContent(
   user: LeaderboardEntry | null,
   allRanked: LeaderboardEntry[],
   topEntries: LeaderboardEntry[],
   localWorkoutCount: number,
+  metric: "score" | "streak" = "score",
 ): {
   title: string;
   detail: string;
   score: number;
   interactive: boolean;
 } {
-  const ownScore = user ? displayFitfoScore(user) : 0;
+  const ownValue = user ? displayMetricValue(user, metric) : 0;
+  const raceDetail = firstVsSecondDetail(allRanked, metric);
+  const unit = metricUnit(metric, 2);
 
   if (user && isTopTierRank(user.rank)) {
-    const headline = competitiveHeadline(user, allRanked);
+    const headline = competitiveHeadline(user, allRanked, metric);
     return {
       title: formatRankLabel(user.rank),
       detail: headline.detail,
-      score: ownScore,
+      score: ownValue,
       interactive: true,
     };
   }
@@ -400,14 +478,16 @@ function buildRankHeroContent(
     const spotsOutside = user.rank - LEADERBOARD_TOP_TIER_SIZE;
     const leader = entryByRank(allRanked, 1);
     const gapToLeader =
-      leader != null ? Math.max(0, displayFitfoScore(leader) - ownScore) : 0;
+      leader != null
+        ? Math.max(0, displayMetricValue(leader, metric) - ownValue)
+        : 0;
     return {
       title: `Rank #${user.rank.toLocaleString()}`,
       detail:
         gapToLeader > 0
-          ? `${spotsOutside.toLocaleString()} spots outside the top 1,000 · ${gapToLeader.toLocaleString()} pts behind #1`
+          ? `${spotsOutside.toLocaleString()} spots outside the top 1,000 · ${gapToLeader.toLocaleString()} ${metricUnit(metric, gapToLeader)} behind #1`
           : `${spotsOutside.toLocaleString()} spots outside the top 1,000`,
-      score: ownScore,
+      score: ownValue,
       interactive: true,
     };
   }
@@ -418,28 +498,37 @@ function buildRankHeroContent(
   if (workoutCount <= 0) {
     return {
       title: "Outside the top 1,000",
-      detail: "Finish your first workout to start climbing.",
+      detail: raceDetail ?? "Finish your first workout to start climbing.",
       score: 0,
       interactive: Boolean(user),
     };
   }
 
-  if (ownScore <= 0) {
+  if (ownValue <= 0) {
     return {
       title: "Outside the top 1,000",
-      detail: "Hit your weekly plan to earn FitFo Score and break in.",
+      detail:
+        raceDetail ??
+        (metric === "streak"
+          ? "Log workouts on back-to-back days to start a streak."
+          : "Hit your weekly plan to earn FitFo Score and break in."),
       score: 0,
       interactive: Boolean(user),
     };
   }
 
-  const floorScore = Math.max(1, weakestTopTen ? displayFitfoScore(weakestTopTen) : 1);
-  const scoreGap = Math.max(1, floorScore - ownScore + 1);
+  const floorValue = Math.max(
+    1,
+    weakestTopTen ? displayMetricValue(weakestTopTen, metric) : 1,
+  );
+  const valueGap = Math.max(1, floorValue - ownValue + 1);
 
   return {
     title: "Outside the top 1,000",
-    detail: `${scoreGap.toLocaleString()} pts to go · you're at ${ownScore.toLocaleString()}`,
-    score: ownScore,
+    detail: raceDetail
+      ? `${raceDetail} · ${valueGap.toLocaleString()} ${metricUnit(metric, valueGap)} to break in`
+      : `${valueGap.toLocaleString()} ${unit} to go · you're at ${ownValue.toLocaleString()}`,
+    score: ownValue,
     interactive: Boolean(user),
   };
 }
@@ -510,49 +599,65 @@ function buildFriendsRankHeroContent(
 function competitiveHeadline(
   user: LeaderboardEntry,
   allRanked: LeaderboardEntry[],
+  metric: "score" | "streak" = "score",
 ): { title: string; detail: string } {
-  const score = displayFitfoScore(user);
-  if (score <= 0) {
+  const value = displayMetricValue(user, metric);
+  if (value <= 0) {
     return {
       title: formatRankLabel(user.rank),
-      detail: "Hit your weekly plan to earn FitFo Score.",
+      detail:
+        metric === "streak"
+          ? "Log workouts on back-to-back days to start a streak."
+          : "Hit your weekly plan to earn FitFo Score.",
     };
   }
 
   if (user.rank === 1) {
     const challenger = entryByRank(allRanked, 2);
-    if (!challenger || displayFitfoScore(challenger) <= 0) {
+    if (!challenger || displayMetricValue(challenger, metric) <= 0) {
       return {
         title: formatRankLabel(user.rank),
-        detail: "Keep hitting your plan to hold #1.",
+        detail:
+          metric === "streak"
+            ? "Keep showing up to hold #1."
+            : "Keep hitting your plan to hold #1.",
       };
     }
-    const cushion = score - displayFitfoScore(challenger);
+    const cushion = value - displayMetricValue(challenger, metric);
     if (cushion <= 0) {
       return {
         title: `${formatRankLabel(user.rank)} — tied with ${displayName(challenger)}`,
-        detail: "Outscore them to keep #1.",
+        detail:
+          metric === "streak"
+            ? "Outstreak them to keep #1."
+            : "Outscore them to keep #1.",
       };
     }
     return {
       title: formatRankLabel(user.rank),
-      detail: `${cushion.toLocaleString()} pts ahead of ${displayName(challenger)}.`,
+      detail: `${cushion.toLocaleString()} ${metricUnit(metric, cushion)} ahead of ${displayName(challenger)}.`,
     };
   }
 
   const leader = entryByRank(allRanked, 1);
   const above = entryByRank(allRanked, user.rank - 1);
   const gapToAbove =
-    above != null ? Math.max(0, displayFitfoScore(above) - score) : 0;
+    above != null
+      ? Math.max(0, displayMetricValue(above, metric) - value)
+      : 0;
   const gapToLeader =
-    leader != null ? Math.max(0, displayFitfoScore(leader) - score) : 0;
+    leader != null
+      ? Math.max(0, displayMetricValue(leader, metric) - value)
+      : 0;
 
   if (gapToAbove === 0 && above) {
     return {
       title: `${formatRankLabel(user.rank)} — tied with ${displayName(above)}`,
       detail: isTopTierRank(user.rank)
-        ? "Hit your plan this week to break the tie."
-        : `We only rank the top ${LEADERBOARD_TOP_TIER_SIZE.toLocaleString()} scores. Climb in to get a rank.`,
+        ? metric === "streak"
+          ? "Keep the streak alive to break the tie."
+          : "Hit your plan this week to break the tie."
+        : `We only rank the top ${LEADERBOARD_TOP_TIER_SIZE.toLocaleString()}. Climb in to get a rank.`,
     };
   }
 
@@ -560,8 +665,8 @@ function competitiveHeadline(
     return {
       title: formatRankLabel(user.rank),
       detail: isTopTierRank(user.rank)
-        ? `${gapToAbove.toLocaleString()} pts behind ${displayName(above)}.`
-        : `${gapToLeader.toLocaleString()} pts behind the leader. Only the top ${LEADERBOARD_TOP_TIER_SIZE.toLocaleString()} scores are ranked.`,
+        ? `${gapToAbove.toLocaleString()} ${metricUnit(metric, gapToAbove)} behind ${displayName(above)}.`
+        : `${gapToLeader.toLocaleString()} ${metricUnit(metric, gapToLeader)} behind the leader. Only the top ${LEADERBOARD_TOP_TIER_SIZE.toLocaleString()} are ranked.`,
     };
   }
 
@@ -569,16 +674,18 @@ function competitiveHeadline(
     return {
       title: formatRankLabel(user.rank),
       detail: isTopTierRank(user.rank)
-        ? `${gapToLeader.toLocaleString()} pts behind the leader.`
-        : `${gapToLeader.toLocaleString()} pts behind the leader. Only the top ${LEADERBOARD_TOP_TIER_SIZE.toLocaleString()} scores are ranked.`,
+        ? `${gapToLeader.toLocaleString()} ${metricUnit(metric, gapToLeader)} behind the leader.`
+        : `${gapToLeader.toLocaleString()} ${metricUnit(metric, gapToLeader)} behind the leader. Only the top ${LEADERBOARD_TOP_TIER_SIZE.toLocaleString()} are ranked.`,
     };
   }
 
   return {
     title: formatRankLabel(user.rank),
     detail: isTopTierRank(user.rank)
-      ? "Rest days count — hit your weekly target to keep scoring."
-      : `We only rank the top ${LEADERBOARD_TOP_TIER_SIZE.toLocaleString()} scores. Keep training to break in.`,
+      ? metric === "streak"
+        ? "Keep showing up — consistency is the win."
+        : "Rest days count — hit your weekly target to keep scoring."
+      : `We only rank the top ${LEADERBOARD_TOP_TIER_SIZE.toLocaleString()}. Keep training to break in.`,
   };
 }
 
@@ -997,6 +1104,309 @@ function LeaderboardRow({
   );
 }
 
+function liveDetailLine(
+  entry: LiveWorkoutLeaderboardEntry,
+  elapsedSeconds?: number,
+): string {
+  const elapsed = formatElapsedDuration(elapsedSeconds ?? entry.elapsed_seconds ?? 0);
+  const exerciseDetail = formatLiveExerciseDetail(entry);
+  const title = entry.workout_title?.trim();
+  const genericTitle =
+    !title || title.toLowerCase() === "workout" || title.toLowerCase() === "training";
+  if (exerciseDetail) {
+    return [exerciseDetail, elapsed].filter(Boolean).join(" · ");
+  }
+  if (genericTitle) {
+    return elapsed;
+  }
+  return [title, elapsed].filter(Boolean).join(" · ");
+}
+
+function LiveLeaderboardRow({
+  entry,
+  onPress,
+  showDivider,
+  variant = "default",
+  elapsedSeconds,
+  theme,
+  styles,
+}: {
+  entry: LiveWorkoutLeaderboardEntry;
+  onPress: (entry: LiveWorkoutLeaderboardEntry) => void;
+  showDivider: boolean;
+  variant?: "default" | "friend";
+  elapsedSeconds?: number;
+  theme: ReturnType<typeof getTheme>;
+  styles: ReturnType<typeof createStyles>;
+}) {
+  const totalSets = entry.total_set_count ?? 0;
+  const doneSets = entry.completed_set_count ?? 0;
+  const progress = totalSets > 0 ? doneSets / totalSets : 0;
+
+  return (
+    <Pressable
+      accessibilityHint="View live workout details"
+      accessibilityRole="button"
+      onPress={() => onPress(entry)}
+      style={({ pressed }) => [
+        styles.row,
+        showDivider ? styles.rowDivider : null,
+        entry.is_current_user ? styles.rowCurrentUser : null,
+        pressed ? styles.pressed : null,
+      ]}
+    >
+      {variant === "friend" ? (
+        <View style={styles.rowFriendRank}>
+          <Ionicons
+            color={theme.colors.textMuted}
+            name="people-outline"
+            size={15}
+          />
+        </View>
+      ) : (
+        <Text numberOfLines={1} style={styles.rowRank} translate={false}>
+          {entry.rank}
+        </Text>
+      )}
+      <Avatar entry={entry} size={40} theme={theme} />
+      <View style={styles.rowInfo}>
+        <Text numberOfLines={1} style={styles.rowName} translate={false}>
+          {compactDisplayName(entry)}
+          {entry.is_current_user ? " · You" : ""}
+        </Text>
+        <Text numberOfLines={1} style={styles.rowDetail} translate={false}>
+          {liveDetailLine(entry, elapsedSeconds)}
+        </Text>
+        {totalSets > 0 ? (
+          <View style={styles.liveProgressTrack}>
+            <View
+              style={[
+                styles.liveProgressFill,
+                { width: `${Math.max(0, Math.min(progress, 1)) * 100}%` },
+              ]}
+            />
+          </View>
+        ) : null}
+      </View>
+      <LiveBadge paused={entry.is_paused} />
+      <Ionicons
+        color={theme.mode === "dark" ? "rgba(255, 255, 255, 0.52)" : theme.colors.textMuted}
+        name="chevron-forward"
+        size={16}
+      />
+    </Pressable>
+  );
+}
+
+function LiveUserSheet({
+  entry,
+  onClose,
+  theme,
+  accent,
+  accessToken,
+  viewerUserId = null,
+  onFriendMutated,
+  onOpenProfile,
+  onChallengePress,
+  onHopInWorkout,
+  elapsedSeconds,
+}: {
+  entry: LiveWorkoutLeaderboardEntry | null;
+  onClose: () => void;
+  theme: ReturnType<typeof getTheme>;
+  accent: string;
+  accessToken?: string | null;
+  viewerUserId?: string | null;
+  onFriendMutated?: () => void;
+  onOpenProfile?: (entry: LiveWorkoutLeaderboardEntry) => void;
+  onChallengePress?: (entry: LiveWorkoutLeaderboardEntry) => void;
+  onHopInWorkout?: (payload: LiveHopInResponse) => void | Promise<void>;
+  elapsedSeconds?: number;
+}) {
+  const styles = createStyles(theme);
+  const visible = entry != null;
+  const showFriendActions = Boolean(entry && !entry.is_current_user && accessToken);
+  const canOpenProfile = Boolean(entry && !entry.is_current_user && onOpenProfile);
+  const [hopInBusy, setHopInBusy] = useState(false);
+  const [hopInError, setHopInError] = useState<string | null>(null);
+  const exerciseDetail = entry ? formatLiveExerciseDetail(entry) : null;
+
+  const handleHopIn = async () => {
+    if (!entry || !accessToken || !onHopInWorkout) {
+      return;
+    }
+    setHopInBusy(true);
+    setHopInError(null);
+    try {
+      const preview = await resolveLiveHopInPreview(
+        accessToken,
+        entry.user_id,
+        entry.workout_title,
+      );
+      if (!preview.can_hop_in || !preview.workout_plan) {
+        setHopInError("We couldn't match their workout yet. Try again in a moment.");
+        return;
+      }
+      await onHopInWorkout(preview);
+      onClose();
+    } catch (error) {
+      setHopInError(
+        error instanceof Error ? error.message : "Unable to hop in right now.",
+      );
+    } finally {
+      setHopInBusy(false);
+    }
+  };
+
+  return (
+    <FitFoModal
+      animationType="slide"
+      onRequestClose={onClose}
+      transparent
+      visible={visible}
+    >
+      <View style={styles.sheetBackdrop}>
+        <Pressable
+          accessibilityLabel="Close profile"
+          onPress={onClose}
+          style={StyleSheet.absoluteFill}
+        />
+        {entry ? (
+          <View style={styles.sheetCard}>
+            <View style={styles.sheetHandle} />
+            <View style={styles.sheetHeader}>
+              <Pressable
+                accessibilityLabel="View full profile"
+                accessibilityRole="button"
+                disabled={!canOpenProfile}
+                onPress={() => onOpenProfile?.(entry)}
+                style={({ pressed }) => [
+                  styles.sheetHeaderMain,
+                  pressed && canOpenProfile ? styles.pressed : null,
+                ]}
+              >
+                <Avatar entry={entry} size={56} theme={theme} />
+                <View style={styles.sheetHeaderInfo}>
+                  <View style={styles.rowTitleLine}>
+                    <Text numberOfLines={1} style={styles.sheetName} translate={false}>
+                      {displayName(entry)}
+                      {entry.is_current_user ? " · You" : ""}
+                    </Text>
+                    <LiveBadge paused={entry.is_paused} />
+                  </View>
+                  <Text numberOfLines={1} style={styles.sheetRank} translate={false}>
+                    Rank #{entry.rank} ·{" "}
+                    {formatElapsedDuration(elapsedSeconds ?? entry.elapsed_seconds ?? 0)} in session
+                  </Text>
+                </View>
+                {canOpenProfile ? (
+                  <Ionicons
+                    color={theme.colors.textMuted}
+                    name="chevron-forward"
+                    size={16}
+                  />
+                ) : null}
+              </Pressable>
+              <Pressable
+                accessibilityLabel="Close"
+                accessibilityRole="button"
+                hitSlop={8}
+                onPress={onClose}
+                style={({ pressed }) => [
+                  styles.sheetCloseButton,
+                  pressed ? styles.pressed : null,
+                ]}
+              >
+                <Ionicons
+                  color={theme.colors.textSecondary}
+                  name="close"
+                  size={20}
+                />
+              </Pressable>
+            </View>
+
+            {showFriendActions ? (
+              <FriendActionButtons
+                accessToken={accessToken ?? null}
+                accentColor={accent}
+                onChallengePress={
+                  onChallengePress && entry
+                    ? () => onChallengePress(entry)
+                    : undefined
+                }
+                onMutated={onFriendMutated}
+                theme={theme}
+                userId={entry.user_id}
+                viewerUserId={viewerUserId}
+              />
+            ) : null}
+
+            <View style={styles.sheetSection}>
+              <Text style={styles.sheetSectionTitle}>Workout in progress</Text>
+              <View style={styles.lastWorkoutCard}>
+                <View style={styles.lastWorkoutIconWrap}>
+                  <Ionicons color={accent} name="barbell-outline" size={18} />
+                </View>
+                <View style={styles.lastWorkoutInfo}>
+                  <Text numberOfLines={2} style={styles.lastWorkoutTitle} translate={false}>
+                    {entry.workout_title}
+                  </Text>
+                  <Text style={styles.lastWorkoutMeta} translate={false}>
+                    Started {formatCompletedAt(entry.started_at)}
+                  </Text>
+                  {(entry.total_set_count ?? 0) > 0 ? (
+                    <Text style={styles.lastWorkoutMeta} translate={false}>
+                      {entry.completed_set_count ?? 0}/{entry.total_set_count} sets
+                      complete
+                    </Text>
+                  ) : null}
+                  {(entry.exercise_count ?? 0) > 0 ? (
+                    <Text style={styles.lastWorkoutMeta} translate={false}>
+                      {entry.exercise_count} exercise
+                      {entry.exercise_count === 1 ? "" : "s"}
+                    </Text>
+                  ) : null}
+                  {exerciseDetail ? (
+                    <Text style={styles.lastWorkoutMeta} translate={false}>
+                      Now: {exerciseDetail}
+                    </Text>
+                  ) : null}
+                </View>
+              </View>
+              {!entry.is_current_user && accessToken && onHopInWorkout ? (
+                <>
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={hopInBusy}
+                    onPress={() => void handleHopIn()}
+                    style={({ pressed }) => [
+                      styles.hopInButton,
+                      pressed ? styles.pressed : null,
+                      hopInBusy ? styles.pressed : null,
+                    ]}
+                  >
+                    <Ionicons color="#FFFFFF" name="flash-outline" size={16} />
+                    <Text style={styles.hopInButtonText}>
+                      {hopInBusy ? "Loading workout..." : "Hop in"}
+                    </Text>
+                  </Pressable>
+                  {hopInError ? (
+                    <Text style={styles.hopInMeta}>{hopInError}</Text>
+                  ) : (
+                    <Text style={styles.hopInMeta}>
+                      Start the same workout they're doing right now.
+                    </Text>
+                  )}
+                </>
+              ) : null}
+            </View>
+          </View>
+        ) : null}
+      </View>
+    </FitFoModal>
+  );
+}
+
 function LeaderboardUserSheet({
   entry,
   onClose,
@@ -1168,6 +1578,7 @@ export function LeaderboardScreen({
   completedWorkouts = [],
   onClose,
   themeMode = "dark",
+  onHopInWorkout,
 }: LeaderboardScreenProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
@@ -1192,7 +1603,15 @@ export function LeaderboardScreen({
   const [friendHubVisible, setFriendHubVisible] = useState(false);
   const [friendHubBusy, setFriendHubBusy] = useState(false);
   const [selectedEntry, setSelectedEntry] = useState<LeaderboardEntry | null>(null);
-  const { friends, removeFriendEntry, refresh: refreshFriends } =
+  const [liveOpen, setLiveOpen] = useState(false);
+  const [liveBoard, setLiveBoard] = useState<LiveWorkoutLeaderboardResponse | null>(null);
+  const [liveLoading, setLiveLoading] = useState(false);
+  const [liveError, setLiveError] = useState<string | null>(null);
+  const [selectedLiveEntry, setSelectedLiveEntry] =
+    useState<LiveWorkoutLeaderboardEntry | null>(null);
+  const [liveFetchedAtMs, setLiveFetchedAtMs] = useState(() => Date.now());
+  const [, setLiveTick] = useState(0);
+  const { friendIds, friends, removeFriendEntry, refresh: refreshFriends } =
     useFriends(accessToken);
   const {
     incoming,
@@ -1261,18 +1680,38 @@ export function LeaderboardScreen({
             allRanked,
             topEntries,
             completedWorkouts.length,
+            rankedMetric,
           ),
     [
       allRanked,
       completedWorkouts.length,
       currentUser,
+      rankedMetric,
       scope,
       topEntries,
     ],
   );
   const totalUsers = Math.max(0, rankedBoard?.total_users ?? 0);
   const headerBadgeValue = totalUsers;
-  const headerBadgeAccessibilityLabel = `${totalUsers.toLocaleString()} total users`;
+  const headerBadgeAccessibilityLabel = `${totalUsers.toLocaleString()} total users. Tap to see who's training live.`;
+
+  const liveEntries = liveBoard?.entries ?? [];
+  const liveFriendEntries = useMemo(
+    () => liveEntries.filter((entry) => friendIds.has(entry.user_id)),
+    [friendIds, liveEntries],
+  );
+  const liveFriendIds = useMemo(
+    () => new Set(liveFriendEntries.map((entry) => entry.user_id)),
+    [liveFriendEntries],
+  );
+  const liveGlobalEntries = useMemo(
+    () =>
+      liveFriendEntries.length > 0
+        ? liveEntries.filter((entry) => !liveFriendIds.has(entry.user_id))
+        : liveEntries,
+    [liveEntries, liveFriendEntries.length, liveFriendIds],
+  );
+  const pinnedLiveUser = liveBoard?.current_user_entry ?? null;
 
   const podiumOrder = useMemo(
     () => (showPodium ? [podium[1], podium[0], podium[2]] : []),
@@ -1400,6 +1839,60 @@ export function LeaderboardScreen({
     return () => clearInterval(intervalId);
   }, [refresh]);
 
+  const loadLiveBoard = useCallback(async (opts?: { showSpinner?: boolean }) => {
+    if (!accessToken) {
+      setLiveBoard(null);
+      setLiveError(null);
+      setLiveLoading(false);
+      return;
+    }
+    if (opts?.showSpinner) {
+      setLiveLoading(true);
+    }
+    setLiveError(null);
+    try {
+      const result = await fetchLiveWorkoutLeaderboard(accessToken, { limit: 1000 });
+      setLiveBoard({
+        ...result,
+        entries: sortLiveLeaderboardEntries(result.entries ?? []),
+      });
+      setLiveFetchedAtMs(Date.now());
+    } catch (err) {
+      setLiveError(
+        err instanceof Error ? err.message : "Failed to load live workouts.",
+      );
+    } finally {
+      setLiveLoading(false);
+    }
+  }, [accessToken]);
+
+  useEffect(() => {
+    if (!liveOpen) {
+      return;
+    }
+    void loadLiveBoard({ showSpinner: true });
+    const intervalId = setInterval(() => {
+      void loadLiveBoard();
+    }, LIVE_BOARD_POLL_MS);
+    return () => clearInterval(intervalId);
+  }, [liveOpen, loadLiveBoard]);
+
+  useEffect(() => {
+    if (!liveOpen) {
+      return;
+    }
+    const intervalId = setInterval(() => {
+      setLiveTick((value) => value + 1);
+    }, 1_000);
+    return () => clearInterval(intervalId);
+  }, [liveOpen]);
+
+  const resolveLiveElapsed = useCallback(
+    (entry: LiveWorkoutLeaderboardEntry) =>
+      interpolateLiveElapsedSeconds(entry, liveFetchedAtMs),
+    [liveFetchedAtMs],
+  );
+
   return (
     <View style={[styles.container, { paddingTop: topInset }]}>
       <View {...(sheetDrag?.panHandlers ?? {})} style={styles.sheetDragZone}>
@@ -1460,6 +1953,7 @@ export function LeaderboardScreen({
                 }
                 chipStyle={styles.headerStatChip}
                 liveColor={LIVE_COLOR}
+                onPress={() => setLiveOpen(true)}
                 textLiveStyle={styles.headerStatTextLive}
                 textStyle={styles.headerStatText}
                 value={headerBadgeValue}
@@ -1810,6 +2304,182 @@ export function LeaderboardScreen({
           accessToken
             ? (entry) => {
                 setSelectedEntry(null);
+                setProfileUserId(entry.user_id);
+              }
+            : undefined
+        }
+        theme={theme}
+        viewerUserId={userId}
+      />
+      <FitFoModal
+        animationType="slide"
+        onRequestClose={() => {
+          setSelectedLiveEntry(null);
+          setLiveOpen(false);
+        }}
+        transparent
+        visible={liveOpen}
+      >
+        <View style={styles.sheetBackdrop}>
+          <Pressable
+            accessibilityLabel="Close live board"
+            onPress={() => {
+              setSelectedLiveEntry(null);
+              setLiveOpen(false);
+            }}
+            style={StyleSheet.absoluteFill}
+          />
+          <View style={[styles.sheetCard, styles.liveBoardSheet]}>
+            <View style={styles.sheetHandle} />
+            <View style={styles.liveBoardHeader}>
+              <View style={styles.liveBoardTitleRow}>
+                <View style={[styles.liveBoardDot, { backgroundColor: LIVE_COLOR }]} />
+                <Text style={styles.sheetName}>Live now</Text>
+              </View>
+              <Pressable
+                accessibilityLabel="Close"
+                accessibilityRole="button"
+                hitSlop={8}
+                onPress={() => {
+                  setSelectedLiveEntry(null);
+                  setLiveOpen(false);
+                }}
+                style={({ pressed }) => [
+                  styles.sheetCloseButton,
+                  pressed ? styles.pressed : null,
+                ]}
+              >
+                <Ionicons
+                  color={theme.colors.textSecondary}
+                  name="close"
+                  size={20}
+                />
+              </Pressable>
+            </View>
+            <Text style={styles.liveBoardSubtitle} translate={false}>
+              {liveEntries.length > 0
+                ? `${liveEntries.length.toLocaleString()} training right now`
+                : "Athletes mid-workout"}
+            </Text>
+            {liveLoading && liveBoard == null ? (
+              <View style={styles.stateWrap}>
+                <ActivityIndicator color={accent} />
+              </View>
+            ) : liveError ? (
+              <View style={styles.stateWrap}>
+                <Text style={styles.stateText} translate={false}>
+                  {liveError}
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    void loadLiveBoard({ showSpinner: true });
+                  }}
+                  style={({ pressed }) => [
+                    styles.retryButton,
+                    pressed ? styles.pressed : null,
+                  ]}
+                >
+                  <Text style={styles.retryLabel}>Try again</Text>
+                </Pressable>
+              </View>
+            ) : liveEntries.length === 0 ? (
+              <View style={styles.stateWrap}>
+                <Text style={styles.stateText}>
+                  No one is working out right now. Start a session to show up here.
+                </Text>
+              </View>
+            ) : (
+              <ScrollView
+                contentContainerStyle={styles.liveBoardScroll}
+                showsVerticalScrollIndicator={false}
+              >
+                <View style={styles.listCard}>
+                  {liveFriendEntries.length > 0 ? (
+                    <>
+                      <View style={styles.liveSectionHeader}>
+                        <Text style={styles.liveSectionLabel}>
+                          Friends training now
+                        </Text>
+                      </View>
+                      {liveFriendEntries.map((entry, index) => (
+                        <LiveLeaderboardRow
+                          key={`friend-${entry.user_id}`}
+                          entry={entry}
+                          elapsedSeconds={resolveLiveElapsed(entry)}
+                          onPress={setSelectedLiveEntry}
+                          showDivider={index > 0}
+                          styles={styles}
+                          theme={theme}
+                          variant="friend"
+                        />
+                      ))}
+                      {liveGlobalEntries.length > 0 ? (
+                        <View style={styles.liveSectionDivider} />
+                      ) : null}
+                    </>
+                  ) : null}
+                  {liveGlobalEntries.length > 0 ? (
+                    <>
+                      {liveFriendEntries.length > 0 ? (
+                        <View style={styles.liveSectionHeader}>
+                          <Text style={styles.liveSectionLabel}>Everyone live</Text>
+                        </View>
+                      ) : null}
+                      {liveGlobalEntries.map((entry, index) => (
+                        <LiveLeaderboardRow
+                          key={entry.user_id}
+                          entry={entry}
+                          elapsedSeconds={resolveLiveElapsed(entry)}
+                          onPress={setSelectedLiveEntry}
+                          showDivider={index > 0}
+                          styles={styles}
+                          theme={theme}
+                        />
+                      ))}
+                    </>
+                  ) : null}
+                </View>
+                {pinnedLiveUser &&
+                !liveEntries.some((entry) => entry.user_id === pinnedLiveUser.user_id) ? (
+                  <View style={styles.pinnedSection}>
+                    <Text style={styles.pinnedLabel}>Your live workout</Text>
+                    <View style={styles.listCard}>
+                      <LiveLeaderboardRow
+                        entry={pinnedLiveUser}
+                        elapsedSeconds={resolveLiveElapsed(pinnedLiveUser)}
+                        onPress={setSelectedLiveEntry}
+                        showDivider={false}
+                        styles={styles}
+                        theme={theme}
+                      />
+                    </View>
+                  </View>
+                ) : null}
+                <Text style={styles.footNote}>
+                  Live athletes send a heartbeat while mid-workout.
+                </Text>
+              </ScrollView>
+            )}
+          </View>
+        </View>
+      </FitFoModal>
+      <LiveUserSheet
+        accent={accent}
+        accessToken={accessToken}
+        entry={selectedLiveEntry}
+        elapsedSeconds={
+          selectedLiveEntry ? resolveLiveElapsed(selectedLiveEntry) : undefined
+        }
+        onChallengePress={accessToken ? (entry) => openChallengeForFriend(entry.user_id) : undefined}
+        onFriendMutated={handleFriendMutated}
+        onHopInWorkout={onHopInWorkout}
+        onClose={() => setSelectedLiveEntry(null)}
+        onOpenProfile={
+          accessToken
+            ? (entry) => {
+                setSelectedLiveEntry(null);
+                setLiveOpen(false);
                 setProfileUserId(entry.user_id);
               }
             : undefined
@@ -2285,6 +2955,36 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       borderTopColor: theme.colors.borderSoft,
       borderTopWidth: StyleSheet.hairlineWidth,
     },
+    liveBoardSheet: {
+      maxHeight: "88%",
+      minHeight: "52%",
+    },
+    liveBoardHeader: {
+      alignItems: "center",
+      flexDirection: "row",
+      justifyContent: "space-between",
+      marginBottom: 4,
+    },
+    liveBoardTitleRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 8,
+    },
+    liveBoardDot: {
+      borderRadius: 999,
+      height: 8,
+      width: 8,
+    },
+    liveBoardSubtitle: {
+      color: theme.colors.textMuted,
+      fontFamily: F.sans,
+      fontSize: 13,
+      marginBottom: 14,
+    },
+    liveBoardScroll: {
+      paddingBottom: 12,
+    },
+
     footNote: {
       color: theme.colors.textMuted,
       fontFamily: F.regular,
