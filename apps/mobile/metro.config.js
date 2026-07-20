@@ -41,4 +41,51 @@ config.resolver.extraNodeModules = {
   ...mapHoistedScopePackages("@react-native"),
 };
 
+const hoistedReactNativePackages = mapHoistedScopePackages("@react-native");
+const brokenNestedPrefix = path.join(
+  monorepoNodeModules,
+  "react-native",
+  "node_modules",
+  "@react-native",
+);
+
+config.resolver.resolveRequest = (context, moduleName, platform) => {
+  if (moduleName.startsWith("@react-native/")) {
+    const segments = moduleName.split("/");
+    const packageName = `${segments[0]}/${segments[1]}`;
+    const packageDir = hoistedReactNativePackages[packageName];
+    if (packageDir) {
+      const subpath = segments.slice(2).join("/");
+      const candidates = subpath
+        ? [path.join(packageDir, subpath)]
+        : [
+            path.join(packageDir, "index.js"),
+            path.join(packageDir, "index.ts"),
+            path.join(packageDir, "index.tsx"),
+          ];
+      for (const candidate of candidates) {
+        if (fs.existsSync(candidate)) {
+          return { type: "sourceFile", filePath: candidate };
+        }
+      }
+    }
+  }
+
+  const resolution = context.resolveRequest(context, moduleName, platform);
+  const filePath = resolution?.filePath;
+  if (
+    typeof filePath === "string" &&
+    filePath.includes(brokenNestedPrefix) &&
+    !fs.existsSync(filePath)
+  ) {
+    const relative = path.relative(brokenNestedPrefix, filePath);
+    const fixed = path.join(monorepoNodeModules, "@react-native", relative);
+    if (fs.existsSync(fixed)) {
+      return { ...resolution, filePath: fixed };
+    }
+  }
+
+  return resolution;
+};
+
 module.exports = config;

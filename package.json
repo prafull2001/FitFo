@@ -5,6 +5,7 @@
   "main": "index.ts",
   "packageManager": "pnpm@10.33.0",
   "scripts": {
+    "postinstall": "node apps/mobile/scripts/fix-pnpm-hoisted-deps.js",
     "mobile:start": "pnpm --dir apps/mobile start",
     "mobile:android": "pnpm --dir apps/mobile android",
     "mobile:ios": "pnpm --dir apps/mobile ios",
