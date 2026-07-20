@@ -10,7 +10,8 @@ export type DashboardView =
   | "growth"
   | "materials"
   | "payouts"
-  | "profile";
+  | "profile"
+  | "landing";
 
 const LEGACY: Record<string, DashboardView> = {
   overview: "today",
@@ -35,6 +36,9 @@ const LEGACY: Record<string, DashboardView> = {
   billing: "payouts",
   settings: "profile",
   profile: "profile",
+  landing: "landing",
+  "landing-page": "landing",
+  storefront: "landing",
 };
 
 /**

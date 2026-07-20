@@ -114,6 +114,8 @@ export interface ProfilePanelProps {
   stats?: CohortStats;
   onSaved: (updated: CoachProfile) => void;
   communityCoach?: DuoPanelCoach | null;
+  /** Open the full landing editor page (preview + offer). */
+  onOpenLanding?: () => void;
 }
 
 function applyCreatorFallbacks(
@@ -181,6 +183,8 @@ function SettingsRow({
   expanded,
   onToggle,
   children,
+  /** When true, children render in a modal instead of expanding inline. */
+  modal = false,
 }: {
   icon: LucideIcon;
   label: string;
@@ -188,53 +192,123 @@ function SettingsRow({
   expanded: boolean;
   onToggle: () => void;
   children?: ReactNode;
+  modal?: boolean;
 }) {
   return (
-    <div
-      className="overflow-hidden rounded-md border"
-      style={{
-        borderColor: PROFILE_SURFACE.border,
-        background: PROFILE_SURFACE.bg,
-      }}
-    >
-      <button
-        type="button"
-        onClick={onToggle}
-        className="flex w-full items-center justify-between gap-4 px-4 py-4 text-left transition hover:bg-white/2"
+    <>
+      <div
+        className="overflow-hidden rounded-md border"
+        style={{
+          borderColor: expanded ? DASHBOARD.blue : PROFILE_SURFACE.border,
+          background: PROFILE_SURFACE.bg,
+        }}
       >
-        <div className="flex min-w-0 items-center gap-3.5">
-          <Icon
-            size={18}
-            className="shrink-0"
-            style={{ color: PROFILE_SURFACE.icon }}
-          />
-          <div className="min-w-0">
-            <p className="text-[15px] font-bold leading-tight" style={{ color: DASHBOARD.text }}>
-              {label}
-            </p>
-            <p
-              className="mt-1 truncate text-[13px] leading-snug"
-              style={{ color: expanded ? DASHBOARD.textSecondary : DASHBOARD.textMuted }}
-            >
-              {expanded ? "Editing…" : value}
-            </p>
-          </div>
-        </div>
-        <span
-          className="shrink-0 text-[13px] font-bold"
-          style={{ color: DASHBOARD.textSecondary }}
+        <button
+          type="button"
+          onClick={onToggle}
+          className="flex w-full items-center justify-between gap-4 px-4 py-4 text-left transition hover:bg-white/2"
         >
-          {expanded ? "Close" : "Edit"}
-        </span>
-      </button>
-      {expanded && children ? (
+          <div className="flex min-w-0 items-center gap-3.5">
+            <Icon
+              size={18}
+              className="shrink-0"
+              style={{ color: PROFILE_SURFACE.icon }}
+            />
+            <div className="min-w-0">
+              <p className="text-[15px] font-bold leading-tight" style={{ color: DASHBOARD.text }}>
+                {label}
+              </p>
+              <p
+                className="mt-1 truncate text-[13px] leading-snug"
+                style={{ color: expanded ? DASHBOARD.textSecondary : DASHBOARD.textMuted }}
+              >
+                {expanded ? "Editing…" : value}
+              </p>
+            </div>
+          </div>
+          <span
+            className="shrink-0 text-[13px] font-bold"
+            style={{ color: DASHBOARD.textSecondary }}
+          >
+            {expanded ? "Close" : "Edit"}
+          </span>
+        </button>
+        {!modal && expanded && children ? (
+          <div
+            className="border-t px-4 py-5"
+            style={{ borderColor: PROFILE_SURFACE.border }}
+          >
+            {children}
+          </div>
+        ) : null}
+      </div>
+      {modal && expanded && children ? (
+        <SettingsModal title={label} onClose={onToggle}>
+          {children}
+        </SettingsModal>
+      ) : null}
+    </>
+  );
+}
+
+function SettingsModal({
+  title,
+  onClose,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prev;
+    };
+  }, [onClose]);
+
+  return (
+    <div
+      className="fixed inset-0 z-[80] flex items-end justify-center p-0 sm:items-center sm:p-6"
+      style={{ background: "rgba(0,0,0,0.72)" }}
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      onClick={onClose}
+    >
+      <div
+        className="relative flex max-h-[min(92vh,820px)] w-full max-w-[560px] flex-col overflow-hidden rounded-t-[20px] border shadow-[0_24px_80px_-20px_rgba(0,0,0,.85)] sm:rounded-[20px]"
+        style={{
+          borderColor: PROFILE_SURFACE.border,
+          background: DASHBOARD.card,
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div
-          className="border-t px-4 py-5"
+          className="flex shrink-0 items-center justify-between gap-3 border-b px-5 py-4"
           style={{ borderColor: PROFILE_SURFACE.border }}
         >
-          {children}
+          <h2 className="text-[16px] font-bold" style={{ color: DASHBOARD.text }}>
+            {title}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="rounded-lg px-2.5 py-1.5 text-[13px] font-semibold transition hover:bg-white/5"
+            style={{ color: DASHBOARD.textMuted }}
+          >
+            Close
+          </button>
         </div>
-      ) : null}
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">{children}</div>
+      </div>
     </div>
   );
 }
@@ -261,6 +335,7 @@ export function ProfilePanel({
   stats,
   onSaved,
   communityCoach = null,
+  onOpenLanding,
 }: ProfilePanelProps) {
   const fallbacks = applyCreatorFallbacks(coach, creator);
   const [name, setName] = useState(fallbacks.name);
@@ -524,12 +599,19 @@ export function ProfilePanel({
             icon={Store}
             label="Landing page"
             value={coachingPageValue}
-            expanded={editSection === "page"}
-            onToggle={() => openSection("page")}
+            expanded={false}
+            onToggle={() => {
+              if (onOpenLanding) {
+                onOpenLanding();
+                return;
+              }
+              openSection("page");
+            }}
+            modal={!onOpenLanding}
           >
             <form onSubmit={submitProfile} className="space-y-4">
               <p className="text-[12.5px]" style={{ color: DASHBOARD.textMuted }}>
-                Photo, name, handle, and what clients see on your public page.
+                Photo, name, handle, and every line on your public page.
               </p>
 
               <div className="relative w-fit">
@@ -855,7 +937,7 @@ export function ProfilePanel({
  * Coaches can change price, promise, who-it's-for, experience badges, etc.
  * inline here (saved via /me/onboarding) instead of re-running the wizard.
  */
-function OnboardingSummary({
+export function OnboardingSummary({
   handle,
   onboarding,
   onChange,
@@ -868,8 +950,8 @@ function OnboardingSummary({
   onChange: (next: CoachOnboardingData) => void;
   onPreviewDraftChange?: (draft: SalesPagePreviewDraft) => void;
   onSaved?: () => void;
-  /** `pricing` = monthly price only; `page` = sales-page copy (no price). */
-  variant?: "page" | "pricing";
+  /** `pricing` = monthly price only; `page` = sales-page copy; `full` = both. */
+  variant?: "page" | "pricing" | "full";
 }) {
   const pub = onboarding.coach_public_profile ?? undefined;
   const offers =
@@ -961,8 +1043,26 @@ function OnboardingSummary({
   useEffect(() => {
     if (!onPreviewDraftChange) return;
     const dollars = numOrNull(price);
+    const landingCopy: LandingCopy = {
+      headline: trimOrUndef(headline),
+      subcopy: trimOrUndef(subcopy),
+      cta_label: trimOrUndef(ctaLabel),
+      then_line: trimOrUndef(thenLine),
+      week_heading: trimOrUndef(weekHeading),
+      week: parseBlockLines(weekLines),
+      features_heading: trimOrUndef(featuresHeading),
+      features: parseBlockLines(featureLines),
+      record_heading: trimOrUndef(recordHeading),
+      record_bullets: parsePipeLines(recordBullets),
+      pricing_heading: trimOrUndef(pricingHeading),
+      pricing_includes: pricingIncludes.map((s) => s.trim()).filter(Boolean),
+      join_title: trimOrUndef(joinTitle),
+      join_blurb: trimOrUndef(joinBlurb),
+      faq: parseFaqLines(faqLines),
+      testimonials: testimonials.map((s) => s.trim()).filter(Boolean),
+    };
     onPreviewDraftChange({
-      promise,
+      promise: subcopy || promise,
       idealClient,
       proofLine,
       specialties,
@@ -976,10 +1076,13 @@ function OnboardingSummary({
       youtube,
       website,
       priceCents: dollars != null && dollars > 0 ? Math.round(dollars * 100) : null,
+      vslUrl: vslUrl.trim() || undefined,
+      landingCopy,
     });
   }, [
     onPreviewDraftChange,
     promise,
+    subcopy,
     idealClient,
     proofLine,
     specialties,
@@ -993,6 +1096,22 @@ function OnboardingSummary({
     youtube,
     website,
     price,
+    headline,
+    ctaLabel,
+    thenLine,
+    weekHeading,
+    weekLines,
+    featuresHeading,
+    featureLines,
+    recordHeading,
+    recordBullets,
+    pricingHeading,
+    pricingIncludes,
+    joinTitle,
+    joinBlurb,
+    faqLines,
+    testimonials,
+    vslUrl,
   ]);
 
   const save = async () => {
@@ -1090,21 +1209,23 @@ function OnboardingSummary({
     }
   };
 
-  const showPricing = variant === "pricing";
-  const showPage = variant === "page";
+  const showPricing = variant === "pricing" || variant === "full";
+  const showPage = variant === "page" || variant === "full";
 
   return (
-    <section className={showPricing ? undefined : "space-y-1"}>
+    <section className={variant === "pricing" ? undefined : "space-y-1"}>
       {showPage ? (
         <div className="mb-4 flex items-center justify-between gap-3">
           <div>
-            <h2 className="text-sm font-semibold text-text-primary">Landing page</h2>
+            <h2 className="text-sm font-semibold text-text-primary">
+              {variant === "full" ? "Offer & landing" : "Landing page"}
+            </h2>
             <p className="mt-0.5 text-[12.5px] text-text-muted">
               Edit everything on fitfo.app/{cleanHandle || "you"} — leave blank for defaults.
               Tokens: {"{name}"} {"{firstName}"} {"{price}"} {"{pricePhrase}"} {"{monthly}"}.
             </p>
           </div>
-          {cleanHandle ? (
+          {cleanHandle && variant !== "full" ? (
             <a
               href={`/${cleanHandle}`}
               target="_blank"
@@ -1523,9 +1644,11 @@ function OnboardingSummary({
           >
             {saving
               ? "Saving…"
-              : showPricing
+              : variant === "pricing"
                 ? "Save price"
-                : "Save landing page"}
+                : variant === "full"
+                  ? "Save offer & landing"
+                  : "Save landing page"}
           </button>
           {saved ? <span className="text-sm text-primary">Saved</span> : null}
         </div>

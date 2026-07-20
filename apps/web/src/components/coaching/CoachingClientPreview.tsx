@@ -6,6 +6,8 @@ import type { CoachOnboarding } from "@/lib/coachingApi";
 
 import { CoachDiscoverPreview } from "./CoachDiscoverPreview";
 
+import type { LandingCopy } from "@/lib/landingCopy";
+
 /** Live sales-page fields while editing in the dashboard (mirrors OnboardingSummary state). */
 export type SalesPagePreviewDraft = {
   promise: string;
@@ -22,6 +24,8 @@ export type SalesPagePreviewDraft = {
   youtube: string;
   website: string;
   priceCents: number | null;
+  vslUrl?: string;
+  landingCopy?: LandingCopy | null;
 };
 
 function numOrNull(v: string): number | null {

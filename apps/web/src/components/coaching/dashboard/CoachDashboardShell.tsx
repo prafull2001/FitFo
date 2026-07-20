@@ -82,7 +82,13 @@ export function CoachDashboardShell({
 
         {profileMenu}
 
-        <div className="scrollarea flex-1 overflow-y-auto">{children}</div>
+        <div
+          className={`scrollarea flex-1 ${
+            view === "inbox" || view === "landing" ? "min-h-0 overflow-hidden" : "overflow-y-auto"
+          }`}
+        >
+          {children}
+        </div>
       </div>
 
       {drawer}

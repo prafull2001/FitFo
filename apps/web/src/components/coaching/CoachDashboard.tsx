@@ -50,6 +50,7 @@ import {
   deletePresaleLead,
   markCoachNotificationsRead,
   type CoachNotification,
+  type CoachProfile,
   type CohortClient,
   type CohortLead,
   type CohortOverview,
@@ -69,6 +70,7 @@ import { BrainPanel } from "./dashboard/BrainPanel";
 import { GrowthPanel } from "./dashboard/GrowthPanel";
 import { CoachPayoutsPanel } from "./CoachPayoutsPanel";
 import { MarketingMaterialsPanel } from "./dashboard/MarketingMaterialsPanel";
+import { LandingEditorPanel } from "./dashboard/LandingEditorPanel";
 import { ProfilePanel } from "./dashboard/ProfilePanel";
 import { TodayPanel } from "./dashboard/TodayPanel";
 import { ClientsPanel } from "./dashboard/ClientsPanel";
@@ -1067,7 +1069,7 @@ export function CoachDashboard() {
     >
       <div
         className={`mx-auto w-full ${
-          view === "inbox"
+          view === "inbox" || view === "landing"
             ? "h-full"
             : selected ||
                 view === "plans" ||
@@ -1321,11 +1323,19 @@ export function CoachDashboard() {
               "FitFo"
             }
           />
+        ) : view === "landing" ? (
+          <LandingEditorPanel
+            coach={overview.coach as CoachProfile}
+            creator={overview.creator}
+            onBack={() => navigateDashboard("profile")}
+            onSaved={() => void load("refresh")}
+          />
         ) : (
           <ProfilePanel
             coach={overview.coach}
             creator={overview.creator}
             stats={overview.stats}
+            onOpenLanding={() => navigateDashboard("landing")}
             onSaved={(updated) =>
               setOverview((prev) =>
                 prev

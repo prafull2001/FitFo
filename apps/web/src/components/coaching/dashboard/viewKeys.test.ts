@@ -20,6 +20,9 @@ describe("viewKeys", () => {
     expect(normalizeViewParam("clients")).toBe("clients");
     expect(normalizeViewParam("checkins")).toBe("checkins");
     expect(normalizeViewParam("check-ins")).toBe("checkins");
+    expect(normalizeViewParam("landing")).toBe("landing");
+    expect(normalizeViewParam("landing-page")).toBe("landing");
+    expect(normalizeViewParam("storefront")).toBe("landing");
     expect(normalizeViewParam("bogus")).toBeNull();
     expect(normalizeViewParam(null)).toBeNull();
   });
@@ -36,6 +39,7 @@ describe("viewKeys", () => {
       "growth",
       "materials",
       "profile",
+      "landing",
     ];
     expect(normalizeViewParam("materials")).toBe("materials");
     expect(normalizeViewParam("marketing")).toBe("materials");

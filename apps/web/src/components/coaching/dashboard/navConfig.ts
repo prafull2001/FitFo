@@ -110,4 +110,5 @@ export const VIEW_TITLES: Record<DashboardView, string> = {
   materials: "Materials",
   payouts: "Payouts",
   profile: "Profile",
+  landing: "Landing page",
 };
