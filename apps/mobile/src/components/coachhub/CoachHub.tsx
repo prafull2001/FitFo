@@ -23,6 +23,7 @@ import type {
 import {
   fetchClientDailyDashboard,
   getClientChatConfig,
+  getDailyCheckinToday,
   logCoachingCardio,
   scheduleCoachingCardioWeek,
 } from "../../lib/api";
@@ -174,6 +175,7 @@ export function CoachHub({
   const [chatEnabled, setChatEnabled] = useState<boolean | null>(null);
   const [mutedChats, setMutedChats] = useState<Record<string, true>>({});
   const [dailyDashboard, setDailyDashboard] = useState<ClientDailyDashboard | null>(null);
+  const [dailyCheckinDone, setDailyCheckinDone] = useState(false);
   const [dailyLoading, setDailyLoading] = useState(true);
   const [dailyError, setDailyError] = useState<string | null>(null);
   const onImmersiveChangeRef = useRef(onImmersiveChange);
@@ -229,6 +231,19 @@ export function CoachHub({
   const selectedCoachId =
     entitlements[Math.min(selected, Math.max(entitlements.length - 1, 0))]?.coach.id ?? null;
 
+  const loadDailyCheckinStatus = useCallback(async () => {
+    if (!accessToken.trim()) {
+      setDailyCheckinDone(false);
+      return;
+    }
+    try {
+      const today = await getDailyCheckinToday(accessToken);
+      setDailyCheckinDone(Boolean(today.completed || today.checkin));
+    } catch {
+      /* keep prior status */
+    }
+  }, [accessToken]);
+
   const loadDailyDashboard = useCallback(async () => {
     // The Coach tab (coachTab variant) doesn't render the daily command center —
     // the Today tab owns it and fetches its own — so skip the redundant call.
@@ -252,18 +267,21 @@ export function CoachHub({
 
   useEffect(() => {
     void loadDailyDashboard();
-  }, [loadDailyDashboard]);
+    void loadDailyCheckinStatus();
+  }, [loadDailyDashboard, loadDailyCheckinStatus]);
 
   useEffect(() => {
     if (view.name === "hub") {
       void loadDailyDashboard();
+      void loadDailyCheckinStatus();
     }
-  }, [loadDailyDashboard, view.name]);
+  }, [loadDailyDashboard, loadDailyCheckinStatus, view.name]);
 
   const refreshHub = useCallback(() => {
     onRefresh();
     void loadDailyDashboard();
-  }, [onRefresh, loadDailyDashboard]);
+    void loadDailyCheckinStatus();
+  }, [onRefresh, loadDailyDashboard, loadDailyCheckinStatus]);
 
   useEffect(() => {
     if (!pendingChat) {
@@ -600,18 +618,44 @@ export function CoachHub({
 
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Open daily check-in"
+              accessibilityLabel={
+                dailyCheckinDone
+                  ? "Open today’s daily check-in"
+                  : "Log today’s daily check-in"
+              }
               onPress={() => setView({ name: "dailyCheckin" })}
-              style={({ pressed }) => [s.fuelRow, pressed ? s.pressed : null]}
+              style={({ pressed }) => [
+                s.fuelRow,
+                dailyCheckinDone ? s.fuelRowDone : null,
+                pressed ? s.pressed : null,
+              ]}
             >
-              <View style={s.fuelIcon}>
-                <Ionicons name="pulse-outline" size={18} color={theme.colors.primary} />
+              <View style={[s.fuelIcon, dailyCheckinDone ? s.fuelIconDone : null]}>
+                <Ionicons
+                  name={dailyCheckinDone ? "checkmark" : "pulse-outline"}
+                  size={18}
+                  color={dailyCheckinDone ? "#fff" : theme.colors.primary}
+                />
               </View>
               <View style={s.fuelCopy}>
-                <Text style={s.fuelTitle}>Daily check-in</Text>
-                <Text style={s.fuelSubtitle}>One per day — view or edit anytime</Text>
+                <Text
+                  style={[s.fuelTitle, dailyCheckinDone ? s.fuelTitleDone : null]}
+                >
+                  Daily check-in
+                </Text>
+                <Text
+                  style={[s.fuelSubtitle, dailyCheckinDone ? s.fuelSubtitleDone : null]}
+                >
+                  {dailyCheckinDone
+                    ? "Logged today — tap to view or edit"
+                    : "One per day — view or edit anytime"}
+                </Text>
               </View>
-              <Ionicons name="chevron-forward" size={16} color={theme.colors.textMuted} />
+              <Ionicons
+                name="chevron-forward"
+                size={16}
+                color={dailyCheckinDone ? "rgba(255,255,255,0.85)" : theme.colors.textMuted}
+              />
             </Pressable>
 
             {onOpenNutrition ? (
@@ -805,12 +849,17 @@ export function CoachHub({
         themeMode={themeMode}
         visible={view.name === "dailyCheckin"}
       >
-        <DailyCheckInScreen
-          accessToken={accessToken}
-          themeMode={themeMode}
-          onBack={goHub}
-          onSubmitted={refreshHub}
-        />
+        {view.name === "dailyCheckin" ? (
+          <DailyCheckInScreen
+            accessToken={accessToken}
+            themeMode={themeMode}
+            onBack={goHub}
+            onSubmitted={() => {
+              setDailyCheckinDone(true);
+              refreshHub();
+            }}
+          />
+        ) : null}
       </HubQuickAccessModal>
 
       <HubQuickAccessModal
@@ -1084,6 +1133,10 @@ function createStyles(mode: ThemeMode) {
       borderColor: c.borderSoft,
       ...theme.shadows.card,
     },
+    fuelRowDone: {
+      backgroundColor: c.primary,
+      borderColor: c.primary,
+    },
     fuelIcon: {
       width: 36,
       height: 36,
@@ -1092,16 +1145,25 @@ function createStyles(mode: ThemeMode) {
       justifyContent: "center",
       backgroundColor: mode === "dark" ? "rgba(255,140,60,0.14)" : "rgba(255,111,34,0.12)",
     },
+    fuelIconDone: {
+      backgroundColor: "rgba(255,255,255,0.22)",
+    },
     fuelCopy: { flex: 1, gap: 2 },
     fuelTitle: {
       fontFamily: F.bold,
       fontSize: 15,
       color: c.textPrimary,
     },
+    fuelTitleDone: {
+      color: "#fff",
+    },
     fuelSubtitle: {
       fontFamily: F.regular,
       fontSize: 12,
       color: c.textMuted,
+    },
+    fuelSubtitleDone: {
+      color: "rgba(255,255,255,0.88)",
     },
     linkList: {
       borderRadius: COACHING_PAGE.cardRadius,

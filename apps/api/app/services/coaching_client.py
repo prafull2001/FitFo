@@ -1895,23 +1895,38 @@ def upsert_daily_checkin(client_id: str, body: Dict[str, Any]) -> Dict[str, Any]
                 raise ValueError("invalid_weight") from exc
         else:
             payload[key] = value
+    supa = get_coaching_supabase()
     res = (
-        get_coaching_supabase()
-        .table("coaching_daily_checkins")
+        supa.table("coaching_daily_checkins")
         .upsert(payload, on_conflict="client_id,date")
         .execute()
     )
-    if not res.data:
+    saved = (res.data or [None])[0]
+    if not saved:
+        # Some PostgREST configs return no representation on upsert — re-read.
+        saved = (
+            supa.table("coaching_daily_checkins")
+            .select("*")
+            .eq("client_id", cid)
+            .eq("date", the_date)
+            .limit(1)
+            .execute()
+            .data
+            or [None]
+        )[0]
+    if not saved:
         raise RuntimeError("Failed to save check-in")
-    saved = res.data[0]
-    _mirror_daily_checkin_logs(
-        cid,
-        the_date=the_date,
-        weight=payload.get("weight", body.get("weight")),
-        daily_steps=payload.get("daily_steps", body.get("daily_steps")),
-        cardio_minutes=body.get("cardio_minutes"),
-        cardio_modality=body.get("cardio_modality"),
-    )
+    try:
+        _mirror_daily_checkin_logs(
+            cid,
+            the_date=the_date,
+            weight=payload.get("weight", body.get("weight")),
+            daily_steps=payload.get("daily_steps", body.get("daily_steps")),
+            cardio_minutes=body.get("cardio_minutes"),
+            cardio_modality=body.get("cardio_modality"),
+        )
+    except Exception:
+        _LOG.warning("daily checkin: mirror failed", exc_info=True)
     return saved
 
 

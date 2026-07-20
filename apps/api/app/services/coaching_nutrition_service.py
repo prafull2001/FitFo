@@ -460,15 +460,20 @@ def update_targets(
 
     tier_raw = patch.get("goal_tier")
     tier = str(tier_raw).strip().lower() if tier_raw is not None else None
+    if tier is not None and tier not in nutrition_math.VALID_GOAL_TIERS:
+        tier = None
+    resolved_tier = tier or str(existing.get("goal_tier") or "").strip().lower()
+    if resolved_tier not in nutrition_math.VALID_GOAL_TIERS:
+        resolved_tier = None
+
     if tier in nutrition_math.VALID_GOAL_TIERS:
         payload["goal_tier"] = tier
         # Recompute macros from maintenance when the coach/client picks a tier
         # without sending explicit calorie numbers.
         if "calories" not in patch or patch.get("calories") is None:
-            maintenance = _as_int(payload.get("maintenance_calories")) or _as_int(
-                existing.get("maintenance_calories")
-            )
+            maintenance = _resolve_maintenance_calories(existing, payload)
             if maintenance:
+                payload["maintenance_calories"] = maintenance
                 protein = (
                     _as_int(payload.get("protein_g"))
                     or _as_int(existing.get("protein_g"))
@@ -482,6 +487,23 @@ def update_targets(
                 for key, value in macros.items():
                     if key not in patch or patch.get(key) is None:
                         payload[key] = value
+
+    # Backfill a missing maintenance anchor when calories are set with a known tier.
+    # Do not rewrite an existing maintenance value on routine macro edits.
+    explicit_calories = _as_int(payload.get("calories"))
+    existing_maintenance = _as_int(payload.get("maintenance_calories")) or _as_int(
+        existing.get("maintenance_calories")
+    )
+    if (
+        explicit_calories
+        and ("calories" in patch and patch.get("calories") is not None)
+        and resolved_tier in nutrition_math.VALID_GOAL_TIERS
+        and ("maintenance_calories" not in patch or patch.get("maintenance_calories") is None)
+        and not existing_maintenance
+    ):
+        payload["maintenance_calories"] = explicit_calories - nutrition_math.TIER_CALORIE_DELTA[
+            resolved_tier
+        ]
 
     resolved_source = source or patch.get("source")
     if resolved_source in {
@@ -503,14 +525,41 @@ def update_targets(
 
     # Drop None values so upsert doesn't wipe columns with null.
     clean = {k: v for k, v in payload.items() if v is not None}
-    merged = {**{k: v for k, v in existing.items() if k != "meal_plan"}, **clean}
+    # Also drop nulls from the existing row — re-upserting nulls can clear
+    # optional jsonb/text columns and confuse PostgREST merges.
+    existing_clean = {
+        k: v for k, v in existing.items() if k != "meal_plan" and v is not None
+    }
+    merged = {**existing_clean, **clean}
     # Keep meal_plan intact on target edits.
-    if "meal_plan" in existing:
+    if "meal_plan" in existing and existing.get("meal_plan") is not None:
         merged["meal_plan"] = existing["meal_plan"]
     res = get_coaching_supabase().table("coaching_nutrition_targets").upsert(
         merged, on_conflict="client_id"
     ).execute()
     return res.data[0] if res.data else merged
+
+
+def _resolve_maintenance_calories(
+    existing: Mapping[str, Any],
+    payload: Mapping[str, Any],
+) -> Optional[int]:
+    """Maintenance anchor for tier switches — infer when the column was never set."""
+    maintenance = _as_int(payload.get("maintenance_calories")) or _as_int(
+        existing.get("maintenance_calories")
+    )
+    if maintenance and maintenance > 0:
+        return maintenance
+
+    current_cal = _as_int(payload.get("calories")) or _as_int(existing.get("calories"))
+    if not current_cal or current_cal <= 0:
+        return None
+
+    prev_tier = str(existing.get("goal_tier") or "").strip().lower()
+    if prev_tier in nutrition_math.VALID_GOAL_TIERS:
+        inferred = current_cal - nutrition_math.TIER_CALORIE_DELTA[prev_tier]
+        return inferred if inferred > 0 else current_cal
+    return current_cal
 
 
 def _weight_lbs_for_client(client_id: str) -> Optional[float]:
@@ -652,6 +701,10 @@ def get_client_diet(client_id: str) -> Dict[str, Any]:
         raise LookupError("client_not_found")
     targets = ensure_targets(client_id, client=client) or {}
     maintenance = _as_int(targets.get("maintenance_calories"))
+    if not maintenance:
+        # Older rows may only have active calories — infer the maintain anchor
+        # so Cut/Bulk chips still show the right targets.
+        maintenance = _resolve_maintenance_calories(targets, {})
     goal_tier = str(targets.get("goal_tier") or "").strip().lower()
     if goal_tier not in nutrition_math.VALID_GOAL_TIERS:
         goal_tier = nutrition_math.infer_goal_tier(

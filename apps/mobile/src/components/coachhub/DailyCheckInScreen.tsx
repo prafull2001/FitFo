@@ -149,11 +149,8 @@ export function DailyCheckInScreen({
       });
       onSubmitted?.();
       setHasCheckin(true);
-      if (questions.length) {
-        setPhase("pulse");
-      } else {
-        setPhase("summary");
-      }
+      // Always land on the same daily log screen after save (edit anytime).
+      setPhase("summary");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not save.");
     } finally {
@@ -369,15 +366,7 @@ export function DailyCheckInScreen({
             onPress={() => void persistVitals()}
             style={[s.primaryBtn, saving ? { opacity: 0.6 } : null]}
           >
-            <Text style={s.primaryBtnText}>
-              {saving
-                ? "Saving…"
-                : questions.length
-                  ? hasCheckin
-                    ? "Save & continue"
-                    : "Continue"
-                  : "Save"}
-            </Text>
+            <Text style={s.primaryBtnText}>{saving ? "Saving…" : "Save"}</Text>
           </Pressable>
           {hasCheckin ? (
             <Pressable
