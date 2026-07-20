@@ -77,6 +77,72 @@ class ResolveTodayWorkoutTests(unittest.TestCase):
         out = dash.resolve_today_workout(None, None, [], today=TODAY)
         self.assertEqual(out["state"], "unavailable")
 
+    def test_uses_assigned_weekday_not_day_index(self):
+        """Day 1/2 labels are training order; weekday picks drive 'Do this now'."""
+        monday = date(2026, 7, 20)  # Mon
+        program = {
+            "id": "prog-ppl",
+            "weeks": [
+                {
+                    "theme": "Week 1",
+                    "workouts": [
+                        {
+                            "day": 1,
+                            "weekday": 1,  # Tue
+                            "name": "Push A",
+                            "exercises": [{"name": "Bench"}],
+                        },
+                        {
+                            "day": 2,
+                            "weekday": 0,  # Mon
+                            "name": "Pull A",
+                            "exercises": [{"name": "Row"}],
+                        },
+                        {
+                            "day": 3,
+                            "weekday": 2,  # Wed
+                            "name": "Legs A",
+                            "exercises": [{"name": "Squat"}],
+                        },
+                    ],
+                }
+            ],
+        }
+        out = dash.resolve_today_workout(program, 1, [], today=monday)
+        self.assertEqual(out["state"], "ready")
+        self.assertEqual(out["workout"]["name"], "Pull A")
+        self.assertEqual(out["day"], 2)
+
+    def test_scheduled_day_overrides_stale_weekday_meta(self):
+        monday = date(2026, 7, 20)
+        program = {
+            "id": "prog-ppl",
+            "weeks": [
+                {
+                    "workouts": [
+                        {
+                            "day": 1,
+                            "weekday": 0,
+                            "name": "Push A",
+                            "exercises": [{"name": "Bench"}],
+                        },
+                        {
+                            "day": 2,
+                            "weekday": 1,
+                            "name": "Pull A",
+                            "exercises": [{"name": "Row"}],
+                        },
+                    ],
+                }
+            ],
+        }
+        # Calendar says Pull (Day 2) is today even if program weekday still says Push.
+        out = dash.resolve_today_workout(
+            program, 1, [], today=monday, scheduled_day=2
+        )
+        self.assertEqual(out["workout"]["name"], "Pull A")
+        self.assertEqual(out["day"], 2)
+
 
 class DailyTargetsTests(unittest.TestCase):
     def test_builds_progress_and_on_track(self):

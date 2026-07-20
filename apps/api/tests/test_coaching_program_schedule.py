@@ -11,6 +11,7 @@ rest-day spacing.
 from __future__ import annotations
 
 import unittest
+from contextlib import contextmanager
 from unittest import mock
 
 from app.services import coaching_program_schedule as sched
@@ -79,13 +80,23 @@ class _FakeCalendar:
     def scheduled_rows(self):
         return [r for r in self.rows if r["status"] == "scheduled"]
 
+    @contextmanager
     def patch(self):
-        return mock.patch.multiple(
+        self.persisted_weeks = None
+
+        def _update_program(program_id, patch):
+            self.persisted_weeks = patch.get("weeks")
+            return {"id": program_id, **patch}
+
+        with mock.patch.multiple(
             sched.supabase_db,
             create_scheduled_workout=self.create_scheduled_workout,
             list_scheduled_workouts=self.list_scheduled_workouts,
             update_scheduled_workout=self.update_scheduled_workout,
-        )
+        ), mock.patch.object(
+            sched.coaching_programs, "update_program", side_effect=_update_program
+        ):
+            yield
 
 
 class RestDayPlacementTests(unittest.TestCase):
@@ -165,6 +176,14 @@ class ExplicitAssignmentTests(unittest.TestCase):
         self.assertEqual(by_title.get("Legs"), "2026-07-13")
         self.assertEqual(by_title.get("Arms & Shoulders"), "2026-07-16")
         self.assertEqual(by_title.get("Chest"), "2026-07-18")
+        # Athlete picks are written onto the program JSON for Hub "Do this now".
+        self.assertIsNotNone(cal.persisted_weeks)
+        by_name = {
+            w["name"]: w["weekday"] for w in cal.persisted_weeks[0]["workouts"]
+        }
+        self.assertEqual(by_name["Legs"], 0)
+        self.assertEqual(by_name["Arms & Shoulders"], 3)
+        self.assertEqual(by_name["Chest"], 5)
 
     def test_single_and_six_day_assignment_counts(self):
         one = {

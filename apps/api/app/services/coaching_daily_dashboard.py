@@ -7,15 +7,20 @@ Does not invent new write models or extend legacy check-in / messaging tables.
 from __future__ import annotations
 
 import json
+import logging
+import re
 from datetime import date, datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-from app.services import coaching_checkins, coaching_client, coaching_nutrition_service
+from app.services import coaching_checkins, coaching_client, coaching_nutrition_service, supabase_db
 from app.services.coaching_db import get_coaching_supabase
 from app.services.coaching_entitlements import require_entitlement
 
 ON_TRACK_RATIO = 0.9
 PROTEIN_BEHIND_RATIO = 0.7
+_LOG = logging.getLogger(__name__)
+_WEEK_DAY_META_RE = re.compile(r"Week\s+(\d+)(?:\s*·\s*Day\s+(\d+))?", re.I)
+_COACHING_BADGE = "Coaching"
 
 
 def _today(today: Optional[date] = None) -> date:
@@ -48,6 +53,17 @@ def _workout_day(workout: Dict[str, Any], index: int) -> int:
     return index + 1
 
 
+def _workout_weekday(workout: Mapping[str, Any]) -> Optional[int]:
+    """Program weekday index: 0=Mon … 6=Sun."""
+    value = workout.get("weekday")
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        idx = int(value)
+        return idx if 0 <= idx <= 6 else None
+    return None
+
+
 def _is_trainable(workout: Dict[str, Any]) -> bool:
     exercises = workout.get("exercises") or []
     return isinstance(exercises, list) and len(exercises) > 0
@@ -77,14 +93,50 @@ def _session_completed_for(
     return None
 
 
+def _index_workouts_by_calendar_key(
+    workouts: List[Any],
+) -> Tuple[Dict[int, Tuple[int, Dict[str, Any]]], bool]:
+    """Map calendar weekday → workout.
+
+    Prefer explicit ``weekday`` (0=Mon). When the week has no weekday metadata,
+    fall back to legacy ``day`` as Mon=1…Sun=7 (older templates).
+    """
+    by_weekday: Dict[int, Tuple[int, Dict[str, Any]]] = {}
+    has_weekday_meta = False
+    for idx, workout in enumerate(workouts):
+        if not isinstance(workout, dict):
+            continue
+        wd = _workout_weekday(workout)
+        if wd is not None:
+            has_weekday_meta = True
+            by_weekday[wd] = (idx, workout)
+
+    if has_weekday_meta:
+        return by_weekday, True
+
+    by_day: Dict[int, Tuple[int, Dict[str, Any]]] = {}
+    for idx, workout in enumerate(workouts):
+        if not isinstance(workout, dict):
+            continue
+        # Legacy: day number treated as Mon=1…Sun=7
+        by_day[_workout_day(workout, idx)] = (idx, workout)
+    return by_day, False
+
+
 def resolve_today_workout(
     program: Optional[Dict[str, Any]],
     current_week: Optional[int],
     sessions: List[Dict[str, Any]],
     *,
     today: Optional[date] = None,
+    scheduled_day: Optional[int] = None,
 ) -> Dict[str, Any]:
-    """Pick today's workout card state from the active program week."""
+    """Pick today's workout card state from the active program week.
+
+    Uses assigned ``weekday`` (0=Mon) when present so Edit schedule drives
+    "Do this now". ``scheduled_day`` (program day N from the calendar row)
+    wins when the member already booked a coaching session for today.
+    """
     if not program:
         return {
             "state": "unavailable",
@@ -121,19 +173,23 @@ def resolve_today_workout(
         }
 
     today_d = _today(today)
-    weekday = today_d.weekday() + 1  # Mon=1 … Sun=7
-
-    by_day: Dict[int, Tuple[int, Dict[str, Any]]] = {}
-    for idx, workout in enumerate(workouts):
-        if not isinstance(workout, dict):
-            continue
-        day = _workout_day(workout, idx)
-        by_day[day] = (idx, workout)
+    by_key, uses_weekday_meta = _index_workouts_by_calendar_key(workouts)
+    calendar_key = today_d.weekday() if uses_weekday_meta else today_d.weekday() + 1
 
     chosen: Optional[Tuple[int, Dict[str, Any]]] = None
-    if weekday in by_day:
-        chosen = by_day[weekday]
-    else:
+
+    # Calendar booking for today (meta "Week N · Day D") overrides program weekday.
+    if scheduled_day is not None:
+        for idx, workout in enumerate(workouts):
+            if not isinstance(workout, dict):
+                continue
+            if _workout_day(workout, idx) == scheduled_day:
+                chosen = (idx, workout)
+                break
+
+    if chosen is None and calendar_key in by_key:
+        chosen = by_key[calendar_key]
+    elif chosen is None:
         for idx, workout in enumerate(workouts):
             if not isinstance(workout, dict):
                 continue
@@ -146,8 +202,8 @@ def resolve_today_workout(
             break
         if chosen is None:
             # All trainable sessions done — surface today's calendar match or last rest.
-            if weekday in by_day:
-                chosen = by_day[weekday]
+            if calendar_key in by_key:
+                chosen = by_key[calendar_key]
             else:
                 last = workouts[-1]
                 if isinstance(last, dict):
@@ -206,6 +262,43 @@ def resolve_today_workout(
         "session_id": None,
         "phase": phase,
     }
+
+
+def _scheduled_program_day_for_date(
+    profile_id: str,
+    on_date: date,
+    *,
+    week_number: Optional[int] = None,
+) -> Optional[int]:
+    """Program day N from today's Coaching calendar booking, if any."""
+    day_iso = on_date.isoformat()
+    try:
+        rows = supabase_db.list_scheduled_workouts(
+            profile_id, start_date=day_iso, end_date=day_iso
+        )
+    except Exception:
+        _LOG.debug("daily dashboard: could not list scheduled workouts", exc_info=True)
+        return None
+
+    for row in rows or []:
+        if str(row.get("badge_label") or "").strip() != _COACHING_BADGE:
+            continue
+        if str(row.get("status") or "").strip() != "scheduled":
+            continue
+        if str(row.get("scheduled_for") or "")[:10] != day_iso:
+            continue
+        match = _WEEK_DAY_META_RE.search(str(row.get("meta_right") or ""))
+        if not match:
+            continue
+        row_week = int(match.group(1))
+        if week_number is not None and row_week != int(week_number):
+            continue
+        if match.group(2) is None:
+            continue
+        day = int(match.group(2))
+        if day >= 1:
+            return day
+    return None
 
 
 def _target_row(
@@ -635,7 +728,14 @@ def get_daily_dashboard(
         or []
     )
 
-    today_workout = resolve_today_workout(program, current_week, sessions, today=today_d)
+    scheduled_day = _scheduled_program_day_for_date(profile_id, today_d, week_number=current_week)
+    today_workout = resolve_today_workout(
+        program,
+        current_week,
+        sessions,
+        today=today_d,
+        scheduled_day=scheduled_day,
+    )
     phase = today_workout.get("phase")
     if phase is None and program:
         weeks = program.get("weeks") or []

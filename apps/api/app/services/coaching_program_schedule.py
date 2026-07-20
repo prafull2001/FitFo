@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import copy
 import logging
 import re
 from datetime import date, timedelta
 from typing import Any, Dict, List, Mapping, Optional
 
-from app.services import supabase_db
+from app.services import coaching_programs, supabase_db
 from app.services.coaching_db import get_coaching_supabase
 
 _LOG = logging.getLogger(__name__)
@@ -275,6 +276,10 @@ def schedule_program_week(
     if assignments is not None:
         weekdays = resolve_assignment_weekdays(workouts, list(assignments))
         dates = _absolute_weekday_dates(weekdays, anchor)
+        _persist_workout_weekdays(program, week_number, workouts, weekdays)
+        # Keep local workout copies in sync for plan titles / meta below.
+        for workout, weekday in zip(workouts, weekdays):
+            workout["weekday"] = weekday
     else:
         dates = _program_week_dates(workouts, anchor)
     program_name = str(program.get("name") or "Coaching program")
@@ -313,6 +318,48 @@ def schedule_program_week(
         created.append(row)
 
     return created
+
+
+def _persist_workout_weekdays(
+    program: Mapping[str, Any],
+    week_number: int,
+    workouts: List[Mapping[str, Any]],
+    weekdays: List[int],
+) -> None:
+    """Write athlete weekday picks onto the program JSON so Hub 'Do this now' matches."""
+    program_id = str(program.get("id") or "").strip()
+    if not program_id or len(workouts) != len(weekdays):
+        return
+    weeks = copy.deepcopy(list(program.get("weeks") or []))
+    if not weeks or week_number < 1:
+        return
+    week_index = min(week_number, len(weeks)) - 1
+    week = weeks[week_index] if isinstance(weeks[week_index], dict) else {}
+    week_workouts = [
+        dict(w) if isinstance(w, dict) else w for w in (week.get("workouts") or [])
+    ]
+    by_day = {
+        _training_day_number(w, i): wd
+        for i, (w, wd) in enumerate(zip(workouts, weekdays))
+        if isinstance(w, dict)
+    }
+    for index, workout in enumerate(week_workouts):
+        if not isinstance(workout, dict):
+            continue
+        day_num = _training_day_number(workout, index)
+        if day_num in by_day:
+            workout["weekday"] = by_day[day_num]
+    week_copy = dict(week)
+    week_copy["workouts"] = week_workouts
+    weeks[week_index] = week_copy
+    try:
+        coaching_programs.update_program(program_id, {"weeks": weeks})
+    except Exception:  # noqa: BLE001 - calendar rows still win via scheduled_day fallback
+        _LOG.exception(
+            "coaching schedule: failed to persist weekdays for program %s week %s",
+            program_id,
+            week_number,
+        )
 
 
 def _coach_display_name(coach_id: Optional[str]) -> Optional[str]:
