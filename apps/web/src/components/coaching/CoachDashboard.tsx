@@ -718,23 +718,31 @@ export function CoachDashboard() {
     [markClientMessageRead],
   );
 
-  const openClientProgramEdit = useCallback((clientId: string) => {
-    const id = clientId.trim();
-    if (!id) return;
-    // Prefer the pending plan-review job so Plans opens the two-stage
-    // Program → Nutrition editor (not a bare workout-only draft).
-    setProgramReviewClientId(id);
-    setProgramClientId(null);
-    // Keep the DM selected so returning to inbox reopens this thread.
-    setMessageClientId(id);
-    setLastInboxClientId(id);
-    setSelected(null);
-    setSelectedLead(null);
-    setView("plans");
-    if (!applyingHistoryRef.current) {
-      writeDashboardLocation({ view: "plans", reviewClientId: id }, "push");
-    }
-  }, []);
+  const [programEditorTab, setProgramEditorTab] = useState<
+    "workout" | "cardio" | "nutrition" | null
+  >(null);
+
+  const openClientProgramEdit = useCallback(
+    (clientId: string, editorTab: "workout" | "cardio" | "nutrition" = "workout") => {
+      const id = clientId.trim();
+      if (!id) return;
+      // Prefer the pending plan-review job so Plans opens the two-stage
+      // Program → Nutrition editor (not a bare workout-only draft).
+      setProgramReviewClientId(id);
+      setProgramClientId(null);
+      setProgramEditorTab(editorTab === "workout" ? null : editorTab);
+      // Keep the DM selected so returning to inbox reopens this thread.
+      setMessageClientId(id);
+      setLastInboxClientId(id);
+      setSelected(null);
+      setSelectedLead(null);
+      setView("plans");
+      if (!applyingHistoryRef.current) {
+        writeDashboardLocation({ view: "plans", reviewClientId: id }, "push");
+      }
+    },
+    [],
+  );
 
   const navigateDashboard = useCallback(
     (next: DashboardView) => {
@@ -744,6 +752,7 @@ export function CoachDashboard() {
       setDrawerClient(null);
       setProgramClientId(null);
       setProgramReviewClientId(null);
+      setProgramEditorTab(null);
       if (next === "inbox") {
         setMessageClientId((prev) => prev ?? lastInboxClientId);
       } else {
@@ -1078,6 +1087,7 @@ export function CoachDashboard() {
             onBack={leaveClientProfile}
             onOpenMessage={openClientMessage}
             onBuildProgram={() => openClientProgramEdit(selected.id)}
+            onAssignCardio={() => openClientProgramEdit(selected.id, "cardio")}
             onUpdated={(clientId, patch) => {
               setSelected((prev) =>
                 prev && prev.id === clientId ? { ...prev, ...patch } : prev,
@@ -1253,8 +1263,10 @@ export function CoachDashboard() {
             clients={rosterForPrograms}
             initialClientId={programClientId}
             initialReviewClientId={programReviewClientId}
+            initialEditorTab={programEditorTab}
             onInitialReviewHandled={clearProgramReviewClientId}
             onInitialClientHandled={clearProgramClientId}
+            onInitialEditorTabHandled={() => setProgramEditorTab(null)}
             onPlanReviewResolved={markPlanReviewCleared}
             onNutritionPlanCreated={markNutritionPlanCreated}
             onOpenClientMessage={openClientMessage}

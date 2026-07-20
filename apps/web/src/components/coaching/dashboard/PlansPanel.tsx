@@ -7,8 +7,10 @@ export interface PlansPanelProps {
   clients: CohortClient[];
   initialClientId?: string | null;
   initialReviewClientId?: string | null;
+  initialEditorTab?: "workout" | "cardio" | "nutrition" | null;
   onInitialReviewHandled?: () => void;
   onInitialClientHandled?: () => void;
+  onInitialEditorTabHandled?: () => void;
   onPlanReviewResolved?: () => void;
   onNutritionPlanCreated?: () => void;
   onOpenClientMessage?: (clientId: string, messageId?: string) => void;

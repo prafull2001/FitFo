@@ -149,6 +149,8 @@ interface SavedWorkoutsScreenProps {
     coachName: string;
     coachPhotoUrl?: string | null;
     preview?: string | null;
+    /** Coach has an active livestream — banner becomes a join CTA. */
+    isLive?: boolean;
     onPress: () => void;
   } | null;
 }
@@ -2113,6 +2115,7 @@ export function SavedWorkoutsScreen({
           <HubMessageCoachBanner
             coachName={messageCoach.coachName}
             preview={messageCoach.preview}
+            isLive={messageCoach.isLive}
             onPress={messageCoach.onPress}
             themeMode={themeMode}
             style={styles.hubMessageCoachBanner}

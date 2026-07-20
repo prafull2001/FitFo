@@ -514,8 +514,10 @@ export function ProgramsPanel({
   clients,
   initialClientId,
   initialReviewClientId = null,
+  initialEditorTab = null,
   onInitialReviewHandled,
   onInitialClientHandled,
+  onInitialEditorTabHandled,
   onPlanReviewResolved,
   onNutritionPlanCreated,
   onOpenClientMessage,
@@ -523,8 +525,11 @@ export function ProgramsPanel({
   clients: CohortClient[];
   initialClientId?: string | null;
   initialReviewClientId?: string | null;
+  /** Open the build editor on this step after a deep-link (e.g. Assign cardio). */
+  initialEditorTab?: "workout" | "cardio" | "nutrition" | null;
   onInitialReviewHandled?: () => void;
   onInitialClientHandled?: () => void;
+  onInitialEditorTabHandled?: () => void;
   onPlanReviewResolved?: () => void;
   onNutritionPlanCreated?: () => void;
   /** Jump to the client's chat thread, optionally scrolling to a message. */
@@ -581,6 +586,25 @@ export function ProgramsPanel({
   const [mealPlanDirty, setMealPlanDirty] = useState(true);
   const [mealPlanFingerprint, setMealPlanFingerprint] = useState<string | null>(null);
   const [editorTab, setEditorTab] = useState<"workout" | "cardio" | "nutrition">("workout");
+  const pendingEditorTabRef = useRef<"workout" | "cardio" | "nutrition" | null>(
+    initialEditorTab ?? null,
+  );
+
+  useEffect(() => {
+    if (initialEditorTab) {
+      pendingEditorTabRef.current = initialEditorTab;
+    }
+  }, [initialEditorTab]);
+
+  // After a deep-link opens the build editor, land on cardio/nutrition when asked.
+  useEffect(() => {
+    const pending = pendingEditorTabRef.current;
+    if (!pending || pending === "workout") return;
+    if (step !== "build") return;
+    setEditorTab(pending);
+    pendingEditorTabRef.current = null;
+    onInitialEditorTabHandled?.();
+  }, [step, onInitialEditorTabHandled]);
 
   const loadLibrary = async () => {
     setLibraryLoading(true);
@@ -3330,7 +3354,12 @@ function CardioWeekEditor({
     mutate((d) => {
       const list = d.weeks[weekIndex].cardio ?? [];
       if (!list.length) return;
-      d.weeks[weekIndex].cardio = list.map((row) => ({ ...row, ...patch, id: row.id, weekday: row.weekday }));
+      d.weeks[weekIndex].cardio = list.map((row) => ({
+        ...row,
+        ...patch,
+        id: row.id,
+        weekday: row.weekday,
+      }));
     });
   };
 
@@ -3362,18 +3391,75 @@ function CardioWeekEditor({
     setDurationText(String(minutes));
   };
 
+  const clearWeek = () => {
+    if (!sessions.length) return;
+    mutate((d) => {
+      d.weeks[weekIndex].cardio = [];
+    });
+  };
+
+  const minutesLabel = clampCardioMinutes(durationText);
+  const daySummary =
+    sessions.length === 0
+      ? "No days yet"
+      : `${sessions.length} day${sessions.length === 1 ? "" : "s"} · ${minutesLabel} min`;
+
   return (
     <div className="overflow-hidden rounded-2xl border border-border-soft bg-surface">
-      <div className="border-b border-border-soft/60 px-4 py-3 sm:px-5">
-        <p className="text-[11px] font-bold uppercase tracking-wide text-text-muted">Cardio this week</p>
-        <p className="mt-1 text-sm text-text-muted">
-          Set the session, then tap the days it applies to. Skip days to leave cardio off.
-        </p>
+      <div className="flex items-center gap-3 border-b border-border-soft/60 px-4 py-3">
+        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-[12px] font-bold text-primary-bright">
+          C
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-[15px] font-semibold text-text-primary">Cardio</p>
+          <p className="truncate text-[12px] text-text-muted">
+            {modality.trim() || "Set modality, minutes, and which days it runs"}
+          </p>
+        </div>
+        <span className="shrink-0 text-[12px] text-text-muted">{daySummary}</span>
+        {sessions.length > 0 ? (
+          <button
+            type="button"
+            onClick={clearWeek}
+            className="text-text-muted transition hover:text-red-400"
+            aria-label="Clear cardio for this week"
+            title="Clear cardio for this week"
+          >
+            <Trash2 size={15} />
+          </button>
+        ) : null}
       </div>
-      <div className="space-y-4 px-4 py-4 sm:px-5">
-        <div className="space-y-3">
-          <label className="block text-[10px] font-semibold uppercase tracking-wide text-text-muted">
-            What cardio
+
+      <div className="border-b border-border-soft/60 px-4 py-2.5">
+        <label className="block text-[10px] font-semibold uppercase tracking-wide text-text-muted">
+          Session note
+          <span className="ml-1.5 font-normal normal-case tracking-normal text-text-muted/70">
+            shown with the cardio session
+          </span>
+        </label>
+        <textarea
+          value={notes}
+          onChange={(e) => {
+            const value = e.target.value;
+            setNotes(value);
+            patchAll({ notes: value });
+          }}
+          placeholder="e.g. Stay conversational. Incline 3.0. Finish with easy walk."
+          rows={2}
+          className={`${inputClass} mt-1.5 w-full resize-none text-[13px] text-text-secondary`}
+        />
+      </div>
+
+      <div className="space-y-3 px-4 py-3">
+        <div className="hidden gap-2.5 border-b border-border-soft/40 pb-2 text-[10.5px] font-semibold uppercase tracking-wide text-text-muted sm:grid sm:grid-cols-[minmax(0,1.4fr)_88px]">
+          <span>Modality</span>
+          <span>Minutes</span>
+        </div>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1.4fr)_88px] sm:items-center">
+          <label className="min-w-0 sm:contents">
+            <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-text-muted sm:hidden">
+              Modality
+            </span>
             <input
               value={modality}
               onChange={(e) => {
@@ -3382,11 +3468,13 @@ function CardioWeekEditor({
                 patchAll({ modality: value });
               }}
               placeholder="e.g. Zone 2 bike, treadmill walk"
-              className={`${inputClass} mt-1.5 w-full`}
+              className={`${inputClass} w-full`}
             />
           </label>
-          <label className="block text-[10px] font-semibold uppercase tracking-wide text-text-muted">
-            How much (minutes)
+          <label className="sm:contents">
+            <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-text-muted sm:hidden">
+              Minutes
+            </span>
             <input
               type="text"
               inputMode="numeric"
@@ -3395,30 +3483,16 @@ function CardioWeekEditor({
               onChange={(e) => setDurationText(e.target.value.replace(/[^\d]/g, ""))}
               onBlur={commitDuration}
               placeholder="20"
-              className={`${inputClass} mt-1.5 w-full max-w-[10rem]`}
-            />
-          </label>
-          <label className="block text-[10px] font-semibold uppercase tracking-wide text-text-muted">
-            Notes
-            <textarea
-              value={notes}
-              onChange={(e) => {
-                const value = e.target.value;
-                setNotes(value);
-                patchAll({ notes: value });
-              }}
-              placeholder="e.g. Stay conversational. Incline 3.0."
-              rows={3}
-              className={`${inputClass} mt-1.5 w-full resize-none`}
+              className={`${inputClass} w-full text-center`}
             />
           </label>
         </div>
 
-        <div>
+        <div className="rounded-xl border border-border-soft/70 bg-bg/40 px-3 py-3">
           <p className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-text-muted">
-            Apply to days
+            Schedule this week
           </p>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-1.5">
             {CARDIO_WEEKDAY_LABELS.map((label, weekday) => {
               const on = selected.has(weekday);
               return (
@@ -3426,10 +3500,10 @@ function CardioWeekEditor({
                   key={label}
                   type="button"
                   onClick={() => toggleDay(weekday)}
-                  className={`min-w-[3rem] rounded-full px-3 py-2 text-[13px] font-semibold transition ${
+                  className={`min-w-[2.75rem] rounded-full px-3 py-1.5 text-[12.5px] font-semibold transition ${
                     on
                       ? "bg-primary text-black"
-                      : "border border-border-soft bg-bg text-text-muted hover:text-text-primary"
+                      : "bg-white/[0.06] text-text-muted hover:bg-white/[0.1] hover:text-text-primary"
                   }`}
                 >
                   {label}
@@ -3439,8 +3513,8 @@ function CardioWeekEditor({
           </div>
           <p className="mt-2 text-[12px] text-text-muted">
             {sessions.length === 0
-              ? "No days selected yet — cardio stays off until you pick at least one."
-              : `Applies to ${sessions.length} day${sessions.length === 1 ? "" : "s"}: ${sessions
+              ? "Tap days to assign cardio. Leave blank to keep it off this week."
+              : `Runs ${sessions
                   .map((s) => CARDIO_WEEKDAY_LABELS[s.weekday])
                   .join(", ")}.`}
           </p>
@@ -3668,7 +3742,7 @@ function BuildStep(props: {
           {editorTab === "workout"
             ? "Build the training week, then continue to cardio."
             : editorTab === "cardio"
-              ? "Pick days, then set what / how long / notes."
+              ? "Same weeks as training — set cardio days, modality, and minutes."
               : "Confirm macros & meals, then send both together."}
         </p>
       </div>
@@ -3725,12 +3799,48 @@ function BuildStep(props: {
       ) : null}
 
       {isCardioEditor && week ? (
-        <CardioWeekEditor
-          week={week}
-          weekIndex={wi}
-          fieldInput={fieldInput}
-          mutate={mutate}
-        />
+        <div className="space-y-3">
+          <div className="overflow-hidden rounded-2xl border border-border-soft bg-surface">
+            <div className="space-y-2 px-4 py-4 sm:px-5">
+              <p
+                className="text-[22px] font-semibold leading-tight tracking-[-0.4px] text-text-primary"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
+                Cardio
+              </p>
+              <p className="text-[12px] leading-relaxed text-text-muted">
+                Separate from lifting days. Set one session template per week, then tap which
+                days it runs.
+              </p>
+            </div>
+          </div>
+
+          {!(reviewingJobId && draft.weeks.length <= 1) ? (
+            <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+              {draft.weeks.map((w, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => setActiveWeek(i)}
+                  className={`shrink-0 rounded-[11px] px-4 py-2 text-[13.5px] font-semibold transition ${
+                    i === wi
+                      ? "bg-primary text-black"
+                      : "border border-border-soft bg-surface-muted text-text-muted hover:text-text-primary"
+                  }`}
+                >
+                  {stripEmDash(w.label) || `Week ${i + 1}`}
+                </button>
+              ))}
+            </div>
+          ) : null}
+
+          <CardioWeekEditor
+            week={week}
+            weekIndex={wi}
+            fieldInput={fieldInput}
+            mutate={mutate}
+          />
+        </div>
       ) : null}
 
       {!isNutritionEditor && !isCardioEditor ? (

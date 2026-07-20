@@ -141,6 +141,7 @@ export function ClientProfilePage({
   initialTab = "overview",
   onBack,
   onBuildProgram,
+  onAssignCardio,
   onOpenMessage,
   onDeleted,
   onUpdated,
@@ -149,6 +150,7 @@ export function ClientProfilePage({
   initialTab?: ClientProfileTab;
   onBack: () => void;
   onBuildProgram?: () => void;
+  onAssignCardio?: () => void;
   onOpenMessage?: (clientId: string) => void;
   onDeleted?: (clientId: string) => void;
   onUpdated?: (clientId: string, patch: Partial<CohortClient>) => void;
@@ -573,6 +575,7 @@ export function ClientProfilePage({
             client={localClient}
             data={data}
             onBuildProgram={onBuildProgram}
+            onAssignCardio={onAssignCardio}
             onOpenMessage={onOpenMessage}
             onGoToTab={setTab}
             onReload={reload}
@@ -611,6 +614,7 @@ function TabBody({
   client,
   data,
   onBuildProgram,
+  onAssignCardio,
   onOpenMessage,
   onGoToTab,
   onReload,
@@ -619,6 +623,7 @@ function TabBody({
   client: CohortClient;
   data: ClientDeepDive;
   onBuildProgram?: () => void;
+  onAssignCardio?: () => void;
   onOpenMessage?: (clientId: string) => void;
   onGoToTab: (tab: ClientProfileTab) => void;
   onReload: () => void;
@@ -640,7 +645,13 @@ function TabBody({
     case "plan":
       return <PlanTab data={data} onBuildProgram={onBuildProgram} />;
     case "workouts":
-      return <WorkoutsTab data={data} />;
+      return (
+        <WorkoutsTab
+          data={data}
+          onAssignCardio={onAssignCardio}
+          onBuildProgram={onBuildProgram}
+        />
+      );
     case "nutrition":
       return <ClientDietPanel clientId={client.id} />;
     case "messages":
@@ -1682,7 +1693,15 @@ function PlanTab({ data, onBuildProgram }: { data: ClientDeepDive; onBuildProgra
 
 // ─── Workouts ─────────────────────────────────────────────────────────────────
 
-function WorkoutsTab({ data }: { data: ClientDeepDive }) {
+function WorkoutsTab({
+  data,
+  onAssignCardio,
+  onBuildProgram,
+}: {
+  data: ClientDeepDive;
+  onAssignCardio?: () => void;
+  onBuildProgram?: () => void;
+}) {
   const [selectedWorkoutId, setSelectedWorkoutId] = useState<string | null>(null);
 
   const activities = useMemo(
@@ -1701,6 +1720,33 @@ function WorkoutsTab({ data }: { data: ClientDeepDive }) {
     [data, selectedWorkoutId],
   );
 
+  const assignBar =
+    onAssignCardio || onBuildProgram ? (
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[13px] text-text-muted">Logged sessions</p>
+        <div className="flex flex-wrap gap-2">
+          {onAssignCardio ? (
+            <button
+              type="button"
+              onClick={onAssignCardio}
+              className="inline-flex h-9 items-center rounded-full border border-primary/35 bg-primary/10 px-3.5 text-[13px] font-semibold text-primary transition hover:bg-primary/15"
+            >
+              Assign cardio
+            </button>
+          ) : null}
+          {onBuildProgram ? (
+            <button
+              type="button"
+              onClick={onBuildProgram}
+              className="inline-flex h-9 items-center rounded-full border border-border-soft bg-surface-muted px-3.5 text-[13px] font-semibold text-text-secondary transition hover:text-text-primary"
+            >
+              Edit plan
+            </button>
+          ) : null}
+        </div>
+      </div>
+    ) : null;
+
   if (selectedWorkout) {
     return (
       <div>
@@ -1718,30 +1764,50 @@ function WorkoutsTab({ data }: { data: ClientDeepDive }) {
 
   if (!activities.length) {
     return (
-      <Card>
-        <EmptyNote>No workout sessions logged yet.</EmptyNote>
-      </Card>
+      <div>
+        {assignBar}
+        <Card>
+          <EmptyNote>
+            No workout sessions logged yet.
+            {onAssignCardio
+              ? " Assign cardio from here to put sessions on their plan."
+              : null}
+          </EmptyNote>
+          {onAssignCardio ? (
+            <button
+              type="button"
+              onClick={onAssignCardio}
+              className="mt-4 inline-flex h-10 items-center rounded-full bg-primary px-4 text-[13px] font-semibold text-white transition hover:brightness-110"
+            >
+              Assign cardio
+            </button>
+          ) : null}
+        </Card>
+      </div>
     );
   }
 
   return (
-    <div className="space-y-2.5">
-      {activities.map((item) => (
-        <WorkoutListRow
-          key={item.id}
-          title={item.title}
-          subtitle={[
-            fmtDate(item.completedAt),
-            item.durationMin ? `${item.durationMin} min` : null,
-            item.setCount ? `${item.setCount} sets` : null,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-          source={item.source}
-          selected={selectedWorkoutId === item.id}
-          onClick={() => setSelectedWorkoutId((cur) => (cur === item.id ? null : item.id))}
-        />
-      ))}
+    <div>
+      {assignBar}
+      <div className="space-y-2.5">
+        {activities.map((item) => (
+          <WorkoutListRow
+            key={item.id}
+            title={item.title}
+            subtitle={[
+              fmtDate(item.completedAt),
+              item.durationMin ? `${item.durationMin} min` : null,
+              item.setCount ? `${item.setCount} sets` : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+            source={item.source}
+            selected={selectedWorkoutId === item.id}
+            onClick={() => setSelectedWorkoutId((cur) => (cur === item.id ? null : item.id))}
+          />
+        ))}
+      </div>
     </div>
   );
 }

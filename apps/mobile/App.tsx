@@ -1241,6 +1241,7 @@ export default function App() {
     coachId: string;
     kind: CoachingChatKind;
   } | null>(null);
+  const [pendingOpenLive, setPendingOpenLive] = useState(false);
   const [unreadCoachDm, setUnreadCoachDm] = useState<{
     coachId: string;
     coachName: string;
@@ -1539,12 +1540,15 @@ export default function App() {
 
     // Unread preview only when it belongs to this hub coach — not another
     // coach's outreach thread.
+    const coachIsLive = hubCoachEntitlement?.live?.status === "live";
+
     if (unreadCoachDm && hubCoach?.id && unreadCoachDm.coachId === hubCoach.id) {
       return {
         coachId: unreadCoachDm.coachId,
         coachName: unreadCoachDm.coachName,
         coachPhotoUrl: hubCoach.photo_url ?? null,
         preview: unreadCoachDm.preview,
+        isLive: coachIsLive,
       };
     }
 
@@ -1556,6 +1560,7 @@ export default function App() {
           coachName: unreadCoachDm.coachName,
           coachPhotoUrl: null as string | null,
           preview: unreadCoachDm.preview,
+          isLive: false,
         };
       }
       return null;
@@ -1569,6 +1574,7 @@ export default function App() {
       }),
       coachPhotoUrl: hubCoach.photo_url ?? null,
       preview: null as string | null,
+      isLive: coachIsLive,
     };
   }, [
     coachingMe?.coach,
@@ -3078,6 +3084,12 @@ export default function App() {
 
   const openMessageCoachFromHub = useCallback(() => {
     if (!hubMessageCoach) {
+      return;
+    }
+    if (hubMessageCoach.isLive) {
+      setActiveTab("coaching");
+      setCoachingSection("coach");
+      setPendingOpenLive(true);
       return;
     }
     openCoachChatThread({
@@ -10145,6 +10157,7 @@ export default function App() {
                   coachName: hubMessageCoach.coachName,
                   coachPhotoUrl: hubMessageCoach.coachPhotoUrl,
                   preview: hubMessageCoach.preview,
+                  isLive: hubMessageCoach.isLive,
                   onPress: openMessageCoachFromHub,
                 }
               : null
@@ -10319,6 +10332,8 @@ export default function App() {
           onboarding={currentUser.onboarding ?? null}
           pendingCoachingChat={pendingCoachingChat}
           onPendingCoachingChatHandled={() => setPendingCoachingChat(null)}
+          pendingOpenLive={pendingOpenLive}
+          onPendingOpenLiveHandled={() => setPendingOpenLive(false)}
           onOpenPublicLives={openPublicLives}
           onSaveUsername={handleUpdateUsername}
           username={currentUser.username ?? null}

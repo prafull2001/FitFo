@@ -29,6 +29,8 @@ interface TodayScreenProps {
   greetingName?: string | null;
   hubCoach?: CoachingHubCoach | null;
   hubCommunityName?: string | null;
+  /** True when the member's coach has an active livestream. */
+  coachIsLive?: boolean;
   program: CoachingProgram | null;
   currentWeek: number | null;
   clientId: string | null;
@@ -42,6 +44,8 @@ interface TodayScreenProps {
   onOpenPlan: () => void;
   /** Check-in card + coach header route into the Coach tab. */
   onOpenCoach: () => void;
+  /** When coach is live — opens the live join flow on the Coach tab. */
+  onJoinLive?: () => void;
   /** Opens Fuel for meal logging. */
   onOpenNutrition?: () => void;
 }
@@ -103,6 +107,7 @@ export function TodayScreen({
   greetingName,
   hubCoach = null,
   hubCommunityName = null,
+  coachIsLive = false,
   program,
   currentWeek,
   clientId,
@@ -110,6 +115,7 @@ export function TodayScreen({
   onStartCardio,
   onOpenPlan,
   onOpenCoach,
+  onJoinLive,
   onOpenNutrition,
 }: TodayScreenProps) {
   const theme = getTheme(themeMode);
@@ -270,8 +276,10 @@ export function TodayScreen({
           coach={hubCoach}
           themeMode={themeMode}
           communityName={hubCommunityName}
+          isLive={coachIsLive}
           onPress={onOpenCoach}
           onMessagePress={onOpenCoach}
+          onLivePress={coachIsLive ? onJoinLive ?? onOpenCoach : undefined}
         />
       ) : null}
 

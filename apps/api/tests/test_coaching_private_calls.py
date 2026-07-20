@@ -68,7 +68,7 @@ def _patch(db):
             return_value=None,
         ),
         patch(
-            "app.services.coaching_private_calls._assert_coach_not_live",
+            "app.services.coaching_private_calls._end_coach_live_if_needed",
             return_value=None,
         ),
     ]
@@ -191,6 +191,44 @@ class PrivateCallServiceTests(unittest.TestCase):
         with self.assertRaises(ValueError) as ctx:
             _run(db, lambda: svc.start_call("coach-1", "client-1", now=NOW))
         self.assertEqual(str(ctx.exception), "client_not_linked")
+
+    def test_start_ends_active_live_then_rings(self):
+        from app.services import coaching_private_calls as svc
+
+        db = _db(
+            coaching_live_sessions=[
+                {
+                    "id": "live-1",
+                    "coach_id": "coach-1",
+                    "status": "live",
+                    "started_at": NOW.isoformat(),
+                    "scheduled_start_at": NOW.isoformat(),
+                }
+            ]
+        )
+        # Exercise the real end-live path (default patch stubs it out).
+        with patch(
+            "app.services.coaching_private_calls.get_coaching_supabase",
+            return_value=db,
+        ), patch(
+            "app.services.coaching_entitlements.get_coaching_supabase",
+            return_value=db,
+        ), patch(
+            "app.services.coaching_live.get_coaching_supabase",
+            return_value=db,
+        ), patch(
+            "app.services.coaching_private_calls._assert_agora_ready",
+            return_value=None,
+        ), patch(
+            "app.services.coaching_notifications.notify_private_call_ringing",
+            return_value=None,
+        ):
+            started = svc.start_call("coach-1", "client-1", media_mode="video", now=NOW)
+
+        self.assertEqual(started["status"], "ringing")
+        live_rows = db.tables["coaching_live_sessions"]
+        self.assertEqual(live_rows[0]["status"], "ended")
+        self.assertTrue(any(c.get("status") == "ringing" for c in db.tables["coaching_private_calls"]))
 
 
 class PrivateCallRouterTests(unittest.TestCase):

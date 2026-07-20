@@ -101,6 +101,9 @@ interface CoachHubProps {
   onProfileEmailSaved?: (email: string) => void;
   pendingChat?: { coachId: string; kind: CoachingChatKind } | null;
   onPendingChatHandled?: () => void;
+  /** Deep-link into the live sessions sheet (Today / Workouts hub join CTA). */
+  pendingOpenLive?: boolean;
+  onPendingOpenLiveHandled?: () => void;
   username?: string | null;
   onSaveUsername?: (username: string) => Promise<void>;
   usernameChangedAt?: string | null;
@@ -155,6 +158,8 @@ export function CoachHub({
   onProfileEmailSaved,
   pendingChat = null,
   onPendingChatHandled,
+  pendingOpenLive = false,
+  onPendingOpenLiveHandled,
   username = null,
   onSaveUsername,
   usernameChangedAt = null,
@@ -325,6 +330,12 @@ export function CoachHub({
     }
     onPendingChatHandled?.();
   }, [pendingChat, chatEnabled, entitlements, onPendingChatHandled, accessToken, userId]);
+
+  useEffect(() => {
+    if (!pendingOpenLive) return;
+    setView({ name: "live" });
+    onPendingOpenLiveHandled?.();
+  }, [pendingOpenLive, onPendingOpenLiveHandled]);
 
   const active = entitlements[Math.min(selected, entitlements.length - 1)] ?? entitlements[0];
   const activeCommunity = useMemo(
@@ -548,10 +559,14 @@ export function CoachHub({
           coach={active.coach}
           communityName={communities[0]?.name}
           themeMode={themeMode}
+          isLive={isLiveNow}
           onPress={
             onViewCoachProfile ? () => onViewCoachProfile(active.coach) : undefined
           }
           onMessagePress={() => openDirectChat()}
+          onLivePress={
+            isLiveNow ? () => setView({ name: "live" }) : undefined
+          }
         />
 
         {multiple ? (

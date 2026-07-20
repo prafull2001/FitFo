@@ -81,6 +81,9 @@ interface CoachingTabScreenProps {
   onboarding?: UserOnboarding | null;
   pendingCoachingChat?: { coachId: string; kind: CoachingChatKind } | null;
   onPendingCoachingChatHandled?: () => void;
+  /** Deep-link into Coach → live sessions (Today / Workouts hub). */
+  pendingOpenLive?: boolean;
+  onPendingOpenLiveHandled?: () => void;
   /** Opens the app-level public lives viewer (free streams, no entitlement). */
   onOpenPublicLives?: () => void;
   username?: string | null;
@@ -120,6 +123,8 @@ export function CoachingTabScreen({
   onboarding = null,
   pendingCoachingChat = null,
   onPendingCoachingChatHandled,
+  pendingOpenLive = false,
+  onPendingOpenLiveHandled,
   onOpenPublicLives,
   username = null,
   onSaveUsername,
@@ -137,6 +142,7 @@ export function CoachingTabScreen({
   const hubHeaderLayout = useHubHeaderLayout();
   const { catalog: coachingCoaches } = useCoachingCoaches();
   const [hubImmersive, setHubImmersive] = useState(false);
+  const [localPendingOpenLive, setLocalPendingOpenLive] = useState(false);
   const [cardioTimer, setCardioTimer] = useState<{
     session: CoachingProgramCardioSession;
     weekNumber: number;
@@ -320,9 +326,22 @@ export function CoachingTabScreen({
     hubEntitlements[0]?.coach?.id ?? me.coach?.id ?? null;
   const hubCoach = hubEntitlements[0]?.coach ?? null;
   const hubCommunityName = hub?.communities?.[0]?.name ?? null;
+  const coachIsLive = hubEntitlements[0]?.live?.status === "live";
   const greetingFirstName = userDisplayName?.trim()
     ? userDisplayName.trim().split(/\s+/)[0]
     : null;
+
+  const openLivePending = pendingOpenLive || localPendingOpenLive;
+
+  const joinCoachLive = useCallback(() => {
+    setLocalPendingOpenLive(true);
+    onSectionChange("coach");
+  }, [onSectionChange]);
+
+  const handlePendingOpenLiveHandled = useCallback(() => {
+    setLocalPendingOpenLive(false);
+    onPendingOpenLiveHandled?.();
+  }, [onPendingOpenLiveHandled]);
 
   const renderToday = () => {
     return (
@@ -334,6 +353,7 @@ export function CoachingTabScreen({
         greetingName={greetingFirstName}
         hubCoach={hubCoach}
         hubCommunityName={hubCommunityName}
+        coachIsLive={coachIsLive}
         program={me.program ?? null}
         currentWeek={me.current_week ?? null}
         clientId={me.client?.id ?? null}
@@ -341,6 +361,7 @@ export function CoachingTabScreen({
         onStartCardio={(session, weekNumber) => setCardioTimer({ session, weekNumber })}
         onOpenPlan={() => onSectionChange("plan")}
         onOpenCoach={() => onSectionChange("coach")}
+        onJoinLive={joinCoachLive}
         onOpenNutrition={() => onSectionChange("fuel")}
       />
     );
@@ -416,6 +437,8 @@ export function CoachingTabScreen({
         onProfileEmailSaved={onProfileEmailSaved}
         pendingChat={pendingCoachingChat}
         onPendingChatHandled={onPendingCoachingChatHandled}
+        pendingOpenLive={openLivePending}
+        onPendingOpenLiveHandled={handlePendingOpenLiveHandled}
         onSaveUsername={onSaveUsername}
         username={username}
         usernameChangedAt={usernameChangedAt}

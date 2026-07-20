@@ -186,19 +186,31 @@ def _maybe_miss(call: Dict[str, Any], *, now: Optional[datetime] = None) -> Dict
     )
 
 
-def _assert_coach_not_live(coach_id: str) -> None:
+def _end_coach_live_if_needed(coach_id: str) -> None:
+    """1:1 calls win over livestreams — end any active live, then ring the client.
+
+    Previously raised ``coach_already_live`` and left the coach stuck. Ending the
+    live session first matches the product rule: Call from a client profile
+    should tear down broadcast and start the private ring.
+    """
     try:
         from app.services import coaching_live
 
         current = coaching_live.current_live_for_coach(coach_id)
-        status = str(current.get("status") or "none").lower()
-        if status == "live":
-            raise ValueError("coach_already_live")
-    except ValueError:
-        raise
     except Exception:
         # Live lookup failure must not block private calls.
-        pass
+        return
+
+    status = str(current.get("status") or "none").lower()
+    if status != "live":
+        return
+    session_id = str(current.get("id") or "").strip()
+    if not session_id:
+        raise ValueError("coach_already_live")
+    try:
+        coaching_live.end_live_session(coach_id, session_id)
+    except Exception as exc:
+        raise ValueError("coach_already_live") from exc
 
 
 def _load_client_for_coach(coach_id: str, client_id: str) -> Dict[str, Any]:
@@ -336,7 +348,7 @@ def start_call(
     if coach_open and coach_open.get("status") in _OPEN_STATUSES:
         raise ValueError("call_busy")
 
-    _assert_coach_not_live(coach_id)
+    _end_coach_live_if_needed(coach_id)
     _assert_agora_ready()
 
     call_id = str(uuid.uuid4())

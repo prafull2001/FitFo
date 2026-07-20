@@ -1,4 +1,5 @@
-import { StyleSheet, View } from "react-native";
+import { useEffect, useRef } from "react";
+import { Animated, Easing, StyleSheet, View } from "react-native";
 import { Image } from "expo-image";
 import { Pressable } from "react-native-gesture-handler";
 import { LinearGradient } from "expo-linear-gradient";
@@ -16,14 +17,20 @@ import { resolveDuoAvatarUrls } from "../../lib/creatorWorkouts";
 import { resolveCommunityAvatarSource } from "../../lib/communityFacepile";
 import { COACHING_PAGE, coachingHubGradientColors } from "../coaching/coachingTabStyles";
 
+const LIVE_RED = "#EF4444";
+
 interface HubCoachHeaderProps {
   coach: CoachingHubCoach;
   themeMode: ThemeMode;
   statusLabel?: string;
   communityName?: string | null;
+  /** Coach has an active livestream right now. */
+  isLive?: boolean;
   onPress?: () => void;
   /** When set, shows a message-coach icon button in place of the status pill. */
   onMessagePress?: () => void;
+  /** When live, trailing action joins the stream (preferred over message). */
+  onLivePress?: () => void;
 }
 
 function coachInitials(name: string | null | undefined): string {
@@ -93,13 +100,64 @@ function CoachAvatars({
   );
 }
 
+function LiveBadge({ styles }: { styles: ReturnType<typeof createStyles> }) {
+  const pulse = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, {
+          toValue: 1,
+          duration: 900,
+          easing: Easing.out(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulse, {
+          toValue: 0,
+          duration: 900,
+          easing: Easing.in(Easing.quad),
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [pulse]);
+
+  const ringScale = pulse.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 1.7],
+  });
+  const ringOpacity = pulse.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.55, 0],
+  });
+
+  return (
+    <View style={styles.liveBadge}>
+      <View style={styles.liveDotWrap}>
+        <Animated.View
+          style={[
+            styles.liveDotRing,
+            { opacity: ringOpacity, transform: [{ scale: ringScale }] },
+          ]}
+        />
+        <View style={styles.liveDot} />
+      </View>
+      <Text style={styles.liveBadgeText}>LIVE</Text>
+    </View>
+  );
+}
+
 export function HubCoachHeader({
   coach,
   themeMode,
   statusLabel = "Active",
   communityName = null,
+  isLive = false,
   onPress,
   onMessagePress,
+  onLivePress,
 }: HubCoachHeaderProps) {
   const theme = getTheme(themeMode);
   const s = createStyles(themeMode);
@@ -113,20 +171,30 @@ export function HubCoachHeader({
     handle: coach.handle,
     communityName,
   });
+  const showJoinLive = isLive && Boolean(onLivePress);
 
   const content = (
     <>
-      <CoachAvatars coach={coach} displayName={name} styles={s} />
+      <View style={s.avatarWrap}>
+        <CoachAvatars coach={coach} displayName={name} styles={s} />
+        {isLive ? <LiveBadge styles={s} /> : null}
+      </View>
 
       <View style={s.copy}>
-        <Text style={s.eyebrow}>{isDuo ? "Your coaches" : "Your coach"}</Text>
+        <Text style={s.eyebrow}>
+          {isLive ? "Live now" : isDuo ? "Your coaches" : "Your coach"}
+        </Text>
         <Text style={s.name} numberOfLines={1}>
           {name}
         </Text>
       </View>
 
       <View style={s.trailing}>
-        {onMessagePress ? (
+        {showJoinLive ? (
+          <View style={s.liveJoinBtn} accessibilityElementsHidden>
+            <Ionicons name="videocam" size={20} color="#fff" />
+          </View>
+        ) : onMessagePress ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Message coach"
@@ -138,15 +206,33 @@ export function HubCoachHeader({
           </Pressable>
         ) : (
           <View style={s.statusPill}>
-            <View style={[s.statusDot, { backgroundColor: theme.colors.success }]} />
-            <Text style={[s.statusText, { color: theme.colors.success }]}>{statusLabel}</Text>
+            <View
+              style={[
+                s.statusDot,
+                { backgroundColor: isLive ? LIVE_RED : theme.colors.success },
+              ]}
+            />
+            <Text
+              style={[
+                s.statusText,
+                { color: isLive ? LIVE_RED : theme.colors.success },
+              ]}
+            >
+              {isLive ? "Live" : statusLabel}
+            </Text>
           </View>
         )}
       </View>
     </>
   );
 
-  if (!onPress) {
+  const accessibilityLabel = isLive
+    ? `${name} is live. Tap to join.`
+    : onPress
+      ? `View ${name}'s coaching profile`
+      : undefined;
+
+  if (!onPress && !showJoinLive) {
     return (
       <LinearGradient
         colors={[...coachingHubGradientColors(themeMode)]}
@@ -159,11 +245,19 @@ export function HubCoachHeader({
     );
   }
 
+  const handlePress = () => {
+    if (showJoinLive && onLivePress) {
+      onLivePress();
+      return;
+    }
+    onPress?.();
+  };
+
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`View ${name}'s coaching profile`}
-      onPress={onPress}
+      accessibilityLabel={accessibilityLabel}
+      onPress={handlePress}
       style={({ pressed }) => [pressed ? s.pressed : null]}
     >
       <LinearGradient
@@ -197,6 +291,9 @@ function createStyles(mode: ThemeMode) {
       alignItems: "center",
       gap: 12,
     },
+    avatarWrap: {
+      position: "relative",
+    },
     avatar: {
       width: 52,
       height: 52,
@@ -204,6 +301,54 @@ function createStyles(mode: ThemeMode) {
       backgroundColor: "rgba(255, 255, 255, 0.18)",
       borderWidth: 2,
       borderColor: "rgba(255, 255, 255, 0.28)",
+    },
+    liveBadge: {
+      position: "absolute",
+      right: -6,
+      bottom: -4,
+      zIndex: 3,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 4,
+      paddingHorizontal: 7,
+      paddingVertical: 3,
+      borderRadius: 999,
+      backgroundColor: LIVE_RED,
+      borderWidth: 2,
+      borderColor: "#FFFFFF",
+    },
+    liveDotWrap: {
+      width: 8,
+      height: 8,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    liveDot: {
+      width: 6,
+      height: 6,
+      borderRadius: 3,
+      backgroundColor: "#FFFFFF",
+    },
+    liveDotRing: {
+      position: "absolute",
+      width: 8,
+      height: 8,
+      borderRadius: 4,
+      backgroundColor: "#FFFFFF",
+    },
+    liveBadgeText: {
+      fontFamily: F.bold,
+      fontSize: 9,
+      letterSpacing: 0.6,
+      color: "#FFFFFF",
+    },
+    liveJoinBtn: {
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: LIVE_RED,
     },
     duoWrap: {
       width: 64,

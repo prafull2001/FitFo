@@ -7,6 +7,9 @@ export default function robots(): MetadataRoute.Robots {
     rules: {
       userAgent: "*",
       allow: "/",
+      // Sales-demo surface — kept out of search so it never outranks the real
+      // marketing pages. The page also sets robots: noindex in its metadata.
+      disallow: ["/demo"],
     },
     sitemap: `${SITE_URL}/sitemap.xml`,
     host: SITE_URL,
