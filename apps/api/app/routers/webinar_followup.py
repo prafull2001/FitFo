@@ -35,6 +35,7 @@ _ERROR_STATUS = {
     "invalid_offer": 400,
     "invalid_response": 400,
     "invalid_username": 400,
+    "message_required": 400,
     "message_too_long": 400,
     "send_failed": 502,
 }
@@ -159,6 +160,29 @@ def add_campaign_recipient(
             campaign_id,
             body.username,
             audience=body.audience,
+        )
+    except webinar_followup.WebinarFollowupError as exc:
+        _raise(exc)
+
+
+class BlastRequest(BaseModel):
+    message: str = Field(..., min_length=1, max_length=webinar_followup.MESSAGE_MAX_LEN)
+    filter: str = Field(default="all")
+
+
+@router.post("/webinar-followups/{campaign_id}/blast")
+def blast_campaign_message(
+    campaign_id: str,
+    body: BlastRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Mass-DM everyone matching the filter with a coach follow-up message."""
+    try:
+        return webinar_followup.blast_followup_message(
+            str(coach["id"]),
+            campaign_id,
+            filter_key=body.filter,
+            message_template=body.message,
         )
     except webinar_followup.WebinarFollowupError as exc:
         _raise(exc)

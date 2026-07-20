@@ -5025,6 +5025,30 @@ export async function addWebinarCampaignRecipient(
   );
 }
 
+/** Mass-DM every recipient matching the current Outreach filter. */
+export async function blastWebinarCampaignMessage(
+  campaignId: string,
+  input: { message: string; filter?: WebinarRecipientFilter },
+): Promise<{
+  filter: string;
+  total: number;
+  sent: number;
+  failed: number;
+  skipped: number;
+}> {
+  return request(
+    `/webinar-followups/${encodeURIComponent(campaignId)}/blast`,
+    {
+      auth: "coach",
+      method: "POST",
+      body: {
+        message: input.message,
+        filter: input.filter ?? "all",
+      },
+    },
+  );
+}
+
 // ─── Stripe Express payouts (escrow) ────────────────────────────────────
 
 export interface ConnectStatus {

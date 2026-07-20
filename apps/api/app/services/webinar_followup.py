@@ -116,12 +116,24 @@ def _first_name(full_name: Optional[str]) -> str:
     return first or "bro"
 
 
-def render_message_copy(template: str, *, full_name: Optional[str] = None) -> str:
-    """Fill ``{name}`` (and common aliases) in campaign copy for one recipient."""
+def render_message_copy(
+    template: str,
+    *,
+    full_name: Optional[str] = None,
+    discount_url: Optional[str] = None,
+    discount_code: Optional[str] = None,
+) -> str:
+    """Fill ``{name}`` (and optional discount tokens) in campaign copy."""
     name = _first_name(full_name)
     out = (template or "").strip() or DEFAULT_POST_CALL_MESSAGE
     for token in ("{name}", "{Name}", "{{name}}", "{{Name}}"):
         out = out.replace(token, name)
+    if discount_url:
+        for token in ("{discount_url}", "{link}", "{{discount_url}}"):
+            out = out.replace(token, discount_url)
+    if discount_code:
+        for token in ("{code}", "{discount_code}", "{{code}}"):
+            out = out.replace(token, discount_code)
     return out
 
 
@@ -1286,30 +1298,13 @@ def campaign_recipients(
     if filter_key not in _RECIPIENT_FILTERS:
         filter_key = "all"
 
-    query = (
+    query = _apply_recipient_filter(
         _supa()
         .table("webinar_followup_recipients")
         .select("*")
-        .eq("campaign_id", campaign_id)
+        .eq("campaign_id", campaign_id),
+        filter_key,
     )
-    if filter_key == "attended":
-        query = query.eq("audience", AUDIENCE_ATTENDED)
-    elif filter_key == "no_show":
-        query = query.eq("audience", AUDIENCE_NO_SHOW)
-    elif filter_key == "awaiting_response":
-        query = query.eq("delivery_status", "sent").is_("response", "null")
-    elif filter_key == "interested":
-        query = query.eq("response", RESPONSE_INTERESTED)
-    elif filter_key == "not_interested":
-        query = query.eq("response", RESPONSE_NOT_INTERESTED)
-    elif filter_key == "replied":
-        query = query.eq("response", RESPONSE_REPLIED)
-    elif filter_key == "clicked_offer":
-        query = query.not_.is_("offer_clicked_at", "null")
-    elif filter_key == "converted":
-        query = query.not_.is_("converted_at", "null")
-    elif filter_key == "failed_delivery":
-        query = query.eq("delivery_status", "failed")
 
     rows = (
         query.order("created_at", desc=True)
@@ -1356,6 +1351,150 @@ def retry_failed_deliveries(coach_id: str, campaign_id: str) -> Dict[str, Any]:
     if not campaign or str(campaign.get("coach_id")) != str(coach_id):
         raise WebinarFollowupError("forbidden")
     return run_campaign(campaign_id, only_failed=True)
+
+
+def _apply_recipient_filter(query: Any, filter_key: str) -> Any:
+    if filter_key == "attended":
+        return query.eq("audience", AUDIENCE_ATTENDED)
+    if filter_key == "no_show":
+        return query.eq("audience", AUDIENCE_NO_SHOW)
+    if filter_key == "awaiting_response":
+        return query.eq("delivery_status", "sent").is_("response", "null")
+    if filter_key == "interested":
+        return query.eq("response", RESPONSE_INTERESTED)
+    if filter_key == "not_interested":
+        return query.eq("response", RESPONSE_NOT_INTERESTED)
+    if filter_key == "replied":
+        return query.eq("response", RESPONSE_REPLIED)
+    if filter_key == "clicked_offer":
+        return query.not_.is_("offer_clicked_at", "null")
+    if filter_key == "converted":
+        return query.not_.is_("converted_at", "null")
+    if filter_key == "failed_delivery":
+        return query.eq("delivery_status", "failed")
+    return query
+
+
+def _load_recipient_rows_for_filter(
+    campaign_id: str, filter_key: str, *, limit: int = 500
+) -> List[Dict[str, Any]]:
+    query = (
+        _supa()
+        .table("webinar_followup_recipients")
+        .select("*")
+        .eq("campaign_id", campaign_id)
+    )
+    query = _apply_recipient_filter(query, filter_key)
+    return (
+        query.order("created_at", desc=True)
+        .limit(max(1, min(limit, 500)))
+        .execute()
+        .data
+        or []
+    )
+
+
+def blast_followup_message(
+    coach_id: str,
+    campaign_id: str,
+    *,
+    filter_key: str = "all",
+    message_template: str,
+) -> Dict[str, Any]:
+    """Send a coach follow-up DM to every recipient matching ``filter_key``.
+
+    Separate from the one-shot initial campaign DM — does not touch
+    ``initial_dm_message_id`` / delivery_status. Supports ``{name}`` and
+    optional ``{discount_url}`` / ``{code}`` if those tokens appear (leave
+    URLs inline otherwise).
+    """
+    from app.services import coaching_chat_store, coaching_client_chat, supabase_db
+
+    campaign = get_campaign(campaign_id)
+    if not campaign or str(campaign.get("coach_id")) != str(coach_id):
+        raise WebinarFollowupError("forbidden")
+
+    template = (message_template or "").strip()
+    if not template:
+        raise WebinarFollowupError("message_required")
+    if len(template) > MESSAGE_MAX_LEN:
+        raise WebinarFollowupError("message_too_long")
+
+    key = filter_key if filter_key in _RECIPIENT_FILTERS else "all"
+    rows = _load_recipient_rows_for_filter(campaign_id, key)
+    sent = 0
+    failed = 0
+    skipped = 0
+
+    for recipient in rows:
+        profile_id = str(recipient.get("client_user_id") or "").strip()
+        if not profile_id:
+            skipped += 1
+            continue
+        try:
+            client_id = str(recipient.get("coaching_client_id") or "").strip()
+            if not client_id:
+                client_id = _ensure_lead_client(coach_id, profile_id) or ""
+            if not client_id:
+                failed += 1
+                continue
+            coaching_client_chat.get_or_create_direct_room(coach_id, client_id)
+            profile = supabase_db.get_profile_by_id(profile_id) or {}
+            content = render_message_copy(
+                template,
+                full_name=profile.get("full_name") or profile.get("username"),
+            )
+            message = coaching_chat_store.insert_message(
+                coach_id=coach_id,
+                kind="direct",
+                client_id=client_id,
+                sender_is_coach=True,
+                content=content,
+                metadata={
+                    "webinar_followup": True,
+                    "campaign_id": campaign_id,
+                    "recipient_id": str(recipient.get("id") or ""),
+                    "kind": "coach_blast",
+                },
+            )
+            message_id = str(message.get("id") or "")
+            if not recipient.get("coaching_client_id"):
+                _supa().table("webinar_followup_recipients").update(
+                    {
+                        "coaching_client_id": client_id,
+                        "updated_at": _now_iso(),
+                    }
+                ).eq("id", str(recipient["id"])).execute()
+            _notify_dm(
+                coach_id=coach_id,
+                client_id=client_id,
+                content=content,
+                message_id=message_id,
+            )
+            sent += 1
+        except Exception:  # noqa: BLE001 — continue past individual failures
+            logger.exception(
+                "webinar blast failed campaign=%s profile=%s",
+                campaign_id,
+                profile_id,
+            )
+            failed += 1
+
+    _emit_analytics(
+        "webinar_followup_blast_sent",
+        campaign_id=campaign_id,
+        filter=key,
+        sent=sent,
+        failed=failed,
+        skipped=skipped,
+    )
+    return {
+        "filter": key,
+        "total": len(rows),
+        "sent": sent,
+        "failed": failed,
+        "skipped": skipped,
+    }
 
 
 def add_recipient_by_username(

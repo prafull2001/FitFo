@@ -156,6 +156,16 @@ def test_render_message_copy_fills_name():
     ) == "Yo bro thanks"
 
 
+def test_render_message_copy_fills_discount_tokens():
+    out = webinar_followup.render_message_copy(
+        "hey {name} {discount_url} code {code}",
+        full_name="Abe Pope",
+        discount_url="https://fitfo.app/jesse?discount=WEEK1",
+        discount_code="WEEK1",
+    )
+    assert out == "hey Abe https://fitfo.app/jesse?discount=WEEK1 code WEEK1"
+
+
 def test_no_show_recipients_get_no_show_copy(db, monkeypatch):
     """RSVP no-shows are tracked separately and get the same $1 join CTA."""
     monkeypatch.setattr(
@@ -469,3 +479,20 @@ def test_add_recipient_by_username_not_found(db, monkeypatch):
     with pytest.raises(webinar_followup.WebinarFollowupError) as exc:
         webinar_followup.add_recipient_by_username(COACH, cid, "ghost")
     assert str(exc.value) == "user_not_found"
+
+
+def test_blast_followup_message_sends_to_filter(db):
+    webinar_followup.process_session_completion(SESSION)
+    cid = str(db.tables["webinar_followup_campaigns"][0]["id"])
+    before = len(db._sent)
+    result = webinar_followup.blast_followup_message(
+        COACH,
+        cid,
+        filter_key="attended",
+        message_template="hey {name} — https://fitfo.app/jesse?discount=WEEK1",
+    )
+    assert result["sent"] == 2
+    assert result["failed"] == 0
+    assert len(db._sent) == before + 2
+    assert "WEEK1" in db._sent[-1]["content"]
+    assert db._sent[-1]["metadata"]["kind"] == "coach_blast"

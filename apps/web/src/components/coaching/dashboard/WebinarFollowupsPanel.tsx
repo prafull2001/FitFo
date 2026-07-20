@@ -1,13 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { Plus, Send, UserPlus } from "lucide-react";
+import { Check, Copy, Link2, Plus, Send, UserPlus } from "lucide-react";
 
 import {
   addWebinarCampaignRecipient,
+  blastWebinarCampaignMessage,
   fetchWebinarCampaigns,
   fetchWebinarCampaignRecipients,
+  listDiscountLinks,
   retryWebinarCampaignFailed,
+  type CoachDiscountLink,
   type WebinarCampaignSummary,
   type WebinarRecipient,
   type WebinarRecipientFilter,
@@ -43,6 +46,12 @@ export function WebinarFollowupsPanel() {
   const [addAudience, setAddAudience] = useState<"attended" | "no_show">("attended");
   const [adding, setAdding] = useState(false);
   const [addNotice, setAddNotice] = useState<string | null>(null);
+  const [discountLinks, setDiscountLinks] = useState<CoachDiscountLink[]>([]);
+  const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
+  const [massOpen, setMassOpen] = useState(false);
+  const [massDraft, setMassDraft] = useState("");
+  const [massSending, setMassSending] = useState(false);
+  const [massNotice, setMassNotice] = useState<string | null>(null);
 
   const loadCampaigns = useCallback(async () => {
     setLoading(true);
@@ -62,12 +71,19 @@ export function WebinarFollowupsPanel() {
     void loadCampaigns();
   }, [loadCampaigns]);
 
+  useEffect(() => {
+    void listDiscountLinks()
+      .then((res) => setDiscountLinks((res.items ?? []).filter((l) => l.active && l.url)))
+      .catch(() => setDiscountLinks([]));
+  }, []);
+
   const loadRecipients = useCallback(
     async (campaignId: string, nextFilter: WebinarRecipientFilter) => {
       setRecipientsLoading(true);
       try {
         const data = await fetchWebinarCampaignRecipients(campaignId, {
           filter: nextFilter,
+          limit: 200,
         });
         setRecipients(data.recipients);
       } catch (e) {
@@ -101,6 +117,91 @@ export function WebinarFollowupsPanel() {
       setRetrying(false);
     }
   }, [selectedId, filter, loadCampaigns, loadRecipients]);
+
+  const openMassDm = useCallback(() => {
+    if (!selected) return;
+    const defaultLink = discountLinks[0]?.url?.trim() || "";
+    const base =
+      (filter === "no_show"
+        ? selected.no_show_message_copy
+        : selected.message_copy
+      )?.trim() ||
+      `hey {name},\n\nready when you are — join here:`;
+    const withLink =
+      defaultLink && !base.includes(defaultLink)
+        ? `${base.trim()}\n\n${defaultLink}`
+        : base;
+    setMassDraft(withLink);
+    setMassNotice(null);
+    setMassOpen(true);
+  }, [discountLinks, filter, selected]);
+
+  const insertDiscountUrl = useCallback((url: string) => {
+    const clean = url.trim();
+    if (!clean) return;
+    setMassDraft((prev) => {
+      const trimmed = prev.trimEnd();
+      if (trimmed.includes(clean)) return trimmed;
+      return trimmed ? `${trimmed}\n\n${clean}` : clean;
+    });
+    setMassOpen(true);
+  }, []);
+
+  const copyDiscountUrl = useCallback(async (link: CoachDiscountLink) => {
+    const url = link.url?.trim();
+    if (!url || !navigator.clipboard) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedLinkId(link.id);
+      window.setTimeout(() => setCopiedLinkId(null), 1500);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  const handleMassSend = useCallback(async () => {
+    if (!selectedId || massSending) return;
+    const message = massDraft.trim();
+    if (!message) {
+      setMassNotice("Write a message first.");
+      return;
+    }
+    const count = recipients.length;
+    if (count === 0) {
+      setMassNotice("No one matches this filter.");
+      return;
+    }
+    const filterLabel =
+      FILTERS.find((f) => f.key === filter)?.label ?? filter;
+    if (
+      !window.confirm(
+        `Send this DM to ${count} people in “${filterLabel}”?`,
+      )
+    ) {
+      return;
+    }
+    setMassSending(true);
+    setMassNotice(null);
+    setError(null);
+    try {
+      const result = await blastWebinarCampaignMessage(selectedId, {
+        message,
+        filter,
+      });
+      setMassNotice(
+        `Sent ${result.sent}${result.failed ? ` · ${result.failed} failed` : ""}${
+          result.skipped ? ` · ${result.skipped} skipped` : ""
+        }.`,
+      );
+      setMassOpen(false);
+    } catch (e) {
+      setMassNotice(
+        e instanceof Error ? e.message : "Couldn't send mass DM.",
+      );
+    } finally {
+      setMassSending(false);
+    }
+  }, [filter, massDraft, massSending, recipients.length, selectedId]);
 
   const handleAddByUsername = useCallback(
     async (e: FormEvent) => {
@@ -259,17 +360,142 @@ export function WebinarFollowupsPanel() {
                 </button>
               ))}
             </div>
-            {selected.failed_count > 0 ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {selected.failed_count > 0 ? (
+                <button
+                  onClick={handleRetry}
+                  disabled={retrying}
+                  className="inline-flex items-center gap-1.5 rounded-[9px] px-3 py-1.5 text-[12px] font-bold disabled:opacity-60"
+                  style={{ background: DASHBOARD.grayBg, color: DASHBOARD.textSecondary }}
+                >
+                  <Send size={13} /> {retrying ? "Retrying…" : `Retry ${selected.failed_count} failed`}
+                </button>
+              ) : null}
               <button
-                onClick={handleRetry}
-                disabled={retrying}
-                className="inline-flex items-center gap-1.5 rounded-[9px] px-3 py-1.5 text-[12px] font-bold disabled:opacity-60"
+                type="button"
+                onClick={openMassDm}
+                disabled={recipientsLoading || recipients.length === 0}
+                className="inline-flex items-center gap-1.5 rounded-[9px] px-3 py-1.5 text-[12px] font-bold disabled:opacity-50"
                 style={{ background: DASHBOARD.accent, color: "#000" }}
               >
-                <Send size={13} /> {retrying ? "Retrying…" : `Retry ${selected.failed_count} failed`}
+                <Send size={13} />
+                Mass DM{recipients.length > 0 ? ` (${recipients.length})` : ""}
               </button>
-            ) : null}
+            </div>
           </div>
+
+          {discountLinks.length > 0 ? (
+            <div
+              className="flex flex-wrap items-center gap-2 border-b px-3 py-3"
+              style={{ borderColor: DASHBOARD.border, background: DASHBOARD.elevated }}
+            >
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-[#71717a]">
+                <Link2 size={12} /> Discount links
+              </span>
+              {discountLinks.map((link) => (
+                <div
+                  key={link.id}
+                  className="inline-flex items-center gap-1 rounded-full border px-2 py-1"
+                  style={{ borderColor: DASHBOARD.border, background: DASHBOARD.card }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => insertDiscountUrl(link.url || "")}
+                    className="text-[12px] font-semibold"
+                    style={{ color: DASHBOARD.accent }}
+                    title={link.url ?? undefined}
+                  >
+                    {link.code}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void copyDiscountUrl(link)}
+                    className="rounded p-0.5 text-[#71717a] hover:text-[#f5f5f4]"
+                    title="Copy link"
+                  >
+                    {copiedLinkId === link.id ? (
+                      <Check size={12} style={{ color: DASHBOARD.green }} />
+                    ) : (
+                      <Copy size={12} />
+                    )}
+                  </button>
+                </div>
+              ))}
+              <span className="text-[11px] text-[#52525b]">
+                Tap a code to drop the URL into Mass DM
+              </span>
+            </div>
+          ) : null}
+
+          {massOpen ? (
+            <div
+              className="space-y-2 border-b px-3 py-3"
+              style={{ borderColor: DASHBOARD.border, background: DASHBOARD.elevated }}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-[12px] font-semibold text-[#f5f5f4]">
+                  Mass DM · {FILTERS.find((f) => f.key === filter)?.label ?? "All"} (
+                  {recipients.length})
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMassOpen(false)}
+                  className="text-[12px] text-[#71717a]"
+                >
+                  Cancel
+                </button>
+              </div>
+              <textarea
+                value={massDraft}
+                onChange={(e) => setMassDraft(e.target.value)}
+                rows={5}
+                placeholder="hey {name}, …"
+                className="w-full resize-y rounded-[9px] border px-3 py-2 text-[13px] leading-relaxed outline-none"
+                style={{
+                  borderColor: DASHBOARD.border,
+                  background: DASHBOARD.card,
+                  color: DASHBOARD.text,
+                }}
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                {discountLinks.map((link) => (
+                  <button
+                    key={`mass-${link.id}`}
+                    type="button"
+                    onClick={() => insertDiscountUrl(link.url || "")}
+                    className="rounded-full px-2.5 py-1 text-[11px] font-semibold"
+                    style={{ background: DASHBOARD.accentMutedBg, color: DASHBOARD.accent }}
+                  >
+                    + {link.code}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => void handleMassSend()}
+                  disabled={massSending || !massDraft.trim() || recipients.length === 0}
+                  className="ml-auto inline-flex items-center gap-1.5 rounded-[9px] px-3 py-1.5 text-[12px] font-bold disabled:opacity-50"
+                  style={{ background: DASHBOARD.accent, color: "#000" }}
+                >
+                  <Send size={13} />
+                  {massSending
+                    ? "Sending…"
+                    : `Send to ${recipients.length}`}
+                </button>
+              </div>
+              <p className="text-[11px] text-[#71717a]">
+                Use {"{name}"} for first name. Confirm once — sends to everyone in this filter.
+              </p>
+            </div>
+          ) : null}
+
+          {massNotice ? (
+            <div
+              className="border-b px-3 py-2 text-[12px]"
+              style={{ borderColor: DASHBOARD.border, color: DASHBOARD.textSecondary }}
+            >
+              {massNotice}
+            </div>
+          ) : null}
 
           <form
             onSubmit={(e) => void handleAddByUsername(e)}
