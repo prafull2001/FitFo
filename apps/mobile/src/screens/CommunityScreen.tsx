@@ -133,7 +133,9 @@ export function CommunityScreen({
   const screenTopInset = useScreenTopInset(4);
   const screenBottomInset = useScreenBottomInset(12);
 
-  const hasCoachInbox = (coachInbox?.length ?? 0) > 0 || Boolean(initialCoachDmId);
+  // Messages tab stays available for signed-in members (even with zero threads
+  // yet) so outreach DMs don't disappear after joining a coaching plan.
+  const hasCoachInbox = Boolean(accessToken);
 
   const communityTabs = useMemo(() => {
     const tabs: { key: CommunityTab; name: string }[] = [

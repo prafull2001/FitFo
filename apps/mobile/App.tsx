@@ -1451,38 +1451,59 @@ export default function App() {
   );
   /** Inbound coach DMs for public Community → Messages inbox. */
   const communityCoachInbox = useMemo(() => {
-    // Keep outreach threads visible even after someone joins a paid coach —
-    // otherwise Jesse live DMs disappear and only leak via the Workouts banner.
-    if (outreachCoaches.length > 0) {
-      return outreachCoaches;
+    // Always return a list (possibly empty) so the Messages tab stays visible.
+    // Paid members still need this for outreach DMs (Jesse live, etc.) — never
+    // hide the tab just because they joined a coaching plan.
+    const byId = new Map<
+      string,
+      {
+        id: string;
+        name: string;
+        handle: string | null;
+        avatarUrl: string | null;
+      }
+    >();
+    for (const coach of outreachCoaches) {
+      const id = coach?.id?.trim();
+      if (!id) continue;
+      byId.set(id, {
+        id,
+        name: coach.name,
+        handle: coach.handle ?? null,
+        avatarUrl: coach.avatarUrl ?? null,
+      });
     }
-    if (hasCoachingPlan) {
-      return null;
-    }
-    // Snapshot-only unread path (hub not loaded yet / edge cases).
-    if (unreadCoachDm) {
-      return [
-        {
-          id: unreadCoachDm.coachId,
+    if (
+      unreadCoachDm &&
+      shouldOpenDmInCommunityInbox(coachingHubPayload, unreadCoachDm.coachId)
+    ) {
+      const id = unreadCoachDm.coachId.trim();
+      if (id && !byId.has(id)) {
+        byId.set(id, {
+          id,
           name: unreadCoachDm.coachName,
           handle: null,
           avatarUrl: null,
-        },
-      ];
+        });
+      }
     }
-    if (pendingCommunityCoachDmId) {
-      return [
-        {
-          id: pendingCommunityCoachDmId,
+    if (
+      pendingCommunityCoachDmId &&
+      shouldOpenDmInCommunityInbox(coachingHubPayload, pendingCommunityCoachDmId)
+    ) {
+      const id = pendingCommunityCoachDmId.trim();
+      if (id && !byId.has(id)) {
+        byId.set(id, {
+          id,
           name: "Message",
           handle: null,
           avatarUrl: null,
-        },
-      ];
+        });
+      }
     }
-    return null;
+    return Array.from(byId.values());
   }, [
-    hasCoachingPlan,
+    coachingHubPayload,
     outreachCoaches,
     pendingCommunityCoachDmId,
     unreadCoachDm,
