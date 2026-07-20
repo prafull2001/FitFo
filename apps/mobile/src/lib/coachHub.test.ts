@@ -11,6 +11,7 @@ import {
   resolveHubEntitlements,
   resolveOutreachCoach,
   resolveOutreachCoaches,
+  shouldOpenDmInCommunityInbox,
 } from "./coachHub";
 import type { CoachingHubResponse } from "./api";
 import type { CoachingProgram } from "../types";
@@ -424,6 +425,56 @@ describe("hasCoachingPlanEntitlement", () => {
       ],
     };
     expect(hasCoachingPlanEntitlement(hub)).toBe(true);
+  });
+});
+
+describe("shouldOpenDmInCommunityInbox", () => {
+  const planAndOutreach: CoachingHubResponse = {
+    activeEntitlements: [
+      {
+        id: "ent-gabe",
+        coach: { id: "gabe", name: "Gabe", handle: "gabe", avatarUrl: null },
+        offer: { id: "offer-1", title: "Coaching" },
+        checkIn: {
+          submittedThisWeek: false,
+          dueAt: null,
+          nextOpensAt: null,
+          lastSubmittedAt: null,
+          daysLeft: null,
+        },
+        communityRoom: {},
+        directRoom: {},
+        live: { status: "none" },
+      },
+      {
+        id: "outreach:jesse",
+        coach: { id: "jesse", name: "Jesse", handle: "jesse", avatarUrl: null },
+        offer: null,
+        checkIn: {
+          submittedThisWeek: false,
+          dueAt: null,
+          nextOpensAt: null,
+          lastSubmittedAt: null,
+          daysLeft: null,
+        },
+        communityRoom: {},
+        directRoom: { id: "room-j" },
+        live: { status: "none" },
+      },
+    ],
+    communities: [],
+  };
+
+  it("keeps plan-coach DMs in the Coaching tab", () => {
+    expect(shouldOpenDmInCommunityInbox(planAndOutreach, "gabe")).toBe(false);
+  });
+
+  it("routes outreach DMs to Community Messages even with a paid plan", () => {
+    expect(shouldOpenDmInCommunityInbox(planAndOutreach, "jesse")).toBe(true);
+  });
+
+  it("routes unknown coaches to Community when the member already has a plan", () => {
+    expect(shouldOpenDmInCommunityInbox(planAndOutreach, "stranger")).toBe(true);
   });
 });
 

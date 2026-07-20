@@ -232,7 +232,10 @@ export function CoachingScreen({
           completed={false}
           onSubmit={onSubmitIntake}
           onLoadIntake={loadSavedIntake}
-          onCompleted={refreshAll}
+          onCompleted={() => {
+            // Defer refresh until Done so the gate doesn't unmount mid-submit.
+            refreshAll();
+          }}
           blocking
           forceOpen
           onboardingPrefill={onboarding}

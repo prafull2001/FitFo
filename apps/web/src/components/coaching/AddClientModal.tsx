@@ -146,10 +146,7 @@ export function AddClientModal({
     setInviting(true);
     setError(null);
     try {
-      const res = await createClientAccessCode({
-        name: inviteName.trim() || undefined,
-        email: inviteEmail.trim() || undefined,
-      });
+      const res = await createClientAccessCode();
       setGenerated(res);
       onAdded();
     } catch (e) {
@@ -183,7 +180,7 @@ export function AddClientModal({
       : method === "email"
         ? "We email them a personal access code they redeem in the FitFo app."
         : method === "code"
-          ? "Create a code to text or DM. They redeem it in the FitFo app under Community."
+          ? "One-time use. Text or DM it — they redeem once in the FitFo app under Community."
           : "Generate a code to send, or add someone who already has FitFo.";
 
   return (
@@ -388,11 +385,15 @@ export function AddClientModal({
                   <KeyRound size={22} className="text-primary" />
                 </span>
                 <div>
-                  <p className="text-[15px] font-semibold text-text-primary">Code ready</p>
+                  <p className="text-[15px] font-semibold text-text-primary">One-time code ready</p>
                   <p className="mt-1 text-[13px] text-text-secondary">
-                    Send this to your client. In the app: Community → Join with access code.
+                    Works once. Send it to your client — in the app: Community → Join with access
+                    code.
                   </p>
                 </div>
+                <p className="rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-primary">
+                  One-time use
+                </p>
                 <button
                   type="button"
                   onClick={() => copy(displayGenerated, "gen")}
@@ -413,16 +414,9 @@ export function AddClientModal({
                   {copied === "gen" ? <Check size={15} /> : <Copy size={15} />}
                   {copied === "gen" ? "Copied" : "Copy code"}
                 </button>
-                {generated?.email_sent ? (
-                  <p className="text-[12px] text-primary">Also emailed to {generated.email}.</p>
-                ) : null}
                 <button
                   type="button"
-                  onClick={() => {
-                    setGenerated(null);
-                    setInviteName("");
-                    setInviteEmail("");
-                  }}
+                  onClick={() => setGenerated(null)}
                   className="mt-1 text-[13px] font-semibold text-primary hover:underline"
                 >
                   Generate another
@@ -434,43 +428,26 @@ export function AddClientModal({
                   e.preventDefault();
                   void generateCode();
                 }}
-                className="space-y-3"
+                className="space-y-4"
               >
-                <div>
-                  <label className="mb-1 block text-[12.5px] font-medium text-text-secondary">
-                    Client name <span className="text-text-muted">(optional)</span>
-                  </label>
-                  <input
-                    autoFocus
-                    value={inviteName}
-                    onChange={(e) => setInviteName(e.target.value)}
-                    placeholder="Alex Smith"
-                    className="w-full rounded-xl border border-border-soft bg-surface px-3.5 py-2.5 text-[14px] text-text-primary outline-none placeholder:text-text-muted focus:border-primary/50"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-[12.5px] font-medium text-text-secondary">
-                    Email <span className="text-text-muted">(optional — we can send the code)</span>
-                  </label>
-                  <input
-                    type="email"
-                    value={inviteEmail}
-                    onChange={(e) => setInviteEmail(e.target.value)}
-                    placeholder="alex@email.com"
-                    className="w-full rounded-xl border border-border-soft bg-surface px-3.5 py-2.5 text-[14px] text-text-primary outline-none placeholder:text-text-muted focus:border-primary/50"
-                  />
+                <div className="rounded-xl border border-primary/25 bg-primary/10 px-4 py-3.5 text-center">
+                  <p className="text-[13px] font-semibold text-primary">One-time use code</p>
+                  <p className="mt-1 text-[12.5px] leading-snug text-text-secondary">
+                    Each code works for one person, one time. After they redeem it, it can&apos;t be
+                    used again.
+                  </p>
                 </div>
                 <button
                   type="submit"
                   disabled={inviting}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-[14px] font-semibold text-black transition hover:bg-primary-bright disabled:opacity-50"
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-3 text-[15px] font-semibold text-black transition hover:bg-primary-bright disabled:opacity-50"
                 >
                   {inviting ? (
                     <Loader2 size={15} className="animate-spin" />
                   ) : (
                     <KeyRound size={15} />
                   )}
-                  {inviting ? "Creating…" : "Generate code"}
+                  {inviting ? "Creating…" : "Generate one-time code"}
                 </button>
                 <p className="text-center text-[12px] text-text-muted">
                   They show up on your roster as a draft until they redeem the code.

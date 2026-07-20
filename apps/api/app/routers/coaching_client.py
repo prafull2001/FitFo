@@ -1165,6 +1165,11 @@ def checkin_today(
         raise HTTPException(status_code=403, detail="not_linked")
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        # Never surface a raw 500 "Internal Server Error" on this screen.
+        raise HTTPException(
+            status_code=400, detail=f"Could not load check-in: {exc}"
+        ) from exc
 
 
 @router.post("/checkin")

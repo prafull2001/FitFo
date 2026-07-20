@@ -36,7 +36,73 @@ import {
 } from "../../lib/coachingIntakePrefill";
 import { formatCoachCopyLabel } from "../../lib/coachingCommunityDisplay";
 import { hapticLightTap } from "../../lib/haptics";
+import { getStoredMeasurementUnit, storeMeasurementUnit } from "../../lib/measurementUnitStorage";
+import {
+  cmToInches,
+  formatMetricNumber,
+  inchesToCm,
+  kgToLbs,
+  lbsToKg,
+  type MeasurementUnitSystem,
+  weightUnitForSystem,
+} from "../../lib/measurementUnits";
 import { getTheme, type ThemeMode } from "../../theme";
+
+function convertHeightForUnit(
+  raw: string,
+  from: MeasurementUnitSystem,
+  to: MeasurementUnitSystem,
+): string {
+  if (from === to) return raw;
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  const n = Number(trimmed);
+  if (!Number.isFinite(n) || n <= 0) return trimmed;
+  if (from === "imperial" && to === "metric") {
+    return formatMetricNumber(inchesToCm(n), 0);
+  }
+  return formatMetricNumber(cmToInches(n), 1);
+}
+
+function convertWeightForUnit(
+  raw: string,
+  from: MeasurementUnitSystem,
+  to: MeasurementUnitSystem,
+): string {
+  if (from === to) return raw;
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  const n = Number(trimmed);
+  if (!Number.isFinite(n) || n <= 0) return trimmed;
+  if (from === "imperial" && to === "metric") {
+    return formatMetricNumber(lbsToKg(n), 1);
+  }
+  return formatMetricNumber(kgToLbs(n), 1);
+}
+
+/** Prefill / API body stats are always inches + lb. */
+function toCanonicalBodyStats(
+  height: string,
+  weight: string,
+  unit: MeasurementUnitSystem,
+): { height_inches?: string; weight_lbs?: string } {
+  const hRaw = height.trim();
+  const wRaw = weight.trim();
+  const h = Number(hRaw);
+  const w = Number(wRaw);
+  const validH = hRaw && Number.isFinite(h) && h > 0;
+  const validW = wRaw && Number.isFinite(w) && w > 0;
+  if (unit === "metric") {
+    return {
+      height_inches: validH ? formatMetricNumber(cmToInches(h), 2) : undefined,
+      weight_lbs: validW ? formatMetricNumber(kgToLbs(w), 2) : undefined,
+    };
+  }
+  return {
+    height_inches: validH ? hRaw : undefined,
+    weight_lbs: validW ? wRaw : undefined,
+  };
+}
 import {
   ProgressPhotoSlots,
   allProgressPhotosFilled,
@@ -805,7 +871,7 @@ function mapSubmissionToForm(submission: CoachingIntakeSubmission): IntakeFormPr
     sleep: String(recovery.sleep ?? ""),
     stress: String(recovery.stress ?? ""),
     soreness: String(recovery.soreness ?? ""),
-    painFlags: painFlags.length ? painFlags : ["none"],
+    painFlags,
     painSeverity,
     painSeverityScore,
     painTriggers,
@@ -1001,6 +1067,8 @@ export function CoachingIntakeCard({
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isLoadingIntake, setIsLoadingIntake] = useState(false);
+  /** Height/weight form fields follow this unit; submit always converts to in/lb. */
+  const [statsUnit, setStatsUnit] = useState<MeasurementUnitSystem>("imperial");
   const didForcePrefillRef = useRef(false);
   const autoAdvanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -1104,7 +1172,29 @@ export function CoachingIntakeCard({
         setIsLoadingIntake(false);
       }
     }
+    // Saved/onboarding body stats are inches + lb; show metric if that's the app preference.
+    const preferred = (await getStoredMeasurementUnit()) ?? "imperial";
+    if (preferred === "metric") {
+      next = {
+        ...next,
+        height: convertHeightForUnit(next.height, "imperial", "metric"),
+        currentWeight: convertWeightForUnit(next.currentWeight, "imperial", "metric"),
+      };
+    }
+    setStatsUnit(preferred);
     setForm({ ...EMPTY_FORM, ...next });
+  };
+
+  const switchStatsUnit = (next: MeasurementUnitSystem) => {
+    if (next === statsUnit) return;
+    hapticLightTap();
+    setForm((prev) => ({
+      ...prev,
+      height: convertHeightForUnit(prev.height, statsUnit, next),
+      currentWeight: convertWeightForUnit(prev.currentWeight, statsUnit, next),
+    }));
+    setStatsUnit(next);
+    void storeMeasurementUnit(next);
   };
 
   useEffect(() => {
@@ -1187,7 +1277,8 @@ export function CoachingIntakeCard({
       Object.fromEntries(Object.entries(obj).filter(([k]) => next.includes(k)));
     setForm((prev) => ({
       ...prev,
-      painFlags: next.length ? next : ["none"],
+      // Empty until they pick a body part or explicitly tap "Nothing hurts".
+      painFlags: next,
       painSeverity: keep(prev.painSeverity) as Record<string, string>,
       painSeverityScore: keep(prev.painSeverityScore) as Record<string, string>,
       painTriggers: keep(prev.painTriggers) as Record<string, string[]>,
@@ -1334,11 +1425,15 @@ export function CoachingIntakeCard({
         form.sleep || form.stress || form.soreness
           ? { sleep: form.sleep || undefined, stress: form.stress || undefined, soreness: form.soreness || undefined }
           : undefined;
+      const canonical = toCanonicalBodyStats(form.height, form.currentWeight, statsUnit);
       const bodyData =
-        form.height || form.currentWeight || form.age || form.sex
+        canonical.height_inches ||
+        canonical.weight_lbs ||
+        form.age ||
+        form.sex
           ? {
-              height_inches: form.height || undefined,
-              weight_lbs: form.currentWeight || undefined,
+              height_inches: canonical.height_inches,
+              weight_lbs: canonical.weight_lbs,
               age: form.age || undefined,
               sex: form.sex || undefined,
             }
@@ -1447,7 +1542,12 @@ export function CoachingIntakeCard({
         },
       });
       setIdx(doneIdx);
-      onCompleted?.();
+      // Blocking first-time intake: wait for Done before onCompleted. Refreshing
+      // coaching/me immediately unmounts this gate and can stack celebration
+      // modals into a frozen black screen on iOS.
+      if (!blocking) {
+        onCompleted?.();
+      }
     } catch (submissionError) {
       setError(
         submissionError instanceof Error
@@ -1693,9 +1793,27 @@ export function CoachingIntakeCard({
           </View>
         );
       }
-      case "stats":
+      case "stats": {
+        const metric = statsUnit === "metric";
+        const heightLabel = metric ? "Height (cm)" : "Height (in)";
+        const weightLabel = metric ? "Weight (kg)" : "Weight (lb)";
+        const heightPh = metric ? "178" : "70";
+        const weightPh = metric ? "84" : "185";
         return (
           <View style={styles.statsWrap}>
+            <View style={styles.statRow}>
+              <Text style={styles.statLabel}>Units</Text>
+              <View style={styles.sexRow}>
+                {(
+                  [
+                    { label: "Imperial", value: "imperial" as const },
+                    { label: "Metric", value: "metric" as const },
+                  ] as const
+                ).map((u) =>
+                  renderPill(u.label, statsUnit === u.value, () => switchStatsUnit(u.value), u.value),
+                )}
+              </View>
+            </View>
             <View style={styles.statRow}>
               <Text style={styles.statLabel}>Sex</Text>
               <View style={styles.sexRow}>
@@ -1704,11 +1822,13 @@ export function CoachingIntakeCard({
                 )}
               </View>
             </View>
-            {[
-              { label: "Height (in)", key: "height" as const, ph: "70" },
-              { label: "Weight (lb)", key: "currentWeight" as const, ph: "185" },
-              { label: "Age", key: "age" as const, ph: "28" },
-            ].map((stat) => (
+            {(
+              [
+                { label: heightLabel, key: "height" as const, ph: heightPh },
+                { label: weightLabel, key: "currentWeight" as const, ph: weightPh },
+                { label: "Age", key: "age" as const, ph: "28" },
+              ] as const
+            ).map((stat) => (
               <View key={stat.key} style={styles.statRow}>
                 <Text style={styles.statLabel}>{stat.label}</Text>
                 <TextInput
@@ -1721,9 +1841,12 @@ export function CoachingIntakeCard({
                 />
               </View>
             ))}
-            <Text style={styles.statHint}>Sex, weight, height and age set your calorie + protein targets.</Text>
+            <Text style={styles.statHint}>
+              Sex, weight, height and age set your calorie + protein targets.
+            </Text>
           </View>
         );
+      }
       case "photos":
         return (
           <ProgressPhotoSlots
@@ -1735,12 +1858,11 @@ export function CoachingIntakeCard({
         );
       case "pain": {
         const active = form.painFlags.filter((p) => p !== "none");
-        const noneSelected = form.painFlags.includes("none") || active.length === 0;
+        const noneSelected = form.painFlags.includes("none");
         return (
           <View>
-            {renderHero(screen, noneSelected && active.length === 0, () => {
+            {renderHero(screen, noneSelected, () => {
               setPainNone();
-              scheduleAdvance();
             })}
             <View style={styles.pillWrap}>
               {screen.choices!.map((choice) =>
@@ -1868,25 +1990,47 @@ export function CoachingIntakeCard({
       case "chips": {
         const field = screen.field as "preferredExercises" | "dislikedExercises";
         const values = form[field] || [];
+        const canAdd = Boolean(chipDraft.trim());
         return (
-          <View>
-            <View style={styles.pillWrap}>
-              {values.map((v) =>
-                renderPill(v, true, () => removeChip(field, v), v),
-              )}
+          <View style={styles.chipEditor}>
+            {values.length > 0 ? (
+              <View style={styles.pillWrap}>
+                {values.map((v) =>
+                  renderPill(v, true, () => removeChip(field, v), v),
+                )}
+              </View>
+            ) : null}
+            <View style={styles.chipInputRow}>
+              <TextInput
+                autoCapitalize="sentences"
+                autoCorrect
+                onChangeText={setChipDraft}
+                onSubmitEditing={() => addChip(field)}
+                placeholder={screen.placeholder || "Type an exercise"}
+                placeholderTextColor={theme.colors.textMuted}
+                returnKeyType="done"
+                style={styles.chipInput}
+                value={chipDraft}
+              />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Add exercise"
+                disabled={!canAdd}
+                onPress={() => addChip(field)}
+                style={({ pressed }) => [
+                  styles.chipAddBtn,
+                  !canAdd ? styles.chipAddBtnDisabled : null,
+                  pressed && canAdd ? styles.chipAddBtnPressed : null,
+                ]}
+              >
+                <Ionicons
+                  color={canAdd ? theme.colors.background : theme.colors.textMuted}
+                  name="add"
+                  size={22}
+                />
+              </Pressable>
             </View>
-            <TextInput
-              onChangeText={setChipDraft}
-              onSubmitEditing={() => addChip(field)}
-              placeholder={screen.placeholder || "Type an exercise"}
-              placeholderTextColor={theme.colors.textMuted}
-              returnKeyType="done"
-              style={styles.statInput}
-              value={chipDraft}
-            />
-            <Pressable onPress={() => addChip(field)} style={{ marginTop: 10 }}>
-              <Text style={styles.promptLabel}>Add exercise</Text>
-            </Pressable>
+            <Text style={styles.chipHint}>Type a name, then tap + or press Done</Text>
           </View>
         );
       }
@@ -2033,7 +2177,14 @@ export function CoachingIntakeCard({
         return bits.join(" · ");
       })
       .join(", ");
-    const stats = [form.height && `${form.height} in`, form.currentWeight && `${form.currentWeight} lb`, form.age && `${form.age} yr`, form.sex && (form.sex === "male" ? "M" : "F")]
+    const heightUnit = statsUnit === "metric" ? "cm" : "in";
+    const weightUnit = weightUnitForSystem(statsUnit);
+    const stats = [
+      form.height && `${form.height} ${heightUnit}`,
+      form.currentWeight && `${form.currentWeight} ${weightUnit}`,
+      form.age && `${form.age} yr`,
+      form.sex && (form.sex === "male" ? "M" : "F"),
+    ]
       .filter(Boolean)
       .join(" · ");
     const goalText = goalValues.map((g) => labelFor(GOALS, g)).join(", ");
@@ -2304,7 +2455,17 @@ export function CoachingIntakeCard({
           <View style={styles.donePill}>
             <Text style={styles.donePillText}>You can edit your answers anytime</Text>
           </View>
-          <Pressable accessibilityRole="button" onPress={close} style={[styles.cta, styles.doneCta]}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              if (blocking) {
+                onCompleted?.();
+                return;
+              }
+              close();
+            }}
+            style={[styles.cta, styles.doneCta]}
+          >
             <Text style={styles.ctaText}>Done</Text>
           </Pressable>
         </View>
@@ -2575,6 +2736,48 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     pillSelected: { backgroundColor: hexToRgba(c.primary, 0.18), borderColor: c.primary },
     pillText: { fontFamily: F.bold, fontSize: 14, color: c.textSecondary },
     pillTextSelected: { color: c.primaryBright },
+
+    // ── chip editor (liked / disliked exercises) ──
+    chipEditor: { gap: 14 },
+    chipInputRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+    },
+    chipInput: {
+      flex: 1,
+      minHeight: 54,
+      borderRadius: 16,
+      paddingHorizontal: 16,
+      paddingVertical: 14,
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      color: c.textPrimary,
+      fontFamily: F.medium,
+      fontSize: 16,
+      lineHeight: 22,
+    },
+    chipAddBtn: {
+      width: 54,
+      height: 54,
+      borderRadius: 16,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: c.primary,
+    },
+    chipAddBtnDisabled: {
+      backgroundColor: c.surfaceMuted,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+    },
+    chipAddBtnPressed: { opacity: 0.88 },
+    chipHint: {
+      fontFamily: F.medium,
+      fontSize: 13,
+      lineHeight: 18,
+      color: c.textMuted,
+    },
 
     // ── hero card ──
     hero: {

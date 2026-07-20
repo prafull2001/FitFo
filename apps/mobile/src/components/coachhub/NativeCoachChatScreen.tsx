@@ -234,9 +234,7 @@ export function NativeCoachChatScreen({
           : normalizedKind === "ask"
             ? "Ask"
             : normalizedKind === "direct"
-              ? inbound
-                ? coachName
-                : `Message ${coachName}`
+              ? `Message ${coachName}`
               : coachName;
   const subtitle =
     notificationsMuted
@@ -251,7 +249,7 @@ export function NativeCoachChatScreen({
               ? "Form videos & progress pics welcome"
               : normalizedKind === "direct"
                 ? inbound
-                  ? "Direct message"
+                  ? "Outreach message · separate from your community"
                   : "Private with your coach"
                 : "Coaching members";
 

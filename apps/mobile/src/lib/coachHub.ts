@@ -161,6 +161,55 @@ export function resolveOutreachCoach(
   return resolveOutreachCoaches(hub)[0] ?? null;
 }
 
+/** True when this coach id is an outreach / webinar lead (not the paid plan coach). */
+export function isOutreachCoachId(
+  hub: CoachingHubResponse | null | undefined,
+  coachId: string | null | undefined,
+): boolean {
+  const id = coachId?.trim();
+  if (!id) return false;
+  return resolveOutreachCoaches(hub).some((coach) => coach.id === id);
+}
+
+/**
+ * Coach ids that belong to the member coaching shell (plan / community coach,
+ * including duo partners on the same entitlement). External outreach DMs are
+ * not included.
+ */
+export function resolvePlanCoachIds(
+  hub: CoachingHubResponse | null | undefined,
+): Set<string> {
+  const ids = new Set<string>();
+  for (const entitlement of resolveHubEntitlements(hub)) {
+    if (isOutreachOnlyHubEntitlement(entitlement)) {
+      continue;
+    }
+    const coachId = entitlement.coach?.id?.trim();
+    if (coachId) ids.add(coachId);
+    for (const partner of entitlement.directCoaches ?? []) {
+      const partnerId = partner?.id?.trim();
+      if (partnerId) ids.add(partnerId);
+    }
+  }
+  return ids;
+}
+
+/**
+ * Whether a Direct DM should open in Community → Messages (separate from the
+ * Coaching tab). Outreach leads always; also any coach who isn't on the
+ * member's plan when they already have a coaching plan (hub lag / edge cases).
+ */
+export function shouldOpenDmInCommunityInbox(
+  hub: CoachingHubResponse | null | undefined,
+  coachId: string | null | undefined,
+): boolean {
+  const id = coachId?.trim();
+  if (!id) return true;
+  if (isOutreachCoachId(hub, id)) return true;
+  if (!hasCoachingPlanEntitlement(hub)) return true;
+  return !resolvePlanCoachIds(hub).has(id);
+}
+
 type CoachingTabMemberMe = { linked?: boolean | null } | null | undefined;
 
 /**

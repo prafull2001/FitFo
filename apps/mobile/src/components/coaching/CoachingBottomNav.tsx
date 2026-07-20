@@ -21,11 +21,38 @@ const TABS: {
   key: CoachingSection;
   label: string;
   icon: keyof typeof Ionicons.glyphMap;
+  iconActive: keyof typeof Ionicons.glyphMap;
+  /** Distinct accent so icon-only tabs are easier to tell apart. */
+  accent: string;
 }[] = [
-  { key: "today", label: "Today", icon: "sunny-outline" },
-  { key: "plan", label: "Plan", icon: "calendar-outline" },
-  { key: "fuel", label: "Fuel", icon: "flame-outline" },
-  { key: "coach", label: "Coach", icon: "people-outline" },
+  {
+    key: "today",
+    label: "Today",
+    icon: "sunny-outline",
+    iconActive: "sunny",
+    accent: "#FF6F22",
+  },
+  {
+    key: "plan",
+    label: "Plan",
+    icon: "calendar-outline",
+    iconActive: "calendar",
+    accent: "#5B8CFF",
+  },
+  {
+    key: "fuel",
+    label: "Fuel",
+    icon: "flame-outline",
+    iconActive: "flame",
+    accent: "#FF4D6A",
+  },
+  {
+    key: "coach",
+    label: "Coach",
+    icon: "people-outline",
+    iconActive: "people",
+    accent: "#3DDC97",
+  },
 ];
 
 export function CoachingBottomNav({
@@ -46,9 +73,9 @@ export function CoachingBottomNav({
       {TABS.map((tab) => {
         const active = tab.key === section;
         const color = active
-          ? theme.colors.primary
+          ? tab.accent
           : isDark
-            ? "rgba(255,255,255,0.38)"
+            ? "rgba(255,255,255,0.34)"
             : theme.colors.textMuted;
         return (
           <Pressable
@@ -60,9 +87,32 @@ export function CoachingBottomNav({
             style={({ pressed }) => [s.item, pressed ? s.itemPressed : null]}
             hitSlop={4}
           >
-            <View style={[s.iconWrap, active ? s.iconWrapActive : null]}>
-              <Ionicons color={color} name={tab.icon} size={22} />
+            <View
+              style={[
+                s.iconWrap,
+                active
+                  ? {
+                      backgroundColor: isDark
+                        ? `${tab.accent}22`
+                        : `${tab.accent}18`,
+                    }
+                  : null,
+              ]}
+            >
+              <Ionicons
+                color={color}
+                name={active ? tab.iconActive : tab.icon}
+                size={22}
+              />
             </View>
+            <View
+              style={[
+                s.dot,
+                active
+                  ? { backgroundColor: tab.accent, opacity: 1 }
+                  : { opacity: 0 },
+              ]}
+            />
           </Pressable>
         );
       })}
@@ -86,6 +136,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>, isDark: boolean) =>
       alignItems: "center",
       justifyContent: "center",
       paddingVertical: 4,
+      gap: 4,
     },
     itemPressed: {
       opacity: 0.65,
@@ -97,9 +148,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>, isDark: boolean) =>
       alignItems: "center",
       justifyContent: "center",
     },
-    iconWrapActive: {
-      backgroundColor: isDark
-        ? "rgba(255, 111, 34, 0.14)"
-        : `${theme.colors.primary}14`,
+    dot: {
+      width: 5,
+      height: 5,
+      borderRadius: 2.5,
     },
   });

@@ -1827,6 +1827,25 @@ def _mirror_daily_checkin_logs(
                 _LOG.warning("daily checkin: cardio log failed", exc_info=True)
 
 
+def _is_missing_checkin_column_error(exc: BaseException) -> bool:
+    text = str(exc).lower()
+    return "coaching_daily_checkins" in text and (
+        "pgrst204" in text
+        or "schema cache" in text
+        or "could not find the" in text
+        or "does not exist" in text
+        or "undefined column" in text
+    )
+
+
+def _strip_optional_checkin_columns(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Drop columns that may be missing on older DBs so upsert can still succeed."""
+    cleaned = dict(payload)
+    for key in ("pulse", "daily_steps", "water_oz", "soreness", "hunger", "workout_hardness", "bored"):
+        cleaned.pop(key, None)
+    return cleaned
+
+
 def upsert_daily_checkin(client_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
     """Upsert the single daily check-in row for ``client_id`` + date (create or edit)."""
     from app.services import daily_checkin_pulse
@@ -1896,24 +1915,39 @@ def upsert_daily_checkin(client_id: str, body: Dict[str, Any]) -> Dict[str, Any]
         else:
             payload[key] = value
     supa = get_coaching_supabase()
-    res = (
-        supa.table("coaching_daily_checkins")
-        .upsert(payload, on_conflict="client_id,date")
-        .execute()
-    )
+    try:
+        res = (
+            supa.table("coaching_daily_checkins")
+            .upsert(payload, on_conflict="client_id,date")
+            .execute()
+        )
+    except Exception as exc:
+        if not _is_missing_checkin_column_error(exc):
+            raise
+        # Older DBs may lack pulse / daily_steps — retry with core columns only.
+        _LOG.warning("daily checkin: retrying upsert without optional columns: %s", exc)
+        payload = _strip_optional_checkin_columns(payload)
+        res = (
+            supa.table("coaching_daily_checkins")
+            .upsert(payload, on_conflict="client_id,date")
+            .execute()
+        )
     saved = (res.data or [None])[0]
     if not saved:
         # Some PostgREST configs return no representation on upsert — re-read.
-        saved = (
-            supa.table("coaching_daily_checkins")
-            .select("*")
-            .eq("client_id", cid)
-            .eq("date", the_date)
-            .limit(1)
-            .execute()
-            .data
-            or [None]
-        )[0]
+        try:
+            saved = (
+                supa.table("coaching_daily_checkins")
+                .select("*")
+                .eq("client_id", cid)
+                .eq("date", the_date)
+                .limit(1)
+                .execute()
+                .data
+                or [None]
+            )[0]
+        except Exception:
+            saved = None
     if not saved:
         raise RuntimeError("Failed to save check-in")
     try:
@@ -1938,6 +1972,16 @@ def submit_checkin(profile_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
     return upsert_daily_checkin(str(client["id"]), body)
 
 
+_CHECKIN_SELECT_FULL = (
+    "id, date, pulse, soreness, hunger, nutrition_on_plan, workout_hardness, bored, "
+    "workout_completed, mood, sleep_hours, notes, weight, daily_steps, submitted_at"
+)
+_CHECKIN_SELECT_BASIC = (
+    "id, date, workout_completed, nutrition_on_plan, mood, sleep_hours, notes, "
+    "weight, submitted_at"
+)
+
+
 def get_today_checkin(profile_id: str, *, on_date: Optional[str] = None) -> Dict[str, Any]:
     """Return today's rotating questions + any saved pulse for the client."""
     from app.services import daily_checkin_pulse
@@ -1947,20 +1991,33 @@ def get_today_checkin(profile_id: str, *, on_date: Optional[str] = None) -> Dict
         raise PermissionError("not_linked")
     the_date = (on_date or "").strip() or date.today().isoformat()
     questions = daily_checkin_pulse.questions_for_date(the_date)
-    row = (
-        get_coaching_supabase()
-        .table("coaching_daily_checkins")
-        .select(
-            "id, date, pulse, soreness, hunger, nutrition_on_plan, workout_hardness, bored, "
-            "workout_completed, mood, sleep_hours, notes, weight, daily_steps, submitted_at"
-        )
-        .eq("client_id", client["id"])
-        .eq("date", the_date)
-        .limit(1)
-        .execute()
-        .data
-        or [None]
-    )[0]
+    supa = get_coaching_supabase()
+    row = None
+    try:
+        row = (
+            supa.table("coaching_daily_checkins")
+            .select(_CHECKIN_SELECT_FULL)
+            .eq("client_id", client["id"])
+            .eq("date", the_date)
+            .limit(1)
+            .execute()
+            .data
+            or [None]
+        )[0]
+    except Exception as exc:
+        if not _is_missing_checkin_column_error(exc):
+            raise
+        _LOG.warning("daily checkin: falling back to basic select: %s", exc)
+        row = (
+            supa.table("coaching_daily_checkins")
+            .select(_CHECKIN_SELECT_BASIC)
+            .eq("client_id", client["id"])
+            .eq("date", the_date)
+            .limit(1)
+            .execute()
+            .data
+            or [None]
+        )[0]
     answers: Dict[str, int] = {}
     if row and isinstance(row.get("pulse"), dict):
         answers = daily_checkin_pulse.clean_pulse_answers(

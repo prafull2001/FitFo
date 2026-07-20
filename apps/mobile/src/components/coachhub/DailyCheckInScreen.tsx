@@ -96,7 +96,12 @@ export function DailyCheckInScreen({
       );
       setIndex(firstUnanswered >= 0 ? firstUnanswered : 0);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not load today’s check-in.");
+      const raw = e instanceof Error ? e.message : "Could not load today’s check-in.";
+      setError(
+        /internal server error/i.test(raw)
+          ? "Couldn’t load today’s check-in. Pull to refresh or try again in a moment."
+          : raw,
+      );
     } finally {
       setLoading(false);
     }
@@ -152,7 +157,12 @@ export function DailyCheckInScreen({
       // Always land on the same daily log screen after save (edit anytime).
       setPhase("summary");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not save.");
+      const raw = e instanceof Error ? e.message : "Could not save.";
+      setError(
+        /internal server error/i.test(raw)
+          ? "Couldn’t save your check-in. Check your connection and try again."
+          : raw,
+      );
     } finally {
       setSaving(false);
     }
@@ -165,7 +175,12 @@ export function DailyCheckInScreen({
       await submitCoachingCheckin(accessToken, { pulse_answers: nextAnswers });
       onSubmitted?.();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not save.");
+      const raw = e instanceof Error ? e.message : "Could not save.";
+      setError(
+        /internal server error/i.test(raw)
+          ? "Couldn’t save your check-in. Check your connection and try again."
+          : raw,
+      );
       throw e;
     } finally {
       setSaving(false);

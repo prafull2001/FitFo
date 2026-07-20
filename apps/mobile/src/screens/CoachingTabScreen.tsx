@@ -13,6 +13,7 @@ import {
   CoachingBottomNav,
   type CoachingSection,
 } from "../components/coaching/CoachingBottomNav";
+import { CoachingSectionPager } from "../components/coaching/CoachingSectionPager";
 import { CoachingIntakeCard } from "../components/coaching/CoachingIntakeCard";
 import { BackToWorkoutsChip } from "../components/coaching/BackToWorkoutsChip";
 import { CoachingPageHeader } from "../components/coaching/CoachingPageHeader";
@@ -67,6 +68,8 @@ interface CoachingTabScreenProps {
   ) => Promise<void>;
   weekScheduleAssignments?: { day: number; weekday: number }[];
   onSubmitIntake: (submission: CoachingIntakeSubmission) => Promise<void>;
+  /** After blocking intake Done — refresh me/hub and run post-intake UI (review, etc.). */
+  onIntakeUiFinished?: () => void | Promise<void>;
   onViewWorkoutLogs?: (sessionId: string) => void;
   onOpenCoachProfile: (coach: CreatorWorkoutCatalog) => void;
   onCoachingImmersiveChange?: (immersive: boolean) => void;
@@ -105,6 +108,7 @@ export function CoachingTabScreen({
   onScheduleCoachingProgramWeek,
   weekScheduleAssignments,
   onSubmitIntake,
+  onIntakeUiFinished,
   onViewWorkoutLogs,
   onOpenCoachProfile,
   onCoachingImmersiveChange,
@@ -508,13 +512,15 @@ export function CoachingTabScreen({
   if (needsIntakeGate) {
     return (
       <View style={styles.container}>
-        <CoachingIntakeCard
+          <CoachingIntakeCard
           clientId={me.client?.id}
           coachName={coachName}
           completed={false}
           onSubmit={onSubmitIntake}
           onLoadIntake={loadSavedIntake}
-          onCompleted={refreshAll}
+          onCompleted={() => {
+            void (onIntakeUiFinished ?? refreshAll)();
+          }}
           blocking
           forceOpen
           onboardingPrefill={onboarding}
@@ -560,18 +566,17 @@ export function CoachingTabScreen({
         </View>
       ) : null}
       <View style={styles.body}>
-        {section === "today" ? (
-          <View style={styles.sectionPane}>{renderToday()}</View>
-        ) : null}
-        {section === "plan" ? (
-          <View style={styles.sectionPane}>{renderPlan()}</View>
-        ) : null}
-        {section === "fuel" ? (
-          <View style={styles.sectionPane}>{renderFuel()}</View>
-        ) : null}
-        {section === "coach" ? (
-          <View style={styles.sectionPane}>{renderCoach()}</View>
-        ) : null}
+        <CoachingSectionPager
+          section={section}
+          onSectionChange={onSectionChange}
+          scrollEnabled={!hubImmersive}
+          renderSection={(key) => {
+            if (key === "today") return renderToday();
+            if (key === "plan") return renderPlan();
+            if (key === "fuel") return renderFuel();
+            return renderCoach();
+          }}
+        />
       </View>
       {showBottomBar ? (
         <CoachingBottomNav
@@ -611,9 +616,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       backgroundColor: theme.colors.background,
     },
     body: {
-      flex: 1,
-    },
-    sectionPane: {
       flex: 1,
     },
     backToWorkoutsWrap: {

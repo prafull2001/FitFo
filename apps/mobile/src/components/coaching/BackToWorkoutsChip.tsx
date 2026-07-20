@@ -11,7 +11,7 @@ interface BackToWorkoutsChipProps {
   themeMode?: ThemeMode;
 }
 
-/** Shared ← Workouts control — gray holo chip, same top-left slot on every tab. */
+/** Shared ← Back to hub control — gray holo chip, same top-left slot on every tab. */
 export function BackToWorkoutsChip({
   onPress,
   themeMode = "dark",
@@ -25,7 +25,7 @@ export function BackToWorkoutsChip({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel="Back to Workouts"
+      accessibilityLabel="Back to hub"
       onPress={() => {
         hapticLightTap();
         onPress();
@@ -41,7 +41,7 @@ export function BackToWorkoutsChip({
       ]}
     >
       <Ionicons name="chevron-back" size={16} color={ink} />
-      <Text style={[styles.label, { color: ink }]}>Workouts</Text>
+      <Text style={[styles.label, { color: ink }]}>Back to hub</Text>
     </Pressable>
   );
 }

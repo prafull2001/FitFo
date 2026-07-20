@@ -169,6 +169,7 @@ import {
   isOutreachOnlyHubEntitlement,
   resolveHubEntitlements,
   resolveOutreachCoaches,
+  shouldOpenDmInCommunityInbox,
 } from "./src/lib/coachHub";
 import type { CommunityTab } from "./src/screens/CommunityScreen";
 import {
@@ -2251,9 +2252,10 @@ export default function App() {
 
   const openCoachChatThread = useCallback(
     (chat: { coachId: string; kind: CoachingChatKind; coachName?: string }) => {
-      // Paid coaching members stay in the Coaching tab. Inbound / outreach-only
-      // leads open the Community Messages inbox (optionally deep-linked to a DM).
-      if (hasCoachingPlanEntitlement(coachingHubPayload)) {
+      // Outreach / external coach DMs always open in Community → Messages so
+      // they never hijack the Coaching tab (Gabe plan vs Jesse live follow-up).
+      // Only the member's plan coach stays in the Coaching shell.
+      if (!shouldOpenDmInCommunityInbox(coachingHubPayload, chat.coachId)) {
         setActiveTab("coaching");
         setCoachingSection("coach");
         setPendingCoachingChat({
@@ -2262,6 +2264,8 @@ export default function App() {
         });
         return;
       }
+      // Overlay Community on top of whatever tab you're on — close returns you
+      // to the same place (Workouts / Coaching / etc.) without losing context.
       setPendingCommunityCoachDmId(chat.coachId);
       setCommunityInitialTab("coach");
       setIsCommunityVisible(true);
@@ -2269,11 +2273,15 @@ export default function App() {
     [coachingHubPayload],
   );
 
-  /** Wins feed unread + inbound coach DM (Messages) for the planet FAB badge. */
+  /** Wins feed unread + outreach coach DMs for the planet FAB badge. */
   const communityFabUnreadCount = useMemo(() => {
-    const coachUnread = !hasCoachingPlan && unreadCoachDm ? 1 : 0;
+    const coachUnread =
+      unreadCoachDm &&
+      shouldOpenDmInCommunityInbox(coachingHubPayload, unreadCoachDm.coachId)
+        ? 1
+        : 0;
     return Math.min(99, communityUnreadCount + coachUnread);
-  }, [communityUnreadCount, hasCoachingPlan, unreadCoachDm]);
+  }, [coachingHubPayload, communityUnreadCount, unreadCoachDm]);
 
   const handleOpenCommunity = useCallback(() => {
     if (communityFabExpanded) {
@@ -2281,8 +2289,11 @@ export default function App() {
       void AsyncStorage.setItem("fitfo.communityFabSeen", "1").catch(() => undefined);
     }
 
-    // Most important first: unread coach DM → that Messages thread.
-    if (!hasCoachingPlan && unreadCoachDm) {
+    // Outreach / external unread DM → Community Messages (never Coaching tab).
+    if (
+      unreadCoachDm &&
+      shouldOpenDmInCommunityInbox(coachingHubPayload, unreadCoachDm.coachId)
+    ) {
       openCoachChatThread({
         coachId: unreadCoachDm.coachId,
         kind: "direct",
@@ -2298,8 +2309,8 @@ export default function App() {
     setCommunityUnreadCount(0);
     void markCommunityFeedSeen().catch(() => undefined);
   }, [
+    coachingHubPayload,
     communityFabExpanded,
-    hasCoachingPlan,
     openCoachChatThread,
     unreadCoachDm,
   ]);
@@ -3606,10 +3617,12 @@ export default function App() {
 
   // After redeem, hold the Pro unlock celebration until we know whether
   // mandatory intake will cover the screen — stacking both modals leaves a
-  // black blank on iOS (Jacob & Nuno join).
+  // black blank on iOS (Jacob & Nuno join). Also wait out the post-intake
+  // review prompt for the same reason.
   useEffect(() => {
     if (!pendingCoachProUnlock) return;
     if (!coachingMeHydrated) return;
+    if (intakeReviewPromptVisible) return;
     if (!coachingMe?.linked && !coachingMe?.client?.intake_completed_at) return;
     if (coachingHubLoading || coachingHubPayload === null) return;
     if (
@@ -3628,6 +3641,7 @@ export default function App() {
     coachingMe?.client?.intake_completed_at,
     coachingHubLoading,
     coachingHubPayload,
+    intakeReviewPromptVisible,
     pendingCoachProUnlock,
   ]);
 
@@ -3699,16 +3713,26 @@ export default function App() {
       if (!accessToken) {
         throw new Error("Please sign in again to send your coaching brief.");
       }
-      await loadCoachingMe(accessToken);
+      // Do not refresh coaching/me here — the blocking intake gate stays up until
+      // the Done screen dismisses (see handleCoachingIntakeUiFinished).
       await submitCoachingIntake(accessToken, submission);
-      await loadCoachingMe(accessToken);
-      const profileId = currentUser?.id;
-      if (profileId && !(await isIntakeReviewCompleted(profileId))) {
-        setIntakeReviewPromptVisible(true);
-      }
     },
-    [accessToken, currentUser?.id, loadCoachingMe],
+    [accessToken],
   );
+
+  /** After intake Done: optional review first, then reload (Pro unlock waits on review). */
+  const handleCoachingIntakeUiFinished = useCallback(async () => {
+    if (!accessToken) {
+      return;
+    }
+    const profileId = currentUser?.id;
+    if (profileId && !(await isIntakeReviewCompleted(profileId))) {
+      // Set before refreshing me so the Pro-unlock effect doesn't race a second modal.
+      setIntakeReviewPromptVisible(true);
+    }
+    await loadCoachingMe(accessToken);
+    await refetchCoachingHubAsync();
+  }, [accessToken, currentUser?.id, loadCoachingMe, refetchCoachingHubAsync]);
 
   const handleDismissIntakeReview = useCallback(() => {
     setIntakeReviewPromptVisible(false);
@@ -10254,6 +10278,7 @@ export default function App() {
           onScheduleCoachingProgramWeek={handleScheduleCoachingProgramWeek}
           weekScheduleAssignments={coachingWeekScheduleAssignments}
           onSubmitIntake={handleSubmitCoachingIntake}
+          onIntakeUiFinished={handleCoachingIntakeUiFinished}
           onOpenCoachProfile={(coach) => setSelectedCreator(coach)}
           onCoachingImmersiveChange={setCoachingHubImmersive}
           themeMode={themeMode}
@@ -10865,9 +10890,11 @@ export default function App() {
     !isCoachHubVisible;
 
   const tabSwipeEnabled =
-    // The coaching member view hides the global pill but still allows a
-    // swipe-right back to Workouts so users are never trapped on Plan/Fuel/Coach.
-    (isBottomNavVisible || (coachingMemberTabVisible && !coachingHubImmersive)) &&
+    // Coaching has its own section pager (Today/Plan/Fuel/Coach) plus a
+    // "Back to hub" chip — disable the outer Workouts↔Coaching swipe here so
+    // the two horizontal pagers don't fight.
+    isBottomNavVisible &&
+    activeTab !== "coaching" &&
     !selectedCreator &&
     !isCreatorWorkoutsVisible &&
     !isCoachingDiscoveryVisible &&
@@ -12008,7 +12035,7 @@ export default function App() {
 
       <CoachProUnlockedModal
         themeMode={themeMode}
-        visible={coachProUnlock != null}
+        visible={coachProUnlock != null && !intakeReviewPromptVisible}
         coachName={coachProUnlock?.coachName}
         onDismiss={() => setCoachProUnlock(null)}
       />
