@@ -68,7 +68,16 @@ class GetProgramNotesTests(unittest.IsolatedAsyncioTestCase):
     def _patch(self, messages, *, program_updated_at=SINCE, cache=None):
         patches = [
             mock.patch.object(cpn.coaching_chat, "_coach_owns_client", return_value=True),
-            mock.patch.object(cpn.coaching_chat_store, "list_messages", return_value=messages),
+            mock.patch.object(
+                cpn.coaching_chat,
+                "_direct_thread_scope",
+                return_value=(["client-1"], ["coach-1"]),
+            ),
+            mock.patch.object(
+                cpn.coaching_chat_store,
+                "list_direct_messages_for_pairs",
+                return_value=messages,
+            ),
             mock.patch.object(cpn.coaching_chat_store, "to_chat_messages", side_effect=lambda rows, coach_id: rows),
             mock.patch.object(cpn.coaching_chat, "format_chat_message", side_effect=lambda m: m),
             mock.patch.object(

@@ -168,14 +168,58 @@ export function CoachingChatMessageRow({
   layout?: "thread" | "bubbles";
 }) {
   const mine = message.author.id === meId;
+  const isCoach = Boolean(message.author.is_coach) || mine;
+  // 2:1: all coach messages on the right; label who sent when it's not you.
+  const alignEnd = isCoach;
 
   if (layout === "bubbles") {
+    const coachLabel = mine
+      ? "You"
+      : (message.author.name || "Coach").trim() || "Coach";
+    const bubbleStyle = mine
+      ? { background: "#ff5a14", color: "#0a0a0b" }
+      : isCoach
+        ? { background: "#3f2a22", color: "#f5d0b5", border: "1px solid rgba(255,90,20,0.35)" }
+        : { background: "#1f1f22", color: "#e4e4e7" };
+
     return (
       <div
-        className={`group flex flex-col ${mine ? "items-end" : "items-start"} ${
+        className={`group flex flex-col ${alignEnd ? "items-end" : "items-start"} ${
           isGroupStart ? "mt-3.5 first:mt-0" : "mt-1"
         }`}
       >
+        {isGroupStart && isCoach ? (
+          <div
+            className={`mb-1 flex max-w-[min(420px,85%)] items-center gap-1.5 ${
+              alignEnd ? "flex-row-reverse" : ""
+            }`}
+          >
+            <div
+              className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[9px] font-bold"
+              style={
+                mine
+                  ? { background: "rgba(255,90,20,0.25)", color: "#ff5a14" }
+                  : { background: "rgba(255,90,20,0.12)", color: "#f5d0b5" }
+              }
+            >
+              {coachLabel.slice(0, 1).toUpperCase()}
+            </div>
+            <span
+              className="text-[11px] font-semibold"
+              style={{ color: mine ? "#ff5a14" : "#f5d0b5" }}
+            >
+              {coachLabel}
+            </span>
+            {!mine ? (
+              <span
+                className="rounded px-1 py-px text-[9px] font-bold tracking-wider"
+                style={{ background: "rgba(255,90,20,0.12)", color: "#ff8a4c" }}
+              >
+                COACH
+              </span>
+            ) : null}
+          </div>
+        ) : null}
         {message.reply_to ? (
           <div className="mb-1 max-w-[min(420px,85%)]">
             <ChatReplyQuote replyTo={message.reply_to} />
@@ -185,17 +229,13 @@ export function CoachingChatMessageRow({
         {message.content ? (
           <div
             className="max-w-[min(420px,85%)] rounded-[14px] px-3.5 py-2.5 text-[13.5px] leading-relaxed"
-            style={
-              mine
-                ? { background: "#ff5a14", color: "#0a0a0b" }
-                : { background: "#1f1f22", color: "#e4e4e7" }
-            }
+            style={bubbleStyle}
           >
             <p className="whitespace-pre-wrap">{displayChatContent(message.content)}</p>
           </div>
         ) : null}
         <div
-          className={`mt-1 flex items-center gap-1.5 ${mine ? "flex-row-reverse" : ""}`}
+          className={`mt-1 flex items-center gap-1.5 ${alignEnd ? "flex-row-reverse" : ""}`}
         >
           <span className="text-[10.5px]" style={{ color: "#52525b" }}>
             {formatMessageTime(message.created_at)}
@@ -209,8 +249,6 @@ export function CoachingChatMessageRow({
       </div>
     );
   }
-
-  const isCoach = Boolean(message.author.is_coach) || mine;
 
   return (
     <div

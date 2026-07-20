@@ -144,12 +144,32 @@ def build_transcript(messages: List[Mapping[str, Any]]) -> List[str]:
     return lines
 
 
+def _fallback_reply(transcript: List[str], context: Mapping[str, Any]) -> str:
+    """Short coach-voice placeholder when the LLM is down or empty."""
+    name = str(context.get("client_name") or "").strip().split()
+    first = name[0] if name else ""
+    last_client = next(
+        (line[len("Client:") :].strip() for line in reversed(transcript) if line.startswith("Client:")),
+        "",
+    )
+    if last_client:
+        if first:
+            return (
+                f"hey {first.lower()}, got this — looking it over now and I'll get back "
+                "to you shortly."
+            )
+        return "got this — looking it over now and I'll get back to you shortly."
+    if first:
+        return f"hey {first.lower()}, just saw your message — give me a sec and I'll reply properly."
+    return "just saw your message — give me a sec and I'll reply properly."
+
+
 async def suggest_reply(coach: Mapping[str, Any], client_id: str) -> Dict[str, Any]:
     """Draft the coach's next reply in their 1:1 thread with ``client_id``.
 
     Raises PermissionError when the client isn't the coach's, ValueError when
-    the thread has no client messages yet, SuggestionUnavailable when the LLM
-    produced nothing usable.
+    the thread has no client messages yet. Falls back to a short template when
+    the LLM is unavailable so the composer stays usable.
     """
     coach_id = str(coach["id"])
     # Ownership check without get_direct_thread_for_coach's mark-read side
@@ -157,36 +177,46 @@ async def suggest_reply(coach: Mapping[str, Any], client_id: str) -> Dict[str, A
     if not coaching_chat._coach_owns_client(coach_id, client_id):
         raise PermissionError("client_not_found")
 
-    rows = coaching_chat_store.list_messages(coach_id, "direct", client_id=client_id)
+    # Same sibling scope as the inbox thread (Jacob/Nuno 2:1) so drafts see the
+    # messages the coach is actually looking at.
+    client_ids, coach_ids = coaching_chat._direct_thread_scope(coach_id, client_id)
+    rows = coaching_chat_store.list_direct_messages_for_pairs(coach_ids, client_ids)
     chat_messages = coaching_chat_store.to_chat_messages(rows, coach_id=coach_id)
     formatted = [coaching_chat.format_chat_message(m) for m in chat_messages]
     transcript = build_transcript(formatted)
     if not any(line.startswith("Client:") for line in transcript):
         raise ValueError("no_client_messages")
 
+    context = build_client_context(client_id)
     payload = {
         "conversation_oldest_to_newest": transcript,
-        "client_context": build_client_context(client_id),
+        "client_context": context,
         "coach_name": coach.get("name") or coach.get("display_name"),
     }
-    result = await llm_json.chat_json(
-        _SYSTEM_PROMPT,
-        payload,
-        label="coach_suggest_reply",
-        temperature=0.5,
-        max_tokens=600,
-    )
-    reply = str(result.get("reply") or "").strip()
-    if not reply:
-        raise SuggestionUnavailable("no suggestion generated")
+    try:
+        result = await llm_json.chat_json(
+            _SYSTEM_PROMPT,
+            payload,
+            label="coach_suggest_reply",
+            temperature=0.5,
+            max_tokens=600,
+        )
+        reply = str(result.get("reply") or "").strip()
+        if reply:
+            focus_raw = result.get("focus")
+            focus = [
+                str(item).strip()[:40]
+                for item in (focus_raw if isinstance(focus_raw, list) else [])
+                if str(item).strip()
+            ][:3]
+            return {"suggestion": reply[:2000], "focus": focus}
+    except Exception as exc:  # noqa: BLE001
+        _LOG.info("suggest reply fell back to template: %s", exc)
 
-    focus_raw = result.get("focus")
-    focus = [
-        str(item).strip()[:40]
-        for item in (focus_raw if isinstance(focus_raw, list) else [])
-        if str(item).strip()
-    ][:3]
-    return {"suggestion": reply[:2000], "focus": focus}
+    return {
+        "suggestion": _fallback_reply(transcript, context)[:2000],
+        "focus": ["follow up"],
+    }
 
 
 _OUTREACH_REASON_LABELS = {

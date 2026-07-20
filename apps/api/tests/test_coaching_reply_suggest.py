@@ -47,11 +47,27 @@ class TranscriptTests(unittest.TestCase):
 
 
 class SuggestReplyTests(unittest.IsolatedAsyncioTestCase):
-    def _patch_thread(self, messages):
+    def _patch_thread(self, messages, *, client_ids=None, coach_ids=None):
         patches = [
             mock.patch.object(crs.coaching_chat, "_coach_owns_client", return_value=True),
-            mock.patch.object(crs.coaching_chat_store, "list_messages", return_value=messages),
-            mock.patch.object(crs.coaching_chat_store, "to_chat_messages", side_effect=lambda rows, coach_id: rows),
+            mock.patch.object(
+                crs.coaching_chat,
+                "_direct_thread_scope",
+                return_value=(
+                    client_ids or ["client-1"],
+                    coach_ids or ["coach-1"],
+                ),
+            ),
+            mock.patch.object(
+                crs.coaching_chat_store,
+                "list_direct_messages_for_pairs",
+                return_value=messages,
+            ),
+            mock.patch.object(
+                crs.coaching_chat_store,
+                "to_chat_messages",
+                side_effect=lambda rows, coach_id: rows,
+            ),
             mock.patch.object(crs.coaching_chat, "format_chat_message", side_effect=lambda m: m),
             mock.patch.object(crs, "build_client_context", return_value={"client_name": "Hermann"}),
         ]
@@ -79,6 +95,25 @@ class SuggestReplyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["client_context"], {"client_name": "Hermann"})
         self.assertEqual(payload["coach_name"], "Jacob")
 
+    async def test_loads_sibling_pair_messages_for_2on1(self):
+        messages = [_msg("hey from sibling pair", is_coach=False)]
+        self._patch_thread(
+            messages,
+            client_ids=["client-jacob", "client-nuno"],
+            coach_ids=["coach-jacob", "coach-nuno"],
+        )
+        list_pairs = crs.coaching_chat_store.list_direct_messages_for_pairs
+        with mock.patch.object(
+            crs.llm_json,
+            "chat_json",
+            mock.AsyncMock(return_value={"reply": "yo", "focus": []}),
+        ):
+            await crs.suggest_reply({"id": "coach-jacob", "name": "Jacob"}, "client-jacob")
+        list_pairs.assert_called_once_with(
+            ["coach-jacob", "coach-nuno"],
+            ["client-jacob", "client-nuno"],
+        )
+
     async def test_not_my_client_raises_permission_error(self):
         with mock.patch.object(crs.coaching_chat, "_coach_owns_client", return_value=False):
             with self.assertRaises(PermissionError):
@@ -89,11 +124,12 @@ class SuggestReplyTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await crs.suggest_reply({"id": "coach-1"}, "client-1")
 
-    async def test_empty_llm_reply_raises_unavailable(self):
+    async def test_empty_llm_reply_falls_back_to_template(self):
         self._patch_thread([_msg("hello?", is_coach=False)])
         with mock.patch.object(crs.llm_json, "chat_json", mock.AsyncMock(return_value={})):
-            with self.assertRaises(crs.SuggestionUnavailable):
-                await crs.suggest_reply({"id": "coach-1"}, "client-1")
+            result = await crs.suggest_reply({"id": "coach-1"}, "client-1")
+        self.assertIn("looking it over", result["suggestion"].lower())
+        self.assertEqual(result["focus"], ["follow up"])
 
 
 class SuggestOutreachTests(unittest.IsolatedAsyncioTestCase):

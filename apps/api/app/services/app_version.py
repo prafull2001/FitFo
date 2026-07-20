@@ -4,8 +4,9 @@ import os
 import re
 
 # Hard floor: clients below this cannot use the app (GET /app/version).
-# Override in prod with MINIMUM_SUPPORTED_VERSION when shipping a new store build.
-DEFAULT_MINIMUM_SUPPORTED_VERSION = "3.0.9"
+# Override in prod with MINIMUM_SUPPORTED_VERSION only AFTER that build is live
+# on both App Store and Google Play (Android often lags iOS).
+DEFAULT_MINIMUM_SUPPORTED_VERSION = "3.0.8"
 _VERSION_PATTERN = re.compile(r"^v?(?P<major>\d+)(?:\.(?P<minor>\d+))?(?:\.(?P<patch>\d+))?")
 
 

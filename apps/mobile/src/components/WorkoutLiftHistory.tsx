@@ -43,9 +43,12 @@ export function WorkoutLiftHistory({
   const [slideWidth, setSlideWidth] = useState(0);
   const [activeIndex, setActiveIndex] = useState(0);
 
-  // Most recent lift first so index 0 is the default page.
+  // Most recent logged lift first. Skip exercises with no completed sets.
   const slides = useMemo((): LiftSlide[] => {
-    const rows = lifts.filter((lift) => lift.name?.trim());
+    const rows = lifts.filter((lift) => {
+      if (!lift.name?.trim()) return false;
+      return (lift.sets || []).some((set) => Boolean(formatWorkoutSummarySet(set)));
+    });
     return [...rows].reverse().map((lift, index) => ({
       key: `${lift.name}-${index}`,
       lift,

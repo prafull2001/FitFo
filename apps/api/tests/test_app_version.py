@@ -13,15 +13,16 @@ class AppVersionTests(unittest.TestCase):
     def test_default_minimum(self) -> None:
         self.assertEqual(
             app_version.get_minimum_supported_version(),
-            "3.0.9",
+            "3.0.8",
         )
 
     def test_older_clients_require_update(self) -> None:
-        self.assertTrue(app_version.is_version_below("1.1.3", "3.0.9"))
-        self.assertTrue(app_version.is_version_below("2.0.0", "3.0.9"))
-        self.assertTrue(app_version.is_version_below("3.0.8", "3.0.9"))
-        self.assertFalse(app_version.is_version_below("3.0.9", "3.0.9"))
-        self.assertFalse(app_version.is_version_below("3.1.0", "3.0.9"))
+        self.assertTrue(app_version.is_version_below("1.1.3", "3.0.8"))
+        self.assertTrue(app_version.is_version_below("2.0.0", "3.0.8"))
+        self.assertTrue(app_version.is_version_below("3.0.7", "3.0.8"))
+        self.assertFalse(app_version.is_version_below("3.0.8", "3.0.8"))
+        self.assertFalse(app_version.is_version_below("3.0.9", "3.0.8"))
+        self.assertFalse(app_version.is_version_below("3.1.0", "3.0.8"))
 
     def test_env_override(self) -> None:
         os.environ["MINIMUM_SUPPORTED_VERSION"] = "3.1.0"

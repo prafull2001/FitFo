@@ -238,7 +238,7 @@ export default {
       universalLinkHost: universalLinkHost,
       facebookAppId: process.env.EXPO_PUBLIC_FACEBOOK_APP_ID ?? "",
       minimumSupportedVersion:
-        process.env.EXPO_PUBLIC_MINIMUM_SUPPORTED_VERSION ?? "3.0.9",
+        process.env.EXPO_PUBLIC_MINIMUM_SUPPORTED_VERSION ?? "3.0.8",
       posthogProjectToken: process.env.POSTHOG_PROJECT_TOKEN,
       posthogHost: process.env.POSTHOG_HOST,
       revenueCatAppleApiKey:

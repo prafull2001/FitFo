@@ -6,7 +6,7 @@ const VERSION_PATTERN =
   /^v?(?<major>\d+)(?:\.(?<minor>\d+))?(?:\.(?<patch>\d+))?/;
 
 /** Offline fail-closed floor when /app/version is unreachable. */
-const DEFAULT_BUNDLED_MINIMUM_SUPPORTED_VERSION = "3.0.9";
+const DEFAULT_BUNDLED_MINIMUM_SUPPORTED_VERSION = "3.0.8";
 
 export function parseAppVersion(version: string): [number, number, number] {
   const cleaned = (version || "").trim();

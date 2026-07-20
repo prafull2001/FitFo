@@ -209,7 +209,8 @@ async def get_program_notes(
 
     since_at = _program_updated_at(client_id)
 
-    rows = coaching_chat_store.list_messages(coach_id, "direct", client_id=client_id)
+    client_ids, coach_ids = coaching_chat._direct_thread_scope(coach_id, client_id)
+    rows = coaching_chat_store.list_direct_messages_for_pairs(coach_ids, client_ids)
     chat_messages = coaching_chat_store.to_chat_messages(rows, coach_id=coach_id)
     formatted = [coaching_chat.format_chat_message(m) for m in chat_messages]
 
