@@ -391,8 +391,8 @@
       }
     },
     {
-      "id": "constrained_equipment_blocks_required_slots",
-      "description": "Required slots with no candidates under constrained equipment block the bundle",
+      "id": "constrained_equipment_uses_alternates",
+      "description": "Barbell/bench/pull-up setups stay plannable via bodyweight grants and multi-role alts",
       "snapshot": {
         "intake": {
           "primary_goal": "build_muscle",
@@ -408,9 +408,8 @@
       },
       "split_id": "full_body_1",
       "expect": {
-        "bundle_status": "blocked",
-        "blocked_contains": "required_role_unavailable",
-        "notes": "every slot is required; accessory roles without cables/machines now block"
+        "bundle_status": "needs_review",
+        "notes": "limited free-weight coverage should review, not hard-block"
       }
     },
     {

@@ -224,9 +224,23 @@ class ProgramAgentV2ExerciseCatalogTests(unittest.TestCase):
         opts = [tuple(t.value for t in opt) for opt in bench.equipment_options]
         self.assertEqual(opts, [("barbell", "bench")])
         with_both = {e.id for e in v2cat.list_v2_exercises_for_equipment(["barbell", "bench"])}
-        with_bar_only = {e.id for e in v2cat.list_v2_exercises_for_equipment(["barbell"])}
+        # Intake "barbell" expands like V1 and also unlocks a bench.
+        with_bar_intake = {e.id for e in v2cat.list_v2_exercises_for_equipment(["barbell"])}
         self.assertIn("bb_bench_press", with_both)
-        self.assertNotIn("bb_bench_press", with_bar_only)
+        self.assertIn("bb_bench_press", with_bar_intake)
+        # Raw option matching still requires every token in an option.
+        from app.services.program_agent_v2_taxonomy import EquipmentToken
+
+        bar_only = frozenset({EquipmentToken.BARBELL.value})
+        both = frozenset(
+            {EquipmentToken.BARBELL.value, EquipmentToken.BENCH.value}
+        )
+        self.assertFalse(
+            any(set(t.value for t in opt).issubset(bar_only) for opt in bench.equipment_options)
+        )
+        self.assertTrue(
+            any(set(t.value for t in opt).issubset(both) for opt in bench.equipment_options)
+        )
 
     def test_timed_holds_absent(self):
         ids = {ex.id for ex in v2cat.list_v2_exercises()}

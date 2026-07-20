@@ -1109,22 +1109,34 @@ def build_split_candidate_bundle(
                     review.extend(candidate.warnings)
 
             default_set = slot.role_candidate_sets[0]
-            if slot.required and default_set.coverage.status == "unavailable":
-                blocked.append(
-                    f"required_role_unavailable: "
-                    f"{slot.slot_id}/{default_set.role_id.value}"
-                )
-                for alt in slot.role_candidate_sets[1:]:
-                    if alt.candidates:
-                        review.append(
-                            f"alternative_role_available: "
-                            f"{slot.slot_id}/{alt.role_id.value}"
-                        )
-            elif not slot.required and default_set.coverage.status == "unavailable":
-                review.append(
-                    f"optional_role_unavailable: "
-                    f"{slot.slot_id}/{default_set.role_id.value}"
-                )
+            alt_available = any(
+                alt.coverage.status != "unavailable"
+                for alt in slot.role_candidate_sets[1:]
+            )
+            if default_set.coverage.status == "unavailable":
+                if alt_available:
+                    # Multi-role slots (priority accessory, calf/core) stay
+                    # plannable when a non-default allowed role has coverage.
+                    review.append(
+                        f"default_role_unavailable: "
+                        f"{slot.slot_id}/{default_set.role_id.value}"
+                    )
+                    for alt in slot.role_candidate_sets[1:]:
+                        if alt.coverage.status != "unavailable":
+                            review.append(
+                                f"alternative_role_available: "
+                                f"{slot.slot_id}/{alt.role_id.value}"
+                            )
+                elif slot.required:
+                    blocked.append(
+                        f"required_role_unavailable: "
+                        f"{slot.slot_id}/{default_set.role_id.value}"
+                    )
+                else:
+                    review.append(
+                        f"optional_role_unavailable: "
+                        f"{slot.slot_id}/{default_set.role_id.value}"
+                    )
             elif default_set.coverage.status == "limited":
                 review.append(
                     f"limited_candidates: {slot.slot_id}/{default_set.role_id.value}"

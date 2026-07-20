@@ -174,9 +174,9 @@
     {
       "legacy_id": "pull_up",
       "legacy_name": "Pull-Up",
-      "recommendation": "replace",
-      "proposed_v2_id": "assisted_pull_up",
-      "reason": "Skill/bodyweight default replaced by assisted machine pull-up."
+      "recommendation": "keep",
+      "proposed_v2_id": "pull_up",
+      "reason": "Retained as limited-equipment vertical-pull fallback; machines/cables remain preferred defaults."
     },
     {
       "legacy_id": "chin_up",

@@ -223,7 +223,7 @@ def send_sms_otp(phone: str):
     # Global Verify budget — shared across all OTP entrypoints (send/link/merge).
     from app.services import otp_rate_limit
 
-    otp_rate_limit.enforce_twilio_verify_global_budget()
+    otp_rate_limit.enforce_otp_send_global_budget()
 
     service = _client().verify.v2.services(_service_sid())
     desired_name = _friendly_name()

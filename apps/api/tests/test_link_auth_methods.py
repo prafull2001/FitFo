@@ -21,7 +21,7 @@ from app.schemas.auth import (
     LinkPhoneSendRequest,
     LinkPhoneVerifyRequest,
 )
-from app.services import otp_rate_limit
+from app.services import otp_provider, otp_rate_limit
 
 
 def _request() -> Request:
@@ -207,6 +207,7 @@ class LinkPhoneTests(unittest.TestCase):
     def test_verify_attaches_phone_after_valid_otp(self) -> None:
         no_phone = {**PROFILE, "phone": None}
         with (
+            patch.dict("os.environ", {"OTP_PROVIDER": "twilio"}, clear=False),
             patch(
                 "app.services.supabase_db.get_profile_by_id", return_value=no_phone
             ),
@@ -223,16 +224,19 @@ class LinkPhoneTests(unittest.TestCase):
                 return_value={**no_phone, "phone": "+15559990000"},
             ) as attach,
         ):
+            otp_provider.reset_otp_provider_cache()
             res = link_phone_verify(
                 LinkPhoneVerifyRequest(phone="+15559990000", code="123456"),
                 _request(),
                 profile_id="prof-1",
             )
+        otp_provider.reset_otp_provider_cache()
         attach.assert_called_once_with("prof-1", phone="+15559990000")
         self.assertEqual(res.message, "Phone number linked.")
 
     def test_verify_rejects_bad_code(self) -> None:
         with (
+            patch.dict("os.environ", {"OTP_PROVIDER": "twilio"}, clear=False),
             patch(
                 "app.services.supabase_db.get_profile_by_id", return_value=PROFILE
             ),
@@ -245,12 +249,14 @@ class LinkPhoneTests(unittest.TestCase):
                 return_value=_Verification(valid=False, status="pending"),
             ),
         ):
+            otp_provider.reset_otp_provider_cache()
             with self.assertRaises(HTTPException) as raised:
                 link_phone_verify(
                     LinkPhoneVerifyRequest(phone="+15559990000", code="000000"),
                     _request(),
                     profile_id="prof-1",
                 )
+        otp_provider.reset_otp_provider_cache()
         self.assertEqual(raised.exception.status_code, 400)
 
 

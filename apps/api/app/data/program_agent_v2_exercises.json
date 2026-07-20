@@ -1,7 +1,7 @@
 {
   "version": "program_agent_v2_exercises_v1",
   "description": "Curated hypertrophy exercise library for Program Agent V2 (Step 3.5B).",
-  "exercise_count": 117,
+  "exercise_count": 119,
   "exercises": [
     {
       "id": "bb_bench_press",
@@ -368,6 +368,45 @@
       "equipment_options": [
         [
           "cable"
+        ]
+      ],
+      "pain_region_tags": [
+        "shoulder"
+      ]
+    },
+    {
+      "id": "db_fly",
+      "name": "Dumbbell Fly",
+      "aliases": [
+        "dumbbell chest fly",
+        "db chest fly"
+      ],
+      "primary_muscles": [
+        "chest"
+      ],
+      "secondary_muscles": [],
+      "movement_family": "chest_fly",
+      "compatible_roles": [
+        "chest_isolation"
+      ],
+      "movement_type": "isolation",
+      "unilateral": false,
+      "stability": "medium",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "low",
+      "setup_cost": "low",
+      "skill_requirement": "low",
+      "lengthened_bias": "high",
+      "pain_trigger_tags": [
+        "horizontal_pressing"
+      ],
+      "quality_tier": "secondary",
+      "notes": "Dumbbell chest isolation when cables/machines are unavailable.",
+      "equipment_options": [
+        [
+          "dumbbell",
+          "bench"
         ]
       ],
       "pain_region_tags": [
@@ -946,6 +985,51 @@
       "equipment_options": [
         [
           "machine"
+        ]
+      ],
+      "pain_region_tags": [
+        "shoulder"
+      ]
+    },
+    {
+      "id": "pull_up",
+      "name": "Pull-Up",
+      "aliases": [
+        "pullup",
+        "bodyweight pull-up"
+      ],
+      "primary_muscles": [
+        "lats"
+      ],
+      "secondary_muscles": [
+        "biceps",
+        "upper_back"
+      ],
+      "movement_family": "vertical_pull",
+      "compatible_roles": [
+        "primary_vertical_pull",
+        "secondary_vertical_pull"
+      ],
+      "movement_type": "compound",
+      "unilateral": false,
+      "stability": "low",
+      "loadability": "medium",
+      "progression_quality": "medium",
+      "fatigue_cost": "high",
+      "setup_cost": "low",
+      "skill_requirement": "medium",
+      "lengthened_bias": "neutral",
+      "pain_trigger_tags": [
+        "pulling"
+      ],
+      "quality_tier": "secondary",
+      "notes": "Limited-equipment vertical-pull fallback when cables/machines are unavailable.",
+      "equipment_options": [
+        [
+          "pull_up_bar"
+        ],
+        [
+          "bodyweight"
         ]
       ],
       "pain_region_tags": [
@@ -3015,6 +3099,7 @@
       ],
       "movement_family": "squat",
       "compatible_roles": [
+        "primary_squat",
         "secondary_squat"
       ],
       "movement_type": "compound",

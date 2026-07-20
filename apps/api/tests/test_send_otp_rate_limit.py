@@ -1,4 +1,4 @@
-"""Rate limits on /auth/send-otp to control Twilio Verify spend."""
+"""Rate limits on /auth/send-otp to control OTP provider spend."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from fastapi import HTTPException, Request
 
 from app.routers.auth import send_otp
 from app.schemas.auth import SendOtpRequest
-from app.services import otp_rate_limit
+from app.services import otp_provider, otp_rate_limit, telnyx_verify
 
 
 class SendOtpRateLimitTests(unittest.TestCase):
@@ -18,14 +18,27 @@ class SendOtpRateLimitTests(unittest.TestCase):
         otp_rate_limit.link_phone_send_limiter.reset()
         otp_rate_limit.otp_verify_limiter.reset()
         otp_rate_limit.twilio_messaging_limiter.reset()
+        otp_provider.reset_otp_provider_cache()
         self._redis_patch = patch(
             "app.services.otp_rate_limit.redis_client.try_get_client",
             return_value=None,
         )
         self._redis_patch.start()
+        self._env = patch.dict(
+            "os.environ",
+            {
+                "OTP_PROVIDER": "telnyx",
+                "TELNYX_API_KEY": "test-key",
+                "TELNYX_VERIFY_PROFILE_ID": "profile-id",
+            },
+            clear=False,
+        )
+        self._env.start()
 
     def tearDown(self) -> None:
+        self._env.stop()
         self._redis_patch.stop()
+        otp_provider.reset_otp_provider_cache()
         otp_rate_limit.otp_send_limiter.reset()
         otp_rate_limit.link_phone_send_limiter.reset()
         otp_rate_limit.otp_verify_limiter.reset()
@@ -45,13 +58,12 @@ class SendOtpRateLimitTests(unittest.TestCase):
             return_value=("+15551234567", None),
         )
 
-    def _mock_twilio_send(self):
-        verification = MagicMock()
-        verification.status = "pending"
-        verification.sid = "VE123"
+    def _mock_telnyx_send(self):
         return patch(
-            "app.services.twilio_verify.send_sms_otp",
-            return_value=verification,
+            "app.services.telnyx_verify.send_sms_otp",
+            return_value=telnyx_verify.TelnyxSendResult(
+                status="pending", verification_id="VE123"
+            ),
         )
 
     def test_blocks_after_phone_window_exhausted(self) -> None:
@@ -62,8 +74,18 @@ class SendOtpRateLimitTests(unittest.TestCase):
         )
         with (
             self._mock_signup_lookup(),
-            self._mock_twilio_send(),
-            patch.dict("os.environ", {"OTP_SEND_COOLDOWN_SECONDS": "0"}, clear=False),
+            self._mock_telnyx_send(),
+            patch.dict(
+                "os.environ",
+                {
+                    "OTP_SEND_COOLDOWN_SECONDS": "0",
+                    "OTP_SEND_LIMIT_PER_PHONE": "3",
+                    "OTP_SEND_PHONE_WINDOW_SECONDS": "600",
+                    "OTP_SEND_LIMIT_PER_PHONE_HOUR": "50",
+                    "OTP_SEND_LIMIT_PER_IP": "50",
+                },
+                clear=False,
+            ),
         ):
             for _ in range(3):
                 resp = send_otp(body, self._request())
@@ -72,7 +94,10 @@ class SendOtpRateLimitTests(unittest.TestCase):
             with self.assertRaises(HTTPException) as raised:
                 send_otp(body, self._request())
         self.assertEqual(raised.exception.status_code, 429)
-        self.assertIn("15 minutes", str(raised.exception.detail))
+        self.assertEqual(
+            raised.exception.detail,
+            "Too many attempts. Please try again later.",
+        )
 
     def test_blocks_rapid_resend_cooldown(self) -> None:
         body = SendOtpRequest(
@@ -85,13 +110,26 @@ class SendOtpRateLimitTests(unittest.TestCase):
                 "app.routers.auth._normalize_and_lookup",
                 return_value=("+15559876543", None),
             ),
-            self._mock_twilio_send(),
+            self._mock_telnyx_send(),
+            patch.dict(
+                "os.environ",
+                {
+                    "OTP_SEND_COOLDOWN_SECONDS": "60",
+                    "OTP_SEND_LIMIT_PER_PHONE": "50",
+                    "OTP_SEND_LIMIT_PER_PHONE_HOUR": "50",
+                    "OTP_SEND_LIMIT_PER_IP": "50",
+                },
+                clear=False,
+            ),
         ):
             send_otp(body, self._request())
             with self.assertRaises(HTTPException) as raised:
                 send_otp(body, self._request())
         self.assertEqual(raised.exception.status_code, 429)
-        self.assertIn("minute", str(raised.exception.detail))
+        self.assertEqual(
+            raised.exception.detail,
+            "Too many attempts. Please try again later.",
+        )
 
 
 class OtpRateLimitUnitTests(unittest.TestCase):
@@ -123,9 +161,10 @@ class OtpRateLimitUnitTests(unittest.TestCase):
             {
                 "OTP_SEND_LIMIT_PER_IP": "2",
                 "OTP_SEND_IP_WINDOW_SECONDS": "3600",
-                "OTP_SEND_COOLDOWN_SECONDS": "1",
+                "OTP_SEND_COOLDOWN_SECONDS": "0",
                 "OTP_SEND_LIMIT_PER_PHONE": "10",
-                "OTP_SEND_PHONE_WINDOW_SECONDS": "900",
+                "OTP_SEND_PHONE_WINDOW_SECONDS": "600",
+                "OTP_SEND_LIMIT_PER_PHONE_HOUR": "50",
             },
             clear=False,
         ):
@@ -143,7 +182,10 @@ class OtpRateLimitUnitTests(unittest.TestCase):
                     request=request,
                 )
         self.assertEqual(raised.exception.status_code, 429)
-        self.assertIn("network", str(raised.exception.detail))
+        self.assertEqual(
+            raised.exception.detail,
+            "Too many attempts. Please try again later.",
+        )
 
     def test_global_verify_budget_blocks_after_ceiling(self) -> None:
         with patch.dict(
@@ -154,10 +196,10 @@ class OtpRateLimitUnitTests(unittest.TestCase):
             },
             clear=False,
         ):
-            otp_rate_limit.enforce_twilio_verify_global_budget()
-            otp_rate_limit.enforce_twilio_verify_global_budget()
+            otp_rate_limit.enforce_otp_send_global_budget()
+            otp_rate_limit.enforce_otp_send_global_budget()
             with self.assertRaises(otp_rate_limit.TwilioRateLimitedError):
-                otp_rate_limit.enforce_twilio_verify_global_budget()
+                otp_rate_limit.enforce_otp_send_global_budget()
 
     def test_messaging_budget_blocks_per_destination(self) -> None:
         with patch.dict(
