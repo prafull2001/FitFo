@@ -76,19 +76,27 @@ def _now_iso() -> str:
 AUDIENCE_ATTENDED = "attended"
 AUDIENCE_NO_SHOW = "no_show"
 
-# Post-call thank-you / feedback ask — snapshotted onto Outreach campaigns.
+# Post-call join CTA — snapshotted onto Outreach campaigns.
 # ``{name}`` is replaced with the attendee's first name at send time.
 DEFAULT_POST_CALL_MESSAGE = (
-    "Yo {name} thank you for hopping on the live today. I want to make this "
-    "shit as good as fucking possible so I'd love to hear any feedback and "
-    "question you have."
+    "hey {name},\n"
+    "\n"
+    "join Jesse's community on FitFo:\n"
+    "\n"
+    "https://fitfo.app/jesse?discount=WEEK1\n"
+    "\n"
+    "only 1 dollar"
 )
 
-# RSVP'd but never joined — separate Outreach segment + copy.
+# RSVP'd but never joined — same join CTA.
 DEFAULT_NO_SHOW_MESSAGE = (
-    "Yo {name} saw you signed up but didn't join the call. You can still "
-    "watch it though in the live library. I would love to hear any questions "
-    "or feedback you have on it. I want to make this fucking sick."
+    "hey {name},\n"
+    "\n"
+    "join Jesse's community on FitFo:\n"
+    "\n"
+    "https://fitfo.app/jesse?discount=WEEK1\n"
+    "\n"
+    "only 1 dollar"
 )
 
 

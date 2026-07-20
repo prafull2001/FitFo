@@ -142,7 +142,9 @@ def test_missing_config_auto_enables_with_default_post_call_copy(db):
     summaries = webinar_followup.campaign_summaries(COACH)
     assert summaries[0]["message_copy"] == webinar_followup.DEFAULT_POST_CALL_MESSAGE
     # Sent body personalizes {name} from profile full_name (fake → "U1").
-    assert db._sent[0]["content"].startswith("Yo U1 thank you")
+    assert db._sent[0]["content"].startswith("hey U1,")
+    assert "only 1 dollar" in db._sent[0]["content"]
+    assert "discount=WEEK1" in db._sent[0]["content"]
 
 
 def test_render_message_copy_fills_name():
@@ -155,7 +157,7 @@ def test_render_message_copy_fills_name():
 
 
 def test_no_show_recipients_get_no_show_copy(db, monkeypatch):
-    """RSVP no-shows are tracked separately and get the library / feedback DM."""
+    """RSVP no-shows are tracked separately and get the same $1 join CTA."""
     monkeypatch.setattr(
         webinar_followup, "eligible_no_show_profile_ids", lambda session: ["u_noshow"]
     )
@@ -178,9 +180,10 @@ def test_no_show_recipients_get_no_show_copy(db, monkeypatch):
     recipients = {r["client_user_id"]: r for r in db.tables["webinar_followup_recipients"]}
     assert recipients["u_noshow"]["audience"] == "no_show"
     assert recipients["u1"]["audience"] == "attended"
-    no_show_msgs = [m for m in db._sent if "didn't join the call" in m["content"]]
+    no_show_msgs = [m for m in db._sent if m["content"].startswith("hey Alex,")]
     assert len(no_show_msgs) == 1
-    assert no_show_msgs[0]["content"].startswith("Yo Alex saw you signed up")
+    assert "only 1 dollar" in no_show_msgs[0]["content"]
+    assert "discount=WEEK1" in no_show_msgs[0]["content"]
 
 
 def test_feature_flag_env_no_longer_gates_campaign(db, monkeypatch):

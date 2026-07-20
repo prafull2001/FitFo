@@ -30,22 +30,29 @@ load_dotenv(Path(__file__).resolve().parent.parent / ".env", override=True)
 
 JESSE_COACH_ID = "3ef00ea6-a318-4c0c-a5a1-1cbc3e91dac0"
 JESSE_HANDLE = "jesse"
-DISCOUNT_CODE = "COACHING20"
-DISCOUNT_PCT = 20
+DISCOUNT_CODE = "WEEK1"
+INTRO_PRICE_CENTS = 100  # $1
+INTRO_DAYS = 7
 _ET = ZoneInfo("America/New_York")
 
 ATTENDED_MESSAGE = (
-    "Yo {name}, thank you for hopping on the live today. I want to make this "
-    "shit as good as fucking possible so I'd love to hear any feedback and "
-    "questions you have.\n\n"
-    "If you're ready to join the community, here's 20% off your first month: "
-    "https://fitfo.app/jesse?discount=COACHING20"
+    "hey {name},\n"
+    "\n"
+    "join Jesse's community on FitFo:\n"
+    "\n"
+    "https://fitfo.app/jesse?discount=WEEK1\n"
+    "\n"
+    "only 1 dollar"
 )
 
 NO_SHOW_MESSAGE = (
-    "Yo {name}, saw you signed up but couldn't make the call. You can still "
-    "watch the replay in the live library — and here's 20% off if you want in: "
-    "https://fitfo.app/jesse?discount=COACHING20"
+    "hey {name},\n"
+    "\n"
+    "join Jesse's community on FitFo:\n"
+    "\n"
+    "https://fitfo.app/jesse?discount=WEEK1\n"
+    "\n"
+    "only 1 dollar"
 )
 
 
@@ -163,11 +170,11 @@ def _ensure_discount(coach: Dict[str, Any], *, dry_run: bool) -> Dict[str, Any]:
             coach_id,
             handle=handle,
             code=DISCOUNT_CODE,
-            discount_pct=DISCOUNT_PCT,
-            discount_duration_months=1,
-            notes="Jesse launch webinar Jul 18 2026",
+            intro_price_cents=INTRO_PRICE_CENTS,
+            intro_days=INTRO_DAYS,
+            notes="Jesse $1 intro week",
         )
-        print(f"  created discount link (Stripe coupon): {created.get('url')}")
+        print(f"  created discount link ($1 intro week): {created.get('url')}")
         return created
 
     # Local env often lacks COACHING_STRIPE_SECRET_KEY; prod API lazily creates the
@@ -181,12 +188,14 @@ def _ensure_discount(coach: Dict[str, Any], *, dry_run: bool) -> Dict[str, Any]:
                 "coach_id": coach_id,
                 "code": DISCOUNT_CODE,
                 "kind": "discount",
-                "discount_pct": DISCOUNT_PCT,
-                "discount_duration_months": 1,
+                "discount_pct": None,
+                "discount_duration_months": None,
+                "intro_price_cents": INTRO_PRICE_CENTS,
+                "intro_days": INTRO_DAYS,
                 "applies_to_tier": "any",
                 "used_count": 0,
                 "active": True,
-                "notes": "Jesse launch webinar Jul 18 2026",
+                "notes": "Jesse $1 intro week",
                 "created_by": "coach",
             }
         )
@@ -246,7 +255,10 @@ def _print_summary(
     print(f"Session:   {session.get('title')} [{session.get('status')}]")
     print(f"Session ID:{session.get('id')}")
     print(f"Offer:     {offer.get('name')} (slug={offer.get('slug')})")
-    print(f"Discount:  {discount.get('url') or discount.get('code')} ({DISCOUNT_PCT}% off, first month)")
+    print(
+        f"Discount:  {discount.get('url') or discount.get('code')} "
+        f"(${INTRO_PRICE_CENTS / 100:.0f} for {INTRO_DAYS} days)"
+    )
     print(f"Follow-up: {'enabled' if config.get('enabled') else 'disabled'}")
     print("\nWhen Jesse ends the live:")
     print("  • Attendees with FitFo accounts get a DM in Coach Hub")

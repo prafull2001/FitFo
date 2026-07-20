@@ -28,14 +28,18 @@ _LOG = logging.getLogger(__name__)
 
 DEFAULT_DELAY_SECONDS = 60
 DEFAULT_POLL_SECONDS = 60
-DEFAULT_DISCOUNT_CODE = "COACHING20"
+DEFAULT_DISCOUNT_CODE = "WEEK1"
 JESSE_LAUNCH_SESSION_ID = "7df08aec-82eb-48c0-8124-27f822b45be1"
 JESSE_COACH_ID = "3ef00ea6-a318-4c0c-a5a1-1cbc3e91dac0"
 
 LIVE_JOIN_MESSAGE = (
-    "Yo {name}, glad you made it on the live. If you're thinking about joining "
-    "the community, here's 20% off your first month while we're on: "
-    "https://fitfo.app/jesse?discount={code}"
+    "hey {name},\n"
+    "\n"
+    "join Jesse's community on FitFo:\n"
+    "\n"
+    "https://fitfo.app/jesse?discount={code}\n"
+    "\n"
+    "only 1 dollar"
 )
 
 
