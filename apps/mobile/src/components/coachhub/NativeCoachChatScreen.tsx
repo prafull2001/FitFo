@@ -295,6 +295,15 @@ export function NativeCoachChatScreen({
     [accessToken, coachId, kind, markLatestSeen, normalizedKind, scrollToBottom],
   );
 
+  // Drop the previous coach's thread immediately when switching (e.g. Jesse
+  // outreach → Gabe) so we never flash the wrong messages under a new title.
+  useEffect(() => {
+    setMessages([]);
+    setCurrentUserId("");
+    setError(null);
+    setLoading(true);
+  }, [coachId, normalizedKind]);
+
   useEffect(() => {
     void load();
     const interval = setInterval(() => void load(true), 8_000);

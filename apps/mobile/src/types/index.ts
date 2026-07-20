@@ -232,17 +232,36 @@ export interface CoachingProgramWorkout {
   name: string;
   exercises: CoachingProgramExercise[];
 }
+/** Prescribed cardio for a program week (Mon=0 … Sun=6). */
+export interface CoachingProgramCardioSession {
+  id: string;
+  weekday: number;
+  modality: string;
+  duration_min: number;
+  notes?: string;
+}
 export interface CoachingProgramWeek {
   week?: number;
   label?: string;
   status?: "generated" | "locked" | string;
   workouts: CoachingProgramWorkout[];
+  cardio?: CoachingProgramCardioSession[];
 }
 export interface CoachingProgram {
   id: string;
   name: string;
   status: string;
   weeks: CoachingProgramWeek[];
+}
+export interface CoachingCardioLog {
+  id: string;
+  date: string;
+  modality: string;
+  duration_min?: number | null;
+  notes?: string | null;
+  source_cardio_id?: string | null;
+  program_week?: number | null;
+  created_at?: string | null;
 }
 export interface CoachingPlanDelivery {
   id?: string | null;
@@ -285,6 +304,7 @@ export interface CoachingClientMe {
   nutrition_targets?: NutritionTargets | null;
   current_week?: number | null;
   recent_sessions?: { id: string; day?: number | null; completed_at: string | null; notes?: string | null }[];
+  cardio_logs?: CoachingCardioLog[];
   recent_checkins?: {
     id: string;
     date: string;

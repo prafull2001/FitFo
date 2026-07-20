@@ -165,6 +165,7 @@ import {
   hasCoachingPlanEntitlement,
   isCoachingTabMember,
   isCommunityOnlyHubEntitlement,
+  isNonPlanHubEntitlement,
   isOutreachOnlyHubEntitlement,
   resolveHubEntitlements,
   resolveOutreachCoaches,
@@ -1449,11 +1450,13 @@ export default function App() {
   );
   /** Inbound coach DMs for public Community → Messages inbox. */
   const communityCoachInbox = useMemo(() => {
-    if (hasCoachingPlan) {
-      return null;
-    }
+    // Keep outreach threads visible even after someone joins a paid coach —
+    // otherwise Jesse live DMs disappear and only leak via the Workouts banner.
     if (outreachCoaches.length > 0) {
       return outreachCoaches;
+    }
+    if (hasCoachingPlan) {
+      return null;
     }
     // Snapshot-only unread path (hub not loaded yet / edge cases).
     if (unreadCoachDm) {
@@ -1484,23 +1487,22 @@ export default function App() {
     unreadCoachDm,
   ]);
   const hubMessageCoach = useMemo(() => {
-    // Workouts hub banner is for people who joined coaching / a coach community.
-    // Outreach-only inbound DMs live under Community → Messages instead.
+    // Workouts hub banner is for the member's coaching / community coach.
+    // Outreach-only inbound DMs (e.g. Jesse live follow-up) stay under
+    // Community → Messages — never replace Gabe with an unread from Jesse.
     if (!isHubCommunityMember) {
       return null;
     }
-    if (unreadCoachDm) {
-      return {
-        coachId: unreadCoachDm.coachId,
-        coachName: unreadCoachDm.coachName,
-        coachPhotoUrl: null as string | null,
-        preview: unreadCoachDm.preview,
-      };
-    }
     const hubCoachEntitlement =
       resolvedCoachingHubEntitlements.find(
+        (entitlement) =>
+          !isOutreachOnlyHubEntitlement(entitlement) &&
+          !isNonPlanHubEntitlement(entitlement),
+      ) ??
+      resolvedCoachingHubEntitlements.find(
         (entitlement) => !isOutreachOnlyHubEntitlement(entitlement),
-      ) ?? null;
+      ) ??
+      null;
     const hubCoach =
       coachingMe?.coach ??
       (hubCoachEntitlement?.coach
@@ -1512,7 +1514,28 @@ export default function App() {
             brand_name: null,
           }
         : null);
+
+    // Unread preview only when it belongs to this hub coach — not another
+    // coach's outreach thread.
+    if (unreadCoachDm && hubCoach?.id && unreadCoachDm.coachId === hubCoach.id) {
+      return {
+        coachId: unreadCoachDm.coachId,
+        coachName: unreadCoachDm.coachName,
+        coachPhotoUrl: hubCoach.photo_url ?? null,
+        preview: unreadCoachDm.preview,
+      };
+    }
+
     if (!hubCoach?.id) {
+      // Community-only (no plan coach yet): allow unread to pick the thread.
+      if (unreadCoachDm) {
+        return {
+          coachId: unreadCoachDm.coachId,
+          coachName: unreadCoachDm.coachName,
+          coachPhotoUrl: null as string | null,
+          preview: unreadCoachDm.preview,
+        };
+      }
       return null;
     }
     return {

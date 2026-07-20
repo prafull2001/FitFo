@@ -432,14 +432,14 @@ class CoachChatServiceTests(unittest.TestCase):
 
         assert pending["client-1"]["preview"] == "Follow up"
 
-    def test_coach_chat_display_name_prefers_brand_name(self) -> None:
+    def test_coach_chat_display_name_prefers_person_name(self) -> None:
         from app.services.coaching_chat import _coach_chat_display_name
 
         assert (
             _coach_chat_display_name(
                 {"brand_name": "TNF", "name": "Arjun Kulkarni", "handle": "tnf", "email": "a@b.com"}
             )
-            == "TNF"
+            == "Arjun Kulkarni"
         )
 
     def test_client_chat_display_name_prefers_username_over_fitfo_user(self) -> None:

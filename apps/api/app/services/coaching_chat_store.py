@@ -87,7 +87,9 @@ def client_author_id(client_id: str) -> str:
 
 
 def coach_display_name_from_row(coach: Dict[str, Any]) -> str:
-    for key in ("brand_name", "name", "handle"):
+    # Prefer the person name so DM avatars/labels match the coach the member
+    # opened (Gabe), not a shared/stale brand string.
+    for key in ("name", "brand_name", "handle"):
         value = (coach.get(key) or "").strip()
         if value:
             return value

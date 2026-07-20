@@ -2100,6 +2100,38 @@ export async function scheduleCoachingProgramWeek(
   });
 }
 
+export type CoachingCardioWeekAssignment = { id: string; weekday: number };
+
+export async function scheduleCoachingCardioWeek(
+  accessToken: string,
+  week: number,
+  assignments: CoachingCardioWeekAssignment[],
+): Promise<{ week: number; cardio: unknown[] }> {
+  return request<{ week: number; cardio: unknown[] }>("/coaching/client/schedule-cardio", {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify({ week, assignments }),
+  });
+}
+
+export async function logCoachingCardio(
+  accessToken: string,
+  body: {
+    modality: string;
+    duration_min: number;
+    notes?: string;
+    source_cardio_id?: string;
+    program_week?: number;
+    date?: string;
+  },
+): Promise<{ log: Record<string, unknown> }> {
+  return request<{ log: Record<string, unknown> }>("/coaching/client/cardio-logs", {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify(body),
+  });
+}
+
 function intakeCompatibilityNote(submission: CoachingIntakeSubmission): string {
   const label = (value: string) =>
     value

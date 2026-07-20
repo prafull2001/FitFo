@@ -118,7 +118,7 @@ def _coach_name(coach_id: str) -> str:
     if not rows:
         return "Your coach"
     row = rows[0]
-    return str(row.get("brand_name") or row.get("name") or "Your coach").strip()
+    return str(row.get("name") or row.get("brand_name") or "Your coach").strip()
 
 
 def _coach_profile_id(coach_id: str) -> Optional[str]:

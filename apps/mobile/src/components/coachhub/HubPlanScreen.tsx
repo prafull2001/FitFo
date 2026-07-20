@@ -17,9 +17,11 @@ import {
   isWaitingForCoachDelivery,
 } from "../../lib/coachingWaitState";
 import type {
+  CoachingCardioLog,
   CoachingIntakeSubmission,
   CoachingPlanDelivery,
   CoachingProgram,
+  CoachingProgramCardioSession,
   CoachingProgramWorkout,
 } from "../../types";
 import { CoachingPageHeader } from "../coaching/CoachingPageHeader";
@@ -37,6 +39,11 @@ import {
   trainingSessionsForWeek,
   type CoachingWeekAssignment,
 } from "../ScheduleCoachingWeekModal";
+import {
+  ScheduleCoachingCardioModal,
+  type CoachingCardioWeekAssignment,
+} from "../ScheduleCoachingCardioModal";
+import { isCardioSessionLogged, weekdayLabel } from "../../lib/coachingCardio";
 
 interface HubPlanScreenProps {
   themeMode: ThemeMode;
@@ -72,6 +79,9 @@ interface HubPlanScreenProps {
   onDownloadNutrition?: () => void;
   /** Opens the logged-set detail/self-edit screen for a completed session. */
   onViewWorkoutLogs?: (sessionId: string) => void;
+  cardioLogs?: CoachingCardioLog[];
+  onScheduleCardioWeek?: (assignments: CoachingCardioWeekAssignment[]) => Promise<void>;
+  onStartCardio?: (session: CoachingProgramCardioSession, weekNumber: number) => void;
   presalePreview?: boolean;
   presaleLaunchAt?: string | null;
 }
@@ -102,6 +112,9 @@ export function HubPlanScreen({
   onLoadIntake,
   onDownloadNutrition,
   onViewWorkoutLogs,
+  cardioLogs = [],
+  onScheduleCardioWeek,
+  onStartCardio,
   presalePreview = false,
   presaleLaunchAt = null,
 }: HubPlanScreenProps) {
@@ -145,6 +158,10 @@ export function HubPlanScreen({
   const [schedulingWeek, setSchedulingWeek] = useState(false);
   const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
   const [scheduleModalError, setScheduleModalError] = useState<string | null>(null);
+  const [planPane, setPlanPane] = useState<"program" | "cardio">("program");
+  const [cardioScheduleOpen, setCardioScheduleOpen] = useState(false);
+  const [cardioScheduleSaving, setCardioScheduleSaving] = useState(false);
+  const [cardioScheduleError, setCardioScheduleError] = useState<string | null>(null);
   const [infoExercise, setInfoExercise] = useState<{
     name: string;
     sets?: string;
@@ -202,11 +219,32 @@ export function HubPlanScreen({
 
   const scheduleSessions = trainingSessionsForWeek(thisWeek?.workouts);
   const hasExistingSchedule = (weekScheduleAssignments?.length ?? 0) > 0;
+  const cardioSessions = (thisWeek?.cardio ?? []).filter(
+    (row): row is CoachingProgramCardioSession =>
+      Boolean(row?.id && row.modality && typeof row.weekday === "number"),
+  );
 
   const openScheduleModal = () => {
     if (!onScheduleWeek || scheduleSessions.length === 0 || schedulingWeek) return;
     setScheduleModalError(null);
     setScheduleModalOpen(true);
+  };
+
+  const saveCardioSchedule = async (assignments: CoachingCardioWeekAssignment[]) => {
+    if (!onScheduleCardioWeek || cardioScheduleSaving) return;
+    setCardioScheduleSaving(true);
+    setCardioScheduleError(null);
+    try {
+      await onScheduleCardioWeek(assignments);
+      setCardioScheduleOpen(false);
+      onRefresh();
+    } catch (error) {
+      setCardioScheduleError(
+        error instanceof Error ? error.message : "Could not save cardio schedule.",
+      );
+    } finally {
+      setCardioScheduleSaving(false);
+    }
   };
 
   const saveScheduleWeek = async (assignments: CoachingWeekAssignment[]) => {
@@ -367,6 +405,106 @@ export function HubPlanScreen({
               </View>
             </View>
 
+            <View style={s.paneToggle}>
+              {(
+                [
+                  { id: "program" as const, label: "Program" },
+                  { id: "cardio" as const, label: "Cardio" },
+                ] as const
+              ).map((pane) => {
+                const active = planPane === pane.id;
+                return (
+                  <Pressable
+                    key={pane.id}
+                    accessibilityRole="button"
+                    onPress={() => setPlanPane(pane.id)}
+                    style={[s.paneChip, active ? s.paneChipOn : null]}
+                  >
+                    <Text style={[s.paneChipText, active ? s.paneChipTextOn : null]}>
+                      {pane.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            {planPane === "cardio" ? (
+              <View style={s.cardioBlock}>
+                <View style={s.daysHeadRow}>
+                  <Text style={s.daysHeadLabel}>
+                    This week · {cardioSessions.length}{" "}
+                    {cardioSessions.length === 1 ? "session" : "sessions"}
+                  </Text>
+                  {onScheduleCardioWeek && cardioSessions.length > 0 ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        setCardioScheduleError(null);
+                        setCardioScheduleOpen(true);
+                      }}
+                      hitSlop={8}
+                    >
+                      <Text style={s.scheduleWeekText}>Edit schedule ›</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+                {cardioSessions.length === 0 ? (
+                  <View style={s.cardioEmpty}>
+                    <Text style={s.cardioEmptyText}>No cardio scheduled this week.</Text>
+                  </View>
+                ) : (
+                  <View style={s.dayList}>
+                    {cardioSessions.map((session) => {
+                      const logged = isCardioSessionLogged(session, cardioLogs, weekNumber);
+                      return (
+                        <View key={session.id} style={s.dayCard}>
+                          <View style={s.dayHead}>
+                            <View
+                              style={[
+                                s.badge,
+                                {
+                                  backgroundColor: logged ? c.successSoft : primaryTint,
+                                },
+                              ]}
+                            >
+                              {logged ? (
+                                <Ionicons name="checkmark" size={22} color={c.success} />
+                              ) : (
+                                <Ionicons name="walk-outline" size={18} color={c.primary} />
+                              )}
+                            </View>
+                            <View style={s.dayHeadText}>
+                              <Text style={s.dayName}>{session.modality}</Text>
+                              <Text style={s.dayMeta}>
+                                {weekdayLabel(session.weekday)} · {session.duration_min} min
+                                {logged ? " · Done" : ""}
+                              </Text>
+                              {session.notes?.trim() ? (
+                                <Text style={s.dayMeta} numberOfLines={2}>
+                                  {session.notes.trim()}
+                                </Text>
+                              ) : null}
+                            </View>
+                          </View>
+                          {!logged && onStartCardio ? (
+                            <Pressable
+                              accessibilityRole="button"
+                              style={s.startBtn}
+                              onPress={() => onStartCardio(session, weekNumber)}
+                            >
+                              <Text style={[s.startBtnText, { color: onPrimary }]}>Start</Text>
+                            </Pressable>
+                          ) : null}
+                        </View>
+                      );
+                    })}
+                  </View>
+                )}
+              </View>
+            ) : null}
+
+            {planPane === "program" ? (
+            <>
             {/* Days header */}
             <View style={s.daysHeadRow}>
               <Text style={s.daysHeadLabel}>
@@ -522,6 +660,8 @@ export function HubPlanScreen({
                 );
               })}
             </View>
+            </>
+            ) : null}
           </View>
         ) : null}
 
@@ -571,6 +711,26 @@ export function HubPlanScreen({
         sessions={scheduleSessions}
         themeMode={themeMode}
         visible={scheduleModalOpen}
+        weekNumber={weekNumber}
+      />
+
+      <ScheduleCoachingCardioModal
+        error={cardioScheduleError}
+        initialAssignments={cardioSessions.map((session) => ({
+          id: session.id,
+          weekday: session.weekday,
+        }))}
+        isEditing
+        isSaving={cardioScheduleSaving}
+        onClose={() => {
+          if (cardioScheduleSaving) return;
+          setCardioScheduleOpen(false);
+          setCardioScheduleError(null);
+        }}
+        onSave={(assignments) => void saveCardioSchedule(assignments)}
+        sessions={cardioSessions}
+        themeMode={themeMode}
+        visible={cardioScheduleOpen}
         weekNumber={weekNumber}
       />
     </View>
@@ -694,6 +854,47 @@ function createStyles(mode: ThemeMode) {
       color: c.textMuted,
     },
     scheduleWeekText: { fontFamily: F.bold, fontSize: 12.5, color: c.primary },
+    paneToggle: {
+      flexDirection: "row",
+      gap: 8,
+      marginTop: 14,
+      marginBottom: 4,
+    },
+    paneChip: {
+      flex: 1,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      paddingVertical: 10,
+      alignItems: "center",
+      backgroundColor: c.surface,
+    },
+    paneChipOn: {
+      backgroundColor: mode === "dark" ? "rgba(255,111,34,0.18)" : "rgba(71,88,240,0.12)",
+      borderColor: c.primary,
+    },
+    paneChipText: { fontFamily: F.semiBold, fontSize: 14, color: c.textMuted },
+    paneChipTextOn: { color: c.primary, fontFamily: F.bold },
+    cardioBlock: { gap: 12, marginTop: 8 },
+    cardioEmpty: {
+      borderRadius: 16,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      borderStyle: "dashed",
+      padding: 20,
+      alignItems: "center",
+    },
+    cardioEmptyText: { fontFamily: F.medium, fontSize: 14, color: c.textMuted, textAlign: "center" },
+    startBtn: {
+      marginTop: 10,
+      marginHorizontal: 14,
+      marginBottom: 14,
+      borderRadius: 14,
+      backgroundColor: c.primary,
+      alignItems: "center",
+      paddingVertical: 12,
+    },
+    startBtnText: { fontFamily: F.bold, fontSize: 15 },
     tickRow: { flexDirection: "row", gap: 5 },
     tick: { flex: 1, height: 5, borderRadius: 3 },
 

@@ -753,6 +753,62 @@ class ProfileIntakeSyncTests(unittest.TestCase):
         self.assertEqual(payload["my_username"], "arjun")
         ensure_client.assert_not_called()
 
+    def test_get_client_by_profile_prefers_incomplete_intake_coach(self):
+        class _Result:
+            def __init__(self, data):
+                self.data = data
+
+        class _Query:
+            def __init__(self, rows):
+                self._rows = rows
+
+            def select(self, *_a, **_k):
+                return self
+
+            def eq(self, *_a, **_k):
+                return self
+
+            def limit(self, *_a, **_k):
+                return self
+
+            def execute(self):
+                return _Result(self._rows)
+
+        class _Supabase:
+            def __init__(self, rows):
+                self._rows = rows
+
+            def table(self, _name):
+                return _Query(self._rows)
+
+        rows = [
+            {
+                "id": "jesse-client",
+                "coach_id": "jesse",
+                "status": "active",
+                "intake_completed_at": "2026-01-01T00:00:00+00:00",
+                "profile_id": "profile-1",
+            },
+            {
+                "id": "gabe-client",
+                "coach_id": "gabe",
+                "status": "active",
+                "intake_completed_at": None,
+                "profile_id": "profile-1",
+            },
+        ]
+        with patch.object(
+            coaching_client, "get_coaching_supabase", return_value=_Supabase(rows)
+        ), patch(
+            "app.services.coaching_cohort._jacob_nuno_coach_ids", return_value=set()
+        ), patch(
+            "app.services.coaching_entitlements.get_active_entitlements",
+            return_value=[{"coach_id": "gabe"}, {"coach_id": "jesse"}],
+        ):
+            got = coaching_client.get_client_by_profile("profile-1")
+
+        self.assertEqual(got["id"], "gabe-client")
+
 
 if __name__ == "__main__":
     unittest.main()

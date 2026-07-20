@@ -84,9 +84,17 @@ interface DraftWorkout {
   note?: string;
   exercises: DraftExercise[];
 }
+interface DraftCardioSession {
+  id: string;
+  weekday: number;
+  modality: string;
+  duration_min: number;
+  notes: string;
+}
 interface DraftWeek {
   label: string;
   workouts: DraftWorkout[];
+  cardio: DraftCardioSession[];
 }
 interface Draft {
   id: string | null;
@@ -121,9 +129,19 @@ function blankManualDraft(name = "New program"): Draft {
           { name: "Day 2", note: "", exercises: [emptyExercise()] },
           { name: "Day 3", note: "", exercises: [emptyExercise()] },
         ],
+        cardio: [],
       },
     ],
   };
+}
+
+const CARDIO_WEEKDAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
+
+function newCardioId(): string {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
+    return `cardio-${crypto.randomUUID()}`;
+  }
+  return `cardio-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
 const panelCard =
@@ -158,6 +176,15 @@ function programToWeeks(p: CoachProgram | { weeks: ProgramWeek[] }): DraftWeek[]
         posterUrl: e.poster_url ?? undefined,
       })),
     })),
+    cardio: (w.cardio ?? [])
+      .filter((c) => c && typeof c.weekday === "number" && String(c.modality || "").trim())
+      .map((c, ci) => ({
+        id: String(c.id || `cardio-${c.weekday}-${ci}`),
+        weekday: Math.max(0, Math.min(6, Number(c.weekday))),
+        modality: String(c.modality || ""),
+        duration_min: Math.max(5, Math.min(180, Number(c.duration_min) || 20)),
+        notes: String(c.notes || ""),
+      })),
   }));
 }
 
@@ -180,6 +207,19 @@ function draftToWeeks(d: Draft): ProgramWeek[] {
           ...(e.posterUrl ? { poster_url: e.posterUrl } : {}),
         })),
     })),
+    ...(w.cardio.length
+      ? {
+          cardio: w.cardio
+            .filter((c) => c.modality.trim())
+            .map((c) => ({
+              id: c.id || newCardioId(),
+              weekday: c.weekday,
+              modality: c.modality.trim(),
+              duration_min: Math.max(5, Math.min(180, c.duration_min || 20)),
+              ...(c.notes.trim() ? { notes: c.notes.trim() } : {}),
+            })),
+        }
+      : {}),
   }));
 }
 
@@ -540,7 +580,7 @@ export function ProgramsPanel({
   const [mealPlan, setMealPlan] = useState<PlanReviewDetail["meal_plan"]>(null);
   const [mealPlanDirty, setMealPlanDirty] = useState(true);
   const [mealPlanFingerprint, setMealPlanFingerprint] = useState<string | null>(null);
-  const [editorTab, setEditorTab] = useState<"workout" | "nutrition">("workout");
+  const [editorTab, setEditorTab] = useState<"workout" | "cardio" | "nutrition">("workout");
 
   const loadLibrary = async () => {
     setLibraryLoading(true);
@@ -3250,6 +3290,140 @@ function NutritionPlanPanel({
   );
 }
 
+function CardioWeekEditor({
+  week,
+  weekIndex,
+  fieldInput: inputClass,
+  mutate,
+}: {
+  week: DraftWeek;
+  weekIndex: number;
+  fieldInput: string;
+  mutate: (fn: (d: Draft) => void) => void;
+}) {
+  const sessions = week.cardio ?? [];
+  const selected = new Set(sessions.map((s) => s.weekday));
+  const shared = sessions[0] ?? {
+    id: "",
+    weekday: 0,
+    modality: "",
+    duration_min: 20,
+    notes: "",
+  };
+
+  const patchAll = (patch: Partial<DraftCardioSession>) => {
+    mutate((d) => {
+      const list = d.weeks[weekIndex].cardio ?? [];
+      d.weeks[weekIndex].cardio = list.map((row) => ({ ...row, ...patch, id: row.id, weekday: row.weekday }));
+    });
+  };
+
+  const toggleDay = (weekday: number) => {
+    mutate((d) => {
+      const list = [...(d.weeks[weekIndex].cardio ?? [])];
+      const idx = list.findIndex((row) => row.weekday === weekday);
+      if (idx >= 0) {
+        list.splice(idx, 1);
+      } else {
+        const template = list[0];
+        list.push({
+          id: newCardioId(),
+          weekday,
+          modality: template?.modality ?? "",
+          duration_min: template?.duration_min || 20,
+          notes: template?.notes ?? "",
+        });
+        list.sort((a, b) => a.weekday - b.weekday);
+      }
+      d.weeks[weekIndex].cardio = list;
+    });
+  };
+
+  return (
+    <div className="overflow-hidden rounded-2xl border border-border-soft bg-surface">
+      <div className="border-b border-border-soft/60 px-4 py-3 sm:px-5">
+        <p className="text-[11px] font-bold uppercase tracking-wide text-text-muted">Cardio this week</p>
+        <p className="mt-1 text-sm text-text-muted">
+          Toggle days, then set what / how long / notes. Leave empty to skip cardio.
+        </p>
+      </div>
+      <div className="space-y-4 px-4 py-4 sm:px-5">
+        <div>
+          <p className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-text-muted">
+            Training days
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {CARDIO_WEEKDAY_LABELS.map((label, weekday) => {
+              const on = selected.has(weekday);
+              return (
+                <button
+                  key={label}
+                  type="button"
+                  onClick={() => toggleDay(weekday)}
+                  className={`min-w-[3rem] rounded-full px-3 py-2 text-[13px] font-semibold transition ${
+                    on
+                      ? "bg-primary text-black"
+                      : "border border-border-soft bg-bg text-text-muted hover:text-text-primary"
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {sessions.length === 0 ? (
+          <p className="rounded-[12px] border border-dashed border-border-soft px-4 py-6 text-center text-sm text-text-muted">
+            No cardio days selected — continue to nutrition when ready.
+          </p>
+        ) : (
+          <div className="space-y-3">
+            <label className="block text-[10px] font-semibold uppercase tracking-wide text-text-muted">
+              What cardio
+              <input
+                value={shared.modality}
+                onChange={(e) => patchAll({ modality: e.target.value })}
+                placeholder="e.g. Zone 2 bike, treadmill walk"
+                className={`${inputClass} mt-1.5 w-full`}
+              />
+            </label>
+            <label className="block text-[10px] font-semibold uppercase tracking-wide text-text-muted">
+              How much (minutes)
+              <input
+                type="number"
+                min={5}
+                max={180}
+                value={shared.duration_min}
+                onChange={(e) =>
+                  patchAll({
+                    duration_min: Math.max(5, Math.min(180, Number(e.target.value) || 20)),
+                  })
+                }
+                className={`${inputClass} mt-1.5 w-full max-w-[10rem]`}
+              />
+            </label>
+            <label className="block text-[10px] font-semibold uppercase tracking-wide text-text-muted">
+              Notes
+              <textarea
+                value={shared.notes}
+                onChange={(e) => patchAll({ notes: e.target.value })}
+                placeholder="e.g. Stay conversational. Incline 3.0."
+                rows={3}
+                className={`${inputClass} mt-1.5 w-full resize-none`}
+              />
+            </label>
+            <p className="text-[12px] text-text-muted">
+              Applies to {sessions.length} day{sessions.length === 1 ? "" : "s"}:{" "}
+              {sessions.map((s) => CARDIO_WEEKDAY_LABELS[s.weekday]).join(", ")}.
+            </p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function BuildStep(props: {
   draft: Draft;
   activeWeek: number;
@@ -3276,8 +3450,8 @@ function BuildStep(props: {
   onSendReview?: () => void;
   saving?: boolean;
   savingPhase?: string | null;
-  editorTab: "workout" | "nutrition";
-  onEditorTabChange: (tab: "workout" | "nutrition") => void;
+  editorTab: "workout" | "cardio" | "nutrition";
+  onEditorTabChange: (tab: "workout" | "cardio" | "nutrition") => void;
   showNutritionTab: boolean;
   nutritionMarkdown: string;
   nutritionDocument: NutritionDocument | null;
@@ -3333,12 +3507,14 @@ function BuildStep(props: {
   } = props;
   const wi = Math.min(activeWeek, Math.max(0, draft.weeks.length - 1));
   const week = draft.weeks[wi];
+  const isCardioEditor = editorTab === "cardio";
   const isNutritionEditor = showNutritionTab && editorTab === "nutrition";
   const hasClientContext = clientDeepLoading || Boolean(clientDeep) || Boolean(reviewClientContext);
   // Program message notes only make sense in the live editor, not plan review.
   const hasProgramNotes = !reviewingJobId && (programNotesLoading || programNotes.length > 0);
   const hasSideInfo =
     !isNutritionEditor &&
+    !isCardioEditor &&
     (hasClientContext || hasProgramNotes || Boolean(reviewProgramLogic));
   const exerciseConflictCtx = useMemo(
     () => deriveExerciseConflictContext(clientDeep, reviewClientContext),
@@ -3413,57 +3589,63 @@ function BuildStep(props: {
 
   return (
     <div className={`space-y-3 ${isNutritionEditor ? "" : "pb-4"}`}>
-      {showNutritionTab ? (
-        <div className="flex flex-wrap items-center gap-3 rounded-[14px] border border-border-soft/70 bg-surface-muted/25 px-4 py-3">
-          {(
-            [
-              { id: "workout" as const, n: 1, label: "Program" },
-              { id: "nutrition" as const, n: 2, label: "Nutrition" },
-            ] as const
-          ).map((step, idx) => {
-            const active = editorTab === step.id;
-            const done = step.id === "workout" && editorTab === "nutrition";
-            return (
-              <div key={step.id} className="flex items-center gap-3">
-                {idx > 0 ? (
-                  <span className="hidden h-px w-8 bg-border-soft sm:block" aria-hidden />
-                ) : null}
-                <button
-                  type="button"
-                  onClick={() => onEditorTabChange(step.id)}
-                  className={`flex items-center gap-2.5 rounded-full px-2.5 py-1.5 text-left transition ${
-                    active ? "bg-primary/15" : "hover:bg-white/[0.04]"
+      <div className="flex flex-wrap items-center gap-3 rounded-[14px] border border-border-soft/70 bg-surface-muted/25 px-4 py-3">
+        {(
+          [
+            { id: "workout" as const, n: 1, label: "Program" },
+            { id: "cardio" as const, n: 2, label: "Cardio" },
+            ...(showNutritionTab
+              ? [{ id: "nutrition" as const, n: 3, label: "Nutrition" }]
+              : []),
+          ] as const
+        ).map((step, idx) => {
+          const active = editorTab === step.id;
+          const stepOrder = ["workout", "cardio", "nutrition"] as const;
+          const activeIdx = stepOrder.indexOf(editorTab);
+          const thisIdx = stepOrder.indexOf(step.id);
+          const done = thisIdx >= 0 && activeIdx > thisIdx;
+          return (
+            <div key={step.id} className="flex items-center gap-3">
+              {idx > 0 ? (
+                <span className="hidden h-px w-8 bg-border-soft sm:block" aria-hidden />
+              ) : null}
+              <button
+                type="button"
+                onClick={() => onEditorTabChange(step.id)}
+                className={`flex items-center gap-2.5 rounded-full px-2.5 py-1.5 text-left transition ${
+                  active ? "bg-primary/15" : "hover:bg-white/[0.04]"
+                }`}
+              >
+                <span
+                  className={`flex h-7 w-7 items-center justify-center rounded-full text-[12px] font-bold ${
+                    active
+                      ? "bg-primary text-black"
+                      : done
+                        ? "bg-primary/25 text-primary-bright"
+                        : "bg-white/10 text-text-muted"
                   }`}
                 >
-                  <span
-                    className={`flex h-7 w-7 items-center justify-center rounded-full text-[12px] font-bold ${
-                      active
-                        ? "bg-primary text-black"
-                        : done
-                          ? "bg-primary/25 text-primary-bright"
-                          : "bg-white/10 text-text-muted"
-                    }`}
-                  >
-                    {done ? "✓" : step.n}
-                  </span>
-                  <span
-                    className={`text-[13px] font-semibold ${
-                      active ? "text-text-primary" : "text-text-muted"
-                    }`}
-                  >
-                    {step.label}
-                  </span>
-                </button>
-              </div>
-            );
-          })}
-          <p className="ml-auto hidden text-[12px] text-text-muted sm:block">
-            {editorTab === "workout"
-              ? "Build the training week, then continue to nutrition."
+                  {done ? "✓" : step.n}
+                </span>
+                <span
+                  className={`text-[13px] font-semibold ${
+                    active ? "text-text-primary" : "text-text-muted"
+                  }`}
+                >
+                  {step.label}
+                </span>
+              </button>
+            </div>
+          );
+        })}
+        <p className="ml-auto hidden text-[12px] text-text-muted sm:block">
+          {editorTab === "workout"
+            ? "Build the training week, then continue to cardio."
+            : editorTab === "cardio"
+              ? "Pick days, then set what / how long / notes."
               : "Confirm macros & meals, then send both together."}
-          </p>
-        </div>
-      ) : null}
+        </p>
+      </div>
 
       {isNutritionEditor ? (
         <>
@@ -3516,7 +3698,16 @@ function BuildStep(props: {
         </>
       ) : null}
 
-      {!isNutritionEditor ? (
+      {isCardioEditor && week ? (
+        <CardioWeekEditor
+          week={week}
+          weekIndex={wi}
+          fieldInput={fieldInput}
+          mutate={mutate}
+        />
+      ) : null}
+
+      {!isNutritionEditor && !isCardioEditor ? (
         <div
           className={`grid items-start gap-4 ${
             hasSideInfo ? "lg:grid-cols-[minmax(0,1fr)_300px]" : ""
@@ -3602,6 +3793,7 @@ function BuildStep(props: {
                 d.weeks.push({
                   label: `Week ${d.weeks.length + 1}`,
                   workouts: [{ name: "Day 1", exercises: [emptyExercise()] }],
+                  cardio: [],
                 });
               })
             }
@@ -3955,7 +4147,11 @@ function BuildStep(props: {
         <button
           type="button"
           onClick={() => {
-            if (isPlanReview && isNutritionEditor) {
+            if (isNutritionEditor) {
+              onEditorTabChange("cardio");
+              return;
+            }
+            if (isCardioEditor) {
               onEditorTabChange("workout");
               return;
             }
@@ -3964,13 +4160,24 @@ function BuildStep(props: {
           className={ghostBtn}
         >
           <ArrowLeft size={16} />{" "}
-          {isPlanReview && isNutritionEditor
-            ? "Back to Program"
-            : isPlanReview || isExistingProgram
-              ? "Back"
-              : "Back to brief"}
+          {isNutritionEditor
+            ? "Back to Cardio"
+            : isCardioEditor
+              ? "Back to Program"
+              : isPlanReview || isExistingProgram
+                ? "Back"
+                : "Back to brief"}
         </button>
-        {isPlanReview && !isNutritionEditor ? (
+        {editorTab === "workout" ? (
+          <button
+            type="button"
+            onClick={() => onEditorTabChange("cardio")}
+            className={primaryBtn}
+          >
+            Next: Cardio
+            <ArrowRight size={18} strokeWidth={2.2} />
+          </button>
+        ) : editorTab === "cardio" && showNutritionTab ? (
           <button
             type="button"
             onClick={() => onEditorTabChange("nutrition")}
@@ -3979,6 +4186,24 @@ function BuildStep(props: {
             Next: Nutrition
             <ArrowRight size={18} strokeWidth={2.2} />
           </button>
+        ) : editorTab === "cardio" && !showNutritionTab ? (
+          isExistingProgram && onSaveExisting ? (
+            <button type="button" onClick={onSaveExisting} className={primaryBtn} disabled={saving}>
+              {saving ? (
+                <>
+                  <Loader2 size={18} className="animate-spin" />
+                  {savingPhase || "Saving…"}
+                </>
+              ) : (
+                "Save program"
+              )}
+            </button>
+          ) : (
+            <button type="button" onClick={onReview} className={primaryBtn}>
+              Continue
+              <ArrowRight size={18} strokeWidth={2.2} />
+            </button>
+          )
         ) : isPlanReview ? (
           <button
             type="button"
@@ -4025,7 +4250,7 @@ function BuildStep(props: {
         )}
       </div>
 
-      {!isNutritionEditor ? (
+      {!isNutritionEditor && !isCardioEditor ? (
         <div className="sticky bottom-0 z-30 -mx-1 border-t border-border-soft bg-bg/95 px-1 pt-3 backdrop-blur supports-[backdrop-filter]:bg-bg/85">
           <AiProgramEditBox
             variant="dock"

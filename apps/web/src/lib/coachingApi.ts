@@ -3983,11 +3983,21 @@ export interface ProgramWorkout {
   exercises: ProgramExercise[];
 }
 
+/** Prescribed cardio session for a program week (Mon=0 … Sun=6). */
+export interface ProgramCardioSession {
+  id: string;
+  weekday: number;
+  modality: string;
+  duration_min: number;
+  notes?: string;
+}
+
 export interface ProgramWeek {
   week?: number;
   label?: string;
   status?: string;
   workouts: ProgramWorkout[];
+  cardio?: ProgramCardioSession[];
 }
 
 export interface CoachProgram {

@@ -120,6 +120,25 @@ class ScheduleProgramRequest(BaseModel):
     assignments: Optional[List[ScheduleProgramAssignment]] = None
 
 
+class ScheduleCardioAssignment(BaseModel):
+    id: str = Field(..., min_length=1, max_length=80)
+    weekday: int = Field(..., ge=0, le=6)
+
+
+class ScheduleCardioRequest(BaseModel):
+    week: int = Field(default=1, ge=1, le=52)
+    assignments: List[ScheduleCardioAssignment] = Field(..., min_length=1)
+
+
+class CoachingCardioLogRequest(BaseModel):
+    modality: str = Field(..., min_length=1, max_length=80)
+    duration_min: int = Field(..., ge=1, le=360)
+    notes: Optional[str] = Field(default=None, max_length=2000)
+    source_cardio_id: Optional[str] = Field(default=None, max_length=80)
+    program_week: Optional[int] = Field(default=None, ge=1, le=52)
+    date: Optional[str] = None
+
+
 class ClaimRequest(BaseModel):
     code: str = Field(..., min_length=4, max_length=24)
     invite_code: Optional[str] = Field(default=None, max_length=24)
@@ -443,6 +462,63 @@ def schedule_program(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not schedule program: {exc}") from exc
+
+
+@router.post("/schedule-cardio")
+def schedule_cardio(
+    body: ScheduleCardioRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    """Remap prescribed cardio weekdays for the member's active program week."""
+    from app.services import coaching_cardio_plan
+
+    try:
+        return coaching_cardio_plan.schedule_cardio_week(
+            profile_id=profile_id,
+            week_number=body.week,
+            assignments=[row.model_dump() for row in body.assignments],
+        )
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="not_linked")
+    except LookupError:
+        raise HTTPException(status_code=404, detail="no_program")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not schedule cardio: {exc}") from exc
+
+
+@router.post("/cardio-logs")
+def create_cardio_log(
+    body: CoachingCardioLogRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    """Log a completed prescribed (or ad-hoc) cardio session for the coach roster."""
+    from app.services import coaching_cardio_plan
+
+    try:
+        row = coaching_cardio_plan.log_prescribed_cardio(
+            profile_id=profile_id,
+            modality=body.modality,
+            duration_min=body.duration_min,
+            notes=body.notes,
+            source_cardio_id=body.source_cardio_id,
+            program_week=body.program_week,
+            log_date=body.date,
+        )
+        return {"log": row}
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="not_linked")
+    except LookupError:
+        raise HTTPException(status_code=404, detail="no_program")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not log cardio: {exc}") from exc
 
 
 @router.get("/intake")

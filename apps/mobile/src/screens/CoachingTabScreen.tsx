@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import * as FileSystem from "expo-file-system/legacy";
 
 import { Text } from "../components/LocalizedText";
@@ -7,6 +7,7 @@ import { CoachHub } from "../components/coachhub/CoachHub";
 import { TodayScreen } from "../components/coachhub/TodayScreen";
 import { HubPlanScreen } from "../components/coachhub/HubPlanScreen";
 import { HubNutritionScreen } from "../components/coachhub/HubNutritionScreen";
+import { CardioTimerScreen } from "../components/coachhub/CardioTimerScreen";
 import { PublicLiveBanner } from "../components/coachhub/PublicLiveBanner";
 import {
   CoachingBottomNav,
@@ -17,7 +18,11 @@ import { BackToWorkoutsChip } from "../components/coaching/BackToWorkoutsChip";
 import { CoachingPageHeader } from "../components/coaching/CoachingPageHeader";
 import { COACHING_PAGE } from "../components/coaching/coachingTabStyles";
 import { F } from "../lib/fonts";
-import { getCoachingIntake } from "../lib/api";
+import {
+  getCoachingIntake,
+  logCoachingCardio,
+  scheduleCoachingCardioWeek,
+} from "../lib/api";
 import type { CoachingChatKind, CoachingHubResponse } from "../lib/api";
 import { useCoachingCoaches } from "../hooks/useCoachingCoaches";
 import { useTabBarScrollPadding, useHubHeaderLayout } from "../lib/tabBarLayout";
@@ -27,16 +32,19 @@ import {
 } from "../lib/creatorWorkouts";
 import {
   hasCoachingPlanEntitlement,
+  isNonPlanHubEntitlement,
   resolveHubEntitlements,
   resolvePresalePreview,
 } from "../lib/coachHub";
 import { isFitFoProPlatformCoach } from "../lib/coachingWaitState";
 import { formatCoachDisplayName } from "../lib/coachingCommunityDisplay";
 import { PresaleLaunchCountdown } from "../components/coaching/PresaleLaunchCountdown";
+import { FitFoModal } from "../lib/appInsets";
 import { getTheme, type ThemeMode } from "../theme";
 import type {
   CoachingClientMe,
   CoachingIntakeSubmission,
+  CoachingProgramCardioSession,
   UserOnboarding,
 } from "../types";
 
@@ -125,20 +133,69 @@ export function CoachingTabScreen({
   const hubHeaderLayout = useHubHeaderLayout();
   const { catalog: coachingCoaches } = useCoachingCoaches();
   const [hubImmersive, setHubImmersive] = useState(false);
+  const [cardioTimer, setCardioTimer] = useState<{
+    session: CoachingProgramCardioSession;
+    weekNumber: number;
+  } | null>(null);
+  const [cardioSaving, setCardioSaving] = useState(false);
 
   const openPublicLives = useCallback(() => {
     onOpenPublicLives?.();
   }, [onOpenPublicLives]);
 
+  const handleScheduleCardioWeek = useCallback(
+    async (assignments: { id: string; weekday: number }[]) => {
+      const week = me.current_week ?? 1;
+      await scheduleCoachingCardioWeek(accessToken, week, assignments);
+      onRefresh();
+    },
+    [accessToken, me.current_week, onRefresh],
+  );
+
+  const handleFinishCardio = useCallback(
+    async (args: {
+      duration_min: number;
+      modality: string;
+      notes?: string;
+      source_cardio_id: string;
+      program_week: number;
+    }) => {
+      setCardioSaving(true);
+      try {
+        await logCoachingCardio(accessToken, args);
+        setCardioTimer(null);
+        onRefresh();
+      } catch (error) {
+        Alert.alert(
+          "Couldn't log cardio",
+          error instanceof Error ? error.message : "Try again in a moment.",
+        );
+      } finally {
+        setCardioSaving(false);
+      }
+    },
+    [accessToken, onRefresh],
+  );
+
   const hubEntitlements = useMemo(() => resolveHubEntitlements(hub), [hub]);
+  const planEntitlement = useMemo(
+    () => hubEntitlements.find((entry) => !isNonPlanHubEntitlement(entry)) ?? null,
+    [hubEntitlements],
+  );
   const presalePreview = useMemo(() => resolvePresalePreview(hub), [hub]);
   const hasHub = hubEntitlements.length > 0;
   const planDelivery = me.plan_delivery ?? null;
+  // Intake / plan copy must follow the paid plan coach from the hub — not an
+  // older /me roster row (e.g. Jesse) when the member just joined Gabe.
+  const planCoach = planEntitlement?.coach ?? null;
+  const sameCoachAsMe = Boolean(planCoach?.id && planCoach.id === me.coach?.id);
   const coachName = formatCoachDisplayName({
-    coachName: me.coach?.name,
-    brandName: me.coach?.brand_name,
-    handle: me.coach?.handle,
-    communityName: hub?.communities?.[0]?.name,
+    coachName: planCoach?.name ?? me.coach?.name,
+    brandName: sameCoachAsMe || !planCoach ? me.coach?.brand_name : null,
+    handle: planCoach?.handle ?? me.coach?.handle,
+    communityName:
+      hub?.communities?.find((community) => community.coachId === planCoach?.id)?.name ??
+      hub?.communities?.[0]?.name,
   });
   // Community join mints a roster row; only paid/coached entitlements need intake.
   const hubReady = !hubLoading && hub !== null;
@@ -410,6 +467,9 @@ export function CoachingTabScreen({
         weekScheduleAssignments={weekScheduleAssignments}
         onCompleteWorkout={onCompleteWorkout}
         onViewWorkoutLogs={onViewWorkoutLogs}
+        cardioLogs={me.cardio_logs}
+        onScheduleCardioWeek={handleScheduleCardioWeek}
+        onStartCardio={(session, weekNumber) => setCardioTimer({ session, weekNumber })}
         onSubmitIntake={platformProCoach ? undefined : onSubmitIntake}
         onLoadIntake={platformProCoach ? undefined : loadSavedIntake}
         onDownloadNutrition={() => void downloadNutritionPlan()}
@@ -519,6 +579,26 @@ export function CoachingTabScreen({
           themeMode={themeMode}
         />
       ) : null}
+
+      <FitFoModal
+        visible={Boolean(cardioTimer)}
+        animationType="slide"
+        presentationStyle="fullScreen"
+        onRequestClose={() => {
+          if (!cardioSaving) setCardioTimer(null);
+        }}
+      >
+        {cardioTimer ? (
+          <CardioTimerScreen
+            session={cardioTimer.session}
+            weekNumber={cardioTimer.weekNumber}
+            themeMode={themeMode}
+            isSaving={cardioSaving}
+            onBack={() => setCardioTimer(null)}
+            onFinish={(args) => void handleFinishCardio(args)}
+          />
+        ) : null}
+      </FitFoModal>
     </View>
   );
 }

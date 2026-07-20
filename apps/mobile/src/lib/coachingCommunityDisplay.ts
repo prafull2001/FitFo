@@ -64,9 +64,11 @@ export function formatCoachDisplayName(input: {
   if (isJacobNunoDuoIdentity(input)) {
     return JACOB_NUNO_COMMUNITY;
   }
+  // Prefer the person name over brand so athlete-facing copy ("Send to Gabe")
+  // never inherits another coach's brand label.
   return (
-    input.brandName?.trim() ||
     input.coachName?.trim() ||
+    input.brandName?.trim() ||
     input.communityName?.trim() ||
     input.fallback ||
     "Your coach"
@@ -91,8 +93,8 @@ export function formatCoachCopyLabel(input: {
     };
   }
   const full =
-    input.brandName?.trim() ||
     input.coachName?.trim() ||
+    input.brandName?.trim() ||
     input.communityName?.trim() ||
     "your coach";
   const first = full.split(/\s+/)[0] || "your coach";

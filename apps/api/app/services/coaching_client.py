@@ -86,7 +86,33 @@ def get_client_by_profile(
     except Exception:
         pass
 
-    return active[0]
+    # Multi-coach: prefer a paid plan roster row that still needs intake so
+    # /me + intake copy match the coach the member just joined.
+    pool = active
+    try:
+        from app.services.coaching_entitlements import get_active_entitlements
+
+        entitled_ids = {
+            str(ent.get("coach_id") or "").strip()
+            for ent in get_active_entitlements(profile_id)
+            if str(ent.get("coach_id") or "").strip()
+        }
+        # Keep FitFo Pro self-serve nutrition from stealing the coaching /me coach.
+        entitled_ids.discard(_FITFO_PRO_NUTRITION_COACH_ID)
+        entitled = [
+            row
+            for row in active
+            if str(row.get("coach_id") or "").strip() in entitled_ids
+        ]
+        if entitled:
+            pool = entitled
+    except Exception:
+        pass
+
+    incomplete = [row for row in pool if not row.get("intake_completed_at")]
+    if incomplete:
+        return incomplete[0]
+    return pool[0]
 
 
 def get_client_by_id(client_id: str) -> Optional[Dict[str, Any]]:
@@ -1140,6 +1166,14 @@ def get_me(profile_id: str, *, my_username: Optional[str] = None) -> Dict[str, A
         or []
     )
 
+    cardio_logs: List[Dict[str, Any]] = []
+    try:
+        from app.services.coaching_cardio_plan import list_recent_cardio_logs
+
+        cardio_logs = list_recent_cardio_logs(cid, limit=60)
+    except Exception:  # noqa: BLE001 — never break /me on optional cardio history
+        _LOG.debug("get_me: cardio_logs unavailable", exc_info=True)
+
     return {
         "linked": True,
         "my_username": my_username,
@@ -1158,6 +1192,7 @@ def get_me(profile_id: str, *, my_username: Optional[str] = None) -> Dict[str, A
         "current_week": _current_week(program),
         "recent_sessions": sessions,
         "recent_checkins": checkins,
+        "cardio_logs": cardio_logs,
         "nutrition_targets": nutrition_targets[0] if nutrition_targets else None,
     }
 

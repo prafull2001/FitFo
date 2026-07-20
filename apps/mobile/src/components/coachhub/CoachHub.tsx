@@ -20,12 +20,24 @@ import type {
   CoachingHubEntitlement,
   CoachingChatKind,
 } from "../../lib/api";
-import { fetchClientDailyDashboard, getClientChatConfig } from "../../lib/api";
-import type { CoachingIntakeSubmission, CoachingPlanDelivery, CoachingProgram } from "../../types";
+import {
+  fetchClientDailyDashboard,
+  getClientChatConfig,
+  logCoachingCardio,
+  scheduleCoachingCardioWeek,
+} from "../../lib/api";
+import type {
+  CoachingIntakeSubmission,
+  CoachingPlanDelivery,
+  CoachingProgram,
+  CoachingProgramCardioSession,
+} from "../../types";
 import { formatCoachDisplayName } from "../../lib/coachingCommunityDisplay";
 import { resolveCoachingWorkoutToStart } from "../../lib/coachingProgramPlan";
+import { FitFoModal } from "../../lib/appInsets";
 import { PresaleLaunchCountdown } from "../coaching/PresaleLaunchCountdown";
 import { HubPlanScreen } from "./HubPlanScreen";
+import { CardioTimerScreen } from "./CardioTimerScreen";
 import { DailyCheckInScreen } from "./DailyCheckInScreen";
 import { WeeklyCheckInScreen } from "./WeeklyCheckInScreen";
 import { LiveSessionsScreen } from "./LiveSessionsScreen";
@@ -154,6 +166,11 @@ export function CoachHub({
 
   const [selected, setSelected] = useState(0);
   const [view, setView] = useState<SubView>({ name: "hub" });
+  const [cardioTimer, setCardioTimer] = useState<{
+    session: CoachingProgramCardioSession;
+    weekNumber: number;
+  } | null>(null);
+  const [cardioSaving, setCardioSaving] = useState(false);
   const [chatEnabled, setChatEnabled] = useState<boolean | null>(null);
   const [mutedChats, setMutedChats] = useState<Record<string, true>>({});
   const [dailyDashboard, setDailyDashboard] = useState<ClientDailyDashboard | null>(null);
@@ -885,8 +902,53 @@ export function CoachHub({
           onDownloadNutrition={onDownloadNutrition}
           onSubmitIntake={onSubmitIntake}
           onLoadIntake={onLoadIntake}
+          onScheduleCardioWeek={async (assignments) => {
+            await scheduleCoachingCardioWeek(
+              accessToken,
+              currentWeek ?? 1,
+              assignments,
+            );
+            refreshHub();
+          }}
+          onStartCardio={(session, weekNumber) =>
+            setCardioTimer({ session, weekNumber })
+          }
         />
       </HubQuickAccessModal>
+
+      <FitFoModal
+        visible={Boolean(cardioTimer)}
+        animationType="slide"
+        presentationStyle="fullScreen"
+        onRequestClose={() => {
+          if (!cardioSaving) setCardioTimer(null);
+        }}
+      >
+        {cardioTimer ? (
+          <CardioTimerScreen
+            session={cardioTimer.session}
+            weekNumber={cardioTimer.weekNumber}
+            themeMode={themeMode}
+            isSaving={cardioSaving}
+            onBack={() => setCardioTimer(null)}
+            onFinish={async (args) => {
+              setCardioSaving(true);
+              try {
+                await logCoachingCardio(accessToken, args);
+                setCardioTimer(null);
+                refreshHub();
+              } catch (error) {
+                Alert.alert(
+                  "Couldn't log cardio",
+                  error instanceof Error ? error.message : "Try again in a moment.",
+                );
+              } finally {
+                setCardioSaving(false);
+              }
+            }}
+          />
+        ) : null}
+      </FitFoModal>
     </>
   );
 }

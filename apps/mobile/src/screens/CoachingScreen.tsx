@@ -19,6 +19,11 @@ import { useCoachingCoaches } from "../hooks/useCoachingCoaches";
 import { F } from "../lib/fonts";
 import { getCoachingIntake } from "../lib/api";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
+import {
+  hasCoachingPlanEntitlement,
+  isNonPlanHubEntitlement,
+  resolveHubEntitlements,
+} from "../lib/coachHub";
 import { formatCoachDisplayName } from "../lib/coachingCommunityDisplay";
 import {
   resolveCoachProfileFromHub,
@@ -36,7 +41,6 @@ import { CoachingIntakeCard } from "../components/coaching/CoachingIntakeCard";
 import { CoachHub } from "../components/coachhub/CoachHub";
 import { PlanExerciseNotes } from "../components/coachhub/PlanExerciseNotes";
 import { useCoachingHub } from "../hooks/useCoachingHub";
-import { hasCoachingPlanEntitlement } from "../lib/coachHub";
 import { parseProgramHeadline } from "../lib/coachProgramsShared";
 
 const COACHING_CONTACT_EMAIL = "coaching@fitfo.app";
@@ -91,10 +95,17 @@ export function CoachingScreen({
   const [claimBusy, setClaimBusy] = useState(false);
   const [claimError, setClaimError] = useState<string | null>(null);
   const { catalog: coachingCoaches } = useCoachingCoaches();
+  const planCoach = useMemo(() => {
+    return (
+      resolveHubEntitlements(hub).find((entry) => !isNonPlanHubEntitlement(entry))?.coach ??
+      null
+    );
+  }, [hub]);
+  const sameCoachAsMe = Boolean(planCoach?.id && planCoach.id === me?.coach?.id);
   const coachName = formatCoachDisplayName({
-    coachName: me?.coach?.name,
-    brandName: me?.coach?.brand_name,
-    handle: me?.coach?.handle,
+    coachName: planCoach?.name ?? me?.coach?.name,
+    brandName: sameCoachAsMe || !planCoach ? me?.coach?.brand_name : null,
+    handle: planCoach?.handle ?? me?.coach?.handle,
   });
   // Community-only members get a roster row too — don't force plan intake on them.
   const needsIntakeGate =
