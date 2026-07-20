@@ -40,10 +40,11 @@ const STRENGTH_OPTIONS: { id: string; label: string }[] = [
   { id: "rest_day", label: "Rest day" },
 ];
 
-type Phase = "vitals" | "pulse" | "done";
+type Phase = "summary" | "vitals" | "pulse" | "done";
 
 /**
- * Daily check-in: weight, steps, cardio, strength — then optional pulse taps.
+ * Daily check-in: one per day — view/edit weight, steps, cardio, strength,
+ * then optional pulse taps.
  */
 export function DailyCheckInScreen({
   accessToken,
@@ -62,6 +63,7 @@ export function DailyCheckInScreen({
   const [questions, setQuestions] = useState<DailyPulseQuestion[]>([]);
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const [index, setIndex] = useState(0);
+  const [hasCheckin, setHasCheckin] = useState(false);
 
   const [weight, setWeight] = useState("");
   const [steps, setSteps] = useState("");
@@ -78,11 +80,16 @@ export function DailyCheckInScreen({
       setAnswers(data.answers ?? {});
       const row = data.checkin;
       if (row) {
+        setHasCheckin(true);
         if (row.weight != null) setWeight(String(row.weight));
         if (row.daily_steps != null) setSteps(String(row.daily_steps));
         if (typeof row.workout_completed === "string") {
           setStrength(row.workout_completed);
         }
+        setPhase("summary");
+      } else {
+        setHasCheckin(false);
+        setPhase("vitals");
       }
       const firstUnanswered = (data.questions ?? []).findIndex(
         (q) => data.answers?.[q.id] == null,
@@ -141,10 +148,11 @@ export function DailyCheckInScreen({
         cardio_modality: didCardio === true ? "other" : undefined,
       });
       onSubmitted?.();
+      setHasCheckin(true);
       if (questions.length) {
         setPhase("pulse");
       } else {
-        setPhase("done");
+        setPhase("summary");
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not save.");
@@ -174,7 +182,7 @@ export function DailyCheckInScreen({
     if (index >= questions.length - 1) {
       try {
         await persistPulse(next);
-        setPhase("done");
+        setPhase("summary");
       } catch {
         /* error already set */
       }
@@ -184,15 +192,21 @@ export function DailyCheckInScreen({
     void persistPulse(next).catch(() => undefined);
   };
 
+  const strengthLabel =
+    STRENGTH_OPTIONS.find((o) => o.id === strength)?.label ?? (strength ? strength : "—");
+
   if (phase === "done") {
     return (
       <View style={[s.root, { backgroundColor: theme.colors.background }]}>
         <HubScreenHeader themeMode={themeMode} title="Daily check-in" onBack={onBack} />
         <View style={s.centered}>
-          <Text style={s.doneTitle}>Locked in</Text>
-          <Text style={s.doneBody}>Coach can see today’s check-in.</Text>
-          <Pressable onPress={onBack} style={s.primaryBtn}>
-            <Text style={s.primaryBtnText}>Done</Text>
+          <Text style={s.doneTitle}>Saved</Text>
+          <Text style={s.doneBody}>One check-in per day — you can edit anytime.</Text>
+          <Pressable onPress={() => setPhase("summary")} style={s.primaryBtn}>
+            <Text style={s.primaryBtnText}>View / edit</Text>
+          </Pressable>
+          <Pressable onPress={onBack} hitSlop={12}>
+            <Text style={s.skipText}>Done</Text>
           </Pressable>
         </View>
       </View>
@@ -207,6 +221,61 @@ export function DailyCheckInScreen({
         <View style={s.centered}>
           <ActivityIndicator color={theme.colors.primary} />
         </View>
+      ) : phase === "summary" ? (
+        <ScrollView
+          contentContainerStyle={[
+            s.vitalsBody,
+            { paddingBottom: Math.max(insets.bottom, 16) + 24 },
+          ]}
+        >
+          <Text style={s.stepMeta}>Today · one check-in</Text>
+          <Text style={s.prompt}>Your daily log</Text>
+          <View style={s.metricGrid}>
+            <View style={s.metricBox}>
+              <Text style={s.metricLabel}>Weight</Text>
+              <Text style={s.metricValue}>{weight.trim() ? `${weight} lb` : "—"}</Text>
+            </View>
+            <View style={s.metricBox}>
+              <Text style={s.metricLabel}>Steps</Text>
+              <Text style={s.metricValue}>{steps.trim() || "—"}</Text>
+            </View>
+            <View style={s.metricBox}>
+              <Text style={s.metricLabel}>Cardio</Text>
+              <Text style={s.metricValue}>
+                {didCardio === true && cardioMinutes.trim()
+                  ? `${cardioMinutes}m`
+                  : didCardio === false
+                    ? "None"
+                    : "—"}
+              </Text>
+            </View>
+            <View style={s.metricBox}>
+              <Text style={s.metricLabel}>Strength</Text>
+              <Text style={s.metricValue}>{strengthLabel}</Text>
+            </View>
+          </View>
+          {error ? <Text style={s.error}>{error}</Text> : null}
+          <Pressable onPress={() => setPhase("vitals")} style={s.primaryBtn}>
+            <Text style={s.primaryBtnText}>{hasCheckin ? "Edit" : "Log today"}</Text>
+          </Pressable>
+          {questions.length ? (
+            <Pressable
+              onPress={() => {
+                const firstUnanswered = questions.findIndex((q) => answers[q.id] == null);
+                setIndex(firstUnanswered >= 0 ? firstUnanswered : 0);
+                setPhase("pulse");
+              }}
+              style={s.secondaryBtn}
+            >
+              <Text style={s.secondaryBtnText}>
+                {Object.keys(answers).length ? "Edit pulse" : "Add pulse"}
+              </Text>
+            </Pressable>
+          ) : null}
+          <Pressable onPress={onBack} hitSlop={12} style={{ alignSelf: "center", marginTop: 8 }}>
+            <Text style={s.skipText}>Close</Text>
+          </Pressable>
+        </ScrollView>
       ) : phase === "vitals" ? (
         <ScrollView
           contentContainerStyle={[
@@ -301,15 +370,31 @@ export function DailyCheckInScreen({
             style={[s.primaryBtn, saving ? { opacity: 0.6 } : null]}
           >
             <Text style={s.primaryBtnText}>
-              {saving ? "Saving…" : questions.length ? "Continue" : "Save"}
+              {saving
+                ? "Saving…"
+                : questions.length
+                  ? hasCheckin
+                    ? "Save & continue"
+                    : "Continue"
+                  : "Save"}
             </Text>
           </Pressable>
+          {hasCheckin ? (
+            <Pressable
+              onPress={() => setPhase("summary")}
+              hitSlop={12}
+              disabled={saving}
+              style={{ alignSelf: "center", marginTop: 4 }}
+            >
+              <Text style={s.skipText}>Cancel</Text>
+            </Pressable>
+          ) : null}
         </ScrollView>
       ) : !current ? (
         <View style={s.centered}>
           <Text style={s.doneBody}>Check-in saved.</Text>
-          <Pressable onPress={onBack} style={s.primaryBtn}>
-            <Text style={s.primaryBtnText}>Done</Text>
+          <Pressable onPress={() => setPhase("summary")} style={s.primaryBtn}>
+            <Text style={s.primaryBtnText}>View / edit</Text>
           </Pressable>
         </View>
       ) : (
@@ -353,7 +438,7 @@ export function DailyCheckInScreen({
             <Pressable
               onPress={() => {
                 if (index >= questions.length - 1) {
-                  setPhase("done");
+                  setPhase("summary");
                   return;
                 }
                 setIndex((i) => i + 1);
@@ -362,7 +447,7 @@ export function DailyCheckInScreen({
               disabled={saving}
             >
               <Text style={s.skipText}>
-                {index >= questions.length - 1 ? "Finish" : "Skip"}
+                {index >= questions.length - 1 ? "Done" : "Skip"}
               </Text>
             </Pressable>
             {index > 0 ? (
@@ -400,6 +485,53 @@ function createStyles(themeMode: ThemeMode) {
       paddingHorizontal: 24,
       paddingTop: 12,
       gap: 12,
+    },
+    metricGrid: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 10,
+      marginBottom: 8,
+    },
+    metricBox: {
+      width: "47%",
+      flexGrow: 1,
+      borderRadius: 14,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: c.borderSoft,
+      backgroundColor: c.surfaceMuted,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      gap: 4,
+    },
+    metricLabel: {
+      fontFamily: F.semiBold,
+      fontSize: 11,
+      color: c.textMuted,
+      textTransform: "uppercase",
+      letterSpacing: 0.5,
+    },
+    metricValue: {
+      fontFamily: F.bold,
+      fontSize: 18,
+      color: c.textPrimary,
+    },
+    secondaryBtn: {
+      marginTop: 4,
+      minWidth: 160,
+      height: 48,
+      borderRadius: 14,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: c.surfaceMuted,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: c.borderSoft,
+      paddingHorizontal: 24,
+      alignSelf: "stretch",
+    },
+    secondaryBtnText: {
+      fontFamily: F.semiBold,
+      fontSize: 16,
+      color: c.textPrimary,
     },
     progressTrack: {
       height: 4,

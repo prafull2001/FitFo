@@ -3975,6 +3975,29 @@ export function updateClientSettings(
   });
 }
 
+export type ClientDailyCheckinUpsert = {
+  date?: string;
+  workout_completed?: string | null;
+  nutrition_on_plan?: string | null;
+  weight?: number | null;
+  daily_steps?: number | null;
+  cardio_minutes?: number | null;
+  cardio_modality?: string | null;
+  notes?: string | null;
+};
+
+/** Create or edit the client's one daily check-in for a date (default today). */
+export function upsertClientDailyCheckin(
+  clientId: string,
+  body: ClientDailyCheckinUpsert,
+): Promise<{ checkin: Record<string, unknown> }> {
+  return request(`/clients/${encodeURIComponent(clientId)}/daily-checkin`, {
+    auth: "coach",
+    method: "PUT",
+    body,
+  });
+}
+
 // ─── Programs (assignment + editing) ────────────────────────────────────
 
 export interface ProgramExercise {

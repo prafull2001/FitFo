@@ -3304,6 +3304,41 @@ def review_client_checkin(
         raise HTTPException(status_code=400, detail=f"Could not save review: {exc}") from exc
 
 
+class ClientDailyCheckinUpsert(BaseModel):
+    """Create or edit the client's single daily check-in for a date (default today)."""
+
+    date: Optional[str] = None
+    workout_completed: Optional[str] = None
+    nutrition_on_plan: Optional[str] = None
+    weight: Optional[float] = None
+    daily_steps: Optional[int] = Field(default=None, ge=0)
+    cardio_minutes: Optional[int] = Field(default=None, ge=0)
+    cardio_modality: Optional[str] = Field(default=None, max_length=40)
+    notes: Optional[str] = Field(default=None, max_length=2000)
+
+
+@router.put("/clients/{client_id}/daily-checkin")
+def upsert_client_daily_checkin(
+    client_id: str,
+    body: ClientDailyCheckinUpsert,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Coach creates/edits today's (or dated) quick daily log — one row per day."""
+    if not coaching_cohort.coach_can_access_client(coach, client_id):
+        raise HTTPException(status_code=404, detail="client_not_found")
+    try:
+        saved = coaching_client.upsert_daily_checkin(
+            client_id, body.model_dump(exclude_none=True)
+        )
+        return {"checkin": saved}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not save check-in: {exc}") from exc
+
+
 @router.patch("/clients/{client_id}")
 def patch_client_settings(
     client_id: str,

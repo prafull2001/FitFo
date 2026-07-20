@@ -1799,6 +1799,18 @@ def _mirror_daily_checkin_logs(
             mins = max(0, int(cardio_minutes))
         except (TypeError, ValueError):
             mins = 0
+        # One mirrored cardio row per day from the daily check-in (replace on edit).
+        try:
+            (
+                supa.table("coaching_cardio_logs")
+                .delete()
+                .eq("client_id", client_id)
+                .eq("date", the_date)
+                .eq("notes", "daily_checkin")
+                .execute()
+            )
+        except Exception:
+            _LOG.warning("daily checkin: cardio cleanup failed", exc_info=True)
         if mins > 0:
             modality = str(cardio_modality or "other").strip().lower() or "other"
             try:
@@ -1815,16 +1827,16 @@ def _mirror_daily_checkin_logs(
                 _LOG.warning("daily checkin: cardio log failed", exc_info=True)
 
 
-def submit_checkin(profile_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
-    """Upsert today's daily check-in (objective fields + optional pulse)."""
+def upsert_daily_checkin(client_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
+    """Upsert the single daily check-in row for ``client_id`` + date (create or edit)."""
     from app.services import daily_checkin_pulse
 
-    client = get_client_by_profile(profile_id)
-    if not client:
-        raise PermissionError("not_linked")
+    cid = str(client_id or "").strip()
+    if not cid:
+        raise ValueError("client_id_required")
     the_date = body.get("date") or date.today().isoformat()
     payload: Dict[str, Any] = {
-        "client_id": client["id"],
+        "client_id": cid,
         "date": the_date,
         "submitted_at": datetime.now(timezone.utc).isoformat(),
     }
@@ -1833,7 +1845,9 @@ def submit_checkin(profile_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
     allowed_ids = [q["id"] for q in questions]
     if body.get("pulse_answers") is not None or body.get("answers") is not None:
         answers = daily_checkin_pulse.clean_pulse_answers(
-            body.get("pulse_answers") if body.get("pulse_answers") is not None else body.get("answers"),
+            body.get("pulse_answers")
+            if body.get("pulse_answers") is not None
+            else body.get("answers"),
             allowed_ids=allowed_ids,
         )
         payload["pulse"] = daily_checkin_pulse.build_pulse_payload(
@@ -1891,7 +1905,7 @@ def submit_checkin(profile_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
         raise RuntimeError("Failed to save check-in")
     saved = res.data[0]
     _mirror_daily_checkin_logs(
-        client["id"],
+        cid,
         the_date=the_date,
         weight=payload.get("weight", body.get("weight")),
         daily_steps=payload.get("daily_steps", body.get("daily_steps")),
@@ -1899,6 +1913,14 @@ def submit_checkin(profile_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
         cardio_modality=body.get("cardio_modality"),
     )
     return saved
+
+
+def submit_checkin(profile_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
+    """Upsert today's daily check-in (objective fields + optional pulse)."""
+    client = get_client_by_profile(profile_id)
+    if not client:
+        raise PermissionError("not_linked")
+    return upsert_daily_checkin(str(client["id"]), body)
 
 
 def get_today_checkin(profile_id: str, *, on_date: Optional[str] = None) -> Dict[str, Any]:
@@ -1939,7 +1961,8 @@ def get_today_checkin(profile_id: str, *, on_date: Optional[str] = None) -> Dict
         ],
         "answers": answers,
         "checkin": row,
-        "completed": bool(answers),
+        # One daily check-in per day — completed once vitals (or pulse) exist.
+        "completed": bool(row),
     }
 
 

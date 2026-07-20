@@ -1198,6 +1198,37 @@ export function CoachDashboard() {
             onOpenProfile={(client) => {
               void openClientProfile(client.id, "checkins");
             }}
+            onClientDailyLogUpdated={(clientId, log) => {
+              const patch = {
+                daily_log_today: log,
+                checked_in_today: true,
+              };
+              setOverview((prev) => {
+                if (!prev) return prev;
+                const wasLogged = prev.clients.some(
+                  (c) => c.id === clientId && (c.daily_log_today || c.checked_in_today),
+                );
+                return {
+                  ...prev,
+                  clients: prev.clients.map((c) =>
+                    c.id === clientId ? { ...c, ...patch } : c,
+                  ),
+                  stats: prev.stats
+                    ? {
+                        ...prev.stats,
+                        checked_in_today: wasLogged
+                          ? prev.stats.checked_in_today
+                          : (prev.stats.checked_in_today ?? 0) + 1,
+                      }
+                    : prev.stats,
+                };
+              });
+              setFullRosterClients((prev) =>
+                prev
+                  ? prev.map((c) => (c.id === clientId ? { ...c, ...patch } : c))
+                  : prev,
+              );
+            }}
             search={search}
             onSearchChange={setSearch}
           />
