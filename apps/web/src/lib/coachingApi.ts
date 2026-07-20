@@ -2424,9 +2424,22 @@ export interface CohortClient {
   coach_welcome_sent_at?: string | null;
   last_activity_at: string | null;
   hit_yesterday: boolean;
+  /** True when the client submitted today's quick daily log (or cardio today). */
+  checked_in_today?: boolean;
   workouts_this_week: number;
   adherence: CohortAdherence | null;
   weight_today: { weight_lbs: number | null; rolling_7day_lbs: number | null } | null;
+  /** Today's quick daily log fields for the Check-ins dashboard page. */
+  daily_log_today?: {
+    date?: string | null;
+    weight?: number | null;
+    daily_steps?: number | null;
+    workout_completed?: string | null;
+    nutrition_on_plan?: string | null;
+    cardio_minutes?: number | null;
+    cardio_modality?: string | null;
+    submitted_at?: string | null;
+  } | null;
   weekly_check_ins: Record<string, unknown>[];
   review_flags: { flag_kind: string; flag_reason: string | null; severity: number }[];
   unread_message_count?: number;

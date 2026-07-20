@@ -1,6 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import {
   Brain,
+  CalendarCheck,
   ClipboardList,
   ImagePlus,
   Inbox,
@@ -32,6 +33,7 @@ export function buildNavSections(opts: {
   unreadMessages: number;
   clientsAtRisk: number;
   plansNeedingReview: number;
+  missingDailyLogs?: number;
   brainEnabled: boolean;
 }): NavSection[] {
   const coaching: NavItem[] = [
@@ -48,6 +50,13 @@ export function buildNavSections(opts: {
       icon: Users,
       count: opts.clientsAtRisk,
       badgeTone: "danger",
+    },
+    {
+      key: "checkins",
+      label: "Check-ins",
+      icon: CalendarCheck,
+      count: opts.missingDailyLogs,
+      badgeTone: "accent",
     },
     {
       key: "plans",
@@ -92,6 +101,7 @@ export const VIEW_TITLES: Record<DashboardView, string> = {
   today: "",
   inbox: "Inbox",
   clients: "Clients",
+  checkins: "Check-ins",
   plans: "Plans",
   calls: "Calls",
   webinars: "Outreach",

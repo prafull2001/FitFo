@@ -66,6 +66,28 @@ function macroValue(plan: Record<string, unknown> | null | undefined, key: strin
   return "—";
 }
 
+const MACRO_FIELDS = [
+  { key: "calories", label: "Calories", suffix: "kcal" },
+  { key: "protein_g", label: "Protein", suffix: "g" },
+  { key: "carbs_g", label: "Carbs", suffix: "g" },
+  { key: "fat_g", label: "Fat", suffix: "g" },
+] as const;
+
+type MacroFieldKey = (typeof MACRO_FIELDS)[number]["key"];
+
+function macroDraftValue(plan: Record<string, unknown> | null | undefined, key: MacroFieldKey): string {
+  const display = macroValue(plan, key);
+  return display === "—" ? "" : display.replace(/[^\d]/g, "");
+}
+
+function parseMacroDraft(raw: string): number | null {
+  const digits = raw.replace(/\D/g, "");
+  if (!digits) return null;
+  const n = Number.parseInt(digits, 10);
+  if (!Number.isFinite(n) || n < 0) return null;
+  return n;
+}
+
 export type NutritionAgentStateChange = {
   nutritionMarkdown: string;
   nutritionPlan: Record<string, unknown> | null;
@@ -128,6 +150,49 @@ export function NutritionAgentPanel({
 
   const displayPlan = preview?.nutrition_plan ?? nutritionPlan;
   const isPreviewDisplay = Boolean(preview);
+  const [macroDraft, setMacroDraft] = useState<Record<MacroFieldKey, string>>(() => ({
+    calories: macroDraftValue(nutritionPlan, "calories"),
+    protein_g: macroDraftValue(nutritionPlan, "protein_g"),
+    carbs_g: macroDraftValue(nutritionPlan, "carbs_g"),
+    fat_g: macroDraftValue(nutritionPlan, "fat_g"),
+  }));
+
+  const macroSyncKey = MACRO_FIELDS.map((f) => macroValue(displayPlan, f.key)).join("|");
+  useEffect(() => {
+    setMacroDraft({
+      calories: macroDraftValue(displayPlan, "calories"),
+      protein_g: macroDraftValue(displayPlan, "protein_g"),
+      carbs_g: macroDraftValue(displayPlan, "carbs_g"),
+      fat_g: macroDraftValue(displayPlan, "fat_g"),
+    });
+    // Sync only when displayed macro values change (not on every plan object identity).
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional macroSyncKey-only sync
+  }, [macroSyncKey]);
+
+  const commitMacro = (key: MacroFieldKey, raw: string) => {
+    if (preview) return;
+    const parsed = parseMacroDraft(raw);
+    const nextText = parsed == null ? "" : String(parsed);
+    setMacroDraft((prev) => ({ ...prev, [key]: nextText }));
+    const current = nutritionPlan?.[key];
+    const currentNum =
+      typeof current === "number" && Number.isFinite(current) ? Math.round(current) : null;
+    if (currentNum === parsed) return;
+    const base = { ...(nutritionPlan ?? {}) };
+    if (parsed == null) {
+      delete base[key];
+    } else {
+      base[key] = parsed;
+    }
+    onStateChange({
+      nutritionMarkdown,
+      nutritionPlan: base,
+      nutritionSkeleton,
+      mealPlan,
+      mealPlanDirty: true,
+      mealPlanFingerprint,
+    });
+  };
 
   const days = useMemo(() => {
     if (preview?.nutrition_skeleton?.days?.length) {
@@ -403,25 +468,40 @@ export function NutritionAgentPanel({
           isPreviewDisplay ? "border-amber-400/50" : "border-border-soft"
         }`}
       >
-        {[
-          { label: "Calories", value: macroValue(displayPlan, "calories"), suffix: "kcal" },
-          { label: "Protein", value: macroValue(displayPlan, "protein_g"), suffix: "g" },
-          { label: "Carbs", value: macroValue(displayPlan, "carbs_g"), suffix: "g" },
-          { label: "Fat", value: macroValue(displayPlan, "fat_g"), suffix: "g" },
-        ].map((item) => (
-          <div key={item.label} className="bg-surface px-4 py-3">
-            <p className="text-[10px] font-semibold uppercase tracking-wide text-text-muted">
+        {MACRO_FIELDS.map((item) => (
+          <label key={item.key} className="bg-surface px-4 py-3">
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-text-muted">
               {item.label}
-            </p>
-            <p className="mt-1 text-xl font-bold text-text-primary">
-              {item.value}
-              {item.value !== "—" ? (
-                <span className="ml-1 text-sm font-medium text-text-muted">{item.suffix}</span>
-              ) : null}
-            </p>
-          </div>
+            </span>
+            <span className="mt-1 flex items-baseline gap-1.5">
+              <input
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                disabled={isPreviewDisplay || loading}
+                value={
+                  isPreviewDisplay
+                    ? macroDraftValue(displayPlan, item.key)
+                    : macroDraft[item.key]
+                }
+                onChange={(e) => {
+                  const next = e.target.value.replace(/\D/g, "");
+                  setMacroDraft((prev) => ({ ...prev, [item.key]: next }));
+                }}
+                onBlur={(e) => commitMacro(item.key, e.target.value)}
+                placeholder="—"
+                className="w-full min-w-0 bg-transparent text-xl font-bold text-text-primary outline-none placeholder:text-text-muted disabled:cursor-not-allowed disabled:opacity-70"
+              />
+              <span className="shrink-0 text-sm font-medium text-text-muted">{item.suffix}</span>
+            </span>
+          </label>
         ))}
       </div>
+      {isPreviewDisplay ? (
+        <p className="text-[12px] text-amber-200/90">
+          Preview macros are read-only — apply or discard the AI edit to change them manually.
+        </p>
+      ) : null}
 
       <div className="w-full border border-border-soft bg-surface">
         <div className="flex items-start justify-between gap-3 border-b border-border-soft px-4 py-3 sm:px-5">

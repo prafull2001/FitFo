@@ -335,6 +335,91 @@ def _checkin_stats_for_clients(
     return hit_yesterday_by, checked_in_today_by
 
 
+def _daily_log_today_by_client(
+    supa: Any,
+    client_ids: List[str],
+    *,
+    today: str,
+    canonical_by_alias: Optional[Dict[str, str]] = None,
+) -> Dict[str, Dict[str, Any]]:
+    """Today's quick daily log (weight / steps / strength / cardio) per client."""
+    if not client_ids:
+        return {}
+    alias = canonical_by_alias or {}
+    by_client: Dict[str, Dict[str, Any]] = {}
+
+    for row in _safe_rows(
+        lambda: supa.table("coaching_daily_checkins")
+        .select(
+            "client_id, date, weight, daily_steps, workout_completed, "
+            "nutrition_on_plan, submitted_at"
+        )
+        .in_("client_id", client_ids)
+        .eq("date", today)
+        .execute()
+    ):
+        raw_cid = row.get("client_id")
+        if not raw_cid:
+            continue
+        cid = str(alias.get(raw_cid, raw_cid))
+        prev = by_client.get(cid)
+        submitted = str(row.get("submitted_at") or "")
+        if prev and str(prev.get("submitted_at") or "") >= submitted:
+            continue
+        by_client[cid] = {
+            "date": row.get("date") or today,
+            "weight": row.get("weight"),
+            "daily_steps": row.get("daily_steps"),
+            "workout_completed": row.get("workout_completed"),
+            "nutrition_on_plan": row.get("nutrition_on_plan"),
+            "cardio_minutes": prev.get("cardio_minutes") if prev else None,
+            "cardio_modality": prev.get("cardio_modality") if prev else None,
+            "submitted_at": row.get("submitted_at"),
+        }
+
+    for row in _safe_rows(
+        lambda: supa.table("coaching_cardio_logs")
+        .select("client_id, date, duration_min, modality")
+        .in_("client_id", client_ids)
+        .eq("date", today)
+        .execute()
+    ):
+        raw_cid = row.get("client_id")
+        if not raw_cid:
+            continue
+        cid = str(alias.get(raw_cid, raw_cid))
+        try:
+            mins = int(row.get("duration_min") or 0)
+        except (TypeError, ValueError):
+            mins = 0
+        if mins <= 0:
+            continue
+        entry = by_client.setdefault(
+            cid,
+            {
+                "date": today,
+                "weight": None,
+                "daily_steps": None,
+                "workout_completed": None,
+                "nutrition_on_plan": None,
+                "cardio_minutes": None,
+                "cardio_modality": None,
+                "submitted_at": None,
+            },
+        )
+        prev_mins = entry.get("cardio_minutes")
+        try:
+            prev_mins_i = int(prev_mins) if prev_mins is not None else 0
+        except (TypeError, ValueError):
+            prev_mins_i = 0
+        entry["cardio_minutes"] = prev_mins_i + mins
+        modality = str(row.get("modality") or "").strip()
+        if modality and not entry.get("cardio_modality"):
+            entry["cardio_modality"] = modality
+
+    return by_client
+
+
 def _build_jacob_nuno_canonical_maps(
     supa: Any,
     all_clients: List[Dict[str, Any]],
@@ -1115,9 +1200,11 @@ def _merge_client_enrichment(
     private_room_by: Dict[str, str],
     last_dm_by: Dict[str, str],
     unclaimed_code_ids: Optional[set[str]] = None,
+    daily_log_today_by: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     cid = str(client["id"])
     linked = bool(str(client.get("profile_id") or "").strip())
+    daily_log = (daily_log_today_by or {}).get(cid)
     return {
         **client,
         "adherence": adherence_by.get(cid),
@@ -1125,6 +1212,8 @@ def _merge_client_enrichment(
         "workouts_this_week": workouts_by.get(cid, 0),
         "last_activity_at": last_activity_by.get(cid),
         "hit_yesterday": bool(hit_yesterday_by.get(cid)),
+        "daily_log_today": daily_log,
+        "checked_in_today": bool(daily_log),
         "weekly_check_ins": weekly_by.get(cid, []),
         "review_flags": sorted(
             flags_by.get(cid, []),
@@ -1426,6 +1515,7 @@ def get_cohort_overview(
     last_activity_by: Dict[str, str] = {}
     hit_yesterday_by: Dict[str, bool] = {}
     checked_in_today_by: Dict[str, bool] = {}
+    daily_log_today_by: Dict[str, Dict[str, Any]] = {}
     weekly_by: Dict[str, List[Dict[str, Any]]] = {}
     flags_by: Dict[str, List[Dict[str, Any]]] = {}
     unread_message_by: Dict[str, Dict[str, Any]] = {}
@@ -1638,6 +1728,17 @@ def get_cohort_overview(
             if cid and cid not in private_room_by:
                 private_room_by[cid] = room["id"]
 
+        detail_rows = [c for c in clients if c.get("id")]
+        daily_log_ids = _expanded_rollup_client_ids(
+            detail_rows, siblings_by_canonical
+        )
+        daily_log_today_by = _daily_log_today_by_client(
+            supa,
+            daily_log_ids,
+            today=today,
+            canonical_by_alias=canonical_by_alias or None,
+        )
+
     # Apply the full-roster unread map onto the clients we return.
     for cid in detail_ids:
         key = str(cid)
@@ -1677,6 +1778,7 @@ def get_cohort_overview(
             private_room_by=private_room_by,
             last_dm_by=last_dm_by,
             unclaimed_code_ids=unclaimed_code_ids,
+            daily_log_today_by=daily_log_today_by,
         )
         for c in clients
     ]

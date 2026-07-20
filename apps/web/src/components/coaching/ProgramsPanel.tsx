@@ -3290,6 +3290,14 @@ function NutritionPlanPanel({
   );
 }
 
+function clampCardioMinutes(raw: string): number {
+  const digits = raw.replace(/\D/g, "");
+  if (!digits) return 20;
+  const n = Number.parseInt(digits, 10);
+  if (!Number.isFinite(n) || n <= 0) return 20;
+  return Math.max(5, Math.min(180, n));
+}
+
 function CardioWeekEditor({
   week,
   weekIndex,
@@ -3303,40 +3311,55 @@ function CardioWeekEditor({
 }) {
   const sessions = week.cardio ?? [];
   const selected = new Set(sessions.map((s) => s.weekday));
-  const shared = sessions[0] ?? {
-    id: "",
-    weekday: 0,
-    modality: "",
-    duration_min: 20,
-    notes: "",
-  };
+  const seed = sessions[0];
+
+  const [modality, setModality] = useState(seed?.modality ?? "");
+  const [durationText, setDurationText] = useState(String(seed?.duration_min ?? 20));
+  const [notes, setNotes] = useState(seed?.notes ?? "");
+
+  useEffect(() => {
+    const next = week.cardio?.[0];
+    setModality(next?.modality ?? "");
+    setDurationText(String(next?.duration_min ?? 20));
+    setNotes(next?.notes ?? "");
+    // Only reset when switching weeks — not on every cardio mutate (that fights typing).
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional weekIndex-only sync
+  }, [weekIndex]);
 
   const patchAll = (patch: Partial<DraftCardioSession>) => {
     mutate((d) => {
       const list = d.weeks[weekIndex].cardio ?? [];
+      if (!list.length) return;
       d.weeks[weekIndex].cardio = list.map((row) => ({ ...row, ...patch, id: row.id, weekday: row.weekday }));
     });
   };
 
+  const commitDuration = () => {
+    const minutes = clampCardioMinutes(durationText);
+    setDurationText(String(minutes));
+    patchAll({ duration_min: minutes });
+  };
+
   const toggleDay = (weekday: number) => {
+    const minutes = clampCardioMinutes(durationText);
     mutate((d) => {
       const list = [...(d.weeks[weekIndex].cardio ?? [])];
       const idx = list.findIndex((row) => row.weekday === weekday);
       if (idx >= 0) {
         list.splice(idx, 1);
       } else {
-        const template = list[0];
         list.push({
           id: newCardioId(),
           weekday,
-          modality: template?.modality ?? "",
-          duration_min: template?.duration_min || 20,
-          notes: template?.notes ?? "",
+          modality,
+          duration_min: minutes,
+          notes,
         });
         list.sort((a, b) => a.weekday - b.weekday);
       }
       d.weeks[weekIndex].cardio = list;
     });
+    setDurationText(String(minutes));
   };
 
   return (
@@ -3344,13 +3367,56 @@ function CardioWeekEditor({
       <div className="border-b border-border-soft/60 px-4 py-3 sm:px-5">
         <p className="text-[11px] font-bold uppercase tracking-wide text-text-muted">Cardio this week</p>
         <p className="mt-1 text-sm text-text-muted">
-          Toggle days, then set what / how long / notes. Leave empty to skip cardio.
+          Set the session, then tap the days it applies to. Skip days to leave cardio off.
         </p>
       </div>
       <div className="space-y-4 px-4 py-4 sm:px-5">
+        <div className="space-y-3">
+          <label className="block text-[10px] font-semibold uppercase tracking-wide text-text-muted">
+            What cardio
+            <input
+              value={modality}
+              onChange={(e) => {
+                const value = e.target.value;
+                setModality(value);
+                patchAll({ modality: value });
+              }}
+              placeholder="e.g. Zone 2 bike, treadmill walk"
+              className={`${inputClass} mt-1.5 w-full`}
+            />
+          </label>
+          <label className="block text-[10px] font-semibold uppercase tracking-wide text-text-muted">
+            How much (minutes)
+            <input
+              type="text"
+              inputMode="numeric"
+              autoComplete="off"
+              value={durationText}
+              onChange={(e) => setDurationText(e.target.value.replace(/[^\d]/g, ""))}
+              onBlur={commitDuration}
+              placeholder="20"
+              className={`${inputClass} mt-1.5 w-full max-w-[10rem]`}
+            />
+          </label>
+          <label className="block text-[10px] font-semibold uppercase tracking-wide text-text-muted">
+            Notes
+            <textarea
+              value={notes}
+              onChange={(e) => {
+                const value = e.target.value;
+                setNotes(value);
+                patchAll({ notes: value });
+              }}
+              placeholder="e.g. Stay conversational. Incline 3.0."
+              rows={3}
+              className={`${inputClass} mt-1.5 w-full resize-none`}
+            />
+          </label>
+        </div>
+
         <div>
           <p className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-text-muted">
-            Training days
+            Apply to days
           </p>
           <div className="flex flex-wrap gap-2">
             {CARDIO_WEEKDAY_LABELS.map((label, weekday) => {
@@ -3371,54 +3437,14 @@ function CardioWeekEditor({
               );
             })}
           </div>
-        </div>
-
-        {sessions.length === 0 ? (
-          <p className="rounded-[12px] border border-dashed border-border-soft px-4 py-6 text-center text-sm text-text-muted">
-            No cardio days selected — continue to nutrition when ready.
+          <p className="mt-2 text-[12px] text-text-muted">
+            {sessions.length === 0
+              ? "No days selected yet — cardio stays off until you pick at least one."
+              : `Applies to ${sessions.length} day${sessions.length === 1 ? "" : "s"}: ${sessions
+                  .map((s) => CARDIO_WEEKDAY_LABELS[s.weekday])
+                  .join(", ")}.`}
           </p>
-        ) : (
-          <div className="space-y-3">
-            <label className="block text-[10px] font-semibold uppercase tracking-wide text-text-muted">
-              What cardio
-              <input
-                value={shared.modality}
-                onChange={(e) => patchAll({ modality: e.target.value })}
-                placeholder="e.g. Zone 2 bike, treadmill walk"
-                className={`${inputClass} mt-1.5 w-full`}
-              />
-            </label>
-            <label className="block text-[10px] font-semibold uppercase tracking-wide text-text-muted">
-              How much (minutes)
-              <input
-                type="number"
-                min={5}
-                max={180}
-                value={shared.duration_min}
-                onChange={(e) =>
-                  patchAll({
-                    duration_min: Math.max(5, Math.min(180, Number(e.target.value) || 20)),
-                  })
-                }
-                className={`${inputClass} mt-1.5 w-full max-w-[10rem]`}
-              />
-            </label>
-            <label className="block text-[10px] font-semibold uppercase tracking-wide text-text-muted">
-              Notes
-              <textarea
-                value={shared.notes}
-                onChange={(e) => patchAll({ notes: e.target.value })}
-                placeholder="e.g. Stay conversational. Incline 3.0."
-                rows={3}
-                className={`${inputClass} mt-1.5 w-full resize-none`}
-              />
-            </label>
-            <p className="text-[12px] text-text-muted">
-              Applies to {sessions.length} day{sessions.length === 1 ? "" : "s"}:{" "}
-              {sessions.map((s) => CARDIO_WEEKDAY_LABELS[s.weekday]).join(", ")}.
-            </p>
-          </div>
-        )}
+        </div>
       </div>
     </div>
   );

@@ -18,6 +18,8 @@ describe("viewKeys", () => {
     expect(normalizeViewParam("settings")).toBe("profile");
     expect(normalizeViewParam("profile")).toBe("profile");
     expect(normalizeViewParam("clients")).toBe("clients");
+    expect(normalizeViewParam("checkins")).toBe("checkins");
+    expect(normalizeViewParam("check-ins")).toBe("checkins");
     expect(normalizeViewParam("bogus")).toBeNull();
     expect(normalizeViewParam(null)).toBeNull();
   });
@@ -27,6 +29,7 @@ describe("viewKeys", () => {
       "today",
       "inbox",
       "clients",
+      "checkins",
       "plans",
       "calls",
       "brain",

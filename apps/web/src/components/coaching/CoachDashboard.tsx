@@ -72,6 +72,7 @@ import { MarketingMaterialsPanel } from "./dashboard/MarketingMaterialsPanel";
 import { ProfilePanel } from "./dashboard/ProfilePanel";
 import { TodayPanel } from "./dashboard/TodayPanel";
 import { ClientsPanel } from "./dashboard/ClientsPanel";
+import { CheckInsPanel } from "./dashboard/CheckInsPanel";
 import { PlansPanel } from "./dashboard/PlansPanel";
 import { InboxPanel } from "./dashboard/InboxPanel";
 import { CallsPanel } from "./dashboard/CallsPanel";
@@ -939,10 +940,16 @@ export function CoachDashboard() {
   // Match the Plans "Needs review" queue — not missing nutrition plans.
   const plansNeedingReview = stats?.pending_programs ?? 0;
 
+  const missingDailyLogs = Math.max(
+    0,
+    (stats?.active_clients ?? 0) - (stats?.checked_in_today ?? 0),
+  );
+
   const navSections = buildNavSections({
     unreadMessages: stats?.unread_messages ?? 0,
     clientsAtRisk,
     plansNeedingReview,
+    missingDailyLogs,
     brainEnabled: creatorBrainEnabled,
   });
 
@@ -1181,6 +1188,19 @@ export function CoachDashboard() {
               onGenerateAccessCode={() => openAddClient("code")}
             />
           </div>
+        ) : view === "checkins" ? (
+          <CheckInsPanel
+            clients={filteredClients}
+            totalClients={clientCount}
+            hasMoreClients={overview.clients_pagination?.has_more ?? false}
+            loadingMoreClients={loadingMoreClients}
+            onLoadMoreClients={() => void loadMoreClients()}
+            onOpenProfile={(client) => {
+              void openClientProfile(client.id, "checkins");
+            }}
+            search={search}
+            onSearchChange={setSearch}
+          />
         ) : view === "plans" ? (
           <PlansPanel
             clients={rosterForPrograms}
