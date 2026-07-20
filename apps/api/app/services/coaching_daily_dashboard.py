@@ -189,30 +189,14 @@ def resolve_today_workout(
 
     if chosen is None and calendar_key in by_key:
         chosen = by_key[calendar_key]
-    elif chosen is None:
-        for idx, workout in enumerate(workouts):
-            if not isinstance(workout, dict):
-                continue
-            day = _workout_day(workout, idx)
-            if not _is_trainable(workout):
-                continue
-            if _session_completed_for(sessions, week_number=week_number, day=day):
-                continue
-            chosen = (idx, workout)
-            break
-        if chosen is None:
-            # All trainable sessions done — surface today's calendar match or last rest.
-            if calendar_key in by_key:
-                chosen = by_key[calendar_key]
-            else:
-                last = workouts[-1]
-                if isinstance(last, dict):
-                    chosen = (len(workouts) - 1, last)
 
+    # No lift booked today — do not "catch up" to the next unfinished session.
+    # Cardio / recovery are layered on in enrich_today_focus.
     if chosen is None:
         return {
             "state": "rest",
-            "reason": "no_match",
+            "kind": "recovery",
+            "reason": "no_lift_today",
             "workout": None,
             "week_number": week_number,
             "day": None,
@@ -233,6 +217,7 @@ def resolve_today_workout(
     if not _is_trainable(workout):
         return {
             "state": "rest",
+            "kind": "recovery",
             "reason": "rest_day",
             "workout": summary,
             "week_number": week_number,
@@ -245,6 +230,7 @@ def resolve_today_workout(
     if completed:
         return {
             "state": "completed",
+            "kind": "workout",
             "reason": None,
             "workout": summary,
             "week_number": week_number,
@@ -255,6 +241,7 @@ def resolve_today_workout(
 
     return {
         "state": "ready",
+        "kind": "workout",
         "reason": None,
         "workout": summary,
         "week_number": week_number,
@@ -262,6 +249,152 @@ def resolve_today_workout(
         "session_id": None,
         "phase": phase,
     }
+
+
+def _cardio_session_for_weekday(
+    program: Optional[Mapping[str, Any]],
+    week_number: Optional[int],
+    weekday: int,
+) -> Optional[Dict[str, Any]]:
+    if not program or week_number is None:
+        return None
+    weeks = program.get("weeks") or []
+    if not weeks:
+        return None
+    idx = max(1, min(len(weeks), int(week_number))) - 1
+    week = weeks[idx] if isinstance(weeks[idx], dict) else {}
+    for raw in week.get("cardio") or []:
+        if not isinstance(raw, dict):
+            continue
+        try:
+            wd = int(raw.get("weekday"))
+        except (TypeError, ValueError):
+            continue
+        if wd != weekday:
+            continue
+        modality = str(raw.get("modality") or "").strip()
+        if not modality:
+            continue
+        try:
+            duration = int(raw.get("duration_min") or 0)
+        except (TypeError, ValueError):
+            duration = 0
+        return {
+            "id": str(raw.get("id") or "").strip() or None,
+            "weekday": wd,
+            "modality": modality,
+            "duration_min": duration if duration > 0 else 20,
+            "notes": str(raw.get("notes") or "").strip() or None,
+        }
+    return None
+
+
+def _cardio_logged_today(
+    client_id: str,
+    *,
+    cardio: Mapping[str, Any],
+    week_number: Optional[int],
+    today: date,
+) -> bool:
+    day_iso = today.isoformat()
+    source_id = str(cardio.get("id") or "").strip()
+    try:
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_cardio_logs")
+            .select("id, date, source_cardio_id, program_week, modality")
+            .eq("client_id", client_id)
+            .eq("date", day_iso)
+            .limit(20)
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        _LOG.debug("daily dashboard: cardio logs lookup failed", exc_info=True)
+        return False
+
+    modality = str(cardio.get("modality") or "").strip().lower()
+    for row in rows:
+        row_source = str(row.get("source_cardio_id") or "").strip()
+        if source_id and row_source == source_id:
+            row_week = row.get("program_week")
+            if row_week is None or week_number is None or int(row_week) == int(week_number):
+                return True
+        # Same-day modality match when the log predates source_cardio_id.
+        if modality and str(row.get("modality") or "").strip().lower() == modality:
+            return True
+    return False
+
+
+def enrich_today_focus(
+    today_workout: Dict[str, Any],
+    *,
+    program: Optional[Mapping[str, Any]],
+    current_week: Optional[int],
+    client_id: str,
+    today: Optional[date] = None,
+) -> Dict[str, Any]:
+    """Layer cardio / recovery onto a calendar-aligned lift result."""
+    today_d = _today(today)
+    out = dict(today_workout or {})
+    state = str(out.get("state") or "")
+    phase = out.get("phase")
+    week_number = out.get("week_number") or current_week
+
+    if state in {"ready", "continue"} and out.get("kind") != "cardio":
+        out["kind"] = "workout"
+        return out
+
+    cardio = _cardio_session_for_weekday(program, week_number, today_d.weekday())
+    cardio_done = (
+        _cardio_logged_today(
+            client_id, cardio=cardio, week_number=week_number, today=today_d
+        )
+        if cardio and client_id
+        else False
+    )
+
+    lift_done = state == "completed"
+    lift_idle = state in {"rest", "unavailable"} or not state
+
+    if cardio and not cardio_done and (lift_idle or lift_done):
+        modality = str(cardio["modality"])
+        mins = int(cardio["duration_min"])
+        return {
+            "state": "ready",
+            "kind": "cardio",
+            "reason": None,
+            "workout": {
+                "name": modality,
+                "day": None,
+                "exercise_count": None,
+                "focus": f"{mins} min",
+            },
+            "cardio": cardio,
+            "week_number": week_number,
+            "day": None,
+            "session_id": None,
+            "phase": phase,
+        }
+
+    if lift_done:
+        out["kind"] = "workout"
+        if cardio:
+            out["cardio"] = {**cardio, "completed": True}
+        return out
+
+    # No lift + cardio done (or no cardio) → recover / log macros.
+    out["state"] = "rest"
+    out["kind"] = "recovery"
+    out["reason"] = "cardio_done" if (cardio and cardio_done) else (
+        out.get("reason") or "recovery_day"
+    )
+    if cardio:
+        out["cardio"] = {**cardio, "completed": bool(cardio_done)}
+    if not out.get("workout"):
+        out["workout"] = None
+    return out
 
 
 def _scheduled_program_day_for_date(
@@ -384,6 +517,20 @@ def resolve_next_action(
         }
 
     state = today_workout.get("state")
+    kind = str(today_workout.get("kind") or "workout")
+    if state == "ready" and kind == "cardio":
+        cardio = today_workout.get("cardio") or {}
+        name = (
+            (today_workout.get("workout") or {}).get("name")
+            or cardio.get("modality")
+            or "cardio"
+        )
+        mins = cardio.get("duration_min")
+        return {
+            "key": "start_cardio",
+            "label": "Start cardio",
+            "subtitle": f"{name}" + (f" · {mins} min" if mins else ""),
+        }
     if state == "ready":
         name = (today_workout.get("workout") or {}).get("name") or "today's workout"
         return {
@@ -408,10 +555,15 @@ def resolve_next_action(
         }
 
     if daily_targets.get("available") and not has_food_logs:
+        recovery = state == "rest" or kind == "recovery"
         return {
             "key": "log_meal",
-            "label": "Log meal",
-            "subtitle": "No food logged yet today",
+            "label": "Log macros" if recovery else "Log meal",
+            "subtitle": (
+                "Recover today — keep protein and calories on track"
+                if recovery
+                else "No food logged yet today"
+            ),
         }
 
     if checkin_status and not checkin_status.get("submitted_this_period", checkin_status.get("submitted_this_week")):
@@ -729,12 +881,18 @@ def get_daily_dashboard(
     )
 
     scheduled_day = _scheduled_program_day_for_date(profile_id, today_d, week_number=current_week)
-    today_workout = resolve_today_workout(
-        program,
-        current_week,
-        sessions,
+    today_workout = enrich_today_focus(
+        resolve_today_workout(
+            program,
+            current_week,
+            sessions,
+            today=today_d,
+            scheduled_day=scheduled_day,
+        ),
+        program=program,
+        current_week=current_week,
+        client_id=client_id,
         today=today_d,
-        scheduled_day=scheduled_day,
     )
     phase = today_workout.get("phase")
     if phase is None and program:

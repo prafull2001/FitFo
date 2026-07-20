@@ -14,7 +14,7 @@ import type {
   DailyDashboardTarget,
 } from "../../lib/api";
 import { fetchClientDailyDashboard } from "../../lib/api";
-import type { CoachingProgram } from "../../types";
+import type { CoachingProgram, CoachingProgramCardioSession } from "../../types";
 import { resolveCoachingWorkoutToStart } from "../../lib/coachingProgramPlan";
 import { HubCoachHeader } from "./HubCoachHeader";
 import { formatIntakeGoal } from "../../lib/coachIntakeDisplay";
@@ -38,6 +38,7 @@ interface TodayScreenProps {
     program: CoachingProgram;
     clientId: string;
   }) => void;
+  onStartCardio?: (session: CoachingProgramCardioSession, weekNumber: number) => void;
   onOpenPlan: () => void;
   /** Check-in card + coach header route into the Coach tab. */
   onOpenCoach: () => void;
@@ -106,6 +107,7 @@ export function TodayScreen({
   currentWeek,
   clientId,
   onStartCoachingWorkout,
+  onStartCardio,
   onOpenPlan,
   onOpenCoach,
   onOpenNutrition,
@@ -148,11 +150,36 @@ export function TodayScreen({
     if (active) void loadRef.current();
   }, [active]);
 
-  const startWorkout = useCallback(() => {
+  const startHeroAction = useCallback(() => {
+    const focus = dashboard?.today_workout;
+    const kind = focus?.kind ?? "workout";
+    if (kind === "cardio" || (focus?.state === "ready" && focus?.cardio?.modality)) {
+      const cardio = focus?.cardio;
+      const weekNumber = focus?.week_number ?? currentWeek ?? 1;
+      if (cardio?.modality && onStartCardio) {
+        const session: CoachingProgramCardioSession = {
+          id: String(cardio.id || "").trim() || `cardio-${cardio.weekday ?? 0}`,
+          weekday: Number(cardio.weekday ?? 0),
+          modality: String(cardio.modality),
+          duration_min: Number(cardio.duration_min || 20),
+          notes: cardio.notes ?? undefined,
+        };
+        onStartCardio(session, weekNumber);
+        return;
+      }
+    }
+    if (kind === "recovery" || focus?.state === "rest") {
+      if (onOpenNutrition) {
+        onOpenNutrition();
+        return;
+      }
+      onOpenPlan();
+      return;
+    }
     const resolved = resolveCoachingWorkoutToStart({
       program,
-      weekNumber: dashboard?.today_workout?.week_number ?? currentWeek ?? 1,
-      day: dashboard?.today_workout?.day ?? null,
+      weekNumber: focus?.week_number ?? currentWeek ?? 1,
+      day: focus?.day ?? null,
     });
     if (!resolved || !program || !clientId || !onStartCoachingWorkout) {
       onOpenPlan();
@@ -164,7 +191,16 @@ export function TodayScreen({
       program,
       clientId,
     });
-  }, [program, dashboard, currentWeek, clientId, onStartCoachingWorkout, onOpenPlan]);
+  }, [
+    program,
+    dashboard,
+    currentWeek,
+    clientId,
+    onStartCoachingWorkout,
+    onStartCardio,
+    onOpenNutrition,
+    onOpenPlan,
+  ]);
 
   const header = dashboard?.header ?? null;
   const today = dashboard?.today_workout ?? null;
@@ -245,8 +281,9 @@ export function TodayScreen({
         themeMode={themeMode}
         today={today}
         loading={loading && !dashboard}
-        onStart={startWorkout}
+        onStart={startHeroAction}
         onOpenPlan={onOpenPlan}
+        onOpenNutrition={onOpenNutrition}
       />
 
       {/* Macro rings */}
@@ -352,6 +389,7 @@ function HeroCard({
   loading,
   onStart,
   onOpenPlan,
+  onOpenNutrition,
 }: {
   theme: ReturnType<typeof getTheme>;
   themeMode: ThemeMode;
@@ -359,6 +397,7 @@ function HeroCard({
   loading: boolean;
   onStart: () => void;
   onOpenPlan: () => void;
+  onOpenNutrition?: () => void;
 }) {
   const s = createStyles(theme);
   const gradient: [string, string, string] =
@@ -366,20 +405,42 @@ function HeroCard({
       ? ["#FF8A42", "#FF6F22", "#DD5310"]
       : ["#6B76F6", "#4758F0", "#3A48D6"];
   const state = today?.state;
+  const kind = today?.kind ?? (state === "rest" ? "recovery" : "workout");
+  const isCardio = kind === "cardio" || Boolean(today?.cardio?.modality && state === "ready");
   const name = today?.workout?.name?.trim();
   const exerciseCount = today?.workout?.exercise_count ?? null;
   const focus = today?.workout?.focus?.trim();
+  const cardioMins = today?.cardio?.duration_min;
 
-  const subtitle = [
-    exerciseCount != null ? `${exerciseCount} exercises` : null,
-    focus || null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const subtitle = isCardio
+    ? [cardioMins != null ? `${cardioMins} min` : null, focus || null]
+        .filter(Boolean)
+        .join(" · ")
+    : [exerciseCount != null ? `${exerciseCount} exercises` : null, focus || null]
+        .filter(Boolean)
+        .join(" · ");
 
-  const isRest = state === "rest";
-  const isDone = state === "completed";
+  const isRest = state === "rest" || kind === "recovery";
+  const isDone = state === "completed" && !isCardio;
   const isUnavailable = state === "unavailable" || (!today && !loading);
+
+  const primaryLabel = isUnavailable
+    ? "Open plan"
+    : isCardio
+      ? "Start cardio"
+      : isRest
+        ? onOpenNutrition
+          ? "Log macros"
+          : "View plan"
+        : "Start workout";
+
+  const primaryAction = isUnavailable
+    ? onOpenPlan
+    : isRest && onOpenNutrition
+      ? onOpenNutrition
+      : isRest
+        ? onOpenPlan
+        : onStart;
 
   return (
     <LinearGradient
@@ -397,13 +458,13 @@ function HeroCard({
           ? "Loading…"
           : isUnavailable
             ? "No plan yet"
-            : name || (isRest ? "Rest & recover" : "Your workout")}
+            : name || (isRest ? "Rest & recover" : isCardio ? "Cardio" : "Your workout")}
       </Text>
       <Text style={s.heroSub} numberOfLines={1}>
         {isUnavailable
           ? "Your coach is preparing your plan"
           : isRest
-            ? "Steps, food & sleep today"
+            ? "Recover today — log food and stay active"
             : subtitle || "Tap to begin"}
       </Text>
       {isDone ? (
@@ -415,12 +476,10 @@ function HeroCard({
         <View style={s.heroActions}>
           <Pressable
             accessibilityRole="button"
-            onPress={isUnavailable || isRest ? onOpenPlan : onStart}
+            onPress={primaryAction}
             style={({ pressed }) => [s.heroPrimary, pressed ? s.pressed : null]}
           >
-            <Text style={s.heroPrimaryText}>
-              {isRest ? "View plan" : isUnavailable ? "Open plan" : "Start workout"}
-            </Text>
+            <Text style={s.heroPrimaryText}>{primaryLabel}</Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"

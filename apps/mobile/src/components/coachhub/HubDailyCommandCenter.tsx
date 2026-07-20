@@ -15,6 +15,7 @@ import {
 export type DailyDashboardActionKey =
   | "start_workout"
   | "continue_workout"
+  | "start_cardio"
   | "log_meal"
   | "finish_protein"
   | "complete_checkin"

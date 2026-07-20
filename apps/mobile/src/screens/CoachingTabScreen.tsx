@@ -334,6 +334,7 @@ export function CoachingTabScreen({
         currentWeek={me.current_week ?? null}
         clientId={me.client?.id ?? null}
         onStartCoachingWorkout={onStartCoachingWorkout}
+        onStartCardio={(session, weekNumber) => setCardioTimer({ session, weekNumber })}
         onOpenPlan={() => onSectionChange("plan")}
         onOpenCoach={() => onSectionChange("coach")}
         onOpenNutrition={() => onSectionChange("fuel")}

@@ -463,6 +463,26 @@ export function CoachHub({
       case "continue_workout":
         startTodayWorkout();
         return;
+      case "start_cardio": {
+        const cardio = dailyDashboard?.today_workout?.cardio;
+        const weekNumber =
+          dailyDashboard?.today_workout?.week_number ?? currentWeek ?? 1;
+        if (cardio?.modality) {
+          setCardioTimer({
+            session: {
+              id: String(cardio.id || "").trim() || `cardio-${cardio.weekday ?? 0}`,
+              weekday: Number(cardio.weekday ?? 0),
+              modality: String(cardio.modality),
+              duration_min: Number(cardio.duration_min || 20),
+              notes: cardio.notes ?? undefined,
+            },
+            weekNumber,
+          });
+          return;
+        }
+        setView({ name: "plan" });
+        return;
+      }
       case "log_meal":
       case "finish_protein":
         onOpenNutrition?.();

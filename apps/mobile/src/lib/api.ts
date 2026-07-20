@@ -1937,12 +1937,21 @@ export interface ClientDailyDashboard {
   } | null;
   today_workout: {
     state: "ready" | "completed" | "rest" | "unavailable" | "continue" | string;
+    kind?: "workout" | "cardio" | "recovery" | string | null;
     reason?: string | null;
     workout?: {
       name?: string | null;
       day?: number | null;
       exercise_count?: number | null;
       focus?: string | null;
+    } | null;
+    cardio?: {
+      id?: string | null;
+      weekday?: number | null;
+      modality?: string | null;
+      duration_min?: number | null;
+      notes?: string | null;
+      completed?: boolean | null;
     } | null;
     week_number?: number | null;
     day?: number | null;

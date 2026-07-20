@@ -143,6 +143,111 @@ class ResolveTodayWorkoutTests(unittest.TestCase):
         self.assertEqual(out["workout"]["name"], "Pull A")
         self.assertEqual(out["day"], 2)
 
+    def test_off_day_is_rest_not_next_incomplete_lift(self):
+        monday = date(2026, 7, 20)
+        program = {
+            "id": "prog-ppl",
+            "weeks": [
+                {
+                    "workouts": [
+                        {
+                            "day": 1,
+                            "weekday": 6,  # Sun
+                            "name": "Push A",
+                            "exercises": [{"name": "Bench"}],
+                        },
+                        {
+                            "day": 2,
+                            "weekday": 1,  # Tue
+                            "name": "Pull A",
+                            "exercises": [{"name": "Row"}],
+                        },
+                    ],
+                }
+            ],
+        }
+        out = dash.resolve_today_workout(program, 1, [], today=monday)
+        self.assertEqual(out["state"], "rest")
+        self.assertEqual(out["kind"], "recovery")
+        self.assertIsNone(out["workout"])
+
+
+class EnrichTodayFocusTests(unittest.TestCase):
+    def test_cardio_ready_on_lift_off_day(self):
+        monday = date(2026, 7, 20)
+        program = {
+            "weeks": [
+                {
+                    "workouts": [
+                        {
+                            "day": 1,
+                            "weekday": 1,
+                            "name": "Pull A",
+                            "exercises": [{"name": "Row"}],
+                        }
+                    ],
+                    "cardio": [
+                        {
+                            "id": "c1",
+                            "weekday": 0,
+                            "modality": "Treadmil",
+                            "duration_min": 20,
+                        }
+                    ],
+                }
+            ],
+        }
+        base = dash.resolve_today_workout(program, 1, [], today=monday)
+        with patch.object(dash, "_cardio_logged_today", return_value=False):
+            out = dash.enrich_today_focus(
+                base,
+                program=program,
+                current_week=1,
+                client_id="client-1",
+                today=monday,
+            )
+        self.assertEqual(out["state"], "ready")
+        self.assertEqual(out["kind"], "cardio")
+        self.assertEqual(out["workout"]["name"], "Treadmil")
+        self.assertEqual(out["cardio"]["id"], "c1")
+
+    def test_recovery_after_cardio_done(self):
+        monday = date(2026, 7, 20)
+        program = {
+            "weeks": [
+                {
+                    "workouts": [
+                        {
+                            "day": 1,
+                            "weekday": 1,
+                            "name": "Pull A",
+                            "exercises": [{"name": "Row"}],
+                        }
+                    ],
+                    "cardio": [
+                        {
+                            "id": "c1",
+                            "weekday": 0,
+                            "modality": "Treadmil",
+                            "duration_min": 20,
+                        }
+                    ],
+                }
+            ],
+        }
+        base = dash.resolve_today_workout(program, 1, [], today=monday)
+        with patch.object(dash, "_cardio_logged_today", return_value=True):
+            out = dash.enrich_today_focus(
+                base,
+                program=program,
+                current_week=1,
+                client_id="client-1",
+                today=monday,
+            )
+        self.assertEqual(out["state"], "rest")
+        self.assertEqual(out["kind"], "recovery")
+        self.assertEqual(out["reason"], "cardio_done")
+
 
 class DailyTargetsTests(unittest.TestCase):
     def test_builds_progress_and_on_track(self):
@@ -188,6 +293,22 @@ class NextActionTests(unittest.TestCase):
             has_food_logs=False,
         )
         self.assertEqual(action["key"], "start_workout")
+
+    def test_start_cardio_wins(self):
+        action = dash.resolve_next_action(
+            today_workout={
+                "state": "ready",
+                "kind": "cardio",
+                "workout": {"name": "Treadmil"},
+                "cardio": {"modality": "Treadmil", "duration_min": 20},
+            },
+            daily_targets={"available": True, "items": []},
+            checkin_status=None,
+            plan_building=False,
+            has_food_logs=False,
+        )
+        self.assertEqual(action["key"], "start_cardio")
+        self.assertEqual(action["label"], "Start cardio")
 
     def test_protein_then_meal_then_checkin(self):
         action = dash.resolve_next_action(
