@@ -3,17 +3,44 @@
 import os
 import unittest
 
+from fastapi.testclient import TestClient
+
+from app.main import app
 from app.services import app_version
 
 
 class AppVersionTests(unittest.TestCase):
     def tearDown(self) -> None:
-        os.environ.pop("MINIMUM_SUPPORTED_VERSION", None)
+        for key in (
+            "MINIMUM_SUPPORTED_VERSION",
+            "MINIMUM_SUPPORTED_VERSION_IOS",
+            "MINIMUM_SUPPORTED_VERSION_ANDROID",
+        ):
+            os.environ.pop(key, None)
 
     def test_default_minimum(self) -> None:
         self.assertEqual(
             app_version.get_minimum_supported_version(),
             "3.0.8",
+        )
+
+    def test_android_default_ignores_global_ios_floor(self) -> None:
+        os.environ["MINIMUM_SUPPORTED_VERSION"] = "3.0.9"
+        self.assertEqual(
+            app_version.get_minimum_supported_version("android"),
+            "3.0.8",
+        )
+        self.assertEqual(
+            app_version.get_minimum_supported_version("ios"),
+            "3.0.9",
+        )
+
+    def test_android_explicit_override(self) -> None:
+        os.environ["MINIMUM_SUPPORTED_VERSION"] = "3.0.9"
+        os.environ["MINIMUM_SUPPORTED_VERSION_ANDROID"] = "3.0.9"
+        self.assertEqual(
+            app_version.get_minimum_supported_version("android"),
+            "3.0.9",
         )
 
     def test_older_clients_require_update(self) -> None:
@@ -41,6 +68,41 @@ class AppVersionTests(unittest.TestCase):
     def test_parse_version_with_v_prefix(self) -> None:
         self.assertEqual(app_version.parse_version("v1.2.3"), (1, 2, 3))
         self.assertEqual(app_version.parse_version("1.2"), (1, 2, 0))
+
+
+class AppVersionEndpointTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.client = TestClient(app)
+
+    def tearDown(self) -> None:
+        for key in (
+            "MINIMUM_SUPPORTED_VERSION",
+            "MINIMUM_SUPPORTED_VERSION_IOS",
+            "MINIMUM_SUPPORTED_VERSION_ANDROID",
+        ):
+            os.environ.pop(key, None)
+
+    def test_android_keeps_lower_floor_when_ios_minimum_is_raised(self) -> None:
+        os.environ["MINIMUM_SUPPORTED_VERSION"] = "3.0.9"
+        resp = self.client.get(
+            "/app/version",
+            params={"app_version": "3.0.8", "platform": "android"},
+        )
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertEqual(body["minimum_supported_version"], "3.0.8")
+        self.assertFalse(body["update_required"])
+
+    def test_ios_uses_global_minimum(self) -> None:
+        os.environ["MINIMUM_SUPPORTED_VERSION"] = "3.0.9"
+        resp = self.client.get(
+            "/app/version",
+            params={"app_version": "3.0.8", "platform": "ios"},
+        )
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertEqual(body["minimum_supported_version"], "3.0.9")
+        self.assertTrue(body["update_required"])
 
 
 if __name__ == "__main__":

@@ -59,7 +59,12 @@ export function isUpdateRequiredForVersion(
 }
 
 export function getNativeAppVersion(): string {
-  return Application.nativeApplicationVersion?.trim() || "0.0.0";
+  const native = Application.nativeApplicationVersion?.trim();
+  if (native) {
+    return native;
+  }
+  const bundled = Constants.expoConfig?.version?.trim();
+  return bundled || "0.0.0";
 }
 
 export function getAppVersionPlatform(): "ios" | "android" {

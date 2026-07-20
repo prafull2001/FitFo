@@ -10512,7 +10512,7 @@ export default function App() {
   }, []);
 
   const handleAndroidBackPress = useCallback((): boolean => {
-    if (appVersionGate === "blocked") {
+    if (appVersionGate.state === "blocked") {
       return false;
     }
 
@@ -10748,7 +10748,7 @@ export default function App() {
   }, [
     activeSession,
     activeTab,
-    appVersionGate,
+    appVersionGate.state,
     authMode,
     closePublicLives,
     coachAuthVisible,
@@ -10947,9 +10947,12 @@ export default function App() {
       <AppShellInsetsProvider>
       <StatusBar style={themeMode === "dark" ? "light" : "dark"} />
       <AppScreenFrame style={styles.appShell}>
-        {appVersionGate === "blocked" ? (
-          <UpdateRequiredScreen themeMode={themeMode} />
-        ) : appVersionGate === "checking" ||
+        {appVersionGate.state === "blocked" ? (
+          <UpdateRequiredScreen
+            onRecheck={appVersionGate.recheck}
+            themeMode={themeMode}
+          />
+        ) : appVersionGate.state === "checking" ||
         !isAuthReady ||
         !canRenderApp ||
         !isMinSplashDone ||

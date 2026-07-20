@@ -12,6 +12,11 @@ import {
 
 export type AppVersionGateState = "checking" | "allowed" | "blocked";
 
+export interface AppVersionGate {
+  state: AppVersionGateState;
+  recheck: () => Promise<void>;
+}
+
 /** After this, stop spinning and enforce the bundled floor (never fail-open). */
 const VERSION_GATE_MAX_WAIT_MS = 12_000;
 
@@ -24,7 +29,7 @@ function gateFromVersions(
     : "allowed";
 }
 
-export function useAppVersionGate(): AppVersionGateState {
+export function useAppVersionGate(): AppVersionGate {
   const [gate, setGate] = useState<AppVersionGateState>("checking");
   const [timedOut, setTimedOut] = useState(false);
 
@@ -76,12 +81,14 @@ export function useAppVersionGate(): AppVersionGateState {
   }, [evaluate]);
 
   if (timedOut && gate === "checking") {
-    // Still waiting on the network — enforce bundled min, never open the app.
-    return gateFromVersions(
-      getNativeAppVersion(),
-      getBundledMinimumSupportedVersion(),
-    );
+    return {
+      state: gateFromVersions(
+        getNativeAppVersion(),
+        getBundledMinimumSupportedVersion(),
+      ),
+      recheck: evaluate,
+    };
   }
 
-  return gate;
+  return { state: gate, recheck: evaluate };
 }
