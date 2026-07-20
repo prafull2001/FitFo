@@ -2359,26 +2359,35 @@ export default function App() {
     pendingPostPaywallWelcomeRef.current = true;
     setIsUpgradePaywallVisible(false);
     void (async () => {
-      const info = await revenueCat.refreshCustomerInfo({ silent: true });
       if (!accessToken?.trim()) {
         return;
       }
-      try {
-        const subscription = info
-          ? buildRevenueCatSyncSubscriptionSnapshot(info)
-          : null;
-        await syncRevenueCatUser(accessToken, subscription);
-        const response = await getCurrentUser(accessToken);
-        setCurrentUser((previous) => {
-          const merged = mergeProfilePreservingIdentity(
-            previous,
-            response.profile,
-          );
-          void storeAuthSession(accessToken, merged);
-          return merged;
-        });
-      } catch {
-        // Non-fatal: entitlements still apply from RevenueCat on this device.
+      const token = accessToken;
+      // Retry: Play/App Store entitlement can land before our server mirror.
+      // AI coach + Fuel are server-gated, so keep syncing until Pro is on profile.
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        try {
+          const info = await revenueCat.refreshCustomerInfo({ silent: true });
+          const subscription = info
+            ? buildRevenueCatSyncSubscriptionSnapshot(info)
+            : null;
+          await syncRevenueCatUser(token, subscription);
+          const response = await getCurrentUser(token);
+          setCurrentUser((previous) => {
+            const merged = mergeProfilePreservingIdentity(
+              previous,
+              response.profile,
+            );
+            void storeAuthSession(token, merged);
+            return merged;
+          });
+          if (response.profile?.has_fitfo_pro_access === true) {
+            return;
+          }
+        } catch {
+          // Non-fatal: on-device RevenueCat entitlement still unlocks local UI.
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1200));
       }
     })();
   }, [accessToken, freeAccessStorageKey, revenueCat]);

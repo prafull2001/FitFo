@@ -5,11 +5,10 @@ id (``profiles.id``) right after sign-in. This module owns the
 ``revenuecat_users`` table that persists that mapping server-side and applies
 RC webhook events to it.
 
-Distinct from :mod:`app.services.revenuecat_webhook` which mutates the rich
-``subscription_state`` table used by the trial/conversion push scheduler.
-This module keeps a single-row-per-user "latest known state" snapshot for
-internal services that just need to know whether a user is trialing, active,
-cancelled, or expired.
+Client sync and webhooks also mirror Pro-granting status into
+``subscription_state`` (see :mod:`app.services.revenuecat_webhook`), which is
+what server Pro gates (AI coach, Fuel, freemium) read. Relying on the store
+webhook alone left paid Android/iOS users locked when the webhook lagged.
 
 Webhook event reference:
   https://www.revenuecat.com/docs/integrations/webhooks/event-types-and-fields
@@ -21,6 +20,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Mapping, Optional
 
+from app.services import subscription_state
 from app.services.supabase_db import get_supabase
 
 _LOG = logging.getLogger(__name__)
@@ -149,6 +149,74 @@ def _status_from_client_snapshot(
     return STATUS_UNKNOWN
 
 
+def _mirror_client_snapshot_to_subscription_state(
+    *,
+    supabase_user_id: str,
+    status: Optional[str],
+    product_id: Optional[str],
+    trial_started_at: Optional[str],
+    expires_at: Optional[str],
+    period_type: Optional[str],
+    purchase_date: Optional[str],
+) -> None:
+    """Keep ``subscription_state`` in sync with the mobile RC snapshot.
+
+    Server Pro gates read this table. Without this mirror, a successful Play /
+    App Store purchase can leave AI coach + Fuel locked until the store webhook
+    arrives (or forever if that webhook fails / mismatches app_user_id).
+    """
+    if not status:
+        return
+
+    normalized = status.lower()
+    period = (period_type or "").lower() or None
+    if period == "intro":
+        period = subscription_state.PERIOD_INTRO
+    elif period == "trial":
+        period = subscription_state.PERIOD_TRIAL
+    elif period in ("normal", "standard"):
+        period = subscription_state.PERIOD_NORMAL
+    elif not period:
+        period = (
+            subscription_state.PERIOD_TRIAL
+            if normalized == STATUS_TRIALING
+            else subscription_state.PERIOD_NORMAL
+        )
+
+    fields: dict[str, Any] = {
+        "status": normalized,
+        "period_type": period,
+        "revenuecat_app_user_id": supabase_user_id,
+        "entitlement_id": "pro",
+        "is_family_share": False,
+        "last_event_type": "CLIENT_SYNC",
+        "last_event_at": _utc_now_iso(),
+    }
+    if product_id:
+        fields["product_id"] = product_id
+    if trial_started_at:
+        fields["trial_start_at"] = trial_started_at
+    if expires_at:
+        if period == subscription_state.PERIOD_TRIAL:
+            fields["trial_end_at"] = expires_at
+        else:
+            fields["current_period_end_at"] = expires_at
+    if purchase_date and period != subscription_state.PERIOD_TRIAL:
+        fields["current_period_start_at"] = purchase_date
+
+    try:
+        subscription_state.upsert_subscription_state(
+            supabase_user_id,
+            original_app_user_id=supabase_user_id,
+            fields=fields,
+        )
+    except Exception:
+        _LOG.exception(
+            "RC client snapshot: failed to mirror subscription_state for %s",
+            supabase_user_id,
+        )
+
+
 def apply_client_snapshot(
     *,
     supabase_user_id: str,
@@ -156,6 +224,8 @@ def apply_client_snapshot(
     product_id: Optional[str] = None,
     trial_started_at: Optional[str] = None,
     expires_at: Optional[str] = None,
+    period_type: Optional[str] = None,
+    purchase_date: Optional[str] = None,
 ) -> Optional[dict]:
     """Apply a lightweight subscription snapshot sent by the mobile SDK."""
     if not supabase_user_id:
@@ -165,6 +235,10 @@ def apply_client_snapshot(
     product = _clean_str(product_id)
     trial_started = _clean_str(trial_started_at)
     expires = _clean_str(expires_at)
+    period = _clean_str(period_type)
+    if period:
+        period = period.lower()
+    purchased = _clean_str(purchase_date)
 
     if not any([status, product, trial_started, expires]):
         return None
@@ -191,14 +265,23 @@ def apply_client_snapshot(
         .execute()
     )
     rows = result.data or []
-    if rows:
-        return rows[0]
+    if not rows:
+        _LOG.info(
+            "RC client snapshot: no revenuecat_users row for supabase_user_id=%s",
+            supabase_user_id,
+        )
+        return None
 
-    _LOG.info(
-        "RC client snapshot: no revenuecat_users row for supabase_user_id=%s",
-        supabase_user_id,
+    _mirror_client_snapshot_to_subscription_state(
+        supabase_user_id=supabase_user_id,
+        status=status.lower() if status else None,
+        product_id=product,
+        trial_started_at=trial_started,
+        expires_at=expires,
+        period_type=period,
+        purchase_date=purchased,
     )
-    return None
+    return rows[0]
 
 
 def snapshot_from_client_payload(payload: Mapping[str, Any]) -> dict[str, Optional[str]]:
@@ -212,6 +295,7 @@ def snapshot_from_client_payload(payload: Mapping[str, Any]) -> dict[str, Option
     billing_issue_detected_at = _clean_str(payload.get("billing_issue_detected_at"))
     expires_at = _clean_str(payload.get("expires_at"))
     explicit_status = _clean_str(payload.get("subscription_status"))
+    purchase_date = _clean_str(payload.get("purchase_date"))
 
     status = (
         explicit_status.lower()
@@ -227,13 +311,15 @@ def snapshot_from_client_payload(payload: Mapping[str, Any]) -> dict[str, Option
 
     trial_started_at = _clean_str(payload.get("trial_started_at"))
     if not trial_started_at and period_type == "trial":
-        trial_started_at = _clean_str(payload.get("purchase_date"))
+        trial_started_at = purchase_date
 
     return {
         "subscription_status": status,
         "product_id": _clean_str(payload.get("product_id")),
         "trial_started_at": trial_started_at,
         "expires_at": expires_at,
+        "period_type": period_type,
+        "purchase_date": purchase_date,
     }
 
 

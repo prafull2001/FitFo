@@ -313,18 +313,30 @@ class RevenueCatUsersServiceTests(unittest.TestCase):
 
     def test_apply_client_snapshot_updates_mapping_row(self) -> None:
         self._seed_mapping()
-        row = revenuecat_users.apply_client_snapshot(
-            supabase_user_id="user-uuid",
-            subscription_status="trialing",
-            product_id="fitfo_premium_annual",
-            trial_started_at="2026-06-01T00:00:00Z",
-            expires_at="2026-06-08T00:00:00Z",
-        )
+        with patch.object(
+            revenuecat_users.subscription_state,
+            "upsert_subscription_state",
+            return_value={"id": "sub-1"},
+        ) as upsert_state:
+            row = revenuecat_users.apply_client_snapshot(
+                supabase_user_id="user-uuid",
+                subscription_status="trialing",
+                product_id="fitfo_premium_annual",
+                trial_started_at="2026-06-01T00:00:00Z",
+                expires_at="2026-06-08T00:00:00Z",
+                period_type="trial",
+            )
         self.assertIsNotNone(row)
         assert row is not None
         self.assertEqual(row["subscription_status"], "trialing")
         self.assertEqual(row["product_id"], "fitfo_premium_annual")
         self.assertEqual(row["last_event_type"], "CLIENT_SYNC")
+        upsert_state.assert_called_once()
+        args, kwargs = upsert_state.call_args
+        self.assertEqual(args[0], "user-uuid")
+        self.assertEqual(kwargs["original_app_user_id"], "user-uuid")
+        self.assertEqual(kwargs["fields"]["status"], "trialing")
+        self.assertEqual(kwargs["fields"]["entitlement_id"], "pro")
 
     def test_snapshot_from_client_payload_derives_trialing_status(self) -> None:
         snapshot = revenuecat_users.snapshot_from_client_payload(
@@ -338,6 +350,8 @@ class RevenueCatUsersServiceTests(unittest.TestCase):
         )
         self.assertEqual(snapshot["subscription_status"], "trialing")
         self.assertEqual(snapshot["trial_started_at"], "2026-06-01T00:00:00Z")
+        self.assertEqual(snapshot["period_type"], "trial")
+        self.assertEqual(snapshot["purchase_date"], "2026-06-01T00:00:00Z")
 
 
 if __name__ == "__main__":

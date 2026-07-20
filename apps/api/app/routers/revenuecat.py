@@ -132,6 +132,22 @@ def sync_user(
                 exc,
             )
 
+        # Provision Fuel / nutrition roster as soon as Pro is known server-side.
+        try:
+            from app.services import coaching_client, fitfo_pro_access
+
+            refreshed = supabase_db.get_profile_by_id(profile_id) or {
+                "id": profile_id
+            }
+            if fitfo_pro_access.profile_has_fitfo_pro_access(refreshed):
+                coaching_client.ensure_nutrition_client_for_profile(profile_id)
+        except Exception as exc:
+            _LOG.warning(
+                "sync_user nutrition client ensure failed for %s: %s",
+                profile_id,
+                exc,
+            )
+
     return SyncUserResponse(
         ok=True,
         supabase_user_id=str(row.get("supabase_user_id") or profile_id),

@@ -204,7 +204,27 @@ def user_has_active_pro(user_id: str) -> bool:
         .limit(1)
         .execute()
     )
-    return bool(result.data)
+    if result.data:
+        return True
+
+    # Fallback: mobile /revenuecat/sync-user may have written revenuecat_users
+    # before the rich subscription_state webhook landed (common on Android).
+    try:
+        rc = (
+            supa.table("revenuecat_users")
+            .select("id")
+            .eq("supabase_user_id", user_id)
+            .in_(
+                "subscription_status",
+                [STATUS_TRIALING, STATUS_ACTIVE, STATUS_CANCELLED],
+            )
+            .limit(1)
+            .execute()
+        )
+        return bool(rc.data)
+    except Exception:
+        _LOG.exception("revenuecat_users Pro fallback failed for %s", user_id)
+        return False
 
 
 def has_notification_log(
