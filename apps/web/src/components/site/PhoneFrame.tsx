@@ -120,35 +120,41 @@ export function PhoneFrame({
         style={{ width, height }}
       >
         <div className="relative h-full w-full overflow-hidden rounded-[34px] bg-black">
-          {videoSrc ? (
-            <video
-              ref={videoRef}
-              aria-label={alt}
-              className="absolute inset-0 h-full w-full object-cover object-top"
-              style={videoScaleStyle}
-              muted
-              loop
-              playsInline
-              preload="metadata"
-              poster={src}
-            >
-              <source src={videoSrc} type="video/mp4" />
-            </video>
-          ) : (
-            <Image
-              src={src}
-              alt={alt}
-              fill
-              sizes={`${width}px`}
-              className="object-cover object-top"
-              priority={priority}
-            />
-          )}
+          {/*
+            Screenshots are already cropped below the real status bar. Inset
+            media below the decorative island so hub titles aren’t clipped.
+          */}
+          <div className="absolute inset-x-0 bottom-0 top-8">
+            {videoSrc ? (
+              <video
+                ref={videoRef}
+                aria-label={alt}
+                className="absolute inset-0 h-full w-full object-cover object-top"
+                style={videoScaleStyle}
+                muted
+                loop
+                playsInline
+                preload="metadata"
+                poster={src}
+              >
+                <source src={videoSrc} type="video/mp4" />
+              </video>
+            ) : (
+              <Image
+                src={src}
+                alt={alt}
+                fill
+                sizes={`${width}px`}
+                className="object-cover object-top"
+                priority={priority}
+              />
+            )}
+          </div>
         </div>
         {/* Dynamic-island placeholder for a more iPhone-y silhouette. */}
         <div
           aria-hidden
-          className="absolute left-1/2 top-3 h-[18px] w-[88px] -translate-x-1/2 rounded-full bg-black"
+          className="absolute left-1/2 top-3 z-[2] h-[18px] w-[88px] -translate-x-1/2 rounded-full bg-black"
         />
       </div>
     </div>

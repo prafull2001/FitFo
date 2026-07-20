@@ -92,7 +92,7 @@ export function CoachLanding() {
             The business layer for fitness creators.
           </h1>
           <p className="mt-4 max-w-xl text-[15px] leading-relaxed text-text-secondary sm:text-base">
-            App, programs, inbox, and live — run under your brand while your community
+            App, programs, inbox, and live. Run under your brand while your community
             drives the sales.
           </p>
           <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center">

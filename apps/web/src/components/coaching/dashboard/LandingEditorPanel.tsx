@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 
 import { CoachMarketingLanding } from "@/components/coaching/CoachMarketingLanding";
@@ -31,6 +31,8 @@ type LandingEditorPanelProps = {
   onSaved?: () => void;
 };
 
+const PREVIEW_SCALE = 0.5;
+
 function coachField(v: unknown): string {
   if (v == null) return "";
   const s = String(v);
@@ -51,6 +53,8 @@ export function LandingEditorPanel({
   const [draft, setDraft] = useState<SalesPagePreviewDraft | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [previewHeight, setPreviewHeight] = useState(0);
+  const previewContentRef = useRef<HTMLDivElement>(null);
 
   const handle = coachField(coach.handle).replace(/^@/, "") ||
     coachField(creator?.handle).replace(/^@/, "");
@@ -145,6 +149,30 @@ export function LandingEditorPanel({
     onSaved?.();
   }, [onSaved]);
 
+  // CSS scale doesn't shrink layout height — measure real content and size the
+  // scroll spacer so the whole landing is scrollable at preview scale.
+  useEffect(() => {
+    const el = previewContentRef.current;
+    if (!el) return;
+    const measure = () => setPreviewHeight(el.scrollHeight);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [
+    draft,
+    onboarding,
+    motto,
+    priceCents,
+    landingCopy,
+    specialties,
+    testimonials,
+    vslUrl,
+    photoUrl,
+    brandName,
+    displayName,
+  ]);
+
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
       <div
@@ -223,15 +251,21 @@ export function LandingEditorPanel({
           <div className="pointer-events-none absolute left-4 top-4 z-10 rounded-full border border-white/10 bg-black/50 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.12em] text-[#a1a1aa]">
             Live preview
           </div>
-          <div className="h-full overflow-auto">
+          <div className="h-full overflow-y-auto overflow-x-hidden overscroll-contain">
             <div
-              className="origin-top-left"
+              className="relative w-full"
               style={{
-                width: "200%",
-                transform: "scale(0.5)",
+                height: previewHeight > 0 ? previewHeight * PREVIEW_SCALE : "100%",
               }}
             >
-              <div className="pointer-events-none select-none">
+              <div
+                ref={previewContentRef}
+                className="pointer-events-none absolute left-0 top-0 origin-top-left select-none"
+                style={{
+                  width: `${100 / PREVIEW_SCALE}%`,
+                  transform: `scale(${PREVIEW_SCALE})`,
+                }}
+              >
                 <CoachMarketingLanding
                   handle={handle || "coach"}
                   coachId={coach.id}
