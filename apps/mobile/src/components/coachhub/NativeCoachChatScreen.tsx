@@ -78,7 +78,7 @@ const CHAT_ERROR_MESSAGES: Record<string, string> = {
   member_muted: "You've been muted in this chat by your coach.",
   chat_not_found:
     "This chat isn't set up on the server yet. Ask your coach to update, or try again after the app is updated.",
-  uploads_not_allowed: "Uploads are only allowed in Ask.",
+  uploads_not_allowed: "Photos aren’t available in this chat.",
   unsupported_media_type: "Use a JPG, PNG, WebP, MP4, or MOV file.",
   media_too_large: "That file is too large. Try a shorter video or smaller photo.",
 };
@@ -276,7 +276,10 @@ export function NativeCoachChatScreen({
         setMessages(result.messages);
         setCurrentUserId(result.current_user_id);
         setCanPost(result.can_post ?? normalizedKind !== "announcement");
-        setAllowUploads(result.allow_uploads ?? normalizedKind === "ask");
+        setAllowUploads(
+          result.allow_uploads ??
+            (normalizedKind === "ask" || normalizedKind === "direct"),
+        );
         setMutedByCoach(result.muted ?? false);
         setError(null);
         markLatestSeen(result.messages);

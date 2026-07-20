@@ -418,7 +418,7 @@ def get_room_messages_for_coach(coach_id: str, room_id: str) -> Dict[str, Any]:
             "kind": kind,
         },
         "can_post": True,
-        "allow_uploads": kind == "ask",
+        "allow_uploads": kind in {"ask", "direct"},
         "messages": coaching_chat_store.attach_like_fields(formatted, coach_id=coach_id),
         "member_mutes": coaching_chat_member_mute.list_mutes(coach_id),
     }
@@ -443,10 +443,10 @@ def send_room_message_with_media_for_coach(
     media_filename: str,
     media_content_type: str,
 ) -> Dict[str, Any]:
-    """Post a pic or form video to Ask as the coach."""
+    """Post a pic or form video to Ask / Direct as the coach."""
     room = _get_room_for_coach(coach_id, room_id)
     kind = _room_chat_kind(room)
-    if kind != "ask":
+    if kind not in {"ask", "direct"}:
         raise PermissionError("uploads_not_allowed")
     media_url = coaching_chat_store.upload_chat_media(
         coach_id,

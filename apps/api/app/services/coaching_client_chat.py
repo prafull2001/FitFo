@@ -291,7 +291,8 @@ def get_messages_for_client(
     messages = coaching_chat_store.to_chat_messages(rows, coach_id=coach_id)
 
     can_post = normalized != "announcement"
-    allow_uploads = normalized == "ask"
+    # Direct DMs: progress pics / workout screenshots. Ask: form videos + pics.
+    allow_uploads = normalized in {"ask", "direct"}
     muted = False
     muted_until: Optional[str] = None
     if can_post and normalized in SHARED_ROOM_SPECS:
@@ -357,7 +358,7 @@ def send_message_for_client(
 
     media_url: Optional[str] = None
     if media_bytes:
-        if normalized != "ask":
+        if normalized not in {"ask", "direct"}:
             raise PermissionError("uploads_not_allowed")
         media_url = coaching_chat_store.upload_chat_media(
             coach_id,

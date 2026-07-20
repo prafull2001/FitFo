@@ -184,6 +184,7 @@ class ClientChatServiceTests(unittest.TestCase):
 
         self.assertEqual(len(mine["messages"]), 1)
         self.assertEqual(len(theirs["messages"]), 0)
+        self.assertTrue(mine["allow_uploads"])
         rows = db.tables["coaching_chat_messages"]
         self.assertEqual(rows[0]["client_id"], "client-1")
 
@@ -233,6 +234,15 @@ class ClientChatServiceTests(unittest.TestCase):
                 media_filename="pic.jpg",
                 media_content_type="image/jpeg",
             )
+            dm = svc.send_message_for_client(
+                "prof-1",
+                "coach-1",
+                kind="direct",
+                content="",
+                media_bytes=b"fake-bytes",
+                media_filename="progress.jpg",
+                media_content_type="image/jpeg",
+            )
             with self.assertRaises(PermissionError) as ctx:
                 svc.send_message_for_client(
                     "prof-1",
@@ -244,9 +254,10 @@ class ClientChatServiceTests(unittest.TestCase):
                     media_content_type="image/jpeg",
                 )
 
-        upload.assert_called_once()
+        self.assertEqual(upload.call_count, 2)
         self.assertEqual(str(ctx.exception), "uploads_not_allowed")
         self.assertEqual(sent["message_type"], "image")
+        self.assertEqual(dm["message_type"], "image")
         self.assertEqual(
             sent["attachments"][0]["url"], "https://cdn.example/chat/pic.jpg"
         )
