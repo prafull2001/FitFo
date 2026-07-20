@@ -1666,37 +1666,35 @@ function PlanReviewQueue({
   if (!loading && reviews.length === 0) return null;
 
   return (
-    <section className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-sm font-semibold text-text-primary">Needs review</h2>
-            {!loading ? (
-              <span className="rounded-md bg-surface-muted px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-text-muted">
-                {reviews.length}
-              </span>
-            ) : null}
-          </div>
-          <p className="mt-0.5 text-xs text-text-muted">
-            Week 1 ready. Edit and send. Later weeks unlock after check-ins.
-          </p>
+    <section className="overflow-hidden rounded-xl border border-border-soft bg-surface">
+      <div className="border-b border-border-soft px-4 py-3.5 sm:px-5">
+        <div className="flex items-center gap-2">
+          <h2 className="text-sm font-semibold text-text-primary">Needs review</h2>
+          {!loading ? (
+            <span className="rounded-md bg-primary/15 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-primary">
+              {reviews.length}
+            </span>
+          ) : null}
         </div>
+        <p className="mt-0.5 text-xs text-text-muted">
+          Week 1 ready. Edit and send. Later weeks unlock after check-ins.
+        </p>
       </div>
 
+      <div className="space-y-2 p-3 sm:p-4">
       {loading && reviews.length === 0 ? (
-        <div className={`${panelCard} flex items-center gap-3 px-4 py-3 text-sm text-text-muted`}>
+        <div className="flex items-center gap-3 rounded-lg border border-border-soft bg-bg px-4 py-3 text-sm text-text-muted">
           <Loader2 size={16} className="animate-spin" />
           Loading review queue…
         </div>
       ) : (
-        <div className="space-y-2">
-          {reviews.map((review) => {
+        reviews.map((review) => {
             const regenerating = regeneratingJobId === review.job_id;
             const actionsLocked = regeneratingJobId != null;
             return (
             <div
               key={review.job_id}
-              className={`${panelCard} relative overflow-hidden px-4 py-3 sm:px-5 ${
+              className={`relative overflow-hidden rounded-lg border border-border-soft bg-bg px-4 py-3 sm:px-5 ${
                 regenerating
                   ? "border-primary ring-2 ring-primary/40"
                   : ""
@@ -1704,7 +1702,7 @@ function PlanReviewQueue({
             >
               {regenerating ? (
                 <div
-                  className="absolute inset-0 z-10 flex items-center justify-center gap-3 bg-surface/90 backdrop-blur-[2px]"
+                  className="absolute inset-0 z-10 flex items-center justify-center gap-3 bg-bg/90 backdrop-blur-[2px]"
                   role="status"
                   aria-live="polite"
                 >
@@ -1771,9 +1769,9 @@ function PlanReviewQueue({
               </div>
             </div>
             );
-          })}
-        </div>
+          })
       )}
+      </div>
     </section>
   );
 }

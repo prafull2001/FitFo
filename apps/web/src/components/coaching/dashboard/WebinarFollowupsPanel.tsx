@@ -144,23 +144,34 @@ export function WebinarFollowupsPanel() {
     }
   }, [selectedId, filter, loadCampaigns, loadRecipients]);
 
+  const preferredDiscount = useMemo(() => {
+    const active = discountLinks.filter((l) => l.active && (l.url || "").trim());
+    if (active.length === 0) return null;
+    const intro = active.find((l) => (l.intro_price_cents ?? 0) >= 100);
+    if (intro) return intro;
+    const week1 = active.find((l) => l.code.toUpperCase() === "WEEK1");
+    if (week1) return week1;
+    return active[0] ?? null;
+  }, [discountLinks]);
+
   const openMassDm = useCallback(() => {
     if (!selected) return;
-    const defaultLink = discountLinks[0]?.url?.trim() || "";
+    const defaultLink = preferredDiscount?.url?.trim() || "";
     const base =
       (filter === "no_show"
         ? selected.no_show_message_copy
         : selected.message_copy
       )?.trim() ||
       `hey {name},\n\nready when you are — join here:`;
+    // Prefer week-1 URL; if template already has a bare storefront, append discount.
     const withLink =
-      defaultLink && !base.includes(defaultLink)
+      defaultLink && !base.includes(defaultLink) && !base.includes("?discount=")
         ? `${base.trim()}\n\n${defaultLink}`
         : base;
     setMassDraft(withLink);
     setMassNotice(null);
     setMassOpen(true);
-  }, [discountLinks, filter, selected]);
+  }, [filter, preferredDiscount, selected]);
 
   const insertDiscountUrl = useCallback((url: string) => {
     const clean = url.trim();
@@ -418,17 +429,30 @@ export function WebinarFollowupsPanel() {
               <span className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-[#71717a]">
                 <Link2 size={12} /> Discount links
               </span>
-              {discountLinks.map((link) => (
+              {[...discountLinks]
+                .sort((a, b) => {
+                  const score = (l: CoachDiscountLink) =>
+                    (l.intro_price_cents ?? 0) >= 100 || l.code.toUpperCase() === "WEEK1"
+                      ? 0
+                      : 1;
+                  return score(a) - score(b);
+                })
+                .map((link) => {
+                const isPreferred = preferredDiscount?.id === link.id;
+                return (
                 <div
                   key={link.id}
                   className="inline-flex items-center gap-1 rounded-full border px-2 py-1"
-                  style={{ borderColor: DASHBOARD.border, background: DASHBOARD.card }}
+                  style={{
+                    borderColor: isPreferred ? DASHBOARD.accent : DASHBOARD.border,
+                    background: isPreferred ? DASHBOARD.accent : DASHBOARD.card,
+                  }}
                 >
                   <button
                     type="button"
                     onClick={() => insertDiscountUrl(link.url || "")}
                     className="text-[12px] font-semibold"
-                    style={{ color: DASHBOARD.accent }}
+                    style={{ color: isPreferred ? "#000" : DASHBOARD.accent }}
                     title={link.url ?? undefined}
                   >
                     {link.code}
@@ -436,19 +460,21 @@ export function WebinarFollowupsPanel() {
                   <button
                     type="button"
                     onClick={() => void copyDiscountUrl(link)}
-                    className="rounded p-0.5 text-[#71717a] hover:text-[#f5f5f4]"
+                    className="rounded p-0.5"
+                    style={{ color: isPreferred ? "rgba(0,0,0,0.65)" : "#71717a" }}
                     title="Copy link"
                   >
                     {copiedLinkId === link.id ? (
-                      <Check size={12} style={{ color: DASHBOARD.green }} />
+                      <Check size={12} style={{ color: isPreferred ? "#000" : DASHBOARD.green }} />
                     ) : (
                       <Copy size={12} />
                     )}
                   </button>
                 </div>
-              ))}
+                );
+              })}
               <span className="text-[11px] text-[#52525b]">
-                Tap a code to drop the URL into Mass DM
+                Tap WEEK1 to drop the discount URL into Mass DM · Text uses it automatically
               </span>
             </div>
           ) : null}
@@ -631,6 +657,7 @@ export function WebinarFollowupsPanel() {
                       <td className="px-3 py-2">
                         <RecipientActions
                           recipient={r}
+                          discountUrl={preferredDiscount?.url ?? null}
                           onOpenDm={() =>
                             setDmTarget({
                               clientName: r.client_name,
@@ -704,9 +731,26 @@ function StatusPill({ status }: { status: string }) {
   );
 }
 
-function outreachSmsBody(recipient: WebinarRecipient): string {
+function outreachSmsBody(
+  recipient: WebinarRecipient,
+  discountUrl?: string | null,
+): string {
   const first =
-    (recipient.client_name || "").trim().split(/\s+/)[0] || "there";
+    (recipient.client_name || "").trim().split(/\s+/)[0]?.toLowerCase() || "there";
+  const link = (discountUrl || "").trim();
+  if (link) {
+    if (recipient.audience === "no_show") {
+      return (
+        `hey ${first},\n\n` +
+        `saw you signed up but didn't join — you can still watch the replay. ` +
+        `join here:\n\n${link}\n\nonly 1 dollar`
+      );
+    }
+    return (
+      `hey ${first},\n\n` +
+      `thanks for hopping on the live. join the community here:\n\n${link}\n\nonly 1 dollar`
+    );
+  }
   if (recipient.audience === "no_show") {
     return `Hey ${first}, missed you on the live — want me to send the replay / next steps?`;
   }
@@ -715,14 +759,17 @@ function outreachSmsBody(recipient: WebinarRecipient): string {
 
 function RecipientActions({
   recipient,
+  discountUrl,
   onOpenDm,
 }: {
   recipient: WebinarRecipient;
+  discountUrl?: string | null;
   onOpenDm: () => void;
 }) {
   const canDm = Boolean(recipient.dm_thread_id || recipient.coaching_client_id);
+  const smsBody = outreachSmsBody(recipient, discountUrl);
   const smsHref = canLaunchSms(recipient.client_phone)
-    ? launchSmsHref(recipient.client_phone, recipient.client_name, outreachSmsBody(recipient))
+    ? launchSmsHref(recipient.client_phone, recipient.client_name, smsBody)
     : null;
 
   if (!canDm && !smsHref) {
@@ -744,6 +791,9 @@ function RecipientActions({
       {smsHref ? (
         <a
           href={smsHref}
+          onClick={() => {
+            void navigator.clipboard.writeText(smsBody).catch(() => undefined);
+          }}
           className="rounded-[7px] px-2 py-1 text-[12px] font-semibold transition hover:opacity-90"
           style={{ background: "rgba(255,90,20,0.14)", color: DASHBOARD.accentSoft }}
         >

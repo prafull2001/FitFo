@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Check, Copy, Link2, Plus, Trash2 } from "lucide-react";
+import { Check, Copy, Link2, MessageSquare, Plus, Trash2 } from "lucide-react";
 
 import {
   activateDiscountLink,
@@ -13,6 +13,15 @@ import {
 } from "@/lib/coachingApi";
 
 import { DASHBOARD } from "./dashboardTheme";
+
+function discountSmsBody(link: CoachDiscountLink): string {
+  const url = (link.url || "").trim();
+  const offer =
+    link.intro_price_cents != null && link.intro_price_cents >= 100
+      ? "first week special"
+      : `${link.discount_pct ?? 0}% off`;
+  return `hey, lock your spot — ${offer}. tap here:\n\n${url}`;
+}
 
 type OfferKind = "percent" | "intro_week";
 
@@ -39,7 +48,11 @@ function offerLabel(link: CoachDiscountLink): string {
   return `${link.discount_pct ?? 0}% off`;
 }
 
-export function DiscountLinksPanel() {
+export function DiscountLinksPanel({
+  onLinksChange,
+}: {
+  onLinksChange?: (items: CoachDiscountLink[]) => void;
+} = {}) {
   const [items, setItems] = useState<CoachDiscountLink[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -52,18 +65,37 @@ export function DiscountLinksPanel() {
   const [maxUses, setMaxUses] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
+  const replaceItems = useCallback(
+    (next: CoachDiscountLink[]) => {
+      setItems(next);
+      onLinksChange?.(next);
+    },
+    [onLinksChange],
+  );
+
+  const updateItems = useCallback(
+    (updater: (prev: CoachDiscountLink[]) => CoachDiscountLink[]) => {
+      setItems((prev) => {
+        const next = updater(prev);
+        onLinksChange?.(next);
+        return next;
+      });
+    },
+    [onLinksChange],
+  );
+
   const reload = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const res = await listDiscountLinks();
-      setItems(res.items ?? []);
+      replaceItems(res.items ?? []);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load discount links.");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [replaceItems]);
 
   useEffect(() => {
     void reload();
@@ -90,7 +122,7 @@ export function DiscountLinksPanel() {
                 duration === "forever" ? null : Number(duration),
               max_uses: maxUses.trim() ? Number(maxUses) : null,
             });
-      setItems((prev) => [res.item, ...prev]);
+      updateItems((prev) => [res.item, ...prev]);
       setCode("");
       setMaxUses("");
     } catch (e) {
@@ -118,7 +150,9 @@ export function DiscountLinksPanel() {
       const res = link.active
         ? await deactivateDiscountLink(link.id)
         : await activateDiscountLink(link.id);
-      setItems((prev) => prev.map((row) => (row.id === link.id ? res.item : row)));
+      updateItems((prev) =>
+        prev.map((row) => (row.id === link.id ? res.item : row)),
+      );
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not update link.");
     } finally {
@@ -132,7 +166,7 @@ export function DiscountLinksPanel() {
     setError(null);
     try {
       await deleteDiscountLink(link.id);
-      setItems((prev) => prev.filter((row) => row.id !== link.id));
+      updateItems((prev) => prev.filter((row) => row.id !== link.id));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not delete link.");
     } finally {
@@ -354,6 +388,25 @@ export function DiscountLinksPanel() {
                   ) : null}
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
+                  {link.url && link.active ? (
+                    <a
+                      href={`sms:&body=${encodeURIComponent(discountSmsBody(link))}`}
+                      onClick={() => {
+                        void navigator.clipboard
+                          .writeText(discountSmsBody(link))
+                          .catch(() => undefined);
+                      }}
+                      className="inline-flex h-8 items-center gap-1.5 rounded border px-2.5 text-[12px] font-bold no-underline"
+                      style={{
+                        borderColor: DASHBOARD.borderStrong,
+                        background: DASHBOARD.accentMutedBg,
+                        color: DASHBOARD.accentSoft,
+                      }}
+                    >
+                      <MessageSquare size={12} />
+                      Text
+                    </a>
+                  ) : null}
                   <button
                     type="button"
                     disabled={!link.url}

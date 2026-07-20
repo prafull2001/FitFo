@@ -10,7 +10,7 @@ interface HubMessageCoachBannerProps {
   coachName: string;
   /** When set, banner highlights an unread coach DM. */
   preview?: string | null;
-  /** Coach has an active livestream — banner becomes a join CTA. */
+  /** Coach has an active livestream — show LIVE pill only; never a join CTA here. */
   isLive?: boolean;
   onPress: () => void;
   themeMode?: ThemeMode;
@@ -27,18 +27,14 @@ export function HubMessageCoachBanner({
 }: HubMessageCoachBannerProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
-  const hasUnread = Boolean(preview?.trim()) && !isLive;
+  const hasUnread = Boolean(preview?.trim());
 
   return (
     <Pressable
-      accessibilityHint={
-        isLive
-          ? "Opens your coach's live stream"
-          : "Opens a direct chat with your coach"
-      }
+      accessibilityHint="Opens a direct chat with your coach"
       accessibilityLabel={
         isLive
-          ? `${coachName} is live. Tap to join.`
+          ? `${coachName} is live. Message coach.`
           : hasUnread
             ? `New message from ${coachName}`
             : `Message coach, ${coachName}`
@@ -55,12 +51,12 @@ export function HubMessageCoachBanner({
       <View
         style={[
           styles.iconWrap,
-          isLive ? styles.iconWrapLive : hasUnread ? styles.iconWrapUnread : null,
+          hasUnread ? styles.iconWrapUnread : null,
         ]}
       >
         <Ionicons
-          color={isLive || hasUnread ? "#fff" : theme.colors.textMuted}
-          name={isLive ? "videocam" : hasUnread ? "mail" : "chatbubble-outline"}
+          color={hasUnread ? "#fff" : theme.colors.textMuted}
+          name={hasUnread ? "mail" : "chatbubble-outline"}
           size={18}
         />
       </View>
@@ -69,11 +65,7 @@ export function HubMessageCoachBanner({
           {isLive ? "Live now" : hasUnread ? "New coach DM" : "Your coach"}
         </Text>
         <Text numberOfLines={1} style={styles.title} translate={false}>
-          {isLive
-            ? `Join ${coachName}`
-            : hasUnread
-              ? coachName
-              : `Message ${coachName}`}
+          {hasUnread ? coachName : `Message ${coachName}`}
         </Text>
         {hasUnread ? (
           <Text numberOfLines={2} style={styles.preview} translate={false}>
@@ -114,8 +106,7 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       backgroundColor: isDark ? "rgba(255, 111, 34, 0.12)" : "rgba(71, 88, 240, 0.08)",
     },
     bannerLive: {
-      borderColor: LIVE_RED,
-      backgroundColor: isDark ? "rgba(239, 68, 68, 0.14)" : "rgba(239, 68, 68, 0.08)",
+      borderColor: "rgba(239, 68, 68, 0.45)",
     },
     bannerPressed: {
       opacity: 0.9,
@@ -133,9 +124,6 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     iconWrapUnread: {
       backgroundColor: theme.colors.primary,
     },
-    iconWrapLive: {
-      backgroundColor: LIVE_RED,
-    },
     copy: {
       flex: 1,
       minWidth: 0,
@@ -151,6 +139,19 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     },
     eyebrowLive: {
       color: LIVE_RED,
+    },
+    title: {
+      color: isDark ? "#FFFFFF" : theme.colors.textPrimary,
+      fontSize: 16,
+      lineHeight: 20,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+    },
+    preview: {
+      color: theme.colors.textMuted,
+      fontSize: 13,
+      lineHeight: 18,
+      fontFamily: "Satoshi-Regular",
     },
     livePill: {
       flexDirection: "row",
@@ -174,21 +175,6 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       fontFamily: "Satoshi-Bold",
       fontWeight: "700",
       letterSpacing: 0.6,
-    },
-    title: {
-      color: isDark ? "#FFFFFF" : theme.colors.textPrimary,
-      fontSize: 16,
-      lineHeight: 20,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "600",
-      letterSpacing: -0.3,
-    },
-    preview: {
-      color: theme.colors.textSecondary,
-      fontSize: 13,
-      lineHeight: 17,
-      fontFamily: "Satoshi-Regular",
-      marginTop: 2,
     },
   });
 }

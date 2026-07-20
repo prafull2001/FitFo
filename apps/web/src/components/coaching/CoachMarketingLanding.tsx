@@ -18,6 +18,11 @@ import {
   instagramHandle,
   type SocialLinks,
 } from "@/app/[handle]/coachBrand";
+import { FitFoAppShowcase } from "@/components/site/FitFoAppShowcase";
+import {
+  landingDiscountLabel,
+  useLandingDiscount,
+} from "@/hooks/useLandingDiscount";
 import { SITE_LOGO_SRC } from "@/lib/siteUrls";
 
 const DISPLAY_FONT = "var(--font-clash), var(--font-sans), sans-serif";
@@ -72,13 +77,6 @@ const DOCS = [
   },
 ] as const;
 
-const APP_CAPS = [
-  "Your plan, ready after onboarding",
-  "Check-ins that take seconds",
-  "A room that answers back",
-  "Proof you can see",
-  "A real coach on your plan",
-] as const;
 
 const DEFAULT_FAQS = [
   {
@@ -211,88 +209,6 @@ function CtaButton({
   );
 }
 
-function AppShowcase() {
-  const [idx, setIdx] = useState(0);
-  const holdUntil = useRef(0);
-
-  useEffect(() => {
-    const reduced =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduced) return;
-    const id = window.setInterval(() => {
-      if (Date.now() < holdUntil.current || document.hidden) return;
-      setIdx((i) => (i + 1) % APP_CAPS.length);
-    }, 3500);
-    return () => window.clearInterval(id);
-  }, []);
-
-  return (
-    <div className="mx-auto mt-10 flex max-w-[360px] flex-col items-center">
-      <div
-        className="relative w-[min(280px,78vw)] overflow-hidden rounded-[36px] border border-white/15 bg-[#0a090b] p-3 shadow-[0_40px_80px_-40px_rgba(0,0,0,.9)]"
-        aria-hidden
-      >
-        <div className="mx-auto mb-2 h-1 w-16 rounded-full bg-white/15" />
-        <div className="relative flex aspect-[9/16] flex-col justify-between overflow-hidden rounded-[26px] bg-[#121014] p-4">
-          <div>
-            <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#71717a]">
-              Inside FitFo
-            </div>
-            <div
-              className="mt-1 text-[20px] font-bold text-white"
-              style={{ fontFamily: DISPLAY_FONT }}
-            >
-              {APP_CAPS[idx]}
-            </div>
-          </div>
-          <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-3">
-            <div className="text-[10px] uppercase tracking-[0.12em] text-[#71717a]">
-              Today&apos;s session
-            </div>
-            <div className="mt-1 text-[15px] font-bold text-[#f5f5f4]">
-              Upper strength
-            </div>
-            <div className="mt-3 space-y-2 text-[13px] text-[#d4d4d8]">
-              <div className="flex justify-between">
-                <b>Bench press</b>
-                <span>4 × 6</span>
-              </div>
-              <div className="flex justify-between">
-                <b>Row</b>
-                <span>3 × 8</span>
-              </div>
-              <div className="flex justify-between">
-                <b>Overhead press</b>
-                <span>3 × 8</span>
-              </div>
-            </div>
-            <div className="mt-3 rounded-xl bg-[#ff5a14] py-2.5 text-center text-[13px] font-semibold text-white">
-              Start session
-            </div>
-          </div>
-        </div>
-      </div>
-      <div className="mt-4 flex gap-2" aria-label="App screens">
-        {APP_CAPS.map((cap, i) => (
-          <button
-            key={cap}
-            type="button"
-            aria-label={cap}
-            onClick={() => {
-              holdUntil.current = Date.now() + 10000;
-              setIdx(i);
-            }}
-            className={`h-2 w-2 rounded-full transition ${
-              i === idx ? "bg-[#ff6a2c]" : "bg-white/20 hover:bg-white/35"
-            }`}
-          />
-        ))}
-      </div>
-    </div>
-  );
-}
-
 /**
  * Full-page marketing landing matching the Jacob & Nuno presale structure,
  * wired to a single coach’s storefront checkout (PresaleReserveCheckout).
@@ -325,7 +241,28 @@ export function CoachMarketingLanding({
     (handle.toLowerCase() === "gabeoreki" ? "/assets/team/gabe.jpg" : null);
   const vslSrc = (vslVideoUrl || "").trim();
   const vslPosterSrc = (vslPoster || photo || "").trim();
-  const priceLabel = formatMoney(priceCents, currency);
+  const landingDiscount = useLandingDiscount(handle, priceCents);
+  const isIntroWeek = Boolean(landingDiscount?.isIntroWeek);
+  const fullMonthlyLabel = formatMoney(priceCents, currency);
+  // Percent-off: CTAs show the discounted monthly rate. Intro-week: CTAs show
+  // the coach-set intro price today, with full monthly as the "then" rate.
+  const monthlyLabel =
+    landingDiscount &&
+    !isIntroWeek &&
+    landingDiscount.discountedPriceCents > 0
+      ? formatMoney(landingDiscount.discountedPriceCents, currency)
+      : fullMonthlyLabel;
+  const todayLabel =
+    isIntroWeek && landingDiscount?.intro_price_cents != null
+      ? formatMoney(landingDiscount.intro_price_cents, currency)
+      : monthlyLabel;
+  const ctaPriceLabel = todayLabel;
+  const discountBadge = landingDiscount
+    ? landingDiscountLabel(landingDiscount)
+    : null;
+  const thenLine = isIntroWeek
+    ? `Then ${fullMonthlyLabel}/mo. Cancel anytime.`
+    : `Then ${monthlyLabel}/mo. Cancel anytime.`;
   const igUrl =
     socialLinks?.instagram_url?.trim() ||
     (handle.trim() ? `https://instagram.com/${handle.replace(/^@/, "")}` : null);
@@ -381,7 +318,7 @@ export function CoachMarketingLanding({
             </span>
           </Link>
           <CtaButton onClick={openModal} size="sm">
-            Join now · {priceLabel}
+            Join now · {ctaPriceLabel}
           </CtaButton>
         </div>
       </header>
@@ -398,12 +335,17 @@ export function CoachMarketingLanding({
         <div className="relative mx-auto grid max-w-[1100px] gap-10 px-5 pb-16 pt-10 sm:px-8 lg:grid-cols-[1.05fr_0.95fr] lg:items-center lg:gap-14 lg:pt-16">
           <div>
             <Eyebrow>Coached by {coachName}, not by an app</Eyebrow>
+            {discountBadge ? (
+              <p className="mt-3 inline-flex rounded-full border border-[#ff6a2c]/40 bg-[#ff5a14]/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">
+                {landingDiscount?.code} · {discountBadge}
+              </p>
+            ) : null}
             <h1
               className="mt-4 text-[clamp(2rem,4.6vw,3.4rem)] font-bold leading-[1.08] tracking-[-0.03em]"
               style={{ fontFamily: DISPLAY_FONT }}
             >
               A coach on your plan every week,{" "}
-              <em className="not-italic text-[#ff6a2c]">for {priceLabel}</em> to start.
+              <em className="not-italic text-[#ff6a2c]">for {ctaPriceLabel}</em> to start.
             </h1>
             <p className="mt-4 max-w-[520px] text-[15.5px] leading-relaxed text-[#a1a1aa]">
               {heroLine}
@@ -421,9 +363,9 @@ export function CoachMarketingLanding({
               </div>
             ) : null}
             <div className="mt-7 flex flex-col items-start gap-2.5">
-              <CtaButton onClick={openModal}>Join now · {priceLabel} →</CtaButton>
+              <CtaButton onClick={openModal}>Join now · {ctaPriceLabel} →</CtaButton>
               <p className="text-[13px] text-[#71717a]">
-                Then {priceLabel}/mo. Cancel anytime.
+                {thenLine}
               </p>
             </div>
             {igHandle && igUrl ? (
@@ -523,7 +465,9 @@ export function CoachMarketingLanding({
                 <p className="mt-1 text-[13px] font-semibold text-[#ff8a4c]">{igHandle}</p>
               ) : null}
               <p className="mt-1 text-[13px] text-[#d4d4d8]">
-                Join now · {priceLabel}/mo
+                {isIntroWeek
+                  ? `Join now · ${ctaPriceLabel} first week`
+                  : `Join now · ${ctaPriceLabel}/mo`}
               </p>
             </div>
           </div>
@@ -574,7 +518,7 @@ export function CoachMarketingLanding({
               Train, check in, talk to real people, and hear from your coach — all in FitFo.
             </p>
           </Reveal>
-          <AppShowcase />
+          <FitFoAppShowcase className="mt-10" />
         </div>
       </section>
 
@@ -600,8 +544,8 @@ export function CoachMarketingLanding({
             ))}
           </div>
           <div className="mt-12 flex flex-col items-center gap-2">
-            <CtaButton onClick={openModal}>Join now · {priceLabel} →</CtaButton>
-            <p className="text-[13px] text-[#71717a]">Then {priceLabel}/mo. Cancel anytime.</p>
+            <CtaButton onClick={openModal}>Join now · {ctaPriceLabel} →</CtaButton>
+            <p className="text-[13px] text-[#71717a]">{thenLine}</p>
           </div>
         </div>
       </section>
@@ -719,11 +663,29 @@ export function CoachMarketingLanding({
                 className="text-[clamp(2.4rem,6vw,3.2rem)] font-bold tracking-[-0.03em]"
                 style={{ fontFamily: DISPLAY_FONT }}
               >
-                {priceLabel}
-                <span className="text-[1.1rem] font-semibold text-[#a1a1aa]">/mo</span>
+                {isIntroWeek ? (
+                  <>
+                    {ctaPriceLabel}
+                    <span className="block text-[1.1rem] font-semibold text-[#a1a1aa]">
+                      first week · then {fullMonthlyLabel}/mo
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    {landingDiscount && monthlyLabel !== fullMonthlyLabel ? (
+                      <span className="mr-2 text-[1.25rem] font-semibold text-[#71717a] line-through">
+                        {fullMonthlyLabel}
+                      </span>
+                    ) : null}
+                    {monthlyLabel}
+                    <span className="text-[1.1rem] font-semibold text-[#a1a1aa]">/mo</span>
+                  </>
+                )}
               </div>
               <div className="mt-2 inline-flex rounded-full border border-[#ff6a2c]/40 bg-[#ff5a14]/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.14em] text-[#ff8a4c]">
-                Charged today
+                {discountBadge
+                  ? `${landingDiscount?.code} · ${discountBadge}`
+                  : "Charged today"}
               </div>
               <ul className="mt-6 space-y-3">
                 {[
@@ -743,10 +705,10 @@ export function CoachMarketingLanding({
                 ))}
               </ul>
               <CtaButton onClick={openModal} className="mt-7 w-full">
-                Join now · {priceLabel} →
+                Join now · {ctaPriceLabel} →
               </CtaButton>
               <p className="mt-3 text-center text-[13px] text-[#71717a]">
-                Then {priceLabel}/mo. Cancel anytime.
+                {thenLine}
               </p>
             </div>
           </Reveal>
@@ -768,7 +730,7 @@ export function CoachMarketingLanding({
               payment clears.
             </p>
             <CtaButton onClick={openModal} className="mt-7 w-full max-w-[360px]">
-              Join now · {priceLabel} →
+              Join now · {ctaPriceLabel} →
             </CtaButton>
           </div>
 
@@ -818,11 +780,13 @@ export function CoachMarketingLanding({
       >
         <div className="mx-auto flex max-w-[640px] items-center justify-between gap-3">
           <span className="hidden text-[13px] text-[#a1a1aa] sm:block">
-            <b className="text-[#f5f5f4]">{priceLabel} today.</b> Then {priceLabel}/mo, cancel
-            anytime.
+            <b className="text-[#f5f5f4]">{ctaPriceLabel} today.</b>{" "}
+            {isIntroWeek
+              ? `Then ${fullMonthlyLabel}/mo, cancel anytime.`
+              : `Then ${monthlyLabel}/mo, cancel anytime.`}
           </span>
           <CtaButton onClick={openModal} size="sm" className="w-full sm:w-auto">
-            Join now · {priceLabel}
+            Join now · {ctaPriceLabel}
           </CtaButton>
         </div>
       </div>
@@ -855,8 +819,11 @@ export function CoachMarketingLanding({
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-[#a1a1aa]">
               You&apos;ll pay{" "}
-              <strong className="text-[#e7e5e4]">{priceLabel} today</strong>. Then{" "}
-              {priceLabel}/mo · cancel anytime.
+              <strong className="text-[#e7e5e4]">{ctaPriceLabel} today</strong>
+              {discountBadge ? (
+                <span className="text-[#ff8a4c]"> ({discountBadge})</span>
+              ) : null}
+              . Then {isIntroWeek ? fullMonthlyLabel : monthlyLabel}/mo · cancel anytime.
             </p>
             <div className="mt-6">
               <PresaleReserveCheckout

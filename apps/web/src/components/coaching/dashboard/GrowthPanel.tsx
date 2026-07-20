@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { CreditCard, MessageSquare } from "lucide-react";
 
 import type {
   CohortLead,
   CohortOverview,
+  CoachDiscountLink,
   PresaleCardRepairLink,
 } from "@/lib/coachingApi";
 import {
@@ -13,7 +14,11 @@ import {
   trackCoachPresaleChargeFailed,
   trackCoachPresaleChargeStarted,
 } from "@/lib/analytics";
-import { chargePresaleLaunch, CoachingApiError } from "@/lib/coachingApi";
+import {
+  chargePresaleLaunch,
+  CoachingApiError,
+  listDiscountLinks,
+} from "@/lib/coachingApi";
 import {
   canLaunchSms,
   launchSmsHref,
@@ -39,18 +44,62 @@ function storefrontBuyUrl(handle: string | null | undefined): string {
   return clean ? `${origin}/${clean}` : origin;
 }
 
-/** Prefill SMS — card didn't save; buy/re-save link for Growth outreach. */
+/** Prefer $ first-week / WEEK1, else any active discount URL. */
+function preferredDiscountUrl(links: readonly CoachDiscountLink[]): string | null {
+  const active = links.filter((l) => l.active && (l.url || "").trim());
+  if (active.length === 0) return null;
+  const intro = active.find((l) => (l.intro_price_cents ?? 0) >= 100);
+  if (intro?.url?.trim()) return intro.url.trim();
+  const week1 = active.find((l) => l.code.toUpperCase() === "WEEK1");
+  if (week1?.url?.trim()) return week1.url.trim();
+  return active[0]?.url?.trim() || null;
+}
+
+/**
+ * Prefill SMS for Growth Text.
+ * - Webinar signup → join CTA with week-1 / discount URL (never "card didn't go down")
+ * - Card repair link → "card didn't go down" + repair URL
+ * - Else active week-1 / discount link → convert copy + discount URL
+ * - Else bare storefront
+ */
 function buyNowSmsBody(
   name: string | null | undefined,
   coachName: string,
   handle: string | null | undefined,
-  repairUrl?: string | null,
+  opts?: {
+    repairUrl?: string | null;
+    discountUrl?: string | null;
+    webinarSignup?: boolean;
+  },
 ): string {
   const first = firstName(name).toLowerCase() || "there";
   const label = coachName.trim() || "my";
-  const url = (repairUrl || "").trim() || storefrontBuyUrl(handle);
+  const discount = (opts?.discountUrl || "").trim();
+  const storefront = storefrontBuyUrl(handle);
+  const joinUrl = discount || storefront;
+
+  if (opts?.webinarSignup) {
+    return (
+      `hey ${first},\n\n` +
+      `join ${label}'s community on FitFo:\n\n` +
+      `${joinUrl}\n\n` +
+      (discount ? "only 1 dollar" : "tap here to lock your spot")
+    );
+  }
+
+  const repair = (opts?.repairUrl || "").trim();
+  if (repair) {
+    return (
+      `hey ${first}, your card didn't go down for ${label}'s coaching. tap here to lock your spot now:\n\n${repair}`
+    );
+  }
+  if (discount) {
+    return (
+      `hey ${first}, lock your spot in ${label}'s coaching — first week special. tap here:\n\n${joinUrl}`
+    );
+  }
   return (
-    `hey ${first}, your card didn't go down for ${label}'s coaching. tap here to lock your spot now:\n\n${url}`
+    `hey ${first}, your card didn't go down for ${label}'s coaching. tap here to lock your spot now:\n\n${storefront}`
   );
 }
 
@@ -292,9 +341,28 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
   const [chargeError, setChargeError] = useState<string | null>(null);
   const [chargeNote, setChargeNote] = useState<string | null>(null);
   const [cardLinks, setCardLinks] = useState<PresaleCardRepairLink[]>([]);
+  const [discountLinks, setDiscountLinks] = useState<CoachDiscountLink[]>([]);
 
   const coachId = typeof coach.id === "string" ? coach.id : null;
   const anyChargeBusy = chargeBusy || chargingLeadId != null;
+  const discountUrl = useMemo(
+    () => preferredDiscountUrl(discountLinks),
+    [discountLinks],
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    void listDiscountLinks()
+      .then((res) => {
+        if (!cancelled) setDiscountLinks(res.items ?? []);
+      })
+      .catch(() => {
+        if (!cancelled) setDiscountLinks([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [coachId]);
 
   const handleChargeOne = useCallback(
     async (lead: CohortLead) => {
@@ -531,7 +599,9 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
             {cardLinks.map((link) => {
               const label =
                 link.phone?.trim() || link.email?.trim() || link.entitlement_id || "Buyer";
-              const repairBody = buyNowSmsBody(null, coachName, coachHandle, link.url);
+              const repairBody = buyNowSmsBody(null, coachName, coachHandle, {
+                repairUrl: link.url,
+              });
               const sms = canLaunchSms(link.phone)
                 ? launchSmsHref(link.phone, null, repairBody)
                 : null;
@@ -658,7 +728,9 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
         ) : null}
       </div>
 
-      <DiscountLinksPanel />
+      <DiscountLinksPanel
+        onLinksChange={(items) => setDiscountLinks(items)}
+      />
 
       <div className="overflow-hidden rounded-xl border" style={{ borderColor: DASHBOARD.border, background: DASHBOARD.cardAlt }}>
         <div className="min-w-[720px] overflow-x-auto">
@@ -689,7 +761,11 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
                   l.phone &&
                   l.phone.replace(/\D/g, "").endsWith(phone.replace(/\D/g, "").slice(-10)),
               )?.url ?? null;
-            const smsBody = buyNowSmsBody(lead.name, coachName, coachHandle, repairUrl);
+            const smsBody = buyNowSmsBody(lead.name, coachName, coachHandle, {
+              repairUrl: lead.kind === "live_rsvp" ? null : repairUrl,
+              discountUrl,
+              webinarSignup: lead.kind === "live_rsvp",
+            });
             const sms = canLaunchSms(phone) ? launchSmsHref(phone, lead.name, smsBody) : null;
             const quizSummary = formatPresaleAudienceQuizSummary(lead.audience_quiz);
             const quizGoal = lead.audience_quiz?.goal

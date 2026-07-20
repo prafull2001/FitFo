@@ -142,7 +142,6 @@ export function CoachingTabScreen({
   const hubHeaderLayout = useHubHeaderLayout();
   const { catalog: coachingCoaches } = useCoachingCoaches();
   const [hubImmersive, setHubImmersive] = useState(false);
-  const [localPendingOpenLive, setLocalPendingOpenLive] = useState(false);
   const [cardioTimer, setCardioTimer] = useState<{
     session: CoachingProgramCardioSession;
     weekNumber: number;
@@ -331,18 +330,6 @@ export function CoachingTabScreen({
     ? userDisplayName.trim().split(/\s+/)[0]
     : null;
 
-  const openLivePending = pendingOpenLive || localPendingOpenLive;
-
-  const joinCoachLive = useCallback(() => {
-    setLocalPendingOpenLive(true);
-    onSectionChange("coach");
-  }, [onSectionChange]);
-
-  const handlePendingOpenLiveHandled = useCallback(() => {
-    setLocalPendingOpenLive(false);
-    onPendingOpenLiveHandled?.();
-  }, [onPendingOpenLiveHandled]);
-
   const renderToday = () => {
     return (
       <TodayScreen
@@ -361,7 +348,6 @@ export function CoachingTabScreen({
         onStartCardio={(session, weekNumber) => setCardioTimer({ session, weekNumber })}
         onOpenPlan={() => onSectionChange("plan")}
         onOpenCoach={() => onSectionChange("coach")}
-        onJoinLive={joinCoachLive}
         onOpenNutrition={() => onSectionChange("fuel")}
       />
     );
@@ -437,8 +423,8 @@ export function CoachingTabScreen({
         onProfileEmailSaved={onProfileEmailSaved}
         pendingChat={pendingCoachingChat}
         onPendingChatHandled={onPendingCoachingChatHandled}
-        pendingOpenLive={openLivePending}
-        onPendingOpenLiveHandled={handlePendingOpenLiveHandled}
+        pendingOpenLive={pendingOpenLive}
+        onPendingOpenLiveHandled={onPendingOpenLiveHandled}
         onSaveUsername={onSaveUsername}
         username={username}
         usernameChangedAt={usernameChangedAt}

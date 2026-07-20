@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 
+import { FitFoAppShowcase } from "@/components/site/FitFoAppShowcase";
 import { Reveal } from "@/components/site/Reveal";
 import { LandingNav } from "@/components/site/landing/LandingNav";
 import { SiteFullLogo } from "@/components/site/SiteFullLogo";
@@ -177,6 +178,27 @@ function LandingCreatorBoard() {
   );
 }
 
+function LandingApp() {
+  return (
+    <section
+      id="app"
+      className={`${SHELL} scroll-mt-20 border-t border-white/8 py-14 text-center sm:py-[100px]`}
+    >
+      <div className="mb-4 text-xs font-bold uppercase tracking-[0.18em] text-[#ff5a1f]">
+        Inside the app
+      </div>
+      <h2 className="text-balance text-[clamp(1.75rem,4vw,2.75rem)] font-bold leading-[1.1] tracking-[-0.02em]">
+        This is what training in FitFo looks like.
+      </h2>
+      <p className="mx-auto mb-10 mt-3.5 max-w-[480px] text-[15.5px] text-[#a39b94]">
+        Hub, plan, workouts, coach chat, check-ins, community, and nutrition —
+        all in one place.
+      </p>
+      <FitFoAppShowcase tone="landing" />
+    </section>
+  );
+}
+
 function LandingTagline() {
   return (
     <section className="border-t border-white/8 px-4 py-16 text-center sm:px-6 sm:py-[100px] md:px-8">
@@ -335,6 +357,7 @@ export function LandingPageContent() {
         <div aria-hidden className="h-14 sm:h-[72px]" />
         <LandingHero />
         <LandingCreatorBoard />
+        <LandingApp />
         <LandingTagline />
         <LandingFooter />
       </main>

@@ -767,6 +767,45 @@ const COACHING_LOG_REMINDER_TITLES = [
   "Check in for today.",
 ];
 
+function localDayKey(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+/** True when any completed_at falls on the device's local calendar day. */
+export function hasCompletedWorkoutOnLocalDay(
+  records: readonly { completed_at?: string | null }[],
+  now: Date = new Date(),
+): boolean {
+  const today = localDayKey(now);
+  for (const row of records) {
+    const raw = row.completed_at;
+    if (!raw) continue;
+    const at = new Date(raw);
+    if (Number.isNaN(at.getTime())) continue;
+    if (localDayKey(at) === today) return true;
+  }
+  return false;
+}
+
+/**
+ * Next local 6pm fire for the coaching log reminder.
+ * Skips today when the athlete already trained, or when today's slot has passed.
+ */
+export function nextCoachingLogReminderFireAt(
+  trainedToday: boolean,
+  now: Date = new Date(),
+): Date {
+  const fire = new Date(now);
+  fire.setHours(COACHING_LOG_REMINDER_HOUR_24H, 0, 0, 0);
+  if (trainedToday || now.getTime() >= fire.getTime()) {
+    fire.setDate(fire.getDate() + 1);
+  }
+  return fire;
+}
+
 function buildCoachingLogReminderCopy(coachName: string | null): {
   title: string;
   body: string;
@@ -825,14 +864,54 @@ export async function cancelCoachingLogReminder(): Promise<void> {
 // can't both pass the "nothing pending" check and schedule duplicates.
 let coachingLogReminderSyncChain: Promise<void> = Promise.resolve();
 
+function coachingLogReminderTriggerDayKey(
+  trigger: Notifications.NotificationRequest["trigger"],
+): string | null {
+  if (!trigger || typeof trigger !== "object") return null;
+  const t = trigger as {
+    type?: string;
+    value?: number | Date;
+    date?: number | Date;
+  };
+  const raw =
+    "value" in t && t.value != null
+      ? t.value
+      : "date" in t && t.date != null
+        ? t.date
+        : null;
+  if (raw instanceof Date) {
+    return Number.isNaN(raw.getTime()) ? null : localDayKey(raw);
+  }
+  if (typeof raw === "number") {
+    // Expo may return seconds or ms depending on platform/version.
+    const ms = raw < 1e12 ? raw * 1000 : raw;
+    const at = new Date(ms);
+    return Number.isNaN(at.getTime()) ? null : localDayKey(at);
+  }
+  return null;
+}
+
+function isDailyCoachingLogReminderTrigger(
+  trigger: Notifications.NotificationRequest["trigger"],
+): boolean {
+  if (!trigger || typeof trigger !== "object") return false;
+  const t = trigger as { type?: string; hour?: number; repeats?: boolean };
+  const type = String(t.type ?? "").toLowerCase();
+  return type === "daily" || type === String(Notifications.SchedulableTriggerInputTypes.DAILY).toLowerCase();
+}
+
 /**
- * Keeps one repeating daily reminder scheduled for linked coaching clients.
- * No-op (and cancels) when the client isn't linked. Never prompts mid-session:
- * if alerts aren't already granted we silently skip so we don't nag.
+ * Keeps one coaching log reminder scheduled for linked clients.
+ * - Not trained today → repeating daily at local 6pm.
+ * - Already trained today → cancel today's daily and queue a one-shot for tomorrow 6pm
+ *   so the evening nudge never fires after a logged workout.
+ * No-op (and cancels) when not linked. Never prompts mid-session.
  */
 export async function syncCoachingLogReminder(args: {
   linked: boolean;
   coachName?: string | null;
+  /** When true, today's 6pm slot is skipped (athlete already trained). */
+  trainedToday?: boolean;
 }): Promise<void> {
   const run = async () => {
     try {
@@ -849,18 +928,45 @@ export async function syncCoachingLogReminder(args: {
 
       await ensureReminderNotificationChannel();
 
+      const trainedToday = Boolean(args.trainedToday);
       const pending = await Notifications.getAllScheduledNotificationsAsync();
       const existing = pending.filter(isCoachingLogReminderNotification);
 
-      // Exactly one reminder already pending → leave it; daily triggers repeat.
-      // More than one means an older race left orphans — fall through and reset.
-      if (existing.length === 1) {
-        return;
+      if (!trainedToday) {
+        // Daily repeat is correct while they still need to log today.
+        if (existing.length === 1 && isDailyCoachingLogReminderTrigger(existing[0]?.trigger)) {
+          return;
+        }
+      } else {
+        const tomorrowKey = localDayKey(nextCoachingLogReminderFireAt(true));
+        if (
+          existing.length === 1 &&
+          coachingLogReminderTriggerDayKey(existing[0]?.trigger) === tomorrowKey
+        ) {
+          return;
+        }
       }
 
       await cancelCoachingLogReminder();
 
       const copy = buildCoachingLogReminderCopy(args.coachName ?? null);
+      if (trainedToday) {
+        await Notifications.scheduleNotificationAsync({
+          identifier: COACHING_LOG_REMINDER_IDENTIFIER,
+          content: {
+            title: copy.title,
+            body: copy.body,
+            sound: "default",
+            data: { kind: COACHING_LOG_REMINDER_NOTIFICATION_KIND },
+          },
+          trigger: {
+            type: Notifications.SchedulableTriggerInputTypes.DATE,
+            date: nextCoachingLogReminderFireAt(true),
+          },
+        });
+        return;
+      }
+
       await Notifications.scheduleNotificationAsync({
         identifier: COACHING_LOG_REMINDER_IDENTIFIER,
         content: {

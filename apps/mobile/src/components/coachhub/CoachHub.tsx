@@ -564,9 +564,6 @@ export function CoachHub({
             onViewCoachProfile ? () => onViewCoachProfile(active.coach) : undefined
           }
           onMessagePress={() => openDirectChat()}
-          onLivePress={
-            isLiveNow ? () => setView({ name: "live" }) : undefined
-          }
         />
 
         {multiple ? (

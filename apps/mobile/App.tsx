@@ -445,6 +445,7 @@ import {
   schedulePostWorkoutRecoveryReminders,
   scheduleWorkoutReminder,
   setAutoNotifyImportsPreference,
+  hasCompletedWorkoutOnLocalDay,
   syncCoachingLogReminder,
   syncExpoPushTokenWithBackend,
   syncGymScheduleNudgeIfNeeded,
@@ -1399,6 +1400,8 @@ export default function App() {
   const [completedWorkouts, setCompletedWorkouts] = useState<CompletedWorkoutRecord[]>(
     [],
   );
+  const completedWorkoutsRef = useRef<CompletedWorkoutRecord[]>([]);
+  completedWorkoutsRef.current = completedWorkouts;
   const [completedWorkoutsLoading, setCompletedWorkoutsLoading] = useState(false);
   const [completedWorkoutsLoaded, setCompletedWorkoutsLoaded] = useState(false);
   const [completedWorkoutsError, setCompletedWorkoutsError] = useState<string | null>(
@@ -3086,12 +3089,6 @@ export default function App() {
     if (!hubMessageCoach) {
       return;
     }
-    if (hubMessageCoach.isLive) {
-      setActiveTab("coaching");
-      setCoachingSection("coach");
-      setPendingOpenLive(true);
-      return;
-    }
     openCoachChatThread({
       coachId: hubMessageCoach.coachId,
       kind: "direct",
@@ -3635,11 +3632,15 @@ export default function App() {
       if (userId) {
         await writeCachedCoachingMe(userId, me);
       }
-      // Client-side accountability loop: keep a daily "log your workout"
-      // reminder scheduled while linked to a coach (cancels when not).
+      // Client-side accountability loop: keep a "log your workout" reminder
+      // while linked (cancels when not). Skips today if they already trained.
       void syncCoachingLogReminder({
         linked: Boolean(me?.linked),
         coachName: me?.coach?.name ?? me?.coach?.brand_name ?? null,
+        trainedToday: hasCompletedWorkoutOnLocalDay([
+          ...completedWorkoutsRef.current,
+          ...(me?.recent_sessions ?? []),
+        ]),
       });
     } catch (error) {
       setCoachingError(
@@ -3656,6 +3657,26 @@ export default function App() {
       void loadCoachingMe(accessToken);
     }
   }, [accessToken, loadCoachingMe]);
+
+  // History can load after coaching/me — re-sync so a logged workout today
+  // cancels the evening "Don't break the chain" nudge.
+  useEffect(() => {
+    if (!coachingMe?.linked) return;
+    void syncCoachingLogReminder({
+      linked: true,
+      coachName: coachingMe.coach?.name ?? coachingMe.coach?.brand_name ?? null,
+      trainedToday: hasCompletedWorkoutOnLocalDay([
+        ...completedWorkouts,
+        ...(coachingMe.recent_sessions ?? []),
+      ]),
+    });
+  }, [
+    coachingMe?.linked,
+    coachingMe?.coach?.name,
+    coachingMe?.coach?.brand_name,
+    coachingMe?.recent_sessions,
+    completedWorkouts,
+  ]);
 
   // After redeem, hold the Pro unlock celebration until we know whether
   // mandatory intake will cover the screen — stacking both modals leaves a
@@ -7402,6 +7423,17 @@ export default function App() {
           durationSec,
           requestPermission: true,
         });
+        // Push the evening "log it" nudge to tomorrow now that they trained.
+        if (coachingMeRef.current?.linked) {
+          void syncCoachingLogReminder({
+            linked: true,
+            coachName:
+              coachingMeRef.current.coach?.name ??
+              coachingMeRef.current.coach?.brand_name ??
+              null,
+            trainedToday: true,
+          });
+        }
         refreshLeaderboardAfterWorkout(accessToken);
 
         const coachingCtx = session.coachingContext;

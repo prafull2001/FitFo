@@ -26,6 +26,7 @@ import {
   trackEmailPhoneCaptured,
   trackLandingPageOpened,
 } from "@/lib/analytics";
+import { FitFoAppShowcase } from "@/components/site/FitFoAppShowcase";
 import { OPEN_APP_WEB_PATH, SITE_LOGO_SRC, buildRedeemAppUrl } from "@/lib/siteUrls";
 
 const DISPLAY_FONT = "var(--font-clash), var(--font-sans), sans-serif";
@@ -168,14 +169,6 @@ const FAQS = [
     q: "What happens after I pay?",
     a: "You get an access code by email. Download FitFo, create your account, enter the code, and coaching starts.",
   },
-] as const;
-
-const APP_CAPS = [
-  "Your plan, ready after onboarding",
-  "Check-ins that take seconds",
-  "A room that answers back",
-  "Proof you can see",
-  "Coaches on your plan",
 ] as const;
 
 type Country = { code: string; name: string; dial: string; flag: string };
@@ -475,182 +468,6 @@ function CtaButton({
   );
 }
 
-function AppShowcase() {
-  const [idx, setIdx] = useState(0);
-  const holdUntil = useRef(0);
-
-  useEffect(() => {
-    const reduced =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduced) return;
-    const id = window.setInterval(() => {
-      if (Date.now() < holdUntil.current || document.hidden) return;
-      setIdx((i) => (i + 1) % APP_CAPS.length);
-    }, 3500);
-    return () => window.clearInterval(id);
-  }, []);
-
-  const go = (i: number) => {
-    holdUntil.current = Date.now() + 10000;
-    setIdx(i);
-  };
-
-  return (
-    <div className="mx-auto mt-10 flex max-w-[360px] flex-col items-center">
-      <div
-        className="relative w-[min(280px,78vw)] overflow-hidden rounded-[36px] border border-white/15 bg-[#0a090b] p-3 shadow-[0_40px_80px_-40px_rgba(0,0,0,.9)]"
-        aria-hidden
-      >
-        <div className="mx-auto mb-2 h-1 w-16 rounded-full bg-white/15" />
-        <div className="relative aspect-[9/16] overflow-hidden rounded-[26px] bg-[#121014]">
-          {[0, 1, 2, 3, 4].map((i) => (
-            <div
-              key={i}
-              className={`absolute inset-0 flex flex-col gap-3 p-4 transition-opacity duration-500 ${
-                i === idx ? "opacity-100" : "pointer-events-none opacity-0"
-              }`}
-            >
-              {i === 0 ? (
-                <>
-                  <div>
-                    <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#71717a]">
-                      Tue · Week 2
-                    </div>
-                    <div className="mt-1 text-[20px] font-bold text-white" style={{ fontFamily: DISPLAY_FONT }}>
-                      Morning.
-                    </div>
-                  </div>
-                  <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-3">
-                    <div className="text-[10px] uppercase tracking-[0.12em] text-[#71717a]">
-                      Today&apos;s session
-                    </div>
-                    <div className="mt-1 text-[15px] font-bold text-[#f5f5f4]">
-                      Legs and Posterior Chain
-                    </div>
-                    <div className="mt-3 space-y-2 text-[13px] text-[#d4d4d8]">
-                      <div className="flex justify-between"><b>Back squat</b><span>4 × 6</span></div>
-                      <div className="flex justify-between"><b>RDL</b><span>3 × 8</span></div>
-                      <div className="flex justify-between"><b>Walking lunge</b><span>3 × 12</span></div>
-                    </div>
-                    <div className="mt-3 rounded-xl bg-[#ff5a14] py-2.5 text-center text-[13px] font-semibold text-white">
-                      Start session
-                    </div>
-                  </div>
-                </>
-              ) : null}
-              {i === 1 ? (
-                <>
-                  <div>
-                    <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#71717a]">Day 9</div>
-                    <div className="mt-1 text-[20px] font-bold text-white" style={{ fontFamily: DISPLAY_FONT }}>
-                      Morning check-in
-                    </div>
-                  </div>
-                  <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-3 space-y-3 text-[13px]">
-                    {["Sleep", "Energy", "Mood", "Soreness"].map((lab) => (
-                      <div key={lab} className="flex items-center justify-between text-[#d4d4d8]">
-                        <b>{lab}</b>
-                        <span className="flex gap-1">
-                          {[1, 2, 3, 4, 5].map((n) => (
-                            <i
-                              key={n}
-                              className={`inline-block h-2 w-2 rounded-full ${
-                                n <= (lab === "Soreness" ? 2 : 4) ? "bg-[#ff6a2c]" : "bg-white/15"
-                              }`}
-                            />
-                          ))}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </>
-              ) : null}
-              {i === 2 ? (
-                <>
-                  <div>
-                    <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#71717a]">The Room</div>
-                    <div className="mt-1 text-[20px] font-bold text-white" style={{ fontFamily: DISPLAY_FONT }}>
-                      Today in the room
-                    </div>
-                  </div>
-                  <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-3">
-                    <span className="rounded-full bg-[#ff5a14]/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#ff8a4c]">
-                      Pinned
-                    </span>
-                    <div className="mt-2 text-[13px] font-bold text-[#f5f5f4]">JN Coaching Team</div>
-                    <p className="mt-1 text-[12.5px] leading-relaxed text-[#a1a1aa]">
-                      Introduce yourself. Name, goal, and the thing that finally made you start.
-                    </p>
-                  </div>
-                </>
-              ) : null}
-              {i === 3 ? (
-                <>
-                  <div>
-                    <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#71717a]">Progress</div>
-                    <div className="mt-1 text-[20px] font-bold text-white" style={{ fontFamily: DISPLAY_FONT }}>
-                      12 weeks in
-                    </div>
-                  </div>
-                  <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-3">
-                    <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
-                      Down 9.2 lb
-                    </span>
-                    <svg viewBox="0 0 220 40" className="mt-3 h-10 w-full" preserveAspectRatio="none">
-                      <polyline
-                        points="0,32 22,29 44,30 66,24 88,25 110,19 132,17 154,14 176,13 198,10 220,7"
-                        fill="none"
-                        stroke="#ff6a2c"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                    </svg>
-                  </div>
-                </>
-              ) : null}
-              {i === 4 ? (
-                <>
-                  <div>
-                    <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#71717a]">Coach review</div>
-                    <div className="mt-1 text-[20px] font-bold text-white" style={{ fontFamily: DISPLAY_FONT }}>
-                      Your coaches signed off
-                    </div>
-                  </div>
-                  <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-3">
-                    <span className="rounded-full bg-[#ff5a14]/20 px-2 py-0.5 text-[10px] font-bold text-[#ff8a4c]">
-                      Approved
-                    </span>
-                    <div className="mt-2 text-[15px] font-bold text-[#f5f5f4]">Block 2 · Weeks 3 to 6</div>
-                    <p className="mt-1 text-[12.5px] leading-relaxed text-[#a1a1aa]">
-                      Volume nudged up on lower days. Pull day stays put until your shoulder calms down.
-                    </p>
-                  </div>
-                </>
-              ) : null}
-            </div>
-          ))}
-        </div>
-      </div>
-      <p className="mt-5 text-center text-[14px] font-medium text-[#d4d4d8]">{APP_CAPS[idx]}</p>
-      <div className="mt-3 flex gap-2" aria-label="App screens">
-        {APP_CAPS.map((cap, i) => (
-          <button
-            key={cap}
-            type="button"
-            aria-label={cap}
-            onClick={() => go(i)}
-            className={`h-2 w-2 rounded-full transition ${
-              i === idx ? "bg-[#ff6a2c]" : "bg-white/20 hover:bg-white/35"
-            }`}
-          />
-        ))}
-      </div>
-    </div>
-  );
-}
-
 export function TwoOnOnePresale({
   source = "jacob-and-nuno",
 }: {
@@ -875,7 +692,7 @@ export function TwoOnOnePresale({
               Train, check in, talk to real people, watch the proof stack up, and hear from your coaches.
             </p>
           </Reveal>
-          <AppShowcase />
+          <FitFoAppShowcase className="mt-10" />
         </div>
       </section>
 

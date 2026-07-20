@@ -24,13 +24,11 @@ interface HubCoachHeaderProps {
   themeMode: ThemeMode;
   statusLabel?: string;
   communityName?: string | null;
-  /** Coach has an active livestream right now. */
+  /** Coach has an active livestream right now — badge only; join lives on Calls. */
   isLive?: boolean;
   onPress?: () => void;
   /** When set, shows a message-coach icon button in place of the status pill. */
   onMessagePress?: () => void;
-  /** When live, trailing action joins the stream (preferred over message). */
-  onLivePress?: () => void;
 }
 
 function coachInitials(name: string | null | undefined): string {
@@ -157,7 +155,6 @@ export function HubCoachHeader({
   isLive = false,
   onPress,
   onMessagePress,
-  onLivePress,
 }: HubCoachHeaderProps) {
   const theme = getTheme(themeMode);
   const s = createStyles(themeMode);
@@ -171,7 +168,6 @@ export function HubCoachHeader({
     handle: coach.handle,
     communityName,
   });
-  const showJoinLive = isLive && Boolean(onLivePress);
 
   const content = (
     <>
@@ -190,11 +186,7 @@ export function HubCoachHeader({
       </View>
 
       <View style={s.trailing}>
-        {showJoinLive ? (
-          <View style={s.liveJoinBtn} accessibilityElementsHidden>
-            <Ionicons name="videocam" size={20} color="#fff" />
-          </View>
-        ) : onMessagePress ? (
+        {onMessagePress ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Message coach"
@@ -227,12 +219,12 @@ export function HubCoachHeader({
   );
 
   const accessibilityLabel = isLive
-    ? `${name} is live. Tap to join.`
+    ? `${name} is live`
     : onPress
       ? `View ${name}'s coaching profile`
       : undefined;
 
-  if (!onPress && !showJoinLive) {
+  if (!onPress) {
     return (
       <LinearGradient
         colors={[...coachingHubGradientColors(themeMode)]}
@@ -245,19 +237,11 @@ export function HubCoachHeader({
     );
   }
 
-  const handlePress = () => {
-    if (showJoinLive && onLivePress) {
-      onLivePress();
-      return;
-    }
-    onPress?.();
-  };
-
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
-      onPress={handlePress}
+      onPress={onPress}
       style={({ pressed }) => [pressed ? s.pressed : null]}
     >
       <LinearGradient
@@ -341,14 +325,6 @@ function createStyles(mode: ThemeMode) {
       fontSize: 9,
       letterSpacing: 0.6,
       color: "#FFFFFF",
-    },
-    liveJoinBtn: {
-      width: 40,
-      height: 40,
-      borderRadius: 20,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: LIVE_RED,
     },
     duoWrap: {
       width: 64,
