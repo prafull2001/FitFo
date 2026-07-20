@@ -47,6 +47,7 @@ import {
   getImportSourcePlatform,
 } from "../lib/importSource";
 import { useScreenTopInset } from "../lib/appInsets";
+import { F } from "../lib/fonts";
 import { useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { getTheme, type ThemeMode } from "../theme";
 import type { CompletedWorkoutRecord, CompletedWorkoutUpdateRequest, LiftLatestSetSnapshot, UserProfile } from "../types";
@@ -64,6 +65,12 @@ interface WorkoutSummaryScreenProps {
   liftSnapshots?: readonly LiftLatestSetSnapshot[];
   profile?: UserProfile | null;
   themeMode?: ThemeMode;
+  /** Open the lift/set log immediately (e.g. Community Wins → View). */
+  initiallyShowExercises?: boolean;
+  /** When viewing someone else's session, show who finished it. */
+  completedByName?: string | null;
+  /** Read-only peek (Community / profile) — hide “you”-centric highlight cards. */
+  viewOnly?: boolean;
 }
 
 function formatSeconds(totalSeconds: number) {
@@ -121,12 +128,17 @@ export function WorkoutSummaryScreen({
   liftSnapshots = [],
   profile = null,
   themeMode = "light",
+  initiallyShowExercises = false,
+  completedByName = null,
+  viewOnly = false,
 }: WorkoutSummaryScreenProps) {
   const [isDateEditorVisible, setIsDateEditorVisible] = useState(false);
   const [isDeleteConfirmVisible, setIsDeleteConfirmVisible] = useState(false);
   const [isScoreBreakdownVisible, setIsScoreBreakdownVisible] = useState(false);
   const [isPersonalizedRecoveryVisible, setIsPersonalizedRecoveryVisible] = useState(false);
-  const [isExercisesVisible, setIsExercisesVisible] = useState(false);
+  const [isExercisesVisible, setIsExercisesVisible] = useState(
+    () => initiallyShowExercises && workout.exercises.length > 0,
+  );
   const { isPro, promptUpgrade } = useEntitlements();
   const posthog = usePostHog();
   const topInset = useScreenTopInset(12);
@@ -323,6 +335,11 @@ export function WorkoutSummaryScreen({
           ) : (
             <Text style={styles.title}>{displayTitle}</Text>
           )}
+          {completedByName?.trim() ? (
+            <Text style={styles.completedBy} numberOfLines={1} translate={false}>
+              {`Completed by ${completedByName.trim()}`}
+            </Text>
+          ) : null}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Change workout date"
@@ -333,8 +350,10 @@ export function WorkoutSummaryScreen({
               pressed && onUpdateWorkout ? styles.pressed : null,
             ]}
           >
-            <Text style={styles.completedAt}>
-              Completed {formatCompletedWorkoutDate(workout.completed_at)}
+            <Text style={styles.completedAt} translate={false}>
+              {completedByName?.trim()
+                ? formatCompletedWorkoutDate(workout.completed_at)
+                : `Completed ${formatCompletedWorkoutDate(workout.completed_at)}`}
             </Text>
           </Pressable>
         </View>
@@ -346,10 +365,12 @@ export function WorkoutSummaryScreen({
 
       <WorkoutMuscleSplitCard rows={muscleSplitRows} themeMode={themeMode} />
 
-      <WorkoutSessionProgressCard
-        insights={sessionProgressInsights}
-        themeMode={themeMode}
-      />
+      {!viewOnly ? (
+        <WorkoutSessionProgressCard
+          insights={sessionProgressInsights}
+          themeMode={themeMode}
+        />
+      ) : null}
 
       {onScheduleAgain ? (
           <Pressable
@@ -555,17 +576,24 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     titleEditor: {
       alignSelf: "stretch",
     },
+    completedBy: {
+      color: theme.colors.textSecondary,
+      fontSize: 14,
+      fontFamily: F.semiBold,
+      marginTop: 4,
+      letterSpacing: -0.2,
+    },
     completedAtRow: {
       alignItems: "center",
       alignSelf: "flex-start",
       flexDirection: "row",
       gap: 6,
+      marginTop: 2,
     },
     completedAt: {
       color: theme.colors.textMuted,
       fontSize: 13,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "600",
+      fontFamily: F.medium,
     },
     heroStatsRow: {
       alignSelf: "stretch",

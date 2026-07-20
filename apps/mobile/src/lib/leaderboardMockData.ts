@@ -297,7 +297,7 @@ const MOCK_STREAK_RESPONSE: LeaderboardResponse = {
 export const USE_MOCK_PINNED_STREAK_USER = false;
 
 export function getMockLeaderboardData(
-  mode: LeaderboardMode,
+  mode: LeaderboardMode | "live",
 ): LeaderboardResponse | LiveWorkoutLeaderboardResponse {
   if (mode === "live") {
     return buildMockLiveData();

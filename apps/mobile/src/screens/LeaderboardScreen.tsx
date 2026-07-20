@@ -31,8 +31,6 @@ import { useFriendRequests } from "../hooks/useFriendRequests";
 import { useLeaderboard } from "../hooks/useLeaderboard";
 import { useScreenTopInset, FitFoModal } from "../lib/appInsets";
 import { fetchFriendsStreakLeaderboard, fetchReferralSummary, type ReferralSummary } from "../lib/api";
-import { formatElapsedDuration, formatLiveExerciseDetail, interpolateLiveElapsedSeconds } from "../lib/activeWorkoutPresence";
-import { resolveLiveHopInPreview } from "../lib/liveHopIn";
 import { resolvePublicAvatarUrl } from "../lib/avatarUrl";
 import { useFriends } from "../hooks/useFriends";
 import { F } from "../lib/fonts";
@@ -43,9 +41,6 @@ import type {
   LeaderboardMode,
   LeaderboardResponse,
   LeaderboardScope,
-  LiveWorkoutLeaderboardEntry,
-  LiveWorkoutLeaderboardResponse,
-  LiveHopInResponse,
 } from "../types";
 
 interface LeaderboardScreenProps {
@@ -54,7 +49,6 @@ interface LeaderboardScreenProps {
   completedWorkouts?: readonly CompletedWorkoutRecord[];
   onClose?: () => void;
   themeMode?: ThemeMode;
-  onHopInWorkout?: (payload: LiveHopInResponse) => void | Promise<void>;
 }
 
 const MEDAL_COLORS = ["#E8B923", "#B8BFC8", "#C4884A"] as const;
@@ -64,7 +58,6 @@ const LEADERBOARD_TOP_TIER_SIZE = 1_000;
 const LEADERBOARD_DISPLAY_LIMIT = 10;
 const LEADERBOARD_COMMUNITY_SIZE = 20_000;
 const TOTAL_USERS_POLL_MS = 15_000;
-const LIVE_BOARD_POLL_MS = 5_000;
 
 function LiveUserCountBadge({
   accessibilityLabel,
@@ -820,7 +813,6 @@ function LeaderboardToolbar({
   const modeTabs: { key: LeaderboardMode; label: string }[] = [
     { key: "score", label: "Score" },
     { key: "streak", label: "Streak" },
-    { key: "live", label: "Live" },
   ];
 
   return (
@@ -1005,106 +997,6 @@ function LeaderboardRow({
   );
 }
 
-function liveDetailLine(
-  entry: LiveWorkoutLeaderboardEntry,
-  elapsedSeconds?: number,
-): string {
-  const elapsed = formatElapsedDuration(elapsedSeconds ?? entry.elapsed_seconds ?? 0);
-  const exerciseDetail = formatLiveExerciseDetail(entry);
-  const title = entry.workout_title?.trim();
-  const genericTitle =
-    !title || title.toLowerCase() === "workout" || title.toLowerCase() === "training";
-  if (exerciseDetail) {
-    return [exerciseDetail, elapsed].filter(Boolean).join(" · ");
-  }
-  if (genericTitle) {
-    return elapsed;
-  }
-  return [title, elapsed].filter(Boolean).join(" · ");
-}
-
-function LiveLeaderboardRow({
-  entry,
-  onPress,
-  showDivider,
-  variant = "default",
-  elapsedSeconds,
-  theme,
-  styles,
-}: {
-  entry: LiveWorkoutLeaderboardEntry;
-  onPress: (entry: LiveWorkoutLeaderboardEntry) => void;
-  showDivider: boolean;
-  variant?: "default" | "friend";
-  elapsedSeconds?: number;
-  theme: ReturnType<typeof getTheme>;
-  styles: ReturnType<typeof createStyles>;
-}) {
-  const totalSets = entry.total_set_count ?? 0;
-  const doneSets = entry.completed_set_count ?? 0;
-  const progress = totalSets > 0 ? doneSets / totalSets : 0;
-
-  return (
-    <Pressable
-      accessibilityHint="View live workout details"
-      accessibilityRole="button"
-      onPress={() => onPress(entry)}
-      style={({ pressed }) => [
-        styles.row,
-        showDivider ? styles.rowDivider : null,
-        entry.is_current_user ? styles.rowCurrentUser : null,
-        pressed ? styles.pressed : null,
-      ]}
-    >
-      {variant === "friend" ? (
-        <View style={styles.rowFriendRank}>
-          <Ionicons
-            color={theme.colors.textMuted}
-            name="people-outline"
-            size={15}
-          />
-        </View>
-      ) : (
-        <Text numberOfLines={1} style={styles.rowRank} translate={false}>
-          {entry.rank}
-        </Text>
-      )}
-      <Avatar entry={entry} size={40} theme={theme} />
-      <View style={styles.rowInfo}>
-        <Text numberOfLines={1} style={styles.rowName} translate={false}>
-          {compactDisplayName(entry)}
-          {entry.is_current_user ? " · You" : ""}
-        </Text>
-        <Text numberOfLines={1} style={styles.rowDetail} translate={false}>
-          {liveDetailLine(entry, elapsedSeconds)}
-        </Text>
-        {totalSets > 0 ? (
-          <View style={styles.liveProgressTrack}>
-            <View
-              style={[
-                styles.liveProgressFill,
-                { width: `${Math.max(0, Math.min(progress, 1)) * 100}%` },
-              ]}
-            />
-          </View>
-        ) : null}
-      </View>
-      <View style={styles.rowTrailing}>
-        <LiveBadge paused={entry.is_paused} />
-        <Ionicons
-          color={
-            theme.mode === "dark"
-              ? "rgba(255, 255, 255, 0.52)"
-              : theme.colors.textMuted
-          }
-          name="chevron-forward"
-          size={16}
-        />
-      </View>
-    </Pressable>
-  );
-}
-
 function LeaderboardUserSheet({
   entry,
   onClose,
@@ -1270,222 +1162,12 @@ function LeaderboardUserSheet({
   );
 }
 
-function LiveUserSheet({
-  entry,
-  onClose,
-  theme,
-  accent,
-  accessToken,
-  viewerUserId = null,
-  onFriendMutated,
-  onOpenProfile,
-  onChallengePress,
-  onHopInWorkout,
-  elapsedSeconds,
-}: {
-  entry: LiveWorkoutLeaderboardEntry | null;
-  onClose: () => void;
-  theme: ReturnType<typeof getTheme>;
-  accent: string;
-  accessToken?: string | null;
-  viewerUserId?: string | null;
-  onFriendMutated?: () => void;
-  onOpenProfile?: (entry: LiveWorkoutLeaderboardEntry) => void;
-  onChallengePress?: (entry: LiveWorkoutLeaderboardEntry) => void;
-  onHopInWorkout?: (payload: LiveHopInResponse) => void | Promise<void>;
-  elapsedSeconds?: number;
-}) {
-  const styles = createStyles(theme);
-  const visible = entry != null;
-  const showFriendActions = Boolean(entry && !entry.is_current_user && accessToken);
-  const canOpenProfile = Boolean(entry && !entry.is_current_user && onOpenProfile);
-  const [hopInBusy, setHopInBusy] = useState(false);
-  const [hopInError, setHopInError] = useState<string | null>(null);
-  const exerciseDetail = entry ? formatLiveExerciseDetail(entry) : null;
-
-  const handleHopIn = async () => {
-    if (!entry || !accessToken || !onHopInWorkout) {
-      return;
-    }
-    setHopInBusy(true);
-    setHopInError(null);
-    try {
-      const preview = await resolveLiveHopInPreview(
-        accessToken,
-        entry.user_id,
-        entry.workout_title,
-      );
-      if (!preview.can_hop_in || !preview.workout_plan) {
-        setHopInError("We couldn't match their workout yet. Try again in a moment.");
-        return;
-      }
-      await onHopInWorkout(preview);
-      onClose();
-    } catch (error) {
-      setHopInError(
-        error instanceof Error ? error.message : "Unable to hop in right now.",
-      );
-    } finally {
-      setHopInBusy(false);
-    }
-  };
-
-  return (
-    <FitFoModal
-      animationType="slide"
-      onRequestClose={onClose}
-      transparent
-      visible={visible}
-    >
-      <View style={styles.sheetBackdrop}>
-        <Pressable
-          accessibilityLabel="Close profile"
-          onPress={onClose}
-          style={StyleSheet.absoluteFill}
-        />
-        {entry ? (
-          <View style={styles.sheetCard}>
-            <View style={styles.sheetHandle} />
-            <View style={styles.sheetHeader}>
-              <Pressable
-                accessibilityLabel="View full profile"
-                accessibilityRole="button"
-                disabled={!canOpenProfile}
-                onPress={() => onOpenProfile?.(entry)}
-                style={({ pressed }) => [
-                  styles.sheetHeaderMain,
-                  pressed && canOpenProfile ? styles.pressed : null,
-                ]}
-              >
-                <Avatar entry={entry} size={56} theme={theme} />
-                <View style={styles.sheetHeaderInfo}>
-                  <View style={styles.rowTitleLine}>
-                    <Text numberOfLines={1} style={styles.sheetName} translate={false}>
-                      {displayName(entry)}
-                      {entry.is_current_user ? " · You" : ""}
-                    </Text>
-                    <LiveBadge paused={entry.is_paused} />
-                  </View>
-                  <Text numberOfLines={1} style={styles.sheetRank} translate={false}>
-                    Rank #{entry.rank} ·{" "}
-                    {formatElapsedDuration(elapsedSeconds ?? entry.elapsed_seconds ?? 0)} in session
-                  </Text>
-                </View>
-                {canOpenProfile ? (
-                  <Ionicons
-                    color={theme.colors.textMuted}
-                    name="chevron-forward"
-                    size={16}
-                  />
-                ) : null}
-              </Pressable>
-              <Pressable
-                accessibilityLabel="Close"
-                accessibilityRole="button"
-                hitSlop={8}
-                onPress={onClose}
-                style={({ pressed }) => [
-                  styles.sheetCloseButton,
-                  pressed ? styles.pressed : null,
-                ]}
-              >
-                <Ionicons
-                  color={theme.colors.textSecondary}
-                  name="close"
-                  size={20}
-                />
-              </Pressable>
-            </View>
-
-            {showFriendActions ? (
-              <FriendActionButtons
-                accessToken={accessToken ?? null}
-                accentColor={accent}
-                onChallengePress={
-                  onChallengePress && entry
-                    ? () => onChallengePress(entry)
-                    : undefined
-                }
-                onMutated={onFriendMutated}
-                theme={theme}
-                userId={entry.user_id}
-                viewerUserId={viewerUserId}
-              />
-            ) : null}
-
-            <View style={styles.sheetSection}>
-              <Text style={styles.sheetSectionTitle}>Workout in progress</Text>
-              <View style={styles.lastWorkoutCard}>
-                <View style={styles.lastWorkoutIconWrap}>
-                  <Ionicons color={accent} name="barbell-outline" size={18} />
-                </View>
-                <View style={styles.lastWorkoutInfo}>
-                  <Text numberOfLines={2} style={styles.lastWorkoutTitle} translate={false}>
-                    {entry.workout_title}
-                  </Text>
-                  <Text style={styles.lastWorkoutMeta} translate={false}>
-                    Started {formatCompletedAt(entry.started_at)}
-                  </Text>
-                  {(entry.total_set_count ?? 0) > 0 ? (
-                    <Text style={styles.lastWorkoutMeta} translate={false}>
-                      {entry.completed_set_count ?? 0}/{entry.total_set_count} sets
-                      complete
-                    </Text>
-                  ) : null}
-                  {(entry.exercise_count ?? 0) > 0 ? (
-                    <Text style={styles.lastWorkoutMeta} translate={false}>
-                      {entry.exercise_count} exercise
-                      {entry.exercise_count === 1 ? "" : "s"}
-                    </Text>
-                  ) : null}
-                  {exerciseDetail ? (
-                    <Text style={styles.lastWorkoutMeta} translate={false}>
-                      Now: {exerciseDetail}
-                    </Text>
-                  ) : null}
-                </View>
-              </View>
-              {!entry.is_current_user && accessToken && onHopInWorkout ? (
-                <>
-                  <Pressable
-                    accessibilityRole="button"
-                    disabled={hopInBusy}
-                    onPress={() => void handleHopIn()}
-                    style={({ pressed }) => [
-                      styles.hopInButton,
-                      pressed ? styles.pressed : null,
-                      hopInBusy ? styles.pressed : null,
-                    ]}
-                  >
-                    <Ionicons color="#FFFFFF" name="flash-outline" size={16} />
-                    <Text style={styles.hopInButtonText}>
-                      {hopInBusy ? "Loading workout..." : "Hop in"}
-                    </Text>
-                  </Pressable>
-                  {hopInError ? (
-                    <Text style={styles.hopInMeta}>{hopInError}</Text>
-                  ) : (
-                    <Text style={styles.hopInMeta}>
-                      Start the same workout they're doing right now.
-                    </Text>
-                  )}
-                </>
-              ) : null}
-            </View>
-          </View>
-        ) : null}
-      </View>
-    </FitFoModal>
-  );
-}
-
 export function LeaderboardScreen({
   accessToken,
   userId = null,
   completedWorkouts = [],
   onClose,
   themeMode = "dark",
-  onHopInWorkout,
 }: LeaderboardScreenProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
@@ -1510,11 +1192,7 @@ export function LeaderboardScreen({
   const [friendHubVisible, setFriendHubVisible] = useState(false);
   const [friendHubBusy, setFriendHubBusy] = useState(false);
   const [selectedEntry, setSelectedEntry] = useState<LeaderboardEntry | null>(null);
-  const [selectedLiveEntry, setSelectedLiveEntry] =
-    useState<LiveWorkoutLeaderboardEntry | null>(null);
-  const [liveFetchedAtMs, setLiveFetchedAtMs] = useState(() => Date.now());
-  const [, setLiveTick] = useState(0);
-  const { friendIds, friends, removeFriendEntry, refresh: refreshFriends } =
+  const { friends, removeFriendEntry, refresh: refreshFriends } =
     useFriends(accessToken);
   const {
     incoming,
@@ -1550,35 +1228,12 @@ export function LeaderboardScreen({
   const sheetDrag = useBottomSheetDrag();
 
   const rankedData =
-    scope === "global" && (mode === "score" || mode === "streak") && data
-      ? (data as LeaderboardResponse)
-      : null;
-  const liveData =
-    scope === "global" && mode === "live" && data
-      ? (data as LiveWorkoutLeaderboardResponse)
-      : null;
+    scope === "global" && data ? data : null;
 
   const rankedBoard =
     scope === "friends" ? friendsBoard : rankedData;
   const entries = rankedBoard?.entries ?? [];
   const pinnedUser = rankedBoard?.current_user_entry ?? null;
-  const liveEntries = liveData?.entries ?? [];
-  const liveFriendEntries = useMemo(
-    () => liveEntries.filter((entry) => friendIds.has(entry.user_id)),
-    [friendIds, liveEntries],
-  );
-  const liveFriendIds = useMemo(
-    () => new Set(liveFriendEntries.map((entry) => entry.user_id)),
-    [liveFriendEntries],
-  );
-  const liveGlobalEntries = useMemo(
-    () =>
-      liveFriendEntries.length > 0
-        ? liveEntries.filter((entry) => !liveFriendIds.has(entry.user_id))
-        : liveEntries,
-    [liveEntries, liveFriendEntries.length, liveFriendIds],
-  );
-  const pinnedLiveUser = liveData?.current_user_entry ?? null;
   const allRanked = useMemo(
     () => buildAllRanked(entries, pinnedUser),
     [entries, pinnedUser],
@@ -1616,15 +1271,8 @@ export function LeaderboardScreen({
     ],
   );
   const totalUsers = Math.max(0, rankedBoard?.total_users ?? 0);
-  const liveActiveCount = useMemo(
-    () => liveEntries.filter((entry) => !entry.is_paused).length,
-    [liveEntries],
-  );
-  const headerBadgeValue = mode === "live" ? liveActiveCount : totalUsers;
-  const headerBadgeAccessibilityLabel =
-    mode === "live"
-      ? `${liveActiveCount.toLocaleString()} athletes training live`
-      : `${totalUsers.toLocaleString()} total users`;
+  const headerBadgeValue = totalUsers;
+  const headerBadgeAccessibilityLabel = `${totalUsers.toLocaleString()} total users`;
 
   const podiumOrder = useMemo(
     () => (showPodium ? [podium[1], podium[0], podium[2]] : []),
@@ -1723,7 +1371,6 @@ export function LeaderboardScreen({
     setChallengeFriendId(friendUserId);
     setCreateChallengeVisible(true);
     setSelectedEntry(null);
-    setSelectedLiveEntry(null);
     setProfileUserId(null);
   }, []);
 
@@ -1747,47 +1394,11 @@ export function LeaderboardScreen({
   }, [isSharingInvite, referralSummary]);
 
   useEffect(() => {
-    if (mode !== "live") {
-      return;
-    }
-    setLiveFetchedAtMs(Date.now());
-  }, [data, mode]);
-
-  useEffect(() => {
-    if (mode !== "live") {
-      return;
-    }
-    const intervalId = setInterval(() => {
-      setLiveTick((value) => value + 1);
-    }, 1_000);
-    return () => clearInterval(intervalId);
-  }, [mode]);
-
-  const resolveLiveElapsed = useCallback(
-    (entry: LiveWorkoutLeaderboardEntry) =>
-      interpolateLiveElapsedSeconds(entry, liveFetchedAtMs),
-    [liveFetchedAtMs],
-  );
-
-  useEffect(() => {
-    if (mode === "live") {
-      return;
-    }
     const intervalId = setInterval(() => {
       refresh();
     }, TOTAL_USERS_POLL_MS);
     return () => clearInterval(intervalId);
-  }, [mode, refresh]);
-
-  useEffect(() => {
-    if (mode !== "live") {
-      return;
-    }
-    const intervalId = setInterval(() => {
-      refresh();
-    }, LIVE_BOARD_POLL_MS);
-    return () => clearInterval(intervalId);
-  }, [mode, refresh]);
+  }, [refresh]);
 
   return (
     <View style={[styles.container, { paddingTop: topInset }]}>
@@ -2121,82 +1732,6 @@ export function LeaderboardScreen({
               <Text style={styles.retryLabel}>Try again</Text>
             </Pressable>
           </View>
-        ) : scope === "global" && mode === "live" ? (
-          liveEntries.length === 0 ? (
-            <View style={styles.stateWrap}>
-              <Text style={styles.stateText}>
-                No one is working out right now. Start a session to show up here.
-              </Text>
-            </View>
-          ) : (
-            <>
-              <View style={styles.listCard}>
-                {liveFriendEntries.length > 0 ? (
-                  <>
-                    <View style={styles.liveSectionHeader}>
-                      <Text style={styles.liveSectionLabel}>
-                        Friends training now
-                      </Text>
-                    </View>
-                    {liveFriendEntries.map((entry, index) => (
-                      <LiveLeaderboardRow
-                        key={`friend-${entry.user_id}`}
-                        entry={entry}
-                        elapsedSeconds={resolveLiveElapsed(entry)}
-                        onPress={setSelectedLiveEntry}
-                        showDivider={index > 0}
-                        styles={styles}
-                        theme={theme}
-                        variant="friend"
-                      />
-                    ))}
-                    {liveGlobalEntries.length > 0 ? (
-                      <View style={styles.liveSectionDivider} />
-                    ) : null}
-                  </>
-                ) : null}
-                {liveGlobalEntries.length > 0 ? (
-                  <>
-                    {liveFriendEntries.length > 0 ? (
-                      <View style={styles.liveSectionHeader}>
-                        <Text style={styles.liveSectionLabel}>Everyone live</Text>
-                      </View>
-                    ) : null}
-                    {liveGlobalEntries.map((entry, index) => (
-                      <LiveLeaderboardRow
-                        key={entry.user_id}
-                        entry={entry}
-                        elapsedSeconds={resolveLiveElapsed(entry)}
-                        onPress={setSelectedLiveEntry}
-                        showDivider={index > 0}
-                        styles={styles}
-                        theme={theme}
-                      />
-                    ))}
-                  </>
-                ) : null}
-              </View>
-              {pinnedLiveUser &&
-              !liveEntries.some((entry) => entry.user_id === pinnedLiveUser.user_id) ? (
-                <View style={styles.pinnedSection}>
-                  <Text style={styles.pinnedLabel}>Your live workout</Text>
-                  <View style={styles.listCard}>
-                    <LiveLeaderboardRow
-                      entry={pinnedLiveUser}
-                      elapsedSeconds={resolveLiveElapsed(pinnedLiveUser)}
-                      onPress={setSelectedLiveEntry}
-                      showDivider={false}
-                      styles={styles}
-                      theme={theme}
-                    />
-                  </View>
-                </View>
-              ) : null}
-              <Text style={styles.footNote}>
-                Live athletes send a heartbeat while mid-workout.
-              </Text>
-            </>
-          )
         ) : entries.length === 0 ? (
           <View style={styles.stateWrap}>
             <Text style={styles.stateText}>
@@ -2275,28 +1810,6 @@ export function LeaderboardScreen({
           accessToken
             ? (entry) => {
                 setSelectedEntry(null);
-                setProfileUserId(entry.user_id);
-              }
-            : undefined
-        }
-        theme={theme}
-        viewerUserId={userId}
-      />
-      <LiveUserSheet
-        accent={accent}
-        accessToken={accessToken}
-        entry={selectedLiveEntry}
-        elapsedSeconds={
-          selectedLiveEntry ? resolveLiveElapsed(selectedLiveEntry) : undefined
-        }
-        onChallengePress={accessToken ? (entry) => openChallengeForFriend(entry.user_id) : undefined}
-        onFriendMutated={handleFriendMutated}
-        onHopInWorkout={onHopInWorkout}
-        onClose={() => setSelectedLiveEntry(null)}
-        onOpenProfile={
-          accessToken
-            ? (entry) => {
-                setSelectedLiveEntry(null);
                 setProfileUserId(entry.user_id);
               }
             : undefined

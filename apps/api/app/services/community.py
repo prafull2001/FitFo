@@ -233,6 +233,7 @@ def get_feed(
 
     my_reactions = _reactions_for(profile_id, [r["id"] for r in rows])
     posts = [_serialize_post(r, my_reactions.get(r["id"], {})) for r in rows]
+    _attach_missing_lifts(posts)
 
     def sort_key(p: Dict[str, Any]):
         boost = _STAFF_BOOST_SECONDS if p["author"]["verified"] else 0
@@ -287,6 +288,56 @@ def _enrich_workout_summary(
     if match:
         out["completed_workout_id"] = match.group(2)
     return out or None
+
+
+def _attach_missing_lifts(posts: List[Dict[str, Any]]) -> None:
+    """Backfill lift history on older Wins cards that only stored workout metadata."""
+    need_ids: List[str] = []
+    for post in posts:
+        summary = post.get("workout_summary")
+        if not isinstance(summary, dict):
+            continue
+        if summary.get("lifts"):
+            continue
+        workout_id = str(summary.get("completed_workout_id") or "").strip()
+        if workout_id:
+            need_ids.append(workout_id)
+    if not need_ids:
+        return
+
+    unique_ids = list(dict.fromkeys(need_ids))
+    by_id: Dict[str, Any] = {}
+    for i in range(0, len(unique_ids), 40):
+        chunk = unique_ids[i : i + 40]
+        try:
+            rows = (
+                _supa()
+                .table("completed_workouts")
+                .select("id, exercises")
+                .in_("id", chunk)
+                .execute()
+                .data
+                or []
+            )
+        except Exception as exc:  # noqa: BLE001 — feed should still load
+            _LOG.info("community lifts backfill failed: %s", exc)
+            return
+        for row in rows:
+            by_id[str(row.get("id") or "")] = row.get("exercises") or []
+
+    # Local import avoids a circular import at module load.
+    from app.services.community_wins import lifts_from_exercises
+
+    for post in posts:
+        summary = post.get("workout_summary")
+        if not isinstance(summary, dict) or summary.get("lifts"):
+            continue
+        workout_id = str(summary.get("completed_workout_id") or "").strip()
+        if workout_id not in by_id:
+            continue
+        lifts = lifts_from_exercises(by_id[workout_id])
+        if lifts:
+            summary["lifts"] = lifts
 
 
 def _serialize_post(row: Dict[str, Any], reactions: Dict[str, Any]) -> Dict[str, Any]:

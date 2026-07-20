@@ -53,6 +53,17 @@ export interface CommunityAuthor {
   verified: boolean;
 }
 
+export interface WorkoutSummaryLiftSet {
+  weight?: number;
+  unit?: "lb" | "kg" | string;
+  reps?: number;
+}
+
+export interface WorkoutSummaryLift {
+  name: string;
+  sets: WorkoutSummaryLiftSet[];
+}
+
 export interface WorkoutSummary {
   title?: string;
   duration_min?: number;
@@ -70,6 +81,21 @@ export interface WorkoutSummary {
   focus?: string;
   /** Author's completed workout — tap card to open and do that session. */
   completed_workout_id?: string;
+  /** Per-lift set log for Wins cards (what they actually did). */
+  lifts?: WorkoutSummaryLift[];
+}
+
+/** Format one completed set for Wins lift history, e.g. `225 lb × 3`. */
+export function formatWorkoutSummarySet(set: WorkoutSummaryLiftSet): string {
+  const parts: string[] = [];
+  if (set.weight != null && Number.isFinite(set.weight) && set.weight > 0) {
+    const unit = String(set.unit || "lb").toLowerCase() === "kg" ? "kg" : "lb";
+    parts.push(`${set.weight} ${unit}`);
+  }
+  if (set.reps != null && Number.isFinite(set.reps) && set.reps > 0) {
+    parts.push(`× ${Math.round(set.reps)}`);
+  }
+  return parts.join(" ");
 }
 
 /** Payload for starting a workout from a community feed card. */

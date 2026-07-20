@@ -111,6 +111,48 @@ class CommunityWinsDetectionTests(unittest.TestCase):
         self.assertEqual(summary["title"], "Push Day")
         self.assertEqual(summary["pr"], "Bench 225 lb x 3")
 
+    def test_workout_summary_includes_lift_history(self):
+        summary = wins._workout_summary(
+            _workout(
+                "abc-123",
+                "Push Day",
+                [
+                    {
+                        "name": "Bench Press",
+                        "sets": [
+                            _set(135, 8),
+                            _set(185, 5),
+                            _set(225, 3),
+                            _set(135, 8, completed=False),
+                        ],
+                    },
+                    {
+                        "name": "Incline DB Press",
+                        "sets": [_set(50, 10, unit="kg")],
+                    },
+                ],
+            ),
+            streak_days=0,
+            volume=5000,
+        )
+        self.assertEqual(
+            summary["lifts"],
+            [
+                {
+                    "name": "Bench Press",
+                    "sets": [
+                        {"weight": 135, "unit": "lb", "reps": 8},
+                        {"weight": 185, "unit": "lb", "reps": 5},
+                        {"weight": 225, "unit": "lb", "reps": 3},
+                    ],
+                },
+                {
+                    "name": "Incline DB Press",
+                    "sets": [{"weight": 50, "unit": "kg", "reps": 10}],
+                },
+            ],
+        )
+
     def test_workout_summary_stores_pr_improvement_delta(self):
         summary = wins._workout_summary(
             _workout("abc-123", "Push Day", []),

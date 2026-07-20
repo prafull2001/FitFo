@@ -14,7 +14,9 @@ import type {
   LiveWorkoutLeaderboardResponse,
 } from "../types";
 
-type RankedMode = "score" | "streak";
+type RankedMode = LeaderboardMode;
+/** Live board stays cached for hop-in / presence, but is not a leaderboard tab. */
+type CacheMode = RankedMode | "live";
 
 type LeaderboardData =
   | { mode: RankedMode; data: LeaderboardResponse }
@@ -39,10 +41,6 @@ function isOversizedRankedCache(
   );
 }
 
-function isRankedMode(mode: LeaderboardMode): mode is RankedMode {
-  return mode === "score" || mode === "streak";
-}
-
 /** Hide raw backend/PostgREST dumps from the Score/Streak empty state. */
 function friendlyLeaderboardError(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err ?? "");
@@ -63,26 +61,25 @@ function friendlyLeaderboardError(err: unknown): string {
   return text;
 }
 
-const _cache: Partial<Record<LeaderboardMode, LeaderboardData["data"] | null>> =
-  {};
+const _cache: Partial<Record<CacheMode, LeaderboardData["data"] | null>> = {};
 /** When each mode was last written — used to refetch after admin/server changes. */
-const _cacheAt: Partial<Record<LeaderboardMode, number>> = {};
+const _cacheAt: Partial<Record<CacheMode, number>> = {};
 /** Bumped on invalidate so stale in-flight responses cannot repopulate cache. */
-const _fetchGeneration: Partial<Record<LeaderboardMode, number>> = {};
+const _fetchGeneration: Partial<Record<CacheMode, number>> = {};
 const CACHE_TTL_MS = 30_000;
 const _inflight: Partial<
-  Record<LeaderboardMode, Promise<LeaderboardData["data"]> | null>
+  Record<CacheMode, Promise<LeaderboardData["data"]> | null>
 > = {};
 const _subscribers = new Set<() => void>();
 const _workoutRefreshTimers = new Set<ReturnType<typeof setTimeout>>();
 
-function bumpFetchGeneration(mode: LeaderboardMode): number {
+function bumpFetchGeneration(mode: CacheMode): number {
   const next = (_fetchGeneration[mode] ?? 0) + 1;
   _fetchGeneration[mode] = next;
   return next;
 }
 
-function isCacheFresh(mode: LeaderboardMode): boolean {
+function isCacheFresh(mode: CacheMode): boolean {
   const at = _cacheAt[mode];
   if (at == null) {
     return false;
@@ -115,7 +112,7 @@ function normalizeLiveLeaderboardResponse(
 
 function fetchAndCache(
   accessToken: string | null,
-  mode: LeaderboardMode,
+  mode: CacheMode,
 ): Promise<LeaderboardData["data"]> {
   const inflight = _inflight[mode];
   if (inflight) {
@@ -125,13 +122,16 @@ function fetchAndCache(
   const generation = _fetchGeneration[mode] ?? 0;
 
   if (USE_DEV_MOCK_DATA) {
-    const mock = getMockLeaderboardData(mode);
+    const mock =
+      mode === "live"
+        ? getMockLeaderboardData("live")
+        : getMockLeaderboardData(mode);
     _cache[mode] = mock;
     _cacheAt[mode] = Date.now();
     return Promise.resolve(mock);
   }
 
-  if (isRankedMode(mode) && isOversizedRankedCache(_cache[mode] as LeaderboardResponse)) {
+  if (mode !== "live" && isOversizedRankedCache(_cache[mode] as LeaderboardResponse)) {
     delete _cache[mode];
     delete _cacheAt[mode];
   }
@@ -171,7 +171,7 @@ function fetchAndCache(
   return promise;
 }
 
-function invalidateMode(mode: LeaderboardMode): void {
+function invalidateMode(mode: CacheMode): void {
   delete _cache[mode];
   delete _cacheAt[mode];
   bumpFetchGeneration(mode);
@@ -227,26 +227,24 @@ export function refreshLeaderboardAfterWorkout(accessToken: string | null): void
   }
 }
 
-/** Read-through access to the in-memory score/streak/live leaderboard cache. */
+/** Read-through access to the in-memory score/streak leaderboard cache. */
 export function getCachedLeaderboard(
   mode: LeaderboardMode,
-): LeaderboardData["data"] | null | undefined {
-  return _cache[mode];
+): LeaderboardResponse | null | undefined {
+  return _cache[mode] as LeaderboardResponse | null | undefined;
 }
 
 export function useLeaderboard(
   accessToken: string | null,
   mode: LeaderboardMode = "streak",
 ): {
-  data: LeaderboardResponse | LiveWorkoutLeaderboardResponse | null;
+  data: LeaderboardResponse | null;
   isLoading: boolean;
   error: string | null;
   refresh: () => void;
 } {
-  const cached = _cache[mode];
-  const [data, setData] = useState<
-    LeaderboardResponse | LiveWorkoutLeaderboardResponse | null
-  >(cached ?? null);
+  const cached = _cache[mode] as LeaderboardResponse | null | undefined;
+  const [data, setData] = useState<LeaderboardResponse | null>(cached ?? null);
   const [isLoading, setIsLoading] = useState(
     (Boolean(accessToken) || USE_DEV_MOCK_DATA) && cached === undefined,
   );
@@ -254,10 +252,6 @@ export function useLeaderboard(
   const [tick, setTick] = useState(0);
 
   const refresh = useCallback(() => {
-    if (mode === "live") {
-      refreshLiveWorkoutLeaderboard(accessToken);
-      return;
-    }
     refreshRankedMode(accessToken, mode);
   }, [accessToken, mode]);
 
@@ -277,49 +271,41 @@ export function useLeaderboard(
       return;
     }
 
-    const modeCache = _cache[mode];
-    let hasStaleCache = false;
-    if (modeCache !== undefined) {
-      if (
-        isRankedMode(mode) &&
-        isOversizedRankedCache(modeCache as LeaderboardResponse)
-      ) {
-        invalidateMode(mode);
-      } else if (isCacheFresh(mode)) {
-        setData(modeCache);
-        setIsLoading(false);
-        setError(null);
-        return;
-      } else {
-        // Stale cache: show it while a background refetch runs (admin restore,
-        // another device, etc. won't stick forever on open).
-        hasStaleCache = true;
-        setData(modeCache);
-        setIsLoading(false);
-        setError(null);
-      }
+    const modeCache = _cache[mode] as LeaderboardResponse | null | undefined;
+    if (
+      modeCache != null &&
+      isOversizedRankedCache(modeCache)
+    ) {
+      delete _cache[mode];
+      delete _cacheAt[mode];
+    }
+
+    const freshCache = _cache[mode] as LeaderboardResponse | null | undefined;
+    if (freshCache !== undefined && isCacheFresh(mode)) {
+      setData(freshCache);
+      setIsLoading(false);
+      setError(null);
+      return;
     }
 
     let cancelled = false;
-    if (!hasStaleCache) {
-      setIsLoading(true);
-    }
+    setIsLoading(freshCache === undefined);
     setError(null);
+    if (freshCache !== undefined) {
+      setData(freshCache);
+    }
 
     void fetchAndCache(accessToken, mode)
       .then((result) => {
         if (!cancelled) {
-          setData(result);
+          setData(result as LeaderboardResponse);
+          setIsLoading(false);
           setError(null);
         }
       })
       .catch((err) => {
         if (!cancelled) {
           setError(friendlyLeaderboardError(err));
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
           setIsLoading(false);
         }
       });

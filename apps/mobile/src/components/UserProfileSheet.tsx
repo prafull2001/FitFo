@@ -581,8 +581,14 @@ export function UserProfileSheet({
       >
         {viewingCompletedWorkout ? (
           <WorkoutSummaryScreen
+            completedByName={
+              profile?.full_name?.trim() ||
+              profile?.username?.trim() ||
+              null
+            }
             onBack={() => setViewingCompletedWorkout(null)}
             themeMode={themeMode}
+            viewOnly
             workout={viewingCompletedWorkout}
           />
         ) : null}

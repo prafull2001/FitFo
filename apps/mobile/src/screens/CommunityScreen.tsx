@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   Image,
   Pressable,
@@ -21,6 +22,11 @@ import { Text } from "../components/LocalizedText";
 import { UserProfileSheet } from "../components/UserProfileSheet";
 import { useCoachingCoaches } from "../hooks/useCoachingCoaches";
 import {
+  ApiError,
+  fetchMemberCompletedWorkout,
+  getCompletedWorkout,
+} from "../lib/api";
+import {
   FitFoModal,
   useScreenTopInset,
   useScreenBottomInset,
@@ -28,6 +34,7 @@ import {
 import { largestCoachCommunityName } from "../lib/coachDiscoverUtils";
 import {
   dedupeWinsFeedPosts,
+  formatWorkoutSummarySet,
   getCommunityFeed,
   getCommunityMe,
   trackCommunity,
@@ -40,7 +47,9 @@ import {
   splitWinsFeedWithTopPrs,
 } from "../lib/communityTopPrs";
 import { F } from "../lib/fonts";
+import { WorkoutSummaryScreen } from "./WorkoutSummaryScreen";
 import { getTheme, type ThemeMode } from "../theme";
+import type { CompletedWorkoutRecord } from "../types";
 
 export type CommunityTab = "wins" | "chat" | "coach";
 
@@ -149,6 +158,13 @@ export function CommunityScreen({
 
   const [upgradeOpen, setUpgradeOpen] = useState(false);
   const [profileUserId, setProfileUserId] = useState<string | null>(null);
+  const [viewingWorkout, setViewingWorkout] = useState<{
+    workout: CompletedWorkoutRecord;
+    completedByName: string;
+  } | null>(null);
+  const [openingWorkoutPostId, setOpeningWorkoutPostId] = useState<
+    string | null
+  >(null);
   /** DM thread open — hide Community chrome so chat owns safe-area margins. */
   const [coachThreadActive, setCoachThreadActive] = useState(false);
 
@@ -169,6 +185,47 @@ export function CommunityScreen({
       setActiveTab("wins");
     }
   }, [activeTab, hasCoachInbox]);
+
+  const openWinWorkout = useCallback(
+    async (post: CommunityPost) => {
+      if (!accessToken || openingWorkoutPostId) {
+        return;
+      }
+      const workoutId =
+        post.workout_summary?.completed_workout_id?.trim() || "";
+      const authorId = post.author.profile_id?.trim() || "";
+      if (!workoutId || !authorId) {
+        return;
+      }
+      setOpeningWorkoutPostId(post.id);
+      try {
+        const isOwn =
+          Boolean(viewerUserId) && authorId === viewerUserId?.trim();
+        const record = isOwn
+          ? await getCompletedWorkout(accessToken, workoutId)
+          : await fetchMemberCompletedWorkout(
+              accessToken,
+              authorId,
+              workoutId,
+            );
+        setViewingWorkout({
+          workout: record,
+          completedByName: post.author.name?.trim() || "FitFo Member",
+        });
+      } catch (err) {
+        const message =
+          err instanceof ApiError
+            ? err.message
+            : err instanceof Error
+              ? err.message
+              : "Couldn't open that workout.";
+        Alert.alert("View workout", message);
+      } finally {
+        setOpeningWorkoutPostId(null);
+      }
+    },
+    [accessToken, openingWorkoutPostId, viewerUserId],
+  );
 
   const openAuthorProfile = useCallback((author: CommunityPost["author"]) => {
     const userId = author.profile_id?.trim();
@@ -273,10 +330,20 @@ export function CommunityScreen({
         viewerUserId={viewerUserId}
         onOpenProfile={openAuthorProfile}
         onStartWorkout={onStartWorkout}
+        onViewWorkout={openWinWorkout}
+        openingWorkout={openingWorkoutPostId === item.id}
         isWinsFeed
       />
     ),
-    [onStartWorkout, openAuthorProfile, styles, theme, viewerUserId],
+    [
+      onStartWorkout,
+      openAuthorProfile,
+      openWinWorkout,
+      openingWorkoutPostId,
+      styles,
+      theme,
+      viewerUserId,
+    ],
   );
 
   const listHeader = useMemo(() => {
@@ -368,7 +435,6 @@ export function CommunityScreen({
               styles={styles}
               viewerUserId={viewerUserId}
               onOpenProfile={openAuthorProfile}
-              onStartWorkout={onStartWorkout}
             />
           ) : null}
           <FlatList
@@ -425,6 +491,23 @@ export function CommunityScreen({
         userId={profileUserId}
         viewerUserId={viewerUserId}
       />
+
+      <FitFoModal
+        animationType="slide"
+        onRequestClose={() => setViewingWorkout(null)}
+        visible={Boolean(viewingWorkout)}
+      >
+        {viewingWorkout ? (
+          <WorkoutSummaryScreen
+            completedByName={viewingWorkout.completedByName}
+            initiallyShowExercises
+            onBack={() => setViewingWorkout(null)}
+            themeMode={themeMode}
+            viewOnly
+            workout={viewingWorkout.workout}
+          />
+        ) : null}
+      </FitFoModal>
     </View>
   );
 }
@@ -473,6 +556,8 @@ function PostCard({
   viewerUserId = null,
   onOpenProfile,
   onStartWorkout,
+  onViewWorkout,
+  openingWorkout = false,
   isWinsFeed = false,
 }: {
   post: CommunityPost;
@@ -483,7 +568,10 @@ function PostCard({
   onStartWorkout?: (
     payload: CommunityWorkoutStartPayload,
   ) => void | Promise<void>;
-  /** Wins feed: celebrate the finish; still one-tap to try the same session. */
+  /** Wins feed: open the finished session (full lift history). */
+  onViewWorkout?: (post: CommunityPost) => void | Promise<void>;
+  openingWorkout?: boolean;
+  /** Wins feed: celebrate the finish and show full lift history. */
   isWinsFeed?: boolean;
 }) {
   const w = post.workout_summary;
@@ -495,9 +583,16 @@ function PostCard({
     (post.author.role === "staff" || post.author.role === "coach")
       ? "full_body"
       : null);
-  const canStart = Boolean(w && onStartWorkout && (workoutId || startFocus));
-  const startLabel = isWinsFeed ? "Try it" : workoutId ? "Do it" : "Start";
+  // Wins open the finished session; WOD / workout cards still start a session.
+  const canView = Boolean(
+    isWinsFeed && w && onViewWorkout && workoutId && post.author.profile_id,
+  );
+  const canStart = Boolean(
+    !isWinsFeed && w && onStartWorkout && (workoutId || startFocus),
+  );
+  const startLabel = workoutId ? "Do it" : "Start";
   const [starting, setStarting] = useState(false);
+  const lifts = Array.isArray(w?.lifts) ? w.lifts : [];
 
   const handleStart = () => {
     if (!canStart || !onStartWorkout || !w || starting) {
@@ -510,6 +605,13 @@ function PostCard({
         authorProfileId: post.author.profile_id,
       }),
     ).finally(() => setStarting(false));
+  };
+
+  const handleView = () => {
+    if (!canView || !onViewWorkout || openingWorkout) {
+      return;
+    }
+    void onViewWorkout(post);
   };
 
   const durationMin =
@@ -554,13 +656,15 @@ function PostCard({
         <Text style={styles.workoutTitle} numberOfLines={1}>
           {w.title ?? "Workout"}
         </Text>
-        {canStart ? (
+        {canStart || canView ? (
           <View style={styles.workoutStartPill}>
-            {starting ? (
+            {starting || (canView && openingWorkout) ? (
               <ActivityIndicator color={theme.colors.primary} size="small" />
             ) : (
               <>
-                <Text style={styles.workoutStartLabel}>{startLabel}</Text>
+                <Text style={styles.workoutStartLabel}>
+                  {canView ? "View" : startLabel}
+                </Text>
                 <Ionicons
                   name="chevron-forward"
                   size={12}
@@ -571,7 +675,7 @@ function PostCard({
           </View>
         ) : isWinsFeed ? (
           <View style={styles.workoutDonePill}>
-            <Text style={styles.workoutDoneLabel}>Just finished</Text>
+            <Text style={styles.workoutDoneLabel}>Finished</Text>
           </View>
         ) : null}
       </View>
@@ -603,16 +707,43 @@ function PostCard({
         </View>
       ) : null}
 
-          {prChip ? (
-            <View style={styles.workoutPrRow}>
-              <View style={styles.workoutPrBadge}>
-                <Text style={styles.workoutPrBadgeText}>PR</Text>
+      {prChip ? (
+        <View style={styles.workoutPrRow}>
+          <View style={styles.workoutPrBadge}>
+            <Text style={styles.workoutPrBadgeText}>PR</Text>
+          </View>
+          <Text style={styles.workoutPrText} numberOfLines={1}>
+            {prChip}
+          </Text>
+        </View>
+      ) : null}
+
+      {isWinsFeed && lifts.length > 0 ? (
+        <View style={styles.workoutLifts}>
+          {lifts.map((lift, liftIndex) => {
+            const setLine = (lift.sets || [])
+              .map(formatWorkoutSummarySet)
+              .filter(Boolean)
+              .join("  ·  ");
+            return (
+              <View
+                key={`${lift.name}-${liftIndex}`}
+                style={[
+                  styles.workoutLiftRow,
+                  liftIndex > 0 ? styles.workoutLiftRowSpaced : null,
+                ]}
+              >
+                <Text style={styles.workoutLiftName} numberOfLines={2}>
+                  {lift.name}
+                </Text>
+                {setLine ? (
+                  <Text style={styles.workoutLiftSets}>{setLine}</Text>
+                ) : null}
               </View>
-              <Text style={styles.workoutPrText} numberOfLines={1}>
-                {prChip}
-              </Text>
-            </View>
-          ) : null}
+            );
+          })}
+        </View>
+      ) : null}
     </>
   ) : null;
 
@@ -672,17 +803,21 @@ function PostCard({
       ) : null}
 
       {w ? (
-        canStart ? (
+        canStart || canView ? (
           <Pressable
             accessibilityRole="button"
             accessibilityHint={
-              isWinsFeed
-                ? "Starts this finished workout so you can try it"
+              canView
+                ? "Opens the full session with every lift"
                 : "Opens this workout so you can do it"
             }
-            accessibilityLabel={`${startLabel} ${w.title ?? "workout"}`}
-            disabled={starting}
-            onPress={handleStart}
+            accessibilityLabel={
+              canView
+                ? `View ${w.title ?? "workout"}`
+                : `${startLabel} ${w.title ?? "workout"}`
+            }
+            disabled={starting || (canView && openingWorkout)}
+            onPress={canView ? handleView : handleStart}
             style={({ pressed }) => [
               styles.workoutCard,
               pressed ? styles.workoutCardPressed : null,
@@ -715,16 +850,12 @@ function TopPrsSticky({
   styles,
   viewerUserId = null,
   onOpenProfile,
-  onStartWorkout,
 }: {
   posts: CommunityPost[];
   theme: ReturnType<typeof getTheme>;
   styles: ReturnType<typeof createStyles>;
   viewerUserId?: string | null;
   onOpenProfile?: (author: CommunityPost["author"]) => void;
-  onStartWorkout?: (
-    payload: CommunityWorkoutStartPayload,
-  ) => void | Promise<void>;
 }) {
   return (
     <View style={styles.topPrsWrap}>
@@ -737,11 +868,9 @@ function TopPrsSticky({
           key={post.id}
           rank={index + 1}
           post={post}
-          theme={theme}
           styles={styles}
           viewerUserId={viewerUserId}
           onOpenProfile={onOpenProfile}
-          onStartWorkout={onStartWorkout}
         />
       ))}
     </View>
@@ -751,46 +880,25 @@ function TopPrsSticky({
 function TopPrRow({
   rank,
   post,
-  theme,
   styles,
   viewerUserId = null,
   onOpenProfile,
-  onStartWorkout,
 }: {
   rank: number;
   post: CommunityPost;
-  theme: ReturnType<typeof getTheme>;
   styles: ReturnType<typeof createStyles>;
   viewerUserId?: string | null;
   onOpenProfile?: (author: CommunityPost["author"]) => void;
-  onStartWorkout?: (
-    payload: CommunityWorkoutStartPayload,
-  ) => void | Promise<void>;
 }) {
-  const w = post.workout_summary;
   const prText = resolvePrChip(post) || "Personal record";
   const preferKg = /\d(?:\.\d+)?\s*kg\b/i.test(prText);
   const improvement = formatPrImprovement(post, { preferKg });
-  const workoutId = (w?.completed_workout_id || "").trim() || null;
-  const canStart = Boolean(w && onStartWorkout && workoutId);
   const authorUserId = post.author.profile_id?.trim() || null;
   const canOpenProfile = Boolean(
     authorUserId &&
       onOpenProfile &&
       (!viewerUserId || authorUserId !== viewerUserId),
   );
-  const [starting, setStarting] = useState(false);
-
-  const handleStart = () => {
-    if (!canStart || !onStartWorkout || !w || starting) return;
-    setStarting(true);
-    void Promise.resolve(
-      onStartWorkout({
-        summary: w,
-        authorProfileId: post.author.profile_id,
-      }),
-    ).finally(() => setStarting(false));
-  };
 
   return (
     <View style={styles.topPrRow}>
@@ -822,22 +930,6 @@ function TopPrRow({
           </Text>
         </View>
       </Pressable>
-      {canStart ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Try ${post.author.name}'s PR workout`}
-          disabled={starting}
-          onPress={handleStart}
-          hitSlop={8}
-          style={({ pressed }) => [pressed ? styles.pressed : null]}
-        >
-          {starting ? (
-            <ActivityIndicator color={theme.colors.primary} size="small" />
-          ) : (
-            <Text style={styles.topPrTry}>Try it</Text>
-          )}
-        </Pressable>
-      ) : null}
     </View>
   );
 }
@@ -1095,11 +1187,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: F.semiBold,
       fontSize: 13.5,
     },
-    topPrTry: {
-      color: theme.colors.primary,
-      fontFamily: F.semiBold,
-      fontSize: 12.5,
-    },
     avatarCompact: { width: 30, height: 30, borderRadius: 15 },
     avatarInitialCompact: {
       color: theme.colors.textPrimary,
@@ -1337,6 +1424,33 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: F.semiBold,
       fontSize: 13,
       letterSpacing: -0.2,
+    },
+    workoutLifts: {
+      marginTop: 12,
+      paddingTop: 11,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: theme.colors.borderSoft,
+      gap: 0,
+    },
+    workoutLiftRow: {
+      gap: 3,
+    },
+    workoutLiftRowSpaced: {
+      marginTop: 10,
+    },
+    workoutLiftName: {
+      color: theme.colors.textPrimary,
+      fontFamily: F.semiBold,
+      fontSize: 13.5,
+      letterSpacing: -0.2,
+    },
+    workoutLiftSets: {
+      color: theme.colors.textSecondary,
+      fontFamily: F.medium,
+      fontSize: 13,
+      lineHeight: 18,
+      fontVariant: ["tabular-nums"],
+      letterSpacing: -0.1,
     },
     // Getting started
     guideCard: {

@@ -11769,7 +11769,6 @@ export default function App() {
           accessToken={accessToken}
           completedWorkouts={completedWorkouts}
           onClose={() => setHubSubpage(null)}
-          onHopInWorkout={handleHopInFromLive}
           themeMode={themeMode}
           userId={currentUser?.id ?? null}
         />

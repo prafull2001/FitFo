@@ -1296,7 +1296,7 @@ export interface LiveWorkoutLeaderboardResponse {
   current_user_entry?: LiveWorkoutLeaderboardEntry | null;
 }
 
-export type LeaderboardMode = "score" | "streak" | "live";
+export type LeaderboardMode = "score" | "streak";
 export type LeaderboardScope = "global" | "friends";
 export type FriendRelationshipStatus =
   | "none"

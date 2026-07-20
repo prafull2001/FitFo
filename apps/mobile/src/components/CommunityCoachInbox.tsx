@@ -222,9 +222,6 @@ export function CommunityCoachInbox({
         <View style={styles.headerBlock}>
           <Text style={styles.eyebrow}>Messages</Text>
           <Text style={styles.title}>Your DMs</Text>
-          <Text style={styles.subtitle}>
-            Replies from coaches who messaged you after a live or webinar.
-          </Text>
         </View>
       }
       ListEmptyComponent={
@@ -290,8 +287,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     list: { flex: 1 },
     content: {
       paddingHorizontal: 16,
+      paddingTop: 4,
       paddingBottom: 28,
-      gap: 8,
+      gap: 12,
     },
     contentEmpty: { flexGrow: 1 },
     centered: {
@@ -300,9 +298,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       justifyContent: "center",
     },
     headerBlock: {
-      gap: 4,
-      paddingTop: 8,
-      paddingBottom: 12,
+      gap: 8,
+      paddingTop: 20,
+      paddingBottom: 18,
     },
     eyebrow: {
       fontFamily: F.bold,
@@ -316,12 +314,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 22,
       letterSpacing: -0.4,
       color: theme.colors.textPrimary,
-    },
-    subtitle: {
-      fontFamily: F.regular,
-      fontSize: 13,
-      lineHeight: 18,
-      color: theme.colors.textMuted,
       marginTop: 2,
     },
     row: {
@@ -333,7 +325,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       borderColor: "rgba(255,255,255,0.08)",
       backgroundColor: "rgba(255,255,255,0.04)",
       paddingHorizontal: 14,
-      paddingVertical: 13,
+      paddingVertical: 14,
     },
     rowPressed: { opacity: 0.82 },
     avatar: {

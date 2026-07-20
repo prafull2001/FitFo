@@ -308,6 +308,48 @@ def _best_improvement_pr(prs: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     return best
 
 
+def _compact_number(value: float) -> float | int:
+    if abs(value - round(value)) < 1e-6:
+        return int(round(value))
+    return round(value, 1)
+
+
+def lifts_from_exercises(
+    exercises: Sequence[Any], *, max_lifts: int = 16
+) -> List[Dict[str, Any]]:
+    """Compact per-lift set log for Wins cards (name + completed sets)."""
+    lifts: List[Dict[str, Any]] = []
+    for exercise in exercises or []:
+        if not isinstance(exercise, dict):
+            continue
+        name = str(exercise.get("name") or "").strip()
+        if not name:
+            continue
+        sets_out: List[Dict[str, Any]] = []
+        for set_row in exercise.get("sets") or []:
+            if not isinstance(set_row, dict) or not _set_completed(set_row):
+                continue
+            weight = _parse_number(set_row.get("loggedWeight"))
+            reps = _parse_number(set_row.get("loggedReps"))
+            unit = str(set_row.get("weightUnit") or "lb").strip().lower()
+            if unit not in {"lb", "kg"}:
+                unit = "lb"
+            if weight is None and reps is None:
+                continue
+            entry: Dict[str, Any] = {}
+            if weight is not None and weight > 0:
+                entry["weight"] = _compact_number(weight)
+                entry["unit"] = unit
+            if reps is not None and reps > 0:
+                entry["reps"] = int(round(reps))
+            if entry:
+                sets_out.append(entry)
+        lifts.append({"name": name, "sets": sets_out})
+        if len(lifts) >= max_lifts:
+            break
+    return lifts
+
+
 def _workout_summary(
     workout: Dict[str, Any],
     *,
@@ -339,6 +381,9 @@ def _workout_summary(
     workout_id = str(workout.get("id") or "").strip()
     if workout_id:
         summary["completed_workout_id"] = workout_id
+    lifts = lifts_from_exercises(workout.get("exercises") or [])
+    if lifts:
+        summary["lifts"] = lifts
     # Ensure create_post allowlist sees a non-empty dict.
     if not summary:
         summary["title"] = "Workout"
