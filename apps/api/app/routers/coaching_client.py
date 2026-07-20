@@ -108,8 +108,16 @@ class WorkoutLogEditRequest(BaseModel):
     reps: Optional[int] = Field(default=None, ge=0, le=100)
 
 
+class ScheduleProgramAssignment(BaseModel):
+    """Map a program training day to a calendar weekday (0=Mon … 6=Sun)."""
+
+    day: int = Field(..., ge=1, le=14)
+    weekday: int = Field(..., ge=0, le=6)
+
+
 class ScheduleProgramRequest(BaseModel):
     week: Optional[int] = Field(default=1, ge=1, le=52)
+    assignments: Optional[List[ScheduleProgramAssignment]] = None
 
 
 class ClaimRequest(BaseModel):
@@ -412,17 +420,25 @@ def schedule_program(
         if not active:
             raise LookupError("no_program")
         coach_name = _coach_display_name(client.get("coach_id"))
+        assignment_payload = None
+        if body.assignments is not None:
+            assignment_payload = [
+                {"day": row.day, "weekday": row.weekday} for row in body.assignments
+            ]
         rows = schedule_program_week(
             profile_id=profile_id,
             program=active,
             week_number=body.week or 1,
             coach_name=coach_name,
+            assignments=assignment_payload,
         )
         return {"scheduled_count": len(rows), "scheduled": rows}
     except PermissionError:
         raise HTTPException(status_code=403, detail="not_linked")
     except LookupError:
         raise HTTPException(status_code=404, detail="no_program")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:

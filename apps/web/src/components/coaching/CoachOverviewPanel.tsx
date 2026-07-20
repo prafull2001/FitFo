@@ -18,7 +18,15 @@ import {
   type LaunchRosterFilter,
 } from "@/lib/coaching2on1Launch";
 
-type ClientPulse = "on_track" | "at_risk" | "needs_attention" | "new" | "paused" | "other";
+type ClientPulse =
+  | "on_track"
+  | "at_risk"
+  | "needs_attention"
+  | "new"
+  | "code_sent"
+  | "pending"
+  | "paused"
+  | "other";
 
 const AVATAR_COLORS = [
   "bg-emerald-500/20 text-emerald-300",
@@ -89,6 +97,10 @@ function clientPulse(c: CohortClient): ClientPulse {
   if (c.status === "paused") return "paused";
   if (c.status !== "active") return "other";
 
+  if (!(c.profile_id || "").trim()) {
+    return c.has_unclaimed_access_code ? "code_sent" : "pending";
+  }
+
   const createdAt = c.created_at ? new Date(c.created_at).getTime() : 0;
   const isNew = createdAt > 0 && Date.now() - createdAt < 14 * 86400000;
   if (isNew && c.review_flags.length === 0 && c.workouts_this_week > 0) return "new";
@@ -145,6 +157,16 @@ const PULSE_META: Record<
     label: "Attention",
     dot: "bg-red-400",
     badge: "border-red-500/20 bg-red-500/10 text-red-300",
+  },
+  code_sent: {
+    label: "Code sent",
+    dot: "bg-orange-400",
+    badge: "border-orange-500/20 bg-orange-500/10 text-orange-300",
+  },
+  pending: {
+    label: "Pending",
+    dot: "bg-zinc-400",
+    badge: "border-border-soft bg-surface-muted text-text-muted",
   },
   paused: {
     label: "Paused",

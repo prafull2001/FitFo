@@ -134,6 +134,69 @@ def _program_week_dates(
     return [anchor + timedelta(days=(wd - base)) for wd in weekdays]  # type: ignore[operator]
 
 
+def _monday_of_week(day: date) -> date:
+    """Python weekday: Mon=0 … Sun=6."""
+    return day - timedelta(days=day.weekday())
+
+
+def _absolute_weekday_dates(weekdays: List[int], anchor: date) -> List[date]:
+    """Place each session on Mon–Sun of the calendar week containing ``anchor``."""
+    monday = _monday_of_week(anchor)
+    return [monday + timedelta(days=wd) for wd in weekdays]
+
+
+def _training_day_number(workout: Mapping[str, Any], index: int) -> int:
+    value = workout.get("day")
+    if isinstance(value, bool):
+        return index + 1
+    if isinstance(value, (int, float)):
+        return int(value)
+    return index + 1
+
+
+def resolve_assignment_weekdays(
+    workouts: List[Mapping[str, Any]],
+    assignments: List[Mapping[str, Any]],
+) -> List[int]:
+    """Validate athlete day picks and return weekdays aligned to ``workouts`` order.
+
+    Raises ``ValueError`` with a short message on invalid input.
+    """
+    if not workouts:
+        raise ValueError("No training workouts to schedule.")
+    if len(assignments) != len(workouts):
+        raise ValueError(
+            f"Expected {len(workouts)} day assignments, got {len(assignments)}."
+        )
+
+    by_day: Dict[int, int] = {}
+    seen_weekdays: set[int] = set()
+    for raw in assignments:
+        if not isinstance(raw, Mapping):
+            raise ValueError("Invalid assignment.")
+        try:
+            day_num = int(raw.get("day"))  # type: ignore[arg-type]
+            weekday = int(raw.get("weekday"))  # type: ignore[arg-type]
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Each assignment needs day and weekday integers.") from exc
+        if weekday < 0 or weekday > 6:
+            raise ValueError("weekday must be 0 (Mon) through 6 (Sun).")
+        if day_num in by_day:
+            raise ValueError(f"Duplicate assignment for day {day_num}.")
+        if weekday in seen_weekdays:
+            raise ValueError("Each workout needs a different day of the week.")
+        by_day[day_num] = weekday
+        seen_weekdays.add(weekday)
+
+    ordered: List[int] = []
+    for index, workout in enumerate(workouts):
+        day_num = _training_day_number(workout, index)
+        if day_num not in by_day:
+            raise ValueError(f"Missing assignment for day {day_num}.")
+        ordered.append(by_day[day_num])
+    return ordered
+
+
 def _row_week_number(meta_right: Any) -> Optional[int]:
     if not meta_right:
         return None
@@ -180,8 +243,14 @@ def schedule_program_week(
     week_number: int = 1,
     start_date: Optional[date] = None,
     coach_name: Optional[str] = None,
+    assignments: Optional[List[Mapping[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
-    """Put one program week's training days on the member's calendar."""
+    """Put one program week's training days on the member's calendar.
+
+    When ``assignments`` is provided (``[{day, weekday}, …]``), place each
+    training workout on that absolute weekday in the anchor week. Otherwise use
+    program weekday metadata / Mon–Fri packing.
+    """
     weeks = program.get("weeks") or []
     if not weeks or week_number < 1:
         return []
@@ -203,7 +272,11 @@ def schedule_program_week(
     elif week_number > 1:
         anchor = anchor + timedelta(days=7 * (week_number - 1))
 
-    dates = _program_week_dates(workouts, anchor)
+    if assignments is not None:
+        weekdays = resolve_assignment_weekdays(workouts, list(assignments))
+        dates = _absolute_weekday_dates(weekdays, anchor)
+    else:
+        dates = _program_week_dates(workouts, anchor)
     program_name = str(program.get("name") or "Coaching program")
     created: List[Dict[str, Any]] = []
 
@@ -211,16 +284,19 @@ def schedule_program_week(
     # ones so repeated syncs (assign, program edit, manual schedule, weekly
     # generation) never stack duplicate workouts onto the same calendar dates.
     floor_iso = min(dates).isoformat() if dates else anchor.isoformat()
+    # Also scan from the Monday of the anchor week so edit/reschedule can
+    # cancel rows that moved earlier in the same calendar week.
+    week_floor = _monday_of_week(anchor).isoformat()
+    if week_floor < floor_iso:
+        floor_iso = week_floor
     _cancel_existing_week_rows(profile_id, week_number, floor_iso=floor_iso)
 
-    for workout, scheduled_for in zip(workouts, dates):
+    for index, (workout, scheduled_for) in enumerate(zip(workouts, dates)):
         plan = coaching_workout_to_plan(
             workout, program_name=program_name, week_number=week_number
         )
-        day_num = workout.get("day")
-        meta_right = f"Week {week_number}"
-        if day_num is not None:
-            meta_right = f"Week {week_number} · Day {day_num}"
+        day_num = _training_day_number(workout, index)
+        meta_right = f"Week {week_number} · Day {day_num}"
         row = supabase_db.create_scheduled_workout(
             profile_id,
             scheduled_for=scheduled_for.isoformat(),

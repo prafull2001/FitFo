@@ -394,6 +394,7 @@ import {
   parseCoachingSessionNotes,
   sessionKeyForCoachingWorkout,
 } from "./src/lib/coachingProgramPlan";
+import { coachingAssignmentsFromScheduled } from "./src/lib/coachingWeekSchedule";
 import {
   ensureStarterWorkoutsSeeded,
   getFirstHubTipModalBody,
@@ -3618,13 +3619,21 @@ export default function App() {
     [accessToken, loadCoachingMe],
   );
 
-  const handleScheduleCoachingProgramWeek = useCallback(async () => {
-    if (!accessToken) return;
+  const handleScheduleCoachingProgramWeek = useCallback(
+    async (assignments: { day: number; weekday: number }[]) => {
+      if (!accessToken) return;
+      const week = coachingMe?.current_week ?? 1;
+      await scheduleCoachingProgramWeek(accessToken, week, assignments);
+      await loadScheduledWorkouts(accessToken);
+      void loadCoachingMe(accessToken);
+    },
+    [accessToken, coachingMe?.current_week, loadCoachingMe, loadScheduledWorkouts],
+  );
+
+  const coachingWeekScheduleAssignments = useMemo(() => {
     const week = coachingMe?.current_week ?? 1;
-    await scheduleCoachingProgramWeek(accessToken, week);
-    await loadScheduledWorkouts(accessToken);
-    void loadCoachingMe(accessToken);
-  }, [accessToken, coachingMe?.current_week, loadCoachingMe, loadScheduledWorkouts]);
+    return coachingAssignmentsFromScheduled(upcomingScheduledRows, week);
+  }, [upcomingScheduledRows, coachingMe?.current_week]);
 
   const handleStartCoachingWorkout = useCallback(
     (args: {
@@ -10220,6 +10229,7 @@ export default function App() {
           onViewWorkoutLogs={setViewingWorkoutLogsSessionId}
           onStartCoachingWorkout={handleStartCoachingWorkout}
           onScheduleCoachingProgramWeek={handleScheduleCoachingProgramWeek}
+          weekScheduleAssignments={coachingWeekScheduleAssignments}
           onSubmitIntake={handleSubmitCoachingIntake}
           onOpenCoachProfile={(coach) => setSelectedCreator(coach)}
           onCoachingImmersiveChange={setCoachingHubImmersive}

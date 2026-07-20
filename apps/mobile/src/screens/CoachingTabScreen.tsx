@@ -54,7 +54,10 @@ interface CoachingTabScreenProps {
     program: import("../types").CoachingProgram;
     clientId: string;
   }) => void;
-  onScheduleCoachingProgramWeek?: () => Promise<void>;
+  onScheduleCoachingProgramWeek?: (
+    assignments: { day: number; weekday: number }[],
+  ) => Promise<void>;
+  weekScheduleAssignments?: { day: number; weekday: number }[];
   onSubmitIntake: (submission: CoachingIntakeSubmission) => Promise<void>;
   onViewWorkoutLogs?: (sessionId: string) => void;
   onOpenCoachProfile: (coach: CreatorWorkoutCatalog) => void;
@@ -92,6 +95,7 @@ export function CoachingTabScreen({
   onCompleteWorkout,
   onStartCoachingWorkout,
   onScheduleCoachingProgramWeek,
+  weekScheduleAssignments,
   onSubmitIntake,
   onViewWorkoutLogs,
   onOpenCoachProfile,
@@ -338,6 +342,7 @@ export function CoachingTabScreen({
         onViewWorkoutLogs={onViewWorkoutLogs}
         onStartCoachingWorkout={onStartCoachingWorkout}
         onScheduleCoachingProgramWeek={onScheduleCoachingProgramWeek}
+        weekScheduleAssignments={weekScheduleAssignments}
         onSubmitIntake={onSubmitIntake}
         onLoadIntake={loadSavedIntake}
         onDownloadNutrition={() => void downloadNutritionPlan()}
@@ -402,6 +407,7 @@ export function CoachingTabScreen({
         onRefresh={refreshAll}
         onStartWorkout={onStartCoachingWorkout}
         onScheduleWeek={onScheduleCoachingProgramWeek}
+        weekScheduleAssignments={weekScheduleAssignments}
         onCompleteWorkout={onCompleteWorkout}
         onViewWorkoutLogs={onViewWorkoutLogs}
         onSubmitIntake={platformProCoach ? undefined : onSubmitIntake}

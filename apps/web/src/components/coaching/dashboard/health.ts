@@ -11,12 +11,18 @@ import { DASHBOARD } from "./dashboardTheme";
  * `clientPulse` here — if the rules need to change, change both, or
  * extract a shared helper.
  *
- * Order: paused → other (non-active) → new (created <14d, no review
- * flags, has workouts this week) → needs_attention (review flags, or no
- * workout yesterday and no workouts this week) → at_risk (adherence
- * <70%, or no workouts this week) → on_track.
+ * Order: paused → other (non-active) → code_sent / pending (not linked) →
+ * new → needs_attention → at_risk → on_track.
  */
-export type HealthKey = "on_track" | "at_risk" | "needs_attention" | "new" | "paused" | "other";
+export type HealthKey =
+  | "on_track"
+  | "at_risk"
+  | "needs_attention"
+  | "new"
+  | "code_sent"
+  | "pending"
+  | "paused"
+  | "other";
 
 export interface ClientHealth {
   key: HealthKey;
@@ -28,6 +34,18 @@ export interface ClientHealth {
 const HEALTH_META: Record<HealthKey, ClientHealth> = {
   on_track: { key: "on_track", label: "On track", color: DASHBOARD.green, bg: DASHBOARD.greenBg },
   new: { key: "new", label: "New", color: DASHBOARD.blue, bg: DASHBOARD.blueBg },
+  code_sent: {
+    key: "code_sent",
+    label: "Code sent",
+    color: DASHBOARD.accentSoft,
+    bg: DASHBOARD.accentMutedBg,
+  },
+  pending: {
+    key: "pending",
+    label: "Pending",
+    color: DASHBOARD.gray,
+    bg: DASHBOARD.grayBg,
+  },
   needs_attention: {
     key: "needs_attention",
     label: "Needs attention",
@@ -42,9 +60,19 @@ const HEALTH_META: Record<HealthKey, ClientHealth> = {
 const NEW_CLIENT_WINDOW_DAYS = 14;
 const MS_DAY = 86_400_000;
 
+function isLinked(client: CohortClient): boolean {
+  return Boolean((client.profile_id || "").trim());
+}
+
 export function clientHealth(client: CohortClient): ClientHealth {
   if (client.status === "paused") return HEALTH_META.paused;
   if (client.status !== "active") return HEALTH_META.other;
+
+  // Not unlocked in the app yet — don't treat as engagement "needs attention".
+  if (!isLinked(client)) {
+    if (client.has_unclaimed_access_code) return HEALTH_META.code_sent;
+    return HEALTH_META.pending;
+  }
 
   const createdAt = client.created_at ? new Date(client.created_at).getTime() : 0;
   const isNew = createdAt > 0 && Date.now() - createdAt < NEW_CLIENT_WINDOW_DAYS * MS_DAY;

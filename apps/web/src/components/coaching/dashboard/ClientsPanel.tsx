@@ -19,12 +19,17 @@ import { clientHealth, type HealthKey } from "./health";
 /** Client · status · last active · next — keeps badges from wrapping. */
 const GRID = "minmax(0,2.6fr) minmax(140px,1.1fr) minmax(88px,0.8fr) minmax(120px,1.1fr)";
 
-type TabKey = "attention" | "risk" | "onboarding" | "track" | "paused" | "all";
+type TabKey = "attention" | "risk" | "onboarding" | "pending" | "track" | "paused" | "all";
 
 const TABS: { key: TabKey; label: string; match: (h: HealthKey) => boolean }[] = [
   { key: "attention", label: "Needs attention", match: (h) => h === "needs_attention" },
   { key: "risk", label: "At risk", match: (h) => h === "at_risk" },
   { key: "onboarding", label: "Onboarding", match: (h) => h === "new" },
+  {
+    key: "pending",
+    label: "Awaiting unlock",
+    match: (h) => h === "code_sent" || h === "pending",
+  },
   { key: "track", label: "On track", match: (h) => h === "on_track" },
   { key: "paused", label: "Paused", match: (h) => h === "paused" || h === "other" },
   { key: "all", label: "All clients", match: () => true },
@@ -35,9 +40,11 @@ const URGENCY: Record<HealthKey, number> = {
   needs_attention: 0,
   at_risk: 1,
   new: 2,
-  on_track: 3,
-  paused: 4,
-  other: 5,
+  code_sent: 3,
+  pending: 4,
+  on_track: 5,
+  paused: 6,
+  other: 7,
 };
 
 function HeaderCell({ label, alignRight = false }: { label: string; alignRight?: boolean }) {

@@ -32,6 +32,11 @@ import { CoachingIntakeCard } from "../coaching/CoachingIntakeCard";
 import { CoachPlanWaitingGate } from "../coaching/CoachPlanWaitingGate";
 import { PresaleLaunchCountdown } from "../coaching/PresaleLaunchCountdown";
 import { PlanExerciseNotes } from "./PlanExerciseNotes";
+import {
+  ScheduleCoachingWeekModal,
+  trainingSessionsForWeek,
+  type CoachingWeekAssignment,
+} from "../ScheduleCoachingWeekModal";
 
 interface HubPlanScreenProps {
   themeMode: ThemeMode;
@@ -57,7 +62,10 @@ interface HubPlanScreenProps {
     program: CoachingProgram;
     clientId: string;
   }) => void;
-  onScheduleWeek?: () => Promise<void>;
+  /** Save week schedule with per-workout weekday assignments (0=Mon…6=Sun). */
+  onScheduleWeek?: (assignments: CoachingWeekAssignment[]) => Promise<void>;
+  /** Prefill + detect-mode detection for the schedule modal. */
+  weekScheduleAssignments?: CoachingWeekAssignment[];
   onCompleteWorkout?: (args: { week: number; day: number; name: string }) => Promise<void>;
   onSubmitIntake?: (submission: CoachingIntakeSubmission) => Promise<void>;
   onLoadIntake?: () => Promise<CoachingIntakeSubmission | null>;
@@ -88,6 +96,7 @@ export function HubPlanScreen({
   surfaceActive = true,
   onStartWorkout,
   onScheduleWeek,
+  weekScheduleAssignments,
   onCompleteWorkout,
   onSubmitIntake,
   onLoadIntake,
@@ -134,6 +143,8 @@ export function HubPlanScreen({
   const [busy, setBusy] = useState<Record<number, boolean>>({});
   const [done, setDone] = useState<Record<number, boolean>>({});
   const [schedulingWeek, setSchedulingWeek] = useState(false);
+  const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
+  const [scheduleModalError, setScheduleModalError] = useState<string | null>(null);
   const [infoExercise, setInfoExercise] = useState<{
     name: string;
     sets?: string;
@@ -189,11 +200,28 @@ export function HubPlanScreen({
       return base === di ? null : di;
     });
 
-  const scheduleWeek = async () => {
+  const scheduleSessions = trainingSessionsForWeek(thisWeek?.workouts);
+  const hasExistingSchedule = (weekScheduleAssignments?.length ?? 0) > 0;
+
+  const openScheduleModal = () => {
+    if (!onScheduleWeek || scheduleSessions.length === 0 || schedulingWeek) return;
+    setScheduleModalError(null);
+    setScheduleModalOpen(true);
+  };
+
+  const saveScheduleWeek = async (assignments: CoachingWeekAssignment[]) => {
     if (!onScheduleWeek || schedulingWeek) return;
     setSchedulingWeek(true);
+    setScheduleModalError(null);
     try {
-      await onScheduleWeek();
+      await onScheduleWeek(assignments);
+      setScheduleModalOpen(false);
+    } catch (error) {
+      const message =
+        error instanceof Error && error.message.trim()
+          ? error.message
+          : "Couldn't save your schedule. Try again.";
+      setScheduleModalError(message);
     } finally {
       setSchedulingWeek(false);
     }
@@ -312,17 +340,19 @@ export function HubPlanScreen({
                 <Text style={s.weekLabel}>
                   Week {weekNumber} of {totalWeeks}
                 </Text>
-                {onScheduleWeek ? (
+                {onScheduleWeek && scheduleSessions.length > 0 ? (
                   <Pressable
                     accessibilityRole="button"
                     disabled={schedulingWeek}
-                    onPress={() => void scheduleWeek()}
+                    onPress={openScheduleModal}
                     hitSlop={8}
                   >
                     {schedulingWeek ? (
                       <ActivityIndicator color={c.primary} size="small" />
                     ) : (
-                      <Text style={s.scheduleWeekText}>Schedule week ›</Text>
+                      <Text style={s.scheduleWeekText}>
+                        {hasExistingSchedule ? "Edit schedule ›" : "Schedule week ›"}
+                      </Text>
                     )}
                   </Pressable>
                 ) : null}
@@ -525,6 +555,23 @@ export function HubPlanScreen({
         onClose={() => setInfoExercise(null)}
         themeMode={themeMode}
         styles={s}
+      />
+
+      <ScheduleCoachingWeekModal
+        error={scheduleModalError}
+        initialAssignments={weekScheduleAssignments}
+        isEditing={hasExistingSchedule}
+        isSaving={schedulingWeek}
+        onClose={() => {
+          if (schedulingWeek) return;
+          setScheduleModalOpen(false);
+          setScheduleModalError(null);
+        }}
+        onSave={(assignments) => void saveScheduleWeek(assignments)}
+        sessions={scheduleSessions}
+        themeMode={themeMode}
+        visible={scheduleModalOpen}
+        weekNumber={weekNumber}
       />
     </View>
   );

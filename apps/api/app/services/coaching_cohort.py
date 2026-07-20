@@ -1084,6 +1084,23 @@ def _sort_clients_by_last_activity(
     )
 
 
+def _unclaimed_access_code_client_ids(client_ids: List[str]) -> set[str]:
+    """Client ids that have a minted claim code waiting to be unlocked in the app."""
+    ids = [str(cid).strip() for cid in client_ids if cid]
+    if not ids:
+        return set()
+    rows = _safe_rows(
+        lambda: get_coaching_supabase()
+        .table("coaching_entitlements")
+        .select("client_id")
+        .in_("client_id", ids)
+        .not_.is_("claim_code", "null")
+        .is_("claimed_at", "null")
+        .execute()
+    )
+    return {str(row["client_id"]) for row in rows if row.get("client_id")}
+
+
 def _merge_client_enrichment(
     client: Dict[str, Any],
     *,
@@ -1097,8 +1114,10 @@ def _merge_client_enrichment(
     unread_message_by: Dict[str, Dict[str, Any]],
     private_room_by: Dict[str, str],
     last_dm_by: Dict[str, str],
+    unclaimed_code_ids: Optional[set[str]] = None,
 ) -> Dict[str, Any]:
     cid = str(client["id"])
+    linked = bool(str(client.get("profile_id") or "").strip())
     return {
         **client,
         "adherence": adherence_by.get(cid),
@@ -1117,6 +1136,9 @@ def _merge_client_enrichment(
         "pending_message_at": unread_message_by.get(cid, {}).get("created_at"),
         "last_direct_message_at": last_dm_by.get(cid),
         "private_chat_room_id": private_room_by.get(cid),
+        "has_unclaimed_access_code": (
+            (not linked) and cid in (unclaimed_code_ids or set())
+        ),
     }
 
 
@@ -1634,6 +1656,13 @@ def get_cohort_overview(
                 canonical_last_dm[cid] = ts
         last_dm_by = canonical_last_dm
 
+    unlinked_ids = [
+        str(c["id"])
+        for c in clients
+        if c.get("id") and not str(c.get("profile_id") or "").strip()
+    ]
+    unclaimed_code_ids = _unclaimed_access_code_client_ids(unlinked_ids)
+
     enriched = [
         _merge_client_enrichment(
             c,
@@ -1647,6 +1676,7 @@ def get_cohort_overview(
             unread_message_by=unread_message_by,
             private_room_by=private_room_by,
             last_dm_by=last_dm_by,
+            unclaimed_code_ids=unclaimed_code_ids,
         )
         for c in clients
     ]

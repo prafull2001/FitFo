@@ -145,5 +145,138 @@ class IdempotencyTests(unittest.TestCase):
         self.assertIn("Week 2 Legs", titles)
 
 
+class ExplicitAssignmentTests(unittest.TestCase):
+    def test_assignments_place_on_absolute_weekdays(self):
+        cal = _FakeCalendar()
+        assignments = [
+            {"day": 1, "weekday": 0},  # Mon
+            {"day": 2, "weekday": 3},  # Thu
+            {"day": 3, "weekday": 5},  # Sat
+        ]
+        with cal.patch():
+            sched.schedule_program_week(
+                profile_id="p1",
+                program=_program(),
+                week_number=1,
+                assignments=assignments,
+            )
+
+        by_title = {r["title"]: r["scheduled_for"] for r in cal.scheduled_rows()}
+        self.assertEqual(by_title.get("Legs"), "2026-07-13")
+        self.assertEqual(by_title.get("Arms & Shoulders"), "2026-07-16")
+        self.assertEqual(by_title.get("Chest"), "2026-07-18")
+
+    def test_single_and_six_day_assignment_counts(self):
+        one = {
+            "id": "p",
+            "name": "One",
+            "start_date": "2026-07-13",
+            "weeks": [
+                {
+                    "week": 1,
+                    "workouts": [
+                        {
+                            "day": 1,
+                            "name": "Full Body",
+                            "exercises": [_exercise()],
+                        }
+                    ],
+                }
+            ],
+        }
+        cal = _FakeCalendar()
+        with cal.patch():
+            sched.schedule_program_week(
+                profile_id="p1",
+                program=one,
+                week_number=1,
+                assignments=[{"day": 1, "weekday": 2}],
+            )
+        self.assertEqual(cal.scheduled_rows()[0]["scheduled_for"], "2026-07-15")
+
+        six_workouts = [
+            {
+                "day": i + 1,
+                "name": f"Day {i + 1}",
+                "exercises": [_exercise(f"Ex {i}")],
+            }
+            for i in range(6)
+        ]
+        six = {
+            "id": "p6",
+            "name": "Six",
+            "start_date": "2026-07-13",
+            "weeks": [{"week": 1, "workouts": six_workouts}],
+        }
+        assignments = [{"day": i + 1, "weekday": i} for i in range(6)]
+        cal2 = _FakeCalendar()
+        with cal2.patch():
+            sched.schedule_program_week(
+                profile_id="p1",
+                program=six,
+                week_number=1,
+                assignments=assignments,
+            )
+        self.assertEqual(len(cal2.scheduled_rows()), 6)
+
+    def test_duplicate_weekday_rejected(self):
+        with self.assertRaises(ValueError):
+            sched.resolve_assignment_weekdays(
+                [
+                    {"day": 1, "exercises": [_exercise()]},
+                    {"day": 2, "exercises": [_exercise()]},
+                ],
+                [
+                    {"day": 1, "weekday": 0},
+                    {"day": 2, "weekday": 0},
+                ],
+            )
+
+    def test_wrong_count_rejected(self):
+        with self.assertRaises(ValueError):
+            sched.resolve_assignment_weekdays(
+                [{"day": 1, "exercises": [_exercise()]}],
+                [
+                    {"day": 1, "weekday": 0},
+                    {"day": 2, "weekday": 1},
+                ],
+            )
+
+    def test_edit_replaces_prior_rows(self):
+        cal = _FakeCalendar()
+        with cal.patch():
+            sched.schedule_program_week(
+                profile_id="p1",
+                program=_program(),
+                week_number=1,
+                assignments=[
+                    {"day": 1, "weekday": 0},
+                    {"day": 2, "weekday": 2},
+                    {"day": 3, "weekday": 4},
+                ],
+            )
+            sched.schedule_program_week(
+                profile_id="p1",
+                program=_program(),
+                week_number=1,
+                assignments=[
+                    {"day": 1, "weekday": 1},
+                    {"day": 2, "weekday": 3},
+                    {"day": 3, "weekday": 5},
+                ],
+            )
+        scheduled = cal.scheduled_rows()
+        self.assertEqual(len(scheduled), 3)
+        dates = sorted(r["scheduled_for"] for r in scheduled)
+        self.assertEqual(dates, ["2026-07-14", "2026-07-16", "2026-07-18"])
+
+    def test_omit_assignments_keeps_legacy_placement(self):
+        cal = _FakeCalendar()
+        with cal.patch():
+            sched.schedule_program_week(profile_id="p1", program=_program(), week_number=1)
+        dates = sorted(r["scheduled_for"] for r in cal.scheduled_rows())
+        self.assertEqual(dates, ["2026-07-13", "2026-07-15", "2026-07-17"])
+
+
 if __name__ == "__main__":
     unittest.main()

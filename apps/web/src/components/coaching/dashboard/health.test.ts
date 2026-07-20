@@ -10,6 +10,7 @@ function stub(partial: Partial<CohortClient>): CohortClient {
     name: "Test",
     preferred_name: null,
     email: null,
+    profile_id: "profile-linked",
     status: "active",
     tier: null,
     created_at: null,
@@ -75,16 +76,40 @@ describe("clientHealth", () => {
     ).toBe("new");
   });
 
-  it("marks needs_attention when a client misses workouts but is otherwise active", () => {
+  it("marks needs_attention when a linked client misses workouts but is otherwise active", () => {
     expect(
       clientHealth(
         stub({
+          profile_id: "profile-1",
           last_activity_at: new Date().toISOString(),
           workouts_this_week: 0,
           weekly_check_ins: [{ submitted_at: new Date().toISOString() }],
         }),
       ).key,
     ).toBe("needs_attention");
+  });
+
+  it("marks code_sent when an access code is waiting to be unlocked", () => {
+    expect(
+      clientHealth(
+        stub({
+          profile_id: null,
+          has_unclaimed_access_code: true,
+          workouts_this_week: 0,
+        }),
+      ).key,
+    ).toBe("code_sent");
+  });
+
+  it("marks pending when unlinked with no access code yet", () => {
+    expect(
+      clientHealth(
+        stub({
+          profile_id: null,
+          has_unclaimed_access_code: false,
+        }),
+      ).key,
+    ).toBe("pending");
   });
 
   it("marks on_track for an active, engaged client with no flags", () => {

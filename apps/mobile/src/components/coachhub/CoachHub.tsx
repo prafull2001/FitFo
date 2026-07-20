@@ -75,7 +75,10 @@ interface CoachHubProps {
     program: import("../../types").CoachingProgram;
     clientId: string;
   }) => void;
-  onScheduleCoachingProgramWeek?: () => Promise<void>;
+  onScheduleCoachingProgramWeek?: (
+    assignments: { day: number; weekday: number }[],
+  ) => Promise<void>;
+  weekScheduleAssignments?: { day: number; weekday: number }[];
   onSubmitIntake?: (submission: CoachingIntakeSubmission) => Promise<void>;
   onLoadIntake?: () => Promise<CoachingIntakeSubmission | null>;
   onDownloadNutrition?: () => void;
@@ -129,6 +132,7 @@ export function CoachHub({
   onCompleteWorkout,
   onStartCoachingWorkout,
   onScheduleCoachingProgramWeek,
+  weekScheduleAssignments,
   onSubmitIntake,
   onLoadIntake,
   onDownloadNutrition,
@@ -876,6 +880,7 @@ export function CoachHub({
           onStartWorkout={onStartCoachingWorkout}
           onViewWorkoutLogs={onViewWorkoutLogs}
           onScheduleWeek={onScheduleCoachingProgramWeek}
+          weekScheduleAssignments={weekScheduleAssignments}
           onCompleteWorkout={onCompleteWorkout}
           onDownloadNutrition={onDownloadNutrition}
           onSubmitIntake={onSubmitIntake}

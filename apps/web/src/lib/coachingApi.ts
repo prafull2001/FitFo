@@ -2412,6 +2412,8 @@ export interface CohortClient {
   email: string | null;
   phone?: string | null;
   profile_id?: string | null;
+  /** True when a claim code was minted but the athlete has not unlocked yet. */
+  has_unclaimed_access_code?: boolean;
   status: string | null;
   tier: string | null;
   created_at: string | null;

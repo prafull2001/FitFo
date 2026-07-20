@@ -2080,14 +2080,23 @@ export async function updateCoachingWorkoutLog(
   );
 }
 
+export type CoachingProgramWeekAssignment = {
+  day: number;
+  weekday: number;
+};
+
 export async function scheduleCoachingProgramWeek(
   accessToken: string,
   week = 1,
+  assignments?: CoachingProgramWeekAssignment[],
 ): Promise<{ scheduled_count: number }> {
   return request<{ scheduled_count: number }>("/coaching/client/schedule-program", {
     method: "POST",
     accessToken,
-    body: JSON.stringify({ week }),
+    body: JSON.stringify({
+      week,
+      ...(assignments && assignments.length > 0 ? { assignments } : {}),
+    }),
   });
 }
 

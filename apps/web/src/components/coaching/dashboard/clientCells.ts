@@ -168,6 +168,7 @@ export type NextActionKind =
   | "flag"
   | "nudge"
   | "intake"
+  | "code"
   | "resume"
   | "none";
 
@@ -193,6 +194,12 @@ export function nextAction(c: CohortClient): NextAction {
     return { label: "Review", kind: "flag", active: true };
   }
   const health = clientHealth(c).key;
+  if (health === "code_sent") {
+    return { label: "Awaiting unlock", kind: "code", active: false };
+  }
+  if (health === "pending") {
+    return { label: "Send access code", kind: "code", active: true };
+  }
   if (health === "at_risk" || health === "needs_attention") {
     return { label: "Send nudge", kind: "nudge", active: true };
   }
