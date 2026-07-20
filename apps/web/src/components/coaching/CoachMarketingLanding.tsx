@@ -260,6 +260,12 @@ export function CoachMarketingLanding({
   const discountBadge = landingDiscount
     ? landingDiscountLabel(landingDiscount)
     : null;
+  const heroPricePhrase = isIntroWeek
+    ? `${todayLabel} your first week`
+    : `${ctaPriceLabel} to start`;
+  const ctaButtonLabel = isIntroWeek
+    ? `Join now · ${todayLabel} first week`
+    : `Join now · ${ctaPriceLabel}`;
   const thenLine = isIntroWeek
     ? `Then ${fullMonthlyLabel}/mo. Cancel anytime.`
     : `Then ${monthlyLabel}/mo. Cancel anytime.`;
@@ -318,7 +324,7 @@ export function CoachMarketingLanding({
             </span>
           </Link>
           <CtaButton onClick={openModal} size="sm">
-            Join now · {ctaPriceLabel}
+            {ctaButtonLabel}
           </CtaButton>
         </div>
       </header>
@@ -334,18 +340,20 @@ export function CoachMarketingLanding({
         />
         <div className="relative mx-auto grid max-w-[1100px] gap-10 px-5 pb-16 pt-10 sm:px-8 lg:grid-cols-[1.05fr_0.95fr] lg:items-center lg:gap-14 lg:pt-16">
           <div>
-            <Eyebrow>Coached by {coachName}, not by an app</Eyebrow>
-            {discountBadge ? (
-              <p className="mt-3 inline-flex rounded-full border border-[#ff6a2c]/40 bg-[#ff5a14]/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">
-                {landingDiscount?.code} · {discountBadge}
-              </p>
-            ) : null}
+            <div className="flex flex-col items-start gap-2.5">
+              <Eyebrow>Coached by {coachName}, not by an app</Eyebrow>
+              {discountBadge ? (
+                <span className="inline-flex rounded-full border border-[#ff6a2c]/40 bg-[#ff5a14]/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">
+                  {landingDiscount?.code} · {discountBadge}
+                </span>
+              ) : null}
+            </div>
             <h1
               className="mt-4 text-[clamp(2rem,4.6vw,3.4rem)] font-bold leading-[1.08] tracking-[-0.03em]"
               style={{ fontFamily: DISPLAY_FONT }}
             >
               A coach on your plan every week,{" "}
-              <em className="not-italic text-[#ff6a2c]">for {ctaPriceLabel}</em> to start.
+              <em className="not-italic text-[#ff6a2c]">for {heroPricePhrase}</em>.
             </h1>
             <p className="mt-4 max-w-[520px] text-[15.5px] leading-relaxed text-[#a1a1aa]">
               {heroLine}
@@ -363,7 +371,7 @@ export function CoachMarketingLanding({
               </div>
             ) : null}
             <div className="mt-7 flex flex-col items-start gap-2.5">
-              <CtaButton onClick={openModal}>Join now · {ctaPriceLabel} →</CtaButton>
+              <CtaButton onClick={openModal}>{ctaButtonLabel} →</CtaButton>
               <p className="text-[13px] text-[#71717a]">
                 {thenLine}
               </p>
@@ -544,7 +552,7 @@ export function CoachMarketingLanding({
             ))}
           </div>
           <div className="mt-12 flex flex-col items-center gap-2">
-            <CtaButton onClick={openModal}>Join now · {ctaPriceLabel} →</CtaButton>
+            <CtaButton onClick={openModal}>{ctaButtonLabel} →</CtaButton>
             <p className="text-[13px] text-[#71717a]">{thenLine}</p>
           </div>
         </div>
@@ -705,7 +713,7 @@ export function CoachMarketingLanding({
                 ))}
               </ul>
               <CtaButton onClick={openModal} className="mt-7 w-full">
-                Join now · {ctaPriceLabel} →
+                {ctaButtonLabel} →
               </CtaButton>
               <p className="mt-3 text-center text-[13px] text-[#71717a]">
                 {thenLine}
@@ -730,7 +738,7 @@ export function CoachMarketingLanding({
               payment clears.
             </p>
             <CtaButton onClick={openModal} className="mt-7 w-full max-w-[360px]">
-              Join now · {ctaPriceLabel} →
+              {ctaButtonLabel} →
             </CtaButton>
           </div>
 
@@ -786,7 +794,7 @@ export function CoachMarketingLanding({
               : `Then ${monthlyLabel}/mo, cancel anytime.`}
           </span>
           <CtaButton onClick={openModal} size="sm" className="w-full sm:w-auto">
-            Join now · {ctaPriceLabel}
+            {ctaButtonLabel}
           </CtaButton>
         </div>
       </div>
