@@ -1,6 +1,6 @@
 """Phone OTP fallback when Twilio Verify is unavailable.
 
-When ``SMS_OTP_FALLBACK_ENABLED=1``, ``/auth/send-otp`` stores a 6-digit code in
+When ``SMS_OTP_FALLBACK_ENABLED=1``, ``/auth/send-otp`` stores a 5-digit code in
 Redis (same lifecycle as :mod:`email_verify`) and delivers it by email instead of
 SMS:
 
@@ -35,6 +35,8 @@ from app.services.supabase_db import is_placeholder_profile_email
 logger = logging.getLogger(__name__)
 
 _KEY_PREFIX = "phone_otp:"
+# Match Telnyx Verify SMS OTPs (mobile OTP UI expects 5 digits for phone).
+CODE_LENGTH = 5
 
 
 def _env_bool(name: str, *, default: bool) -> bool:
@@ -70,7 +72,7 @@ def _redis_key(phone: str) -> str:
 
 
 def _generate_code() -> str:
-    return f"{secrets.randbelow(10 ** 6):06d}"
+    return f"{secrets.randbelow(10 ** CODE_LENGTH):0{CODE_LENGTH}d}"
 
 
 def _email_hint(email: str) -> str:
@@ -281,7 +283,7 @@ def send_code(
             delivery_hint=_email_hint(contact_email),
             user_message=(
                 "Text verification is temporarily unavailable. "
-                f"We emailed a 6-digit code to {_email_hint(contact_email)} — "
+                f"We emailed a 5-digit code to {_email_hint(contact_email)} — "
                 "enter it on the next screen."
             ),
         )

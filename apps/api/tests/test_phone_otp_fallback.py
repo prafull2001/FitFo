@@ -42,7 +42,7 @@ class PhoneOtpFallbackTests(unittest.TestCase):
         with patch("app.services.phone_otp_fallback.redis_client.try_get_client", return_value=mock_client), patch(
             "app.services.phone_otp_fallback._deliver", return_value="resend"
         ) as deliver, patch(
-            "app.services.phone_otp_fallback._generate_code", return_value="123456"
+            "app.services.phone_otp_fallback._generate_code", return_value="12345"
         ):
             result = phone_otp_fallback.send_code(
                 phone="+15551234567",
@@ -63,7 +63,7 @@ class PhoneOtpFallbackTests(unittest.TestCase):
         with patch("app.services.phone_otp_fallback.redis_client.try_get_client", return_value=mock_client), patch(
             "app.services.phone_otp_fallback._deliver", return_value="resend"
         ) as deliver, patch(
-            "app.services.phone_otp_fallback._generate_code", return_value="654321"
+            "app.services.phone_otp_fallback._generate_code", return_value="65432"
         ):
             result = phone_otp_fallback.send_code(
                 phone="+15559876543",
@@ -76,7 +76,7 @@ class PhoneOtpFallbackTests(unittest.TestCase):
         self.assertIn("team will text", result.user_message.lower())
         deliver.assert_called_once()
         self.assertEqual(deliver.call_args.kwargs["to"], "support@fitfo.app")
-        self.assertIn("654321", deliver.call_args.kwargs["text"])
+        self.assertIn("65432", deliver.call_args.kwargs["text"])
 
     def test_check_code_accepts_valid_code_once(self) -> None:
         mock_client = MagicMock()
