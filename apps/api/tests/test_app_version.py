@@ -2,6 +2,7 @@
 
 import os
 import unittest
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
@@ -11,6 +12,7 @@ from app.services import app_version
 
 class AppVersionTests(unittest.TestCase):
     def tearDown(self) -> None:
+        app_version.clear_app_store_version_cache()
         for key in (
             "MINIMUM_SUPPORTED_VERSION",
             "MINIMUM_SUPPORTED_VERSION_IOS",
@@ -75,6 +77,7 @@ class AppVersionEndpointTests(unittest.TestCase):
         self.client = TestClient(app)
 
     def tearDown(self) -> None:
+        app_version.clear_app_store_version_cache()
         for key in (
             "MINIMUM_SUPPORTED_VERSION",
             "MINIMUM_SUPPORTED_VERSION_IOS",
@@ -95,14 +98,40 @@ class AppVersionEndpointTests(unittest.TestCase):
 
     def test_ios_uses_global_minimum(self) -> None:
         os.environ["MINIMUM_SUPPORTED_VERSION"] = "3.0.9"
-        resp = self.client.get(
-            "/app/version",
-            params={"app_version": "3.0.8", "platform": "ios"},
-        )
+        with patch.object(
+            app_version, "get_latest_ios_app_store_version", return_value=None
+        ):
+            resp = self.client.get(
+                "/app/version",
+                params={"app_version": "3.0.8", "platform": "ios"},
+            )
         self.assertEqual(resp.status_code, 200)
         body = resp.json()
         self.assertEqual(body["minimum_supported_version"], "3.0.9")
         self.assertTrue(body["update_required"])
+
+    def test_ios_requires_latest_published_app_store_version(self) -> None:
+        with patch.object(
+            app_version, "get_latest_ios_app_store_version", return_value="3.0.10"
+        ):
+            resp = self.client.get(
+                "/app/version",
+                params={"app_version": "3.0.9", "platform": "ios"},
+            )
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertEqual(body["minimum_supported_version"], "3.0.10")
+        self.assertTrue(body["update_required"])
+
+    def test_ios_store_version_never_lowers_configured_floor(self) -> None:
+        os.environ["MINIMUM_SUPPORTED_VERSION_IOS"] = "3.1.0"
+        with patch.object(
+            app_version, "get_latest_ios_app_store_version", return_value="3.0.10"
+        ):
+            self.assertEqual(
+                app_version.get_effective_minimum_supported_version("ios"),
+                "3.1.0",
+            )
 
 
 if __name__ == "__main__":

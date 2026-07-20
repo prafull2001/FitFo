@@ -69,7 +69,7 @@ def get_version_requirements(
         description="Client platform (reserved for future per-platform minimums)",
     ),
 ) -> JSONResponse:
-    minimum = app_version_service.get_minimum_supported_version(platform)
+    minimum = app_version_service.get_effective_minimum_supported_version(platform)
     update_required = False
     if app_version and app_version.strip():
         update_required = app_version_service.is_version_below(
