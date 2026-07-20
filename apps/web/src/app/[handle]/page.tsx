@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { fetchStorefront, type CoachStorefront } from "@/lib/coachingApi";
 import { TrackLandingPageOpened } from "@/components/analytics/TrackLandingPageOpened";
 import { CaptureReferralParam } from "@/components/coaching/CaptureReferralParam";
+import { CoachMarketingLanding } from "@/components/coaching/CoachMarketingLanding";
 import { CoachingStickyBuy } from "./CoachingStickyBuy";
 import { PresaleLanding } from "./PresaleLanding";
 import { bundledCreatorsFor } from "./creatorBundles";
@@ -131,39 +132,71 @@ export default async function CoachStorefrontPage({
   const reserveReady =
     store.checkout_enabled && coachingPriceCents > 0;
   if (reserveReady) {
+    // Solo / lead pages use the JN-style marketing landing. Equal duo /
+    // community pages (2+ coaches) keep the split PresaleLanding layout.
+    const isEqualCommunityDuo = Boolean(
+      coachingDuo &&
+        (coachingDuo.layout ?? "equal") === "equal" &&
+        coachingDuo.coaches.length >= 2,
+    );
+    const useMarketingLanding = !isEqualCommunityDuo;
     return (
       <>
         <CaptureReferralParam />
         <TrackLandingPageOpened
           page="creator_storefront"
-          props={{ handle, coach_id: store.coach_id, card_reserve: true }}
+          props={{
+            handle,
+            coach_id: store.coach_id,
+            card_reserve: true,
+            marketing_landing: useMarketingLanding,
+          }}
         />
-        <PresaleLanding
-          handle={handle}
-          coachId={store.coach_id}
-          brandName={store.brand_name}
-          displayName={displayName}
-          motto={profile.one_line_promise || promise}
-          bio={profile.bio}
-          specialties={specialties}
-          certification={certifications[0]}
-          profilePhotoUrl={profile.profile_photo_url}
-          priceCents={coachingPriceCents}
-          currency={coachingCurrency}
-          launchAt={launchAt}
-          socialLinks={profile.social_links || {}}
-          bundledCreators={bundledCreatorsFor(handle)}
-          cardReserve
-          depositCents={0}
-          coachingDuo={coachingDuo}
-          vslVideoUrl={vsl.vslVideoUrl}
-          vslPoster={vsl.vslPoster}
-          vslTitle={vsl.vslTitle}
-          vslDurationLabel={vsl.vslDurationLabel}
-          vslCaption={vsl.vslCaption}
-          vslAspectRatio={vsl.vslAspectRatio}
-          liveRsvpEnabled={liveRsvpEnabled}
-        />
+        {useMarketingLanding ? (
+          <CoachMarketingLanding
+            handle={handle}
+            coachId={store.coach_id}
+            brandName={store.brand_name}
+            displayName={displayName}
+            motto={profile.one_line_promise || promise}
+            bio={profile.bio}
+            profilePhotoUrl={profile.profile_photo_url}
+            priceCents={coachingPriceCents}
+            currency={coachingCurrency}
+            socialLinks={profile.social_links || {}}
+            vslVideoUrl={vsl.vslVideoUrl}
+            vslPoster={vsl.vslPoster}
+            testimonials={testimonials}
+            specialties={specialties}
+          />
+        ) : (
+          <PresaleLanding
+            handle={handle}
+            coachId={store.coach_id}
+            brandName={store.brand_name}
+            displayName={displayName}
+            motto={profile.one_line_promise || promise}
+            bio={profile.bio}
+            specialties={specialties}
+            certification={certifications[0]}
+            profilePhotoUrl={profile.profile_photo_url}
+            priceCents={coachingPriceCents}
+            currency={coachingCurrency}
+            launchAt={launchAt}
+            socialLinks={profile.social_links || {}}
+            bundledCreators={bundledCreatorsFor(handle)}
+            cardReserve
+            depositCents={0}
+            coachingDuo={coachingDuo}
+            vslVideoUrl={vsl.vslVideoUrl}
+            vslPoster={vsl.vslPoster}
+            vslTitle={vsl.vslTitle}
+            vslDurationLabel={vsl.vslDurationLabel}
+            vslCaption={vsl.vslCaption}
+            vslAspectRatio={vsl.vslAspectRatio}
+            liveRsvpEnabled={liveRsvpEnabled}
+          />
+        )}
       </>
     );
   }

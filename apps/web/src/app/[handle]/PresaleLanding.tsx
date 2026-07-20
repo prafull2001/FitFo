@@ -707,10 +707,6 @@ function PresaleReserveModal({
   founding: string | null;
   onClose: () => void;
 }) {
-  const [audienceQuiz, setAudienceQuiz] = useState<Record<
-    PresaleQuizQuestionId,
-    string
-  > | null>(null);
   const todayLabel = formatDepositToday(depositCents);
 
   return (
@@ -735,7 +731,6 @@ function PresaleReserveModal({
             <X size={18} />
           </button>
 
-         
           <h2
             className="mt-2 text-[26px] font-bold leading-[1.1] tracking-[-0.02em] text-text-primary"
             style={{ fontFamily: "var(--font-display)" }}
@@ -752,32 +747,14 @@ function PresaleReserveModal({
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-5 sm:px-7 sm:pb-7">
-          {!audienceQuiz ? (
-            <PresaleAudienceQuiz
-              variant="light"
-              onComplete={(answers) => {
-                setAudienceQuiz(answers);
-                trackPresaleQuizCompleted({
-                  handle,
-                  coach_id: coachId,
-                  source: "storefront_reserve",
-                  page: "creator_presale",
-                  ...answers,
-                });
-              }}
-            />
-          ) : (
-            <PresaleReserveCheckout
-              handle={handle}
-              coachId={coachId}
-              coachName={coachName}
-              chargeNow={chargeNow}
-              depositCents={depositCents}
-              launchWhen={launchWhen}
-              audienceQuiz={audienceQuiz}
-              onBackToQuiz={() => setAudienceQuiz(null)}
-            />
-          )}
+          <PresaleReserveCheckout
+            handle={handle}
+            coachId={coachId}
+            coachName={coachName}
+            chargeNow={chargeNow}
+            depositCents={depositCents}
+            launchWhen={launchWhen}
+          />
         </div>
       </div>
     </div>

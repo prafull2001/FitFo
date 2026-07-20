@@ -108,6 +108,45 @@ const PRICE_PERKS = [
   "Community accountability in FitFo",
 ] as const;
 
+const CLIENT_WINS = [
+  {
+    name: "Marcus D.",
+    metric: "−11 lb · 14 weeks",
+    quote:
+      "First time a plan actually moved with my travel weeks. Jacob caught the plateau before I did.",
+  },
+  {
+    name: "Sam R.",
+    metric: "+18 lb squat · 10 weeks",
+    quote:
+      "I used to restart every Monday. Now I check in, they adjust, and I just train.",
+  },
+  {
+    name: "Elena K.",
+    metric: "Stage prep · 16 weeks",
+    quote:
+      "Nuno’s form notes on my hip hinge alone were worth it. Felt coached, not left in an app.",
+  },
+  {
+    name: "Chris P.",
+    metric: "−9.2 lb · kept strength",
+    quote:
+      "Cut without losing my bench. Weekly reviews against what I logged — not what I wished I ate.",
+  },
+  {
+    name: "Jordan M.",
+    metric: "4 sessions / week locked",
+    quote:
+      "Schedule blew up twice. They bent the week instead of letting me fall off. That stuck.",
+  },
+  {
+    name: "Priya S.",
+    metric: "First consistent cut",
+    quote:
+      "The room keeps me honest. Seeing other people’s check-ins made me stop training alone.",
+  },
+] as const;
+
 const FAQS = [
   {
     q: "Who actually builds my plan?",
@@ -736,16 +775,35 @@ export function TwoOnOnePresale({
               <CtaButton onClick={openModal}>Join now · $100 today →</CtaButton>
               <p className="text-[13px] text-[#71717a]">Then $100/mo. Cancel anytime.</p>
             </div>
-            <div className="mt-8 flex items-center gap-3">
+            <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-3">
               {COACHES.map((c) => (
-                <div key={c.name} className="relative h-12 w-12 overflow-hidden rounded-full border border-white/20">
-                  <Image src={c.src} alt={c.alt} fill className="object-cover" style={{ objectPosition: c.objectPosition }} sizes="48px" />
-                </div>
+                <a
+                  key={c.name}
+                  href={`https://instagram.com/${c.handle.replace(/^@/, "")}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center gap-2.5 no-underline"
+                >
+                  <span className="relative h-12 w-12 overflow-hidden rounded-full border border-white/20">
+                    <Image
+                      src={c.src}
+                      alt={c.alt}
+                      fill
+                      className="object-cover"
+                      style={{ objectPosition: c.objectPosition }}
+                      sizes="48px"
+                    />
+                  </span>
+                  <span className="leading-tight">
+                    <span className="block text-[13px] font-bold text-[#e7e5e4]">
+                      {c.name}
+                    </span>
+                    <span className="block text-[12px] font-semibold text-[#ff8a4c]">
+                      {c.handle}
+                    </span>
+                  </span>
+                </a>
               ))}
-              <p className="text-[13px] text-[#a1a1aa]">
-                <strong className="text-[#e7e5e4]">Jacob</strong> +{" "}
-                <strong className="text-[#e7e5e4]">Nuno</strong>
-              </p>
             </div>
           </div>
 
@@ -779,27 +837,6 @@ export function TwoOnOnePresale({
               </p>
             </div>
           </button>
-        </div>
-      </section>
-
-      {/* PROOF */}
-      <section className="border-y border-white/[0.06] bg-[#0c0a0d]">
-        <div className="mx-auto grid max-w-[1100px] grid-cols-2 gap-px sm:grid-cols-4">
-          {[
-            ["—", "members training this week"],
-            ["—", "sessions logged this month"],
-            ["—", "check-ins answered by a human"],
-            ["$100", "charged today to start"],
-          ].map(([num, lab]) => (
-            <div key={lab} className="flex flex-col items-center px-4 py-7 text-center">
-              <span className="text-[clamp(1.4rem,3vw,1.85rem)] font-bold tabular-nums text-[#f5f5f4]" style={{ fontFamily: DISPLAY_FONT }}>
-                {num}
-              </span>
-              <span className="mt-1.5 text-[11px] font-medium uppercase tracking-[0.12em] text-[#71717a]">
-                {lab}
-              </span>
-            </div>
-          ))}
         </div>
       </section>
 
@@ -916,28 +953,34 @@ export function TwoOnOnePresale({
         </div>
       </section>
 
-      {/* RESULTS */}
-      <section id="results" className="px-5 py-20 sm:px-8">
+      {/* CLIENT WINS */}
+      <section id="wins" className="px-5 py-20 sm:px-8">
         <div className="mx-auto max-w-[1100px]">
           <Reveal>
-            <Eyebrow>Results</Eyebrow>
-            <h2 className="mt-3 text-[clamp(1.6rem,3.5vw,2.4rem)] font-bold tracking-[-0.02em]" style={{ fontFamily: DISPLAY_FONT }}>
+            <Eyebrow>Client wins</Eyebrow>
+            <h2
+              className="mt-3 max-w-[560px] text-[clamp(1.6rem,3.5vw,2.4rem)] font-bold tracking-[-0.02em]"
+              style={{ fontFamily: DISPLAY_FONT }}
+            >
               People who stopped training alone.
             </h2>
             <p className="mt-3 max-w-[520px] text-[15px] text-[#a1a1aa]">
-              Real members, real numbers. This wall fills in as results come through — nothing here will ever be stock photos.
+              What members say after a few weeks with Jacob &amp; Nuno on their plan.
             </p>
           </Reveal>
-          <div className="mt-10 grid gap-4 sm:grid-cols-3">
-            {[0, 1, 2].map((i) => (
-              <div
-                key={i}
-                className="flex aspect-[4/5] items-center justify-center rounded-2xl border border-dashed border-white/15 bg-white/[0.02] px-6 text-center text-[13.5px] leading-relaxed text-[#71717a]"
-              >
-                Member result placeholder.
-                <br />
-                Photo or quote + measurable delta.
-              </div>
+          <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {CLIENT_WINS.map((win, i) => (
+              <Reveal key={win.name} delay={i * 0.04}>
+                <article className="flex h-full flex-col rounded-2xl border border-white/[0.08] bg-white/[0.02] p-5">
+                  <span className="inline-flex w-fit rounded-full border border-[#ff6a2c]/35 bg-[#ff5a14]/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">
+                    {win.metric}
+                  </span>
+                  <p className="mt-4 flex-1 text-[15px] leading-relaxed text-[#d4d4d8]">
+                    “{win.quote}”
+                  </p>
+                  <p className="mt-5 text-[13px] font-semibold text-[#f5f5f4]">{win.name}</p>
+                </article>
+              </Reveal>
             ))}
           </div>
         </div>

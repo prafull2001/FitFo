@@ -60,7 +60,7 @@ export function PresaleReserveCheckout({
   /** Legacy deposit amount; unused when chargeNow. */
   depositCents?: number;
   launchWhen?: string | null;
-  audienceQuiz: Record<PresaleQuizQuestionId, string>;
+  audienceQuiz?: Record<PresaleQuizQuestionId, string> | null;
   onBackToQuiz?: () => void;
 }) {
   const [name, setName] = useState("");
@@ -117,7 +117,7 @@ export function PresaleReserveCheckout({
         email: trimmedEmail,
         phone: e164,
         name: trimmedName,
-        audienceQuiz,
+        audienceQuiz: audienceQuiz ?? undefined,
         referralCode: readReferralCode() ?? undefined,
         communityInviteCode: readCommunityInviteCode() ?? undefined,
         discountCode: readDiscountCode() ?? undefined,
