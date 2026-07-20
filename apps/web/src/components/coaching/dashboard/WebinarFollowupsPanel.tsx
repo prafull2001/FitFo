@@ -15,6 +15,7 @@ import {
   type WebinarRecipient,
   type WebinarRecipientFilter,
 } from "@/lib/coachingApi";
+import { canLaunchSms, launchSmsHref } from "@/lib/coaching2on1Launch";
 import { DASHBOARD } from "./dashboardTheme";
 import { OutreachDmModal, type OutreachDmTarget } from "./OutreachDmModal";
 
@@ -612,7 +613,14 @@ export function WebinarFollowupsPanel() {
                           ) : (
                             <div className="h-6 w-6 rounded-full" style={{ background: DASHBOARD.grayBg }} />
                           )}
-                          <span className="text-[#f5f5f4]">{r.client_name}</span>
+                          <div className="min-w-0">
+                            <span className="block truncate text-[#f5f5f4]">{r.client_name}</span>
+                            {r.client_phone ? (
+                              <span className="block truncate text-[11px] text-[#71717a]">
+                                {r.client_phone}
+                              </span>
+                            ) : null}
+                          </div>
                         </div>
                       </td>
                       <td className="px-3 py-2"><AudiencePill audience={r.audience} /></td>
@@ -621,26 +629,18 @@ export function WebinarFollowupsPanel() {
                       <td className="px-3 py-2 text-[#a1a1aa]">{r.offer_clicked ? "✓" : "—"}</td>
                       <td className="px-3 py-2 text-[#a1a1aa]">{r.converted ? "✓" : "—"}</td>
                       <td className="px-3 py-2">
-                        {r.dm_thread_id || r.coaching_client_id ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setDmTarget({
-                                clientName: r.client_name,
-                                clientAvatarUrl: r.client_avatar_url,
-                                coachingClientId: r.coaching_client_id ?? null,
-                                dmThreadId: r.dm_thread_id,
-                                audience: r.audience,
-                              })
-                            }
-                            className="rounded-[7px] px-2 py-1 text-[12px] font-semibold"
-                            style={{ background: DASHBOARD.grayBg, color: DASHBOARD.textSecondary }}
-                          >
-                            Open DM
-                          </button>
-                        ) : (
-                          <span className="text-[#52525b]">—</span>
-                        )}
+                        <RecipientActions
+                          recipient={r}
+                          onOpenDm={() =>
+                            setDmTarget({
+                              clientName: r.client_name,
+                              clientAvatarUrl: r.client_avatar_url,
+                              coachingClientId: r.coaching_client_id ?? null,
+                              dmThreadId: r.dm_thread_id,
+                              audience: r.audience,
+                            })
+                          }
+                        />
                       </td>
                     </tr>
                   ))}
@@ -701,6 +701,56 @@ function StatusPill({ status }: { status: string }) {
     <span className="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase" style={{ background: bg, color }}>
       {status.replace(/_/g, " ")}
     </span>
+  );
+}
+
+function outreachSmsBody(recipient: WebinarRecipient): string {
+  const first =
+    (recipient.client_name || "").trim().split(/\s+/)[0] || "there";
+  if (recipient.audience === "no_show") {
+    return `Hey ${first}, missed you on the live — want me to send the replay / next steps?`;
+  }
+  return `Hey ${first}, thanks for hopping on the live — any questions I can help with?`;
+}
+
+function RecipientActions({
+  recipient,
+  onOpenDm,
+}: {
+  recipient: WebinarRecipient;
+  onOpenDm: () => void;
+}) {
+  const canDm = Boolean(recipient.dm_thread_id || recipient.coaching_client_id);
+  const smsHref = canLaunchSms(recipient.client_phone)
+    ? launchSmsHref(recipient.client_phone, recipient.client_name, outreachSmsBody(recipient))
+    : null;
+
+  if (!canDm && !smsHref) {
+    return <span className="text-[#52525b]">—</span>;
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {canDm ? (
+        <button
+          type="button"
+          onClick={onOpenDm}
+          className="rounded-[7px] px-2 py-1 text-[12px] font-semibold"
+          style={{ background: DASHBOARD.grayBg, color: DASHBOARD.textSecondary }}
+        >
+          Open DM
+        </button>
+      ) : null}
+      {smsHref ? (
+        <a
+          href={smsHref}
+          className="rounded-[7px] px-2 py-1 text-[12px] font-semibold transition hover:opacity-90"
+          style={{ background: "rgba(255,90,20,0.14)", color: DASHBOARD.accentSoft }}
+        >
+          Text
+        </a>
+      ) : null}
+    </div>
   );
 }
 

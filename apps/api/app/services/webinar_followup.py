@@ -1317,6 +1317,33 @@ def campaign_recipients(
             "recipients": [_recipient_view(r) for r in rows]}
 
 
+def _recipient_phone(profile: Dict[str, Any], coaching_client_id: Any) -> Optional[str]:
+    """Best phone for coach SMS — profile first, then coaching_clients row."""
+    phone = str(profile.get("phone") or "").strip()
+    if phone:
+        return phone
+    cid = str(coaching_client_id or "").strip()
+    if not cid:
+        return None
+    try:
+        rows = (
+            _supa()
+            .table("coaching_clients")
+            .select("phone")
+            .eq("id", cid)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+    except Exception:  # noqa: BLE001
+        return None
+    if not rows:
+        return None
+    client_phone = str(rows[0].get("phone") or "").strip()
+    return client_phone or None
+
+
 def _recipient_view(row: Dict[str, Any]) -> Dict[str, Any]:
     from app.services import supabase_db
 
@@ -1331,6 +1358,7 @@ def _recipient_view(row: Dict[str, Any]) -> Dict[str, Any]:
         "client_user_id": str(row.get("client_user_id")),
         "client_name": profile.get("full_name") or profile.get("username") or "Member",
         "client_avatar_url": profile.get("avatar_url"),
+        "client_phone": _recipient_phone(profile, coaching_client_id),
         "audience": row.get("audience") or AUDIENCE_ATTENDED,
         "dm_thread_id": row.get("dm_thread_id"),
         "coaching_client_id": str(coaching_client_id) if coaching_client_id else None,

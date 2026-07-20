@@ -4994,6 +4994,8 @@ export type WebinarRecipient = {
   client_user_id: string;
   client_name: string;
   client_avatar_url: string | null;
+  /** E.164 / stored phone for coach SMS (sms: link). */
+  client_phone?: string | null;
   audience?: "attended" | "no_show";
   dm_thread_id: string | null;
   /** coaching_clients.id — use this to open the inbox DM thread. */
