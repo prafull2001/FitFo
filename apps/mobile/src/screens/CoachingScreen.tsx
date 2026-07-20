@@ -37,6 +37,7 @@ import { CoachHub } from "../components/coachhub/CoachHub";
 import { PlanExerciseNotes } from "../components/coachhub/PlanExerciseNotes";
 import { useCoachingHub } from "../hooks/useCoachingHub";
 import { hasCoachingPlanEntitlement } from "../lib/coachHub";
+import { parseProgramHeadline } from "../lib/coachProgramsShared";
 
 const COACHING_CONTACT_EMAIL = "coaching@fitfo.app";
 
@@ -451,7 +452,7 @@ export function CoachingScreen({
           {/* This week */}
           {me.program && week ? (
             <View style={styles.weekCard}>
-              <Text style={styles.programName}>{me.program.name}</Text>
+              <ProgramHeadline name={me.program.name} styles={styles} />
               <Text style={styles.weekLabel}>{week.label || `Week ${weekIndex + 1}`}</Text>
 
               <View style={styles.dayList}>
@@ -507,6 +508,30 @@ export function CoachingScreen({
         </View>
       )}
     </ScrollView>
+  );
+}
+
+function ProgramHeadline({
+  name,
+  styles,
+}: {
+  name: string;
+  styles: ReturnType<typeof createStyles>;
+}) {
+  const headline = parseProgramHeadline(name);
+  return (
+    <>
+      <Text style={styles.programName}>{headline.title}</Text>
+      {headline.chips.length ? (
+        <View style={styles.programMetaRow}>
+          {headline.chips.map((chip) => (
+            <View key={chip} style={styles.programMetaChip}>
+              <Text style={styles.programMetaChipText}>{chip}</Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+    </>
   );
 }
 
@@ -917,6 +942,28 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       letterSpacing: -0.4,
+    },
+    programMetaRow: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 6,
+      marginTop: 6,
+      marginBottom: 2,
+    },
+    programMetaChip: {
+      borderRadius: 999,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: theme.colors.borderSoft,
+      backgroundColor: theme.colors.surfaceMuted,
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+    },
+    programMetaChipText: {
+      color: theme.colors.textSecondary,
+      fontFamily: "Satoshi-Medium",
+      fontWeight: "500",
+      fontSize: 11,
+      lineHeight: 14,
     },
     weekLabel: {
       color: theme.colors.primary,

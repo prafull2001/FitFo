@@ -2150,6 +2150,52 @@ _GOAL_LABELS = {
     "weak_point": "Weak-Point Focus",
 }
 
+# Human labels for UI (spec ``split_name`` stays shorthand for engine logs).
+_SPLIT_DISPLAY_LABELS = {
+    "2_FBFB": "Full Body × 2",
+    "3_ULFB": "Upper / Lower / Full Body",
+    "4_ULUL": "Upper / Lower",
+    "5_PPLUL": "Push / Pull / Legs / Upper / Lower",
+    "5_CBSLUL": "Chest-Back / Shoulders-Arms / Legs",
+    "6_PPLPPL": "Push / Pull / Legs × 2",
+    "6_PPLCBSL": "Push / Pull / Legs / Chest-Back / Shoulders-Arms",
+    "6_CBSLCBSL": "Chest-Back / Shoulders-Arms / Legs × 2",
+}
+
+
+def _split_display_label(split_code: str, fallback: str = "") -> str:
+    return _SPLIT_DISPLAY_LABELS.get(split_code) or fallback or split_code
+
+
+def _program_headline(goal_label: str) -> str:
+    """Client-facing program title — goal only, no duplicated split shorthand."""
+    return (goal_label or "Training").strip() or "Training"
+
+
+def _program_description_parts(
+    *,
+    days: int,
+    split_label: str,
+    minutes: Optional[int] = None,
+    total_weeks: Optional[int] = None,
+) -> List[str]:
+    """Ordered meta chips for description — each fact once, no marketing fluff."""
+    parts: List[str] = []
+    if total_weeks and total_weeks > 0:
+        parts.append(f"{int(total_weeks)}-week program")
+    if days > 0:
+        parts.append(f"{days} days/week")
+    split = (split_label or "").strip()
+    if split:
+        parts.append(split)
+    if minutes and minutes > 0:
+        parts.append(f"{int(minutes)} min sessions")
+    return parts
+
+
+def _join_program_description(parts: Sequence[str]) -> str:
+    return " · ".join(p for p in parts if p)
+
 
 def build_spec_program(
     snapshot: Mapping[str, Any],
@@ -2198,17 +2244,23 @@ def build_spec_program(
             warnings.extend(validation.get("warnings", []))
 
     goal_label = _GOAL_LABELS.get(profile.goal, "Training")
-    split_label = split["split_name"]
+    split_label = _split_display_label(
+        primary_split_code, fallback=str(split.get("split_name") or "")
+    )
     if len(split_rotation) > 1:
         rotation_labels = [
-            _splits_by_code()[code]["split_name"] for code, _ in split_rotation
+            _split_display_label(code, fallback=_splits_by_code()[code]["split_name"])
+            for code, _ in split_rotation
         ]
         split_reason = (
             f"Alternating {' ↔ '.join(rotation_labels)} week by week from your split rotation."
         )
-        split_label = " / ".join(rotation_labels)
+        split_label = " ↔ ".join(rotation_labels)
     days = len({s["day_number"] for s in _slots_by_split()[primary_split_code]})
     minutes = _session_minutes(profile)
+    description_parts = _program_description_parts(
+        days=days, split_label=split_label, minutes=minutes
+    )
 
     program_metadata = {
         "generation_mode": GENERATION_MODE,
@@ -2232,10 +2284,8 @@ def build_spec_program(
     }
 
     payload = {
-        "name": f"{goal_label} · {split_label}",
-        "description": (
-            f"{days} days/week · {split_label} · {minutes} min sessions · FitFo programming system"
-        ),
+        "name": _program_headline(goal_label),
+        "description": _join_program_description(description_parts),
         "weeks": weeks,
         "scheduled_workouts": scheduled,
         "sessions_per_week": days,
@@ -2417,19 +2467,27 @@ def generate_program_from_brief(
 
     goal_label = _GOAL_LABELS.get(profile.goal, "Training")
     days = len({s["day_number"] for s in _slots_by_split()[primary_split_code]})
-    split_label = split_row["split_name"]
+    split_label = _split_display_label(
+        primary_split_code, fallback=str(split_row.get("split_name") or "")
+    )
     if len(split_rotation) > 1:
-        split_label = " / ".join(_splits_by_code()[code]["split_name"] for code, _ in split_rotation)
+        rotation_labels = [
+            _split_display_label(code, fallback=_splits_by_code()[code]["split_name"])
+            for code, _ in split_rotation
+        ]
+        split_label = " ↔ ".join(rotation_labels)
         split_reason = (
-            f"Alternating {' ↔ '.join(_splits_by_code()[code]['split_name'] for code, _ in split_rotation)} "
+            f"Alternating {' ↔ '.join(rotation_labels)} "
             "week by week from your split rotation."
         )
+    description_parts = _program_description_parts(
+        days=days,
+        split_label=split_label,
+        total_weeks=total_weeks,
+    )
     return {
-        "name": program_name or f"{goal_label} · {split_label}",
-        "description": (
-            f"{total_weeks}-week {split_label} · FitFo programming system · "
-            f"proven movement slots, balanced weekly coverage."
-        ),
+        "name": (program_name or "").strip() or _program_headline(goal_label),
+        "description": _join_program_description(description_parts),
         "coach_notes": split_row.get("notes") or split_row.get("best_use_case") or "",
         "weeks": out_weeks,
         "warnings": list(dict.fromkeys(warnings)),

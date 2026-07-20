@@ -29,6 +29,7 @@ import {
   emptyProgramDraft,
   formatProgramCreatedAt,
   generatedToDraft,
+  parseProgramHeadline,
   prefillBriefFromIntake,
   programToDraftWeeks,
   stripEmDash,
@@ -1603,13 +1604,22 @@ function ReviewStep({
   theme: Theme;
 }) {
   const styles = createStyles(theme);
+  const headline = parseProgramHeadline(draft.name, draft.description);
   return (
     <View style={styles.sectionBlock}>
-      <Text style={styles.heroTitle}>{draft.name || "Untitled program"}</Text>
+      <Text style={styles.heroTitle}>{headline.title}</Text>
+      {headline.chips.length ? (
+        <View style={styles.metaChipRow}>
+          {headline.chips.map((chip) => (
+            <View key={chip} style={styles.metaChip}>
+              <Text style={styles.metaChipText}>{chip}</Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
       <Text style={styles.heroSub}>
         {totals.weeks} weeks · {totals.workouts} workouts · {totals.exercises} exercises
       </Text>
-      {draft.description ? <Text style={styles.reviewDescription}>{draft.description}</Text> : null}
       {draft.weeks.map((week, wi) => (
         <View key={wi} style={styles.card}>
           <Text style={styles.cardTitle}>{stripEmDash(week.label) || `Week ${wi + 1}`}</Text>
@@ -1939,6 +1949,21 @@ function createStyles(theme: Theme) {
     },
     heroTitle: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 22, letterSpacing: -0.35 },
     heroSub: { color: colors.textSecondary, fontFamily: F.regular, fontSize: 14, lineHeight: 20 },
+    metaChipRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 4 },
+    metaChip: {
+      borderColor: colors.borderSoft,
+      borderRadius: 999,
+      borderWidth: StyleSheet.hairlineWidth,
+      backgroundColor: colors.surfaceMuted,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+    },
+    metaChipText: {
+      color: colors.textSecondary,
+      fontFamily: F.medium,
+      fontSize: 12,
+      lineHeight: 14,
+    },
     wizardShell: { flex: 1, position: "relative" },
     wizardScroll: { flex: 1 },
     wizardScrollContent: { gap: 12, paddingHorizontal: 20, paddingTop: 4 },

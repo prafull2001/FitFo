@@ -212,6 +212,29 @@ export function stripEmDash(text: string): string {
   return text.replace(/\s*—\s*/g, " ").replace(/\s+/g, " ").trim();
 }
 
+/** Split dense "Goal · Split · …" copy into a clean title + unique meta chips. */
+export function parseProgramHeadline(name: string, description = "") {
+  const sep = /\s*[·•|]\s*/;
+  const nameParts = name
+    .split(sep)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const title = nameParts[0] || name.trim() || "Untitled program";
+  const fromName = nameParts.slice(1);
+  const fromDesc = description
+    .split(sep)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .filter((part) => !/fitfo programming/i.test(part));
+  const chips: string[] = [];
+  for (const part of [...fromName, ...fromDesc]) {
+    if (!chips.some((chip) => chip.toLowerCase() === part.toLowerCase())) {
+      chips.push(part);
+    }
+  }
+  return { title, chips };
+}
+
 export function programToDraftWeeks(weeks: ProgramWeek[] | undefined | null): DraftWeek[] {
   return (weeks ?? [])
     .filter((w) => (w.workouts ?? []).length > 0)

@@ -7,6 +7,7 @@ import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
 import { type PlanCardState, type PlanProgressSummary } from "../../lib/coachHub";
+import { parseProgramHeadline } from "../../lib/coachProgramsShared";
 import {
   coachingCardGlowColors,
   COACHING_PAGE,
@@ -105,7 +106,9 @@ export function HubPlanCard({
             <>
               <Text style={s.title}>{planTitle}</Text>
               {cardProgress ? (
-                <Text style={s.meta}>{cardProgress.programName}</Text>
+                <Text style={s.meta} numberOfLines={2}>
+                  {parseProgramHeadline(cardProgress.programName).title}
+                </Text>
               ) : null}
             </>
           )}

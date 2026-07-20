@@ -3524,13 +3524,16 @@ function BuildStep(props: {
         >
           <div className="min-w-0 space-y-3">
             <div className="overflow-hidden rounded-2xl border border-border-soft bg-surface">
-              <div className="space-y-2 px-4 pb-3 pt-4 sm:px-5">
+              <div className="space-y-3 px-4 pb-3 pt-4 sm:px-5">
                 <input
                   value={draft.name}
                   onChange={(e) => mutate((d) => void (d.name = e.target.value))}
                   placeholder="Untitled program"
                   className="w-full border-none bg-transparent text-[22px] font-semibold leading-tight tracking-[-0.4px] text-text-primary outline-none placeholder:text-text-muted/60"
                   style={{ fontFamily: "var(--font-display)" }}
+                />
+                <ProgramMetaChips
+                  chips={parseProgramHeadline(draft.name, draft.description).chips}
                 />
                 <textarea
                   value={draft.description}
@@ -4049,6 +4052,7 @@ function ReviewStep(props: {
   onPublish: () => void;
 }) {
   const { draft, totals, saving, publishLabel, onBack, onPublish } = props;
+  const headline = parseProgramHeadline(draft.name, draft.description);
 
   return (
     <div className="flex w-full flex-col gap-8">
@@ -4061,13 +4065,9 @@ function ReviewStep(props: {
             className="text-[32px] font-semibold leading-tight tracking-[-0.6px] text-text-primary sm:text-[36px]"
             style={{ fontFamily: "var(--font-display)" }}
           >
-            {draft.name || "Untitled program"}
+            {headline.title}
           </h2>
-          {draft.description.trim() ? (
-            <p className="max-w-4xl whitespace-pre-line text-[15px] leading-relaxed text-text-secondary">
-              {draft.description}
-            </p>
-          ) : null}
+          <ProgramMetaChips chips={headline.chips} />
         </div>
         <div className="flex flex-wrap gap-2.5 border-t border-border-soft pt-5">
           <SummaryChip>
@@ -4254,5 +4254,44 @@ function SummaryChip({ children }: { children: ReactNode }) {
     <span className="inline-flex items-center gap-2 rounded-full border border-border-soft bg-surface-muted px-4 py-2 text-[13.5px] text-text-secondary">
       {children}
     </span>
+  );
+}
+
+/** Split dense "A · B · C" program copy into a clean title + unique meta chips. */
+function parseProgramHeadline(name: string, description = "") {
+  const sep = /\s*[·•|]\s*/;
+  const nameParts = name
+    .split(sep)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const title = nameParts[0] || name.trim() || "Untitled program";
+  const fromName = nameParts.slice(1);
+  const fromDesc = description
+    .split(sep)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .filter((part) => !/fitfo programming/i.test(part));
+  const chips: string[] = [];
+  for (const part of [...fromName, ...fromDesc]) {
+    if (!chips.some((chip) => chip.toLowerCase() === part.toLowerCase())) {
+      chips.push(part);
+    }
+  }
+  return { title, chips };
+}
+
+function ProgramMetaChips({ chips }: { chips: string[] }) {
+  if (!chips.length) return null;
+  return (
+    <div className="flex flex-wrap gap-2">
+      {chips.map((chip) => (
+        <span
+          key={chip}
+          className="inline-flex items-center rounded-full border border-border-soft/80 bg-surface-muted/70 px-3 py-1 text-[12px] font-medium leading-none text-text-secondary"
+        >
+          {chip}
+        </span>
+      ))}
+    </div>
   );
 }
