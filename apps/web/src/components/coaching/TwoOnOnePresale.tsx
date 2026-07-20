@@ -11,14 +11,11 @@ import {
   useState,
   type CSSProperties,
   type FormEvent,
-  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
 
 import { CoachingCheckoutForm } from "@/components/coaching/CoachingCheckoutForm";
-import { PresaleAudienceQuiz } from "@/components/coaching/PresaleAudienceQuiz";
 import {
-  fetch2on1PresaleStats,
   fetchCheckoutStatus,
   start2on1PresaleCheckout,
   CoachingApiError,
@@ -28,9 +25,7 @@ import {
   trackCardHoldPaymentCompleted,
   trackEmailPhoneCaptured,
   trackLandingPageOpened,
-  trackPresaleQuizCompleted,
 } from "@/lib/analytics";
-import type { PresaleQuizQuestionId } from "@/lib/presaleAudienceQuiz";
 import { OPEN_APP_WEB_PATH, SITE_LOGO_SRC, buildRedeemAppUrl } from "@/lib/siteUrls";
 
 const DISPLAY_FONT = "var(--font-clash), var(--font-sans), sans-serif";
@@ -44,58 +39,104 @@ const COACHES = [
     handle: "@jacoboestreichercoaching",
     src: "/assets/team/jacob1.jpeg",
     alt: "Jacob, competitive physique coach",
-    tilt: "-4deg",
     objectPosition: "center 12%",
-    align: "left" as const,
-    delay: "0s",
   },
   {
     name: "Nuno",
     handle: "@nunoliftz",
     src: "/assets/team/nuno1.jpeg",
     alt: "Nuno, hypertrophy & physique coach",
-    tilt: "4deg",
     objectPosition: "center 20%",
-    align: "right" as const,
-    delay: "-4.5s",
   },
 ] as const;
 
-// What you actually get with 2:1 coaching — the core value props, kept to three
-// concrete outcomes so the offer reads clearly.
-const INCLUDED = [
-  "A custom training plan built by Jacob + Nuno",
-  "Nutrition tracking inside the FitFo app",
-  "Form feedback and weekly adjustments",
-  "Direct coaching support to keep you accountable",
+const WEEK = [
+  {
+    day: "Day 1",
+    title: "Start in minutes",
+    body: "Pay, get your access code, and open FitFo. Jacob and Nuno review your intake and lock in your first plan within a day.",
+  },
+  {
+    day: "Train days",
+    title: "Sessions that fit your week",
+    body: "Your plan matches the days you can train. When life gets busy, flag it and next week bends instead of falling apart.",
+  },
+  {
+    day: "Check-ins",
+    title: "Your coaches stay on it",
+    body: "Log weight, sessions, and how you feel. A human on the JN desk reads what matters and answers.",
+  },
+  {
+    day: "Weekly",
+    title: "Plan reviewed against reality",
+    body: "Calories and training reviewed against what you actually logged. Adjustments come approved by your coaches.",
+  },
 ] as const;
 
-// Who this coaching is actually for — physique/hypertrophy niche. Shown as an
-// auto-scrolling marquee so it reads as a lively list of who fits.
-const AUDIENCE = [
-  "Building an aesthetic physique",
-  "Hypertrophy & muscle gain",
-  "Cuts, bulks & recomps",
-  "Stage / photoshoot prep",
-  "Lean bulking done right",
-  "Bringing up weak points",
+const DOCS = [
+  {
+    title: "Onboarding",
+    body: "Tell us your schedule, equipment, and goal. Your coaches review and approve the plan before you train for real.",
+  },
+  {
+    title: "Training",
+    body: "Sessions match the days you can train and the equipment you have. When a week goes sideways, the plan bends around it.",
+  },
+  {
+    title: "Check-ins",
+    body: "Quick updates on sleep, energy, and progress. When you write something that matters, a coach reads it and answers.",
+  },
+  {
+    title: "Nutrition",
+    body: "Targets reviewed weekly against what you logged — not what you meant to do. Every change is coach-approved.",
+  },
+  {
+    title: "The Room",
+    body: "Wins, questions, and people chasing the same physique. Jacob and Nuno post and reply as themselves.",
+  },
+  {
+    title: "Membership",
+    body: "$100 today, then $100/mo. Cancel anytime. Coaching lives in the FitFo app with your access code.",
+  },
 ] as const;
 
-// The three steps from applying to getting coached — keeps the "what happens
-// after I sign up?" question answered right on the page.
-const STEPS = [
+const PRICE_PERKS = [
+  "A plan built from your intake, approved by Jacob & Nuno",
+  "Weekly reviews of training and nutrition against your logs",
+  "Direct coaching support when you need it",
+  "Form feedback and plan adjustments",
+  "Community accountability in FitFo",
+] as const;
+
+const FAQS = [
   {
-    title: "Pay $100 today",
-    body: "Checkout with your name, phone, email, and card. Charged immediately.",
+    q: "Who actually builds my plan?",
+    a: "Jacob and Nuno. Your intake gets read, your plan gets approved by coaches with their names on it, and your check-ins get answered by someone who read what you wrote.",
   },
   {
-    title: "Get your access code",
-    body: "We email your code right after payment clears.",
+    q: "What am I charged?",
+    a: "$100 today to start, then $100/mo until you cancel. Cancel anytime — no long contracts.",
   },
   {
-    title: "Start training",
-    body: "Download FitFo, create your account, and enter your code.",
+    q: "Do I need a gym or experience?",
+    a: "No. Your plan is built from your equipment, schedule, and level. Day one starts with a session you can actually do.",
   },
+  {
+    q: "How is this different from a workout app?",
+    a: "Apps give everyone the same plan and don't care if you stop. Here, coaches review what you actually did each week and your plan bends around your real life.",
+  },
+  {
+    q: "What happens after I pay?",
+    a: "You get an access code by email. Download FitFo, create your account, enter the code, and coaching starts.",
+  },
+] as const;
+
+const APP_CAPS = [
+  "Your plan, ready after onboarding",
+  "Check-ins that take seconds",
+  "A room that answers back",
+  "Proof you can see",
+  "Coaches on your plan",
 ] as const;
 
 type Country = { code: string; name: string; dial: string; flag: string };
@@ -131,7 +172,6 @@ function buildE164Phone(raw: string, country: Country): string {
   return `+${combined}`;
 }
 
-// Country dialing codes for the checkout phone field.
 const COUNTRIES: Country[] = [
   // Pinned common markets first; the rest are a full A–Z list so signups work
   // worldwide (search filters by name or dial code).
@@ -304,9 +344,7 @@ const COUNTRIES: Country[] = [
   { code: "ZW", name: "Zimbabwe", dial: "263", flag: "🇿🇼" },
 ];
 
-// Reveal-on-scroll: toggles the `is-in` class the first time the element
-// enters the viewport, driving the `.fo-reveal` CSS transition. Reduced-motion
-// is handled in CSS, so there's no synchronous state work here.
+
 function useInView<T extends HTMLElement = HTMLElement>() {
   const ref = useRef<T>(null);
   const [inView, setInView] = useState(false);
@@ -337,8 +375,6 @@ function useInView<T extends HTMLElement = HTMLElement>() {
   return { ref, inView };
 }
 
-// Generic wrapper that reveals its children on scroll. Merges in any extra
-// style so it can wrap already-styled blocks without clobbering them.
 function Reveal({
   children,
   delay = 0,
@@ -362,55 +398,230 @@ function Reveal({
   );
 }
 
-// A single timeline step that reveals on scroll, staggered by its index.
-function StepItem({
-  step,
-  index,
-}: {
-  step: (typeof STEPS)[number];
-  index: number;
-}) {
-  const { ref, inView } = useInView<HTMLLIElement>();
+function Eyebrow({ children, center }: { children: ReactNode; center?: boolean }) {
   return (
-    <li
-      ref={ref}
-      className={`fo-reveal relative flex gap-4 pb-8 last:pb-0${inView ? " is-in" : ""}`}
-      style={{ transitionDelay: `${index * 0.1}s` }}
+    <span
+      className={`inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-[#ff8a4c] ${
+        center ? "justify-center" : ""
+      }`}
     >
-      <span
-        className="relative z-[1] flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-full text-[15px] font-bold text-[#0a0604]"
-        style={{
-          background: "#ff5a14",
-          boxShadow: "0 8px 24px -8px rgba(255,90,20,.8)",
-        }}
+      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#ff6a2c]" />
+      {children}
+    </span>
+  );
+}
+
+function CtaButton({
+  onClick,
+  children,
+  className = "",
+  size = "md",
+}: {
+  onClick: () => void;
+  children: ReactNode;
+  className?: string;
+  size?: "sm" | "md";
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`inline-flex items-center justify-center rounded-full bg-[#ff5a14] font-semibold text-white transition hover:brightness-110 ${
+        size === "sm" ? "h-9 px-4 text-[13px]" : "h-12 px-6 text-[15px]"
+      } ${className}`}
+      style={{ boxShadow: "0 14px 36px -14px rgba(255,90,20,.85)" }}
+    >
+      {children}
+    </button>
+  );
+}
+
+function AppShowcase() {
+  const [idx, setIdx] = useState(0);
+  const holdUntil = useRef(0);
+
+  useEffect(() => {
+    const reduced =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduced) return;
+    const id = window.setInterval(() => {
+      if (Date.now() < holdUntil.current || document.hidden) return;
+      setIdx((i) => (i + 1) % APP_CAPS.length);
+    }, 3500);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const go = (i: number) => {
+    holdUntil.current = Date.now() + 10000;
+    setIdx(i);
+  };
+
+  return (
+    <div className="mx-auto mt-10 flex max-w-[360px] flex-col items-center">
+      <div
+        className="relative w-[min(280px,78vw)] overflow-hidden rounded-[36px] border border-white/15 bg-[#0a090b] p-3 shadow-[0_40px_80px_-40px_rgba(0,0,0,.9)]"
+        aria-hidden
       >
-        {index + 1}
-      </span>
-      <div className="pt-1">
-        <h3 className="text-[16px] font-bold text-[#f5f5f4]">{step.title}</h3>
-        <p className="mt-1 text-[13.5px] leading-relaxed text-[#a1a1aa]">
-          {step.body}
-        </p>
+        <div className="mx-auto mb-2 h-1 w-16 rounded-full bg-white/15" />
+        <div className="relative aspect-[9/16] overflow-hidden rounded-[26px] bg-[#121014]">
+          {[0, 1, 2, 3, 4].map((i) => (
+            <div
+              key={i}
+              className={`absolute inset-0 flex flex-col gap-3 p-4 transition-opacity duration-500 ${
+                i === idx ? "opacity-100" : "pointer-events-none opacity-0"
+              }`}
+            >
+              {i === 0 ? (
+                <>
+                  <div>
+                    <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#71717a]">
+                      Tue · Week 2
+                    </div>
+                    <div className="mt-1 text-[20px] font-bold text-white" style={{ fontFamily: DISPLAY_FONT }}>
+                      Morning.
+                    </div>
+                  </div>
+                  <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-3">
+                    <div className="text-[10px] uppercase tracking-[0.12em] text-[#71717a]">
+                      Today&apos;s session
+                    </div>
+                    <div className="mt-1 text-[15px] font-bold text-[#f5f5f4]">
+                      Legs and Posterior Chain
+                    </div>
+                    <div className="mt-3 space-y-2 text-[13px] text-[#d4d4d8]">
+                      <div className="flex justify-between"><b>Back squat</b><span>4 × 6</span></div>
+                      <div className="flex justify-between"><b>RDL</b><span>3 × 8</span></div>
+                      <div className="flex justify-between"><b>Walking lunge</b><span>3 × 12</span></div>
+                    </div>
+                    <div className="mt-3 rounded-xl bg-[#ff5a14] py-2.5 text-center text-[13px] font-semibold text-white">
+                      Start session
+                    </div>
+                  </div>
+                </>
+              ) : null}
+              {i === 1 ? (
+                <>
+                  <div>
+                    <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#71717a]">Day 9</div>
+                    <div className="mt-1 text-[20px] font-bold text-white" style={{ fontFamily: DISPLAY_FONT }}>
+                      Morning check-in
+                    </div>
+                  </div>
+                  <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-3 space-y-3 text-[13px]">
+                    {["Sleep", "Energy", "Mood", "Soreness"].map((lab) => (
+                      <div key={lab} className="flex items-center justify-between text-[#d4d4d8]">
+                        <b>{lab}</b>
+                        <span className="flex gap-1">
+                          {[1, 2, 3, 4, 5].map((n) => (
+                            <i
+                              key={n}
+                              className={`inline-block h-2 w-2 rounded-full ${
+                                n <= (lab === "Soreness" ? 2 : 4) ? "bg-[#ff6a2c]" : "bg-white/15"
+                              }`}
+                            />
+                          ))}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              ) : null}
+              {i === 2 ? (
+                <>
+                  <div>
+                    <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#71717a]">The Room</div>
+                    <div className="mt-1 text-[20px] font-bold text-white" style={{ fontFamily: DISPLAY_FONT }}>
+                      Today in the room
+                    </div>
+                  </div>
+                  <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-3">
+                    <span className="rounded-full bg-[#ff5a14]/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#ff8a4c]">
+                      Pinned
+                    </span>
+                    <div className="mt-2 text-[13px] font-bold text-[#f5f5f4]">JN Coaching Team</div>
+                    <p className="mt-1 text-[12.5px] leading-relaxed text-[#a1a1aa]">
+                      Introduce yourself. Name, goal, and the thing that finally made you start.
+                    </p>
+                  </div>
+                </>
+              ) : null}
+              {i === 3 ? (
+                <>
+                  <div>
+                    <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#71717a]">Progress</div>
+                    <div className="mt-1 text-[20px] font-bold text-white" style={{ fontFamily: DISPLAY_FONT }}>
+                      12 weeks in
+                    </div>
+                  </div>
+                  <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-3">
+                    <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                      Down 9.2 lb
+                    </span>
+                    <svg viewBox="0 0 220 40" className="mt-3 h-10 w-full" preserveAspectRatio="none">
+                      <polyline
+                        points="0,32 22,29 44,30 66,24 88,25 110,19 132,17 154,14 176,13 198,10 220,7"
+                        fill="none"
+                        stroke="#ff6a2c"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  </div>
+                </>
+              ) : null}
+              {i === 4 ? (
+                <>
+                  <div>
+                    <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#71717a]">Coach review</div>
+                    <div className="mt-1 text-[20px] font-bold text-white" style={{ fontFamily: DISPLAY_FONT }}>
+                      Your coaches signed off
+                    </div>
+                  </div>
+                  <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-3">
+                    <span className="rounded-full bg-[#ff5a14]/20 px-2 py-0.5 text-[10px] font-bold text-[#ff8a4c]">
+                      Approved
+                    </span>
+                    <div className="mt-2 text-[15px] font-bold text-[#f5f5f4]">Block 2 · Weeks 3 to 6</div>
+                    <p className="mt-1 text-[12.5px] leading-relaxed text-[#a1a1aa]">
+                      Volume nudged up on lower days. Pull day stays put until your shoulder calms down.
+                    </p>
+                  </div>
+                </>
+              ) : null}
+            </div>
+          ))}
+        </div>
       </div>
-    </li>
+      <p className="mt-5 text-center text-[14px] font-medium text-[#d4d4d8]">{APP_CAPS[idx]}</p>
+      <div className="mt-3 flex gap-2" aria-label="App screens">
+        {APP_CAPS.map((cap, i) => (
+          <button
+            key={cap}
+            type="button"
+            aria-label={cap}
+            onClick={() => go(i)}
+            className={`h-2 w-2 rounded-full transition ${
+              i === idx ? "bg-[#ff6a2c]" : "bg-white/20 hover:bg-white/35"
+            }`}
+          />
+        ))}
+      </div>
+    </div>
   );
 }
 
 export function TwoOnOnePresale({
   source = "jacob-and-nuno",
-  initialMemberCount = null,
 }: {
-  /** Identifies which 2:1 offer this page is, so admin can tell signups apart
-   *  (and filter) once there are multiple coach pairs. */
   source?: string;
-  /** SSR seed for the public signup counter. */
-  initialMemberCount?: number | null;
 } = {}) {
   const searchParams = useSearchParams();
   const [modalOpen, setModalOpen] = useState(false);
   const [paidSuccess, setPaidSuccess] = useState(false);
   const [accessCode, setAccessCode] = useState<string | null>(null);
-  const [memberCount, setMemberCount] = useState<number | null>(initialMemberCount);
+  const [stickyVisible, setStickyVisible] = useState(false);
 
   useEffect(() => {
     if (searchParams.get("paid") !== "1") return;
@@ -430,7 +641,6 @@ export function TwoOnOnePresale({
 
     let cancelled = false;
     let attempts = 0;
-
     const poll = async () => {
       if (cancelled || attempts > 12) return;
       attempts += 1;
@@ -446,364 +656,402 @@ export function TwoOnOnePresale({
       }
       window.setTimeout(poll, 1500);
     };
-
     void poll();
     return () => {
       cancelled = true;
     };
   }, [searchParams, source]);
 
-  // Top of the 2:1 funnel.
   useEffect(() => {
     trackLandingPageOpened("2on1_presale", { handle: source, source, offer: "2on1", live: true });
   }, [source]);
 
   useEffect(() => {
-    let cancelled = false;
-    const refreshCount = async () => {
-      try {
-        const stats = await fetch2on1PresaleStats();
-        if (!cancelled) setMemberCount(stats.count);
-      } catch {
-        /* keep SSR seed */
-      }
-    };
-    void refreshCount();
-    const id = window.setInterval(() => void refreshCount(), 30_000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(id);
-    };
+    const onScroll = () => setStickyVisible(window.scrollY > 420);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  const openModal = useCallback(() => {
-    setModalOpen(true);
-  }, []);
+  const openModal = useCallback(() => setModalOpen(true), []);
   const closeModal = useCallback(() => setModalOpen(false), []);
 
-  // Esc closes the modal; lock background scroll while it's open.
   useEffect(() => {
     if (!modalOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setModalOpen(false);
     };
     window.addEventListener("keydown", onKey);
-    const prevOverflow = document.body.style.overflow;
+    const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
       window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prevOverflow;
+      document.body.style.overflow = prev;
     };
   }, [modalOpen]);
 
   return (
-    <div
-      className="relative min-h-screen w-full overflow-hidden text-[#f5f5f4]"
-      style={{ background: "#050406" }}
-    >
-      {/* background mesh + static glow */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 z-0"
-        style={{
-          backgroundImage:
-            "radial-gradient(ellipse 80% 55% at 50% -10%, rgba(255,110,50,.26) 0%, rgba(255,90,20,.07) 44%, transparent 72%), radial-gradient(ellipse 90% 70% at 50% 120%, rgba(120,45,30,.20) 0%, transparent 60%), linear-gradient(180deg,#0b0708 0%,#050406 60%,#000 100%)",
-          backgroundSize: "100% 100%",
-          backgroundRepeat: "no-repeat",
-        }}
-      />
-      {/* faint grid, masked to the center */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 z-0 opacity-40"
-        style={{
-          backgroundImage:
-            "linear-gradient(rgba(255,255,255,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.035) 1px,transparent 1px)",
-          backgroundSize: "60px 60px",
-          maskImage:
-            "radial-gradient(ellipse 80% 75% at 50% 38%,#000 22%,transparent 78%)",
-          WebkitMaskImage:
-            "radial-gradient(ellipse 80% 75% at 50% 38%,#000 22%,transparent 78%)",
-        }}
-      />
-
-      {/* NAV: centered logo */}
-      <header className="absolute inset-x-0 top-0 z-30">
-        <div className="mx-auto flex max-w-[1240px] items-center justify-center px-6 py-5 sm:px-8">
-          <Link
-            href="/coaching"
-            aria-label="FitFo coaching home"
-            className="flex items-center gap-2.5 no-underline transition-opacity hover:opacity-90"
-          >
-            <Image
-              src={SITE_LOGO_SRC}
-              alt=""
-              width={28}
-              height={28}
-              className="h-7 w-7 object-contain"
-              style={{ filter: "drop-shadow(0 4px 14px rgba(255,90,20,.5))" }}
-            />
-            <span className="flex flex-col leading-none">
-              <span
-                className="text-base tracking-[-0.01em]"
-                style={{ fontFamily: "var(--font-sans)" }}
-              >
-                <span className="font-bold text-[#f5f5f4]">Fit</span>
-                <span className="font-bold text-[#ff6a2c]">Fo</span>
-              </span>
-              <span className="mt-0.5 text-[9.5px] font-bold uppercase tracking-[0.2em] text-[#ff6a2c]">
-                Coaching
-              </span>
+    <div className="relative min-h-screen w-full bg-[#070608] text-[#f5f5f4]">
+      {/* NAV */}
+      <header className="sticky top-0 z-40 border-b border-white/[0.06] bg-[#070608]/85 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-[1100px] items-center justify-between px-5 py-3.5 sm:px-8">
+          <Link href="/coaching" className="flex items-center gap-2.5 no-underline">
+            <Image src={SITE_LOGO_SRC} alt="" width={26} height={26} className="h-[26px] w-[26px] object-contain" />
+            <span className="text-[15px] font-bold tracking-[-0.01em]">
+              <span className="text-[#ff6a2c]">JN</span>{" "}
+              <span className="text-[#f5f5f4]">Coaching</span>
             </span>
           </Link>
+          <CtaButton onClick={openModal} size="sm">
+            Join now · $100
+          </CtaButton>
         </div>
       </header>
 
-      <div className="relative z-10 mx-auto w-full max-w-[640px] px-5 pb-40 pt-[72px] sm:px-6 sm:pt-20">
-        {/* HERO */}
-        <section className="flex flex-col items-center text-center">
-          {memberCount != null && memberCount > 0 ? (
-            <div className="fo-2o1-rise inline-flex items-baseline gap-2 rounded-full border border-amber-400/40 bg-amber-500/[0.08] px-3.5 py-1.5 shadow-[0_0_24px_-10px_rgba(245,158,11,.35)]">
-              <span
-                className="text-[clamp(1.15rem,3.6vw,1.5rem)] font-bold leading-none tracking-[-0.02em] tabular-nums text-[#f5f5f4]"
-                style={{ fontFamily: DISPLAY_FONT }}
-              >
-                {memberCount.toLocaleString("en-US")}
-              </span>
-              <span className="pb-px text-[10px] font-semibold uppercase tracking-[0.14em] text-[#a1a1aa]">
-                people in
-              </span>
-            </div>
-          ) : (
-            <span className="fo-2o1-rise fo-2o1-pulse inline-flex items-center gap-2.5 rounded-full border border-primary/[0.42] bg-primary/10 px-4 py-[7px] text-[11.5px] font-bold uppercase tracking-[0.16em] text-[#ff8a4c]">
-              <span
-                className="h-2 w-2 rounded-full bg-[#ff6a2c]"
-                style={{ boxShadow: "0 0 10px rgba(255,106,44,.9)" }}
-              />
-              Now enrolling
-            </span>
-          )}
-
-          <div
-            className="fo-2o1-rise mt-6 flex w-full flex-col items-center gap-4 sm:mt-7"
-            style={{ animationDelay: "0.06s" }}
-          >
+      {/* HERO */}
+      <section className="relative overflow-hidden">
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background:
+              "radial-gradient(ellipse 70% 50% at 20% 0%, rgba(255,90,20,.22), transparent 60%), radial-gradient(ellipse 50% 40% at 90% 20%, rgba(255,120,40,.1), transparent 55%)",
+          }}
+        />
+        <div className="relative mx-auto grid max-w-[1100px] gap-10 px-5 pb-16 pt-10 sm:px-8 lg:grid-cols-[1.05fr_0.95fr] lg:items-center lg:gap-14 lg:pt-16">
+          <div>
+            <Eyebrow>Coached by Jacob &amp; Nuno, not by an app</Eyebrow>
             <h1
-              className="text-[clamp(2rem,5.1vw,3.7rem)] font-bold leading-[1.12] tracking-[-0.03em] text-[#f7f6f5]"
+              className="mt-4 text-[clamp(2rem,4.6vw,3.4rem)] font-bold leading-[1.08] tracking-[-0.03em]"
               style={{ fontFamily: DISPLAY_FONT }}
             >
-              <span className="block">Two coaches.</span>
-              <span className="fo-2o1-gradient-text mt-1 block pb-[0.08em] sm:mt-1.5">
-                One mission: you.
-              </span>
+              Two coaches on your plan every week,{" "}
+              <em className="not-italic text-[#ff6a2c]">for $100</em> to start.
             </h1>
-            <p
-              className="max-w-[540px] text-[clamp(14.5px,1.6vw,17px)] leading-relaxed text-[#a1a1aa]"
-              style={{ animationDelay: "0.12s", textWrap: "pretty" }}
-            >
-              <strong className="font-bold text-[#e7e5e4]">Jacob</strong> and{" "}
-              <strong className="font-bold text-[#e7e5e4]">Nuno</strong>{" "}
-              will build
-              your training plan, review your progress, and keep you accountable
-              every week.
+            <p className="mt-4 max-w-[520px] text-[15.5px] leading-relaxed text-[#a1a1aa]">
+              Real coaching, a training room chasing the same thing, and a plan that adjusts to what you
+              actually did. Not another PDF you follow alone.
             </p>
-            <p className="mt-4 inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-full border border-white/10 bg-white/[0.04] px-4 py-2.5 text-[13px] font-medium text-[#d4d4d8]">
-              <strong className="font-bold text-[#f5f5f4]">$100 charged today</strong>
-              <span className="text-[#52525b]">·</span>
-              <span>then $100/mo</span>
-              <span className="text-[#52525b]">·</span>
-              <span>Cancel anytime</span>
-            </p>
-          </div>
-
-          {/* duo composition */}
-          <div
-            className="fo-2o1-rise relative mt-10 flex items-center justify-center gap-[clamp(12px,2vw,28px)] sm:mt-12"
-            style={{ animationDelay: "0.18s" }}
-          >
-          <span
-            aria-hidden
-            className="absolute left-1/2 top-1/2 z-0 h-[130%] w-[118%] -translate-x-1/2 -translate-y-1/2 rounded-full"
-            style={{
-              background:
-                "radial-gradient(circle, rgba(255,90,20,.26), transparent 66%)",
-              filter: "blur(40px)",
-            }}
-          />
-
-          {COACHES.map((coach, i) => (
-            <CoachCard key={coach.name} coach={coach} priority={i === 0} />
-          ))}
-
-          {/* + badge sits between the two cards via absolute centering */}
-          <div
-            className="absolute left-1/2 top-1/2 z-[3] flex h-[clamp(46px,6vw,62px)] w-[clamp(46px,6vw,62px)] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full backdrop-blur-md"
-            style={{
-              background: "rgba(10,6,5,.72)",
-              border: "1px solid rgba(255,138,76,.4)",
-              boxShadow: "0 12px 40px -10px rgba(255,90,20,.7)",
-            }}
-          >
-            <span
-              aria-hidden
-              className="fo-2o1-badge-spin absolute -inset-0.5 rounded-full"
-              style={{
-                background:
-                  "conic-gradient(from 0deg, transparent, rgba(255,90,20,.8), transparent 50%, rgba(255,138,76,.6), transparent) border-box",
-                WebkitMask:
-                  "linear-gradient(#000 0 0) padding-box, linear-gradient(#000 0 0)",
-                WebkitMaskComposite: "xor",
-                maskComposite: "exclude",
-                border: "1.5px solid transparent",
-              }}
-            />
-            <span
-              className="text-[clamp(20px,3vw,30px)] font-bold text-transparent"
-              style={{
-                fontFamily: DISPLAY_FONT,
-                background: "linear-gradient(135deg,#ffd9c2,#ff6a2c)",
-                WebkitBackgroundClip: "text",
-                backgroundClip: "text",
-              }}
-            >
-              +
-            </span>
-          </div>
-          </div>
-
-          <div className="fo-2o1-pulse mt-8 inline-flex items-center gap-2.5 rounded-full border border-primary/[0.42] bg-primary/[0.08] px-[18px] py-2 text-[13px]">
-            <span
-              className="h-2 w-2 shrink-0 rounded-full bg-[#ff6a2c]"
-              style={{ boxShadow: "0 0 10px rgba(255,106,44,.9)" }}
-            />
-            <span className="font-medium text-[#a1a1aa]">More coaches joining</span>
-            <span className="fo-2o1-gradient-text font-bold">Jesse Wilson</span>
-          </div>
-        </section>
-
-        {/* what you get */}
-        <section
-          className="fo-2o1-rise mt-16 w-full rounded-[20px] border border-white/[0.08] bg-white/[0.02] p-5 text-left sm:mt-20 sm:p-6"
-          style={{ animationDelay: "0.24s" }}
-        >
-          <p className="mb-4 text-[11px] font-bold uppercase tracking-[0.18em] text-[#ff8a4c]">
-            What you get
-          </p>
-          <ul className="grid gap-3.5">
-            {INCLUDED.map((item) => (
-              <li
-                key={item}
-                className="flex items-start gap-3 text-[14.5px] font-medium leading-snug text-[#d4d4d8]"
-              >
-                <span
-                  aria-hidden
-                  className="mt-[2px] flex h-[20px] w-[20px] shrink-0 items-center justify-center rounded-full text-[11px] font-black text-[#0a0604]"
-                  style={{ background: "#ff5a14" }}
-                >
-                  ✓
-                </span>
-                {item}
-              </li>
-            ))}
-          </ul>
-        </section>
-
-        {/* HOW IT WORKS */}
-        <section className="mt-16 sm:mt-20">
-          <Reveal className="text-center">
-            <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#ff8a4c]">
-              How it works
-            </p>
-            <h2
-              className="mt-3 text-[clamp(22px,4vw,30px)] font-bold leading-tight tracking-[-0.02em] text-[#f5f5f4]"
-              style={{ fontFamily: DISPLAY_FONT }}
-            >
-              Three steps to start
-            </h2>
-          </Reveal>
-
-          <ol className="relative mx-auto mt-10 max-w-[420px]">
-          <span
-            aria-hidden
-            className="absolute bottom-[28px] left-[19px] top-[14px] w-px"
-            style={{
-              background:
-                "linear-gradient(180deg, #ff5a14 0%, rgba(255,90,20,.35) 60%, transparent 100%)",
-            }}
-          />
-          {STEPS.map((step, i) => (
-            <StepItem key={step.title} step={step} index={i} />
-          ))}
-          </ol>
-
-          <Reveal delay={0.05} className="mt-12">
-            <p className="text-center text-[11px] font-bold uppercase tracking-[0.2em] text-[#71717a]">
-              Who it&apos;s for
-            </p>
-            <div
-              className="fo-marquee group relative mt-4 overflow-hidden"
-              style={{
-                maskImage:
-                  "linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent)",
-                WebkitMaskImage:
-                  "linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent)",
-              }}
-            >
-              <div className="fo-marquee-track flex w-max">
-                {[...AUDIENCE, ...AUDIENCE].map((tag, i) => (
-                  <span
-                    key={`${tag}-${i}`}
-                    className="mr-2.5 whitespace-nowrap rounded-full border border-white/[0.1] bg-white/[0.03] px-4 py-2 text-[13px] font-medium text-[#c4c4c8]"
-                  >
-                    {tag}
-                  </span>
-                ))}
-              </div>
+            <div className="mt-7 flex flex-col items-start gap-2.5">
+              <CtaButton onClick={openModal}>Join now · $100 today →</CtaButton>
+              <p className="text-[13px] text-[#71717a]">Then $100/mo. Cancel anytime.</p>
             </div>
-          </Reveal>
+            <div className="mt-8 flex items-center gap-3">
+              {COACHES.map((c) => (
+                <div key={c.name} className="relative h-12 w-12 overflow-hidden rounded-full border border-white/20">
+                  <Image src={c.src} alt={c.alt} fill className="object-cover" style={{ objectPosition: c.objectPosition }} sizes="48px" />
+                </div>
+              ))}
+              <p className="text-[13px] text-[#a1a1aa]">
+                <strong className="text-[#e7e5e4]">Jacob</strong> +{" "}
+                <strong className="text-[#e7e5e4]">Nuno</strong>
+              </p>
+            </div>
+          </div>
 
-          <Reveal delay={0.05}>
-            <p className="mt-12 text-center text-[12.5px] leading-relaxed text-[#a1a1aa]">
-              <strong className="font-bold text-[#f5f5f4]">$100 charged today</strong>{" "}
-              when you join. Then $100/mo · cancel anytime.
-            </p>
-          </Reveal>
-        </section>
-      </div>
-
-      {/* sticky CTA bar — frosted glass */}
-      <div
-        className="fixed inset-x-0 bottom-0 z-40 px-5 pb-[max(18px,env(safe-area-inset-bottom))] pt-[18px]"
-        style={{
-          background:
-            "linear-gradient(180deg, rgba(255,255,255,0) 0%, rgba(255,255,255,.03) 55%, rgba(255,255,255,.05) 100%)",
-          backdropFilter: "blur(32px) saturate(190%)",
-          WebkitBackdropFilter: "blur(32px) saturate(190%)",
-          borderTop: "1px solid rgba(255,255,255,.12)",
-          boxShadow:
-            "inset 0 1px 0 rgba(255,255,255,.12), 0 -18px 44px -28px rgba(0,0,0,.7)",
-        }}
-      >
-        <div className="mx-auto flex w-full max-w-[460px] flex-col items-center gap-2.5">
           <button
             type="button"
             onClick={openModal}
-            className="cta-lift group relative inline-flex h-[60px] w-full items-center justify-center overflow-hidden rounded-[16px] text-[18px] font-bold tracking-[-0.01em] text-white transition hover:-translate-y-[2px] disabled:cursor-not-allowed disabled:opacity-60"
-            style={{
-              fontFamily: "var(--font-sans)",
-              background: "#ff5a14",
-              boxShadow: "0 16px 44px -14px rgba(255,90,20,.9)",
-            }}
+            id="vslFrame"
+            aria-label="Watch the video — join to start"
+            className="group relative mx-auto aspect-[9/16] w-full max-w-[320px] overflow-hidden rounded-[28px] border border-white/12 bg-[#100e11] text-left shadow-[0_40px_90px_-40px_rgba(0,0,0,.95)]"
           >
-            <span
+            <div
               aria-hidden
-              className="fo-presale-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-linear-to-r from-transparent via-white/45 to-transparent"
+              className="absolute inset-0 opacity-60"
+              style={{
+                backgroundImage: `url(${COACHES[0].src})`,
+                backgroundSize: "cover",
+                backgroundPosition: "center 20%",
+                filter: "saturate(0.85) brightness(0.55)",
+              }}
             />
-            <span className="relative z-[1]">Join now · $100 today</span>
+            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-black/30" />
+            <span className="absolute left-4 top-4 rounded-full border border-white/20 bg-black/40 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#ff8a4c]">
+              VSL goes here
+            </span>
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
+              <span className="flex h-16 w-16 items-center justify-center rounded-full bg-[#ff5a14] text-2xl text-white shadow-[0_12px_40px_-8px_rgba(255,90,20,.9)] transition group-hover:scale-105">
+                ▶
+              </span>
+              <p className="text-[13.5px] leading-relaxed text-[#d4d4d8]">
+                2.5–3.5 min. Jacob &amp; Nuno talk straight to camera: who this is for, how it works, why it sticks.
+              </p>
+            </div>
           </button>
-          <p className="text-center text-[12px] text-[#71717a]">
-            Charged today · then $100/mo · Cancel anytime
-          </p>
+        </div>
+      </section>
+
+      {/* PROOF */}
+      <section className="border-y border-white/[0.06] bg-[#0c0a0d]">
+        <div className="mx-auto grid max-w-[1100px] grid-cols-2 gap-px sm:grid-cols-4">
+          {[
+            ["—", "members training this week"],
+            ["—", "sessions logged this month"],
+            ["—", "check-ins answered by a human"],
+            ["$100", "charged today to start"],
+          ].map(([num, lab]) => (
+            <div key={lab} className="flex flex-col items-center px-4 py-7 text-center">
+              <span className="text-[clamp(1.4rem,3vw,1.85rem)] font-bold tabular-nums text-[#f5f5f4]" style={{ fontFamily: DISPLAY_FONT }}>
+                {num}
+              </span>
+              <span className="mt-1.5 text-[11px] font-medium uppercase tracking-[0.12em] text-[#71717a]">
+                {lab}
+              </span>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* WEEK */}
+      <section id="week" className="px-5 py-20 sm:px-8">
+        <div className="mx-auto max-w-[1100px]">
+          <Reveal>
+            <Eyebrow>What a week looks like</Eyebrow>
+            <h2 className="mt-3 max-w-[640px] text-[clamp(1.6rem,3.5vw,2.4rem)] font-bold leading-tight tracking-[-0.02em]" style={{ fontFamily: DISPLAY_FONT }}>
+              You train. The plan keeps up. Your coaches stay on it.
+            </h2>
+          </Reveal>
+          <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {WEEK.map((w, i) => (
+              <Reveal key={w.day} delay={i * 0.05}>
+                <div className="h-full rounded-2xl border border-white/[0.08] bg-white/[0.02] p-5">
+                  <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#ff8a4c]">{w.day}</div>
+                  <h3 className="mt-2 text-[16px] font-bold text-[#f5f5f4]">{w.title}</h3>
+                  <p className="mt-2 text-[13.5px] leading-relaxed text-[#a1a1aa]">{w.body}</p>
+                </div>
+              </Reveal>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* APP */}
+      <section id="app" className="border-y border-white/[0.06] bg-[#0c0a0d] px-5 py-20 sm:px-8">
+        <div className="mx-auto max-w-[1100px]">
+          <Reveal className="mx-auto max-w-[560px] text-center">
+            <Eyebrow center>See the app</Eyebrow>
+            <h2 className="mt-3 text-[clamp(1.6rem,3.5vw,2.4rem)] font-bold tracking-[-0.02em]" style={{ fontFamily: DISPLAY_FONT }}>
+              This is what it looks like inside.
+            </h2>
+            <p className="mt-3 text-[15px] leading-relaxed text-[#a1a1aa]">
+              Train, check in, talk to real people, watch the proof stack up, and hear from your coaches.
+            </p>
+          </Reveal>
+          <AppShowcase />
+        </div>
+      </section>
+
+      {/* HOW / DOCS */}
+      <section id="how" className="px-5 py-20 sm:px-8">
+        <div className="mx-auto max-w-[1100px]">
+          <Reveal>
+            <Eyebrow>What the app actually does</Eyebrow>
+            <h2 className="mt-3 max-w-[560px] text-[clamp(1.6rem,3.5vw,2.4rem)] font-bold tracking-[-0.02em]" style={{ fontFamily: DISPLAY_FONT }}>
+              Plain answers, feature by feature.
+            </h2>
+            <p className="mt-3 max-w-[480px] text-[15px] text-[#a1a1aa]">
+              No mystery mechanics. This is exactly what happens after you join.
+            </p>
+          </Reveal>
+          <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {DOCS.map((d, i) => (
+              <Reveal key={d.title} delay={i * 0.04}>
+                <div className="h-full rounded-2xl border border-white/[0.08] bg-white/[0.02] p-5">
+                  <h3 className="text-[16px] font-bold text-[#f5f5f4]">{d.title}</h3>
+                  <p className="mt-2 text-[13.5px] leading-relaxed text-[#a1a1aa]">{d.body}</p>
+                </div>
+              </Reveal>
+            ))}
+          </div>
+          <div className="mt-12 flex flex-col items-center gap-2">
+            <CtaButton onClick={openModal}>Join now · $100 today →</CtaButton>
+            <p className="text-[13px] text-[#71717a]">Then $100/mo. Cancel anytime.</p>
+          </div>
+        </div>
+      </section>
+
+      {/* COACH LOOP */}
+      <section className="border-y border-white/[0.06] bg-[#0c0a0d] px-5 py-20 sm:px-8">
+        <div className="mx-auto grid max-w-[1100px] gap-10 lg:grid-cols-2 lg:items-center">
+          <Reveal>
+            <Eyebrow>A real coach, on record</Eyebrow>
+            <h2 className="mt-3 text-[clamp(1.5rem,3.2vw,2.2rem)] font-bold tracking-[-0.02em]" style={{ fontFamily: DISPLAY_FONT }}>
+              Your coaches actually see your week.
+            </h2>
+            <ul className="mt-6 space-y-4">
+              {[
+                ["Your intake gets read by your coaches", " and your plan gets approved by people with their names on it."],
+                ["Your check-ins get answered.", " Rough week, plateau, schedule blew up — you hear back from someone who read what you wrote."],
+                ["Weekly adjustments.", " Training and nutrition reviewed against what you logged, not a generic template."],
+              ].map(([bold, rest]) => (
+                <li key={bold} className="flex gap-3 text-[14.5px] leading-relaxed text-[#d4d4d8]">
+                  <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#ff5a14] text-[11px] font-black text-[#0a0604]">
+                    ✓
+                  </span>
+                  <span>
+                    <b className="text-[#f5f5f4]">{bold}</b>
+                    {rest}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Reveal>
+          <Reveal delay={0.08}>
+            <div className="rounded-2xl border border-white/[0.1] bg-[#100e11] p-5 shadow-[0_30px_70px_-40px_rgba(0,0,0,.9)]">
+              <div className="mb-3 rounded-2xl rounded-bl-md bg-white/[0.06] px-4 py-3 text-[13.5px] leading-relaxed text-[#d4d4d8]">
+                <div className="mb-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[#71717a]">Member</div>
+                Rough week. Only got 2 sessions in and ate out a lot.
+              </div>
+              <div className="mb-3 rounded-2xl rounded-br-md bg-[#ff5a14]/15 px-4 py-3 text-[13.5px] leading-relaxed text-[#f5f5f4]">
+                <div className="mb-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">Coach JN</div>
+                That&apos;s a normal week, not a failed one. We moved Thursday&apos;s session and pulled Friday volume down. Get Monday in and you&apos;re back on pace.
+              </div>
+              <div className="rounded-2xl rounded-bl-md bg-white/[0.06] px-4 py-3 text-[13.5px] leading-relaxed text-[#d4d4d8]">
+                <div className="mb-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[#71717a]">Member</div>
+                Done. Monday&apos;s booked.
+              </div>
+            </div>
+          </Reveal>
+        </div>
+      </section>
+
+      {/* RESULTS */}
+      <section id="results" className="px-5 py-20 sm:px-8">
+        <div className="mx-auto max-w-[1100px]">
+          <Reveal>
+            <Eyebrow>Results</Eyebrow>
+            <h2 className="mt-3 text-[clamp(1.6rem,3.5vw,2.4rem)] font-bold tracking-[-0.02em]" style={{ fontFamily: DISPLAY_FONT }}>
+              People who stopped training alone.
+            </h2>
+            <p className="mt-3 max-w-[520px] text-[15px] text-[#a1a1aa]">
+              Real members, real numbers. This wall fills in as results come through — nothing here will ever be stock photos.
+            </p>
+          </Reveal>
+          <div className="mt-10 grid gap-4 sm:grid-cols-3">
+            {[0, 1, 2].map((i) => (
+              <div
+                key={i}
+                className="flex aspect-[4/5] items-center justify-center rounded-2xl border border-dashed border-white/15 bg-white/[0.02] px-6 text-center text-[13.5px] leading-relaxed text-[#71717a]"
+              >
+                Member result placeholder.
+                <br />
+                Photo or quote + measurable delta.
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* PRICING */}
+      <section id="pricing" className="border-y border-white/[0.06] bg-[#0c0a0d] px-5 py-20 sm:px-8">
+        <div className="mx-auto max-w-[520px] text-center">
+          <Reveal>
+            <Eyebrow center>One membership</Eyebrow>
+            <h2 className="mt-3 text-[clamp(1.6rem,3.5vw,2.4rem)] font-bold tracking-[-0.02em]" style={{ fontFamily: DISPLAY_FONT }}>
+              Everything included. One price.
+            </h2>
+          </Reveal>
+          <Reveal delay={0.06}>
+            <div className="mt-10 rounded-[28px] border border-white/12 bg-[#100e11] p-7 text-left shadow-[0_40px_80px_-48px_rgba(0,0,0,.9)] sm:p-9">
+              <div className="text-[clamp(2.4rem,6vw,3.2rem)] font-bold tracking-[-0.03em]" style={{ fontFamily: DISPLAY_FONT }}>
+                $100<span className="text-[1.1rem] font-semibold text-[#a1a1aa]">/mo</span>
+              </div>
+              <div className="mt-2 inline-flex rounded-full border border-[#ff6a2c]/40 bg-[#ff5a14]/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.14em] text-[#ff8a4c]">
+                First charge: $100 today
+              </div>
+              <ul className="mt-6 space-y-3">
+                {PRICE_PERKS.map((item) => (
+                  <li key={item} className="flex gap-3 text-[14px] leading-snug text-[#d4d4d8]">
+                    <span className="mt-0.5 text-[#ff6a2c]">✓</span>
+                    {item}
+                  </li>
+                ))}
+              </ul>
+              <CtaButton onClick={openModal} className="mt-7 w-full">
+                Join now · $100 today →
+              </CtaButton>
+              <p className="mt-3 text-center text-[13px] text-[#71717a]">Then $100/mo. Cancel anytime.</p>
+              <p className="mt-5 rounded-xl border border-white/[0.08] bg-white/[0.03] p-4 text-[13px] leading-relaxed text-[#a1a1aa]">
+                <b className="text-[#e7e5e4]">The 3-session promise:</b> do 3 sessions in your first 14 days, and if you don&apos;t feel the difference, your coaches personally rebuild your plan.
+              </p>
+            </div>
+          </Reveal>
+        </div>
+      </section>
+
+      {/* JOIN */}
+      <section id="join" className="px-5 py-20 sm:px-8">
+        <div className="mx-auto max-w-[640px]">
+          <div className="rounded-[28px] border border-white/12 bg-[#100e11] p-7 text-center sm:p-10">
+            <Eyebrow center>Start today</Eyebrow>
+            <h2 className="mt-3 text-[clamp(1.5rem,3.5vw,2.1rem)] font-bold tracking-[-0.02em]" style={{ fontFamily: DISPLAY_FONT }}>
+              Your first payment is $100.
+            </h2>
+            <p className="mx-auto mt-3 max-w-[420px] text-[15px] leading-relaxed text-[#a1a1aa]">
+              Drop your details, pay today, and get your access code. Coaching starts as soon as payment clears.
+            </p>
+            <CtaButton onClick={openModal} className="mt-7 w-full max-w-[360px]">
+              Join now · $100 today →
+            </CtaButton>
+            <p className="mt-4 text-[12px] leading-relaxed text-[#71717a]">
+              By continuing you agree to receive emails and texts from{" "}
+              <b className="text-[#a1a1aa]">JN Coaching</b> about your membership. Reply STOP anytime to opt out.
+            </p>
+          </div>
+
+          <div className="mt-16">
+            <h2 className="text-center text-[clamp(1.4rem,3vw,1.9rem)] font-bold tracking-[-0.02em]" style={{ fontFamily: DISPLAY_FONT }}>
+              Questions
+            </h2>
+            <div className="mt-6 space-y-2">
+              {FAQS.map((f) => (
+                <details
+                  key={f.q}
+                  className="group rounded-2xl border border-white/[0.08] bg-white/[0.02] px-5 py-1 open:bg-white/[0.04]"
+                >
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-3 py-4 text-left text-[15px] font-semibold text-[#f5f5f4] [&::-webkit-details-marker]:hidden">
+                    {f.q}
+                    <span className="text-[#71717a] transition group-open:rotate-45">+</span>
+                  </summary>
+                  <p className="pb-4 text-[14px] leading-relaxed text-[#a1a1aa]">{f.a}</p>
+                </details>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* FOOTER */}
+      <footer className="border-t border-white/[0.06] px-5 py-10 sm:px-8">
+        <div className="mx-auto flex max-w-[1100px] flex-col items-center justify-between gap-4 sm:flex-row">
+          <span className="text-[14px] font-bold">
+            <span className="text-[#ff6a2c]">JN</span> Coaching
+          </span>
+          <a
+            href={OPEN_APP_WEB_PATH}
+            className="rounded-full border border-white/12 px-4 py-2 text-[13px] text-[#a1a1aa] transition hover:text-white"
+          >
+            Get the FitFo app →
+          </a>
+          <small className="text-[12px] text-[#52525b]">© {new Date().getFullYear()} JN Coaching. All rights reserved.</small>
+        </div>
+      </footer>
+
+      {/* STICKY CTA */}
+      <div
+        className={`fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-[#070608]/92 px-4 py-3 backdrop-blur-xl transition ${
+          stickyVisible ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-4 opacity-0"
+        }`}
+        style={{ paddingBottom: "max(12px, env(safe-area-inset-bottom))" }}
+      >
+        <div className="mx-auto flex max-w-[640px] items-center justify-between gap-3">
+          <span className="hidden text-[13px] text-[#a1a1aa] sm:block">
+            <b className="text-[#f5f5f4]">$100 today.</b> Then $100/mo, cancel anytime.
+          </span>
+          <CtaButton onClick={openModal} size="sm" className="w-full sm:w-auto">
+            Join now · $100
+          </CtaButton>
         </div>
       </div>
 
@@ -838,82 +1086,6 @@ export function TwoOnOnePresale({
   );
 }
 
-function CoachCard({
-  coach,
-  priority,
-}: {
-  coach: (typeof COACHES)[number];
-  priority: boolean;
-}) {
-  const innerRef = useRef<HTMLDivElement>(null);
-
-  const onPointerMove = (e: ReactPointerEvent<HTMLElement>) => {
-    const el = innerRef.current;
-    if (!el) return;
-    const r = e.currentTarget.getBoundingClientRect();
-    const px = (e.clientX - r.left) / r.width - 0.5;
-    const py = (e.clientY - r.top) / r.height - 0.5;
-    el.style.transform = `perspective(800px) rotateY(${(px * 10).toFixed(
-      2,
-    )}deg) rotateX(${(-py * 10).toFixed(2)}deg) scale(1.03)`;
-  };
-
-  const onPointerLeave = () => {
-    const el = innerRef.current;
-    if (el) el.style.transform = "perspective(800px) rotateY(0) rotateX(0) scale(1)";
-  };
-
-  return (
-    <figure
-      className="fo-2o1-float relative z-[1] w-[clamp(150px,20vw,196px)]"
-      style={{ ["--r" as string]: coach.tilt, animationDelay: coach.delay }}
-      onPointerMove={onPointerMove}
-      onPointerLeave={onPointerLeave}
-    >
-      <div
-        ref={innerRef}
-        className="relative aspect-[4/5] overflow-hidden rounded-[20px] transition-transform duration-200"
-        style={{
-          border: "1px solid rgba(255,255,255,.14)",
-          boxShadow:
-            "0 28px 70px -28px rgba(0,0,0,.9), 0 0 0 1px rgba(255,90,20,.1)",
-        }}
-      >
-        <Image
-          src={coach.src}
-          alt={coach.alt}
-          fill
-          priority={priority}
-          sizes="(max-width: 768px) 45vw, 196px"
-          className="object-cover"
-          style={{ objectPosition: coach.objectPosition }}
-        />
-        <div
-          className="absolute inset-0"
-          style={{
-            background:
-              "linear-gradient(180deg,transparent 46%,rgba(5,4,6,.9) 100%)",
-          }}
-        />
-        <figcaption
-          className={`absolute bottom-3 ${
-            coach.align === "left" ? "left-[13px] text-left" : "right-[13px] text-right"
-          }`}
-        >
-          <div
-            className="text-[clamp(16px,2vw,21px)] font-bold leading-none tracking-[-0.01em] text-white"
-            style={{ fontFamily: DISPLAY_FONT }}
-          >
-            {coach.name}
-          </div>
-          <div className="mt-1 text-[clamp(8.5px,1vw,10.5px)] font-semibold text-[#ff8a4c]">
-            {coach.handle}
-          </div>
-        </figcaption>
-      </div>
-    </figure>
-  );
-}
 
 function PresaleModal({ onClose, source }: { onClose: () => void; source: string }) {
   const [name, setName] = useState("");
@@ -921,10 +1093,7 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
   const [countryCode, setCountryCode] = useState("US");
   const [countryOpen, setCountryOpen] = useState(false);
   const [phone, setPhone] = useState("");
-  const [step, setStep] = useState<"quiz" | "contact" | "checkout">("quiz");
-  const [audienceQuiz, setAudienceQuiz] = useState<Record<PresaleQuizQuestionId, string> | null>(
-    null,
-  );
+  const [step, setStep] = useState<"contact" | "checkout">("contact");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [session, setSession] = useState<{
@@ -956,7 +1125,6 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
         phone: e164,
         email: trimmedEmail,
         source,
-        audience_quiz: audienceQuiz ?? undefined,
       });
       setSession({
         clientSecret: checkout.client_secret,
@@ -1036,32 +1204,8 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
                 Back
               </button>
             </div>
-          ) : step === "quiz" ? (
-            <div className="text-left">
-              <PresaleAudienceQuiz
-                variant="dark"
-                onComplete={(answers) => {
-                  setAudienceQuiz(answers);
-                  trackPresaleQuizCompleted({
-                    handle: source,
-                    source,
-                    offer: "2on1",
-                    page: "2on1_presale",
-                    ...answers,
-                  });
-                  setStep("contact");
-                }}
-              />
-            </div>
           ) : (
             <form onSubmit={onContactSubmit} className="text-left">
-              <button
-                type="button"
-                onClick={() => setStep("quiz")}
-                className="mb-4 text-[13px] text-[#71717a] underline-offset-2 hover:text-[#a1a1aa] hover:underline"
-              >
-                ← Back to quiz
-              </button>
               <h2
                 className="pr-8 text-[clamp(22px,5vw,26px)] font-bold leading-tight tracking-[-0.02em] text-[#f5f5f4]"
                 style={{ fontFamily: DISPLAY_FONT }}
