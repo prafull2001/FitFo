@@ -810,6 +810,16 @@ function resolveAuthErrorMessage(
   fallbackMessage: string,
 ): { message: string | null; showInfrastructureAlert: boolean } {
   if (error instanceof ApiError && error.status === 429) {
+    // Rate limits are actionable (cooldown / too many attempts) — show inline.
+    return { message: error.message, showInfrastructureAlert: false };
+  }
+  if (
+    error instanceof ApiError &&
+    error.status === 503 &&
+    /verification|otp|text|sms|sign in with apple/i.test(error.message)
+  ) {
+    // OTP provider misconfig / outage returns a safe 503 with useful copy.
+    // Don't replace it with the generic "Servers might be down" modal.
     return { message: error.message, showInfrastructureAlert: false };
   }
   if (isAuthInfrastructureError(error)) {

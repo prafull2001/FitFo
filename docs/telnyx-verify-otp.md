@@ -28,11 +28,11 @@ as a failover path — a failure must not charge both.
 
 | Scope | Limit |
 |-------|--------|
-| Phone send | 3 / 10 minutes, 5 / hour |
-| IP send | 10 / hour |
-| Resend cooldown | 60 seconds / phone |
-| Phone verify attempts | 5 / 10 minutes |
-| IP verify attempts | 20 / hour |
+| Phone send | 8 / 15 minutes, 20 / hour |
+| IP send | 60 / hour |
+| Resend cooldown | 20 seconds / phone |
+| Phone verify attempts | 10 / 15 minutes |
+| IP verify attempts | 60 / hour |
 
 Device/installation send limits are **not** implemented yet: the mobile auth
 payloads do not include a stable device id. Phone + IP limits are enforced now.

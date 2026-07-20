@@ -165,19 +165,19 @@ def enforce_send_otp_rate_limit(
 ) -> None:
     """Raise HTTP 429 when send-otp would exceed configured spend/abuse guards.
 
-    Defaults:
-      * phone: 3 / 10 minutes + 5 / hour
-      * IP: 10 / hour
-      * resend cooldown: 60 seconds
+    Defaults (intentionally lenient for real-world NAT / TestFlight):
+      * phone: 8 / 15 minutes + 20 / hour
+      * IP: 60 / hour
+      * resend cooldown: 20 seconds
     """
     cooldown_seconds = _env_float(
-        "OTP_SEND_COOLDOWN_SECONDS", 60.0, minimum=0.0
+        "OTP_SEND_COOLDOWN_SECONDS", 20.0, minimum=0.0
     )
-    phone_limit = _env_int("OTP_SEND_LIMIT_PER_PHONE", 3)
-    phone_window = _env_float("OTP_SEND_PHONE_WINDOW_SECONDS", 600.0)
-    phone_hour_limit = _env_int("OTP_SEND_LIMIT_PER_PHONE_HOUR", 5)
+    phone_limit = _env_int("OTP_SEND_LIMIT_PER_PHONE", 8)
+    phone_window = _env_float("OTP_SEND_PHONE_WINDOW_SECONDS", 900.0)
+    phone_hour_limit = _env_int("OTP_SEND_LIMIT_PER_PHONE_HOUR", 20)
     phone_hour_window = _env_float("OTP_SEND_PHONE_HOUR_WINDOW_SECONDS", 3600.0)
-    ip_limit = _env_int("OTP_SEND_LIMIT_PER_IP", 10)
+    ip_limit = _env_int("OTP_SEND_LIMIT_PER_IP", 60)
     ip_window = _env_float("OTP_SEND_IP_WINDOW_SECONDS", 3600.0)
 
     ip = client_ip(request)
@@ -233,11 +233,11 @@ def enforce_verify_otp_rate_limit(
 ) -> None:
     """Throttle Verify check attempts (costs money + brute-force surface).
 
-    Defaults: 5 attempts / phone / 10 minutes; 20 attempts / IP / hour.
+    Defaults: 10 attempts / phone / 15 minutes; 60 attempts / IP / hour.
     """
-    phone_limit = _env_int("OTP_VERIFY_LIMIT_PER_PHONE", 5)
-    phone_window = _env_float("OTP_VERIFY_PHONE_WINDOW_SECONDS", 600.0)
-    ip_limit = _env_int("OTP_VERIFY_LIMIT_PER_IP", 20)
+    phone_limit = _env_int("OTP_VERIFY_LIMIT_PER_PHONE", 10)
+    phone_window = _env_float("OTP_VERIFY_PHONE_WINDOW_SECONDS", 900.0)
+    ip_limit = _env_int("OTP_VERIFY_LIMIT_PER_IP", 60)
     ip_window = _env_float("OTP_VERIFY_IP_WINDOW_SECONDS", 3600.0)
 
     if request is not None:
@@ -280,7 +280,7 @@ def enforce_link_phone_send_rate_limit(
 
     if request is not None:
         ip = client_ip(request)
-        ip_limit = _env_int("OTP_SEND_LIMIT_PER_IP", 10)
+        ip_limit = _env_int("OTP_SEND_LIMIT_PER_IP", 60)
         ip_window = _env_float("OTP_SEND_IP_WINDOW_SECONDS", 3600.0)
         if ip != "unknown" and not _shared_window_check(
             f"otp:ip:{ip}",
