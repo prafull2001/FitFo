@@ -97,6 +97,7 @@ export function ClientsPanel({
       attention: 0,
       risk: 0,
       onboarding: 0,
+      pending: 0,
       track: 0,
       paused: 0,
       all: withHealth.length,
