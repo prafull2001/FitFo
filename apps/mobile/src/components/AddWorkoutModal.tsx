@@ -547,9 +547,9 @@ export function AddWorkoutModal({
                 : null,
               useCreateWorkoutSheet
                 ? {
-                    // Root sheet already insets the home indicator; keep extra
-                    // scroll slack so Cardio / last actions aren't clipped.
-                    paddingBottom: 36,
+                    // Scroll slack below Cardio (root already applies safe-area
+                    // paddingBottom on the sheet).
+                    paddingBottom: 56,
                   }
                 : null,
             ]}
@@ -1380,7 +1380,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       paddingTop: 8,
     },
     createWorkoutHeroLayout: {
-      flex: 1,
+      // Grow to fill short sheets, but don't flex-shrink — that clipped Cardio
+      // under a tall Push preview. Natural height lets the ScrollView scroll.
+      flexGrow: 1,
       width: "100%",
     },
     pageSafeArea: {
@@ -1483,10 +1485,11 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       ...theme.shadows.softCard,
     },
     createWorkoutAltActions: {
-      // Size to content — do not flex-shrink under a tall Push card (that
-      // clipped the Cardio row at the bottom of the sheet).
+      // Size to content — do not flex-shrink under a tall Push card.
+      flexGrow: 0,
+      flexShrink: 0,
       marginTop: 16,
-      paddingBottom: 8,
+      paddingBottom: 4,
       gap: 12,
     },
     cardioAccent: {

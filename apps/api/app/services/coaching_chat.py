@@ -176,13 +176,58 @@ def _mark_legacy_direct_messages_read(coach_id: str, client_id: str) -> None:
         )
 
 
+def _direct_thread_scope(
+    coach_id: str, client_id: str
+) -> tuple[List[str], List[str]]:
+    """Coach + client ids whose direct messages belong in one inbox thread.
+
+    For Jacob/Nuno, unread previews are remapped onto a canonical roster row, but
+    replies may live on a sibling ``(coach_id, client_id)`` pair. Merge those
+    here so opening the thread matches the inbox preview.
+    """
+    from app.services import coaching_cohort
+
+    viewing = str(coach_id or "").strip()
+    primary = str(client_id or "").strip()
+    if not viewing or not primary:
+        return ([primary] if primary else []), ([viewing] if viewing else [])
+
+    jn_ids = coaching_cohort._jacob_nuno_coach_ids()
+    if viewing not in jn_ids:
+        return [primary], [viewing]
+
+    supa = get_coaching_supabase()
+    rows = (
+        supa.table("coaching_clients")
+        .select("id, coach_id, profile_id, email, phone, name, preferred_name")
+        .eq("id", primary)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    if not rows:
+        return [primary], sorted(jn_ids)
+
+    siblings = coaching_cohort._related_client_ids(
+        supa, rows[0], {"id": viewing}
+    )
+    client_ids = sorted({str(cid) for cid in siblings if cid} | {primary})
+    return client_ids, sorted(jn_ids)
+
+
 def get_direct_thread_for_coach(coach_id: str, client_id: str) -> Dict[str, Any]:
     """The coach's view of their 1:1 thread with a client."""
     if not _coach_owns_client(coach_id, client_id):
         raise PermissionError("client_not_found")
-    _mark_legacy_direct_messages_read(coach_id, client_id)
-    coaching_chat_store.mark_coach_direct_thread_read(coach_id, client_id)
-    rows = coaching_chat_store.list_messages(coach_id, "direct", client_id=client_id)
+    client_ids, coach_ids = _direct_thread_scope(coach_id, client_id)
+    for cid in client_ids:
+        for coid in coach_ids:
+            _mark_legacy_direct_messages_read(coid, cid)
+            coaching_chat_store.mark_coach_direct_thread_read(coid, cid)
+    rows = coaching_chat_store.list_direct_messages_for_pairs(
+        coach_ids, client_ids
+    )
     messages = coaching_chat_store.to_chat_messages(rows, coach_id=coach_id)
     formatted = [format_chat_message(m) for m in messages]
     return {

@@ -298,6 +298,68 @@ class CoachChatServiceTests(unittest.TestCase):
             except PermissionError:
                 pass
 
+    def test_direct_thread_merges_jacob_nuno_sibling_messages(self) -> None:
+        """Inbox previews remap siblings; opening the thread must show those replies."""
+        from app.services import coaching_chat
+
+        coaches = [
+            {"id": "coach-nuno", "name": "Nuno", "handle": "nuno"},
+            {"id": "coach-jacob", "name": "Jacob", "handle": "jacob"},
+        ]
+        clients = [
+            {
+                "id": "client-nuno",
+                "coach_id": "coach-nuno",
+                "profile_id": "prof-shared",
+                "name": "Hussein",
+                "email": "h@example.com",
+            },
+            {
+                "id": "client-jacob",
+                "coach_id": "coach-jacob",
+                "profile_id": "prof-shared",
+                "name": "Hussein",
+                "email": "h@example.com",
+            },
+        ]
+        messages = [
+            {
+                "id": "m-welcome",
+                "coach_id": "coach-nuno",
+                "chat_kind": "direct",
+                "client_id": "client-nuno",
+                "sender_is_coach": True,
+                "sender_client_id": None,
+                "content": "Welcome Hussein",
+                "created_at": "2026-07-08T10:00:00Z",
+            },
+            {
+                "id": "m-reply",
+                "coach_id": "coach-jacob",
+                "chat_kind": "direct",
+                "client_id": "client-jacob",
+                "sender_is_coach": False,
+                "sender_client_id": "client-jacob",
+                "content": "Also sent a mail to support",
+                "created_at": "2026-07-19T22:00:00Z",
+            },
+        ]
+        db = _db(coaches=coaches, clients=clients, messages=messages)
+        with _wired(db), patch(
+            "app.services.coaching_cohort.get_coaching_supabase", return_value=db
+        ), patch(
+            "app.services.coaching_cohort._jacob_nuno_coach_ids",
+            return_value=frozenset({"coach-nuno", "coach-jacob"}),
+        ):
+            thread = coaching_chat.get_direct_thread_for_coach(
+                "coach-nuno", "client-nuno"
+            )
+
+        contents = [m["content"] for m in thread["messages"]]
+        assert "Welcome Hussein" in contents
+        assert "Also sent a mail to support" in contents
+        assert len(contents) == 2
+
     def test_opening_direct_thread_marks_native_messages_read(self) -> None:
         from app.services import coaching_chat, coaching_cohort
 

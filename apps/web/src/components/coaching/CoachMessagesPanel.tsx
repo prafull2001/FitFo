@@ -224,6 +224,7 @@ export function CoachMessagesPanel({
   const { hasReminder, toggleReminder } = useCoachingChatReminders();
   const initialized = useRef(false);
   const openingClientRef = useRef<string | null>(null);
+  const handledInitialClientRef = useRef<string | null>(null);
   const openingRoomRef = useRef<string | null>(null);
   const chatHostRef = useRef<HTMLDivElement | null>(null);
 
@@ -310,14 +311,20 @@ export function CoachMessagesPanel({
   ]);
 
   useEffect(() => {
-    if (!initialClientId || loading || !config?.enabled) return;
+    if (!initialClientId) {
+      handledInitialClientRef.current = null;
+      return;
+    }
+    if (loading || !config?.enabled) return;
     if (initialRoomId) return;
+    if (handledInitialClientRef.current === initialClientId) return;
     if (openingClientRef.current === initialClientId) return;
 
     const existing = rooms.find(
       (room) => room.room_type === "private" && room.client_id === initialClientId,
     );
     if (existing) {
+      handledInitialClientRef.current = initialClientId;
       onClientUnreadCleared?.(initialClientId);
       setActiveRoomId(existing.id);
       setDmFilter("all");
@@ -326,6 +333,7 @@ export function CoachMessagesPanel({
     }
 
     openingClientRef.current = initialClientId;
+    handledInitialClientRef.current = initialClientId;
     onClientUnreadCleared?.(initialClientId);
     const client = clients.find((item) => item.id === initialClientId);
     const clientName = client?.preferred_name || client?.name || "Client";

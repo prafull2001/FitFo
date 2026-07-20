@@ -230,6 +230,35 @@ def list_shared_messages_for_coaches(
     return list(reversed(rows))
 
 
+def list_direct_messages_for_pairs(
+    coach_ids: Iterable[str],
+    client_ids: Iterable[str],
+    *,
+    limit: int = DEFAULT_MESSAGE_LIMIT,
+) -> List[Dict[str, Any]]:
+    """Direct DMs across coach/client sibling pairs (Jacob/Nuno 2:1), oldest first."""
+    coaches = sorted({str(cid) for cid in coach_ids if cid})
+    clients = sorted({str(cid) for cid in client_ids if cid})
+    if not coaches or not clients:
+        return []
+    if len(coaches) == 1 and len(clients) == 1:
+        return list_messages(coaches[0], "direct", client_id=clients[0], limit=limit)
+    rows = (
+        get_coaching_supabase()
+        .table("coaching_chat_messages")
+        .select(_MESSAGE_SELECT)
+        .in_("coach_id", coaches)
+        .eq("chat_kind", "direct")
+        .in_("client_id", clients)
+        .order("created_at", desc=True)
+        .limit(limit)
+        .execute()
+        .data
+        or []
+    )
+    return list(reversed(rows))
+
+
 def latest_message(
     coach_id: str, kind: str, *, client_id: Optional[str] = None
 ) -> Optional[Dict[str, Any]]:
