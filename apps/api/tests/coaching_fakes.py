@@ -36,7 +36,10 @@ class _Query:
 
     # builders -------------------------------------------------------------
     def select(self, *_a, **_k) -> "_Query":
-        self._op = "select"
+        # PostgREST allows `.update(...).select(...)` to request the affected
+        # rows. Preserve the pending write operation in that form.
+        if self._op == "select":
+            self._op = "select"
         return self
 
     def insert(self, payload: Any) -> "_Query":

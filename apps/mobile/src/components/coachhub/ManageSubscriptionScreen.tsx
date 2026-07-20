@@ -68,6 +68,7 @@ export function ManageSubscriptionScreen({
   const isSubscription = !!sub?.isSubscription;
   const billingActive = sub?.billingActive ?? false;
   const billingRequired = !!sub?.billingRequired;
+  const canManageBilling = !!sub?.canManageBilling;
   const checkoutUrl = sub?.launchCheckoutUrl?.trim() || null;
   const priceLabel =
     sub?.priceCents != null ? `${formatMoney(sub.priceCents)} / mo` : "$100 / mo";
@@ -194,15 +195,15 @@ export function ManageSubscriptionScreen({
 
   const statusLabel = needsBillingSetup
     ? "Billing not set up"
-    : !isSubscription
-      ? "One-time purchase"
-      : endingSoon
+    : endingSoon
         ? periodEnd
           ? `Ends ${periodEnd}`
           : "Ending soon"
         : periodEnd
           ? `Renews ${periodEnd}`
-          : "Active";
+          : sub?.interval === "year"
+            ? "Annual subscription"
+            : "Monthly subscription";
 
   return (
     <View style={s.container}>
@@ -256,8 +257,7 @@ export function ManageSubscriptionScreen({
           <View style={s.note}>
             <Ionicons name="information-circle-outline" size={18} color={c.textMuted} />
             <Text style={s.noteText}>
-              This was a one-time purchase, so there&apos;s no recurring subscription to cancel. Your
-              access stays as-is.
+              This community access does not include a paid coaching subscription.
             </Text>
           </View>
         ) : needsBillingSetup ? (
@@ -280,6 +280,14 @@ export function ManageSubscriptionScreen({
               </Text>
             </Pressable>
           </>
+        ) : !canManageBilling ? (
+          <View style={s.note}>
+            <Ionicons name="information-circle-outline" size={18} color={c.textMuted} />
+            <Text style={s.noteText}>
+              Your coaching subscription is active. Billing changes are not available in the app
+              for this membership yet; contact FitFo support if you need help managing it.
+            </Text>
+          </View>
         ) : endingSoon ? (
           <>
             <View style={s.note}>

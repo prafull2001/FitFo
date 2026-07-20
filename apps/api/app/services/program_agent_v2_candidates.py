@@ -73,6 +73,16 @@ _STABILITY_SCORE = {"high": 15, "medium": 8, "low": 0}
 _LOADABILITY_SCORE = {"high": 15, "medium": 8, "low": 0}
 _LENGTHENED_SCORE = {"high": 6, "medium": 3, "neutral": 1, "low": 0}
 
+# House defaults for primary squats. Without this small bias, the stability and
+# lengthened-position scores make pendulum squat the default on most gym plans.
+# Explicit client preferences, dislikes, pain, and equipment rules still apply.
+_ROLE_EXERCISE_PREFERENCE_SCORE: dict[ProgramRoleId, dict[str, int]] = {
+    ProgramRoleId.PRIMARY_SQUAT: {
+        "back_squat": 20,
+        "hack_squat": 10,
+    },
+}
+
 
 def _require_string_list(value: object, *, field_name: str) -> tuple[str, ...]:
     if value is None:
@@ -740,6 +750,10 @@ def _score_exercise(
     pref, dislike_pen, pref_signals = _preference_score(
         ex, preferred, disliked, avoid
     )
+    house_preference = _ROLE_EXERCISE_PREFERENCE_SCORE.get(role_id, {}).get(ex.id, 0)
+    if house_preference:
+        pref += house_preference
+        pref_signals.append("programming_default: preferred_primary_squat")
     is_disliked = dislike_pen < 0
     continuity, cont_signals = _continuity_score(
         ex, context, disliked=is_disliked

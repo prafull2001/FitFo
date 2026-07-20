@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.services.coaching_auth import require_coach
-from app.services.coaching_programs import _active_program
+from app.services.coaching_programs import _active_program, _client_display_name
 
 
 class _Result:
@@ -220,6 +220,20 @@ class CoachingProgramsTests(unittest.TestCase):
             mock_programs.return_value = [{"id": "draft-only", "status": "draft"}]
             selected = _active_program("client-1")
             self.assertIsNone(selected)
+
+    def test_client_label_uses_name_then_linked_username(self):
+        self.assertEqual(
+            _client_display_name(
+                {"name": "Huddie Faust"}, {"full_name": "Other Name", "username": "huddie"}
+            ),
+            "Huddie Faust",
+        )
+        self.assertEqual(
+            _client_display_name(
+                {"name": "Fitfo User"}, {"full_name": "Fitfo User", "username": "huddie"}
+            ),
+            "huddie",
+        )
 
 
 if __name__ == "__main__":

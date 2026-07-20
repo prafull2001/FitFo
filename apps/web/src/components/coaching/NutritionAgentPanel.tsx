@@ -14,6 +14,11 @@ import {
   type CoachNutritionSkeleton,
   type PlanReviewNutritionAiEditPreview,
 } from "@/lib/coachingApi";
+import {
+  commitNutritionMacroChange,
+  type NutritionMacroEdit,
+  type NutritionMacroKey,
+} from "@/lib/nutritionMacroCommit";
 
 type SpeechRecognitionLike = {
   lang: string;
@@ -73,19 +78,11 @@ const MACRO_FIELDS = [
   { key: "fat_g", label: "Fat", suffix: "g" },
 ] as const;
 
-type MacroFieldKey = (typeof MACRO_FIELDS)[number]["key"];
+type MacroFieldKey = NutritionMacroKey;
 
 function macroDraftValue(plan: Record<string, unknown> | null | undefined, key: MacroFieldKey): string {
   const display = macroValue(plan, key);
   return display === "—" ? "" : display.replace(/[^\d]/g, "");
-}
-
-function parseMacroDraft(raw: string): number | null {
-  const digits = raw.replace(/\D/g, "");
-  if (!digits) return null;
-  const n = Number.parseInt(digits, 10);
-  if (!Number.isFinite(n) || n < 0) return null;
-  return n;
 }
 
 export type NutritionAgentStateChange = {
@@ -115,6 +112,8 @@ type NutritionAgentPanelProps = {
   enrichmentRunning?: boolean;
   /** Prefer background prefetch; parent polls until recipes land. */
   onPollRefresh?: () => Promise<void> | void;
+  /** Persist a manual macro edit and return the canonical server state. */
+  onMacroPersist: (edit: NutritionMacroEdit) => Promise<NutritionAgentStateChange>;
 };
 
 export function NutritionAgentPanel({
@@ -132,6 +131,7 @@ export function NutritionAgentPanel({
   footerHint,
   enrichmentRunning = false,
   onPollRefresh,
+  onMacroPersist,
 }: NutritionAgentPanelProps) {
   const mode =
     modeProp ?? (clientId && !jobId ? "clientDiet" : "planReview");
@@ -140,11 +140,14 @@ export function NutritionAgentPanel({
   const [preview, setPreview] = useState<PreviewState | null>(null);
   const [loading, setLoading] = useState(false);
   const [generating, setGenerating] = useState(false);
+  const [savingMacro, setSavingMacro] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedDay, setSelectedDay] = useState("mon");
   const [showRaw, setShowRaw] = useState(false);
   const [listening, setListening] = useState(false);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const savingMacroRef = useRef(false);
+  const autoGenerateKeyRef = useRef<string | null>(null);
   const baseTextRef = useRef("");
   const speechSupported = useMemo(() => getSpeechRecognition() !== null, []);
 
@@ -169,29 +172,41 @@ export function NutritionAgentPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional macroSyncKey-only sync
   }, [macroSyncKey]);
 
-  const commitMacro = (key: MacroFieldKey, raw: string) => {
-    if (preview) return;
-    const parsed = parseMacroDraft(raw);
-    const nextText = parsed == null ? "" : String(parsed);
-    setMacroDraft((prev) => ({ ...prev, [key]: nextText }));
+  const commitMacro = async (key: MacroFieldKey, raw: string) => {
+    if (preview || savingMacroRef.current) return;
     const current = nutritionPlan?.[key];
     const currentNum =
       typeof current === "number" && Number.isFinite(current) ? Math.round(current) : null;
-    if (currentNum === parsed) return;
-    const base = { ...(nutritionPlan ?? {}) };
-    if (parsed == null) {
-      delete base[key];
-    } else {
-      base[key] = parsed;
+    const draftDigits = raw.replace(/\D/g, "");
+    const draftNum = draftDigits ? Number.parseInt(draftDigits, 10) : null;
+    if (currentNum === draftNum) {
+      setMacroDraft((prev) => ({ ...prev, [key]: currentNum == null ? "" : String(currentNum) }));
+      return;
     }
-    onStateChange({
-      nutritionMarkdown,
-      nutritionPlan: base,
-      nutritionSkeleton,
-      mealPlan,
-      mealPlanDirty: true,
-      mealPlanFingerprint,
-    });
+
+    savingMacroRef.current = true;
+    setSavingMacro(true);
+    setError(null);
+    try {
+      const savedValue = await commitNutritionMacroChange({
+        key,
+        raw,
+        currentPlan: nutritionPlan,
+        persist: onMacroPersist,
+        apply: onStateChange,
+      });
+      setMacroDraft((prev) => ({ ...prev, [key]: String(savedValue) }));
+      autoGenerateKeyRef.current = null;
+    } catch (e) {
+      setMacroDraft((prev) => ({
+        ...prev,
+        [key]: currentNum == null ? "" : String(currentNum),
+      }));
+      setError(e instanceof Error ? e.message : "Couldn't save that target.");
+    } finally {
+      savingMacroRef.current = false;
+      setSavingMacro(false);
+    }
   };
 
   const days = useMemo(() => {
@@ -208,7 +223,7 @@ export function NutritionAgentPanel({
   const recipeReady = Boolean(mealPlan?.days?.length) && !mealPlanDirty && !preview;
 
   const needsAutoGenerate = useMemo(() => {
-    if (loading) return false;
+    if (loading || savingMacro) return false;
     if (preview) return false;
     if (mealPlanDirty) return true;
     const skeletonDayCount = nutritionSkeleton?.days?.length ?? 0;
@@ -223,7 +238,7 @@ export function NutritionAgentPanel({
         return !recipeName?.trim();
       }),
     );
-  }, [loading, mealPlan, mealPlanDirty, nutritionSkeleton, preview]);
+  }, [loading, mealPlan, mealPlanDirty, nutritionSkeleton, preview, savingMacro]);
 
   const generateRecipes = async () => {
     if (generating) return;
@@ -242,7 +257,7 @@ export function NutritionAgentPanel({
           nutritionPlan: plan?.nutrition_plan ?? nutritionPlan,
           nutritionSkeleton: result.nutrition_skeleton ?? plan?.nutrition_skeleton ?? nutritionSkeleton,
           mealPlan: result.meal_plan ?? plan?.meal_plan ?? null,
-          mealPlanDirty: false,
+          mealPlanDirty: plan?.meal_plan_dirty ?? result.status !== "completed",
           mealPlanFingerprint: result.meal_plan_fingerprint ?? plan?.meal_plan_fingerprint,
         });
       } else {
@@ -253,7 +268,8 @@ export function NutritionAgentPanel({
           nutritionPlan: review?.nutrition_plan ?? nutritionPlan,
           nutritionSkeleton: review?.nutrition_skeleton ?? nutritionSkeleton,
           mealPlan: result.meal_plan ?? review?.meal_plan ?? null,
-          mealPlanDirty: false,
+          mealPlanDirty:
+            result.meal_plan_dirty ?? review?.meal_plan_dirty ?? result.status !== "completed",
           mealPlanFingerprint: result.meal_plan_fingerprint ?? review?.meal_plan_fingerprint,
         });
       }
@@ -265,10 +281,8 @@ export function NutritionAgentPanel({
     }
   };
 
-  const autoGenerateKeyRef = useRef<string | null>(null);
-
   useEffect(() => {
-    if (!needsAutoGenerate || generating || enrichmentRunning) return;
+    if (!needsAutoGenerate || generating || enrichmentRunning || savingMacro) return;
     if (mode === "planReview" && !jobId) return;
     if (mode === "clientDiet" && !clientId) return;
 
@@ -307,6 +321,7 @@ export function NutritionAgentPanel({
     needsAutoGenerate,
     nutritionSkeleton?.days?.length,
     onPollRefresh,
+    savingMacro,
   ]);
 
   useEffect(() => {
@@ -425,21 +440,26 @@ export function NutritionAgentPanel({
 
   const defaultFooter = generating
     ? "Generating meal plan…"
-    : needsAutoGenerate
-      ? "Updating recipes…"
-      : "Meal slots will fill in once macros are set.";
+    : savingMacro
+      ? "Saving targets…"
+      : needsAutoGenerate
+        ? "Updating recipes…"
+        : "Meal slots will fill in once macros are set.";
 
-  const showFooter = generating || needsAutoGenerate || Boolean(error) || Boolean(footerHint);
+  const showFooter =
+    generating || savingMacro || needsAutoGenerate || Boolean(error) || Boolean(footerHint);
 
   const statusLabel = preview
     ? "Preview pending"
-    : generating || (needsAutoGenerate && !recipeReady)
-      ? "Generating recipes"
-      : recipeReady
-        ? "Recipes ready"
-        : mealPlanDirty && mealPlan?.days?.length
-          ? "Updating recipes"
-          : "Guidance ready";
+    : savingMacro
+      ? "Saving targets"
+      : generating || (needsAutoGenerate && !recipeReady)
+        ? "Generating recipes"
+        : recipeReady
+          ? "Recipes ready"
+          : mealPlanDirty && mealPlan?.days?.length
+            ? "Updating recipes"
+            : "Guidance ready";
 
   const goalTier = String(displayPlan?.goal_tier || "").trim().toLowerCase();
   const goalTierReason = String(displayPlan?.goal_tier_reason || "").trim();
@@ -478,7 +498,7 @@ export function NutritionAgentPanel({
                 type="text"
                 inputMode="numeric"
                 autoComplete="off"
-                disabled={isPreviewDisplay || loading}
+                disabled={isPreviewDisplay || loading || savingMacro}
                 value={
                   isPreviewDisplay
                     ? macroDraftValue(displayPlan, item.key)
@@ -488,7 +508,7 @@ export function NutritionAgentPanel({
                   const next = e.target.value.replace(/\D/g, "");
                   setMacroDraft((prev) => ({ ...prev, [item.key]: next }));
                 }}
-                onBlur={(e) => commitMacro(item.key, e.target.value)}
+                onBlur={(e) => void commitMacro(item.key, e.target.value)}
                 placeholder="—"
                 className="w-full min-w-0 bg-transparent text-xl font-bold text-text-primary outline-none placeholder:text-text-muted disabled:cursor-not-allowed disabled:opacity-70"
               />
@@ -748,7 +768,9 @@ export function NutritionAgentPanel({
 
           {showFooter ? (
             <div className="flex flex-wrap items-center gap-2 border-t border-border-soft pt-4 text-[12px] text-text-muted">
-              {generating ? <Loader2 size={14} className="animate-spin text-primary" /> : null}
+              {generating || savingMacro ? (
+                <Loader2 size={14} className="animate-spin text-primary" />
+              ) : null}
               <span>{footerHint ?? defaultFooter}</span>
               {error ? (
                 <button

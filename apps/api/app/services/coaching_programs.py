@@ -361,11 +361,25 @@ def _is_phone_like_label(value: str) -> bool:
     return compact.isdigit() and (len(digits) / max(1, len(text.replace(" ", "")))) >= 0.7
 
 
-def _client_display_name(row: Mapping[str, Any]) -> str:
+def _is_generic_client_name(value: str) -> bool:
+    return value.strip().lower() in {"fitfo user", "apple user", "icloud user"}
+
+
+def _client_display_name(
+    row: Mapping[str, Any], profile: Optional[Mapping[str, Any]] = None
+) -> str:
+    """Show a real client name first; a linked FitFo username is the fallback."""
     for key in ("preferred_name", "name"):
         value = str(row.get(key) or "").strip()
-        if value and not _is_phone_like_label(value):
+        if value and not _is_phone_like_label(value) and not _is_generic_client_name(value):
             return value
+    profile = profile or {}
+    full_name = str(profile.get("full_name") or "").strip()
+    if full_name and not _is_generic_client_name(full_name):
+        return full_name
+    username = str(profile.get("username") or "").strip().lstrip("@")
+    if username:
+        return username
     email = str(row.get("email") or "").strip()
     if email:
         local = email.split("@", 1)[0].strip()
@@ -440,13 +454,37 @@ def list_coach_program_library(coach_id: str) -> Dict[str, Any]:
     if client_ids:
         roster = (
             supa.table("coaching_clients")
-            .select("id, name, preferred_name, email")
+            .select("id, profile_id, name, preferred_name, email")
             .in_("id", client_ids)
             .execute()
             .data
             or []
         )
         clients_by_id = {str(row["id"]): row for row in roster if row.get("id")}
+
+    profiles_by_id: Dict[str, Dict[str, Any]] = {}
+    profile_ids = sorted(
+        {
+            str(row.get("profile_id"))
+            for row in clients_by_id.values()
+            if row.get("profile_id")
+        }
+    )
+    if profile_ids:
+        try:
+            profiles = (
+                supa.table("profiles")
+                .select("id, full_name, username")
+                .in_("id", profile_ids)
+                .execute()
+                .data
+                or []
+            )
+            profiles_by_id = {
+                str(profile["id"]): profile for profile in profiles if profile.get("id")
+            }
+        except Exception as exc:  # noqa: BLE001 - names still fall back to roster fields
+            _LOG.debug("failed to load linked profile labels: %s", exc)
 
     by_client_map: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
     for program in client_programs:
@@ -464,10 +502,11 @@ def list_coach_program_library(coach_id: str) -> Dict[str, Any]:
         nutrition_by_client = coaching_nutrition_service.list_nutrition_status_for_clients(client_ids)
     for cid, programs in by_client_map.items():
         roster_row = clients_by_id.get(cid, {"id": cid})
+        profile = profiles_by_id.get(str(roster_row.get("profile_id") or ""))
         client_sections.append(
             {
                 "client_id": cid,
-                "client_name": _client_display_name(roster_row),
+                "client_name": _client_display_name(roster_row, profile),
                 "programs": programs,
                 "nutrition": nutrition_by_client.get(cid)
                 or {

@@ -677,6 +677,11 @@ class ProgramAgentV2CandidatesTests(unittest.TestCase):
         )
         self.assertEqual(len(_ids(ranked)), len(set(_ids(ranked))))
 
+    def test_primary_squat_defaults_prefer_hack_or_barbell_over_pendulum(self):
+        ids = _ids(rank_exercises_for_role(_ctx(), "primary_squat"))
+        self.assertLess(ids.index("hack_squat"), ids.index("pendulum_squat"))
+        self.assertLess(ids.index("back_squat"), ids.index("pendulum_squat"))
+
     def test_limit_bounds_strict(self):
         ctx = _ctx()
         with self.assertRaises(ValueError):

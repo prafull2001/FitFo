@@ -153,6 +153,53 @@ class ProgramAgentV2SplitsTests(unittest.TestCase):
         self.assertIn("primary_horizontal_press", encoded)
         self.assertNotIn("exercise_id", encoded)
 
+    def test_ppl_push_and_pull_composition(self):
+        skeleton = get_split_skeleton(SplitId.PPL_6)
+        workouts = {workout.workout_id: workout for workout in skeleton.workouts}
+
+        self.assertEqual(
+            [slot.default_role_id for slot in workouts["push_a"].slots],
+            [
+                ProgramRoleId.PRIMARY_HORIZONTAL_PRESS,
+                ProgramRoleId.SECONDARY_VERTICAL_PRESS,
+                ProgramRoleId.LATERAL_DELT_ISOLATION,
+                ProgramRoleId.TRICEPS_PRESSDOWN_ISOLATION,
+                ProgramRoleId.CHEST_ISOLATION,
+            ],
+        )
+        self.assertEqual(
+            [slot.default_role_id for slot in workouts["push_b"].slots],
+            [
+                ProgramRoleId.PRIMARY_VERTICAL_PRESS,
+                ProgramRoleId.SECONDARY_HORIZONTAL_PRESS,
+                ProgramRoleId.TRICEPS_PRESSDOWN_ISOLATION,
+                ProgramRoleId.TRICEPS_OVERHEAD_ISOLATION,
+                ProgramRoleId.CHEST_ISOLATION,
+            ],
+        )
+
+        back_roles = {
+            ProgramRoleId.PRIMARY_HORIZONTAL_PULL,
+            ProgramRoleId.PRIMARY_VERTICAL_PULL,
+            ProgramRoleId.SECONDARY_HORIZONTAL_PULL,
+            ProgramRoleId.SECONDARY_VERTICAL_PULL,
+            ProgramRoleId.LAT_ISOLATION,
+            ProgramRoleId.TRAP_ISOLATION,
+        }
+        biceps_roles = {
+            ProgramRoleId.BICEPS_SUPINATED_ISOLATION,
+            ProgramRoleId.BICEPS_NEUTRAL_ISOLATION,
+        }
+        for workout_id in ("pull_a", "pull_b"):
+            roles = [slot.default_role_id for slot in workouts[workout_id].slots]
+            self.assertEqual(sum(role in back_roles for role in roles), 3)
+            self.assertEqual(sum(role in biceps_roles for role in roles), 2)
+
+        five_day_pull = get_split_skeleton(SplitId.PPL_UPPER_LOWER_5).workouts[1]
+        roles = [slot.default_role_id for slot in five_day_pull.slots]
+        self.assertEqual(sum(role in back_roles for role in roles), 3)
+        self.assertEqual(sum(role in biceps_roles for role in roles), 2)
+
     def test_split_serialization_is_deterministic(self):
         payloads = [
             json.dumps(

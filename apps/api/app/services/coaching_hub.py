@@ -358,7 +358,10 @@ def _subscription_block(profile_id: str, ent: Dict[str, Any]) -> Dict[str, Any]:
     """Billing state for hub manage-membership UI."""
     is_launch = _is_launch_coach_id(ent.get("coach_id"))
     has_stripe = bool((ent.get("stripe_subscription_id") or "").strip())
-    is_subscription = has_stripe or is_launch
+    # A paid coaching entitlement is always a recurring membership. The Stripe
+    # id only tells us whether FitFo can manage its billing in-app; older or
+    # externally provisioned memberships must not be presented as one-time buys.
+    is_subscription = True
     billing_active = has_stripe and bool(ent.get("access_active"))
     billing_required = is_launch and not has_stripe
 
@@ -378,7 +381,7 @@ def _subscription_block(profile_id: str, ent: Dict[str, Any]) -> Dict[str, Any]:
         "canManageBilling": billing_active,
         "launchCheckoutUrl": checkout_url,
         "priceCents": 10_000 if is_launch else None,
-        "interval": "month" if is_launch else None,
+        "interval": "month",
         "status": ent.get("status"),
         "cancelAtPeriodEnd": bool(ent.get("cancel_at_period_end")),
         "currentPeriodEnd": ent.get("current_period_end"),

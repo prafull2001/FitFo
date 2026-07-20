@@ -47,6 +47,132 @@ class EnrichmentStatusTests(unittest.TestCase):
         )
 
 
+class EnrichmentClaimTests(unittest.TestCase):
+    def test_finish_claim_is_conditional_on_still_generating(self):
+        captured = {"filters": []}
+
+        class _Result:
+            data = [{"client_id": "client-1", "calories": 2500}]
+
+        class _Query:
+            def select(self, *_args, **_kwargs):
+                return self
+
+            def eq(self, key, value):
+                captured["filters"].append((key, value))
+                return self
+
+            def execute(self):
+                return _Result()
+
+        class _Table:
+            def update(self, payload):
+                captured["payload"] = payload
+                return _Query()
+
+        class _Client:
+            def table(self, name):
+                captured["table"] = name
+                return _Table()
+
+        with mock.patch.object(cns, "get_coaching_supabase", return_value=_Client()):
+            applied = cns._finish_nutrition_enrichment_claim(
+                "client-1",
+                {"calories": 2600, "nutrition_markdown": "# Generated"},
+                source="llm",
+            )
+
+        self.assertTrue(applied)
+        self.assertEqual(captured["table"], "coaching_nutrition_targets")
+        self.assertEqual(
+            captured["filters"],
+            [("client_id", "client-1"), ("source", "llm_generating")],
+        )
+        self.assertEqual(captured["payload"]["calories"], 2600)
+        self.assertEqual(captured["payload"]["source"], "llm")
+
+    def test_superseded_enrichment_does_not_prefetch_or_overwrite_coach_edit(self):
+        generated = (
+            {"calories": 2600, "protein_g": 150, "carbs_g": 399, "fat_g": 45},
+            "# Generated",
+            {"version": 1},
+        )
+        with (
+            mock.patch.object(
+                cns, "_read_targets_row", return_value={"source": "llm_generating"}
+            ),
+            mock.patch.object(
+                cns.coaching_plan_delivery,
+                "build_snapshot_for_client",
+                return_value={"client_id": "client-1"},
+            ),
+            mock.patch.object(
+                cns.coaching_plan_delivery,
+                "generate_nutrition_plan",
+                return_value=generated,
+            ),
+            mock.patch.object(
+                cns, "_finish_nutrition_enrichment_claim", return_value=False
+            ) as finish,
+            mock.patch.object(cns, "prefetch_client_meal_plan") as prefetch,
+        ):
+            cns.run_nutrition_llm_enrichment("client-1")
+
+        finish.assert_called_once()
+        self.assertEqual(finish.call_args.kwargs["source"], "llm")
+        prefetch.assert_not_called()
+
+    def test_current_enrichment_claim_commits_then_prefetches(self):
+        generated = (
+            {"calories": 2500, "protein_g": 150, "carbs_g": 374, "fat_g": 45},
+            "# Generated",
+            {"version": 1},
+        )
+        with (
+            mock.patch.object(
+                cns, "_read_targets_row", return_value={"source": "llm_generating"}
+            ),
+            mock.patch.object(
+                cns.coaching_plan_delivery,
+                "build_snapshot_for_client",
+                return_value={"client_id": "client-1"},
+            ),
+            mock.patch.object(
+                cns.coaching_plan_delivery,
+                "generate_nutrition_plan",
+                return_value=generated,
+            ),
+            mock.patch.object(
+                cns, "_finish_nutrition_enrichment_claim", return_value=True
+            ) as finish,
+            mock.patch.object(cns, "prefetch_client_meal_plan") as prefetch,
+        ):
+            cns.run_nutrition_llm_enrichment("client-1")
+
+        finish.assert_called_once()
+        prefetch.assert_called_once_with("client-1")
+
+    def test_enrichment_failure_only_releases_its_own_claim(self):
+        with (
+            mock.patch.object(
+                cns, "_read_targets_row", return_value={"source": "llm_generating"}
+            ),
+            mock.patch.object(
+                cns.coaching_plan_delivery,
+                "build_snapshot_for_client",
+                side_effect=RuntimeError("generation failed"),
+            ),
+            mock.patch.object(
+                cns, "_finish_nutrition_enrichment_claim", return_value=False
+            ) as finish,
+        ):
+            cns.run_nutrition_llm_enrichment("client-1")
+
+        finish.assert_called_once_with(
+            "client-1", {}, source="draft_fallback"
+        )
+
+
 class EnsureNutritionDraftTests(unittest.TestCase):
     def test_ensure_draft_writes_fallback_when_missing_markdown(self):
         fake_client = {"id": "client-1", "name": "Noah"}
