@@ -178,41 +178,77 @@ def _offer_billing_fields(
     return "subscription", interval, _offer_interval_count(row)
 
 
+def _catalog_coach_id(supa, coach_id: str) -> str:
+    """Owner of the offer catalog for this storefront coach (community-aware)."""
+    try:
+        from app.services import coaching_public
+
+        return coaching_public.catalog_coach_id_for(str(coach_id))
+    except Exception:
+        return str(coach_id)
+
+
+def _fetch_priced_offer_row(
+    supa, catalog_coach_id: str, offer_ref: str
+) -> Optional[Dict[str, Any]]:
+    """Load an active priced offer by UUID or slug for the catalog coach."""
+    cols = (
+        "id, coach_id, name, amount_cents, currency, active, offer_type, "
+        "billing_interval, metadata"
+    )
+    try:
+        row = _first(
+            supa.table("coaching_offers")
+            .select(cols)
+            .eq("id", offer_ref)
+            .eq("coach_id", catalog_coach_id)
+            .limit(1)
+            .execute()
+        )
+        if row and bool(row.get("active")) and int(row.get("amount_cents") or 0) > 0:
+            return row
+    except Exception:
+        pass
+    try:
+        row = _first(
+            supa.table("coaching_offers")
+            .select(cols)
+            .eq("slug", offer_ref)
+            .eq("coach_id", catalog_coach_id)
+            .limit(1)
+            .execute()
+        )
+        if row and bool(row.get("active")) and int(row.get("amount_cents") or 0) > 0:
+            return row
+    except Exception:
+        pass
+    return None
+
+
 def _resolve_coaching_amount(
     supa, coach_id: str, *, offer_id: Optional[str] = None
 ) -> tuple[int, str, Optional[str], Optional[str], str, Optional[str], int]:
     """Price, currency, offer id, name, offer_type, billing_interval, interval_count.
 
-    When ``offer_id`` is set, use that active offer for this coach. Otherwise
-    prefer the cheapest priced offer, then onboarding draft, then platform default.
+    When ``offer_id`` is set, use that active offer for this coach's catalog
+    (community partners share the owner's catalog). Otherwise prefer the cheapest
+    priced offer, then onboarding draft, then platform default.
     """
+    catalog_coach_id = _catalog_coach_id(supa, coach_id)
     offer_id_clean = (offer_id or "").strip()
     if offer_id_clean:
-        try:
-            row = _first(
-                supa.table("coaching_offers")
-                .select(
-                    "id, name, amount_cents, currency, active, offer_type, "
-                    "billing_interval, metadata"
-                )
-                .eq("id", offer_id_clean)
-                .eq("coach_id", coach_id)
-                .limit(1)
-                .execute()
+        row = _fetch_priced_offer_row(supa, catalog_coach_id, offer_id_clean)
+        if row:
+            offer_type, interval, interval_count = _offer_billing_fields(row)
+            return (
+                int(row["amount_cents"]),
+                str(row.get("currency") or "usd").lower(),
+                str(row["id"]),
+                str(row.get("name") or "Coaching"),
+                offer_type,
+                interval,
+                interval_count,
             )
-            if row and bool(row.get("active")) and int(row.get("amount_cents") or 0) > 0:
-                offer_type, interval, interval_count = _offer_billing_fields(row)
-                return (
-                    int(row["amount_cents"]),
-                    str(row.get("currency") or "usd").lower(),
-                    str(row["id"]),
-                    str(row.get("name") or "Coaching"),
-                    offer_type,
-                    interval,
-                    interval_count,
-                )
-        except Exception:
-            pass
         raise HTTPException(status_code=404, detail="offer_not_found")
 
     try:
@@ -221,7 +257,7 @@ def _resolve_coaching_amount(
             .select(
                 "id, name, amount_cents, currency, offer_type, billing_interval, metadata"
             )
-            .eq("coach_id", coach_id)
+            .eq("coach_id", catalog_coach_id)
             .eq("active", True)
             .gt("amount_cents", 0)
             .order("amount_cents", desc=False)
@@ -248,7 +284,7 @@ def _resolve_coaching_amount(
         ob = _first(
             supa.table("coaching_coach_onboarding")
             .select("offers, coach_offer")
-            .eq("coach_id", coach_id)
+            .eq("coach_id", catalog_coach_id)
             .limit(1)
             .execute()
         )
@@ -499,6 +535,34 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
     if not cleaned_email or "@" not in cleaned_email:
         raise HTTPException(status_code=422, detail="email_required")
 
+    # Community partners mirror the owner's catalog — bill + attribute under the
+    # catalog owner so offer_id from the sales page resolves and leads pool.
+    route_coach_id = str(coach["id"])
+    route_handle = (body.handle or coach.get("handle") or "").strip().lower()
+    billing_coach_id = _catalog_coach_id(supa, route_coach_id)
+    if billing_coach_id != route_coach_id:
+        try:
+            owner_row = _first(
+                supa.table("coaching_coaches")
+                .select(
+                    "id, handle, brand_name, name, active, presale_enabled, launch_at"
+                )
+                .eq("id", billing_coach_id)
+                .eq("active", True)
+                .limit(1)
+                .execute()
+            )
+            if owner_row:
+                # Keep route handle for success/cancel URLs; bill as the owner.
+                coach = {
+                    **coach,
+                    **owner_row,
+                    "id": billing_coach_id,
+                    "handle": route_handle or owner_row.get("handle"),
+                }
+        except Exception:
+            pass
+
     (
         amount_cents,
         currency,
@@ -507,7 +571,7 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
         charge_offer_type,
         billing_interval,
         billing_interval_count,
-    ) = _resolve_coaching_amount(supa, str(coach["id"]), offer_id=body.offer_id)
+    ) = _resolve_coaching_amount(supa, billing_coach_id, offer_id=body.offer_id)
     if amount_cents <= 0:
         raise HTTPException(status_code=409, detail="coaching_price_unavailable")
 
@@ -515,11 +579,15 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
     # @username now so we can fail fast (before they pay) and stash the profile
     # id in metadata for the webhook to auto-link the purchase.
     metadata: Dict[str, Any] = {
-        "coach_id": str(coach["id"]),
+        "coach_id": billing_coach_id,
         "offer_type": "coaching",
         "buyer_email": cleaned_email,
         "charge_offer_type": charge_offer_type,
     }
+    if route_coach_id != billing_coach_id:
+        metadata["route_coach_id"] = route_coach_id
+        if body.handle:
+            metadata["route_handle"] = (body.handle or "").strip().lower()
     if catalog_offer_id:
         metadata["offer_id"] = catalog_offer_id
     if body.referral_code and body.referral_code.strip():
@@ -572,7 +640,7 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
             metadata["fitfo_username"] = str(prof["username"])
 
     brand = coach.get("brand_name") or coach.get("name") or "Coaching"
-    handle = coach.get("handle") or ""
+    handle = route_handle or (coach.get("handle") or "")
     product_name = (
         f"{offer_name} · {brand}" if offer_name else f"Coaching with {brand}"
     )

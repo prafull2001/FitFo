@@ -31,7 +31,12 @@ import {
 import { BundledCreators } from "./BundledCreators";
 import { CoachVslPlayer } from "./CoachVslPlayer";
 import type { BundledCreator } from "./creatorBundles";
-import { communityNameFor, duoPricingOutcomes, type CoachingDuo } from "./coachingDuos";
+import {
+  communityNameFor,
+  duoPricingOutcomes,
+  toCommunityVoice,
+  type CoachingDuo,
+} from "./coachingDuos";
 import {
   CountryPicker,
   countryByCode,
@@ -195,24 +200,6 @@ const PRICING_FEATURES = [
   "Form reviews on your lifts",
   "Direct message access",
 ];
-
-/**
- * Rephrase a coach's one-line promise in the plural for community pages, so a
- * two-coach page reads "We're going to get you shredded" instead of "I'm…".
- */
-function toCommunityVoice(motto?: string): string | undefined {
-  if (!motto) return motto;
-  return motto
-    .replace(/\bI'm\b/gi, "We're")
-    .replace(/\bI'll\b/gi, "We'll")
-    .replace(/\bI've\b/gi, "We've")
-    .replace(/\bI'd\b/gi, "We'd")
-    .replace(/\bI\b/g, "We")
-    .replace(/\bMy\b/g, "Our")
-    .replace(/\bmy\b/g, "our")
-    .replace(/\bme\b/g, "us")
-    .replace(/\bmine\b/g, "ours");
-}
 
 export function PresaleLanding({
   handle,

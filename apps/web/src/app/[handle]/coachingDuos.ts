@@ -174,6 +174,24 @@ export function communityNameFor(duo: CoachingDuo): string {
   return `${firsts.slice(0, -1).join(", ")} & ${firsts[firsts.length - 1]}`;
 }
 
+/**
+ * Rephrase a coach's one-line promise in the plural for equal communities
+ * ("I'm going to get you jacked" → "We're going to get you jacked").
+ */
+export function toCommunityVoice(motto?: string): string | undefined {
+  if (!motto) return motto;
+  return motto
+    .replace(/\bI'm\b/gi, "We're")
+    .replace(/\bI'll\b/gi, "We'll")
+    .replace(/\bI've\b/gi, "We've")
+    .replace(/\bI'd\b/gi, "We'd")
+    .replace(/\bI\b/g, "We")
+    .replace(/\bMy\b/g, "Our")
+    .replace(/\bmy\b/g, "our")
+    .replace(/\bme\b/g, "us")
+    .replace(/\bmine\b/g, "ours");
+}
+
 /** The configured community for a handle, or null when it's a solo storefront. */
 export function coachingDuoFor(
   handle: string | null | undefined,

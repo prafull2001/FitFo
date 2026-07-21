@@ -155,14 +155,8 @@ export default async function CoachStorefrontPage({
   const reserveReady =
     store.checkout_enabled && coachingPriceCents > 0;
   if (reserveReady) {
-    // Solo / lead pages use the JN-style marketing landing. Equal duo /
-    // community pages (2+ coaches) keep the split PresaleLanding layout.
-    const isEqualCommunityDuo = Boolean(
-      coachingDuo &&
-        (coachingDuo.layout ?? "equal") === "equal" &&
-        coachingDuo.coaches.length >= 2,
-    );
-    const useMarketingLanding = !isEqualCommunityDuo;
+    // Same marketing landing for solo, lead-layout, and equal 2:1 communities
+    // (Jesse, Jacob & Nuno, etc.) — multi-tier pricing + VSL hero.
     return (
       <>
         <CaptureReferralParam />
@@ -172,57 +166,29 @@ export default async function CoachStorefrontPage({
             handle,
             coach_id: store.coach_id,
             card_reserve: true,
-            marketing_landing: useMarketingLanding,
+            marketing_landing: true,
           }}
         />
-        {useMarketingLanding ? (
-          <CoachMarketingLanding
-            handle={handle}
-            coachId={store.coach_id}
-            brandName={store.brand_name}
-            displayName={displayName}
-            motto={profile.one_line_promise || promise}
-            bio={profile.bio}
-            profilePhotoUrl={profile.profile_photo_url}
-            priceCents={coachingPriceCents}
-            currency={coachingCurrency}
-            offers={pricedOffers}
-            socialLinks={profile.social_links || {}}
-            vslVideoUrl={vsl.vslVideoUrl}
-            vslPoster={vsl.vslPoster}
-            testimonials={testimonials}
-            specialties={specialties}
-            landingCopy={profile.landing_copy ?? null}
-          />
-        ) : (
-          <PresaleLanding
-            handle={handle}
-            coachId={store.coach_id}
-            brandName={store.brand_name}
-            displayName={displayName}
-            motto={profile.one_line_promise || promise}
-            bio={profile.bio}
-            specialties={specialties}
-            certification={certifications[0]}
-            profilePhotoUrl={profile.profile_photo_url}
-            priceCents={coachingPriceCents}
-            currency={coachingCurrency}
-            offers={pricedOffers}
-            launchAt={launchAt}
-            socialLinks={profile.social_links || {}}
-            bundledCreators={bundledCreatorsFor(handle)}
-            cardReserve
-            depositCents={0}
-            coachingDuo={coachingDuo}
-            vslVideoUrl={vsl.vslVideoUrl}
-            vslPoster={vsl.vslPoster}
-            vslTitle={vsl.vslTitle}
-            vslDurationLabel={vsl.vslDurationLabel}
-            vslCaption={vsl.vslCaption}
-            vslAspectRatio={vsl.vslAspectRatio}
-            liveRsvpEnabled={liveRsvpEnabled}
-          />
-        )}
+        <CoachMarketingLanding
+          handle={handle}
+          coachId={store.coach_id}
+          brandName={store.brand_name}
+          displayName={displayName}
+          motto={profile.one_line_promise || promise}
+          bio={profile.bio}
+          profilePhotoUrl={profile.profile_photo_url}
+          priceCents={coachingPriceCents}
+          currency={coachingCurrency}
+          offers={pricedOffers}
+          socialLinks={profile.social_links || {}}
+          vslVideoUrl={vsl.vslVideoUrl}
+          vslPoster={vsl.vslPoster}
+          testimonials={testimonials}
+          specialties={specialties}
+          landingCopy={profile.landing_copy ?? null}
+          coachingDuo={coachingDuo}
+          liveRsvpEnabled={liveRsvpEnabled}
+        />
       </>
     );
   }

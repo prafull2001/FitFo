@@ -621,6 +621,33 @@ def _find_community_owner_handle(
     return None
 
 
+def catalog_coach_id_for(coach_id: str) -> str:
+    """Coach id that owns the published offer catalog for this storefront.
+
+    Equal-community partner routes mirror the owner's ``coaching_offers``. Checkout
+    must resolve ``offer_id`` / prices against that same owner — otherwise partners
+    hit ``offer_not_found`` while the page shows the owner's tiers.
+    """
+    cid = str(coach_id or "").strip()
+    if not cid:
+        return cid
+    try:
+        supa = get_coaching_supabase()
+        own = _read_storefront_duo(supa, cid)
+        if _is_enabled_duo(own) and (own.get("layout") or "equal") == "equal":
+            return cid
+    except Exception:
+        pass
+    try:
+        membership = community_membership_for(cid)
+        owner = (membership or {}).get("owner_id")
+        if owner:
+            return str(owner)
+    except Exception:
+        pass
+    return cid
+
+
 def community_membership_for(coach_id: str) -> Optional[Dict[str, Any]]:
     """When this coach is a partner in another coach's enabled *equal* community
     (and doesn't run one of their own), describe that membership so the partner's

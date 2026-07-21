@@ -19,6 +19,12 @@ import {
   instagramHandle,
   type SocialLinks,
 } from "@/app/[handle]/coachBrand";
+import {
+  communityNameFor,
+  duoPhotosFor,
+  toCommunityVoice,
+  type CoachingDuo,
+} from "@/app/[handle]/coachingDuos";
 import { FitFoAppShowcase } from "@/components/site/FitFoAppShowcase";
 import {
   landingDiscountLabel,
@@ -140,6 +146,10 @@ export type CoachMarketingLandingProps = {
   specialties?: string[];
   /** Coach-edited landing overrides from the dashboard. */
   landingCopy?: LandingCopy | null;
+  /** 2:1 / community config — equal layout uses community name + plural voice. */
+  coachingDuo?: CoachingDuo | null;
+  /** Sticky second-row link to fitfo.app/<handle>/webinar. */
+  liveRsvpEnabled?: boolean;
 };
 
 function highlightPhrase(text: string, phrase: string): ReactNode {
@@ -249,8 +259,8 @@ function CtaButton({
 }
 
 /**
- * Full-page marketing landing matching the Jacob & Nuno presale structure,
- * wired to a single coach’s storefront checkout (PresaleReserveCheckout).
+ * Full-page marketing landing (Jesse-style hero + VSL). Used for solo coaches
+ * and equal 2:1 communities — same component, community branding when duo set.
  */
 export function CoachMarketingLanding({
   handle,
@@ -269,6 +279,8 @@ export function CoachMarketingLanding({
   testimonials = [],
   specialties = [],
   landingCopy = null,
+  coachingDuo = null,
+  liveRsvpEnabled = false,
 }: CoachMarketingLandingProps) {
   const [modalOpen, setModalOpen] = useState(false);
   const [modalStep, setModalStep] = useState<"plan" | "checkout">("checkout");
@@ -309,10 +321,24 @@ export function CoachMarketingLanding({
   const selectedIsBundle = isBundleOffer(selectedOffer);
   const selectedPriceSuffix = offerPriceSuffix(selectedOffer);
 
-  const coachName = (displayName || brandName).trim() || "your coach";
-  const coachFirstName = coachName.split(/\s+/)[0] || coachName;
+  const isEqualCommunity = Boolean(
+    coachingDuo &&
+      (coachingDuo.layout ?? "equal") === "equal" &&
+      coachingDuo.coaches.length >= 2,
+  );
+  const communityName = isEqualCommunity
+    ? communityNameFor(coachingDuo!)
+    : null;
+  const duoPhotos = isEqualCommunity ? duoPhotosFor(coachingDuo!) : [];
+  const coachName =
+    communityName || (displayName || brandName).trim() || "your coach";
+  const coachFirstName = communityName || coachName.split(/\s+/)[0] || coachName;
+  const brandMark = communityName
+    ? communityName
+    : coachName.split(/\s+/)[0] || "Coach";
   const photo =
     profilePhotoUrl?.trim() ||
+    duoPhotos.find((p) => p.photoUrl)?.photoUrl ||
     (handle.toLowerCase() === "gabeoreki" ? "/assets/team/gabe.jpg" : null);
   const vslSrc = (vslVideoUrl || "").trim();
   const vslPosterSrc = (vslPoster || photo || "").trim();
@@ -385,9 +411,15 @@ export function CoachMarketingLanding({
   const heroLineRaw =
     fill(landingCopy?.subcopy, "") ||
     motto?.trim() ||
+    coachingDuo?.tagline?.trim() ||
     bio?.trim() ||
     null;
-  const heroLine = heroLineRaw ? repairMottoPromise(heroLineRaw) : null;
+  const heroLine = heroLineRaw
+    ? repairMottoPromise(
+        (isEqualCommunity ? toCommunityVoice(heroLineRaw) : heroLineRaw) ||
+          heroLineRaw,
+      )
+    : null;
   const defaultWeek = weekCopy(coachFirstName);
   const week =
     landingCopy?.week && landingCopy.week.length > 0
@@ -504,7 +536,7 @@ export function CoachMarketingLanding({
               className="h-[26px] w-[26px] object-contain"
             />
             <span className="text-[15px] font-bold tracking-[-0.01em]">
-              <span className="text-[#ff6a2c]">{coachName.split(" ")[0] || "Coach"}</span>{" "}
+              <span className="text-[#ff6a2c]">{brandMark}</span>{" "}
               <span className="text-[#f5f5f4]">Coaching</span>
             </span>
           </Link>
@@ -661,8 +693,28 @@ export function CoachMarketingLanding({
             )}
 
             <span className="pointer-events-none absolute left-4 top-4 z-[2] rounded-full border border-[#ff8a4c]/50 bg-black/50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#ff8a4c]">
-              {coachFirstName}
+              {communityName
+                ? communityName.split(/\s+&\s+/)[0] || brandMark
+                : coachFirstName}
             </span>
+            {duoPhotos.length >= 2 && !vslSrc ? (
+              <div className="pointer-events-none absolute inset-0 z-[1] flex items-center justify-center">
+                <div className="flex -space-x-6">
+                  {duoPhotos.slice(0, 2).map((p, i) =>
+                    p.photoUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        key={`${p.name}-${i}`}
+                        src={p.photoUrl}
+                        alt=""
+                        className="h-28 w-28 rounded-full border-2 border-[#070608] object-cover shadow-xl sm:h-32 sm:w-32"
+                        style={{ zIndex: duoPhotos.length - i }}
+                      />
+                    ) : null,
+                  )}
+                </div>
+              </div>
+            ) : null}
             <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[2] bg-gradient-to-t from-black/90 via-black/50 to-transparent p-5 pt-16">
               <p
                 className="text-[22px] font-bold text-white"
@@ -1023,7 +1075,7 @@ export function CoachMarketingLanding({
       <footer className="border-t border-white/[0.06] px-5 py-10 sm:px-8">
         <div className="mx-auto flex max-w-[1100px] flex-col items-center justify-between gap-4 sm:flex-row">
           <span className="text-[14px] font-bold">
-            <span className="text-[#ff6a2c]">{coachName.split(" ")[0]}</span> Coaching
+            <span className="text-[#ff6a2c]">{brandMark}</span> Coaching
           </span>
           <small className="text-[12px] text-[#52525b]">
             © {new Date().getFullYear()} Vaayu Athletics Inc
@@ -1039,17 +1091,27 @@ export function CoachMarketingLanding({
         }`}
         style={{ paddingBottom: "max(12px, env(safe-area-inset-bottom))" }}
       >
-        <div className="mx-auto flex max-w-[640px] items-center justify-between gap-3">
-          <span className="hidden text-[13px] text-[#a1a1aa] sm:block">
-            <b className="text-[#f5f5f4]">{ctaPriceLabel} today.</b>{" "}
-            {offerThenLine(
-              selectedOffer,
-              isIntroWeek ? fullMonthlyLabel : monthlyLabel,
-            ).replace(/\.$/, "")}
-          </span>
-          <CtaButton onClick={openModal} size="sm" className="w-full sm:w-auto">
-            {ctaButtonLabel}
-          </CtaButton>
+        <div className="mx-auto flex max-w-[640px] flex-col items-stretch gap-1.5 sm:items-end">
+          <div className="flex w-full items-center justify-between gap-3">
+            <span className="hidden text-[13px] text-[#a1a1aa] sm:block">
+              <b className="text-[#f5f5f4]">{ctaPriceLabel} today.</b>{" "}
+              {offerThenLine(
+                selectedOffer,
+                isIntroWeek ? fullMonthlyLabel : monthlyLabel,
+              ).replace(/\.$/, "")}
+            </span>
+            <CtaButton onClick={openModal} size="sm" className="w-full sm:w-auto">
+              {ctaButtonLabel}
+            </CtaButton>
+          </div>
+          {liveRsvpEnabled ? (
+            <Link
+              href={`/${handle}/webinar`}
+              className="text-center text-[12.5px] font-medium text-[#a1a1aa] transition hover:text-[#f5f5f4] sm:self-end"
+            >
+              Free live call · Save your spot
+            </Link>
+          ) : null}
         </div>
       </div>
 
