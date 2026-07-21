@@ -43,7 +43,7 @@ export type AppleHealthConnectResult =
       reason: "unsupported" | "unavailable" | "request_failed";
     };
 
-export type AppleHealthWorkoutSyncResult = "saved" | "skipped" | "failed";
+export type AppleHealthWorkoutSyncResult = "saved" | "saved_on_watch" | "skipped" | "failed";
 
 const CONNECTED_STORAGE_KEY = "@fitfo/apple-health-connected";
 
@@ -118,7 +118,41 @@ export async function getAppleHealthStatus(): Promise<AppleHealthStatus> {
   if (!isAppleHealthSupported()) {
     return "unavailable";
   }
-  return (await getStoredConnectedFlag()) ? "connected" : "not_connected";
+
+  const healthKit = getHealthKit();
+  let writeStatus: number | null = null;
+  if (healthKit) {
+    try {
+      writeStatus = healthKit.authorizationStatusFor("HKWorkoutTypeIdentifier");
+      if (writeStatus === healthKit.AuthorizationStatus.sharingDenied) {
+        // Athlete revoked workout writes in Health — clear stale opt-in.
+        await disconnectAppleHealth();
+        return "not_connected";
+      }
+    } catch (error) {
+      console.warn("[appleHealth] authorizationStatusFor threw:", error);
+    }
+  }
+
+  const stored = await getStoredConnectedFlag();
+  if (stored) {
+    return "connected";
+  }
+
+  // Heal the local flag when permissions were granted outside Fitfo's Connect flow.
+  if (
+    healthKit &&
+    writeStatus === healthKit.AuthorizationStatus.sharingAuthorized
+  ) {
+    try {
+      await AsyncStorage.setItem(CONNECTED_STORAGE_KEY, "1");
+    } catch (error) {
+      console.warn("[appleHealth] failed to persist connection flag:", error);
+    }
+    return "connected";
+  }
+
+  return "not_connected";
 }
 
 /**

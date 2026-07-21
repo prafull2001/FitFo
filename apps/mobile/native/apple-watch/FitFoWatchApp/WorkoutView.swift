@@ -287,8 +287,10 @@ struct WorkoutView: View {
     if workout.activeCalories > 0 {
       payload["activeCaloriesKcal"] = workout.activeCalories
     }
-    workout.finish(title: snapshot.title)
+    // Send the finish command before ending HK so the phone can react even if
+    // the subsequent save takes a moment.
     connectivity.send(.workoutFinished, payload: payload)
+    workout.finish(title: snapshot.title)
   }
 
   private func discardWorkout() {

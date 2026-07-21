@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AppState } from "react-native";
 
 import {
   connectAppleHealth,
@@ -73,6 +74,15 @@ export function useAppleHealth() {
 
   useEffect(() => {
     void refresh();
+  }, [refresh]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") {
+        void refresh();
+      }
+    });
+    return () => subscription.remove();
   }, [refresh]);
 
   /** Shows the HealthKit permission sheet; call only from a user action. */

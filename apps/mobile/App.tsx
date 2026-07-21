@@ -7206,8 +7206,14 @@ export default function App() {
   const handleFinishWorkout = useCallback(
     async (finishedSession?: ActiveSessionPreview, selfGrade?: string | null) => {
       const session = finishedSession ?? activeSession;
+      // A watch-side finish can be applied long after it happened (the command
+      // queues while the phone app is dead) — trust its timestamp over "now".
+      const finishedAtMs = Math.max(
+        session?.startedAt ?? 0,
+        session?.watchFinishedAtMs ?? Date.now(),
+      );
       const durationSec = session
-        ? Math.round((Date.now() - session.startedAt) / 1000)
+        ? Math.round((finishedAtMs - session.startedAt) / 1000)
         : 0;
       // Local score only on the finish path — never await the AI endpoint here
       // (it can take 15s+ and leaves the Finish modal stuck on "Saving…").
@@ -7315,7 +7321,7 @@ export default function App() {
       // Mirror the finished session into Apple Health. No-op unless the
       // athlete connected it in Settings; runs alongside the backend save so
       // a failure on either side never blocks the other.
-      const healthFinishedAtMs = Date.now();
+      const healthFinishedAtMs = finishedAtMs;
       const healthPausedMs =
         (session.workoutPausedAccumulatorMs ?? 0) +
         (session.workoutPausedAtWallMs != null
@@ -7407,7 +7413,7 @@ export default function App() {
         // Apple Health must never gate celebration — HealthKit can hang with no timeout.
         const appleHealthPromise: Promise<AppleHealthWorkoutSyncResult> =
           session.appleHealthWorkoutOwner === "watch"
-            ? Promise.resolve("skipped")
+            ? Promise.resolve("saved_on_watch")
             : syncCompletedWorkoutToAppleHealth({
                 title: session.title ?? null,
                 startedAtMs: session.startedAt,

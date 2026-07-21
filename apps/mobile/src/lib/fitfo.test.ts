@@ -208,6 +208,9 @@ describe("replay custom workout with empty plan shell", () => {
     );
 
     expect(request.workout_plan?.blocks[0]?.exercises).toHaveLength(2);
+  });
+});
+
 describe("timed exercise metric formatting", () => {
   it("formats duration labels with seconds", () => {
     expect(formatExerciseDurationSeconds(45)).toBe("45 seconds");

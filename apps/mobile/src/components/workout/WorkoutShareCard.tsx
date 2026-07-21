@@ -631,7 +631,14 @@ function StatColumn({
   const value = getShareFieldText(field, stats, customization, fallback);
   return (
     <View style={[styles.statColumn, compact ? styles.statColumnCompact : null]}>
-      <Text style={[styles.statValue, large ? styles.statValueLarge : null]}>{value}</Text>
+      <Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.55}
+        style={[styles.statValue, large ? styles.statValueLarge : null]}
+      >
+        {value}
+      </Text>
       <Text style={styles.statLabel}>{label}</Text>
     </View>
   );
@@ -653,7 +660,14 @@ function StatTile({
   const value = getShareFieldText(field, stats, customization, fallback);
   return (
     <View style={styles.statTile}>
-      <Text style={styles.statTileValue}>{value}</Text>
+      <Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.55}
+        style={styles.statTileValue}
+      >
+        {value}
+      </Text>
       <Text style={styles.statTileLabel}>{label}</Text>
     </View>
   );

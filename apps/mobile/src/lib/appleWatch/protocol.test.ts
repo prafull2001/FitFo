@@ -163,6 +163,9 @@ describe("Apple Watch workout protocol", () => {
       maxHeartRateBpm: 168,
       activeCaloriesKcal: 220,
     });
+    // The finish command can replay hours later (queued while the phone app
+    // was dead) — the real finish time must survive for duration math.
+    expect(result.session.watchFinishedAtMs).toBe(9_000);
   });
 
   it("ignores commands for missing set identifiers", () => {

@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { ActiveSessionPreview } from "../types";
 import { AppleWatchBridge } from "../lib/appleWatch/appleWatchBridge";
-import type { AppleWatchLiveMetrics } from "../lib/appleWatch/protocol";
+import type {
+  AppleWatchLiveMetrics,
+  AppleWatchWorkoutCommand,
+} from "../lib/appleWatch/protocol";
 import {
   applyAppleWatchCommand,
   buildAppleWatchSnapshot,
@@ -63,6 +66,13 @@ export function useAppleWatchWorkoutSync({
   const activeSessionIdRef = useRef<string | null>(null);
   const processedMessageIdsRef = useRef(new Set<string>());
   const callbacksRef = useRef({ onSessionChange, onFinish, onDiscard });
+  /**
+   * Commands that arrived before their session existed on this side — on a
+   * cold launch the JS listener attaches (draining the native buffer) well
+   * before auth + AsyncStorage restore the active session, so a watch-side
+   * finish delivered in that window must wait here, not be dropped.
+   */
+  const pendingCommandsRef = useRef<AppleWatchWorkoutCommand[]>([]);
   const [liveMetrics, setLiveMetrics] = useState<AppleWatchLiveMetrics | null>(
     null,
   );
@@ -70,6 +80,61 @@ export function useAppleWatchWorkoutSync({
   sessionRef.current = session;
   userIdRef.current = userId;
   callbacksRef.current = { onSessionChange, onFinish, onDiscard };
+
+  /**
+   * Applies a command against the live session. Returns false when there is
+   * nothing to apply it to yet (no session, or the sessionId doesn't match the
+   * current session/user) — the caller keeps it pending for replay.
+   */
+  const applyCommand = useCallback((command: AppleWatchWorkoutCommand): boolean => {
+    const current = sessionRef.current;
+    if (!current) return false;
+    const currentSessionId = watchSessionId(current, userIdRef.current);
+    if (command.sessionId !== currentSessionId) return false;
+
+    if (processedMessageIdsRef.current.has(command.messageId)) {
+      void AppleWatchBridge.acknowledgeCommand(
+        command.messageId,
+        revisionRef.current,
+      );
+      return true;
+    }
+    processedMessageIdsRef.current.add(command.messageId);
+    if (processedMessageIdsRef.current.size > 500) {
+      const oldest = processedMessageIdsRef.current.values().next().value;
+      if (typeof oldest === "string") processedMessageIdsRef.current.delete(oldest);
+    }
+
+    const result = applyAppleWatchCommand(current, command);
+    if (!result.applied) return true;
+    revisionRef.current = Math.max(revisionRef.current + 1, command.revision + 1);
+    sessionRef.current = result.session;
+    void AppleWatchBridge.acknowledgeCommand(
+      command.messageId,
+      revisionRef.current,
+    );
+
+    if (result.finishRequested) {
+      markAppleWatchSessionOutcome(currentSessionId, "finished");
+      void callbacksRef.current.onFinish(result.session);
+    } else if (result.discardRequested) {
+      markAppleWatchSessionOutcome(currentSessionId, "discarded");
+      callbacksRef.current.onDiscard();
+    } else {
+      callbacksRef.current.onSessionChange(result.session);
+    }
+    return true;
+  }, []);
+
+  const stashPendingCommand = useCallback(
+    (command: AppleWatchWorkoutCommand) => {
+      const pending = pendingCommandsRef.current;
+      if (pending.some((entry) => entry.messageId === command.messageId)) return;
+      pending.push(command);
+      if (pending.length > 64) pending.shift();
+    },
+    [],
+  );
 
   useEffect(() => {
     void AppleWatchBridge.getStatus();
@@ -79,6 +144,17 @@ export function useAppleWatchWorkoutSync({
         if (!current) return;
         const currentSessionId = watchSessionId(current, userIdRef.current);
         if (event.metrics.sessionId !== currentSessionId) return;
+        // Live metrics mean the watch started its HKWorkoutSession — flip
+        // ownership immediately so a fast phone-side finish cannot duplicate
+        // the HealthKit workout before watch_workout_started arrives.
+        if (current.appleHealthWorkoutOwner !== "watch") {
+          const nextSession: ActiveSessionPreview = {
+            ...current,
+            appleHealthWorkoutOwner: "watch",
+          };
+          sessionRef.current = nextSession;
+          callbacksRef.current.onSessionChange(nextSession);
+        }
         setLiveMetrics(event.metrics);
         return;
       }
@@ -104,45 +180,11 @@ export function useAppleWatchWorkoutSync({
         return;
       }
       if (event.kind !== "command") return;
-      const current = sessionRef.current;
-      if (!current) return;
-      const currentSessionId = watchSessionId(current, userIdRef.current);
-      const command = event.command;
-      if (command.sessionId !== currentSessionId) return;
-
-      if (processedMessageIdsRef.current.has(command.messageId)) {
-        void AppleWatchBridge.acknowledgeCommand(
-          command.messageId,
-          revisionRef.current,
-        );
-        return;
-      }
-      processedMessageIdsRef.current.add(command.messageId);
-      if (processedMessageIdsRef.current.size > 500) {
-        const oldest = processedMessageIdsRef.current.values().next().value;
-        if (typeof oldest === "string") processedMessageIdsRef.current.delete(oldest);
-      }
-
-      const result = applyAppleWatchCommand(current, command);
-      if (!result.applied) return;
-      revisionRef.current = Math.max(revisionRef.current + 1, command.revision + 1);
-      sessionRef.current = result.session;
-      void AppleWatchBridge.acknowledgeCommand(
-        command.messageId,
-        revisionRef.current,
-      );
-
-      if (result.finishRequested) {
-        markAppleWatchSessionOutcome(currentSessionId, "finished");
-        void callbacksRef.current.onFinish(result.session);
-      } else if (result.discardRequested) {
-        markAppleWatchSessionOutcome(currentSessionId, "discarded");
-        callbacksRef.current.onDiscard();
-      } else {
-        callbacksRef.current.onSessionChange(result.session);
+      if (!applyCommand(event.command)) {
+        stashPendingCommand(event.command);
       }
     });
-  }, []);
+  }, [applyCommand, stashPendingCommand]);
 
   useEffect(() => {
     if (!session) {
@@ -181,7 +223,19 @@ export function useAppleWatchWorkoutSync({
         restEndAtMs: session.restEndAtMs ?? null,
       }),
     );
-  }, [session, userId]);
+
+    // Replay commands the watch sent before this session hydrated (cold
+    // launch, or the user id resolving after restore changed the sessionId).
+    const pending = pendingCommandsRef.current;
+    if (pending.length > 0) {
+      pendingCommandsRef.current = pending.filter(
+        (command) => command.sessionId !== sessionId,
+      );
+      for (const command of pending) {
+        if (command.sessionId === sessionId) applyCommand(command);
+      }
+    }
+  }, [session, userId, applyCommand]);
 
   return liveMetrics;
 }

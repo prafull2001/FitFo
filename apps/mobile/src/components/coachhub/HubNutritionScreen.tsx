@@ -271,6 +271,7 @@ export function HubNutritionScreen({
   const [copyBusy, setCopyBusy] = useState(false);
   const [undoLog, setUndoLog] = useState<NutritionLogEntry | null>(null);
   const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastSyncedStepsRef = useRef<{ date: string; steps: number } | null>(null);
 
   const today = todayIso();
   const isViewingToday = viewDate === today;
@@ -313,6 +314,7 @@ export function HubNutritionScreen({
   useEffect(() => {
     const healthSteps = appleHealth.todaySummary?.steps;
     if (
+      !accessToken ||
       !active ||
       !isViewingToday ||
       appleHealth.status !== "connected" ||
@@ -321,10 +323,31 @@ export function HubNutritionScreen({
     ) {
       return;
     }
-    void syncNutritionSteps(accessToken, healthSteps, "apple_health", { date: today })
-      .then(() => load(today))
-      .catch(() => undefined);
-  }, [accessToken, active, appleHealth.status, appleHealth.todaySummary?.steps, isViewingToday, load, today]);
+
+    const previous = lastSyncedStepsRef.current;
+    if (previous?.date === today && previous.steps === healthSteps) {
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      void syncNutritionSteps(accessToken, healthSteps, "apple_health", { date: today })
+        .then(() => {
+          lastSyncedStepsRef.current = { date: today, steps: healthSteps };
+          return load(today);
+        })
+        .catch(() => undefined);
+    }, 2_000);
+
+    return () => clearTimeout(timer);
+  }, [
+    accessToken,
+    active,
+    appleHealth.status,
+    appleHealth.todaySummary?.steps,
+    isViewingToday,
+    load,
+    today,
+  ]);
 
   useEffect(() => {
     return () => {

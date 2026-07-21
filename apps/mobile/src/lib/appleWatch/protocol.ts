@@ -258,6 +258,9 @@ export function applyAppleWatchCommand(
         maxHeartRateBpm: command.payload.maxHeartRateBpm ?? null,
         activeCaloriesKcal: command.payload.activeCaloriesKcal ?? null,
       };
+      // The command may replay hours after the fact (queued while the phone
+      // app was dead) — keep the real finish time for duration math.
+      next.watchFinishedAtMs = command.payload.occurredAtMs;
       finishRequested = true;
       applied = true;
       break;

@@ -2030,7 +2030,11 @@ export function buildCompletedWorkoutRequest(
     difficulty: selfGrade ?? null,
     average_rest_seconds: session.averageRestSeconds,
     started_at: new Date(session.startedAt).toISOString(),
-    completed_at: new Date().toISOString(),
+    // A watch finish can reach the phone long after it happened — stamp the
+    // real completion time so the workout counts toward the right day.
+    completed_at: new Date(
+      Math.max(session.startedAt, session.watchFinishedAtMs ?? Date.now()),
+    ).toISOString(),
     tags,
   };
 }

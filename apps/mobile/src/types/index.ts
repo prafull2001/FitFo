@@ -1022,6 +1022,12 @@ export interface ActiveSessionPreview {
     maxHeartRateBpm: number | null;
     activeCaloriesKcal: number | null;
   } | null;
+  /**
+   * Wall-clock ms when the athlete finished on the Apple Watch. A watch finish
+   * can be applied long after it happened (queued while the phone app was
+   * dead), so duration/Health end-time must use this instead of Date.now().
+   */
+  watchFinishedAtMs?: number | null;
   averageRestSeconds: number | null;
   exercises: ActiveExercisePreview[];
   sourceWorkoutId?: string | null;

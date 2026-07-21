@@ -122,7 +122,13 @@ extension WatchConnectivityManager: WCSessionDelegate {
   }
 
   nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
-    Task { @MainActor in phoneReachable = session.isReachable }
+    Task { @MainActor in
+      phoneReachable = session.isReachable
+      // Catch up on any snapshot the phone pushed while the watch was offline.
+      if session.isReachable {
+        accept(session.receivedApplicationContext)
+      }
+    }
   }
 
   nonisolated func session(

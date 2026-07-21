@@ -32,6 +32,8 @@ public class AppDelegate: ExpoAppDelegate {
       launchOptions: launchOptions)
 #endif
 
+    AppleWatchCoordinator.shared.start()
+
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 

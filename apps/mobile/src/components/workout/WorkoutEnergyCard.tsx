@@ -32,6 +32,8 @@ export function WorkoutEnergyCard({
   const healthLabel =
     !inCarousel && appleHealthSync === "saved"
       ? "Saved to Apple Health"
+      : !inCarousel && appleHealthSync === "saved_on_watch"
+        ? "Saved to Apple Health via Apple Watch"
       : !inCarousel && appleHealthSync === "failed"
         ? "Could not save to Apple Health"
         : null;
@@ -70,8 +72,16 @@ export function WorkoutEnergyCard({
           {healthLabel ? (
             <View style={styles.healthRow}>
               <Ionicons
-                color={appleHealthSync === "saved" ? "#34D399" : theme.colors.textMuted}
-                name={appleHealthSync === "saved" ? "heart-circle" : "alert-circle-outline"}
+                color={
+                  appleHealthSync === "saved" || appleHealthSync === "saved_on_watch"
+                    ? "#34D399"
+                    : theme.colors.textMuted
+                }
+                name={
+                  appleHealthSync === "saved" || appleHealthSync === "saved_on_watch"
+                    ? "heart-circle"
+                    : "alert-circle-outline"
+                }
                 size={14}
               />
               <Text style={styles.healthText}>{healthLabel}</Text>

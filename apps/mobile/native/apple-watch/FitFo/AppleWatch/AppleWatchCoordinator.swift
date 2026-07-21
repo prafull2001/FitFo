@@ -10,6 +10,8 @@ final class AppleWatchCoordinator: NSObject {
 
   private let session = WCSession.default
   private(set) var isActivated = false
+  /// Last snapshot the phone tried to push before WCSession was ready.
+  private var pendingSnapshot: [String: Any]?
 
   /// Commands received before React Native attaches its listener. WCSession
   /// marks queued userInfo transfers as delivered the moment the delegate runs,
@@ -80,6 +82,13 @@ final class AppleWatchCoordinator: NSObject {
 
   func updateSnapshot(_ snapshot: [String: Any]) throws -> Bool {
     start()
+    pendingSnapshot = snapshot
+    return try flushPendingSnapshot()
+  }
+
+  @discardableResult
+  private func flushPendingSnapshot() throws -> Bool {
+    guard let snapshot = pendingSnapshot else { return true }
     guard session.activationState == .activated,
           session.isPaired,
           session.isWatchAppInstalled
@@ -88,11 +97,13 @@ final class AppleWatchCoordinator: NSObject {
       "kind": "snapshot",
       "snapshot": snapshot,
     ])
+    pendingSnapshot = nil
     return true
   }
 
   func clearWorkout(sessionId: String, reason: String?) throws {
     start()
+    pendingSnapshot = nil
     guard session.activationState == .activated else { return }
     var context: [String: Any] = [
       "kind": "clear",
@@ -138,6 +149,9 @@ final class AppleWatchCoordinator: NSObject {
       "paired": session.activationState == .activated ? session.isPaired : false,
       "installed": session.activationState == .activated ? session.isWatchAppInstalled : false,
     ])
+    if session.activationState == .activated {
+      try? flushPendingSnapshot()
+    }
   }
 }
 
@@ -171,6 +185,9 @@ extension AppleWatchCoordinator: WCSessionDelegate {
 
   func sessionReachabilityDidChange(_ session: WCSession) {
     emit(["kind": "reachability", "reachable": session.isReachable])
+    if session.isReachable {
+      try? flushPendingSnapshot()
+    }
   }
 
   func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
