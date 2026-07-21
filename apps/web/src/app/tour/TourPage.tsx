@@ -236,14 +236,6 @@ function CtaButton({
 export function TourPage() {
   const router = useRouter();
   const joinNow = useCallback(() => router.push("/demo"), [router]);
-  const [stickyVisible, setStickyVisible] = useState(false);
-
-  useEffect(() => {
-    const onScroll = () => setStickyVisible(window.scrollY > 420);
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, []);
 
   return (
     <div className="relative min-h-screen w-full bg-[#070608] text-[#f5f5f4]">
@@ -262,9 +254,17 @@ export function TourPage() {
               <span className="text-[#f5f5f4]">Coaching</span>
             </span>
           </Link>
-          <CtaButton onClick={joinNow} size="sm">
-            {CTA_LABEL}
-          </CtaButton>
+          <div className="flex items-center gap-2 sm:gap-3">
+            <a
+              href="#community"
+              className="rounded-full px-2.5 py-1.5 text-[13px] font-semibold text-[#a1a1aa] no-underline transition hover:text-[#f5f5f4] sm:px-3"
+            >
+              Community {COMMUNITY_PRICE_LABEL}
+            </a>
+            <CtaButton onClick={joinNow} size="sm">
+              {CTA_LABEL}
+            </CtaButton>
+          </div>
         </div>
       </header>
 
@@ -294,7 +294,17 @@ export function TourPage() {
             </p>
             <div className="mt-7 flex flex-col items-start gap-2.5">
               <CtaButton onClick={joinNow}>{CTA_LABEL} →</CtaButton>
-              <p className="text-[13px] text-[#71717a]">{THEN_LINE}</p>
+              <p className="text-[13px] text-[#71717a]">
+                {THEN_LINE}{" "}
+                <a
+                  href="#community"
+                  className="font-semibold text-[#ff8a4c] underline-offset-4 hover:underline"
+                >
+                  Or start in the community for {COMMUNITY_PRICE_LABEL}
+                  {PRICE_SUFFIX}
+                </a>
+                .
+              </p>
             </div>
             <div className="mt-6 flex flex-wrap items-center gap-5">
               <a
@@ -643,7 +653,8 @@ export function TourPage() {
         </div>
       </section>
 
-      <footer className="border-t border-white/[0.06] px-5 py-10 sm:px-8">
+      {/* Extra bottom padding clears the always-on join bar. */}
+      <footer className="border-t border-white/[0.06] px-5 pb-28 pt-10 sm:px-8">
         <div className="mx-auto flex max-w-[1100px] flex-col items-center justify-between gap-4 sm:flex-row">
           <span className="text-[14px] font-bold">
             <span className="text-[#ff6a2c]">{COMMUNITY_NAME}</span> Coaching
@@ -652,22 +663,31 @@ export function TourPage() {
         </div>
       </footer>
 
+      {/*
+        Both ways in, on screen from the top of the page and never scrolled
+        away. Whichever section you happen to be reading, the community and the
+        2:1 are one tap apart.
+      */}
       <div
-        className={`fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-[#070608]/92 px-4 py-3 backdrop-blur-xl transition ${
-          stickyVisible
-            ? "translate-y-0 opacity-100"
-            : "pointer-events-none translate-y-4 opacity-0"
-        }`}
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-[#070608]/95 px-4 py-3 backdrop-blur-xl"
         style={{ paddingBottom: "max(12px, env(safe-area-inset-bottom))" }}
       >
-        <div className="mx-auto flex max-w-[640px] flex-col items-stretch gap-1.5 sm:items-end">
-          <div className="flex w-full items-center justify-between gap-3">
-            <span className="hidden text-[13px] text-[#a1a1aa] sm:block">
-              <b className="text-[#f5f5f4]">{PRICE_LABEL}/mo</b> for 2:1, or $30/mo in the
-              community. Cancel anytime
-            </span>
-            <CtaButton onClick={joinNow} size="sm" className="w-full sm:w-auto">
-              {CTA_LABEL}
+        <div className="mx-auto flex max-w-[760px] flex-col gap-2 sm:flex-row sm:items-center sm:justify-center lg:justify-between">
+          <span className="hidden shrink-0 text-[13px] text-[#a1a1aa] lg:block">
+            Two ways in. Cancel anytime.
+          </span>
+          <div className="flex w-full items-center gap-2 sm:w-auto">
+            <button
+              type="button"
+              onClick={joinNow}
+              className="inline-flex h-11 flex-1 items-center justify-center rounded-full border border-white/20 bg-white/[0.06] px-4 text-[13.5px] font-semibold text-[#f5f5f4] transition hover:bg-white/[0.12] sm:h-9 sm:flex-none sm:text-[13px]"
+            >
+              Community · {COMMUNITY_PRICE_LABEL}
+              {PRICE_SUFFIX}
+            </button>
+            <CtaButton onClick={joinNow} size="sm" className="h-11 flex-1 sm:h-9 sm:flex-none">
+              2:1 · {PRICE_LABEL}
+              {PRICE_SUFFIX}
             </CtaButton>
           </div>
         </div>
