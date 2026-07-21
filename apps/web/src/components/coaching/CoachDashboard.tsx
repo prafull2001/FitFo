@@ -1299,10 +1299,9 @@ export function CoachDashboard() {
               setFullRosterClients((prev) =>
                 prev ? prev.filter((c) => c.id !== clientId) : prev,
               );
-              if (selected?.id === clientId) {
-                setSelected(null);
-                setProfileInitialTab("overview");
-              }
+              // Functional update: this callback lives in the `!selected` branch
+              // (Plans), so a closed-over `selected?.id` is typed as `never`.
+              setSelected((prev) => (prev?.id === clientId ? null : prev));
               void load("refresh");
             }}
           />
