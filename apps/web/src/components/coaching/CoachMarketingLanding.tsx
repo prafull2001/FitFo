@@ -23,6 +23,7 @@ import {
   landingDiscountLabel,
   useLandingDiscount,
 } from "@/hooks/useLandingDiscount";
+import { repairMottoPromise } from "@fitfo/coach-profile";
 import {
   fillLandingTokens,
   type LandingCopy,
@@ -321,11 +322,12 @@ export function CoachMarketingLanding({
   const igHandle =
     instagramHandle(igUrl || undefined) ||
     (handle.trim() ? `@${handle.replace(/^@/, "")}` : null);
-  const heroLine =
+  const heroLineRaw =
     fill(landingCopy?.subcopy, "") ||
     motto?.trim() ||
     bio?.trim() ||
     null;
+  const heroLine = heroLineRaw ? repairMottoPromise(heroLineRaw) : null;
   const defaultWeek = weekCopy(coachFirstName);
   const week =
     landingCopy?.week && landingCopy.week.length > 0

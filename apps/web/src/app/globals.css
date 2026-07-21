@@ -94,6 +94,45 @@ body {
   animation: ffPulse 2.2s ease-in-out infinite;
 }
 
+@keyframes landingHeroIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.landing-v2 .landing-hero-copy > * {
+  animation: landingHeroIn 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.landing-v2 .landing-hero-copy > *:nth-child(1) {
+  animation-delay: 0.05s;
+}
+.landing-v2 .landing-hero-copy > *:nth-child(2) {
+  animation-delay: 0.14s;
+}
+.landing-v2 .landing-hero-copy > *:nth-child(3) {
+  animation-delay: 0.22s;
+}
+.landing-v2 .landing-hero-copy > *:nth-child(4) {
+  animation-delay: 0.3s;
+}
+
+.landing-v2 .landing-hero-phone {
+  animation: landingHeroIn 0.85s cubic-bezier(0.22, 1, 0.36, 1) 0.18s both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing-v2 .landing-hero-copy > *,
+  .landing-v2 .landing-hero-phone {
+    animation: none;
+  }
+}
+
 @keyframes landingTaglineShimmer {
   0%,
   100% {

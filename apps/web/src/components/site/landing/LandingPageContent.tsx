@@ -85,50 +85,86 @@ function LandingHero() {
   return (
     <section
       id="top"
-      className={`${SHELL} relative grid items-center gap-10 pb-14 pt-10 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:gap-12 lg:pb-20 lg:pt-14`}
+      className="relative overflow-hidden border-b border-white/[0.06]"
     >
-      <div className="flex flex-col items-center text-center lg:items-start lg:text-left">
-        <h1 className="max-w-[18ch] text-balance font-bold leading-[1.12] tracking-[-0.03em] text-[clamp(1.65rem,6.5vw,3.5rem)] lg:max-w-[14ch]">
-          Training from your favorite fitness creators,{" "}
-          <span className="text-[#ff5a1f]">built for you.</span>
-        </h1>
-        <p className="mt-4 max-w-[36ch] text-[clamp(14px,2.8vw,18px)] leading-[1.55] text-[#a39b94] sm:mt-5">
-          Your favorite creators. A training plan built around you.
-        </p>
-        <div className="mt-8 flex w-full flex-col items-center gap-3.5 sm:mt-9 sm:gap-4 lg:items-start">
-          <div className="flex w-full max-w-[320px] flex-col items-stretch gap-3 sm:max-w-none sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:justify-center sm:gap-4 lg:justify-start">
-            <a
-              href={APP_STORE_URL}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center justify-center gap-2.5 rounded-full border border-white/22 bg-white/4 px-[30px] py-[15px] text-[15px] font-semibold leading-none text-[#f5f2ef] no-underline transition hover:border-white/50"
-            >
-              <span className="inline-flex h-5 w-[15px] shrink-0 items-center justify-center">
-                <AppleLogo className="h-full w-full" />
-              </span>
-              App Store
-            </a>
-            <a
-              href={PLAY_STORE_URL}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center justify-center gap-2.5 rounded-full border border-white/22 bg-white/4 px-[30px] py-[15px] text-[15px] font-semibold leading-none text-[#f5f2ef] no-underline transition hover:border-white/50"
-            >
-              <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center">
-                <GooglePlayLogo className="h-full w-full" />
-              </span>
-              Google Play
-            </a>
-          </div>
-          <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-[18px] py-2 text-[13.5px] font-semibold text-[#a39b94]">
-            <span className="landing-live-dot h-2 w-2 rounded-full bg-[#2fd082]" />
-            <strong className="text-[#f5f2ef]">26k+</strong> training rn
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background: `
+            radial-gradient(ellipse 70% 80% at 78% 45%, rgba(255,90,31,0.22), transparent 58%),
+            radial-gradient(ellipse 50% 60% at 12% 70%, rgba(255,90,31,0.08), transparent 55%),
+            linear-gradient(180deg, rgba(255,255,255,0.02) 0%, transparent 40%)
+          `,
+        }}
+      />
+      <div
+        className={`${SHELL} relative grid min-h-[calc(100svh-3.5rem)] items-center gap-12 py-12 sm:min-h-[calc(100svh-72px)] sm:py-16 lg:grid-cols-[minmax(0,1fr)_minmax(280px,340px)] lg:gap-10 lg:py-10 xl:grid-cols-[minmax(0,1.1fr)_minmax(300px,380px)]`}
+      >
+        <div className="landing-hero-copy flex flex-col items-center text-center lg:items-start lg:pb-6 lg:text-left">
+          <SiteFullLogo
+            priority
+            className="mb-7 h-9 w-auto object-contain sm:h-10 lg:mb-8"
+          />
+          <h1
+            className="max-w-[16ch] text-balance font-bold leading-[1.05] tracking-[-0.04em] text-[clamp(2.1rem,5.8vw,3.85rem)]"
+            style={{ fontFamily: "var(--font-clash), var(--font-sans), sans-serif" }}
+          >
+            Training from your favorite fitness creators,{" "}
+            <span className="text-[#ff5a1f]">built for you.</span>
+          </h1>
+          <p className="mt-5 max-w-[34ch] text-[16px] leading-[1.55] text-[#a39b94] sm:text-[17px]">
+            Your favorite creators. A training plan built around you.
+          </p>
+          <div className="mt-9 flex w-full flex-col items-center gap-4 lg:items-start">
+            <div className="flex w-full max-w-[340px] flex-col items-stretch gap-3 sm:max-w-none sm:w-auto sm:flex-row sm:items-center sm:gap-3">
+              <a
+                href={APP_STORE_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center justify-center gap-2.5 rounded-full bg-[#ff5a1f] px-7 py-[15px] text-[15px] font-bold leading-none text-black no-underline transition hover:bg-[#ff6d38]"
+              >
+                <span className="inline-flex h-5 w-[15px] shrink-0 items-center justify-center">
+                  <AppleLogo className="h-full w-full" />
+                </span>
+                App Store
+              </a>
+              <a
+                href={PLAY_STORE_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center justify-center gap-2.5 rounded-full border border-white/22 bg-white/[0.04] px-7 py-[15px] text-[15px] font-semibold leading-none text-[#f5f2ef] no-underline transition hover:border-white/45 hover:bg-white/[0.07]"
+              >
+                <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center">
+                  <GooglePlayLogo className="h-full w-full" />
+                </span>
+                Google Play
+              </a>
+            </div>
+            <div className="inline-flex items-center gap-2 text-[13.5px] font-semibold text-[#a39b94]">
+              <span className="landing-live-dot h-2 w-2 rounded-full bg-[#2fd082]" />
+              <strong className="text-[#f5f2ef]">26k+</strong> training rn
+            </div>
           </div>
         </div>
-      </div>
 
-      <div id="app" className="flex justify-center lg:justify-end">
-        <FitFoAppShowcase tone="landing" width={260} className="lg:mx-0" />
+        <div
+          id="app"
+          className="landing-hero-phone relative flex justify-center lg:justify-end"
+        >
+          <div
+            aria-hidden
+            className="pointer-events-none absolute left-1/2 top-1/2 h-[120%] w-[120%] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[radial-gradient(circle,rgba(255,90,31,0.28)_0%,transparent_68%)] blur-2xl lg:left-auto lg:right-[-8%] lg:translate-x-0"
+          />
+          <FitFoAppShowcase
+            tone="landing"
+            width={292}
+            glow
+            float="slow"
+            compact
+            className="relative z-[1] mx-auto lg:mx-0"
+          />
+        </div>
       </div>
     </section>
   );

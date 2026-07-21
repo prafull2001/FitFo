@@ -53,6 +53,12 @@ type FitFoAppShowcaseProps = {
   className?: string;
   /** Caption style for dark marketing pages vs the main landing. */
   tone?: "marketing" | "landing";
+  /** Soft ambient float on the phone frame. */
+  float?: boolean | "slow";
+  /** Force the orange glow (defaults on for marketing). */
+  glow?: boolean;
+  /** Hide caption + dots for tighter hero compositions. */
+  compact?: boolean;
 };
 
 /**
@@ -63,6 +69,9 @@ export function FitFoAppShowcase({
   width = 280,
   className = "",
   tone = "marketing",
+  float = false,
+  glow,
+  compact = false,
 }: FitFoAppShowcaseProps) {
   const [idx, setIdx] = useState(0);
   const holdUntil = useRef(0);
@@ -97,28 +106,51 @@ export function FitFoAppShowcase({
         src={shot.src}
         alt={shot.alt}
         width={width}
-        glow={tone === "marketing"}
+        glow={glow ?? tone === "marketing"}
+        float={float}
         priority={idx === 0}
       />
-      <p className={captionClass}>{shot.label}</p>
-      <div className="mt-3 flex flex-wrap justify-center gap-2" aria-label="App screens">
-        {FITFO_APP_SHOTS.map((row, i) => (
-          <button
-            key={row.src}
-            type="button"
-            aria-label={row.label}
-            aria-current={i === idx ? "true" : undefined}
-            onClick={() => go(i)}
-            className={`h-2 w-2 rounded-full transition ${
-              i === idx
-                ? "bg-[#ff6a2c]"
-                : tone === "landing"
-                  ? "bg-white/15 hover:bg-white/30"
-                  : "bg-white/20 hover:bg-white/35"
-            }`}
-          />
-        ))}
-      </div>
+      {compact ? null : (
+        <>
+          <p className={captionClass}>{shot.label}</p>
+          <div className="mt-3 flex flex-wrap justify-center gap-2" aria-label="App screens">
+            {FITFO_APP_SHOTS.map((row, i) => (
+              <button
+                key={row.src}
+                type="button"
+                aria-label={row.label}
+                aria-current={i === idx ? "true" : undefined}
+                onClick={() => go(i)}
+                className={`h-2 w-2 rounded-full transition ${
+                  i === idx
+                    ? "bg-[#ff6a2c]"
+                    : tone === "landing"
+                      ? "bg-white/15 hover:bg-white/30"
+                      : "bg-white/20 hover:bg-white/35"
+                }`}
+              />
+            ))}
+          </div>
+        </>
+      )}
+      {compact ? (
+        <div className="mt-4 flex flex-wrap justify-center gap-1.5" aria-label="App screens">
+          {FITFO_APP_SHOTS.map((row, i) => (
+            <button
+              key={row.src}
+              type="button"
+              aria-label={row.label}
+              aria-current={i === idx ? "true" : undefined}
+              onClick={() => go(i)}
+              className={`h-1.5 rounded-full transition-all ${
+                i === idx
+                  ? "w-5 bg-[#ff6a2c]"
+                  : "w-1.5 bg-white/20 hover:bg-white/35"
+              }`}
+            />
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }

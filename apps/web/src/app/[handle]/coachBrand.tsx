@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Globe } from "lucide-react";
 import type { ComponentType, ReactNode } from "react";
 
+import { repairMottoPromise } from "@fitfo/coach-profile";
 import { NavMenu, type NavMenuLink } from "@/components/site/NavMenu";
 
 const COACH_NAV_LINKS: readonly NavMenuLink[] = [
@@ -128,13 +129,13 @@ export function formatMoney(cents: number, currency: string): string {
 function MottoText({ motto }: { motto: string }) {
   // Highlight everything after "get you" (may be multi-word, e.g. "in control");
   // for free-form mottos fall back to highlighting the last word.
-  const trimmed = motto.trim();
+  const trimmed = repairMottoPromise(motto.trim());
   const m = trimmed.match(/^(.*\bget you\s+)(.+?)([.!?]*)$/i);
   if (m) {
     return (
       <>
         {m[1]}
-        <span className="text-primary">{lastWord(`get you ${m[2]}`) || m[2]}</span>
+        <span className="text-primary">{m[2]}</span>
         {m[3]}
       </>
     );
