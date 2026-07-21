@@ -85,44 +85,50 @@ function LandingHero() {
   return (
     <section
       id="top"
-      className={`${SHELL} relative flex flex-col items-center pb-14 pt-10 text-center sm:pb-20 sm:pt-16`}
+      className={`${SHELL} relative grid items-center gap-10 pb-14 pt-10 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:gap-12 lg:pb-20 lg:pt-14`}
     >
-      <h1 className="max-w-[20ch] text-balance font-bold leading-[1.12] tracking-[-0.03em] text-[clamp(1.65rem,7.2vw,4rem)] sm:max-w-none">
-        Training from your favorite fitness creators,{" "}
-        <span className="text-[#ff5a1f]">built for you.</span>
-      </h1>
-      <p className="mt-4 whitespace-nowrap text-[clamp(11px,2.8vw,18px)] leading-[1.55] text-[#a39b94] sm:mt-5">
-        Your favorite creators. A training plan built around you.
-      </p>
-      <div className="mt-8 flex w-full flex-col items-center gap-3.5 sm:mt-9 sm:gap-4">
-        <div className="flex w-full max-w-[320px] flex-col items-stretch gap-3 sm:max-w-none sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:justify-center sm:gap-4">
-          <a
-            href={APP_STORE_URL}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center justify-center gap-2.5 rounded-full border border-white/22 bg-white/4 px-[30px] py-[15px] text-[15px] font-semibold leading-none text-[#f5f2ef] no-underline transition hover:border-white/50"
-          >
-            <span className="inline-flex h-5 w-[15px] shrink-0 items-center justify-center">
-              <AppleLogo className="h-full w-full" />
-            </span>
-            App Store
-          </a>
-          <a
-            href={PLAY_STORE_URL}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center justify-center gap-2.5 rounded-full border border-white/22 bg-white/4 px-[30px] py-[15px] text-[15px] font-semibold leading-none text-[#f5f2ef] no-underline transition hover:border-white/50"
-          >
-            <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center">
-              <GooglePlayLogo className="h-full w-full" />
-            </span>
-            Google Play
-          </a>
+      <div className="flex flex-col items-center text-center lg:items-start lg:text-left">
+        <h1 className="max-w-[18ch] text-balance font-bold leading-[1.12] tracking-[-0.03em] text-[clamp(1.65rem,6.5vw,3.5rem)] lg:max-w-[14ch]">
+          Training from your favorite fitness creators,{" "}
+          <span className="text-[#ff5a1f]">built for you.</span>
+        </h1>
+        <p className="mt-4 max-w-[36ch] text-[clamp(14px,2.8vw,18px)] leading-[1.55] text-[#a39b94] sm:mt-5">
+          Your favorite creators. A training plan built around you.
+        </p>
+        <div className="mt-8 flex w-full flex-col items-center gap-3.5 sm:mt-9 sm:gap-4 lg:items-start">
+          <div className="flex w-full max-w-[320px] flex-col items-stretch gap-3 sm:max-w-none sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:justify-center sm:gap-4 lg:justify-start">
+            <a
+              href={APP_STORE_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center justify-center gap-2.5 rounded-full border border-white/22 bg-white/4 px-[30px] py-[15px] text-[15px] font-semibold leading-none text-[#f5f2ef] no-underline transition hover:border-white/50"
+            >
+              <span className="inline-flex h-5 w-[15px] shrink-0 items-center justify-center">
+                <AppleLogo className="h-full w-full" />
+              </span>
+              App Store
+            </a>
+            <a
+              href={PLAY_STORE_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center justify-center gap-2.5 rounded-full border border-white/22 bg-white/4 px-[30px] py-[15px] text-[15px] font-semibold leading-none text-[#f5f2ef] no-underline transition hover:border-white/50"
+            >
+              <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center">
+                <GooglePlayLogo className="h-full w-full" />
+              </span>
+              Google Play
+            </a>
+          </div>
+          <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-[18px] py-2 text-[13.5px] font-semibold text-[#a39b94]">
+            <span className="landing-live-dot h-2 w-2 rounded-full bg-[#2fd082]" />
+            <strong className="text-[#f5f2ef]">26k+</strong> training rn
+          </div>
         </div>
-        <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-[18px] py-2 text-[13.5px] font-semibold text-[#a39b94]">
-          <span className="landing-live-dot h-2 w-2 rounded-full bg-[#2fd082]" />
-          <strong className="text-[#f5f2ef]">26k+</strong> training rn
-        </div>
+      </div>
+
+      <div id="app" className="flex justify-center lg:justify-end">
+        <FitFoAppShowcase tone="landing" width={260} className="lg:mx-0" />
       </div>
     </section>
   );
@@ -174,27 +180,6 @@ function LandingCreatorBoard() {
           </Link>
         ))}
       </div>
-    </section>
-  );
-}
-
-function LandingApp() {
-  return (
-    <section
-      id="app"
-      className={`${SHELL} scroll-mt-20 border-t border-white/8 py-14 text-center sm:py-[100px]`}
-    >
-      <div className="mb-4 text-xs font-bold uppercase tracking-[0.18em] text-[#ff5a1f]">
-        Inside the app
-      </div>
-      <h2 className="text-balance text-[clamp(1.75rem,4vw,2.75rem)] font-bold leading-[1.1] tracking-[-0.02em]">
-        This is what training in FitFo looks like.
-      </h2>
-      <p className="mx-auto mb-10 mt-3.5 max-w-[480px] text-[15.5px] text-[#a39b94]">
-        Hub, plan, workouts, coach chat, check-ins, community, and nutrition —
-        all in one place.
-      </p>
-      <FitFoAppShowcase tone="landing" />
     </section>
   );
 }
@@ -357,7 +342,6 @@ export function LandingPageContent() {
         <div aria-hidden className="h-14 sm:h-[72px]" />
         <LandingHero />
         <LandingCreatorBoard />
-        <LandingApp />
         <LandingTagline />
         <LandingFooter />
       </main>
