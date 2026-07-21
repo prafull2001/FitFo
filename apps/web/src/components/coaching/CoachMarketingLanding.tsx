@@ -609,6 +609,51 @@ export function CoachMarketingLanding({
                 {thenLine}
               </p>
             </div>
+            {multiTier ? (
+              <div className="mt-6 w-full max-w-[420px] space-y-2" role="list">
+                {pricedOffers.map((offer) => {
+                  const selected = offer.id === selectedOfferId;
+                  const label = formatMoney(
+                    offer.amount_cents,
+                    offer.currency || currency,
+                  );
+                  return (
+                    <button
+                      key={offer.id}
+                      type="button"
+                      role="listitem"
+                      onClick={() => {
+                        setSelectedOfferId(offer.id);
+                        openModal();
+                      }}
+                      className={`flex w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left transition ${
+                        selected
+                          ? "border-[#ff6a2c]/55 bg-[#ff5a14]/10"
+                          : "border-white/10 bg-white/[0.02] hover:border-white/20"
+                      }`}
+                    >
+                      <span className="min-w-0">
+                        <span className="block text-[13.5px] font-semibold text-[#f5f5f4]">
+                          {offer.name}
+                        </span>
+                        <span className="mt-0.5 block text-[12px] text-[#a1a1aa]">
+                          {offerCadenceLabel(offer)}
+                        </span>
+                      </span>
+                      <span
+                        className="shrink-0 text-[1.1rem] font-bold tracking-[-0.02em] text-[#f5f5f4]"
+                        style={{ fontFamily: DISPLAY_FONT }}
+                      >
+                        {label}
+                        <span className="text-[0.8rem] font-semibold text-[#a1a1aa]">
+                          {offerPriceSuffix(offer)}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
             {igHandle && igUrl ? (
               <a
                 href={igUrl}

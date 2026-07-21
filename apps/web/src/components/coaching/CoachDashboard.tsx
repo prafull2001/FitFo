@@ -1132,6 +1132,9 @@ export function CoachDashboard() {
               setFullRosterClients((prev) =>
                 prev ? prev.filter((c) => c.id !== clientId) : prev,
               );
+              // Confirm against server — catches entitlement/sibling rows that
+              // used to bring the client back on the next refresh.
+              void load("refresh");
             }}
           />
         ) : selectedLead ? (
@@ -1271,6 +1274,37 @@ export function CoachDashboard() {
             onPlanReviewResolved={markPlanReviewCleared}
             onNutritionPlanCreated={markNutritionPlanCreated}
             onOpenClientMessage={openClientMessage}
+            onClientRemoved={(clientId) => {
+              setOverview((prev) => {
+                if (!prev) return prev;
+                const clients = prev.clients.filter((c) => c.id !== clientId);
+                return {
+                  ...prev,
+                  clients,
+                  clients_pagination: prev.clients_pagination
+                    ? {
+                        ...prev.clients_pagination,
+                        total: Math.max(0, prev.clients_pagination.total - 1),
+                      }
+                    : prev.clients_pagination,
+                  stats: {
+                    ...prev.stats,
+                    active_clients: Math.max(
+                      0,
+                      (prev.stats?.active_clients ?? 1) - 1,
+                    ),
+                  },
+                };
+              });
+              setFullRosterClients((prev) =>
+                prev ? prev.filter((c) => c.id !== clientId) : prev,
+              );
+              if (selected?.id === clientId) {
+                setSelected(null);
+                setProfileInitialTab("overview");
+              }
+              void load("refresh");
+            }}
           />
         ) : view === "inbox" ? (
           <InboxPanel

@@ -152,6 +152,55 @@ def get_client_by_coach_email(
     return rows[0] if rows else None
 
 
+def _revoke_entitlements_for_client(
+    supa,
+    *,
+    client_id: str,
+    coach_id: Optional[str] = None,
+    profile_id: Optional[str] = None,
+) -> None:
+    """End paid access so dashboard delete isn't undone by entitlement reattach."""
+    now = datetime.now(timezone.utc).isoformat()
+    patch = {
+        "access_active": False,
+        "status": "cancelled",
+        "revoked_at": now,
+        "updated_at": now,
+    }
+    try:
+        (
+            supa.table("coaching_entitlements")
+            .update(patch)
+            .eq("client_id", client_id)
+            .eq("access_active", True)
+            .execute()
+        )
+    except Exception:
+        _LOG.warning(
+            "entitlement revoke by client_id failed for %s",
+            client_id,
+            exc_info=True,
+        )
+    # Also revoke by profile+coach — some rows keep access after client_id drifts.
+    if profile_id and coach_id:
+        try:
+            (
+                supa.table("coaching_entitlements")
+                .update(patch)
+                .eq("profile_id", profile_id)
+                .eq("coach_id", coach_id)
+                .eq("access_active", True)
+                .execute()
+            )
+        except Exception:
+            _LOG.warning(
+                "entitlement revoke by profile failed profile=%s coach=%s",
+                profile_id,
+                coach_id,
+                exc_info=True,
+            )
+
+
 def release_client_roster_slot(client_id: str) -> None:
     """Remove a client from the coach roster and free their email for rejoin."""
     supa = get_coaching_supabase()
@@ -188,45 +237,48 @@ def release_client_roster_slot(client_id: str) -> None:
                 client_id,
                 exc_info=True,
             )
-    # End paid access on this roster row so /hub stops listing the coach.
+    _revoke_entitlements_for_client(
+        supa,
+        client_id=str(client_id),
+        coach_id=coach_id or None,
+        profile_id=profile_id or None,
+    )
     try:
-        now = datetime.now(timezone.utc).isoformat()
-        (
-            supa.table("coaching_entitlements")
-            .update(
-                {
-                    "access_active": False,
-                    "status": "cancelled",
-                    "revoked_at": now,
-                    "updated_at": now,
-                }
-            )
-            .eq("client_id", client_id)
-            .eq("access_active", True)
-            .execute()
-        )
+        supa.table("coaching_clients").update(
+            {
+                "status": "cancelled",
+                "profile_id": None,
+                "linked_at": None,
+                "email": _released_email(str(client_id)),
+            }
+        ).eq("id", client_id).execute()
     except Exception:
+        # linked_at may be missing on older DBs — still cancel the roster row.
         _LOG.warning(
-            "entitlement revoke failed for client %s",
+            "full client release update failed for %s; retrying minimal cancel",
             client_id,
             exc_info=True,
         )
-    supa.table("coaching_clients").update(
-        {
-            "status": "cancelled",
-            "profile_id": None,
-            "linked_at": None,
-            "email": _released_email(str(client_id)),
-        }
-    ).eq("id", client_id).execute()
+        supa.table("coaching_clients").update(
+            {
+                "status": "cancelled",
+                "profile_id": None,
+                "email": _released_email(str(client_id)),
+            }
+        ).eq("id", client_id).execute()
 
 
 def remove_client_for_coach(coach_id: str, client_id: str) -> None:
-    """Remove a client from the coach roster and archive their programs."""
+    """Remove a client from the coach roster and archive their programs.
+
+    Cancels the roster row first so a failure while archiving programs can't
+    leave the client visible. Also cancels duplicate/sibling rows for the same
+    person under this coach (and JN partner coaches when applicable).
+    """
     supa = get_coaching_supabase()
     rows = (
         supa.table("coaching_clients")
-        .select("id, coach_id, status")
+        .select("id, coach_id, status, profile_id, email")
         .eq("id", client_id)
         .limit(1)
         .execute()
@@ -239,11 +291,110 @@ def remove_client_for_coach(coach_id: str, client_id: str) -> None:
     if str(row.get("coach_id") or "") != str(coach_id):
         raise PermissionError("not_your_client")
 
-    coaching_plan_delivery.supersede_pending_plan_jobs(client_id)
-    supa.table("coaching_programs").update({"status": "archived"}).eq(
-        "client_id", client_id
-    ).eq("coach_id", coach_id).neq("status", "archived").execute()
+    profile_id = str(row.get("profile_id") or "").strip()
+    email = str(row.get("email") or "").strip().lower()
+    if email.endswith(_RELEASED_EMAIL_SUFFIX):
+        email = ""
+
+    # Cancel first — this is what hides them from the Clients list.
     release_client_roster_slot(client_id)
+
+    related_ids = {str(client_id)}
+    try:
+        extras: List[Dict[str, Any]] = []
+
+        def _active_for_coach(cid: str, **eq: str) -> List[Dict[str, Any]]:
+            q = (
+                supa.table("coaching_clients")
+                .select("id, coach_id, status")
+                .eq("coach_id", cid)
+                .in_("status", list(_ACTIVE_ROSTER_STATUSES))
+            )
+            for key, val in eq.items():
+                q = q.eq(key, val)
+            return [r for r in (q.execute().data or []) if str(r.get("id")) != client_id]
+
+        if profile_id:
+            extras.extend(_active_for_coach(coach_id, profile_id=profile_id))
+        if email and "@" in email:
+            extras.extend(_active_for_coach(coach_id, email=email))
+
+        # Jacob & Nuno shared roster: deleting on one coach must drop the twin.
+        try:
+            from app.services.coaching_cohort import (
+                _is_jacob_nuno_coach,
+                _jacob_nuno_coach_ids,
+            )
+
+            coach_row = (
+                supa.table("coaching_coaches")
+                .select("id, handle, email")
+                .eq("id", coach_id)
+                .limit(1)
+                .execute()
+                .data
+                or [None]
+            )[0]
+            if coach_row and _is_jacob_nuno_coach(coach_row):
+                for partner_id in _jacob_nuno_coach_ids():
+                    if partner_id == coach_id:
+                        continue
+                    if profile_id:
+                        extras.extend(
+                            _active_for_coach(partner_id, profile_id=profile_id)
+                        )
+                    if email and "@" in email:
+                        extras.extend(_active_for_coach(partner_id, email=email))
+        except Exception:
+            _LOG.warning(
+                "JN sibling cancel lookup failed for client %s",
+                client_id,
+                exc_info=True,
+            )
+
+        for extra in extras:
+            eid = str(extra.get("id") or "")
+            if not eid or eid in related_ids:
+                continue
+            related_ids.add(eid)
+            try:
+                release_client_roster_slot(eid)
+            except Exception:
+                _LOG.warning(
+                    "failed to cancel sibling client %s",
+                    eid,
+                    exc_info=True,
+                )
+    except Exception:
+        _LOG.warning(
+            "sibling client cancel failed for %s",
+            client_id,
+            exc_info=True,
+        )
+
+    for cid in related_ids:
+        try:
+            coaching_plan_delivery.supersede_pending_plan_jobs(cid)
+        except Exception:
+            _LOG.warning(
+                "supersede plan jobs failed for client %s",
+                cid,
+                exc_info=True,
+            )
+        try:
+            (
+                supa.table("coaching_programs")
+                .update({"status": "archived"})
+                .eq("client_id", cid)
+                .neq("status", "archived")
+                .execute()
+            )
+        except Exception:
+            _LOG.warning(
+                "archive programs failed for client %s",
+                cid,
+                exc_info=True,
+            )
 
 
 def release_clients_for_profile(profile_id: str, *, email: Optional[str] = None) -> None:

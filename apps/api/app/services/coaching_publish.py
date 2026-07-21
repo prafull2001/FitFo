@@ -10,8 +10,9 @@ create per-coach Stripe Price objects here — committing the amount is enough.
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Set
 
 from app.services.coaching_db import get_coaching_supabase
 
@@ -28,6 +29,31 @@ def _collect_draft_offers(onboarding: Mapping[str, Any]) -> List[Dict[str, Any]]
     if isinstance(legacy, dict) and legacy:
         return [legacy]
     return []
+
+
+def _slugify(raw: str, fallback: str) -> str:
+    cleaned = re.sub(r"[^a-z0-9_-]+", "_", (raw or "").strip().lower()).strip("_")
+    return (cleaned[:80] or fallback)[:80]
+
+
+def _unique_slug(draft: Mapping[str, Any], idx: int, used: Set[str]) -> str:
+    """Stable unique slug so multi-tier saves don't collapse onto ``offer``."""
+    fallback = f"plan_{idx + 1}"
+    base = _slugify(
+        str(draft.get("id") or draft.get("type") or draft.get("name") or fallback),
+        fallback,
+    )
+    # Legacy single-offer drafts all used "offer" — disambiguate by index/name.
+    if base == "offer" and idx > 0:
+        base = _slugify(str(draft.get("name") or fallback), fallback)
+    slug = base
+    n = 2
+    while slug in used:
+        suffix = f"_{n}"
+        slug = f"{base[: max(1, 80 - len(suffix))]}{suffix}"
+        n += 1
+    used.add(slug)
+    return slug
 
 
 def _map_offer_type(draft: Mapping[str, Any]) -> str:
@@ -95,8 +121,13 @@ def _description(draft: Mapping[str, Any]) -> Optional[str]:
     return str(desc).strip()[:2000] if desc else None
 
 
-def _offer_row(coach_id: str, draft: Mapping[str, Any], sort_order: int) -> Dict[str, Any]:
-    slug = str(draft.get("id") or draft.get("type") or "offer").strip().lower()[:80] or "offer"
+def _offer_row(
+    coach_id: str,
+    draft: Mapping[str, Any],
+    sort_order: int,
+    *,
+    slug: str,
+) -> Dict[str, Any]:
     name = str(draft.get("name") or draft.get("offer_name") or "Coaching").strip()[:200] or "Coaching"
     offer_type = _map_offer_type(draft)
     amount = draft.get("price_cents")
@@ -145,9 +176,11 @@ def publish_coach_offers(*, coach_id: str, onboarding: Mapping[str, Any]) -> Lis
     supa = get_coaching_supabase()
     published: List[Dict[str, Any]] = []
     kept_slugs: set[str] = set()
+    used_slugs: Set[str] = set()
     for idx, draft in enumerate(drafts):
         sort_order = _SORT_ORDER.get(str(draft.get("id") or ""), idx)
-        row = _offer_row(coach_id, draft, sort_order)
+        slug = _unique_slug(draft, idx, used_slugs)
+        row = _offer_row(coach_id, draft, sort_order, slug=slug)
 
         # Only commit offers that can actually be transacted: a priced offer or
         # an application-gated one. (Drafts with no price yet are skipped, but we

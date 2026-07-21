@@ -14,6 +14,7 @@ export interface PlansPanelProps {
   onPlanReviewResolved?: () => void;
   onNutritionPlanCreated?: () => void;
   onOpenClientMessage?: (clientId: string, messageId?: string) => void;
+  onClientRemoved?: (clientId: string) => void;
 }
 
 /**

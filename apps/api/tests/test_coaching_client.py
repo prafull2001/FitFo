@@ -486,6 +486,69 @@ class LinkServiceTests(unittest.TestCase):
         mem = db.tables["coaching_community_members"][0]
         self.assertEqual(mem["status"], "removed")
 
+    def test_remove_client_cancels_even_if_archive_fails(self):
+        """Delete must hide the client even when program archive blows up."""
+        from app.services import coaching_client as svc
+        from tests.coaching_fakes import FakeSupabase
+
+        db = FakeSupabase(
+            {
+                "coaching_clients": [
+                    {
+                        "id": "client-1",
+                        "coach_id": "coach-1",
+                        "profile_id": "profile-1",
+                        "email": "client@example.com",
+                        "status": "active",
+                    },
+                    {
+                        "id": "client-dup",
+                        "coach_id": "coach-1",
+                        "profile_id": "profile-1",
+                        "email": "client@example.com",
+                        "status": "active",
+                    },
+                ],
+                "coaching_entitlements": [
+                    {
+                        "id": "ent-1",
+                        "client_id": "client-1",
+                        "profile_id": "profile-1",
+                        "coach_id": "coach-1",
+                        "access_active": True,
+                        "status": "active",
+                    }
+                ],
+                "coaching_programs": [
+                    {"id": "prog-1", "client_id": "client-1", "status": "active"},
+                ],
+                "coaching_communities": [],
+                "coaching_community_members": [],
+                "coaching_coaches": [
+                    {"id": "coach-1", "handle": "gabe", "email": "gabe@example.com"},
+                ],
+            }
+        )
+
+        def boom(*_a, **_k):
+            raise RuntimeError("archive_failed")
+
+        with patch("app.services.coaching_client.get_coaching_supabase", return_value=db), patch(
+            "app.services.coaching_community.get_coaching_supabase", return_value=db
+        ), patch(
+            "app.services.coaching_plan_delivery.supersede_pending_plan_jobs",
+            side_effect=boom,
+        ):
+            svc.remove_client_for_coach("coach-1", "client-1")
+
+        primary = next(r for r in db.tables["coaching_clients"] if r["id"] == "client-1")
+        twin = next(r for r in db.tables["coaching_clients"] if r["id"] == "client-dup")
+        self.assertEqual(primary["status"], "cancelled")
+        self.assertEqual(twin["status"], "cancelled")
+        ent = db.tables["coaching_entitlements"][0]
+        self.assertFalse(ent["access_active"])
+        self.assertEqual(ent["status"], "cancelled")
+
     def test_claim_after_release_inserts_new_row(self):
         from app.services import coaching_client as svc
         from tests.coaching_fakes import FakeSupabase

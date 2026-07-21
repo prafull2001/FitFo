@@ -544,6 +544,7 @@ export function ProgramsPanel({
   onPlanReviewResolved,
   onNutritionPlanCreated,
   onOpenClientMessage,
+  onClientRemoved,
 }: {
   clients: CohortClient[];
   initialClientId?: string | null;
@@ -557,6 +558,8 @@ export function ProgramsPanel({
   onNutritionPlanCreated?: () => void;
   /** Jump to the client's chat thread, optionally scrolling to a message. */
   onOpenClientMessage?: (clientId: string, messageId?: string) => void;
+  /** Parent should drop the client from the shared roster UI. */
+  onClientRemoved?: (clientId: string) => void;
 }) {
   const [step, setStep] = useState<Step>("start");
   const [brief, setBrief] = useState<Brief>(emptyBrief);
@@ -1292,6 +1295,7 @@ export function ProgramsPanel({
       await removeCoachClient(clientId);
       void loadLibrary();
       void loadReviews();
+      onClientRemoved?.(clientId);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't remove the client.");
     }

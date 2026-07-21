@@ -1309,13 +1309,22 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
                     draft_priced_rows.append(d)
             except (TypeError, ValueError):
                 pass
+    if not draft_priced_rows and isinstance(onboarding.get("coach_offer"), dict):
+        d = onboarding["coach_offer"]
+        cents = d.get("price_cents") or d.get("offer_price_cents") or 0
+        try:
+            if int(cents) > 0:
+                draft_priced_rows.append(d)
+        except (TypeError, ValueError):
+            pass
     draft_priced = len(draft_priced_rows)
 
-    def _offer_sync_key(rows: list[Dict[str, Any]], *, from_draft: bool) -> list[tuple]:
+    def _offer_sync_fingerprint(rows: list[Dict[str, Any]], *, from_draft: bool) -> list[tuple]:
+        """Compare plans by amount/type/cadence (not slug) so republish runs when
+        multi-tier drafts exist but the catalog still has a single legacy row."""
         keys: list[tuple] = []
         for r in rows:
             if from_draft:
-                slug = str(r.get("id") or r.get("type") or "").strip().lower()[:80]
                 try:
                     amount = int(r.get("price_cents") or r.get("offer_price_cents") or 0)
                 except (TypeError, ValueError):
@@ -1325,6 +1334,7 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
                 except (TypeError, ValueError):
                     count = 1
                 pricing = str(r.get("pricing_model") or "").lower()
+                name = str(r.get("name") or r.get("offer_name") or "").strip().lower()
                 if pricing in ("one_time", "once", "bundle", "package"):
                     offer_type = "one_time"
                 elif pricing in ("yearly", "year"):
@@ -1335,7 +1345,6 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
                     if pricing in ("every_n_months", "every", "quarterly") and count < 2:
                         count = 3 if pricing == "quarterly" else count
             else:
-                slug = str(r.get("slug") or r.get("id") or "").strip().lower()[:80]
                 try:
                     amount = int(r.get("amount_cents") or 0)
                 except (TypeError, ValueError):
@@ -1345,16 +1354,17 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
                 except (TypeError, ValueError):
                     count = 1
                 offer_type = str(r.get("offer_type") or "subscription").lower()
-            if amount <= 0 or not slug:
+                name = str(r.get("name") or "").strip().lower()
+            if amount <= 0:
                 continue
-            keys.append((slug, amount, offer_type, max(1, min(count, 36))))
+            keys.append((amount, offer_type, max(1, min(count, 36)), name))
         return sorted(keys)
 
-    draft_keys = _offer_sync_key(draft_priced_rows, from_draft=True)
-    live_keys = _offer_sync_key(list(offers), from_draft=False)
+    draft_fp = _offer_sync_fingerprint(draft_priced_rows, from_draft=True)
+    live_fp = _offer_sync_fingerprint(list(offers), from_draft=False)
     needs_offer_sync = (not offers and draft_priced > 0) or (
-        draft_priced > 0 and draft_keys != live_keys
-    )
+        draft_priced > len(offers)
+    ) or (draft_priced > 0 and draft_fp != live_fp)
     if needs_offer_sync:
         try:
             from app.services import coaching_publish
@@ -1364,7 +1374,7 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
             ):
                 offers = _load_offers(supa, coach_id)
         except Exception:
-            pass
+            _LOG.exception("lazy offer publish failed coach=%s", coach_id)
 
     # Charges run on the FitFo platform account, so Buy is enabled whenever
     # platform billing is configured — coaches don't need to connect Stripe.

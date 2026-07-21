@@ -1334,12 +1334,27 @@ export function OnboardingSummary({
           offers.map((o, i) => [offerSlug(o, i), o] as const),
         );
         const nextOffers: CoachOfferData[] = [];
+        const usedSlugs = new Set<string>();
         for (let i = 0; i < tiers.length; i += 1) {
           const tier = tiers[i];
           const dollars = numOrNull(tier.dollars);
           if (dollars == null || dollars <= 0) continue;
-          const slug = (tier.id || `plan_${i + 1}`).trim().toLowerCase() || `plan_${i + 1}`;
-          const prev = bySlug.get(slug) ?? {};
+          let slug =
+            (tier.id || `plan_${i + 1}`)
+              .trim()
+              .toLowerCase()
+              .replace(/[^a-z0-9_-]+/g, "_") || `plan_${i + 1}`;
+          // Avoid collapsing every tier onto the legacy "offer" slug.
+          if (slug === "offer" && usedSlugs.has("offer")) {
+            slug = `plan_${i + 1}`;
+          }
+          if (usedSlugs.has(slug)) {
+            let n = 2;
+            while (usedSlugs.has(`${slug}_${n}`)) n += 1;
+            slug = `${slug}_${n}`;
+          }
+          usedSlugs.add(slug);
+          const prev = bySlug.get(slug) ?? bySlug.get(tier.id) ?? {};
           const weeks = numOrNull(tier.durationWeeks);
           const months = Math.max(2, numOrNull(tier.intervalMonths) ?? 3);
           const pricingModel =
