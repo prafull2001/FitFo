@@ -716,10 +716,11 @@ def upsert_my_onboarding(
             )
             if coach_res.data:
                 onboarded_at = coach_res.data[0].get("onboarded_at")
-        _maybe_publish_offers(str(coach["id"]), body, supa)
+        published_count = _maybe_publish_offers(str(coach["id"]), body, supa)
         return {
             "onboarding": res.data[0] if res.data else payload,
             "onboarded_at": onboarded_at,
+            "published_offers_count": published_count,
         }
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -776,11 +777,12 @@ def _maybe_publish_offers(
     coach_id: str,
     body: "CoachOnboardingRequest",
     supa,
-) -> None:
+) -> int:
     """Commit draft offers to coaching_offers when the coach publishes or edits
     pricing on a live sales page.
 
-    Best-effort: a publish-sync failure must not fail the onboarding save.
+    Returns the number of catalog rows published. Best-effort: a publish-sync
+    failure must not fail the onboarding save (returns 0).
     """
     publish_status = (body.publish_status or "").strip().lower()
     offers = body.offers or []
@@ -797,7 +799,7 @@ def _maybe_publish_offers(
     # storefront reads coaching_price_cents from committed coaching_offers, so
     # re-sync whenever a live coach edits offer pricing.
     if not explicit_publish and not (has_offer_patch and (live_coach or has_catalog)):
-        return
+        return 0
 
     onboarding = _onboarding_offers_snapshot(supa, coach_id) or {}
     # Prefer the just-saved payload so new price points publish even if the
@@ -808,18 +810,20 @@ def _maybe_publish_offers(
         onboarding = {**onboarding, "coach_offer": body.coach_offer}
     if body.publish_status is not None:
         onboarding = {**onboarding, "publish_status": body.publish_status}
+    published_count = 0
     try:
         from app.services import coaching_publish
 
-        coaching_publish.publish_coach_offers(
+        published = coaching_publish.publish_coach_offers(
             coach_id=coach_id,
             onboarding=onboarding,
         )
+        published_count = len(published)
     except Exception:  # noqa: BLE001 — never block onboarding save on publish sync
         _LOG.exception("offer publish sync failed for coach=%s", coach_id)
 
     if not explicit_publish:
-        return
+        return published_count
 
     # Every published coach gets a default community (Questions/Wins/Announcements).
     try:
@@ -828,6 +832,7 @@ def _maybe_publish_offers(
         coaching_community.ensure_default_community(coach_id)
     except Exception:  # noqa: BLE001 — never block onboarding save on community setup
         _LOG.exception("default community setup failed for coach=%s", coach_id)
+    return published_count
 
 
 @router.post("/me/avatar")

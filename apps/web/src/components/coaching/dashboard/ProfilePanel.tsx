@@ -46,6 +46,7 @@ import {
   fetchStorefront,
   refreshCoachBillingConnect,
   saveCoachOnboarding,
+  publishCoachBillingOffers,
   startCoachBillingConnect,
   updateCoachPassword,
   updateCoachProfile,
@@ -977,8 +978,23 @@ type PriceTierDraft = {
 };
 
 function offerSlug(offer: CoachOfferData, index: number): string {
-  const raw = (offer.id || offer.type || `plan_${index + 1}`).trim().toLowerCase();
-  return raw.replace(/[^a-z0-9_-]+/g, "_").slice(0, 80) || `plan_${index + 1}`;
+  const fromId = (offer.id || offer.type || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  const fromName = (offer.name || offer.offer_name || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  // Legacy multi-tier drafts all used id "offer" — prefer the plan name so
+  // catalog upserts don't collapse onto one row.
+  const raw =
+    fromId && fromId !== "offer"
+      ? fromId
+      : fromName || `plan_${index + 1}`;
+  return (raw === "offer" ? fromName || `plan_${index + 1}` : raw).slice(0, 80);
 }
 
 function offerBilling(offer: CoachOfferData): PriceBilling {
@@ -1339,14 +1355,22 @@ export function OnboardingSummary({
           const tier = tiers[i];
           const dollars = numOrNull(tier.dollars);
           if (dollars == null || dollars <= 0) continue;
+          const nameSlug = (tier.name.trim() || `plan_${i + 1}`)
+            .toLowerCase()
+            .replace(/[^a-z0-9_-]+/g, "_")
+            .replace(/^_+|_+$/g, "")
+            .slice(0, 80);
           let slug =
-            (tier.id || `plan_${i + 1}`)
+            (tier.id && tier.id !== "offer"
+              ? tier.id
+              : nameSlug || `plan_${i + 1}`
+            )
               .trim()
               .toLowerCase()
               .replace(/[^a-z0-9_-]+/g, "_") || `plan_${i + 1}`;
           // Avoid collapsing every tier onto the legacy "offer" slug.
-          if (slug === "offer" && usedSlugs.has("offer")) {
-            slug = `plan_${i + 1}`;
+          if (slug === "offer") {
+            slug = nameSlug || `plan_${i + 1}`;
           }
           if (usedSlugs.has(slug)) {
             let n = 2;
@@ -1396,7 +1420,26 @@ export function OnboardingSummary({
           : res.onboarding.coach_offer
             ? [res.onboarding.coach_offer]
             : [];
-      if (showPricing) setTiers(tiersFromOffers(savedOffers));
+      if (showPricing) {
+        setTiers(tiersFromOffers(savedOffers));
+        // Ensure the public catalog matches drafts (legacy "offer" slug used to
+        // collapse every tier onto one row — re-publish after save).
+        try {
+          const published = await publishCoachBillingOffers();
+          const expected = savedOffers.filter((o) => (o.price_cents ?? 0) > 0).length;
+          if (expected > 0 && published.count < expected) {
+            setError(
+              `Saved drafts, but only ${published.count} of ${expected} plans are live on your page. Try Save price again.`,
+            );
+          }
+        } catch (publishErr) {
+          setError(
+            publishErr instanceof Error
+              ? publishErr.message
+              : "Saved drafts, but couldn't publish prices to your landing page.",
+          );
+        }
+      }
       setSaved(true);
       onSaved?.();
       window.setTimeout(() => setSaved(false), 2500);

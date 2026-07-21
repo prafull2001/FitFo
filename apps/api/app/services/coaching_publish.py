@@ -36,16 +36,29 @@ def _slugify(raw: str, fallback: str) -> str:
     return (cleaned[:80] or fallback)[:80]
 
 
-def _unique_slug(draft: Mapping[str, Any], idx: int, used: Set[str]) -> str:
-    """Stable unique slug so multi-tier saves don't collapse onto ``offer``."""
+def _unique_slug(
+    draft: Mapping[str, Any],
+    idx: int,
+    used: Set[str],
+    *,
+    draft_count: int = 1,
+) -> str:
+    """Stable unique slug so multi-tier saves don't collapse onto ``offer``.
+
+    Legacy drafts all used ``id: "offer"``. Publishing three of those upserted the
+    same catalog row three times (last write wins), so the public page kept a
+    single price. Prefer the plan name whenever id is missing/legacy or we are
+    publishing more than one priced plan.
+    """
     fallback = f"plan_{idx + 1}"
-    base = _slugify(
-        str(draft.get("id") or draft.get("type") or draft.get("name") or fallback),
-        fallback,
-    )
-    # Legacy single-offer drafts all used "offer" — disambiguate by index/name.
-    if base == "offer" and idx > 0:
-        base = _slugify(str(draft.get("name") or fallback), fallback)
+    raw_id = str(draft.get("id") or draft.get("type") or "").strip()
+    name = str(draft.get("name") or draft.get("offer_name") or "").strip()
+    if draft_count > 1 or raw_id.lower() in ("", "offer"):
+        base = _slugify(name or raw_id or fallback, fallback)
+    else:
+        base = _slugify(raw_id or name or fallback, fallback)
+    if base == "offer":
+        base = _slugify(name or fallback, fallback)
     slug = base
     n = 2
     while slug in used:
@@ -173,13 +186,23 @@ def publish_coach_offers(*, coach_id: str, onboarding: Mapping[str, Any]) -> Lis
     if not drafts:
         return []
 
+    # Count only transactable drafts so slug policy matches what we actually publish.
+    priced_or_app = [
+        d
+        for d in drafts
+        if int(d.get("price_cents") or d.get("offer_price_cents") or 0) > 0
+        or str(d.get("pricing_model") or "").lower() == "application"
+        or d.get("application_required")
+    ]
+    draft_count = max(len(priced_or_app), 1)
+
     supa = get_coaching_supabase()
     published: List[Dict[str, Any]] = []
     kept_slugs: set[str] = set()
     used_slugs: Set[str] = set()
     for idx, draft in enumerate(drafts):
         sort_order = _SORT_ORDER.get(str(draft.get("id") or ""), idx)
-        slug = _unique_slug(draft, idx, used_slugs)
+        slug = _unique_slug(draft, idx, used_slugs, draft_count=draft_count)
         row = _offer_row(coach_id, draft, sort_order, slug=slug)
 
         # Only commit offers that can actually be transacted: a priced offer or

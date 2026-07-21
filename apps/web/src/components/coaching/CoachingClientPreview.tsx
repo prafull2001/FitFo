@@ -75,7 +75,13 @@ export function buildCoachSettingsPreviewInput(options: {
       : options.onboarding?.coach_offer
         ? [options.onboarding.coach_offer]
         : [];
-  const savedPriceCents = offers[0]?.price_cents ?? options.onboarding?.offer_price_cents ?? null;
+  const pricedCents = offers
+    .map((o) => o.price_cents)
+    .filter((n): n is number => typeof n === "number" && n > 0);
+  const savedPriceCents =
+    (pricedCents.length ? Math.min(...pricedCents) : null) ??
+    options.onboarding?.offer_price_cents ??
+    null;
 
   const socialLinks: NonNullable<CoachPublicProfileJson["social_links"]> = {};
   const instagram = draft?.instagram ?? pub.social_links?.instagram_url ?? "";

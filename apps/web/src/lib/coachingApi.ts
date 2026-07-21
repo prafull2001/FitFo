@@ -2377,11 +2377,27 @@ export function fetchCoachOnboarding(): Promise<{ onboarding: CoachOnboarding | 
 /** Save (upsert) onboarding answers; pass `complete: true` on the final step. */
 export function saveCoachOnboarding(
   patch: CoachOnboardingUpdate,
-): Promise<{ onboarding: CoachOnboarding; onboarded_at: string | null }> {
-  return request<{ onboarding: CoachOnboarding; onboarded_at: string | null }>(
-    "/me/onboarding",
-    { auth: "coach", method: "PUT", body: patch },
-  );
+): Promise<{
+  onboarding: CoachOnboarding;
+  onboarded_at: string | null;
+  published_offers_count?: number;
+}> {
+  return request<{
+    onboarding: CoachOnboarding;
+    onboarded_at: string | null;
+    published_offers_count?: number;
+  }>("/me/onboarding", { auth: "coach", method: "PUT", body: patch });
+}
+
+/** Force-commit onboarding draft offers into the public billable catalog. */
+export function publishCoachBillingOffers(): Promise<{
+  offers: unknown[];
+  count: number;
+}> {
+  return request<{ offers: unknown[]; count: number }>("/me/billing/publish", {
+    auth: "coach",
+    method: "POST",
+  });
 }
 
 export interface SocialImportResult {
