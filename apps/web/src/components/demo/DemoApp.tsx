@@ -9,32 +9,42 @@ import {
   Flame,
   HeartPulse,
   House,
-  MessageCircle,
   Users,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { DEMO_FIXTURE, formatSetsReps, type DemoDashboard } from "@/lib/demoDashboard";
+import { DEMO_FIXTURE, type DemoDashboard } from "@/lib/demoDashboard";
 import type { DemoHistoryEntry } from "@/lib/demoCommunity";
+import {
+  SPLITS,
+  WEEKDAYS,
+  planWeek,
+  type DemoConfig,
+  type PlannedDay,
+} from "@/lib/demoProgram";
+import {
+  SLOT_KEYS,
+  computeConsumed,
+  type CustomFood,
+  type SlotState,
+} from "@/lib/demoMeals";
 
 import { COLORS, COACH_GRADIENT } from "./demoTheme";
 import { coachInitials } from "./demoShared";
 import { CommunityScreen } from "./CommunityScreen";
 import { ProfileScreen } from "./ProfileScreen";
+import { QuizFlow } from "./QuizFlow";
+import { WorkoutSession } from "./WorkoutSession";
 import { CardioScreen, CheckinScreen, NutritionScreen } from "./SectionScreens";
 
 /**
- * Web replica of the FitFo community-tier ($30/mo) client app.
+ * Web replica of the FitFo community-tier client app.
  *
- * Three tabs:
- *   - Home: today as a simple checklist (workout, check-in, nutrition, cardio),
- *     each row opens its section.
- *   - Community: wins / main room / form-check chats, the running challenge +
- *     giveaway, and content prompts.
- *   - Profile: weekly overview + full history.
- *
- * Colors are the app's dark palette verbatim (see demoTheme.ts). Everything
- * you do here lives in component state only — nothing is persisted.
+ * Flow: intake quiz (Jacob's / Nuno's / custom program + nutrition questions)
+ * -> three tabs. Home is the daily checklist plus the week-availability
+ * planner (unavailable days reshape the split); Community holds the chats,
+ * challenge and video requests; Profile holds trends + history. Everything
+ * lives in browser state only.
  */
 
 type Tab = "home" | "community" | "profile";
@@ -53,20 +63,24 @@ function greetingForNow(): string {
   return "Good evening";
 }
 
-type LoggedMeal = { name: string; calories: number; protein: number };
-type LoggedCardio = { type: string; minutes: string };
+type LoggedCardio = { type: string; minutes: string; intensity: string };
 
 export function DemoApp() {
+  const [config, setConfig] = useState<DemoConfig | null>(null);
   const [tab, setTab] = useState<Tab>("home");
   const [detail, setDetail] = useState<Detail | null>(null);
   const [data, setData] = useState<DemoDashboard | null>(null);
-  const [loading, setLoading] = useState(true);
 
-  // Checklist progress for the session. Workout completion comes from the
-  // session view; the rest from their section screens.
+  // Week availability: Mon..Sun. The planner reshapes the split when days drop.
+  const [available, setAvailable] = useState<boolean[]>([
+    true, true, true, true, true, true, true,
+  ]);
+
+  // Checklist progress for the session.
   const [workoutDone, setWorkoutDone] = useState(false);
   const [checkinDone, setCheckinDone] = useState(false);
-  const [meals, setMeals] = useState<LoggedMeal[]>([]);
+  const [slots, setSlots] = useState<SlotState[]>(SLOT_KEYS.map(() => ({ idx: 0, logged: false })));
+  const [custom, setCustom] = useState<CustomFood[]>([]);
   const [cardio, setCardio] = useState<LoggedCardio | null>(null);
 
   useEffect(() => {
@@ -78,9 +92,6 @@ export function DemoApp() {
       })
       .catch(() => {
         if (!cancelled) setData(DEMO_FIXTURE);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
       });
     return () => {
       cancelled = true;
@@ -88,9 +99,24 @@ export function DemoApp() {
   }, []);
 
   const dashboard = data ?? DEMO_FIXTURE;
-  const workout = dashboard.today_workout?.workout ?? null;
-
   const goHome = useCallback(() => setDetail(null), []);
+
+  const week = useMemo(
+    () => (config ? planWeek(available, config.preferredDays) : null),
+    [available, config],
+  );
+
+  // Today's session: the workout assigned to today's weekday, else the next
+  // assigned one so the demo always has something to run.
+  const todayDay: PlannedDay | null = useMemo(() => {
+    if (!config || !week) return null;
+    const template = SPLITS[week.splitKey];
+    const jsDay = new Date().getDay(); // Sun=0
+    const todayIdx = (jsDay + 6) % 7; // Mon=0
+    const order = [...week.assignments.slice(todayIdx), ...week.assignments.slice(0, todayIdx)];
+    const name = order.find((n) => n != null) ?? null;
+    return template.find((d) => d.name === name) ?? template[0] ?? null;
+  }, [config, week]);
 
   const checkinInfo = dashboard.weekly_progress?.checkin ?? null;
   const weeklyDueLabel =
@@ -100,17 +126,18 @@ export function DemoApp() {
         ? "due now"
         : "up to date";
 
-  // Today's completions feed the profile history so finishing something shows
-  // up immediately.
+  const consumed = computeConsumed(slots, custom);
+  const nutritionDone = slots.some((s) => s.logged) || custom.length > 0;
+
   const todayEntries = useMemo<DemoHistoryEntry[]>(() => {
     const entries: DemoHistoryEntry[] = [];
-    if (workoutDone && workout) {
+    if (workoutDone && todayDay) {
       entries.push({
         id: "today-workout",
         date: "Today",
         kind: "workout",
-        title: workout.name,
-        meta: `${workout.exercises.length} exercises · just now`,
+        title: todayDay.name,
+        meta: `${todayDay.exercises.length} exercises · just now`,
       });
     }
     if (checkinDone) {
@@ -122,14 +149,13 @@ export function DemoApp() {
         meta: "Submitted · just now",
       });
     }
-    if (meals.length) {
-      const calories = meals.reduce((sum, meal) => sum + meal.calories, 0);
+    if (nutritionDone) {
       entries.push({
         id: "today-nutrition",
         date: "Today",
         kind: "nutrition",
         title: "Nutrition log",
-        meta: `${meals.length} meal${meals.length === 1 ? "" : "s"} · ${calories.toLocaleString()} cal added`,
+        meta: `${consumed.kcal.toLocaleString()} cal · ${Math.round(consumed.p)}g protein`,
       });
     }
     if (cardio) {
@@ -138,17 +164,25 @@ export function DemoApp() {
         date: "Today",
         kind: "cardio",
         title: "Cardio",
-        meta: `${cardio.minutes} min · just now`,
+        meta: `${cardio.minutes} min · ${cardio.intensity.toLowerCase()} · just now`,
       });
     }
     return entries;
-  }, [workoutDone, checkinDone, meals, cardio, workout]);
+  }, [workoutDone, checkinDone, nutritionDone, consumed, cardio, todayDay]);
+
+  /* Quiz gate */
+  if (!config) {
+    return (
+      <Shell>
+        <QuizFlow onDone={setConfig} />
+      </Shell>
+    );
+  }
 
   const detailView =
-    detail === "workout" && workout ? (
-      <SessionView
-        workout={workout}
-        done={workoutDone}
+    detail === "workout" && todayDay ? (
+      <WorkoutSession
+        day={todayDay}
         onFinish={() => {
           setWorkoutDone(true);
           goHome();
@@ -156,60 +190,87 @@ export function DemoApp() {
         onExit={goHome}
       />
     ) : detail === "checkin" ? (
-      <div className="flex-1 overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <Scroll>
         <CheckinScreen
           weeklyDueLabel={weeklyDueLabel}
+          goal={config.goal}
           submitted={checkinDone}
           onSubmit={() => setCheckinDone(true)}
           onBack={goHome}
         />
-      </div>
+      </Scroll>
     ) : detail === "nutrition" ? (
-      <div className="flex-1 overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <Scroll>
         <NutritionScreen
-          dashboard={dashboard}
-          loggedMeals={meals}
-          onLogMeal={(meal) => setMeals((prev) => [...prev, meal])}
+          targets={config.targets}
+          slots={slots}
+          custom={custom}
+          onSetIdx={(si, i) =>
+            setSlots((prev) => prev.map((s, j) => (j === si ? { ...s, idx: i } : s)))
+          }
+          onSetLogged={(si, v) =>
+            setSlots((prev) => prev.map((s, j) => (j === si ? { ...s, logged: v } : s)))
+          }
+          onAddCustom={(food) => setCustom((prev) => [...prev, food])}
           onBack={goHome}
         />
-      </div>
+      </Scroll>
     ) : detail === "cardio" ? (
-      <div className="flex-1 overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <Scroll>
         <CardioScreen logged={cardio} onLog={setCardio} onBack={goHome} />
-      </div>
+      </Scroll>
     ) : null;
 
   return (
-    <div className="flex w-full flex-col items-center gap-6">
-      <PhoneFrame>
-        {detailView ?? (
-          <>
-            <div className="flex-1 overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-              {tab === "home" ? (
-                <HomeScreen
-                  dashboard={dashboard}
-                  loading={loading}
-                  workoutDone={workoutDone}
-                  checkinDone={checkinDone}
-                  meals={meals}
-                  cardio={cardio}
-                  onOpen={setDetail}
-                  onOpenCommunity={() => setTab("community")}
-                />
-              ) : null}
-              {tab === "community" ? <CommunityScreen /> : null}
-              {tab === "profile" ? (
-                <ProfileScreen dashboard={dashboard} todayEntries={todayEntries} />
-              ) : null}
-            </div>
-            <BottomNav tab={tab} onChange={(next) => setTab(next)} />
-          </>
-        )}
-      </PhoneFrame>
+    <Shell>
+      {detailView ?? (
+        <>
+          <div className="flex-1 overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {tab === "home" ? (
+              <HomeScreen
+                dashboard={dashboard}
+                config={config}
+                week={week!}
+                available={available}
+                onToggleDay={(i) =>
+                  setAvailable((prev) => prev.map((v, j) => (j === i ? !v : v)))
+                }
+                todayDay={todayDay}
+                workoutDone={workoutDone}
+                checkinDone={checkinDone}
+                nutritionDone={nutritionDone}
+                consumedKcal={consumed.kcal}
+                cardio={cardio}
+                onOpen={setDetail}
+              />
+            ) : null}
+            {tab === "community" ? <CommunityScreen /> : null}
+            {tab === "profile" ? (
+              <ProfileScreen dashboard={dashboard} todayEntries={todayEntries} />
+            ) : null}
+          </div>
+          <BottomNav tab={tab} onChange={setTab} />
+        </>
+      )}
+    </Shell>
+  );
+}
 
+function Scroll({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="flex-1 overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      {children}
+    </div>
+  );
+}
+
+function Shell({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="flex w-full flex-col items-center gap-6">
+      <PhoneFrame>{children}</PhoneFrame>
       <p className="max-w-md text-center text-xs leading-relaxed text-text-muted">
-        The community-tier client app, rendered on the web. Tap through the checklist, the
-        community rooms, and the profile. Anything you do here stays in your browser and is
+        The community-tier client app, rendered on the web. Run the quiz, the checklist, the
+        community rooms and the profile. Anything you do here stays in your browser and is
         never saved.
       </p>
     </div>
@@ -240,11 +301,7 @@ function StatusBar() {
   useEffect(() => {
     const tick = () =>
       setTime(
-        new Date().toLocaleTimeString("en-US", {
-          hour: "numeric",
-          minute: "2-digit",
-          hour12: true,
-        }),
+        new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true }),
       );
     tick();
     const id = setInterval(tick, 30_000);
@@ -292,55 +349,35 @@ function StatusBar() {
   );
 }
 
-/* ─── Home: the checklist ────────────────────────────────────────────────── */
+/* ─── Home ───────────────────────────────────────────────────────────────── */
 
 function HomeScreen({
   dashboard,
-  loading,
+  config,
+  week,
+  available,
+  onToggleDay,
+  todayDay,
   workoutDone,
   checkinDone,
-  meals,
+  nutritionDone,
+  consumedKcal,
   cardio,
   onOpen,
-  onOpenCommunity,
 }: {
   dashboard: DemoDashboard;
-  loading: boolean;
+  config: DemoConfig;
+  week: ReturnType<typeof planWeek>;
+  available: boolean[];
+  onToggleDay: (i: number) => void;
+  todayDay: PlannedDay | null;
   workoutDone: boolean;
   checkinDone: boolean;
-  meals: LoggedMeal[];
+  nutritionDone: boolean;
+  consumedKcal: number;
   cardio: LoggedCardio | null;
   onOpen: (detail: Detail) => void;
-  onOpenCommunity: () => void;
 }) {
-  const header = dashboard.header;
-  const workout = dashboard.today_workout?.workout ?? null;
-
-  const subtitle = useMemo(() => {
-    if (!header) return null;
-    const parts: string[] = [];
-    if (header.current_week != null) {
-      parts.push(
-        header.total_weeks
-          ? `Week ${header.current_week} of ${header.total_weeks}`
-          : `Week ${header.current_week}`,
-      );
-    }
-    if (header.program_name) parts.push(header.program_name);
-    else if (header.primary_goal) parts.push(header.primary_goal);
-    return parts.length ? parts.join(" · ") : null;
-  }, [header]);
-
-  const items = dashboard.daily_targets?.available ? dashboard.daily_targets.items : [];
-  const calorieItem = items.find((item) => item.key === "calories");
-  const extraCalories = meals.reduce((sum, meal) => sum + meal.calories, 0);
-  const calorieText = calorieItem
-    ? `${Math.round(calorieItem.current + extraCalories).toLocaleString()} / ${Math.round(calorieItem.target).toLocaleString()} cal logged`
-    : "Log your meals";
-
-  const nutritionDone = meals.length > 0;
-  const cardioDone = cardio != null;
-
   const rows: {
     key: Detail;
     title: string;
@@ -352,13 +389,11 @@ function HomeScreen({
     {
       key: "workout",
       title: "Workout",
-      subtitle: loading
-        ? "Loading…"
-        : workoutDone
-          ? "Completed · nice work"
-          : workout
-            ? `${workout.name} · ${workout.exercises.length} exercises`
-            : "Rest day · recover well",
+      subtitle: workoutDone
+        ? "Completed · nice work"
+        : todayDay
+          ? `${todayDay.name} · ${todayDay.exercises.length} exercises`
+          : "Rest day · recover well",
       done: workoutDone,
       Icon: Dumbbell,
       accent: COLORS.primary,
@@ -367,8 +402,8 @@ function HomeScreen({
       key: "checkin",
       title: "Check-in",
       subtitle: checkinDone
-        ? "Submitted · coach will see it today"
-        : "Daily · 20 seconds, weekly photos on Sunday",
+        ? "Submitted · feeds tonight's adjustments"
+        : "Daily · 30 seconds, this drives your plan",
       done: checkinDone,
       Icon: CheckCheck,
       accent: COLORS.success,
@@ -376,7 +411,7 @@ function HomeScreen({
     {
       key: "nutrition",
       title: "Nutrition",
-      subtitle: calorieText,
+      subtitle: `${consumedKcal.toLocaleString()} / ${config.targets.kcal.toLocaleString()} cal logged`,
       done: nutritionDone,
       Icon: Flame,
       accent: "#FF4D6A",
@@ -384,20 +419,21 @@ function HomeScreen({
     {
       key: "cardio",
       title: "Cardio",
-      subtitle: cardioDone
-        ? `${cardio?.minutes} min logged · target hit`
-        : "Zone 2 · 25 min target",
-      done: cardioDone,
+      subtitle: cardio
+        ? `${cardio.minutes} min · ${cardio.intensity.toLowerCase()} · target hit`
+        : "Zone 2 · 30 min target",
+      done: cardio != null,
       Icon: HeartPulse,
       accent: "#5B8CFF",
     },
   ];
 
   const doneCount = rows.filter((row) => row.done).length;
+  const jsDay = new Date().getDay();
+  const todayIdx = (jsDay + 6) % 7;
 
   return (
     <div className="flex flex-col gap-3 px-4 pb-6 pt-1">
-      {/* Greeting */}
       <div className="pt-0.5">
         <h1
           className="truncate text-[24px] font-bold leading-[30px] tracking-[-0.6px]"
@@ -405,17 +441,12 @@ function HomeScreen({
         >
           {greetingForNow()}
         </h1>
-        {subtitle ? (
-          <p
-            className="mt-0.5 truncate text-[13px] font-medium leading-[18px]"
-            style={{ color: COLORS.textMuted }}
-          >
-            {subtitle}
-          </p>
-        ) : null}
+        <p className="mt-0.5 truncate text-[13px] font-medium leading-[18px]" style={{ color: COLORS.textMuted }}>
+          {config.programName} · {week.splitLabel}
+        </p>
       </div>
 
-      <CoachHeader dashboard={dashboard} onPress={onOpenCommunity} />
+      <CoachHeader dashboard={dashboard} />
 
       {/* Today's checklist */}
       <div
@@ -434,15 +465,12 @@ function HomeScreen({
         <div className="h-1.5 overflow-hidden rounded-full" style={{ background: COLORS.track }}>
           <div
             className="h-full rounded-full transition-[width] duration-500"
-            style={{
-              width: `${(doneCount / rows.length) * 100}%`,
-              background: COLORS.primary,
-            }}
+            style={{ width: `${(doneCount / rows.length) * 100}%`, background: COLORS.primary }}
           />
         </div>
 
         <div className="flex flex-col gap-2">
-          {rows.map(({ key, title, subtitle: rowSubtitle, done, Icon, accent }) => (
+          {rows.map(({ key, title, subtitle, done, Icon, accent }) => (
             <button
               key={key}
               type="button"
@@ -464,23 +492,92 @@ function HomeScreen({
                 )}
               </span>
               <span className="min-w-0 flex-1">
-                <span
-                  className="block text-[15px] font-bold"
-                  style={{ color: COLORS.textPrimary }}
-                >
+                <span className="block text-[15px] font-bold" style={{ color: COLORS.textPrimary }}>
                   {title}
                 </span>
                 <span
                   className="block truncate text-[12px] font-medium"
                   style={{ color: done ? COLORS.success : COLORS.textMuted }}
                 >
-                  {rowSubtitle}
+                  {subtitle}
                 </span>
               </span>
               <ChevronRight size={18} style={{ color: COLORS.textMuted }} className="shrink-0" />
             </button>
           ))}
         </div>
+      </div>
+
+      {/* Week overview + availability planner */}
+      <div
+        className="flex flex-col gap-2.5 rounded-2xl p-3.5"
+        style={{ background: COLORS.surface, border: `1px solid ${COLORS.borderSoft}` }}
+      >
+        <div className="flex items-baseline justify-between">
+          <h2 className="text-[15px] font-bold" style={{ color: COLORS.textPrimary }}>
+            Your week
+          </h2>
+          <span className="text-[11px] font-bold" style={{ color: COLORS.textMuted }}>
+            tap a day you can&apos;t train
+          </span>
+        </div>
+
+        <div className="grid grid-cols-7 gap-1">
+          {WEEKDAYS.map((label, i) => {
+            const on = available[i];
+            const assignment = week.assignments[i];
+            const isToday = i === todayIdx;
+            return (
+              <button
+                key={label}
+                type="button"
+                onClick={() => onToggleDay(i)}
+                className="flex flex-col items-center gap-1 rounded-xl px-0.5 py-2 transition-colors"
+                style={{
+                  background: !on
+                    ? "rgba(255,255,255,0.03)"
+                    : assignment
+                      ? "rgba(255,111,34,0.12)"
+                      : COLORS.surfaceMuted,
+                  border: `1px solid ${
+                    isToday ? "rgba(255,111,34,0.6)" : on ? COLORS.borderSoft : "transparent"
+                  }`,
+                  opacity: on ? 1 : 0.45,
+                }}
+              >
+                <span
+                  className="text-[9px] font-black uppercase"
+                  style={{ color: isToday ? COLORS.primaryBright : COLORS.textMuted }}
+                >
+                  {label[0]}
+                </span>
+                <span
+                  className="text-[8px] font-bold leading-[10px] text-center"
+                  style={{ color: on && assignment ? COLORS.textSecondary : COLORS.textMuted }}
+                >
+                  {!on ? "Away" : assignment ? assignment.split(" ")[0] : "Rest"}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <p className="text-[11px] font-medium leading-[15px]" style={{ color: COLORS.textMuted }}>
+          {week.changed ? (
+            <>
+              <span className="font-bold" style={{ color: COLORS.primaryBright }}>
+                Plan adjusted:
+              </span>{" "}
+              fewer days this week, so you&apos;re on the {week.splitLabel.toLowerCase()} — same
+              lifts, reshifted across the days you have.
+            </>
+          ) : (
+            <>
+              {week.splitLabel} on your available days. Drop a day and the program rebuilds
+              around it — nothing gets skipped, it reshifts.
+            </>
+          )}
+        </p>
       </div>
 
       {doneCount === rows.length ? (
@@ -495,13 +592,7 @@ function HomeScreen({
   );
 }
 
-function CoachHeader({
-  dashboard,
-  onPress,
-}: {
-  dashboard: DemoDashboard;
-  onPress: () => void;
-}) {
+function CoachHeader({ dashboard }: { dashboard: DemoDashboard }) {
   const coach = dashboard.header?.coach ?? null;
   if (!coach) return null;
 
@@ -510,10 +601,7 @@ function CoachHeader({
   const isDuo = /\s&\s|\band\b/i.test(name);
 
   return (
-    <div
-      className="flex items-center gap-3 rounded-[14px] px-3 py-2.5"
-      style={{ background: COACH_GRADIENT }}
-    >
+    <div className="flex items-center gap-3 rounded-[14px] px-3 py-2.5" style={{ background: COACH_GRADIENT }}>
       {coach.profile_photo_url ? (
         // eslint-disable-next-line @next/next/no-img-element -- remote coach avatar, no loader configured
         <img
@@ -525,10 +613,7 @@ function CoachHeader({
       ) : (
         <span
           className="flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full text-[18px] font-bold text-white"
-          style={{
-            background: "rgba(255,255,255,0.18)",
-            border: "2px solid rgba(255,255,255,0.28)",
-          }}
+          style={{ background: "rgba(255,255,255,0.18)", border: "2px solid rgba(255,255,255,0.28)" }}
         >
           {coachInitials(name)}
         </span>
@@ -545,175 +630,18 @@ function CoachHeader({
           {name}
         </span>
       </span>
-
-      <button
-        type="button"
-        onClick={onPress}
-        aria-label="Open community"
-        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white transition-opacity active:opacity-90"
-      >
-        <MessageCircle size={20} style={{ color: COLORS.primary }} />
-      </button>
-    </div>
-  );
-}
-
-/* ─── Workout session ────────────────────────────────────────────────────── */
-
-/** Local-only workout session. Nothing here is persisted — see /demo route docs. */
-function SessionView({
-  workout,
-  done: alreadyDone,
-  onFinish,
-  onExit,
-}: {
-  workout: NonNullable<NonNullable<DemoDashboard["today_workout"]>["workout"]>;
-  done: boolean;
-  onFinish: () => void;
-  onExit: () => void;
-}) {
-  const exercises = workout.exercises;
-  const [done, setDone] = useState<Set<number>>(() =>
-    alreadyDone ? new Set(exercises.map((_, i) => i)) : new Set(),
-  );
-
-  const toggle = useCallback((i: number) => {
-    setDone((prev) => {
-      const next = new Set(prev);
-      if (next.has(i)) next.delete(i);
-      else next.add(i);
-      return next;
-    });
-  }, []);
-
-  const complete = exercises.length > 0 && done.size === exercises.length;
-
-  return (
-    <div className="flex flex-1 flex-col overflow-hidden">
-      <div className="flex items-center justify-between gap-3 px-4 pb-3 pt-1">
-        <div className="min-w-0">
-          <p
-            className="text-[11px] font-bold uppercase tracking-[1.4px]"
-            style={{ color: COLORS.primary }}
-          >
-            {alreadyDone ? "Completed today" : "In progress"}
-          </p>
-          <h1
-            className="truncate text-[22px] font-black tracking-[-0.5px]"
-            style={{ color: COLORS.textPrimary }}
-          >
-            {workout.name}
-          </h1>
-        </div>
-        <button
-          type="button"
-          onClick={onExit}
-          className="shrink-0 rounded-full px-4 py-2 text-[13px] font-bold"
-          style={{ background: COLORS.surfaceStrong, color: COLORS.textSecondary }}
-        >
-          Exit
-        </button>
-      </div>
-
-      <div className="px-4">
-        <div className="h-1.5 overflow-hidden rounded-full" style={{ background: COLORS.track }}>
-          <div
-            className="h-full rounded-full transition-[width] duration-300"
-            style={{
-              width: exercises.length ? `${(done.size / exercises.length) * 100}%` : "0%",
-              background: COLORS.primary,
-            }}
-          />
-        </div>
-        <p className="mt-1.5 text-[12px] font-medium" style={{ color: COLORS.textMuted }}>
-          {done.size} of {exercises.length} complete
-        </p>
-      </div>
-
-      <div className="flex-1 overflow-y-auto px-4 pb-4 pt-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <div className="flex flex-col gap-2">
-          {exercises.map((exercise, i) => {
-            const checked = done.has(i);
-            const prescription = formatSetsReps(exercise);
-            return (
-              <button
-                key={`${exercise.name}-${i}`}
-                type="button"
-                onClick={() => toggle(i)}
-                className="flex items-center gap-3 rounded-[14px] p-3 text-left transition-colors"
-                style={{
-                  background: checked ? "rgba(49,196,141,0.10)" : COLORS.surface,
-                  border: `1px solid ${checked ? "rgba(49,196,141,0.42)" : COLORS.borderSoft}`,
-                }}
-              >
-                <span
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
-                  style={{
-                    background: checked ? COLORS.success : COLORS.surfaceStrong,
-                    color: checked ? "#08130E" : "transparent",
-                  }}
-                >
-                  <Check size={18} strokeWidth={3} />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span
-                    className="block truncate text-[14px] font-bold"
-                    style={{
-                      color: COLORS.textPrimary,
-                      textDecoration: checked ? "line-through" : undefined,
-                      textDecorationColor: checked ? COLORS.success : undefined,
-                    }}
-                  >
-                    {exercise.name}
-                  </span>
-                  {prescription ? (
-                    <span className="block text-[12px] font-medium" style={{ color: COLORS.textMuted }}>
-                      {prescription}
-                      {exercise.notes?.trim() ? ` · ${exercise.notes.trim()}` : ""}
-                    </span>
-                  ) : null}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="px-4 pb-4">
-        {complete ? (
-          <button
-            type="button"
-            onClick={onFinish}
-            className="w-full rounded-xl py-3.5 text-[15px] font-bold transition-opacity active:opacity-90"
-            style={{ background: COLORS.success, color: "#08130E" }}
-          >
-            Finish workout
-          </button>
-        ) : (
-          <div
-            className="rounded-xl px-3 py-2.5 text-center text-[12px] font-medium"
-            style={{ background: COLORS.surfaceMuted, color: COLORS.textMuted }}
-          >
-            Demo mode: progress stays in your browser and is not saved.
-          </div>
-        )}
-      </div>
     </div>
   );
 }
 
 /* ─── Bottom nav ─────────────────────────────────────────────────────────── */
 
-/** Icon-only tab bar with per-tab accents, matching CoachingBottomNav. */
 function BottomNav({ tab, onChange }: { tab: Tab; onChange: (next: Tab) => void }) {
   return (
     <nav
       role="tablist"
       className="flex shrink-0 items-start px-2 pb-3 pt-1.5"
-      style={{
-        background: "rgba(12,12,12,0.98)",
-        borderTop: "1px solid rgba(255,255,255,0.08)",
-      }}
+      style={{ background: "rgba(12,12,12,0.98)", borderTop: "1px solid rgba(255,255,255,0.08)" }}
     >
       {TABS.map(({ key, label, Icon, accent }) => {
         const active = key === tab;

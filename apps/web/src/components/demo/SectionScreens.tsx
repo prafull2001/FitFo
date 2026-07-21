@@ -1,9 +1,29 @@
 "use client";
 
-import { Bike, Camera, Check, Footprints, Mountain, Plus, Waves } from "lucide-react";
+import {
+  Bike,
+  Camera,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Footprints,
+  Mountain,
+  Plus,
+  RefreshCw,
+  Waves,
+} from "lucide-react";
 import { useState } from "react";
 
-import type { DemoDashboard, DemoTargetItem } from "@/lib/demoDashboard";
+import { checkinReactions } from "@/lib/demoProgram";
+import {
+  MEAL_DB,
+  SLOT_KEYS,
+  SLOT_META,
+  computeConsumed,
+  type CustomFood,
+  type MealIngredient,
+  type SlotState,
+} from "@/lib/demoMeals";
 
 import { COLORS, MACRO_COLORS } from "./demoTheme";
 import { ProgressRing, ScreenHeader } from "./demoShared";
@@ -11,62 +31,108 @@ import { ProgressRing, ScreenHeader } from "./demoShared";
 /* ─── Check-in ───────────────────────────────────────────────────────────── */
 
 const SLEEP_CHOICES = ["<6h", "6h", "7h", "8h", "9h+"];
-const ENERGY_CHOICES = ["1", "2", "3", "4", "5"];
-const MOOD_CHOICES = ["😫", "😕", "🙂", "😄", "🔥"];
+const SLEEP_HOURS: Record<string, number> = { "<6h": 5.5, "6h": 6, "7h": 7, "8h": 8, "9h+": 9 };
 
 /**
- * Daily/weekly check-in. One checklist slot on Home covers both: the daily
- * habit is the default, the weekly (photos + measurements) lives one tap away
- * on the segmented control. Submitting either marks the slot done.
+ * Daily/weekly check-in. The daily fields are exactly what the overnight
+ * adjustment engine consumes (DAILY_FORM): morning weight, sleep, and 0–10
+ * soreness / energy / hunger / workout quality. Submitting shows what
+ * tonight's pass will do with the numbers.
  */
 export function CheckinScreen({
   weeklyDueLabel,
+  goal,
   submitted,
   onSubmit,
   onBack,
 }: {
   weeklyDueLabel: string;
+  goal: string;
   submitted: boolean;
   onSubmit: () => void;
   onBack: () => void;
 }) {
   const [mode, setMode] = useState<"daily" | "weekly">("daily");
   const [weight, setWeight] = useState("");
-  const [sleep, setSleep] = useState<string | null>(null);
-  const [energy, setEnergy] = useState<string | null>(null);
-  const [mood, setMood] = useState<string | null>(null);
+  const [sleep, setSleep] = useState<string | null>("7h");
+  const [soreness, setSoreness] = useState(3);
+  const [energy, setEnergy] = useState(6);
+  const [hunger, setHunger] = useState(4);
+  const [quality, setQuality] = useState(7);
   const [note, setNote] = useState("");
+  const [reactions, setReactions] = useState<string[] | null>(null);
+
+  const submit = () => {
+    setReactions(
+      checkinReactions(
+        {
+          soreness,
+          sleepHours: SLEEP_HOURS[sleep ?? "7h"] ?? 7,
+          energy,
+          hunger,
+          weightLb: weight ? parseFloat(weight) : null,
+          workoutQuality: quality,
+        },
+        goal,
+      ),
+    );
+    onSubmit();
+  };
 
   if (submitted) {
     return (
-      <div className="flex flex-col gap-3 px-0 pb-6 pt-1">
+      <div className="flex flex-col gap-3 pb-6 pt-1">
         <ScreenHeader eyebrow="Check-in" title="Check-in" onBack={onBack} />
-        <div className="px-4">
+        <div className="flex flex-col gap-3 px-4">
           <div
-            className="flex flex-col items-center gap-3 rounded-2xl px-4 py-8 text-center"
+            className="flex flex-col items-center gap-2 rounded-2xl px-4 py-6 text-center"
             style={{ background: COLORS.successSoft, border: "1px solid rgba(49,196,141,0.35)" }}
           >
             <span
-              className="flex h-12 w-12 items-center justify-center rounded-full"
+              className="flex h-11 w-11 items-center justify-center rounded-full"
               style={{ background: COLORS.success }}
             >
-              <Check size={26} strokeWidth={3} style={{ color: "#08130E" }} />
+              <Check size={24} strokeWidth={3} style={{ color: "#08130E" }} />
             </span>
             <p className="text-[16px] font-bold" style={{ color: COLORS.textPrimary }}>
               Check-in sent
             </p>
-            <p className="max-w-[240px] text-[13px] font-medium leading-[18px]" style={{ color: COLORS.textSecondary }}>
-              Your coaches see this in their morning review. In the app you get a reply, in the demo you get a high five.
+            <p className="text-[12px] font-medium leading-[17px]" style={{ color: COLORS.textSecondary }}>
+              This is the exact data the overnight engine adjusts your plan with.
             </p>
-            <button
-              type="button"
-              onClick={onBack}
-              className="mt-1 rounded-xl px-5 py-2.5 text-[14px] font-bold"
-              style={{ background: COLORS.primary, color: "#1A0A02" }}
-            >
-              Back to today
-            </button>
           </div>
+
+          {reactions ? (
+            <div
+              className="flex flex-col gap-2 rounded-2xl p-3.5"
+              style={{ background: "rgba(255,111,34,0.10)", border: "1px solid rgba(255,111,34,0.35)" }}
+            >
+              <p
+                className="text-[11px] font-bold uppercase tracking-[1.1px]"
+                style={{ color: COLORS.primaryBright }}
+              >
+                Tonight&apos;s autopilot pass
+              </p>
+              {reactions.map((reaction) => (
+                <p
+                  key={reaction}
+                  className="text-[12px] font-medium leading-[17px]"
+                  style={{ color: COLORS.textSecondary }}
+                >
+                  · {reaction}
+                </p>
+              ))}
+            </div>
+          ) : null}
+
+          <button
+            type="button"
+            onClick={onBack}
+            className="rounded-xl py-3 text-[14px] font-bold"
+            style={{ background: COLORS.primary, color: "#1A0A02" }}
+          >
+            Back to today
+          </button>
         </div>
       </div>
     );
@@ -78,13 +144,10 @@ export function CheckinScreen({
 
       <div className="flex flex-col gap-3 px-4">
         {/* Daily | Weekly toggle */}
-        <div
-          className="flex rounded-xl p-1"
-          style={{ background: COLORS.surfaceMuted }}
-        >
+        <div className="flex rounded-xl p-1" style={{ background: COLORS.surfaceMuted }}>
           {(
             [
-              { key: "daily", label: "Daily · 20 sec" },
+              { key: "daily", label: "Daily · 30 sec" },
               { key: "weekly", label: `Weekly · ${weeklyDueLabel}` },
             ] as const
           ).map(({ key, label }) => (
@@ -110,7 +173,7 @@ export function CheckinScreen({
                 <input
                   inputMode="decimal"
                   value={weight}
-                  onChange={(e) => setWeight(e.target.value)}
+                  onChange={(e) => setWeight(e.target.value.replace(/[^0-9.]/g, ""))}
                   placeholder="178.4"
                   className="w-24 rounded-xl px-3 py-2.5 text-[16px] font-bold outline-none"
                   style={{
@@ -120,22 +183,35 @@ export function CheckinScreen({
                   }}
                 />
                 <span className="text-[13px] font-medium" style={{ color: COLORS.textMuted }}>
-                  lb
+                  lb · feeds your 14-day trend
                 </span>
               </div>
             </FieldCard>
 
             <FieldCard label="Sleep">
-              <ChipRow choices={SLEEP_CHOICES} value={sleep} onChange={setSleep} />
+              <div className="flex gap-2">
+                {SLEEP_CHOICES.map((choice) => (
+                  <button
+                    key={choice}
+                    type="button"
+                    onClick={() => setSleep(choice)}
+                    className="flex-1 rounded-xl py-2 text-[13px] font-bold transition-colors"
+                    style={{
+                      background: sleep === choice ? "rgba(255,111,34,0.16)" : COLORS.surfaceMuted,
+                      border: `1px solid ${sleep === choice ? "rgba(255,111,34,0.5)" : COLORS.borderSoft}`,
+                      color: sleep === choice ? COLORS.primaryBright : COLORS.textSecondary,
+                    }}
+                  >
+                    {choice}
+                  </button>
+                ))}
+              </div>
             </FieldCard>
 
-            <FieldCard label="Energy">
-              <ChipRow choices={ENERGY_CHOICES} value={energy} onChange={setEnergy} />
-            </FieldCard>
-
-            <FieldCard label="Mood">
-              <ChipRow choices={MOOD_CHOICES} value={mood} onChange={setMood} large />
-            </FieldCard>
+            <Scale label="Muscle soreness" hint="7+ flags deload watch" value={soreness} onChange={setSoreness} />
+            <Scale label="Energy" hint="3 or under flags fatigue" value={energy} onChange={setEnergy} />
+            <Scale label="Hunger" hint="7+ rotates satiety help" value={hunger} onChange={setHunger} />
+            <Scale label="Workout quality" hint="how today's session felt" value={quality} onChange={setQuality} />
           </>
         ) : (
           <>
@@ -145,10 +221,7 @@ export function CheckinScreen({
                   <div
                     key={pose}
                     className="flex h-28 flex-1 flex-col items-center justify-center gap-1.5 rounded-xl"
-                    style={{
-                      background: COLORS.surfaceMuted,
-                      border: `1px dashed ${COLORS.border}`,
-                    }}
+                    style={{ background: COLORS.surfaceMuted, border: `1px dashed ${COLORS.border}` }}
                   >
                     <Camera size={20} style={{ color: COLORS.textMuted }} />
                     <span className="text-[11px] font-bold" style={{ color: COLORS.textMuted }}>
@@ -203,7 +276,7 @@ export function CheckinScreen({
 
         <button
           type="button"
-          onClick={onSubmit}
+          onClick={submit}
           className="rounded-xl py-3.5 text-[15px] font-bold transition-opacity active:opacity-90"
           style={{ background: COLORS.primary, color: "#1A0A02" }}
         >
@@ -228,199 +301,474 @@ function FieldCard({ label, children }: { label: string; children: React.ReactNo
   );
 }
 
-function ChipRow({
-  choices,
+/** 0–10 slider matching the engine's scales. */
+function Scale({
+  label,
+  hint,
   value,
   onChange,
-  large = false,
 }: {
-  choices: string[];
-  value: string | null;
-  onChange: (next: string) => void;
-  large?: boolean;
+  label: string;
+  hint: string;
+  value: number;
+  onChange: (v: number) => void;
 }) {
   return (
-    <div className="flex gap-2">
-      {choices.map((choice) => {
-        const active = choice === value;
-        return (
-          <button
-            key={choice}
-            type="button"
-            onClick={() => onChange(choice)}
-            className={`flex-1 rounded-xl py-2 font-bold transition-colors ${large ? "text-[18px]" : "text-[13px]"}`}
-            style={{
-              background: active ? "rgba(255,111,34,0.16)" : COLORS.surfaceMuted,
-              border: `1px solid ${active ? "rgba(255,111,34,0.5)" : COLORS.borderSoft}`,
-              color: active ? COLORS.primaryBright : COLORS.textSecondary,
-            }}
-          >
-            {choice}
-          </button>
-        );
-      })}
+    <div
+      className="flex flex-col gap-2 rounded-2xl p-3.5"
+      style={{ background: COLORS.surface, border: `1px solid ${COLORS.borderSoft}` }}
+    >
+      <div className="flex items-baseline justify-between">
+        <span className="text-[13px] font-bold" style={{ color: COLORS.textPrimary }}>
+          {label}
+        </span>
+        <span className="text-[15px] font-black tabular-nums" style={{ color: COLORS.primaryBright }}>
+          {value}/10
+        </span>
+      </div>
+      <input
+        type="range"
+        min={0}
+        max={10}
+        step={1}
+        value={value}
+        onChange={(e) => onChange(parseInt(e.target.value, 10))}
+        className="w-full accent-[#FF6F22]"
+      />
+      <span className="text-[11px] font-medium" style={{ color: COLORS.textMuted }}>
+        {hint}
+      </span>
     </div>
   );
 }
 
-/* ─── Nutrition ──────────────────────────────────────────────────────────── */
-
-/** Quick-add meals in the voice of the meal library. Values are per serving. */
-const QUICK_MEALS = [
-  { name: "Sesame chicken bowl", calories: 620, protein: 48 },
-  { name: "Greek yogurt + berries", calories: 280, protein: 24 },
-  { name: "Turkey chili", calories: 540, protein: 42 },
-  { name: "Protein oats", calories: 430, protein: 32 },
-];
+/* ─── Nutrition: the meal-swap system ────────────────────────────────────── */
 
 /**
- * Fuel screen with a working quick-add: logging a meal bumps the rings and
- * marks the Nutrition slot done on Home. State lives in the shell so the Home
- * subtitle stays in sync.
+ * Port of the FitFo meal-swap screen: one planned meal per slot, swap cycles
+ * the slot pool, "choose" lists the alternatives, ingredients are editable
+ * inline, and swapping un-logs the slot so totals never count the wrong meal.
  */
 export function NutritionScreen({
-  dashboard,
-  loggedMeals,
-  onLogMeal,
+  targets,
+  slots,
+  custom,
+  onSetIdx,
+  onSetLogged,
+  onAddCustom,
   onBack,
 }: {
-  dashboard: DemoDashboard;
-  loggedMeals: { name: string; calories: number; protein: number }[];
-  onLogMeal: (meal: { name: string; calories: number; protein: number }) => void;
+  targets: { kcal: number; p: number; c: number; f: number };
+  slots: SlotState[];
+  custom: CustomFood[];
+  onSetIdx: (si: number, i: number) => void;
+  onSetLogged: (si: number, v: boolean) => void;
+  onAddCustom: (food: CustomFood) => void;
   onBack: () => void;
 }) {
-  const items = dashboard.daily_targets?.available ? dashboard.daily_targets.items : [];
-  const byKey = new Map(items.map((item) => [item.key, item]));
-
-  const extraCalories = loggedMeals.reduce((sum, meal) => sum + meal.calories, 0);
-  const extraProtein = loggedMeals.reduce((sum, meal) => sum + meal.protein, 0);
-
-  const withExtra = (item: DemoTargetItem | undefined, extra: number) =>
-    item
-      ? {
-          ...item,
-          current: item.current + extra,
-          progress: item.target > 0 ? (item.current + extra) / item.target : 0,
-        }
-      : undefined;
-
-  const calories = withExtra(byKey.get("calories"), extraCalories);
-  const protein = withExtra(byKey.get("protein"), extraProtein);
-
-  const logged = Math.round(calories?.current ?? 0);
-  const target = Math.round(calories?.target ?? 0);
-  const remaining = Math.max(0, target - logged);
+  const consumed = computeConsumed(slots, custom);
+  const remaining = Math.max(0, targets.kcal - consumed.kcal);
 
   return (
     <div className="flex flex-col gap-3 pb-6 pt-1">
       <ScreenHeader eyebrow="Nutrition" title="Today's fuel" onBack={onBack} />
 
       <div className="flex flex-col gap-3 px-4">
-        {calories ? (
-          <div
-            className="flex flex-col items-center gap-3 rounded-3xl p-5"
-            style={{ background: COLORS.surface, border: `1px solid ${COLORS.borderSoft}` }}
+        {/* Rings */}
+        <div
+          className="flex flex-col items-center gap-3 rounded-3xl p-4"
+          style={{ background: COLORS.surface, border: `1px solid ${COLORS.borderSoft}` }}
+        >
+          <ProgressRing
+            progress={targets.kcal > 0 ? consumed.kcal / targets.kcal : 0}
+            color={COLORS.primary}
+            size={132}
+            stroke={12}
+            track="rgba(255,255,255,0.08)"
           >
-            <ProgressRing
-              progress={calories.progress}
-              color={COLORS.primary}
-              size={150}
-              stroke={13}
-              track="rgba(255,255,255,0.08)"
-            >
-              <span
-                className="text-[32px] font-black leading-9 tracking-[-1px]"
-                style={{ color: COLORS.textPrimary }}
-              >
-                {remaining.toLocaleString()}
-              </span>
-              <span className="mt-px text-[12px] font-medium" style={{ color: COLORS.textMuted }}>
-                cal left
-              </span>
-            </ProgressRing>
-            <p className="text-[13px] font-medium" style={{ color: COLORS.textSecondary }}>
-              {logged.toLocaleString()} of {target.toLocaleString()} eaten
-            </p>
-
-            {protein ? (
-              <div className="flex items-center gap-2.5">
+            <span className="text-[28px] font-black leading-8 tracking-[-1px]" style={{ color: COLORS.textPrimary }}>
+              {remaining.toLocaleString()}
+            </span>
+            <span className="text-[11px] font-medium" style={{ color: COLORS.textMuted }}>
+              cal left
+            </span>
+          </ProgressRing>
+          <p className="text-[12px] font-medium" style={{ color: COLORS.textSecondary }}>
+            {consumed.kcal.toLocaleString()} of {targets.kcal.toLocaleString()} eaten
+          </p>
+          <div className="flex justify-center gap-5">
+            {(
+              [
+                { key: "protein", label: "P", cur: consumed.p, tgt: targets.p },
+                { key: "carbs", label: "C", cur: consumed.c, tgt: targets.c },
+                { key: "fat", label: "F", cur: consumed.f, tgt: targets.f },
+              ] as const
+            ).map((macro) => (
+              <div key={macro.key} className="flex flex-col items-center gap-1">
                 <ProgressRing
-                  progress={protein.progress}
-                  color={MACRO_COLORS.protein}
-                  size={44}
+                  progress={macro.tgt > 0 ? macro.cur / macro.tgt : 0}
+                  color={MACRO_COLORS[macro.key]}
+                  size={48}
                   stroke={5}
                   track="rgba(255,255,255,0.08)"
                 >
                   <span className="text-[11px] font-bold" style={{ color: COLORS.textPrimary }}>
-                    P
+                    {macro.label}
                   </span>
                 </ProgressRing>
-                <span className="text-[12px] font-medium" style={{ color: COLORS.textMuted }}>
-                  {Math.round(protein.current)}
-                  <span style={{ color: "#524B45" }}>/{Math.round(protein.target)}g protein</span>
-                </span>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-
-        <div
-          className="flex flex-col gap-2.5 rounded-2xl p-3.5"
-          style={{ background: COLORS.surface, border: `1px solid ${COLORS.borderSoft}` }}
-        >
-          <h3 className="text-[14px] font-bold" style={{ color: COLORS.textPrimary }}>
-            Quick add from your plan
-          </h3>
-          {QUICK_MEALS.map((meal) => (
-            <button
-              key={meal.name}
-              type="button"
-              onClick={() => onLogMeal(meal)}
-              className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-opacity active:opacity-85"
-              style={{ background: COLORS.surfaceMuted }}
-            >
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[14px] font-bold" style={{ color: COLORS.textPrimary }}>
-                  {meal.name}
-                </span>
-                <span className="block text-[12px] font-medium" style={{ color: COLORS.textMuted }}>
-                  {meal.calories} cal · {meal.protein}g protein
-                </span>
-              </span>
-              <span
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
-                style={{ background: "rgba(255,111,34,0.16)" }}
-              >
-                <Plus size={17} strokeWidth={2.5} style={{ color: COLORS.primaryBright }} />
-              </span>
-            </button>
-          ))}
-        </div>
-
-        {loggedMeals.length ? (
-          <div
-            className="flex flex-col gap-2 rounded-2xl p-3.5"
-            style={{ background: COLORS.surface, border: `1px solid ${COLORS.borderSoft}` }}
-          >
-            <h3 className="text-[14px] font-bold" style={{ color: COLORS.textPrimary }}>
-              Logged this session
-            </h3>
-            {loggedMeals.map((meal, i) => (
-              <div key={`${meal.name}-${i}`} className="flex items-center justify-between">
-                <span className="text-[13px] font-medium" style={{ color: COLORS.textSecondary }}>
-                  {meal.name}
-                </span>
-                <span className="text-[12px] font-bold" style={{ color: COLORS.textMuted }}>
-                  {meal.calories} cal
+                <span className="text-[10px] font-medium" style={{ color: COLORS.textMuted }}>
+                  {Math.round(macro.cur)}
+                  <span style={{ color: "#524B45" }}>/{macro.tgt}g</span>
                 </span>
               </div>
             ))}
           </div>
-        ) : (
-          <p className="px-1 text-center text-[12px] font-medium" style={{ color: COLORS.textMuted }}>
-            In the full app you can swap any meal or scan your own. Demo logging stays in your browser.
+        </div>
+
+        {/* Meal slots */}
+        {SLOT_KEYS.map((slotKey, si) => (
+          <MealSlot
+            key={slotKey}
+            slot={slotKey}
+            idx={slots[si].idx}
+            logged={slots[si].logged}
+            onIdx={(i) => onSetIdx(si, i)}
+            onLogged={(v) => onSetLogged(si, v)}
+          />
+        ))}
+
+        <CustomFoodForm onAdd={onAddCustom} />
+
+        {custom.length ? (
+          <div
+            className="flex flex-col gap-2 rounded-2xl p-3.5"
+            style={{ background: COLORS.surface, border: `1px solid ${COLORS.borderSoft}` }}
+          >
+            <h3 className="text-[13px] font-bold" style={{ color: COLORS.textPrimary }}>
+              Your own foods today
+            </h3>
+            {custom.map((food, i) => (
+              <div key={`${food.nm}-${i}`} className="flex items-center justify-between">
+                <span className="text-[13px] font-medium" style={{ color: COLORS.textSecondary }}>
+                  {food.nm}
+                </span>
+                <span className="text-[12px] font-bold" style={{ color: COLORS.textMuted }}>
+                  {food.kcal} cal · {food.p}P
+                </span>
+              </div>
+            ))}
+          </div>
+        ) : null}
+
+        <p className="px-1 text-center text-[11px] font-medium" style={{ color: COLORS.textMuted }}>
+          Meals come from your plan. Swap keeps the slot, macros follow the meal. Nothing here
+          is saved past this browser tab.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/** One slot card: current meal + log / swap / choose / recipe-edit paths. */
+function MealSlot({
+  slot,
+  idx,
+  logged,
+  onIdx,
+  onLogged,
+}: {
+  slot: (typeof SLOT_KEYS)[number];
+  idx: number;
+  logged: boolean;
+  onIdx: (i: number) => void;
+  onLogged: (v: boolean) => void;
+}) {
+  const list = MEAL_DB[slot];
+  const meal = list[idx];
+  const [ings, setIngs] = useState<MealIngredient[]>(meal.ings);
+  const [showAlts, setShowAlts] = useState(false);
+  const [showRecipe, setShowRecipe] = useState(false);
+
+  // Swapping un-logs the slot so totals never count the wrong meal.
+  const setMeal = (i: number) => {
+    onIdx(i);
+    setIngs(MEAL_DB[slot][i].ings);
+    setShowAlts(false);
+    onLogged(false);
+  };
+  const swap = () => setMeal((idx + 1) % list.length);
+  const alts = list.map((m, i) => ({ m, i })).filter((x) => x.i !== idx);
+
+  return (
+    <div
+      className="flex flex-col gap-2.5 rounded-2xl p-3.5"
+      style={{
+        background: logged ? "rgba(49,196,141,0.06)" : COLORS.surface,
+        border: `1px solid ${logged ? "rgba(49,196,141,0.35)" : COLORS.borderSoft}`,
+      }}
+    >
+      <div className="flex items-center gap-2.5">
+        <span className="text-[18px]">{SLOT_META[slot].ic}</span>
+        <div className="min-w-0 flex-1">
+          <p className="text-[10px] font-bold uppercase tracking-[1px]" style={{ color: COLORS.textMuted }}>
+            {SLOT_META[slot].label}
           </p>
-        )}
+          <p className="truncate text-[14px] font-bold" style={{ color: COLORS.textPrimary }}>
+            {meal.nm}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => onLogged(!logged)}
+          className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-bold transition-colors"
+          style={{
+            background: logged ? COLORS.success : "rgba(255,111,34,0.16)",
+            color: logged ? "#08130E" : COLORS.primaryBright,
+            border: `1px solid ${logged ? COLORS.success : "rgba(255,111,34,0.45)"}`,
+          }}
+        >
+          {logged ? (
+            <>
+              <Check size={12} strokeWidth={3} /> Logged
+            </>
+          ) : (
+            "Log it"
+          )}
+        </button>
+      </div>
+
+      <div className="flex items-center gap-2">
+        <span className="text-[11px] font-bold" style={{ color: COLORS.textSecondary }}>
+          {meal.kcal} cal · {meal.p}P / {meal.c}C / {meal.f}F
+        </span>
+        {meal.tags.map((tag) => (
+          <span
+            key={tag}
+            className="rounded-full px-1.5 py-0.5 text-[9px] font-bold"
+            style={{ background: COLORS.surfaceStrong, color: COLORS.textMuted }}
+          >
+            {tag}
+          </span>
+        ))}
+      </div>
+
+      <div className="flex gap-1.5">
+        <button
+          type="button"
+          onClick={swap}
+          className="flex flex-1 items-center justify-center gap-1.5 rounded-lg py-2 text-[11px] font-bold"
+          style={{ background: COLORS.surfaceMuted, color: COLORS.textSecondary }}
+        >
+          <RefreshCw size={12} /> Swap
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setShowAlts((v) => !v);
+            setShowRecipe(false);
+          }}
+          className="flex-1 rounded-lg py-2 text-[11px] font-bold"
+          style={{
+            background: showAlts ? "rgba(255,111,34,0.16)" : COLORS.surfaceMuted,
+            color: showAlts ? COLORS.primaryBright : COLORS.textSecondary,
+          }}
+        >
+          Choose my own
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setShowRecipe((v) => !v);
+            setShowAlts(false);
+          }}
+          className="flex flex-1 items-center justify-center gap-1 rounded-lg py-2 text-[11px] font-bold"
+          style={{
+            background: showRecipe ? "rgba(255,111,34,0.16)" : COLORS.surfaceMuted,
+            color: showRecipe ? COLORS.primaryBright : COLORS.textSecondary,
+          }}
+        >
+          Recipe {showRecipe ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+        </button>
+      </div>
+
+      {showAlts ? (
+        <div className="flex flex-col gap-1.5">
+          {alts.map(({ m, i }) => (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => setMeal(i)}
+              className="flex items-center justify-between rounded-xl px-3 py-2.5 text-left"
+              style={{ background: COLORS.surfaceMuted }}
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[13px] font-bold" style={{ color: COLORS.textPrimary }}>
+                  {m.nm}
+                </span>
+                <span className="block text-[11px] font-medium" style={{ color: COLORS.textMuted }}>
+                  {m.kcal} cal · {m.p}P / {m.c}C / {m.f}F
+                </span>
+              </span>
+              <span className="text-[11px] font-bold" style={{ color: COLORS.primaryBright }}>
+                Use this
+              </span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {showRecipe ? (
+        <div className="flex flex-col gap-2">
+          <p
+            className="rounded-xl px-3 py-2 text-[12px] font-medium leading-[17px]"
+            style={{ background: COLORS.surfaceMuted, color: COLORS.textSecondary }}
+          >
+            {meal.recipe}
+          </p>
+          {ings.map((ig, i) => (
+            <div key={i} className="flex items-center gap-1.5">
+              <input
+                value={ig.q}
+                onChange={(e) =>
+                  setIngs(ings.map((x, j) => (j === i ? { ...x, q: e.target.value } : x)))
+                }
+                className="w-20 rounded-lg px-2 py-1.5 text-[12px] font-bold outline-none"
+                style={{
+                  background: COLORS.surfaceMuted,
+                  color: COLORS.textPrimary,
+                  border: `1px solid ${COLORS.borderSoft}`,
+                }}
+              />
+              <input
+                value={ig.it}
+                onChange={(e) =>
+                  setIngs(ings.map((x, j) => (j === i ? { ...x, it: e.target.value } : x)))
+                }
+                className="min-w-0 flex-1 rounded-lg px-2 py-1.5 text-[12px] font-medium outline-none"
+                style={{
+                  background: COLORS.surfaceMuted,
+                  color: COLORS.textPrimary,
+                  border: `1px solid ${COLORS.borderSoft}`,
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => setIngs(ings.filter((_, j) => j !== i))}
+                aria-label="Remove ingredient"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[13px] font-bold"
+                style={{ background: COLORS.surfaceStrong, color: COLORS.textMuted }}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+          <button
+            type="button"
+            onClick={() => setIngs([...ings, { q: "", it: "" }])}
+            className="self-start text-[12px] font-bold"
+            style={{ color: COLORS.primaryBright }}
+          >
+            + Add ingredient
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function CustomFoodForm({ onAdd }: { onAdd: (food: CustomFood) => void }) {
+  const [open, setOpen] = useState(false);
+  const [nm, setNm] = useState("");
+  const [kcal, setKcal] = useState("");
+  const [p, setP] = useState("");
+
+  const ready = nm.trim().length > 0 && kcal.trim().length > 0;
+
+  const add = () => {
+    if (!ready) return;
+    onAdd({ nm: nm.trim(), kcal: parseInt(kcal, 10) || 0, p: parseInt(p, 10) || 0, c: 0, f: 0 });
+    setNm("");
+    setKcal("");
+    setP("");
+    setOpen(false);
+  };
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="flex items-center justify-center gap-2 rounded-2xl py-3 text-[13px] font-bold"
+        style={{ background: COLORS.surface, border: `1px dashed ${COLORS.border}`, color: COLORS.textSecondary }}
+      >
+        <Plus size={15} /> Ate something else? Add your own food
+      </button>
+    );
+  }
+
+  return (
+    <div
+      className="flex flex-col gap-2 rounded-2xl p-3.5"
+      style={{ background: COLORS.surface, border: `1px solid ${COLORS.borderSoft}` }}
+    >
+      <span className="text-[13px] font-bold" style={{ color: COLORS.textPrimary }}>
+        Add your own food
+      </span>
+      <input
+        value={nm}
+        onChange={(e) => setNm(e.target.value)}
+        placeholder="Chipotle bowl"
+        className="w-full rounded-xl px-3 py-2.5 text-[13px] font-medium outline-none"
+        style={{
+          background: COLORS.surfaceMuted,
+          color: COLORS.textPrimary,
+          border: `1px solid ${COLORS.borderSoft}`,
+        }}
+      />
+      <div className="flex gap-2">
+        <input
+          inputMode="numeric"
+          value={kcal}
+          onChange={(e) => setKcal(e.target.value.replace(/\D/g, ""))}
+          placeholder="Calories"
+          className="min-w-0 flex-1 rounded-xl px-3 py-2.5 text-[13px] font-bold outline-none"
+          style={{
+            background: COLORS.surfaceMuted,
+            color: COLORS.textPrimary,
+            border: `1px solid ${COLORS.borderSoft}`,
+          }}
+        />
+        <input
+          inputMode="numeric"
+          value={p}
+          onChange={(e) => setP(e.target.value.replace(/\D/g, ""))}
+          placeholder="Protein g (optional)"
+          className="min-w-0 flex-1 rounded-xl px-3 py-2.5 text-[13px] font-bold outline-none"
+          style={{
+            background: COLORS.surfaceMuted,
+            color: COLORS.textPrimary,
+            border: `1px solid ${COLORS.borderSoft}`,
+          }}
+        />
+      </div>
+      <div className="flex gap-2">
+        <button
+          type="button"
+          onClick={() => setOpen(false)}
+          className="flex-1 rounded-xl py-2.5 text-[13px] font-bold"
+          style={{ background: COLORS.surfaceMuted, color: COLORS.textMuted }}
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          disabled={!ready}
+          onClick={add}
+          className="flex-1 rounded-xl py-2.5 text-[13px] font-bold disabled:opacity-40"
+          style={{ background: COLORS.primary, color: "#1A0A02" }}
+        >
+          Log food
+        </button>
       </div>
     </div>
   );
@@ -435,20 +783,26 @@ const CARDIO_TYPES = [
   { key: "swim", label: "Swim", Icon: Waves },
 ];
 
-const CARDIO_MINUTES = ["15", "20", "25", "30", "45"];
+const CARDIO_MINUTES = ["15", "30", "45", "60", "Custom"];
+const CARDIO_INTENSITIES = ["Easy", "Moderate", "Hard"];
 
-/** Pick a modality + duration, log it, slot goes green on Home. */
+/** Pick a modality, duration (preset or custom) and intensity, then log it. */
 export function CardioScreen({
   logged,
   onLog,
   onBack,
 }: {
-  logged: { type: string; minutes: string } | null;
-  onLog: (entry: { type: string; minutes: string }) => void;
+  logged: { type: string; minutes: string; intensity: string } | null;
+  onLog: (entry: { type: string; minutes: string; intensity: string }) => void;
   onBack: () => void;
 }) {
   const [type, setType] = useState(CARDIO_TYPES[0].key);
-  const [minutes, setMinutes] = useState("25");
+  const [minutes, setMinutes] = useState("30");
+  const [customMinutes, setCustomMinutes] = useState("");
+  const [intensity, setIntensity] = useState("Moderate");
+
+  const resolvedMinutes = minutes === "Custom" ? customMinutes.trim() : minutes;
+  const canLog = /^\d+$/.test(resolvedMinutes) && Number(resolvedMinutes) > 0;
 
   return (
     <div className="flex flex-col gap-3 pb-6 pt-1">
@@ -487,7 +841,8 @@ export function CardioScreen({
               {logged.minutes} min logged
             </p>
             <p className="text-[13px] font-medium" style={{ color: COLORS.textSecondary }}>
-              {CARDIO_TYPES.find((t) => t.key === logged.type)?.label ?? "Cardio"} · week target hit
+              {CARDIO_TYPES.find((t) => t.key === logged.type)?.label ?? "Cardio"} ·{" "}
+              {logged.intensity.toLowerCase()} intensity · week target hit
             </p>
             <button
               type="button"
@@ -521,10 +876,7 @@ export function CardioScreen({
                         border: `1px solid ${active ? "rgba(255,111,34,0.5)" : COLORS.borderSoft}`,
                       }}
                     >
-                      <Icon
-                        size={18}
-                        style={{ color: active ? COLORS.primaryBright : COLORS.textMuted }}
-                      />
+                      <Icon size={18} style={{ color: active ? COLORS.primaryBright : COLORS.textMuted }} />
                       <span
                         className="text-[13px] font-bold"
                         style={{ color: active ? COLORS.primaryBright : COLORS.textSecondary }}
@@ -544,13 +896,81 @@ export function CardioScreen({
               <span className="text-[13px] font-bold" style={{ color: COLORS.textPrimary }}>
                 Minutes
               </span>
-              <ChipRow choices={CARDIO_MINUTES} value={minutes} onChange={setMinutes} />
+              <div className="flex gap-2">
+                {CARDIO_MINUTES.map((choice) => {
+                  const active = choice === minutes;
+                  return (
+                    <button
+                      key={choice}
+                      type="button"
+                      onClick={() => setMinutes(choice)}
+                      className="flex-1 rounded-xl py-2 text-[12px] font-bold transition-colors"
+                      style={{
+                        background: active ? "rgba(255,111,34,0.16)" : COLORS.surfaceMuted,
+                        border: `1px solid ${active ? "rgba(255,111,34,0.5)" : COLORS.borderSoft}`,
+                        color: active ? COLORS.primaryBright : COLORS.textSecondary,
+                      }}
+                    >
+                      {choice}
+                    </button>
+                  );
+                })}
+              </div>
+              {minutes === "Custom" ? (
+                <div className="flex items-center gap-2">
+                  <input
+                    inputMode="numeric"
+                    value={customMinutes}
+                    onChange={(e) => setCustomMinutes(e.target.value.replace(/[^0-9]/g, ""))}
+                    placeholder="e.g. 40"
+                    className="w-24 rounded-xl px-3 py-2.5 text-[15px] font-bold outline-none"
+                    style={{
+                      background: COLORS.surfaceMuted,
+                      color: COLORS.textPrimary,
+                      border: `1px solid ${COLORS.borderSoft}`,
+                    }}
+                  />
+                  <span className="text-[13px] font-medium" style={{ color: COLORS.textMuted }}>
+                    minutes
+                  </span>
+                </div>
+              ) : null}
+            </div>
+
+            <div
+              className="flex flex-col gap-2.5 rounded-2xl p-3.5"
+              style={{ background: COLORS.surface, border: `1px solid ${COLORS.borderSoft}` }}
+            >
+              <span className="text-[13px] font-bold" style={{ color: COLORS.textPrimary }}>
+                Intensity
+              </span>
+              <div className="flex gap-2">
+                {CARDIO_INTENSITIES.map((choice) => {
+                  const active = choice === intensity;
+                  return (
+                    <button
+                      key={choice}
+                      type="button"
+                      onClick={() => setIntensity(choice)}
+                      className="flex-1 rounded-xl py-2 text-[13px] font-bold transition-colors"
+                      style={{
+                        background: active ? "rgba(255,111,34,0.16)" : COLORS.surfaceMuted,
+                        border: `1px solid ${active ? "rgba(255,111,34,0.5)" : COLORS.borderSoft}`,
+                        color: active ? COLORS.primaryBright : COLORS.textSecondary,
+                      }}
+                    >
+                      {choice}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             <button
               type="button"
-              onClick={() => onLog({ type, minutes })}
-              className="rounded-xl py-3.5 text-[15px] font-bold transition-opacity active:opacity-90"
+              disabled={!canLog}
+              onClick={() => onLog({ type, minutes: resolvedMinutes, intensity })}
+              className="rounded-xl py-3.5 text-[15px] font-bold transition-opacity active:opacity-90 disabled:opacity-40"
               style={{ background: COLORS.primary, color: "#1A0A02" }}
             >
               Log cardio

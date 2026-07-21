@@ -164,27 +164,71 @@ export const DEMO_GIVEAWAY = {
   prize: "$100 gift card",
 };
 
-export const DEMO_CONTENT_IDEAS: { title: string; detail: string; tag: string }[] = [
-  {
-    title: "Day-1 vs today",
-    detail: "Side-by-side photo or lift from your first week against this week.",
-    tag: "Wins chat",
-  },
-  {
-    title: "What I eat in a day",
-    detail: "Your three meals from the plan, phone camera is plenty.",
-    tag: "Story / reel",
-  },
-  {
-    title: "5am club proof",
-    detail: "Gym arrival clip. Tag the community and call someone in.",
-    tag: "Story / reel",
-  },
-  {
-    title: "One habit that stuck",
-    detail: "Tell the room the single change that made this month easier.",
-    tag: "Community chat",
-  },
+/** The team reaction set — the only reactions available anywhere in the app. */
+export const REACTION_SET = ["🔥", "💪", "❤️", "👏", "😂"] as const;
+
+export type DemoVideoRequest = {
+  id: string;
+  text: string;
+  author: string;
+  votes: number;
+};
+
+/**
+ * Member-submitted "what should Jacob & Nuno film next" requests. Rendered
+ * sorted by votes, highest first — the order here is just seed data.
+ */
+export const DEMO_VIDEO_REQUESTS: DemoVideoRequest[] = [
+  { id: "v1", text: "Full day of eating on a cut, with the actual macros", author: "Maya T.", votes: 24 },
+  { id: "v2", text: "How to warm up when you only have 45 minutes", author: "Chris B.", votes: 18 },
+  { id: "v3", text: "Fixing lower-back rounding on RDLs, start to finish", author: "Sam K.", votes: 13 },
+  { id: "v4", text: "What you'd both do differently in your first year of training", author: "Lena M.", votes: 7 },
+];
+
+/** Two weeks of daily check-in data behind the profile trend graphs. */
+export type DemoCheckinPoint = {
+  day: string;
+  weight: number;
+  mood: number; // 0-10
+  hunger: number; // 0-10 (satiation inverse)
+  quality: number; // 0-10 workout quality
+  sleep: number; // hours
+};
+
+export const DEMO_CHECKIN_SERIES: DemoCheckinPoint[] = [
+  { day: "Jul 7", weight: 181.2, mood: 6, hunger: 5, quality: 6, sleep: 7 },
+  { day: "Jul 8", weight: 181.0, mood: 7, hunger: 4, quality: 7, sleep: 7.5 },
+  { day: "Jul 9", weight: 180.6, mood: 6, hunger: 5, quality: 6, sleep: 6.5 },
+  { day: "Jul 10", weight: 180.8, mood: 5, hunger: 6, quality: 5, sleep: 6 },
+  { day: "Jul 11", weight: 180.3, mood: 7, hunger: 5, quality: 8, sleep: 8 },
+  { day: "Jul 12", weight: 180.1, mood: 8, hunger: 4, quality: 8, sleep: 8 },
+  { day: "Jul 13", weight: 179.9, mood: 7, hunger: 5, quality: 7, sleep: 7 },
+  { day: "Jul 14", weight: 179.6, mood: 8, hunger: 5, quality: 8, sleep: 8 },
+  { day: "Jul 15", weight: 179.4, mood: 6, hunger: 6, quality: 6, sleep: 6.5 },
+  { day: "Jul 16", weight: 179.2, mood: 7, hunger: 6, quality: 7, sleep: 7 },
+  { day: "Jul 17", weight: 179.1, mood: 5, hunger: 7, quality: 5, sleep: 6.5 },
+  { day: "Jul 18", weight: 178.8, mood: 7, hunger: 6, quality: 8, sleep: 7.5 },
+  { day: "Jul 19", weight: 178.6, mood: 8, hunger: 5, quality: 7, sleep: 8 },
+  { day: "Jul 20", weight: 178.4, mood: 8, hunger: 5, quality: 8, sleep: 7 },
+];
+
+/** Last week of nutrition days for the hit/miss checkmark view. */
+export type DemoNutritionDay = {
+  date: string;
+  kcal: number;
+  kcalTarget: number;
+  protein: number;
+  proteinTarget: number;
+};
+
+export const DEMO_NUTRITION_DAYS: DemoNutritionDay[] = [
+  { date: "Mon · Jul 20", kcal: 2540, kcalTarget: 2600, protein: 188, proteinTarget: 190 },
+  { date: "Sun · Jul 19", kcal: 2780, kcalTarget: 2600, protein: 172, proteinTarget: 190 },
+  { date: "Sat · Jul 18", kcal: 2610, kcalTarget: 2600, protein: 176, proteinTarget: 190 },
+  { date: "Fri · Jul 17", kcal: 2450, kcalTarget: 2600, protein: 195, proteinTarget: 190 },
+  { date: "Thu · Jul 16", kcal: 2590, kcalTarget: 2600, protein: 191, proteinTarget: 190 },
+  { date: "Wed · Jul 15", kcal: 2480, kcalTarget: 2600, protein: 181, proteinTarget: 190 },
+  { date: "Tue · Jul 14", kcal: 2900, kcalTarget: 2600, protein: 168, proteinTarget: 190 },
 ];
 
 export type DemoHistoryEntry = {

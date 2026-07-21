@@ -1,30 +1,36 @@
 "use client";
 
-import { Camera, Check, Gift, Lightbulb, Send, Trophy, Video } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Camera, Check, ChevronUp, Gift, Plus, Send, Trophy, Video } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   DEMO_CHALLENGE,
   DEMO_CHANNELS,
-  DEMO_CONTENT_IDEAS,
   DEMO_GIVEAWAY,
   DEMO_MESSAGES,
+  DEMO_VIDEO_REQUESTS,
+  REACTION_SET,
   type DemoChannelKey,
   type DemoChatMessage,
+  type DemoVideoRequest,
 } from "@/lib/demoCommunity";
 
 import { COLORS } from "./demoTheme";
 
 /**
- * The community tab of the $30 tier: three chat channels (wins, main room,
- * form checks), the running challenge + giveaway with entry steps, and content
- * prompts. Sent messages append to local state only.
+ * The community tab: three chat channels (wins, main room, form checks) with
+ * the team reaction set on every message, the running challenge + giveaway,
+ * and the member-driven video-request board (sorted by upvotes). All state is
+ * local to the browser.
  */
 export function CommunityScreen() {
   const [channel, setChannel] = useState<DemoChannelKey>("wins");
   const [messages, setMessages] = useState<Record<DemoChannelKey, DemoChatMessage[]>>(DEMO_MESSAGES);
   const [draft, setDraft] = useState("");
   const [entered, setEntered] = useState(false);
+  // messageId -> set of emojis I reacted with; drives pill highlight + toggling.
+  const [myReactions, setMyReactions] = useState<Record<string, string[]>>({});
+  const [pickerFor, setPickerFor] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const send = () => {
@@ -38,6 +44,32 @@ export function CommunityScreen() {
       ],
     }));
     setDraft("");
+  };
+
+  const toggleReaction = (messageId: string, emoji: string) => {
+    const mine = myReactions[messageId] ?? [];
+    const has = mine.includes(emoji);
+    setMyReactions((prev) => ({
+      ...prev,
+      [messageId]: has ? mine.filter((e) => e !== emoji) : [...mine, emoji],
+    }));
+    setMessages((prev) => ({
+      ...prev,
+      [channel]: prev[channel].map((message) => {
+        if (message.id !== messageId) return message;
+        const reactions = [...(message.reactions ?? [])];
+        const i = reactions.findIndex((r) => r.emoji === emoji);
+        if (i >= 0) {
+          const count = reactions[i].count + (has ? -1 : 1);
+          if (count <= 0) reactions.splice(i, 1);
+          else reactions[i] = { ...reactions[i], count };
+        } else if (!has) {
+          reactions.push({ emoji, count: 1 });
+        }
+        return { ...message, reactions };
+      }),
+    }));
+    setPickerFor(null);
   };
 
   // Keep the newest message visible when one arrives or the channel flips.
@@ -58,7 +90,7 @@ export function CommunityScreen() {
           Community
         </h1>
         <p className="mt-0.5 text-[13px] font-medium" style={{ color: COLORS.textMuted }}>
-          Jacob &amp; Nuno&apos;s members room · 214 inside
+          Jacob &amp; Nuno&apos;s members room
         </p>
       </div>
 
@@ -106,7 +138,16 @@ export function CommunityScreen() {
           className="flex h-[300px] flex-col gap-3 overflow-y-auto px-3.5 py-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           {messages[channel].map((message) => (
-            <MessageBubble key={message.id} message={message} />
+            <MessageBubble
+              key={message.id}
+              message={message}
+              mine={myReactions[message.id] ?? []}
+              pickerOpen={pickerFor === message.id}
+              onTogglePicker={() =>
+                setPickerFor((cur) => (cur === message.id ? null : message.id))
+              }
+              onReact={(emoji) => toggleReaction(message.id, emoji)}
+            />
           ))}
         </div>
 
@@ -231,49 +272,145 @@ export function CommunityScreen() {
         </div>
       </div>
 
-      {/* Content ideas */}
-      <div className="flex flex-col gap-2.5">
-        <div className="flex items-center gap-2 px-0.5">
-          <Lightbulb size={16} style={{ color: COLORS.primaryBright }} />
-          <h2 className="text-[15px] font-bold" style={{ color: COLORS.textPrimary }}>
-            Content ideas
-          </h2>
-          <span className="text-[11px] font-medium" style={{ color: COLORS.textMuted }}>
-            Need something to post? Steal one.
-          </span>
-        </div>
-
-        {DEMO_CONTENT_IDEAS.map((idea) => (
-          <div
-            key={idea.title}
-            className="flex items-center gap-3 rounded-[14px] p-3"
-            style={{ background: COLORS.surface, border: `1px solid ${COLORS.borderSoft}` }}
-          >
-            <span className="min-w-0 flex-1">
-              <span className="block text-[14px] font-bold" style={{ color: COLORS.textPrimary }}>
-                {idea.title}
-              </span>
-              <span
-                className="block text-[12px] font-medium leading-[16px]"
-                style={{ color: COLORS.textMuted }}
-              >
-                {idea.detail}
-              </span>
-            </span>
-            <span
-              className="shrink-0 rounded-full px-2 py-1 text-[10px] font-bold"
-              style={{ background: COLORS.surfaceStrong, color: COLORS.textSecondary }}
-            >
-              {idea.tag}
-            </span>
-          </div>
-        ))}
-      </div>
+      <VideoRequestBoard />
     </div>
   );
 }
 
-function MessageBubble({ message }: { message: DemoChatMessage }) {
+/**
+ * "What should we film next?" — members post requests, everyone upvotes, and
+ * the list always renders highest-voted first.
+ */
+function VideoRequestBoard() {
+  const [requests, setRequests] = useState<DemoVideoRequest[]>(DEMO_VIDEO_REQUESTS);
+  const [myVotes, setMyVotes] = useState<string[]>([]);
+  const [draft, setDraft] = useState("");
+
+  const sorted = useMemo(
+    () => [...requests].sort((a, b) => b.votes - a.votes),
+    [requests],
+  );
+
+  const toggleVote = (id: string) => {
+    const has = myVotes.includes(id);
+    setMyVotes((prev) => (has ? prev.filter((v) => v !== id) : [...prev, id]));
+    setRequests((prev) =>
+      prev.map((r) => (r.id === id ? { ...r, votes: r.votes + (has ? -1 : 1) } : r)),
+    );
+  };
+
+  const post = () => {
+    const text = draft.trim();
+    if (!text) return;
+    const id = `you-${requests.length}`;
+    setRequests((prev) => [...prev, { id, text, author: "You", votes: 1 }]);
+    setMyVotes((prev) => [...prev, id]);
+    setDraft("");
+  };
+
+  return (
+    <div className="flex flex-col gap-2.5">
+      <div className="flex items-center gap-2 px-0.5">
+        <Video size={16} style={{ color: COLORS.primaryBright }} />
+        <h2 className="text-[15px] font-bold" style={{ color: COLORS.textPrimary }}>
+          Video requests
+        </h2>
+        <span className="text-[11px] font-medium" style={{ color: COLORS.textMuted }}>
+          What should we film next?
+        </span>
+      </div>
+
+      <div className="flex items-center gap-2">
+        <input
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") post();
+          }}
+          placeholder="I want a video on…"
+          className="min-w-0 flex-1 rounded-xl px-3 py-2.5 text-[13px] font-medium outline-none"
+          style={{
+            background: COLORS.surface,
+            color: COLORS.textPrimary,
+            border: `1px solid ${COLORS.borderSoft}`,
+          }}
+        />
+        <button
+          type="button"
+          onClick={post}
+          aria-label="Post video request"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-opacity active:opacity-85"
+          style={{ background: COLORS.primary }}
+        >
+          <Plus size={17} strokeWidth={2.5} style={{ color: "#1A0A02" }} />
+        </button>
+      </div>
+
+      {sorted.map((request, i) => {
+        const voted = myVotes.includes(request.id);
+        return (
+          <div
+            key={request.id}
+            className="flex items-center gap-3 rounded-[14px] p-3"
+            style={{
+              background: COLORS.surface,
+              border: `1px solid ${i === 0 ? "rgba(255,111,34,0.4)" : COLORS.borderSoft}`,
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => toggleVote(request.id)}
+              aria-label={voted ? "Remove upvote" : "Upvote"}
+              className="flex w-10 shrink-0 flex-col items-center rounded-xl py-1.5 transition-colors"
+              style={{
+                background: voted ? "rgba(255,111,34,0.16)" : COLORS.surfaceMuted,
+                border: `1px solid ${voted ? "rgba(255,111,34,0.5)" : "transparent"}`,
+              }}
+            >
+              <ChevronUp
+                size={16}
+                strokeWidth={3}
+                style={{ color: voted ? COLORS.primaryBright : COLORS.textMuted }}
+              />
+              <span
+                className="text-[12px] font-black tabular-nums"
+                style={{ color: voted ? COLORS.primaryBright : COLORS.textSecondary }}
+              >
+                {request.votes}
+              </span>
+            </button>
+            <span className="min-w-0 flex-1">
+              <span
+                className="block text-[13px] font-bold leading-[18px]"
+                style={{ color: COLORS.textPrimary }}
+              >
+                {request.text}
+              </span>
+              <span className="block text-[11px] font-medium" style={{ color: COLORS.textMuted }}>
+                {i === 0 ? "Top request · " : ""}
+                {request.author}
+              </span>
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function MessageBubble({
+  message,
+  mine,
+  pickerOpen,
+  onTogglePicker,
+  onReact,
+}: {
+  message: DemoChatMessage;
+  mine: string[];
+  pickerOpen: boolean;
+  onTogglePicker: () => void;
+  onReact: (emoji: string) => void;
+}) {
   const isYou = message.role === "you";
   const isCoach = message.role === "coach";
 
@@ -335,19 +472,50 @@ function MessageBubble({ message }: { message: DemoChatMessage }) {
         </p>
       </div>
 
-      {message.reactions?.length ? (
-        <div className="flex gap-1 px-0.5">
-          {message.reactions.map((reaction) => (
-            <span
+      {/* Reactions: tap an existing pill to join it, or + for the team set. */}
+      <div className="flex flex-wrap items-center gap-1 px-0.5">
+        {(message.reactions ?? []).map((reaction) => {
+          const isMine = mine.includes(reaction.emoji);
+          return (
+            <button
               key={reaction.emoji}
-              className="rounded-full px-1.5 py-0.5 text-[10px] font-bold"
-              style={{ background: COLORS.surfaceStrong, color: COLORS.textSecondary }}
+              type="button"
+              onClick={() => onReact(reaction.emoji)}
+              className="rounded-full px-1.5 py-0.5 text-[10px] font-bold transition-colors"
+              style={{
+                background: isMine ? "rgba(255,111,34,0.2)" : COLORS.surfaceStrong,
+                border: `1px solid ${isMine ? "rgba(255,111,34,0.55)" : "transparent"}`,
+                color: isMine ? COLORS.primaryBright : COLORS.textSecondary,
+              }}
             >
               {reaction.emoji} {reaction.count}
-            </span>
-          ))}
-        </div>
-      ) : null}
+            </button>
+          );
+        })}
+        {pickerOpen ? (
+          REACTION_SET.map((emoji) => (
+            <button
+              key={emoji}
+              type="button"
+              onClick={() => onReact(emoji)}
+              className="rounded-full px-1.5 py-0.5 text-[12px] transition-opacity active:opacity-80"
+              style={{ background: COLORS.surfaceStrong }}
+            >
+              {emoji}
+            </button>
+          ))
+        ) : (
+          <button
+            type="button"
+            onClick={onTogglePicker}
+            aria-label="Add reaction"
+            className="rounded-full px-2 py-0.5 text-[10px] font-black transition-opacity active:opacity-80"
+            style={{ background: COLORS.surfaceStrong, color: COLORS.textMuted }}
+          >
+            +
+          </button>
+        )}
+      </div>
     </div>
   );
 }
