@@ -147,10 +147,30 @@ def _checkout_failure_detail(exc: Exception) -> str:
     return f"checkout_failed: {reason[:240]}"
 
 
+def _offer_billing_fields(row: Mapping[str, Any]) -> tuple[str, Optional[str]]:
+    """Map a catalog/draft row to Stripe checkout offer_type + billing_interval."""
+    offer_type = str(row.get("offer_type") or "").strip().lower()
+    if not offer_type:
+        pricing = str(row.get("pricing_model") or "").lower()
+        if pricing in ("one_time", "once", "bundle", "package"):
+            offer_type = "one_time"
+        elif pricing in ("yearly", "year"):
+            offer_type = "subscription"
+        else:
+            offer_type = "subscription"
+    if offer_type in ("one_time", "application"):
+        return "one_time" if offer_type == "one_time" else offer_type, None
+    interval = str(row.get("billing_interval") or "").strip().lower() or None
+    if not interval:
+        pricing = str(row.get("pricing_model") or "").lower()
+        interval = "year" if pricing in ("yearly", "year") else "month"
+    return "subscription", interval
+
+
 def _resolve_coaching_amount(
     supa, coach_id: str, *, offer_id: Optional[str] = None
-) -> tuple[int, str, Optional[str], Optional[str]]:
-    """Price (cents), currency, optional catalog offer id + name.
+) -> tuple[int, str, Optional[str], Optional[str], str, Optional[str]]:
+    """Price, currency, catalog offer id, name, offer_type, billing_interval.
 
     When ``offer_id`` is set, use that active offer for this coach. Otherwise
     prefer the cheapest priced offer, then onboarding draft, then platform default.
@@ -160,18 +180,23 @@ def _resolve_coaching_amount(
         try:
             row = _first(
                 supa.table("coaching_offers")
-                .select("id, name, amount_cents, currency, active")
+                .select(
+                    "id, name, amount_cents, currency, active, offer_type, billing_interval"
+                )
                 .eq("id", offer_id_clean)
                 .eq("coach_id", coach_id)
                 .limit(1)
                 .execute()
             )
             if row and bool(row.get("active")) and int(row.get("amount_cents") or 0) > 0:
+                offer_type, interval = _offer_billing_fields(row)
                 return (
                     int(row["amount_cents"]),
                     str(row.get("currency") or "usd").lower(),
                     str(row["id"]),
                     str(row.get("name") or "Coaching"),
+                    offer_type,
+                    interval,
                 )
         except Exception:
             pass
@@ -180,7 +205,9 @@ def _resolve_coaching_amount(
     try:
         rows = (
             supa.table("coaching_offers")
-            .select("id, name, amount_cents, currency")
+            .select(
+                "id, name, amount_cents, currency, offer_type, billing_interval"
+            )
             .eq("coach_id", coach_id)
             .eq("active", True)
             .gt("amount_cents", 0)
@@ -191,11 +218,14 @@ def _resolve_coaching_amount(
             or []
         )
         if rows:
+            offer_type, interval = _offer_billing_fields(rows[0])
             return (
                 int(rows[0]["amount_cents"]),
                 str(rows[0].get("currency") or "usd").lower(),
                 str(rows[0]["id"]),
                 str(rows[0].get("name") or "Coaching"),
+                offer_type,
+                interval,
             )
     except Exception:
         pass
@@ -217,11 +247,14 @@ def _resolve_coaching_amount(
         for d in drafts:
             cents = d.get("price_cents") or d.get("offer_price_cents")
             if cents and int(cents) > 0:
+                offer_type, interval = _offer_billing_fields(d)
                 return (
                     int(cents),
                     str(d.get("currency") or "usd").lower(),
                     None,
                     str(d.get("name") or d.get("offer_name") or "Coaching"),
+                    offer_type,
+                    interval,
                 )
     except Exception:
         pass
@@ -231,6 +264,8 @@ def _resolve_coaching_amount(
         stripe_billing.default_coaching_currency(),
         None,
         None,
+        "subscription",
+        "month",
     )
 
 
@@ -448,9 +483,14 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
     if not cleaned_email or "@" not in cleaned_email:
         raise HTTPException(status_code=422, detail="email_required")
 
-    amount_cents, currency, catalog_offer_id, offer_name = _resolve_coaching_amount(
-        supa, str(coach["id"]), offer_id=body.offer_id
-    )
+    (
+        amount_cents,
+        currency,
+        catalog_offer_id,
+        offer_name,
+        charge_offer_type,
+        billing_interval,
+    ) = _resolve_coaching_amount(supa, str(coach["id"]), offer_id=body.offer_id)
     if amount_cents <= 0:
         raise HTTPException(status_code=409, detail="coaching_price_unavailable")
 
@@ -461,6 +501,7 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
         "coach_id": str(coach["id"]),
         "offer_type": "coaching",
         "buyer_email": cleaned_email,
+        "charge_offer_type": charge_offer_type,
     }
     if catalog_offer_id:
         metadata["offer_id"] = catalog_offer_id
@@ -523,14 +564,12 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
     cancel_url = f"{base}/{handle}?checkout=cancelled"
 
     try:
+        # Bundles (one_time) charge once. Monthly plans create a subscription so
+        # the webhook can stamp stripe_subscription_id for cancel/resume.
         session = stripe_billing.create_checkout_session(
             offer={
-                # Recurring monthly coaching — the storefront prices this "/mo",
-                # so checkout creates a real subscription. The webhook stamps the
-                # entitlement with stripe_subscription_id, which powers the
-                # client cancel/resume flow.
-                "offer_type": "subscription",
-                "billing_interval": "month",
+                "offer_type": charge_offer_type,
+                "billing_interval": billing_interval,
                 "amount_cents": amount_cents,
                 "currency": currency,
                 "name": product_name,

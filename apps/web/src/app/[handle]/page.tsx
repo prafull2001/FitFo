@@ -118,12 +118,18 @@ export default async function CoachStorefrontPage({
   const coachingCurrency = store.coaching_currency || "usd";
   const pricedOffers = (store.offers || [])
     .filter((o) => o.amount_cents > 0 && !o.requires_application)
-    .map((o) => ({
-      id: o.id,
-      name: o.name,
-      amount_cents: o.amount_cents,
-      currency: o.currency || coachingCurrency,
-    }));
+    .map((o) => {
+      const durationMatch = String(o.description || "").match(/(\d+)\s*weeks?/i);
+      return {
+        id: o.id,
+        name: o.name,
+        amount_cents: o.amount_cents,
+        currency: o.currency || coachingCurrency,
+        offer_type: o.offer_type,
+        duration_weeks: durationMatch ? Number(durationMatch[1]) : null,
+        duration_label: durationMatch ? `${durationMatch[1]} weeks` : null,
+      };
+    });
   const isPresale = Boolean(store.presale_enabled);
   // Dashboard-built 2-on-1/community config wins over the hardcoded fallback.
   const coachingDuo =

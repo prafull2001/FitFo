@@ -2228,10 +2228,12 @@ export interface CoachOfferData {
   offer_name?: string;
   offer_description?: string;
   primary_offer_type?: string;
+  /** Free-text duration for bundles, e.g. "8 weeks". */
   offer_duration?: string;
   coaching_level?: string;
   includes?: string[];
   communication_expectation_public?: string;
+  /** `monthly` subscription or `one_time` bundle/package. */
   pricing_model?: string;
   price_cents?: number;
   free_trial_enabled?: boolean;

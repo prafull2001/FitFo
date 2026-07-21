@@ -175,3 +175,54 @@ def test_create_checkout_session_can_disable_managed_payments():
     assert kwargs["payment_method_types"] == ["card"]
     product_data = kwargs["line_items"][0]["price_data"]["product_data"]
     assert "tax_code" not in product_data
+
+
+def test_one_time_checkout_always_saves_card():
+    """Bundles / one-time charges must still attach a reusable card on file."""
+    fake_session = SimpleNamespace(id="cs_bundle", client_secret="sec_b", url=None)
+    mock_stripe = MagicMock()
+    mock_stripe.checkout.Session.create.return_value = fake_session
+
+    with (
+        patch.object(stripe_billing, "_stripe", return_value=mock_stripe),
+        patch.object(stripe_billing, "managed_payments_enabled", return_value=True),
+    ):
+        stripe_billing.create_checkout_session(
+            offer=_offer(offer_type="one_time", amount_cents=49900),
+            customer_email="buyer@example.com",
+            success_url="https://fitfo.app/ok",
+            cancel_url="https://fitfo.app/cancel",
+            metadata={"offer_id": "off_bundle"},
+            embedded=True,
+        )
+
+    kwargs = mock_stripe.checkout.Session.create.call_args.kwargs
+    assert kwargs["mode"] == "payment"
+    assert kwargs["payment_method_types"] == ["card"]
+    assert kwargs["payment_intent_data"] == {"setup_future_usage": "off_session"}
+    assert kwargs["customer_creation"] == "always"
+
+
+def test_subscription_checkout_does_not_set_payment_intent_setup():
+    """Subscription mode saves the PM via the Subscription — not PI setup."""
+    fake_session = SimpleNamespace(id="cs_sub", client_secret="sec_s", url=None)
+    mock_stripe = MagicMock()
+    mock_stripe.checkout.Session.create.return_value = fake_session
+
+    with (
+        patch.object(stripe_billing, "_stripe", return_value=mock_stripe),
+        patch.object(stripe_billing, "managed_payments_enabled", return_value=True),
+    ):
+        stripe_billing.create_checkout_session(
+            offer=_offer(),
+            customer_email="buyer@example.com",
+            success_url="https://fitfo.app/ok",
+            cancel_url="https://fitfo.app/cancel",
+            metadata={"offer_id": "off_sub"},
+            embedded=True,
+        )
+
+    kwargs = mock_stripe.checkout.Session.create.call_args.kwargs
+    assert kwargs["mode"] == "subscription"
+    assert "payment_intent_data" not in kwargs
+    assert "customer_creation" not in kwargs

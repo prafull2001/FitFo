@@ -25,8 +25,14 @@ export type SalesPagePreviewDraft = {
   website: string;
   /** Cheapest tier — used for hero "from" pricing when multiple plans exist. */
   priceCents: number | null;
-  /** Subscription price points shown on the sales page. */
-  offers?: { id: string; name: string; amount_cents: number }[];
+  /** Subscription / bundle price points shown on the sales page. */
+  offers?: {
+    id: string;
+    name: string;
+    amount_cents: number;
+    offer_type?: "subscription" | "one_time";
+    duration_weeks?: number | null;
+  }[];
   vslUrl?: string;
   landingCopy?: LandingCopy | null;
 };

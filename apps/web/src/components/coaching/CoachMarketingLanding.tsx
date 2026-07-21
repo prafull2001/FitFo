@@ -117,7 +117,30 @@ export type LandingPriceOffer = {
   name: string;
   amount_cents: number;
   currency?: string;
+  /** subscription (default) or one_time bundle. */
+  offer_type?: "subscription" | "one_time" | string;
+  /** Optional bundle length for display, e.g. 8. */
+  duration_weeks?: number | null;
+  /** Free-text duration from catalog description / draft, e.g. "8 weeks". */
+  duration_label?: string | null;
 };
+
+function isBundleOffer(offer: LandingPriceOffer | null | undefined): boolean {
+  return String(offer?.offer_type || "").toLowerCase() === "one_time";
+}
+
+function offerCadenceLabel(offer: LandingPriceOffer | null | undefined): string {
+  if (!isBundleOffer(offer)) return "Billed monthly";
+  if (offer?.duration_label?.trim()) return offer.duration_label.trim();
+  if (offer?.duration_weeks && offer.duration_weeks > 0) {
+    return `${offer.duration_weeks}-week bundle`;
+  }
+  return "One-time bundle";
+}
+
+function offerPriceSuffix(offer: LandingPriceOffer | null | undefined): string {
+  return isBundleOffer(offer) ? " once" : "/mo";
+}
 
 export type CoachMarketingLandingProps = {
   handle: string;
@@ -304,6 +327,8 @@ export function CoachMarketingLanding({
   const selectedOffer =
     pricedOffers.find((o) => o.id === selectedOfferId) ?? pricedOffers[0] ?? null;
   const activePriceCents = selectedOffer?.amount_cents ?? priceCents;
+  const selectedIsBundle = isBundleOffer(selectedOffer);
+  const selectedPriceSuffix = offerPriceSuffix(selectedOffer);
 
   const coachName = (displayName || brandName).trim() || "your coach";
   const coachFirstName = coachName.split(/\s+/)[0] || coachName;
@@ -358,9 +383,13 @@ export function CoachMarketingLanding({
     : `${ctaPrefix} ${ctaPriceLabel}`;
   const thenLine = fill(
     landingCopy?.then_line,
-    isIntroWeek
-      ? `Then ${fullMonthlyLabel}/mo. Cancel anytime.`
-      : `Then ${monthlyLabel}/mo. Cancel anytime.`,
+    selectedIsBundle
+      ? isIntroWeek
+        ? `Intro price today, then ${fullMonthlyLabel} for the bundle.`
+        : `${offerCadenceLabel(selectedOffer)}. Pay once.`
+      : isIntroWeek
+        ? `Then ${fullMonthlyLabel}/mo. Cancel anytime.`
+        : `Then ${monthlyLabel}/mo. Cancel anytime.`,
   );
   const customHeadlineRaw = (landingCopy?.headline || "").trim()
     ? fillLandingTokens(landingCopy!.headline!.trim(), tokens)
@@ -585,62 +614,8 @@ export function CoachMarketingLanding({
           </div>
 
           <div
-            className={`mx-auto flex w-full flex-col items-stretch gap-4 ${
-              multiTier
-                ? "max-w-[560px] sm:flex-row sm:items-center lg:max-w-none"
-                : "max-w-[320px]"
-            }`}
-          >
-            {multiTier ? (
-              <div
-                className="order-1 flex w-full min-w-0 flex-col justify-center gap-2 sm:max-w-[220px] lg:max-w-[240px]"
-                role="radiogroup"
-                aria-label="Subscription plans"
-              >
-                <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#ff8a4c]">
-                  Choose a plan
-                </p>
-                {pricedOffers.map((offer) => {
-                  const selected = offer.id === selectedOfferId;
-                  const label = formatMoney(
-                    offer.amount_cents,
-                    offer.currency || currency,
-                  );
-                  return (
-                    <button
-                      key={offer.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      onClick={() => setSelectedOfferId(offer.id)}
-                      className={`flex w-full flex-col gap-0.5 rounded-2xl border px-3.5 py-3 text-left transition ${
-                        selected
-                          ? "border-[#ff6a2c]/55 bg-[#ff5a14]/10"
-                          : "border-white/10 bg-white/[0.02] hover:border-white/20"
-                      }`}
-                    >
-                      <span className="truncate text-[13px] font-semibold text-[#f5f5f4]">
-                        {offer.name}
-                      </span>
-                      <span
-                        className="text-[1.2rem] font-bold tracking-[-0.02em] text-[#f5f5f4]"
-                        style={{ fontFamily: DISPLAY_FONT }}
-                      >
-                        {label}
-                        <span className="text-[0.75rem] font-semibold text-[#a1a1aa]">
-                          /mo
-                        </span>
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            ) : null}
-          <div
             id="vslFrame"
-            className={`relative order-2 aspect-[9/16] w-full overflow-hidden rounded-[28px] border border-white/12 bg-[#050406] text-left shadow-[0_40px_90px_-40px_rgba(0,0,0,.95)] ${
-              multiTier ? "mx-0 max-w-none sm:max-w-[280px] sm:shrink-0" : "max-w-[320px]"
-            }`}
+            className="relative mx-auto aspect-[9/16] w-full max-w-[320px] overflow-hidden rounded-[28px] border border-white/12 bg-[#050406] text-left shadow-[0_40px_90px_-40px_rgba(0,0,0,.95)]"
           >
             {vslSrc ? (
               <>
@@ -724,10 +699,9 @@ export function CoachMarketingLanding({
               <p className="mt-1 text-[13px] text-[#d4d4d8]">
                 {isIntroWeek
                   ? `Join now ${ctaPriceLabel} first week`
-                  : `Join now ${ctaPriceLabel}/mo`}
+                  : `Join now ${ctaPriceLabel}${selectedPriceSuffix}`}
               </p>
             </div>
-          </div>
           </div>
         </div>
       </section>
@@ -927,7 +901,7 @@ export function CoachMarketingLanding({
                             {offer.name}
                           </span>
                           <span className="mt-0.5 block text-[12px] text-[#a1a1aa]">
-                            Billed monthly
+                            {offerCadenceLabel(offer)}
                           </span>
                         </span>
                         <span
@@ -936,7 +910,7 @@ export function CoachMarketingLanding({
                         >
                           {label}
                           <span className="text-[0.85rem] font-semibold text-[#a1a1aa]">
-                            /mo
+                            {offerPriceSuffix(offer)}
                           </span>
                         </span>
                       </button>
@@ -952,7 +926,8 @@ export function CoachMarketingLanding({
                     <>
                       {ctaPriceLabel}
                       <span className="block text-[1.1rem] font-semibold text-[#a1a1aa]">
-                        first week, then {fullMonthlyLabel}/mo
+                        first week, then {fullMonthlyLabel}
+                        {selectedPriceSuffix}
                       </span>
                     </>
                   ) : (
@@ -963,7 +938,9 @@ export function CoachMarketingLanding({
                         </span>
                       ) : null}
                       {monthlyLabel}
-                      <span className="text-[1.1rem] font-semibold text-[#a1a1aa]">/mo</span>
+                      <span className="text-[1.1rem] font-semibold text-[#a1a1aa]">
+                        {selectedPriceSuffix}
+                      </span>
                     </>
                   )}
                 </div>
@@ -977,7 +954,8 @@ export function CoachMarketingLanding({
                     <>
                       {ctaPriceLabel}
                       <span className="block text-[1rem] font-semibold text-[#a1a1aa]">
-                        first week, then {fullMonthlyLabel}/mo
+                        first week, then {fullMonthlyLabel}
+                        {selectedPriceSuffix}
                       </span>
                     </>
                   ) : (
@@ -988,7 +966,9 @@ export function CoachMarketingLanding({
                         </span>
                       ) : null}
                       {monthlyLabel}
-                      <span className="text-[1rem] font-semibold text-[#a1a1aa]">/mo</span>
+                      <span className="text-[1rem] font-semibold text-[#a1a1aa]">
+                        {selectedPriceSuffix}
+                      </span>
                     </>
                   )}
                 </div>
@@ -1085,9 +1065,11 @@ export function CoachMarketingLanding({
         <div className="mx-auto flex max-w-[640px] items-center justify-between gap-3">
           <span className="hidden text-[13px] text-[#a1a1aa] sm:block">
             <b className="text-[#f5f5f4]">{ctaPriceLabel} today.</b>{" "}
-            {isIntroWeek
-              ? `Then ${fullMonthlyLabel}/mo, cancel anytime.`
-              : `Then ${monthlyLabel}/mo, cancel anytime.`}
+            {selectedIsBundle
+              ? offerCadenceLabel(selectedOffer)
+              : isIntroWeek
+                ? `Then ${fullMonthlyLabel}/mo, cancel anytime.`
+                : `Then ${monthlyLabel}/mo, cancel anytime.`}
           </span>
           <CtaButton onClick={openModal} size="sm" className="w-full sm:w-auto">
             {ctaButtonLabel}
@@ -1124,12 +1106,12 @@ export function CoachMarketingLanding({
                   Choose your plan
                 </h2>
                 <p className="mt-2 text-sm leading-relaxed text-[#a1a1aa]">
-                  Pick a membership with {coachFirstName}, then continue to checkout.
+                  Pick a plan or bundle with {coachFirstName}, then continue to checkout.
                 </p>
                 <div
                   className="mt-6 space-y-2"
                   role="radiogroup"
-                  aria-label="Subscription plans"
+                  aria-label="Plans and bundles"
                 >
                   {pricedOffers.map((offer) => {
                     const selected = offer.id === selectedOfferId;
@@ -1155,7 +1137,9 @@ export function CoachMarketingLanding({
                             {offer.name}
                           </span>
                           <span className="mt-0.5 block text-[12px] text-[#a1a1aa]">
-                            Billed monthly · cancel anytime
+                            {isBundleOffer(offer)
+                              ? offerCadenceLabel(offer)
+                              : "Billed monthly · cancel anytime"}
                           </span>
                         </span>
                         <span
@@ -1164,7 +1148,7 @@ export function CoachMarketingLanding({
                         >
                           {label}
                           <span className="text-[0.8rem] font-semibold text-[#a1a1aa]">
-                            /mo
+                            {offerPriceSuffix(offer)}
                           </span>
                         </span>
                       </button>
@@ -1207,8 +1191,9 @@ export function CoachMarketingLanding({
                   {discountBadge ? (
                     <span className="text-[#ff8a4c]"> ({discountBadge})</span>
                   ) : null}
-                  . Then {isIntroWeek ? fullMonthlyLabel : monthlyLabel}/mo. Cancel
-                  anytime.
+                  {selectedIsBundle
+                    ? `. ${offerCadenceLabel(selectedOffer)}. Pay once.`
+                    : `. Then ${isIntroWeek ? fullMonthlyLabel : monthlyLabel}/mo. Cancel anytime.`}
                 </p>
                 <div className="mt-6">
                   <PresaleReserveCheckout

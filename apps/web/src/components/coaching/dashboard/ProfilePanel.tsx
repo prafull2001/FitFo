@@ -557,7 +557,12 @@ export function ProfilePanel({
       const amounts = onboardingPriceTiers
         .map((o) => o.price_cents!)
         .sort((a, b) => a - b);
-      return `${onboardingPriceTiers.length} plans · from ${formatMoney(amounts[0]!)}/mo`;
+      const bundleCount = onboardingPriceTiers.filter((o) => {
+        const m = String(o.pricing_model || "").toLowerCase();
+        return m === "one_time" || m === "once" || m === "bundle";
+      }).length;
+      const label = bundleCount === onboardingPriceTiers.length ? "bundles" : "plans";
+      return `${onboardingPriceTiers.length} ${label} · from ${formatMoney(amounts[0]!)}`;
     }
     const single =
       onboardingPriceTiers[0]?.price_cents ??
@@ -955,29 +960,68 @@ export function ProfilePanel({
   );
 }
 
-type PriceTierDraft = { id: string; name: string; dollars: string };
+type PriceBilling = "monthly" | "bundle";
+
+type PriceTierDraft = {
+  id: string;
+  name: string;
+  dollars: string;
+  billing: PriceBilling;
+  /** Weeks for one-time bundles (display + offer_duration). */
+  durationWeeks: string;
+};
 
 function offerSlug(offer: CoachOfferData, index: number): string {
   const raw = (offer.id || offer.type || `plan_${index + 1}`).trim().toLowerCase();
   return raw.replace(/[^a-z0-9_-]+/g, "_").slice(0, 80) || `plan_${index + 1}`;
 }
 
+function offerBilling(offer: CoachOfferData): PriceBilling {
+  const model = String(offer.pricing_model || "").toLowerCase();
+  if (
+    model === "one_time" ||
+    model === "once" ||
+    model === "bundle" ||
+    model === "package"
+  ) {
+    return "bundle";
+  }
+  return "monthly";
+}
+
+function durationWeeksFromOffer(offer: CoachOfferData): string {
+  const raw = String(offer.offer_duration || "").trim();
+  if (!raw) return "";
+  const match = raw.match(/(\d+)/);
+  return match?.[1] ?? "";
+}
+
 function tiersFromOffers(offers: CoachOfferData[]): PriceTierDraft[] {
   const priced = offers.filter((o) => (o.price_cents ?? 0) > 0);
   if (!priced.length) {
-    return [{ id: "monthly", name: "Monthly coaching", dollars: "" }];
+    return [
+      {
+        id: "monthly",
+        name: "Monthly coaching",
+        dollars: "",
+        billing: "monthly",
+        durationWeeks: "",
+      },
+    ];
   }
   return priced.map((o, i) => ({
     id: offerSlug(o, i),
     name: (o.name || o.offer_name || `Plan ${i + 1}`).trim() || `Plan ${i + 1}`,
     dollars: o.price_cents ? String(Math.round(o.price_cents / 100)) : "",
+    billing: offerBilling(o),
+    durationWeeks: durationWeeksFromOffer(o),
   }));
 }
 
-function nextTierId(existing: string[]): string {
+function nextTierId(existing: string[], prefix = "plan"): string {
   let n = existing.length + 1;
-  while (existing.includes(`plan_${n}`)) n += 1;
-  return `plan_${n}`;
+  while (existing.includes(`${prefix}_${n}`)) n += 1;
+  return `${prefix}_${n}`;
 }
 
 /**
@@ -1095,9 +1139,21 @@ export function OnboardingSummary({
           id: t.id || `plan_${i + 1}`,
           name: t.name.trim() || `Plan ${i + 1}`,
           amount_cents: Math.round(dollars * 100),
+          offer_type: t.billing === "bundle" ? ("one_time" as const) : ("subscription" as const),
+          duration_weeks: numOrNull(t.durationWeeks),
         };
       })
-      .filter((o): o is { id: string; name: string; amount_cents: number } => o != null);
+      .filter(
+        (
+          o,
+        ): o is {
+          id: string;
+          name: string;
+          amount_cents: number;
+          offer_type: "one_time" | "subscription";
+          duration_weeks: number | null;
+        } => o != null,
+      );
     const cheapest = draftOffers.length
       ? Math.min(...draftOffers.map((o) => o.amount_cents))
       : null;
@@ -1252,17 +1308,22 @@ export function OnboardingSummary({
           if (dollars == null || dollars <= 0) continue;
           const slug = (tier.id || `plan_${i + 1}`).trim().toLowerCase() || `plan_${i + 1}`;
           const prev = bySlug.get(slug) ?? {};
+          const weeks = numOrNull(tier.durationWeeks);
           nextOffers.push({
             ...prev,
             id: slug,
             name: tier.name.trim() || `Plan ${nextOffers.length + 1}`,
-            pricing_model: prev.pricing_model || "monthly",
+            pricing_model: tier.billing === "bundle" ? "one_time" : "monthly",
+            offer_duration:
+              tier.billing === "bundle" && weeks != null && weeks > 0
+                ? `${weeks} weeks`
+                : undefined,
             price_cents: Math.round(dollars * 100),
             publish_status: "published",
           });
         }
         if (!nextOffers.length) {
-          setError("Add at least one monthly price.");
+          setError("Add at least one price or bundle.");
           setSaving(false);
           return;
         }
@@ -1325,8 +1386,8 @@ export function OnboardingSummary({
       <div className="flex flex-col gap-5">
         {showPricing ? (
           <Field
-            label="Subscription prices"
-            hint="Add one or more monthly plans. Buyers pick a plan on your sales page."
+            label="Plans & bundles"
+            hint="Monthly subscriptions or one-time bundles. Buyers pick on your sales page."
           >
             <div className="space-y-3">
               {tiers.map((tier, index) => (
@@ -1336,10 +1397,43 @@ export function OnboardingSummary({
                 >
                   <div className="flex items-start gap-2">
                     <div className="min-w-0 flex-1 space-y-2">
+                      <div className="flex gap-1.5">
+                        {(
+                          [
+                            { key: "monthly", label: "Monthly" },
+                            { key: "bundle", label: "Bundle" },
+                          ] as const
+                        ).map((opt) => {
+                          const active = tier.billing === opt.key;
+                          return (
+                            <button
+                              key={opt.key}
+                              type="button"
+                              onClick={() => updateTier(index, { billing: opt.key })}
+                              className="rounded-lg px-2.5 py-1 text-[11.5px] font-bold transition"
+                              style={{
+                                background: active ? "rgba(255,90,20,0.18)" : "transparent",
+                                color: active ? "#ff8a4c" : "var(--text-muted)",
+                                border: `1px solid ${active ? "rgba(255,90,20,0.45)" : "rgba(255,255,255,0.08)"}`,
+                              }}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
                       <input
                         value={tier.name}
                         onChange={(e) => updateTier(index, { name: e.target.value })}
-                        placeholder={index === 0 ? "Monthly coaching" : `Plan ${index + 1}`}
+                        placeholder={
+                          tier.billing === "bundle"
+                            ? index === 0
+                              ? "8-Week Muscle Builder"
+                              : `Bundle ${index + 1}`
+                            : index === 0
+                              ? "Monthly coaching"
+                              : `Plan ${index + 1}`
+                        }
                         className="w-full rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-[13px] font-semibold text-text-primary outline-none placeholder:text-text-muted/50 focus:border-primary/40"
                       />
                       <div className="flex items-center gap-2 rounded-xl border border-primary/30 bg-primary-soft/40 px-3 py-2.5">
@@ -1357,14 +1451,32 @@ export function OnboardingSummary({
                             })
                           }
                           inputMode="decimal"
-                          placeholder={index === 0 ? "200" : "99"}
+                          placeholder={tier.billing === "bundle" ? "499" : "200"}
                           className="min-w-0 flex-1 bg-transparent text-2xl font-bold leading-none tracking-tight text-text-primary outline-none placeholder:text-text-muted/40"
                           style={{ fontFamily: "var(--font-display)" }}
                         />
                         <span className="shrink-0 text-sm font-medium text-text-muted">
-                          / month
+                          {tier.billing === "bundle" ? "once" : "/ month"}
                         </span>
                       </div>
+                      {tier.billing === "bundle" ? (
+                        <div className="flex items-center gap-2">
+                          <input
+                            value={tier.durationWeeks}
+                            onChange={(e) =>
+                              updateTier(index, {
+                                durationWeeks: e.target.value.replace(/[^0-9]/g, ""),
+                              })
+                            }
+                            inputMode="numeric"
+                            placeholder="8"
+                            className="w-20 rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-[13px] font-semibold text-text-primary outline-none placeholder:text-text-muted/50 focus:border-primary/40"
+                          />
+                          <span className="text-[12.5px] text-text-muted">
+                            weeks (optional)
+                          </span>
+                        </div>
+                      ) : null}
                     </div>
                     {tiers.length > 1 ? (
                       <button
@@ -1382,23 +1494,46 @@ export function OnboardingSummary({
                 </div>
               ))}
               {tiers.length < 5 ? (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setTiers((prev) => [
-                      ...prev,
-                      {
-                        id: nextTierId(prev.map((t) => t.id)),
-                        name: "",
-                        dollars: "",
-                      },
-                    ])
-                  }
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-dashed border-primary/35 px-3 py-2 text-[12.5px] font-semibold text-primary transition hover:bg-primary/8"
-                >
-                  <Plus size={14} />
-                  Add price point
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setTiers((prev) => [
+                        ...prev,
+                        {
+                          id: nextTierId(prev.map((t) => t.id), "plan"),
+                          name: "",
+                          dollars: "",
+                          billing: "monthly",
+                          durationWeeks: "",
+                        },
+                      ])
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-dashed border-primary/35 px-3 py-2 text-[12.5px] font-semibold text-primary transition hover:bg-primary/8"
+                  >
+                    <Plus size={14} />
+                    Add monthly
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setTiers((prev) => [
+                        ...prev,
+                        {
+                          id: nextTierId(prev.map((t) => t.id), "bundle"),
+                          name: "",
+                          dollars: "",
+                          billing: "bundle",
+                          durationWeeks: "8",
+                        },
+                      ])
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-dashed border-primary/35 px-3 py-2 text-[12.5px] font-semibold text-primary transition hover:bg-primary/8"
+                  >
+                    <Plus size={14} />
+                    Add bundle
+                  </button>
+                </div>
               ) : null}
             </div>
           </Field>

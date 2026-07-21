@@ -476,11 +476,12 @@ def create_checkout_session(
             **card_only,
         }
     else:
+        mode = "subscription" if recurring else "payment"
         common = {
             "line_items": [{"price_data": price_data, "quantity": 1}],
             "metadata": dict(metadata),
             "client_reference_id": metadata.get("offer_id"),
-            "mode": "subscription" if recurring else "payment",
+            "mode": mode,
             # Full billing address is required on every charge. Embedded Checkout
             # collects it inline.
             "billing_address_collection": "required",
@@ -499,6 +500,11 @@ def create_checkout_session(
                 # the webhook cancels the subscription once N invoices are paid.
                 sub_data["metadata"]["installment_count"] = str(installments)
             common["subscription_data"] = sub_data
+        else:
+            # One-time bundles / flat payments: still save the card for later
+            # charges (upsells, renewals, failed-payment recovery). Subscription
+            # mode already attaches a reusable PM on the Customer.
+            common["payment_intent_data"] = {"setup_future_usage": "off_session"}
 
     if embedded:
         # Managed Payments rejects ui_mode=custom (Checkout Elements). Embedded
@@ -517,9 +523,10 @@ def create_checkout_session(
         common["customer"] = customer
     elif customer_email:
         common["customer_email"] = customer_email
-        # Deposit payment mode: always create a Customer so setup_future_usage
-        # can attach the card. (customer_creation is payment-mode only.)
-        if trial_end is not None and common.get("mode") == "payment":
+        # Payment mode (deposits + one-time bundles): always create a Customer so
+        # setup_future_usage can attach the card. customer_creation is payment-
+        # mode only; subscription Checkout creates a Customer automatically.
+        if common.get("mode") == "payment":
             common["customer_creation"] = "always"
 
     # Percent-off coach discount links. Skip on setup/deposit reserve sessions —

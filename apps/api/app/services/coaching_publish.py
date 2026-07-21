@@ -53,6 +53,10 @@ def _billing_interval(draft: Mapping[str, Any], offer_type: str) -> Optional[str
 def _description(draft: Mapping[str, Any]) -> Optional[str]:
     desc = draft.get("description") or draft.get("offer_description")
     if not desc:
+        duration = draft.get("offer_duration")
+        if duration:
+            desc = str(duration).strip()
+    if not desc:
         includes = draft.get("includes") or draft.get("services")
         if isinstance(includes, list):
             desc = ", ".join(str(x) for x in includes if x)

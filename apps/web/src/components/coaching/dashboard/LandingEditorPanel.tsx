@@ -102,11 +102,21 @@ export function LandingEditorPanel({
         : [];
     return offers
       .filter((o) => (o.price_cents ?? 0) > 0)
-      .map((o, i) => ({
-        id: (o.id || o.type || `plan_${i + 1}`).trim(),
-        name: (o.name || o.offer_name || `Plan ${i + 1}`).trim(),
-        amount_cents: o.price_cents as number,
-      }));
+      .map((o, i) => {
+        const model = String(o.pricing_model || "").toLowerCase();
+        const isBundle =
+          model === "one_time" || model === "once" || model === "bundle";
+        const weeksMatch = String(o.offer_duration || "").match(/(\d+)/);
+        const weeks = weeksMatch ? Number(weeksMatch[1]) : null;
+        return {
+          id: (o.id || o.type || `plan_${i + 1}`).trim(),
+          name: (o.name || o.offer_name || `Plan ${i + 1}`).trim(),
+          amount_cents: o.price_cents as number,
+          offer_type: isBundle ? ("one_time" as const) : ("subscription" as const),
+          duration_weeks: weeks,
+          duration_label: o.offer_duration?.trim() || null,
+        };
+      });
   }, [draft?.offers, onboarding]);
 
   const priceCents = useMemo(() => {
