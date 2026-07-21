@@ -40,7 +40,7 @@ function restFor(name: string): number {
   return COMPOUND.test(name) ? 180 : 90;
 }
 
-function buildSession(day: PlannedDay): SessionExercise[] {
+function buildSession(day: PlannedDay, loadMultiplier: number): SessionExercise[] {
   return day.exercises.map((exercise) => {
     // Current rep target: continue from last session inside the range.
     const target = Math.max(
@@ -49,7 +49,7 @@ function buildSession(day: PlannedDay): SessionExercise[] {
     );
     return {
       name: exercise.name,
-      weight: exercise.weight,
+      weight: Math.round((exercise.weight * loadMultiplier) / 2.5) * 2.5,
       repLo: exercise.repLo,
       repHi: exercise.repHi,
       restSeconds: restFor(exercise.name),
@@ -144,7 +144,7 @@ function attribution(debrief: Debrief, ctx: { allRepsHit: boolean; nextDay: stri
     return `Flagging ${debrief.painExercise}. One more flag on it and it swaps automatically, same volume, different angle.`;
   }
   if (debrief.cutReason === "time") {
-    return `Short session logged as a time issue, so it won't count against your progression. Keep happening and we cut this day to five exercises.`;
+    return `Short session logged as a time issue, so it won't count against your progression. Keep happening and we cut this day down by an exercise.`;
   }
   if (debrief.cutReason === "equipment") {
     return `Gym was packed, so this one is excluded from stall detection. Third time and we sub in the machine version for good.`;
@@ -168,12 +168,17 @@ export function WorkoutSession({
   day,
   onFinish,
   onExit,
+  loadMultiplier = 1,
 }: {
   day: PlannedDay;
   onFinish: () => void;
   onExit: () => void;
+  /** 0.6 during a programmed deload week. */
+  loadMultiplier?: number;
 }) {
-  const [exercises, setExercises] = useState<SessionExercise[]>(() => buildSession(day));
+  const [exercises, setExercises] = useState<SessionExercise[]>(() =>
+    buildSession(day, loadMultiplier),
+  );
   const [rest, setRest] = useState<{ total: number; left: number; note: string | null } | null>(null);
   const [finishOpen, setFinishOpen] = useState(false);
   const [debrief, setDebrief] = useState<Debrief>({
@@ -262,18 +267,23 @@ export function WorkoutSession({
     const isLastSetOfExercise = cursor.si === updated.sets.length - 1;
     let note: string | null = null;
     if (isLastSetOfExercise) {
-      const [s1, s2] = updated.sets;
+      // Every working set counts, not just the first two.
+      const reps = updated.sets
+        .filter((row) => row.completed)
+        .map((row) => parseInt(row.loggedReps || "0", 10));
+      const worst = reps.length ? Math.min(...reps) : 0;
+      const best = reps.length ? Math.max(...reps) : 0;
       note = nextPrescription(
         {
           name: updated.name,
-          sets: 2,
+          sets: updated.sets.length,
           repLo: updated.repLo,
           repHi: updated.repHi,
           weight: updated.weight,
           last: updated.last,
         },
-        parseInt(s1?.loggedReps || "0", 10),
-        parseInt(s2?.loggedReps || s1?.loggedReps || "0", 10),
+        worst,
+        best,
         set.target,
       ).note;
     }
@@ -285,6 +295,7 @@ export function WorkoutSession({
   };
 
   const goBack = () => {
+    let exitIfEmpty = false;
     // Rewind: un-log the most recent completed/skipped set before the cursor.
     setExercises((prev) => {
       const flat: { ei: number; si: number }[] = [];
@@ -309,9 +320,13 @@ export function WorkoutSession({
           );
         }
       }
+      exitIfEmpty = true;
       return prev;
     });
     setFinishOpen(false);
+    if (exitIfEmpty && exercises.every((ex) => ex.sets.every((s2) => !s2.completed && !s2.skipped))) {
+      onExit();
+    }
   };
 
   const clock = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, "0")}`;
@@ -486,7 +501,7 @@ export function WorkoutSession({
         )}
         <button
           type="button"
-          onClick={sent ? onFinish : goBack}
+          onClick={onFinish}
           className="text-[13px] font-bold"
           style={{ color: COLORS.textMuted }}
         >
@@ -719,7 +734,7 @@ export function WorkoutSession({
           </div>
 
           <p className="text-[10px] font-medium" style={{ color: COLORS.textMuted }}>
-            Range {exercise.repLo}–{exercise.repHi} · hit {set.target} on both sets to progress
+            Range {exercise.repLo}-{exercise.repHi} · hit {set.target} on every set to progress
           </p>
         </div>
       </div>

@@ -26,6 +26,7 @@ import {
 import {
   SLOT_KEYS,
   computeConsumed,
+  filterPools,
   type CustomFood,
   type SlotState,
 } from "@/lib/demoMeals";
@@ -77,8 +78,9 @@ export function DemoApp() {
   const [program, setProgram] = useState<PlannedDay[] | null>(null);
   // Custom builds go to the coaches first; presets land instantly.
   const [planReady, setPlanReady] = useState(true);
-  // Session picked by hand on a rest day, so an unscheduled day isn't a dead end.
-  const [extraDay, setExtraDay] = useState<PlannedDay | null>(null);
+  // Session name picked by hand on a rest day, resolved against the live
+  // program so later edits to that day are picked up.
+  const [extraDay, setExtraDay] = useState<string | null>(null);
 
   // Week availability: Mon..Sun. The planner reshapes the split when days drop.
   const [available, setAvailable] = useState<boolean[]>([
@@ -114,8 +116,11 @@ export function DemoApp() {
   const goHome = useCallback(() => setDetail(null), []);
 
   const week = useMemo(
-    () => (config ? planWeek(available, config.preferredDays, deloadFlagged) : null),
-    [available, config, deloadFlagged],
+    () =>
+      config && program
+        ? planWeek(available, config.preferredDays, deloadFlagged, program.map((d) => d.name))
+        : null,
+    [available, config, deloadFlagged, program],
   );
 
   // Today's session comes from the member's own program, matched to whatever
@@ -130,7 +135,9 @@ export function DemoApp() {
   }, [config, week, program]);
 
   /** What the workout row actually runs: today's session, or one you picked. */
-  const sessionDay = todayDay ?? extraDay;
+  const picked = extraDay ? (program?.find((d) => d.name === extraDay) ?? null) : null;
+  const candidate = todayDay ?? picked;
+  const sessionDay = candidate && candidate.exercises.length > 0 ? candidate : null;
 
   const checkinInfo = dashboard.weekly_progress?.checkin ?? null;
   const weeklyDueLabel =
@@ -140,8 +147,13 @@ export function DemoApp() {
         ? "due now"
         : "up to date";
 
-  const consumed = computeConsumed(slots, custom);
-  const nutritionDone = slots.some((s) => s.logged) || custom.length > 0;
+  const pools = useMemo(
+    () => (config ? filterPools(config.dietary) : null),
+    [config],
+  );
+  const consumed = computeConsumed(slots, custom, pools ?? undefined);
+  // "Done" means the day is genuinely covered, not one shake logged.
+  const nutritionDone = config ? consumed.kcal >= config.targets.kcal * 0.8 : false;
 
   const todayEntries = useMemo<DemoHistoryEntry[]>(() => {
     const entries: DemoHistoryEntry[] = [];
@@ -214,15 +226,20 @@ export function DemoApp() {
         day={sessionDay}
         onFinish={() => {
           setWorkoutDone(true);
+          setExtraDay(null);
           goHome();
         }}
-        onExit={goHome}
+        onExit={() => {
+          setExtraDay(null);
+          goHome();
+        }}
+        loadMultiplier={week?.loadMultiplier ?? 1}
       />
     ) : detail === "workout" ? (
       <Scroll>
         <RestDayScreen
           program={program}
-          onPick={(day) => setExtraDay(day)}
+          onPick={(day) => setExtraDay(day.name)}
           onCardio={() => setDetail("cardio")}
           onBack={goHome}
         />
@@ -244,7 +261,7 @@ export function DemoApp() {
           submitted={checkinDone}
           onSubmit={(input) => {
             setCheckinDone(true);
-            if (input.soreness >= 7 && !input.pain) setDeloadFlagged(true);
+            setDeloadFlagged(input.soreness >= 7 && !input.pain);
           }}
           onBack={goHome}
         />
@@ -253,6 +270,7 @@ export function DemoApp() {
       <Scroll>
         <NutritionScreen
           targets={config.targets}
+          pools={pools ?? undefined}
           slots={slots}
           custom={custom}
           onSetIdx={(si, i) =>

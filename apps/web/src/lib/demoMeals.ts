@@ -79,6 +79,21 @@ export const MEAL_DB: Record<MealSlotKey, DemoMeal[]> = {
       ],
       recipe: "Cook oats, stir in whey off heat, slice banana on top.",
     },
+    {
+      id: "b4",
+      nm: "Tofu scramble & toast",
+      kcal: 330,
+      p: 28,
+      c: 34,
+      f: 10,
+      tags: ["plant based"],
+      ings: [
+        { q: "8 oz", it: "firm tofu" },
+        { q: "2 slices", it: "sourdough" },
+        { q: "1 cup", it: "spinach" },
+      ],
+      recipe: "Crumble tofu into a hot pan with turmeric, fold in spinach, serve on toast.",
+    },
   ],
   lunch: [
     {
@@ -110,6 +125,21 @@ export const MEAL_DB: Record<MealSlotKey, DemoMeal[]> = {
         { q: "1 cup", it: "green beans" },
       ],
       recipe: "Brown turkey with taco seasoning, plate with potato and beans.",
+    },
+    {
+      id: "l3",
+      nm: "Black bean & quinoa bowl",
+      kcal: 530,
+      p: 32,
+      c: 72,
+      f: 12,
+      tags: ["plant based", "meal prep"],
+      ings: [
+        { q: "1 cup", it: "black beans" },
+        { q: "1 cup", it: "cooked quinoa" },
+        { q: "1/2", it: "avocado" },
+      ],
+      recipe: "Warm the beans, stack over quinoa, top with avocado and lime.",
     },
   ],
   dinner: [
@@ -143,6 +173,21 @@ export const MEAL_DB: Record<MealSlotKey, DemoMeal[]> = {
       ],
       recipe: "Sear beef, air-fry potatoes, steam broccoli, stack the bowl.",
     },
+    {
+      id: "d3",
+      nm: "Tempeh stir fry & rice",
+      kcal: 550,
+      p: 36,
+      c: 66,
+      f: 14,
+      tags: ["plant based"],
+      ings: [
+        { q: "8 oz", it: "tempeh" },
+        { q: "1 cup", it: "cooked rice" },
+        { q: "2 cups", it: "stir fry vegetables" },
+      ],
+      recipe: "Sear tempeh, add vegetables and soy sauce, serve over rice.",
+    },
   ],
   snack: [
     {
@@ -173,8 +218,75 @@ export const MEAL_DB: Record<MealSlotKey, DemoMeal[]> = {
       ],
       recipe: "Combine and eat cold.",
     },
+    {
+      id: "s3",
+      nm: "Edamame & fruit",
+      kcal: 210,
+      p: 20,
+      c: 24,
+      f: 5,
+      tags: ["plant based", "no cook"],
+      ings: [
+        { q: "1.5 cups", it: "shelled edamame" },
+        { q: "1", it: "apple" },
+      ],
+      recipe: "Steam the edamame, salt it, eat with the apple.",
+    },
   ],
 };
+
+/* ─── Dietary filtering ──────────────────────────────────────────────────── */
+
+/** Ingredient keywords that make a meal incompatible with a rule. */
+const RULE_KEYWORDS: Record<string, string[]> = {
+  Vegetarian: ["chicken", "turkey", "beef", "salmon", "tuna", "fish"],
+  Vegan: ["chicken", "turkey", "beef", "salmon", "tuna", "fish", "yogurt", "whey", "egg", "cottage cheese", "honey"],
+  Pescatarian: ["chicken", "turkey", "beef"],
+  "Dairy-free": ["yogurt", "whey", "cottage cheese", "milk"],
+  "Gluten-free": ["oats", "sourdough", "bread", "pasta"],
+  Dairy: ["yogurt", "whey", "cottage cheese", "milk"],
+  Eggs: ["egg"],
+  Fish: ["salmon", "tuna", "fish"],
+  Shellfish: ["shrimp", "prawn", "crab"],
+  Soy: ["tofu", "tempeh", "edamame", "soy"],
+  Peanuts: ["peanut"],
+  "Tree nuts": ["almond", "cashew", "walnut", "pecan"],
+};
+
+function mealText(meal: DemoMeal): string {
+  return `${meal.nm} ${meal.ings.map((i) => i.it).join(" ")}`.toLowerCase();
+}
+
+/**
+ * Applies the quiz's food rules to the pools. Allergens and dietary patterns
+ * are hard exclusions; dislikes are too, unless removing them would empty a
+ * slot, in which case the closest match stays so the member is never left
+ * with no plan at all.
+ */
+export function filterPools(dietary: {
+  patterns: string[];
+  allergens: string[];
+  dislikes: string[];
+}): Record<MealSlotKey, DemoMeal[]> {
+  const hardRules = [...dietary.patterns, ...dietary.allergens].filter(
+    (r) => r !== "No restrictions" && r !== "None",
+  );
+  const dislikes = dietary.dislikes.filter((d) => d !== "Nothing really");
+
+  const blocked = (meal: DemoMeal, rules: string[]) =>
+    rules.some((rule) =>
+      (RULE_KEYWORDS[rule] ?? [rule.toLowerCase()]).some((kw) => mealText(meal).includes(kw)),
+    );
+
+  const out = {} as Record<MealSlotKey, DemoMeal[]>;
+  for (const slot of SLOT_KEYS) {
+    const pool = MEAL_DB[slot];
+    const safe = pool.filter((m) => !blocked(m, hardRules));
+    const preferred = safe.filter((m) => !blocked(m, dislikes));
+    out[slot] = preferred.length ? preferred : safe.length ? safe : pool;
+  }
+  return out;
+}
 
 /** Fallback daily targets when the quiz hasn't set personalized ones. */
 export const NUTRI_TARGET = { kcal: 2150, p: 185, c: 210, f: 65 };
@@ -183,14 +295,20 @@ export type SlotState = { idx: number; logged: boolean };
 export type CustomFood = { nm: string; kcal: number; p: number; c: number; f: number };
 
 /** Consumed totals = macros of logged slots' current meal + all custom foods. */
-export function computeConsumed(slots: SlotState[], custom: CustomFood[]) {
+export function computeConsumed(
+  slots: SlotState[],
+  custom: CustomFood[],
+  pools: Record<MealSlotKey, DemoMeal[]> = MEAL_DB,
+) {
   const base = custom.reduce(
     (a, m) => ({ kcal: a.kcal + m.kcal, p: a.p + m.p, c: a.c + m.c, f: a.f + m.f }),
     { kcal: 0, p: 0, c: 0, f: 0 },
   );
   return slots.reduce((acc, s, si) => {
     if (!s.logged) return acc;
-    const m = MEAL_DB[SLOT_KEYS[si]][s.idx];
+    const pool = pools[SLOT_KEYS[si]] ?? MEAL_DB[SLOT_KEYS[si]];
+    const m = pool[s.idx] ?? pool[0];
+    if (!m) return acc;
     return { kcal: acc.kcal + m.kcal, p: acc.p + m.p, c: acc.c + m.c, f: acc.f + m.f };
   }, base);
 }

@@ -225,6 +225,7 @@ export function QuizFlow({ onDone }: { onDone: (config: DemoConfig) => void }) {
   const finishQuiz = () => {
     const resolved = resolveQuiz({
       program: program ?? "nuno",
+      dietary: { patterns, allergens, dislikes },
       equipment,
       daysPerWeek: parseInt(days, 10),
       sessionMinutes: parseInt(minutes, 10),
@@ -351,7 +352,7 @@ export function QuizFlow({ onDone }: { onDone: (config: DemoConfig) => void }) {
           <Header
             eyebrow="Custom program"
             title="Your training setup"
-            sub="These four answers pick your split."
+            sub="Your days a week picks the split. The rest shapes the exercises your coaches choose."
           />
           <Field label="Where will you train?">
             <KeyChips options={OPT.equipment} value={equipment} onChange={(v) => setEquipment(v as typeof equipment)} />

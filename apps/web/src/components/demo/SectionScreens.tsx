@@ -23,6 +23,8 @@ import {
 import {
   MEAL_DB,
   SLOT_KEYS,
+  type DemoMeal,
+  type MealSlotKey,
   SLOT_META,
   computeConsumed,
   type CustomFood,
@@ -80,7 +82,28 @@ export function CheckinScreen({
   const [pain, setPain] = useState<string | null>(null);
   const [painOpen, setPainOpen] = useState(false);
   const [note, setNote] = useState("");
+  const [weeklyWeight, setWeeklyWeight] = useState("");
+  const [waist, setWaist] = useState("");
   const [reactions, setReactions] = useState<string[] | null>(null);
+
+  const submitWeekly = () => {
+    setReactions([
+      "Weekly check-in logged with photos and measurements. Your coaches review these against your daily numbers.",
+      waist.trim()
+        ? `Waist at ${waist.trim()} in is the metric that matters on a recomp, not just the scale.`
+        : "Add a waist measurement next week. On a recomp it moves when the scale will not.",
+      "Calories move at most once per 7 days, off your smoothed trend rather than any single weigh-in.",
+    ]);
+    onSubmit({
+      soreness,
+      sleepHours: SLEEP_HOURS[sleep ?? "7h"] ?? 7,
+      energy,
+      stress,
+      hunger,
+      pain,
+      weightLb: weeklyWeight ? parseFloat(weeklyWeight) : null,
+    });
+  };
 
   const submit = () => {
     const input: CheckinInput = {
@@ -305,7 +328,7 @@ export function CheckinScreen({
               )}
               {pain ? (
                 <span className="text-[11px] font-medium" style={{ color: COLORS.primaryBright }}>
-                  {pain} flagged — the engine swaps what loads it, no full deload
+                  {pain} flagged. The engine swaps what loads it, no full deload
                 </span>
               ) : null}
             </FieldCard>
@@ -342,6 +365,12 @@ export function CheckinScreen({
                     <input
                       inputMode="decimal"
                       placeholder={field.placeholder}
+                      value={field.label.startsWith("Weight") ? weeklyWeight : waist}
+                      onChange={(e) => {
+                        const v = e.target.value.replace(/[^0-9.]/g, "");
+                        if (field.label.startsWith("Weight")) setWeeklyWeight(v);
+                        else setWaist(v);
+                      }}
                       className="w-full rounded-xl px-3 py-2.5 text-[15px] font-bold outline-none"
                       style={{
                         background: COLORS.surfaceMuted,
@@ -373,7 +402,7 @@ export function CheckinScreen({
 
         <button
           type="button"
-          onClick={submit}
+          onClick={mode === "daily" ? submit : submitWeekly}
           className="rounded-xl py-3.5 text-[15px] font-bold transition-opacity active:opacity-90"
           style={{ background: COLORS.primary, color: "#1A0A02" }}
         >
@@ -448,6 +477,7 @@ function Scale({
  */
 export function NutritionScreen({
   targets,
+  pools = MEAL_DB,
   slots,
   custom,
   onSetIdx,
@@ -456,6 +486,7 @@ export function NutritionScreen({
   onBack,
 }: {
   targets: { kcal: number; p: number; c: number; f: number };
+  pools?: Record<MealSlotKey, DemoMeal[]>;
   slots: SlotState[];
   custom: CustomFood[];
   onSetIdx: (si: number, i: number) => void;
@@ -463,7 +494,7 @@ export function NutritionScreen({
   onAddCustom: (food: CustomFood) => void;
   onBack: () => void;
 }) {
-  const consumed = computeConsumed(slots, custom);
+  const consumed = computeConsumed(slots, custom, pools);
   const remaining = Math.max(0, targets.kcal - consumed.kcal);
 
   return (
@@ -527,6 +558,7 @@ export function NutritionScreen({
           <MealSlot
             key={slotKey}
             slot={slotKey}
+            pool={pools[slotKey]}
             idx={slots[si].idx}
             logged={slots[si].logged}
             onIdx={(i) => onSetIdx(si, i)}
@@ -558,8 +590,8 @@ export function NutritionScreen({
         ) : null}
 
         <p className="px-1 text-center text-[11px] font-medium" style={{ color: COLORS.textMuted }}>
-          Meals come from your plan. Swap keeps the slot, macros follow the meal. Nothing here
-          is saved past this browser tab.
+          Meals come from your plan and respect your food rules. Swap keeps the slot, macros follow
+          the meal. Nothing here is saved past this browser tab.
         </p>
       </div>
     </div>
@@ -569,19 +601,21 @@ export function NutritionScreen({
 /** One slot card: current meal + log / swap / choose / recipe-edit paths. */
 function MealSlot({
   slot,
+  pool,
   idx,
   logged,
   onIdx,
   onLogged,
 }: {
   slot: (typeof SLOT_KEYS)[number];
+  pool: DemoMeal[];
   idx: number;
   logged: boolean;
   onIdx: (i: number) => void;
   onLogged: (v: boolean) => void;
 }) {
-  const list = MEAL_DB[slot];
-  const meal = list[idx];
+  const list = pool.length ? pool : MEAL_DB[slot];
+  const meal = list[Math.min(idx, list.length - 1)];
   const [ings, setIngs] = useState<MealIngredient[]>(meal.ings);
   const [showAlts, setShowAlts] = useState(false);
   const [showRecipe, setShowRecipe] = useState(false);
@@ -589,7 +623,7 @@ function MealSlot({
   // Swapping un-logs the slot so totals never count the wrong meal.
   const setMeal = (i: number) => {
     onIdx(i);
-    setIngs(MEAL_DB[slot][i].ings);
+    setIngs(list[i].ings);
     setShowAlts(false);
     onLogged(false);
   };
@@ -890,7 +924,7 @@ export function CardioScreen({
   onBack,
 }: {
   logged: { type: string; minutes: string; intensity: string } | null;
-  onLog: (entry: { type: string; minutes: string; intensity: string }) => void;
+  onLog: (entry: { type: string; minutes: string; intensity: string } | null) => void;
   onBack: () => void;
 }) {
   const [type, setType] = useState(CARDIO_TYPES[0].key);
@@ -941,14 +975,24 @@ export function CardioScreen({
               {CARDIO_TYPES.find((t) => t.key === logged.type)?.label ?? "Cardio"} ·{" "}
               {logged.intensity.toLowerCase()} intensity · week target hit
             </p>
-            <button
-              type="button"
-              onClick={onBack}
-              className="mt-1 rounded-xl px-5 py-2.5 text-[14px] font-bold"
-              style={{ background: COLORS.primary, color: "#1A0A02" }}
-            >
-              Back to today
-            </button>
+            <div className="mt-1 flex w-full gap-2">
+              <button
+                type="button"
+                onClick={() => onLog(null)}
+                className="flex-1 rounded-xl py-2.5 text-[13px] font-bold"
+                style={{ background: COLORS.surfaceMuted, color: COLORS.textSecondary }}
+              >
+                Log another
+              </button>
+              <button
+                type="button"
+                onClick={onBack}
+                className="flex-1 rounded-xl py-2.5 text-[13px] font-bold"
+                style={{ background: COLORS.primary, color: "#1A0A02" }}
+              >
+                Back to today
+              </button>
+            </div>
           </div>
         ) : (
           <>

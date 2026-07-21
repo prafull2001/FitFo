@@ -251,9 +251,11 @@ export type WeekPlan = {
   /** One entry per weekday: workout name or null (rest/unavailable). */
   assignments: (string | null)[];
   changed: boolean;
-  /** Why the week looks the way it does — shown to the member verbatim. */
+  /** Why the week looks the way it does. Shown to the member verbatim. */
   note: string;
   mode: "normal" | "reduced" | "back_to_back" | "travel" | "deload";
+  /** Applied to every prescribed load. 0.6 during a deload week. */
+  loadMultiplier: number;
 };
 
 /** Longest run of consecutive available days (the recovery hazard). */
@@ -309,19 +311,32 @@ export function planWeek(
   available: boolean[],
   preferredDays: number,
   deload = false,
+  /**
+   * The member's own session names, in order. Passed in so a renamed or
+   * rebuilt program still labels the week correctly — the split template is
+   * only a fallback.
+   */
+  dayNames?: string[],
 ): WeekPlan {
   const availableCount = available.filter(Boolean).length;
+  const namesFor = (fallback: PlannedDay[]) =>
+    dayNames && dayNames.length ? dayNames : fallback.map((d) => d.name);
 
   // Travel fallback: too few days to run a split — protect the base, pause the math.
   if (availableCount <= 2) {
-    const names = SPLITS.full_body_3.slice(0, Math.max(1, availableCount)).map((d) => d.name);
+    const names = namesFor(SPLITS.full_body_3).slice(0, availableCount);
+    const note =
+      availableCount === 0
+        ? "No training days marked this week. Nothing is scheduled, and this week is excluded from progression and adherence math. Mark a day open whenever you get one."
+        : `Travel week: ${availableCount === 1 ? "one full-body session" : "two full-body sessions"} to hold your base. This week is excluded from progression and adherence math, so pick the plan back up when you land.`;
     return {
       splitKey: "full_body_3",
-      splitLabel: "2-day minimalist Full Body",
+      splitLabel: availableCount === 1 ? "1-day minimalist Full Body" : "2-day minimalist Full Body",
       assignments: placeWorkouts(available, names, true),
       changed: true,
       mode: "travel",
-      note: "Travel week: two full-body sessions to hold your base. This week is excluded from progression and adherence math — pick the plan back up when you land.",
+      note,
+      loadMultiplier: 1,
     };
   }
 
@@ -337,11 +352,9 @@ export function planWeek(
 
   const splitKey = SPLIT_BY_DAYS[days];
   const template = SPLITS[splitKey];
-  const assignments = placeWorkouts(
-    available,
-    template.map((d) => d.name),
-    splitKey === "ppl_6",
-  );
+  // Never schedule more sessions than the member's program actually has.
+  const names = namesFor(template).slice(0, Math.max(1, Math.min(days, namesFor(template).length)));
+  const assignments = placeWorkouts(available, names, splitKey === "ppl_6");
 
   if (deload) {
     return {
@@ -350,18 +363,27 @@ export function planWeek(
       assignments,
       changed: true,
       mode: "deload",
-      note: "Deload week programmed: same days, 60% of your working weights, every set at RIR 3-4. Your soreness data earned this — progression resumes next week.",
+      note: "Deload week programmed: same days, 60% of your working weights, every set at RIR 3-4. Your soreness data earned this, and progression resumes next week.",
+      loadMultiplier: 0.6,
     };
   }
 
   const note =
     mode === "back_to_back"
-      ? "You have 5 days but they're back-to-back, so this week runs the 4-day upper / lower with rest built in — spacing beats squeezing."
+      ? "You have 5 days but they're back-to-back, so this week runs the 4-day upper / lower with rest built in. Spacing beats squeezing."
       : mode === "reduced"
-        ? `Fewer days this week, so you're on the ${SPLIT_LABELS[splitKey].toLowerCase()} — same lifts, reshifted across the days you have.`
-        : `${SPLIT_LABELS[splitKey]} on your available days. Drop a day and the program rebuilds around it — nothing gets skipped, it reshifts.`;
+        ? `Fewer days this week, so you're on the ${SPLIT_LABELS[splitKey].toLowerCase()}. Same lifts, reshifted across the days you have.`
+        : `${SPLIT_LABELS[splitKey]} on your available days. Drop a day and the program rebuilds around it. Nothing gets skipped, it reshifts.`;
 
-  return { splitKey, splitLabel: SPLIT_LABELS[splitKey], assignments, changed: mode !== "normal", mode, note };
+  return {
+    splitKey,
+    splitLabel: SPLIT_LABELS[splitKey],
+    assignments,
+    changed: mode !== "normal",
+    mode,
+    note,
+    loadMultiplier: 1,
+  };
 }
 
 /* ─── Progression (progression.py) ───────────────────────────────────────── */
@@ -391,21 +413,21 @@ export function nextPrescription(
       const inc = weightIncrement(exercise.name);
       return {
         action: "weight_up_reset",
-        note: `Both sets hit ${target} at the top of the range — next session goes up ${inc} lb and resets to ${exercise.repLo} reps.`,
+        note: `Every set hit ${target} at the top of the range, so next session goes up ${inc} lb and resets to ${exercise.repLo} reps.`,
       };
     }
     return {
       action: "rep_up",
-      note: `Both sets hit ${target} — next session targets ${target + 1} reps at the same weight.`,
+      note: `Every set hit ${target}, so next session targets ${target + 1} reps at the same weight.`,
     };
   }
   if (set1 < target && set2 < target) {
     return {
       action: "back_off",
-      note: `Both sets missed ${target}. Miss again next session and the weight backs off ~7.5% to rebuild.`,
+      note: `Missed ${target} across the board. Miss again next session and the weight backs off about 7.5% to rebuild.`,
     };
   }
-  return { action: "hold", note: `One set missed ${target} — weight and target hold steady.` };
+  return { action: "hold", note: `One set missed ${target}, so weight and target hold steady.` };
 }
 
 /* ─── Nutrition targets (nutrition.py build_targets) ─────────────────────── */
@@ -481,47 +503,54 @@ export function checkinReactions(input: CheckinInput, goal: string): string[] {
 
   if (input.pain) {
     notes.push(
-      `${input.pain[0].toUpperCase()}${input.pain.slice(1)} pain flagged — tonight swaps the exercises loading it for joint-friendly variants. No deload needed for a joint issue.`,
+      `${input.pain[0].toUpperCase()}${input.pain.slice(1)} pain flagged. Tonight swaps the exercises loading it for joint-friendly variants. No deload needed for a joint issue.`,
     );
   }
   if (highStress && input.soreness < 7) {
     notes.push(
-      "Stress is high but muscles are fine — life-stress mode: volume holds, intensity drops 10%, and calories don't move. Water retention from stress can mask fat loss, so the scale gets extra patience this week.",
+      "Stress is high but muscles are fine, so you're in life-stress mode: volume holds, intensity drops 10%, and calories don't move. Water retention from stress can mask fat loss, so the scale gets extra patience this week.",
     );
   } else if (input.soreness >= 8 && input.sleepHours < 6 && input.energy <= 3) {
     notes.push(
-      "Soreness 8+, short sleep and low energy together — tonight's update pushes your next session back a day.",
+      "Soreness 8+, short sleep and low energy together. Tonight's update pushes your next session back a day.",
     );
   } else if (input.soreness >= 7) {
     notes.push(
       `Muscle soreness ${input.soreness}/10 logged. Three high-soreness days in a rolling five plus a stall programs a 60% deload week.`,
     );
   } else if (!input.pain) {
-    notes.push("Recovery looks fine — progression runs as planned tonight.");
+    notes.push("Recovery looks fine, so progression runs as planned tonight.");
   }
 
   if (input.hunger === "high") {
     notes.push(
       goal === "lose_fat"
         ? "High hunger while on track rotates in a satiety tip instead of cutting further."
-        : "High hunger noted — satiety tips rotate in tonight.",
+        : "High hunger noted, so satiety tips rotate in tonight.",
     );
   } else if (input.hunger === "low" && goal === "lose_fat") {
     notes.push(
-      "Low hunger on a cut gets watched: if the scale stalls while intake sits near your floor, calories hold or go UP — the engine never cuts below your BMR.",
+      "Low hunger on a cut gets watched: if the scale stalls while intake sits near your floor, calories hold or go up. The engine never cuts below your BMR.",
     );
   }
 
   notes.push(
-    "Calories move ±125 at most once per 7 days, off your smoothed weight trend — one weigh-in never changes your plan.",
+    "Calories move ±125 at most once per 7 days, off your smoothed weight trend. One weigh-in never changes your plan.",
   );
   return notes.slice(0, 3);
 }
 
 /* ─── Quiz (forms.py INTAKE_QUIZ, demo cut) ──────────────────────────────── */
 
+export type Dietary = {
+  patterns: string[];
+  allergens: string[];
+  dislikes: string[];
+};
+
 export type QuizAnswers = {
   program: "jacob" | "nuno" | "custom";
+  dietary?: Dietary;
   // custom-only training answers
   equipment?: "full_gym" | "home_gym";
   daysPerWeek?: number;
@@ -543,6 +572,8 @@ export type DemoConfig = {
   preferredDays: number;
   targets: NutritionTargets;
   goal: string;
+  /** Food rules from the quiz, applied to the meal plan. */
+  dietary: Dietary;
   /**
    * Custom builds go to the coaches first: the plan lands in the app once
    * they've reviewed it (about an hour). Jacob's and Nuno's programs are
@@ -598,6 +629,7 @@ export function resolveQuiz(answers: QuizAnswers): DemoConfig {
     preferredDays,
     targets,
     goal: answers.goal,
+    dietary: answers.dietary ?? { patterns: [], allergens: [], dislikes: [] },
     pending,
     readyAt: pending ? Date.now() + CUSTOM_BUILD_MINUTES * 60_000 : null,
   };
@@ -610,6 +642,7 @@ export const DEFAULT_CONFIG: DemoConfig = {
   preferredDays: 4,
   targets: { kcal: 2600, p: 190, c: 280, f: 72, weeklyPct: -0.5 },
   goal: "lose_fat",
+  dietary: { patterns: [], allergens: [], dislikes: [] },
   pending: false,
   readyAt: null,
 };
