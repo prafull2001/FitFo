@@ -251,31 +251,117 @@ export type WeekPlan = {
   /** One entry per weekday: workout name or null (rest/unavailable). */
   assignments: (string | null)[];
   changed: boolean;
+  /** Why the week looks the way it does — shown to the member verbatim. */
+  note: string;
+  mode: "normal" | "reduced" | "back_to_back" | "travel" | "deload";
 };
 
-/**
- * The "gone for the weekend" logic: count the days the member actually has,
- * clamp into the engine's 3–6 day split table, and reshift that split's
- * workouts (same exercises, same order) onto the available days.
- */
-export function planWeek(available: boolean[], preferredDays: number): WeekPlan {
-  const availableCount = available.filter(Boolean).length;
-  const days = Math.max(3, Math.min(6, Math.min(availableCount, preferredDays)));
-  const splitKey = SPLIT_BY_DAYS[days];
-  const template = SPLITS[splitKey];
+/** Longest run of consecutive available days (the recovery hazard). */
+function longestRun(available: boolean[]): number {
+  let best = 0;
+  let run = 0;
+  for (const day of available) {
+    run = day ? run + 1 : 0;
+    best = Math.max(best, run);
+  }
+  return best;
+}
 
+/**
+ * Place `count` workouts on available days without ever stacking 3 training
+ * days in a row (unless the split is built for it) — a rest day is inserted
+ * after two consecutive sessions when there's room to spare.
+ */
+function placeWorkouts(
+  available: boolean[],
+  names: string[],
+  allowLongRuns: boolean,
+): (string | null)[] {
   const assignments: (string | null)[] = WEEKDAYS.map(() => null);
   let next = 0;
-  for (let i = 0; i < WEEKDAYS.length && next < template.length; i++) {
-    if (available[i]) assignments[i] = template[next++].name;
+  let run = 0;
+  for (let i = 0; i < WEEKDAYS.length && next < names.length; i++) {
+    if (!available[i]) {
+      run = 0;
+      continue;
+    }
+    const remainingSlots = available.slice(i + 1).filter(Boolean).length;
+    const remainingWork = names.length - next;
+    // Skip (insert rest) only when the rest still fits every workout in.
+    if (!allowLongRuns && run >= 2 && remainingSlots >= remainingWork) {
+      run = 0;
+      continue;
+    }
+    assignments[i] = names[next++];
+    run += 1;
+  }
+  return assignments;
+}
+
+/**
+ * Week planner v2 — availability plus recovery science, not just day counting:
+ *  - deload flag overrides everything: same split, 60% loads, no remap
+ *  - <=2 days: minimalist full-body maintenance week (excluded from stall math)
+ *  - 5 days all back-to-back: downgrade to 4-day upper/lower with rest inserted
+ *  - never 3+ consecutive hard days unless the member runs the 6-day split
+ */
+export function planWeek(
+  available: boolean[],
+  preferredDays: number,
+  deload = false,
+): WeekPlan {
+  const availableCount = available.filter(Boolean).length;
+
+  // Travel fallback: too few days to run a split — protect the base, pause the math.
+  if (availableCount <= 2) {
+    const names = SPLITS.full_body_3.slice(0, Math.max(1, availableCount)).map((d) => d.name);
+    return {
+      splitKey: "full_body_3",
+      splitLabel: "2-day minimalist Full Body",
+      assignments: placeWorkouts(available, names, true),
+      changed: true,
+      mode: "travel",
+      note: "Travel week: two full-body sessions to hold your base. This week is excluded from progression and adherence math — pick the plan back up when you land.",
+    };
   }
 
-  return {
-    splitKey,
-    splitLabel: SPLIT_LABELS[splitKey],
-    assignments,
-    changed: days !== preferredDays,
-  };
+  let days = Math.max(3, Math.min(6, Math.min(availableCount, preferredDays)));
+  let mode: WeekPlan["mode"] = days !== preferredDays ? "reduced" : "normal";
+
+  // Back-to-back downgrade: 5 crammed consecutive days recover worse than 4
+  // spaced ones — the fatigue would trigger a fake deload two weeks from now.
+  if (days === 5 && longestRun(available) >= 4) {
+    days = 4;
+    mode = "back_to_back";
+  }
+
+  const splitKey = SPLIT_BY_DAYS[days];
+  const template = SPLITS[splitKey];
+  const assignments = placeWorkouts(
+    available,
+    template.map((d) => d.name),
+    splitKey === "ppl_6",
+  );
+
+  if (deload) {
+    return {
+      splitKey,
+      splitLabel: `${SPLIT_LABELS[splitKey]} · deload`,
+      assignments,
+      changed: true,
+      mode: "deload",
+      note: "Deload week programmed: same days, 60% of your working weights, every set at RIR 3-4. Your soreness data earned this — progression resumes next week.",
+    };
+  }
+
+  const note =
+    mode === "back_to_back"
+      ? "You have 5 days but they're back-to-back, so this week runs the 4-day upper / lower with rest built in — spacing beats squeezing."
+      : mode === "reduced"
+        ? `Fewer days this week, so you're on the ${SPLIT_LABELS[splitKey].toLowerCase()} — same lifts, reshifted across the days you have.`
+        : `${SPLIT_LABELS[splitKey]} on your available days. Drop a day and the program rebuilds around it — nothing gets skipped, it reshifts.`;
+
+  return { splitKey, splitLabel: SPLIT_LABELS[splitKey], assignments, changed: mode !== "normal", mode, note };
 }
 
 /* ─── Progression (progression.py) ───────────────────────────────────────── */
@@ -368,42 +454,66 @@ export function buildTargets(input: {
 
 /* ─── Check-in reaction (engine.py rules, single-day demo cut) ───────────── */
 
+export type StressLevel = "calm" | "normal" | "high" | "maxed";
+export type HungerLevel = "low" | "ok" | "high";
+
 export type CheckinInput = {
-  soreness: number; // 0-10
+  soreness: number; // 0-10 muscle soreness (not joint pain)
   sleepHours: number;
   energy: number; // 0-10
-  hunger: number; // 0-10
+  stress: StressLevel;
+  hunger: HungerLevel;
+  /** null = no pain; else "knee" | "low back" | "shoulder" | ... */
+  pain: string | null;
   weightLb: number | null;
-  workoutQuality: number; // 0-10 (collected; feeds coach review)
 };
 
 /**
- * What tonight's autopilot pass would say about this check-in. Mirrors the
- * engine's priority order and thresholds (SORENESS 7/8, sleep < 6h, energy
- * <= 3, hunger >= 7, one calorie move per 7 days).
+ * What tonight's autopilot pass would say about this check-in. Engine v2
+ * priority order: pain swap > life-stress mode > acute rest > deload watch >
+ * hunger > calorie guardrails. Stress separates "life is heavy" from
+ * "training is heavy" so a stressed member never gets a calorie cut, and pain
+ * routes to an exercise swap instead of a full deload.
  */
 export function checkinReactions(input: CheckinInput, goal: string): string[] {
   const notes: string[] = [];
-  if (input.soreness >= 8 && input.sleepHours < 6 && input.energy <= 3) {
+  const highStress = input.stress === "high" || input.stress === "maxed";
+
+  if (input.pain) {
+    notes.push(
+      `${input.pain[0].toUpperCase()}${input.pain.slice(1)} pain flagged — tonight swaps the exercises loading it for joint-friendly variants. No deload needed for a joint issue.`,
+    );
+  }
+  if (highStress && input.soreness < 7) {
+    notes.push(
+      "Stress is high but muscles are fine — life-stress mode: volume holds, intensity drops 10%, and calories don't move. Water retention from stress can mask fat loss, so the scale gets extra patience this week.",
+    );
+  } else if (input.soreness >= 8 && input.sleepHours < 6 && input.energy <= 3) {
     notes.push(
       "Soreness 8+, short sleep and low energy together — tonight's update pushes your next session back a day.",
     );
   } else if (input.soreness >= 7) {
     notes.push(
-      `Soreness ${input.soreness}/10 logged. Three high-soreness days in a rolling five plus a stall triggers a 60% deload week.`,
+      `Muscle soreness ${input.soreness}/10 logged. Three high-soreness days in a rolling five plus a stall programs a 60% deload week.`,
     );
-  } else {
+  } else if (!input.pain) {
     notes.push("Recovery looks fine — progression runs as planned tonight.");
   }
-  if (input.hunger >= 7) {
+
+  if (input.hunger === "high") {
     notes.push(
       goal === "lose_fat"
-        ? "Hunger 7+ while on track rotates in a satiety tip instead of cutting further."
-        : "Hunger 7+ noted — satiety tips rotate in tonight.",
+        ? "High hunger while on track rotates in a satiety tip instead of cutting further."
+        : "High hunger noted — satiety tips rotate in tonight.",
+    );
+  } else if (input.hunger === "low" && goal === "lose_fat") {
+    notes.push(
+      "Low hunger on a cut gets watched: if the scale stalls while intake sits near your floor, calories hold or go UP — the engine never cuts below your BMR.",
     );
   }
+
   notes.push(
-    "Calories only move ±125 once per 7 days, off your 14-day weight trend — one weigh-in never changes your plan.",
+    "Calories move ±125 at most once per 7 days, off your smoothed weight trend — one weigh-in never changes your plan.",
   );
   return notes.slice(0, 3);
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { Check } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight } from "lucide-react";
 import { useState } from "react";
 
 import {
@@ -100,16 +100,29 @@ export function QuizFlow({ onDone }: { onDone: (config: DemoConfig) => void }) {
 
   return (
     <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 pb-6 pt-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-      {/* Progress */}
+      {/* Progress + back */}
       <div className="flex items-center justify-between">
-        <div className="flex gap-1.5">
-          {stepOrder.map((s, i) => (
-            <span
-              key={s}
-              className="h-1.5 w-6 rounded-full"
-              style={{ background: i <= stepIndex ? COLORS.primary : COLORS.track }}
-            />
-          ))}
+        <div className="flex items-center gap-2.5">
+          {stepIndex > 0 && step !== "result" ? (
+            <button
+              type="button"
+              onClick={() => setStep(stepOrder[stepIndex - 1])}
+              aria-label="Back"
+              className="flex h-9 w-9 items-center justify-center rounded-full transition-opacity active:opacity-80"
+              style={{ background: COLORS.surfaceStrong }}
+            >
+              <ChevronLeft size={18} style={{ color: COLORS.textSecondary }} />
+            </button>
+          ) : null}
+          <div className="flex gap-1.5">
+            {stepOrder.map((s, i) => (
+              <span
+                key={s}
+                className="h-1.5 w-6 rounded-full"
+                style={{ background: i <= stepIndex ? COLORS.primary : COLORS.track }}
+              />
+            ))}
+          </div>
         </div>
         {step === "program" ? (
           <button
@@ -170,6 +183,7 @@ export function QuizFlow({ onDone }: { onDone: (config: DemoConfig) => void }) {
                   {option.sub}
                 </span>
               </span>
+              <ChevronRight size={18} style={{ color: COLORS.textMuted }} className="shrink-0" />
             </button>
           ))}
         </>

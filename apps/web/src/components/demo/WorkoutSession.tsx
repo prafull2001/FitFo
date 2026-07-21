@@ -326,9 +326,23 @@ export function WorkoutSession({
     const nextExercise = nextCursor ? exercises[nextCursor.ei] : null;
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-5 px-6">
-        <p className="text-[13px] font-bold" style={{ color: COLORS.success }}>
-          Set logged ✓
+        <p
+          className="flex items-center gap-1.5 text-[13px] font-bold"
+          style={{ color: COLORS.success }}
+        >
+          <Check size={14} strokeWidth={3} /> Set logged
         </p>
+
+        {nextExercise ? (
+          <div className="text-center">
+            <p className="text-[10px] font-bold uppercase tracking-[1.2px]" style={{ color: COLORS.textMuted }}>
+              Up next
+            </p>
+            <p className="text-[15px] font-bold" style={{ color: COLORS.textPrimary }}>
+              {nextExercise.name}
+            </p>
+          </div>
+        ) : null}
         <ProgressRing
           progress={rest.total > 0 ? rest.left / rest.total : 0}
           color={COLORS.primary}
@@ -378,17 +392,6 @@ export function WorkoutSession({
             </span>
             {rest.note}
           </p>
-        ) : null}
-
-        {nextExercise ? (
-          <div className="text-center">
-            <p className="text-[10px] font-bold uppercase tracking-[1.2px]" style={{ color: COLORS.textMuted }}>
-              Up next
-            </p>
-            <p className="text-[15px] font-bold" style={{ color: COLORS.textPrimary }}>
-              {nextExercise.name}
-            </p>
-          </div>
         ) : null}
 
         <button
@@ -497,12 +500,6 @@ export function WorkoutSession({
             </span>
           </div>
 
-          {exercise.last ? (
-            <p className="text-[11px] font-bold" style={{ color: COLORS.textMuted }}>
-              LAST · {exercise.last.weight} lb × {exercise.last.reps}
-            </p>
-          ) : null}
-
           <div className="flex gap-2">
             <BigInput
               label="WEIGHT"
@@ -545,9 +542,8 @@ export function WorkoutSession({
             </div>
           </div>
 
-          <p className="text-[11px] font-medium leading-[15px]" style={{ color: COLORS.textMuted }}>
-            Rep range {exercise.repLo}–{exercise.repHi}. Hit {set.target} on both sets and the
-            target climbs; top out the range and the weight goes up.
+          <p className="text-[10px] font-medium" style={{ color: COLORS.textMuted }}>
+            Range {exercise.repLo}–{exercise.repHi} · hit {set.target} on both sets to progress
           </p>
         </div>
       </div>
@@ -621,7 +617,7 @@ function BigInput({
         style={{ color: COLORS.textPrimary }}
       />
       {last ? (
-        <span className="text-[10px] font-bold" style={{ color: "#524B45" }}>
+        <span className="text-[10px] font-bold" style={{ color: COLORS.textMuted }}>
           LAST {last}
         </span>
       ) : null}

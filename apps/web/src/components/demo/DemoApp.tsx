@@ -50,10 +50,11 @@ import { CardioScreen, CheckinScreen, NutritionScreen } from "./SectionScreens";
 type Tab = "home" | "community" | "profile";
 type Detail = "workout" | "checkin" | "nutrition" | "cardio";
 
-const TABS: { key: Tab; label: string; Icon: typeof House; accent: string }[] = [
-  { key: "home", label: "Home", Icon: House, accent: "#FF6F22" },
-  { key: "community", label: "Community", Icon: Users, accent: "#5B8CFF" },
-  { key: "profile", label: "Profile", Icon: CircleUserRound, accent: "#3DDC97" },
+// One flat accent everywhere — per-tab accent colors read as template output.
+const TABS: { key: Tab; label: string; Icon: typeof House }[] = [
+  { key: "home", label: "Home", Icon: House },
+  { key: "community", label: "Community", Icon: Users },
+  { key: "profile", label: "Profile", Icon: CircleUserRound },
 ];
 
 function greetingForNow(): string {
@@ -79,6 +80,9 @@ export function DemoApp() {
   // Checklist progress for the session.
   const [workoutDone, setWorkoutDone] = useState(false);
   const [checkinDone, setCheckinDone] = useState(false);
+  // High-soreness check-ins flag a deload; the planner then programs the
+  // deload week instead of reshuffling days (engine rule R4).
+  const [deloadFlagged, setDeloadFlagged] = useState(false);
   const [slots, setSlots] = useState<SlotState[]>(SLOT_KEYS.map(() => ({ idx: 0, logged: false })));
   const [custom, setCustom] = useState<CustomFood[]>([]);
   const [cardio, setCardio] = useState<LoggedCardio | null>(null);
@@ -102,8 +106,8 @@ export function DemoApp() {
   const goHome = useCallback(() => setDetail(null), []);
 
   const week = useMemo(
-    () => (config ? planWeek(available, config.preferredDays) : null),
-    [available, config],
+    () => (config ? planWeek(available, config.preferredDays, deloadFlagged) : null),
+    [available, config, deloadFlagged],
   );
 
   // Today's session: the workout assigned to today's weekday, else the next
@@ -195,7 +199,10 @@ export function DemoApp() {
           weeklyDueLabel={weeklyDueLabel}
           goal={config.goal}
           submitted={checkinDone}
-          onSubmit={() => setCheckinDone(true)}
+          onSubmit={(input) => {
+            setCheckinDone(true);
+            if (input.soreness >= 7 && !input.pain) setDeloadFlagged(true);
+          }}
           onBack={goHome}
         />
       </Scroll>
@@ -406,7 +413,7 @@ function HomeScreen({
         : "Daily · 30 seconds, this drives your plan",
       done: checkinDone,
       Icon: CheckCheck,
-      accent: COLORS.success,
+      accent: COLORS.primary,
     },
     {
       key: "nutrition",
@@ -414,7 +421,7 @@ function HomeScreen({
       subtitle: `${consumedKcal.toLocaleString()} / ${config.targets.kcal.toLocaleString()} cal logged`,
       done: nutritionDone,
       Icon: Flame,
-      accent: "#FF4D6A",
+      accent: COLORS.primary,
     },
     {
       key: "cardio",
@@ -424,7 +431,7 @@ function HomeScreen({
         : "Zone 2 · 30 min target",
       done: cardio != null,
       Icon: HeartPulse,
-      accent: "#5B8CFF",
+      accent: COLORS.primary,
     },
   ];
 
@@ -517,8 +524,11 @@ function HomeScreen({
           <h2 className="text-[15px] font-bold" style={{ color: COLORS.textPrimary }}>
             Your week
           </h2>
-          <span className="text-[11px] font-bold" style={{ color: COLORS.textMuted }}>
-            tap a day you can&apos;t train
+          <span
+            className="text-[10px] font-bold uppercase tracking-[1px]"
+            style={{ color: COLORS.textMuted }}
+          >
+            Tap days you can&apos;t train
           </span>
         </div>
 
@@ -532,7 +542,7 @@ function HomeScreen({
                 key={label}
                 type="button"
                 onClick={() => onToggleDay(i)}
-                className="flex flex-col items-center gap-1 rounded-xl px-0.5 py-2 transition-colors"
+                className="flex flex-col items-center gap-1 rounded-xl px-0.5 py-2.5 transition-colors"
                 style={{
                   background: !on
                     ? "rgba(255,255,255,0.03)"
@@ -546,13 +556,13 @@ function HomeScreen({
                 }}
               >
                 <span
-                  className="text-[9px] font-black uppercase"
+                  className="text-[10px] font-black uppercase"
                   style={{ color: isToday ? COLORS.primaryBright : COLORS.textMuted }}
                 >
                   {label[0]}
                 </span>
                 <span
-                  className="text-[8px] font-bold leading-[10px] text-center"
+                  className="text-[9px] font-bold leading-[11px] text-center"
                   style={{ color: on && assignment ? COLORS.textSecondary : COLORS.textMuted }}
                 >
                   {!on ? "Away" : assignment ? assignment.split(" ")[0] : "Rest"}
@@ -564,28 +574,35 @@ function HomeScreen({
 
         <p className="text-[11px] font-medium leading-[15px]" style={{ color: COLORS.textMuted }}>
           {week.changed ? (
-            <>
-              <span className="font-bold" style={{ color: COLORS.primaryBright }}>
-                Plan adjusted:
-              </span>{" "}
-              fewer days this week, so you&apos;re on the {week.splitLabel.toLowerCase()} — same
-              lifts, reshifted across the days you have.
-            </>
-          ) : (
-            <>
-              {week.splitLabel} on your available days. Drop a day and the program rebuilds
-              around it — nothing gets skipped, it reshifts.
-            </>
-          )}
+            <span className="font-bold" style={{ color: COLORS.primaryBright }}>
+              {week.mode === "deload"
+                ? "Deload programmed: "
+                : week.mode === "travel"
+                  ? "Travel week: "
+                  : "Plan adjusted: "}
+            </span>
+          ) : null}
+          {week.note}
         </p>
       </div>
 
       {doneCount === rows.length ? (
         <div
-          className="rounded-xl px-3 py-2.5 text-center text-[12px] font-bold"
-          style={{ background: COLORS.successSoft, color: COLORS.success }}
+          className="flex flex-col items-center gap-2 rounded-2xl px-4 py-5 text-center"
+          style={{ background: COLORS.successSoft, border: "1px solid rgba(49,196,141,0.35)" }}
         >
-          Day complete. Go post it in the Wins chat.
+          <span
+            className="flex h-11 w-11 items-center justify-center rounded-full"
+            style={{ background: COLORS.success }}
+          >
+            <Check size={24} strokeWidth={3} style={{ color: "#08130E" }} />
+          </span>
+          <p className="text-[15px] font-bold" style={{ color: COLORS.textPrimary }}>
+            Day complete
+          </p>
+          <p className="text-[12px] font-medium" style={{ color: COLORS.textSecondary }}>
+            Go post it in the Wins chat.
+          </p>
         </div>
       ) : null}
     </div>
@@ -643,7 +660,7 @@ function BottomNav({ tab, onChange }: { tab: Tab; onChange: (next: Tab) => void 
       className="flex shrink-0 items-start px-2 pb-3 pt-1.5"
       style={{ background: "rgba(12,12,12,0.98)", borderTop: "1px solid rgba(255,255,255,0.08)" }}
     >
-      {TABS.map(({ key, label, Icon, accent }) => {
+      {TABS.map(({ key, label, Icon }) => {
         const active = key === tab;
         return (
           <button
@@ -657,17 +674,17 @@ function BottomNav({ tab, onChange }: { tab: Tab; onChange: (next: Tab) => void 
           >
             <span
               className="flex h-9 w-12 items-center justify-center rounded-xl transition-colors"
-              style={{ background: active ? `${accent}22` : "transparent" }}
+              style={{ background: active ? "rgba(255,111,34,0.14)" : "transparent" }}
             >
               <Icon
                 size={22}
-                style={{ color: active ? accent : "rgba(255,255,255,0.34)" }}
+                style={{ color: active ? COLORS.primary : "rgba(255,255,255,0.34)" }}
                 strokeWidth={active ? 2.25 : 2}
               />
             </span>
             <span
               className="text-[10px] font-bold"
-              style={{ color: active ? accent : "rgba(255,255,255,0.34)" }}
+              style={{ color: active ? COLORS.primary : "rgba(255,255,255,0.34)" }}
             >
               {label}
             </span>

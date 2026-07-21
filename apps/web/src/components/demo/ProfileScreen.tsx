@@ -42,11 +42,12 @@ export function ProfileScreen({
   const doneToday = (kind: DemoHistoryEntry["kind"]) =>
     todayEntries.some((entry) => entry.kind === kind);
 
+  // Values stay ink-colored; only deltas get color (the Whoop register).
   const stats = [
-    { label: "Workouts", value: `${4 + (doneToday("workout") ? 1 : 0)} / 5`, accent: COLORS.primary },
-    { label: "Check-ins", value: `${6 + (doneToday("checkin") ? 1 : 0)} / 7`, accent: COLORS.success },
-    { label: "Nutrition", value: `${weekly?.nutrition_adherence_pct ?? 82}%`, accent: "#FF4D6A" },
-    { label: "Cardio", value: `${2 + (doneToday("cardio") ? 1 : 0)} / 3`, accent: "#5B8CFF" },
+    { label: "Workouts", value: `${4 + (doneToday("workout") ? 1 : 0)} / 5` },
+    { label: "Check-ins", value: `${6 + (doneToday("checkin") ? 1 : 0)} / 7` },
+    { label: "Nutrition", value: `${weekly?.nutrition_adherence_pct ?? 82}%` },
+    { label: "Cardio", value: `${2 + (doneToday("cardio") ? 1 : 0)} / 3` },
   ];
 
   const weights = DEMO_CHECKIN_SERIES.map((p) => p.weight);
@@ -123,7 +124,7 @@ export function ProfileScreen({
               className="flex flex-col items-center gap-1 rounded-xl px-1 py-2.5"
               style={{ background: COLORS.surfaceMuted }}
             >
-              <span className="text-[15px] font-black" style={{ color: stat.accent }}>
+              <span className="text-[15px] font-black" style={{ color: COLORS.textPrimary }}>
                 {stat.value}
               </span>
               <span className="text-[10px] font-bold" style={{ color: COLORS.textMuted }}>
@@ -197,7 +198,7 @@ function CheckinTrends() {
     {
       label: "Mood",
       unit: "/10",
-      color: "#3DDC97",
+      color: COLORS.primary,
       values: series.map((p) => p.mood),
       fmt: (v: number) => String(Math.round(v)),
       betterDown: false,
@@ -205,7 +206,7 @@ function CheckinTrends() {
     {
       label: "Satiation (hunger)",
       unit: "/10",
-      color: "#FBBF24",
+      color: COLORS.primary,
       values: series.map((p) => p.hunger),
       fmt: (v: number) => String(Math.round(v)),
       betterDown: true,
@@ -213,7 +214,7 @@ function CheckinTrends() {
     {
       label: "Workout quality",
       unit: "/10",
-      color: "#5B8CFF",
+      color: COLORS.primary,
       values: series.map((p) => p.quality),
       fmt: (v: number) => String(Math.round(v)),
       betterDown: false,
@@ -221,7 +222,7 @@ function CheckinTrends() {
     {
       label: "Sleep",
       unit: "h",
-      color: "#C084FC",
+      color: COLORS.primary,
       values: series.map((p) => p.sleep),
       fmt: (v: number) => v.toFixed(1).replace(/\.0$/, ""),
       betterDown: false,
@@ -324,7 +325,7 @@ function MetricMark({ hit, text }: { hit: boolean; text: string }) {
 
 function HistoryRow({ entry }: { entry: DemoHistoryEntry }) {
   const Icon = entry.kind === "cardio" ? HeartPulse : Dumbbell;
-  const accent = entry.kind === "cardio" ? "#5B8CFF" : COLORS.primary;
+  const accent = COLORS.primary;
   return (
     <div
       className="flex items-center gap-3 rounded-[14px] p-3"

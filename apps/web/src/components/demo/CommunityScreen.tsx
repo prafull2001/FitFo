@@ -135,7 +135,7 @@ export function CommunityScreen() {
 
         <div
           ref={scrollRef}
-          className="flex h-[300px] flex-col gap-3 overflow-y-auto px-3.5 py-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="flex h-[360px] flex-col gap-3 overflow-y-auto px-3.5 py-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           {messages[channel].map((message) => (
             <MessageBubble
@@ -181,13 +181,10 @@ export function CommunityScreen() {
         </div>
       </div>
 
-      {/* Challenge + giveaway */}
+      {/* Challenge + giveaway — neutral body so the orange accents can point. */}
       <div
         className="flex flex-col gap-3 rounded-2xl p-4"
-        style={{
-          background: "rgba(255,111,34,0.10)",
-          border: "1px solid rgba(255,111,34,0.38)",
-        }}
+        style={{ background: COLORS.surface, border: `1px solid ${COLORS.borderSoft}` }}
       >
         <div className="flex items-center gap-2.5">
           <span

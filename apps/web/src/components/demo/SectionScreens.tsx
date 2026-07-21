@@ -14,7 +14,12 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 
-import { checkinReactions } from "@/lib/demoProgram";
+import {
+  checkinReactions,
+  type CheckinInput,
+  type HungerLevel,
+  type StressLevel,
+} from "@/lib/demoProgram";
 import {
   MEAL_DB,
   SLOT_KEYS,
@@ -32,12 +37,25 @@ import { ProgressRing, ScreenHeader } from "./demoShared";
 
 const SLEEP_CHOICES = ["<6h", "6h", "7h", "8h", "9h+"];
 const SLEEP_HOURS: Record<string, number> = { "<6h": 5.5, "6h": 6, "7h": 7, "8h": 8, "9h+": 9 };
+const STRESS_CHOICES: { key: StressLevel; label: string }[] = [
+  { key: "calm", label: "Calm" },
+  { key: "normal", label: "Normal" },
+  { key: "high", label: "High" },
+  { key: "maxed", label: "Maxed" },
+];
+const HUNGER_CHOICES: { key: HungerLevel; label: string }[] = [
+  { key: "low", label: "Low" },
+  { key: "ok", label: "OK" },
+  { key: "high", label: "High" },
+];
+const PAIN_SPOTS = ["knee", "low back", "shoulder", "elbow", "hip"];
 
 /**
- * Daily/weekly check-in. The daily fields are exactly what the overnight
- * adjustment engine consumes (DAILY_FORM): morning weight, sleep, and 0–10
- * soreness / energy / hunger / workout quality. Submitting shows what
- * tonight's pass will do with the numbers.
+ * Daily/weekly check-in, v2 after the coaching simulation: ~20 seconds, and
+ * every field earns its place. Stress separates life-load from training-load,
+ * hunger collapses to three chips (the engine only cares about the extremes),
+ * pain is a flag that costs nothing when you're fine, and workout quality is
+ * gone — the tracker's set data already says how the session went.
  */
 export function CheckinScreen({
   weeklyDueLabel,
@@ -49,7 +67,7 @@ export function CheckinScreen({
   weeklyDueLabel: string;
   goal: string;
   submitted: boolean;
-  onSubmit: () => void;
+  onSubmit: (input: CheckinInput) => void;
   onBack: () => void;
 }) {
   const [mode, setMode] = useState<"daily" | "weekly">("daily");
@@ -57,26 +75,25 @@ export function CheckinScreen({
   const [sleep, setSleep] = useState<string | null>("7h");
   const [soreness, setSoreness] = useState(3);
   const [energy, setEnergy] = useState(6);
-  const [hunger, setHunger] = useState(4);
-  const [quality, setQuality] = useState(7);
+  const [stress, setStress] = useState<StressLevel>("normal");
+  const [hunger, setHunger] = useState<HungerLevel>("ok");
+  const [pain, setPain] = useState<string | null>(null);
+  const [painOpen, setPainOpen] = useState(false);
   const [note, setNote] = useState("");
   const [reactions, setReactions] = useState<string[] | null>(null);
 
   const submit = () => {
-    setReactions(
-      checkinReactions(
-        {
-          soreness,
-          sleepHours: SLEEP_HOURS[sleep ?? "7h"] ?? 7,
-          energy,
-          hunger,
-          weightLb: weight ? parseFloat(weight) : null,
-          workoutQuality: quality,
-        },
-        goal,
-      ),
-    );
-    onSubmit();
+    const input: CheckinInput = {
+      soreness,
+      sleepHours: SLEEP_HOURS[sleep ?? "7h"] ?? 7,
+      energy,
+      stress,
+      hunger,
+      pain,
+      weightLb: weight ? parseFloat(weight) : null,
+    };
+    setReactions(checkinReactions(input, goal));
+    onSubmit(input);
   };
 
   if (submitted) {
@@ -210,8 +227,88 @@ export function CheckinScreen({
 
             <Scale label="Muscle soreness" hint="7+ flags deload watch" value={soreness} onChange={setSoreness} />
             <Scale label="Energy" hint="3 or under flags fatigue" value={energy} onChange={setEnergy} />
-            <Scale label="Hunger" hint="7+ rotates satiety help" value={hunger} onChange={setHunger} />
-            <Scale label="Workout quality" hint="how today's session felt" value={quality} onChange={setQuality} />
+
+            <FieldCard label="Stress today">
+              <div className="flex gap-2">
+                {STRESS_CHOICES.map(({ key, label }) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setStress(key)}
+                    className="flex-1 rounded-xl py-2.5 text-[12px] font-bold transition-colors"
+                    style={{
+                      background: stress === key ? "rgba(255,111,34,0.16)" : COLORS.surfaceMuted,
+                      border: `1px solid ${stress === key ? "rgba(255,111,34,0.5)" : COLORS.borderSoft}`,
+                      color: stress === key ? COLORS.primaryBright : COLORS.textSecondary,
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <span className="text-[11px] font-medium" style={{ color: COLORS.textMuted }}>
+                high stress routes to recovery mode, never a calorie cut
+              </span>
+            </FieldCard>
+
+            <FieldCard label="Hunger">
+              <div className="flex gap-2">
+                {HUNGER_CHOICES.map(({ key, label }) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setHunger(key)}
+                    className="flex-1 rounded-xl py-2.5 text-[12px] font-bold transition-colors"
+                    style={{
+                      background: hunger === key ? "rgba(255,111,34,0.16)" : COLORS.surfaceMuted,
+                      border: `1px solid ${hunger === key ? "rgba(255,111,34,0.5)" : COLORS.borderSoft}`,
+                      color: hunger === key ? COLORS.primaryBright : COLORS.textSecondary,
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </FieldCard>
+
+            <FieldCard label="Any joint pain?">
+              {!painOpen && !pain ? (
+                <button
+                  type="button"
+                  onClick={() => setPainOpen(true)}
+                  className="rounded-xl py-2.5 text-[12px] font-bold"
+                  style={{ background: COLORS.surfaceMuted, color: COLORS.textSecondary, border: `1px solid ${COLORS.borderSoft}` }}
+                >
+                  All good — tap here if something hurts
+                </button>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {PAIN_SPOTS.map((spot) => (
+                    <button
+                      key={spot}
+                      type="button"
+                      onClick={() => {
+                        setPain(pain === spot ? null : spot);
+                        if (pain === spot) setPainOpen(false);
+                      }}
+                      className="rounded-xl px-3 py-2 text-[12px] font-bold transition-colors"
+                      style={{
+                        background: pain === spot ? "rgba(255,111,34,0.16)" : COLORS.surfaceMuted,
+                        border: `1px solid ${pain === spot ? "rgba(255,111,34,0.5)" : COLORS.borderSoft}`,
+                        color: pain === spot ? COLORS.primaryBright : COLORS.textSecondary,
+                      }}
+                    >
+                      {spot}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {pain ? (
+                <span className="text-[11px] font-medium" style={{ color: COLORS.primaryBright }}>
+                  {pain} flagged — the engine swaps what loads it, no full deload
+                </span>
+              ) : null}
+            </FieldCard>
           </>
         ) : (
           <>
