@@ -882,7 +882,10 @@ def generate_job_meal_plan(job_id: str, *, coach_id: str) -> Dict[str, Any]:
     ).eq("id", job_id)
     if generation_version is not None:
         update_query = update_query.eq("updated_at", generation_version)
-    updated = update_query.select("id").execute().data or []
+    # Supabase update builders already return the affected representation.
+    # SyncFilterRequestBuilder has no .select() method; calling it here made
+    # every mobile recipe generation fail with HTTP 500 in production.
+    updated = update_query.execute().data or []
     if not updated:
         return {
             "status": "superseded",
@@ -1456,19 +1459,21 @@ def approve_plan_job(job_id: str, *, coach_id: str, now: Optional[datetime] = No
         default=3,
     )
 
+    # Recipes must ship with Send. Regenerate if missing/dirty; fail closed.
+    # Do this before calendar/program mutations so a generation failure leaves
+    # the review safely retryable instead of partially activating the plan.
+    try:
+        job = ensure_job_meal_plan_for_approve(job)
+    except Exception as exc:  # noqa: BLE001
+        _LOG.warning("meal plan required before approve failed job=%s: %s", job_id, exc)
+        raise ValueError("meal_plan_required_before_send") from exc
+
     _create_scheduled_calendar(job, snapshot, scheduled_items, sessions_per_week, total_weeks, now=current)
 
     start = _next_scheduled_dates(current.date(), _training_days(snapshot, sessions_per_week), 1)[0]
     coaching_programs.update_program(
         str(job["program_id"]), {"status": "active", "start_date": start.isoformat()}
     )
-
-    # Recipes must ship with Send. Regenerate if missing/dirty; fail closed.
-    try:
-        job = ensure_job_meal_plan_for_approve(job)
-    except Exception as exc:  # noqa: BLE001
-        _LOG.warning("meal plan required before approve failed job=%s: %s", job_id, exc)
-        raise ValueError("meal_plan_required_before_send") from exc
 
     _persist_plan_nutrition(job)
 
