@@ -477,6 +477,7 @@ function Scale({
  */
 export function NutritionScreen({
   targets,
+  mealsReady = true,
   pools = MEAL_DB,
   slots,
   custom,
@@ -486,6 +487,11 @@ export function NutritionScreen({
   onBack,
 }: {
   targets: { kcal: number; p: number; c: number; f: number };
+  /**
+   * Targets are calculated from the intake and live immediately. The meals
+   * built around them are written by hand, so they arrive a beat later.
+   */
+  mealsReady?: boolean;
   pools?: Record<MealSlotKey, DemoMeal[]>;
   slots: SlotState[];
   custom: CustomFood[];
@@ -553,18 +559,46 @@ export function NutritionScreen({
           </div>
         </div>
 
-        {/* Meal slots */}
-        {SLOT_KEYS.map((slotKey, si) => (
-          <MealSlot
-            key={slotKey}
-            slot={slotKey}
-            pool={pools[slotKey]}
-            idx={slots[si].idx}
-            logged={slots[si].logged}
-            onIdx={(i) => onSetIdx(si, i)}
-            onLogged={(v) => onSetLogged(si, v)}
-          />
-        ))}
+        {/* Meal slots — written around the targets above, so they land second. */}
+        {mealsReady ? (
+          SLOT_KEYS.map((slotKey, si) => (
+            <MealSlot
+              key={slotKey}
+              slot={slotKey}
+              pool={pools[slotKey]}
+              idx={slots[si].idx}
+              logged={slots[si].logged}
+              onIdx={(i) => onSetIdx(si, i)}
+              onLogged={(v) => onSetLogged(si, v)}
+            />
+          ))
+        ) : (
+          <div
+            className="flex flex-col gap-2 rounded-2xl p-4"
+            style={{
+              background: "rgba(255,111,34,0.10)",
+              border: "1px solid rgba(255,111,34,0.35)",
+            }}
+          >
+            <span className="flex items-center gap-2">
+              <span
+                className="h-2 w-2 shrink-0 animate-pulse rounded-full"
+                style={{ background: COLORS.primary }}
+              />
+              <span className="text-[13px] font-bold" style={{ color: COLORS.textPrimary }}>
+                Your meal plan is being written
+              </span>
+            </span>
+            <p
+              className="text-[12px] font-medium leading-[17px]"
+              style={{ color: COLORS.textSecondary }}
+            >
+              Your targets above are set and you can start logging against them now. Jacob and Nuno
+              build the meals around those numbers and the food rules you gave us, so the plan lands
+              shortly.
+            </p>
+          </div>
+        )}
 
         <CustomFoodForm onAdd={onAddCustom} />
 
@@ -589,10 +623,12 @@ export function NutritionScreen({
           </div>
         ) : null}
 
-        <p className="px-1 text-center text-[11px] font-medium" style={{ color: COLORS.textMuted }}>
-          Meals come from your plan and respect the food rules you set. Swapping keeps the slot and the
-          macros follow the meal.
-        </p>
+        {mealsReady ? (
+          <p className="px-1 text-center text-[11px] font-medium" style={{ color: COLORS.textMuted }}>
+            Meals come from your plan and respect the food rules you set. Swapping keeps the slot and
+            the macros follow the meal.
+          </p>
+        ) : null}
       </div>
     </div>
   );

@@ -2,18 +2,20 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import { SITE_LOGO_SRC } from "@/lib/siteUrls";
 
 /**
- * Walkthrough copy of the JN Coaching page (/coaching/jacob-and-nuno), with
- * the $30 community tier added alongside the 2:1 offer and a checkout that
- * hands off into the member intake.
+ * The Jacob & Nuno community landing.
  *
- * Deliberately a COPY, not a shared component: the live coaching page keeps
- * its real checkout, analytics and API calls untouched. Nothing here charges a
- * card and no analytics fire.
+ * Follows fitfo.app/jacoboestreichercoaching section for section and in the
+ * same voice, with the $30 community tier sitting alongside the 2:1 offer.
+ *
+ * Deliberately a COPY of that page rather than a shared component: the live
+ * storefront keeps its real checkout, analytics and API calls untouched. Every
+ * join button here skips billing and hands straight into the member intake.
  */
 
 const DISPLAY_FONT = "var(--font-clash), var(--font-sans), sans-serif";
@@ -49,7 +51,7 @@ const WEEK = [
   {
     day: "Check-ins",
     title: "Thirty seconds, every day",
-    body: "Log weight, sessions, and how you feel. A human on the JN desk reads what matters and answers.",
+    body: "Log weight, sessions, and how you feel. Jacob and Nuno read what matters and answer.",
   },
   {
     day: "Weekly",
@@ -145,7 +147,7 @@ const FAQS = [
   },
   {
     q: "How fast do I get my program?",
-    a: "Start on Jacob's or Nuno's standard program and it is in the app the second you finish your intake. Ask for a custom build and your coaches write it and send it over.",
+    a: "Start on Jacob's or Nuno's standard program and it is in the app the second you finish your intake. Ask for a custom build and it is written by hand and should be ready within an hour.",
   },
   {
     q: "Do I need a gym or experience?",
@@ -246,7 +248,7 @@ function CtaButton({
 }
 
 export function TourPage() {
-  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const router = useRouter();
   const [stickyVisible, setStickyVisible] = useState(false);
 
   useEffect(() => {
@@ -256,22 +258,9 @@ export function TourPage() {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  const openCheckout = useCallback(() => setCheckoutOpen(true), []);
-  const closeCheckout = useCallback(() => setCheckoutOpen(false), []);
-
-  useEffect(() => {
-    if (!checkoutOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setCheckoutOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prev;
-    };
-  }, [checkoutOpen]);
+  // Every join button goes straight into the intake. Billing is skipped for
+  // now, so joining is one tap and you land in the app as a member.
+  const joinNow = useCallback(() => router.push("/demo"), [router]);
 
   return (
     <div className="relative min-h-screen w-full bg-[#070608] text-[#f5f5f4]">
@@ -287,11 +276,12 @@ export function TourPage() {
               className="h-[26px] w-[26px] object-contain"
             />
             <span className="text-[15px] font-bold tracking-[-0.01em]">
-              <span className="text-[#ff6a2c]">JN</span> <span className="text-[#f5f5f4]">Coaching</span>
+              <span className="text-[#ff6a2c]">Jacob &amp; Nuno</span>{" "}
+              <span className="text-[#f5f5f4]">Coaching</span>
             </span>
           </span>
-          <CtaButton onClick={openCheckout} size="sm">
-            Join · $30/mo
+          <CtaButton onClick={joinNow} size="sm">
+            Join now · $30
           </CtaButton>
         </div>
       </header>
@@ -308,20 +298,21 @@ export function TourPage() {
         />
         <div className="relative mx-auto max-w-[1100px] px-5 pb-16 pt-10 sm:px-8 lg:pt-16">
           <div className="max-w-[640px]">
-            <Eyebrow>Coached by Jacob &amp; Nuno, not by an app</Eyebrow>
+            <Eyebrow>Two coaches, one plan, $30 to start</Eyebrow>
             <h1
               className="mt-4 text-[clamp(2rem,4.6vw,3.4rem)] font-bold leading-[1.08] tracking-[-0.03em]"
               style={{ fontFamily: DISPLAY_FONT }}
             >
-              Two coaches on your plan every week,{" "}
-              <em className="not-italic text-[#ff6a2c]">from $30</em> a month.
+              Jacob &amp; Nuno on your plan,{" "}
+              <em className="not-italic text-[#ff6a2c]">for $30 to start</em>.
             </h1>
             <p className="mt-4 max-w-[520px] text-[15.5px] leading-relaxed text-[#a1a1aa]">
-              Real coaching, a training room chasing the same thing, and a plan that adjusts to
-              what you actually did. Not another PDF you follow alone.
+              We&apos;re going to get you jacked. Real coaching, a training room chasing the same
+              thing, and a plan that moves with what you actually did. Not another PDF you follow
+              alone.
             </p>
             <div className="mt-7 flex flex-col items-start gap-2.5">
-              <CtaButton onClick={openCheckout}>Join the community · $30/mo →</CtaButton>
+              <CtaButton onClick={joinNow}>Join the community · $30/mo →</CtaButton>
               <p className="text-[13px] text-[#71717a]">
                 Cancel anytime. 2:1 coaching is $100/mo when you want us on every rep.
               </p>
@@ -430,7 +421,7 @@ export function TourPage() {
             ))}
           </div>
           <div className="mt-12 flex flex-col items-center gap-2">
-            <CtaButton onClick={openCheckout}>Join the community · $30/mo →</CtaButton>
+            <CtaButton onClick={joinNow}>Join the community · $30/mo →</CtaButton>
             <p className="text-[13px] text-[#71717a]">Cancel anytime.</p>
           </div>
         </div>
@@ -579,7 +570,7 @@ export function TourPage() {
                     </li>
                   ))}
                 </ul>
-                <CtaButton onClick={openCheckout} className="mt-7 w-full">
+                <CtaButton onClick={joinNow} className="mt-7 w-full">
                   Join now · $30/mo →
                 </CtaButton>
                 <p className="mt-3 text-center text-[13px] text-[#71717a]">Cancel anytime.</p>
@@ -646,15 +637,15 @@ export function TourPage() {
               Join, take the quiz, train today.
             </h2>
             <p className="mx-auto mt-3 max-w-[420px] text-[15px] leading-relaxed text-[#a1a1aa]">
-              Drop your details and you are straight into the setup quiz. Take Jacob&apos;s or
-              Nuno&apos;s program and your first session is waiting immediately.
+              One tap and you are straight into the setup quiz, no checkout to get through. Take
+              Jacob&apos;s or Nuno&apos;s program and your first session is waiting immediately.
             </p>
-            <CtaButton onClick={openCheckout} className="mt-7 w-full max-w-[360px]">
+            <CtaButton onClick={joinNow} className="mt-7 w-full max-w-[360px]">
               Join now · $30/mo →
             </CtaButton>
             <p className="mt-4 text-[12px] leading-relaxed text-[#71717a]">
               By continuing you agree to receive emails and texts from{" "}
-              <b className="text-[#a1a1aa]">JN Coaching</b> about your membership. Reply STOP
+              <b className="text-[#a1a1aa]">Jacob &amp; Nuno Coaching</b> about your membership. Reply STOP
               anytime to opt out.
             </p>
           </div>
@@ -688,12 +679,10 @@ export function TourPage() {
       <footer className="border-t border-white/[0.06] px-5 py-10 pb-28 sm:px-8">
         <div className="mx-auto flex max-w-[1100px] flex-col items-center justify-between gap-4 sm:flex-row">
           <span className="text-[14px] font-bold">
-            <span className="text-[#ff6a2c]">JN</span> Coaching
+            <span className="text-[#ff6a2c]">Jacob &amp; Nuno</span> Coaching
           </span>
           <span className="text-[13px] text-[#a1a1aa]">Coaching lives in the FitFo app.</span>
-          <small className="text-[12px] text-[#52525b]">
-            No payment is processed on this page.
-          </small>
+          <small className="text-[12px] text-[#52525b]">© 2026 Vaayu Athletics Inc</small>
         </div>
       </footer>
 
@@ -708,137 +697,12 @@ export function TourPage() {
           <span className="hidden text-[13px] text-[#a1a1aa] sm:block">
             <b className="text-[#f5f5f4]">$30/mo.</b> Cancel anytime.
           </span>
-          <CtaButton onClick={openCheckout} size="sm" className="w-full sm:w-auto">
-            Join · $30/mo
+          <CtaButton onClick={joinNow} size="sm" className="w-full sm:w-auto">
+            Join now · $30
           </CtaButton>
         </div>
       </div>
 
-      {checkoutOpen ? <CheckoutModal onClose={closeCheckout} /> : null}
-    </div>
-  );
-}
-
-/** Stage-prop checkout: looks real, charges nothing, hands off to the quiz. */
-function CheckoutModal({ onClose }: { onClose: () => void }) {
-  const [paid, setPaid] = useState(false);
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-
-  const field =
-    "h-12 w-full rounded-xl border border-white/10 bg-white/[0.04] px-4 text-left text-[15px] text-[#f5f5f4] outline-none transition placeholder:text-[#71717a] focus:border-[#ff6a2c]/60 focus:bg-white/[0.06]";
-
-  return (
-    <div
-      className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto p-5 backdrop-blur-xl"
-      style={{ background: "rgba(3,2,4,.72)" }}
-      role="dialog"
-      aria-modal="true"
-    >
-      <div
-        className="relative my-auto w-full max-w-[460px] rounded-[26px] p-[clamp(24px,5vw,34px)]"
-        style={{
-          border: "1px solid rgba(255,255,255,.14)",
-          background:
-            "linear-gradient(180deg, rgba(255,255,255,.06) 0%, rgba(20,16,18,.50) 40%, rgba(16,12,14,.58) 100%)",
-        }}
-      >
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close"
-          className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full border border-white/10 text-[16px] text-[#a1a1aa] transition hover:text-white"
-        >
-          ×
-        </button>
-
-        {paid ? (
-          <div className="text-center">
-            <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#31C48D] text-[26px] font-black text-[#08130E]">
-              ✓
-            </span>
-            <h2
-              className="mt-4 text-[24px] font-bold tracking-[-0.02em]"
-              style={{ fontFamily: DISPLAY_FONT }}
-            >
-              You&apos;re in.
-            </h2>
-            <p className="mt-2 text-[14.5px] leading-relaxed text-[#a1a1aa]">
-              Welcome to the community{name.trim() ? `, ${name.trim().split(" ")[0]}` : ""}. Next is
-              your intake so your coaches can build your program and set your targets.
-            </p>
-            <Link
-              href="/demo"
-              className="mt-6 inline-flex h-12 w-full items-center justify-center rounded-full bg-[#ff5a14] text-[15px] font-semibold text-white no-underline transition hover:brightness-110"
-              style={{ boxShadow: "0 14px 36px -14px rgba(255,90,20,.85)" }}
-            >
-              Start my intake →
-            </Link>
-
-          </div>
-        ) : (
-          <>
-            <Eyebrow>Join the community</Eyebrow>
-            <h2
-              className="mt-3 text-[24px] font-bold tracking-[-0.02em]"
-              style={{ fontFamily: DISPLAY_FONT }}
-            >
-              $30/mo, cancel anytime.
-            </h2>
-
-            <div className="mt-5 flex items-center justify-between rounded-xl border border-white/[0.08] bg-white/[0.03] px-4 py-3">
-              <span className="text-[13.5px] text-[#d4d4d8]">
-                FitFo Community
-                <span className="block text-[12px] text-[#71717a]">Jacob &amp; Nuno · monthly</span>
-              </span>
-              <span className="text-[18px] font-bold">$30</span>
-            </div>
-
-            <div className="mt-4 flex flex-col gap-3">
-              <input
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Full name"
-                className={field}
-              />
-              <input
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="Email"
-                inputMode="email"
-                className={field}
-              />
-              <input
-                defaultValue="4242 4242 4242 4242"
-                readOnly
-                aria-label="Card number"
-                className={`${field} text-[#71717a]`}
-              />
-              <div className="flex gap-3">
-                <input
-                  defaultValue="12 / 28"
-                  readOnly
-                  aria-label="Expiry"
-                  className={`${field} text-[#71717a]`}
-                />
-                <input
-                  defaultValue="424"
-                  readOnly
-                  aria-label="CVC"
-                  className={`${field} text-[#71717a]`}
-                />
-              </div>
-            </div>
-
-            <CtaButton onClick={() => setPaid(true)} className="mt-5 w-full">
-              Complete purchase · $30/mo
-            </CtaButton>
-            <p className="mt-3 text-center text-[12px] leading-relaxed text-[#71717a]">
-              No payment is processed on this page.
-            </p>
-          </>
-        )}
-      </div>
     </div>
   );
 }

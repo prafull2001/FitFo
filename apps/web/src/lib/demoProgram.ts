@@ -300,89 +300,381 @@ function placeWorkouts(
   return assignments;
 }
 
+/* ─── Rebuilding a week's sessions when days are lost ────────────────────── */
+
 /**
- * Week planner v2 — availability plus recovery science, not just day counting:
- *  - deload flag overrides everything: same split, 60% loads, no remap
- *  - <=2 days: minimalist full-body maintenance week (excluded from stall math)
- *  - 5 days all back-to-back: downgrade to 4-day upper/lower with rest inserted
- *  - never 3+ consecutive hard days unless the member runs the 6-day split
+ * Movement bucket for an exercise, in priority order. Legs is tested first so
+ * "Leg Curl" and "Seated Leg Curl" land in legs rather than arms.
  */
-export function planWeek(
-  available: boolean[],
-  preferredDays: number,
-  deload = false,
+const MOVEMENT_GROUPS: { group: string; re: RegExp }[] = [
+  { group: "legs", re: /squat|deadlift|\bleg\b|lunge|calf|hip thrust|glute/i },
+  { group: "push", re: /bench|chest|\bfly\b|push-?up|\bdip\b/i },
+  { group: "pull", re: /\brow\b|pulldown|chin-?up|pull-?up|pullover|shrug/i },
+  { group: "delts", re: /shoulder press|lateral|rear delt|face pull|overhead press/i },
+  { group: "arms", re: /curl|pressdown|triceps|skullcrusher/i },
+  { group: "core", re: /crunch|plank|knee raise|rollout/i },
+];
+
+function movementGroup(name: string): string {
+  for (const { group, re } of MOVEMENT_GROUPS) if (re.test(name)) return group;
+  return "push";
+}
+
+/** Session names for a rebuilt week of `count` sessions. */
+function rebuiltNames(count: number): string[] {
+  if (count <= 3) return ["Full Body A", "Full Body B", "Full Body C"].slice(0, count);
+  if (count === 4) return SPLITS.upper_lower_4.map((d) => d.name);
+  if (count === 5) return SPLITS.upper_lower_ppl_5.map((d) => d.name);
+  return SPLITS.ppl_6.map((d) => d.name);
+}
+
+/**
+ * Rebuild the member's own program into `count` balanced sessions.
+ *
+ * This is the answer to losing days: a 4-day upper/lower run over 3 days as
+ * written trains upper twice and lower once, which is a lopsided week rather
+ * than a shorter one. Dealing the member's actual exercises round-robin by
+ * movement pattern keeps every muscle in the week at a similar frequency, and
+ * keeps their own lifts (including anything they swapped in) instead of
+ * dropping them for a stock template.
+ */
+export function rebuildSessions(source: PlannedDay[], count: number): PlannedDay[] {
+  const names = rebuiltNames(Math.max(1, count));
+  const days: PlannedDay[] = names.map((name) => ({ name, exercises: [] }));
+
+  // Dedupe by exercise name — the same lift usually appears on more than one
+  // day of a split, and a rebuilt session shouldn't run it twice.
+  const seen = new Set<string>();
+  const buckets = new Map<string, PlannedExercise[]>();
+  for (const day of source) {
+    for (const exercise of day.exercises) {
+      const key = exercise.name.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const group = movementGroup(exercise.name);
+      const bucket = buckets.get(group);
+      if (bucket) bucket.push(exercise);
+      else buckets.set(group, [exercise]);
+    }
+  }
+
+  // Cap length so a rebuilt session is still finishable in an hour.
+  const cap = count <= 2 ? 7 : 6;
+
+  // Deal one pattern at a time across every session before moving to the next.
+  // Dealing a whole bucket out first would front-load the earliest day with
+  // legs and leave it without a press or a pull, which is the lopsided week
+  // this is supposed to fix.
+  const hasStock = () => MOVEMENT_GROUPS.some(({ group }) => buckets.get(group)?.length);
+  let from = 0;
+  while (days.some((d) => d.exercises.length < cap) && hasStock()) {
+    let picked = -1;
+    for (let k = 0; k < MOVEMENT_GROUPS.length; k++) {
+      const i = (from + k) % MOVEMENT_GROUPS.length;
+      if (buckets.get(MOVEMENT_GROUPS[i].group)?.length) {
+        picked = i;
+        break;
+      }
+    }
+    if (picked < 0) break;
+    const queue = buckets.get(MOVEMENT_GROUPS[picked].group)!;
+    for (const day of days) {
+      if (!queue.length) break;
+      if (day.exercises.length >= cap) continue;
+      day.exercises.push(queue.shift()!);
+    }
+    from = picked + 1;
+  }
+
+  return days;
+}
+
+/* ─── Week proposals ─────────────────────────────────────────────────────── */
+
+/** One of the two ways a lost-days week can be run. */
+export type WeekChoice = {
+  id: string;
+  title: string;
+  /** What this option actually does to the week. */
+  detail: string;
+  /** Why a member would pick it over the other one. */
+  tradeoff: string;
+  recommended: boolean;
   /**
-   * The member's own session names, in order. Passed in so a renamed or
-   * rebuilt program still labels the week correctly — the split template is
-   * only a fallback.
+   * True when the sessions themselves get rewritten rather than reordered.
+   * Those go to Jacob and Nuno before they land; a reorder is instant.
    */
-  dayNames?: string[],
+  needsCoach: boolean;
+  plan: WeekPlan;
+  sessions: PlannedDay[];
+};
+
+export type WeekProposal = {
+  /**
+   * "settled" — the week runs as written.
+   * "structural" — running it as written would change what the week trains, so
+   * the member gets the reason and two ways out instead of a silent reshuffle.
+   */
+  kind: "settled" | "structural";
+  /** The week as it stands right now, before any choice is made. */
+  plan: WeekPlan;
+  sessions: PlannedDay[];
+  /** Plain-English reason the week can't just run as written. */
+  reason: string;
+  choices: WeekChoice[];
+};
+
+function buildPlan(
+  available: boolean[],
+  sessions: PlannedDay[],
+  opts: {
+    splitKey: string;
+    label: string;
+    note: string;
+    mode: WeekPlan["mode"];
+    changed: boolean;
+    allowLongRuns?: boolean;
+    loadMultiplier?: number;
+  },
 ): WeekPlan {
-  const availableCount = available.filter(Boolean).length;
-  const namesFor = (fallback: PlannedDay[]) =>
-    dayNames && dayNames.length ? dayNames : fallback.map((d) => d.name);
+  return {
+    splitKey: opts.splitKey,
+    splitLabel: opts.label,
+    assignments: placeWorkouts(
+      available,
+      sessions.map((s) => s.name),
+      opts.allowLongRuns ?? false,
+    ),
+    changed: opts.changed,
+    note: opts.note,
+    mode: opts.mode,
+    loadMultiplier: opts.loadMultiplier ?? 1,
+  };
+}
 
-  // Travel fallback: too few days to run a split — protect the base, pause the math.
-  if (availableCount <= 2) {
-    const names = namesFor(SPLITS.full_body_3).slice(0, availableCount);
-    const note =
-      availableCount === 0
-        ? "No training days marked this week. Nothing is scheduled and nothing counts against you. Mark a day available whenever you get one."
-        : `Travel week: ${availableCount === 1 ? "one full-body session" : "two full-body sessions"} to hold your base. A short week like this will not count against your progress, so pick the plan back up when you land.`;
-    return {
-      splitKey: "full_body_3",
-      splitLabel: availableCount === 1 ? "1-day minimalist Full Body" : "2-day minimalist Full Body",
-      assignments: placeWorkouts(available, names, true),
-      changed: true,
-      mode: "travel",
-      note,
-      loadMultiplier: 1,
-    };
-  }
+const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
-  let days = Math.max(3, Math.min(6, Math.min(availableCount, preferredDays)));
-  let mode: WeekPlan["mode"] = days !== preferredDays ? "reduced" : "normal";
+/** "Upper A, Lower A and Upper B" — session lists read to the member as prose. */
+function listOf(items: string[]): string {
+  if (items.length <= 1) return items[0] ?? "";
+  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
 
-  // Back-to-back downgrade: 5 crammed consecutive days recover worse than 4
-  // spaced ones — the fatigue would trigger a fake deload two weeks from now.
-  if (days === 5 && longestRun(available) >= 4) {
-    days = 4;
-    mode = "back_to_back";
-  }
+/**
+ * Week planner v3.
+ *
+ * Placement (which day each session lands on) is automatic and silent. Anything
+ * that changes *what the week trains* is not: the member gets the reason in
+ * their own session names and two real options, because "your program shrank"
+ * is a coaching decision rather than a scheduling one.
+ */
+export function proposeWeek(
+  available: boolean[],
+  program: PlannedDay[],
+  deload = false,
+): WeekProposal {
+  const count = available.filter(Boolean).length;
+  const runLength = longestRun(available);
+  const programDays = Math.max(1, program.length);
+  const settled = (plan: WeekPlan, sessions: PlannedDay[]): WeekProposal => ({
+    kind: "settled",
+    plan,
+    sessions,
+    reason: "",
+    choices: [],
+  });
 
-  const splitKey = SPLIT_BY_DAYS[days];
-  const template = SPLITS[splitKey];
-  // Never schedule more sessions than the member's program actually has.
-  const names = namesFor(template).slice(0, Math.max(1, Math.min(days, namesFor(template).length)));
-  const assignments = placeWorkouts(available, names, splitKey === "ppl_6");
-
+  // A deload is already the coaches' answer to a hard block, so it isn't put
+  // back to the member as a question.
   if (deload) {
-    return {
-      splitKey,
-      splitLabel: `${SPLIT_LABELS[splitKey]} · deload`,
-      assignments,
-      changed: true,
-      mode: "deload",
-      note: "Deload week programmed: same days, 60% of your working weights, every set at RIR 3-4. Your check-ins earned this, and you are back on full loads next week.",
-      loadMultiplier: 0.6,
-    };
+    return settled(
+      buildPlan(available, program, {
+        splitKey: "deload",
+        label: "Deload week",
+        mode: "deload",
+        changed: true,
+        loadMultiplier: 0.6,
+        note: "Deload week programmed: same sessions, 60% of your working weights, every set left 3 to 4 reps short. Your check-ins earned this and you are back on full loads next week.",
+      }),
+      program,
+    );
   }
 
-  const note =
-    mode === "back_to_back"
-      ? "You have 5 days but they're back-to-back, so this week runs the 4-day upper / lower with rest built in. Spacing beats squeezing."
-      : mode === "reduced"
-        ? `Fewer days this week, so you're on the ${SPLIT_LABELS[splitKey].toLowerCase()}. Same lifts, reshifted across the days you have.`
-        : `${SPLIT_LABELS[splitKey]} on your available days. Drop a day and the program rebuilds around it. Nothing gets skipped, it reshifts.`;
+  if (count === 0) {
+    return settled(
+      buildPlan(available, program, {
+        splitKey: "none",
+        label: "No training days",
+        mode: "travel",
+        changed: true,
+        note: "No days marked available this week. Nothing is scheduled and nothing counts against you. Mark a day the moment you get one back.",
+      }),
+      program,
+    );
+  }
+
+  /* Enough days for the program as written. */
+  if (count >= programDays) {
+    // Five hard days stacked back to back recover worse than four spaced out,
+    // and the debt usually shows up as a stall a fortnight later, not this week.
+    //
+    // Only a 5-day program with exactly 5 days to put it in is at risk: with
+    // spare days the placer inserts the rest itself, and a 6-day push/pull/legs
+    // is built to run consecutively in the first place.
+    if (programDays === 5 && count === 5 && runLength >= 4) {
+      const spaced = rebuildSessions(program, 4);
+      const middle = Math.floor(program.length / 2);
+      const lightened = program.map((day, i) =>
+        i === middle
+          ? { name: `${day.name} (lighter)`, exercises: day.exercises.slice(0, 4) }
+          : day,
+      );
+      return {
+        kind: "structural",
+        plan: buildPlan(available, program, {
+          splitKey: "as_written",
+          label: `${programDays}-day, back to back`,
+          mode: "back_to_back",
+          changed: false,
+          allowLongRuns: true,
+          note: `Your available days run ${runLength} in a row. Pick how you want to handle it.`,
+        }),
+        sessions: program,
+        reason: `You have ${count} days but ${runLength} of them run back to back. Training hard on consecutive days is fine once. A whole block of it is where soreness stops clearing and lifts start stalling a fortnight later.`,
+        choices: [
+          {
+            id: "space",
+            title: "Four sessions with rest built in",
+            detail:
+              "Your lifts get folded into four sessions and a rest day goes inside the run.",
+            tradeoff:
+              "Same weekly volume for every muscle, one less session, and you actually recover between the hard days.",
+            recommended: true,
+            needsCoach: true,
+            sessions: spaced,
+            plan: buildPlan(available, spaced, {
+              splitKey: "upper_lower_4",
+              label: "4-day Upper / Lower",
+              mode: "back_to_back",
+              changed: true,
+              note: "Rebuilt as four sessions with a rest day inside the run. Spacing beats squeezing, and your weekly volume per muscle is unchanged.",
+            }),
+          },
+          {
+            id: "lighten",
+            title: `Keep all ${count} days, lighten the middle one`,
+            detail: `Every session stays where it is. ${program[middle]?.name ?? "The middle session"} drops to four exercises so it stops adding fatigue.`,
+            tradeoff:
+              "You keep the frequency you asked for. Slightly less total volume, and the middle session becomes a pump day rather than a hard one.",
+            recommended: false,
+            needsCoach: false,
+            sessions: lightened,
+            plan: buildPlan(available, lightened, {
+              splitKey: "as_written",
+              label: `${programDays}-day, middle session lightened`,
+              mode: "back_to_back",
+              changed: true,
+              allowLongRuns: true,
+              note: "All your days kept. The middle session of the run is trimmed to four exercises so the block stops digging a hole.",
+            }),
+          },
+        ],
+      };
+    }
+
+    return settled(
+      buildPlan(available, program, {
+        splitKey: "as_written",
+        label: `${programDays}-day program`,
+        mode: "normal",
+        changed: false,
+        allowLongRuns: programDays >= 6,
+        note: `Your ${programDays} sessions across the days you marked available. Mark a day off and the week gets rebuilt around it rather than quietly dropping a session.`,
+      }),
+      program,
+    );
+  }
+
+  /* Fewer days than the program needs — the frequency decision. */
+  const rebuilt = rebuildSessions(program, count);
+  const kept = program.slice(0, count);
+  const carried = program.slice(count).map((d) => d.name);
+  const trained = new Set(kept.flatMap((d) => d.exercises.map((e) => movementGroup(e.name))));
+  const missing = ["legs", "push", "pull"].filter((g) => !trained.has(g));
+  const maintenance = count <= 2;
+
+  const reason = maintenance
+    ? `Only ${count} ${plural(count, "day", "days")} this week against your ${programDays}-day program. That is not enough to run the split, so the job changes from making progress to holding what you have built. A week like this will not count against your progress.`
+    : `You have ${count} days and your program runs ${programDays}. Straight through, that gives you ${kept.map((d) => d.name).join(", ")}${
+        missing.length
+          ? `, so ${listOf(missing)} ${plural(missing.length, "gets", "get")} skipped entirely`
+          : ", which trains some muscles twice and others once"
+      }. That is a lopsided week, not a shorter one.`;
 
   return {
-    splitKey,
-    splitLabel: SPLIT_LABELS[splitKey],
-    assignments,
-    changed: mode !== "normal",
-    mode,
-    note,
-    loadMultiplier: 1,
+    kind: "structural",
+    plan: buildPlan(available, kept, {
+      splitKey: "as_written",
+      label: `${count} of ${programDays} sessions`,
+      mode: "reduced",
+      changed: true,
+      note: `${count} ${plural(count, "day", "days")} available against a ${programDays}-day program. Pick how you want the week to run.`,
+    }),
+    sessions: kept,
+    reason,
+    choices: [
+      {
+        id: "rebuild",
+        title: maintenance
+          ? `${count} full-body ${plural(count, "session", "sessions")}`
+          : `Rebuild the week as ${count} sessions`,
+        detail: maintenance
+          ? "Your own lifts, folded into whole-body sessions so everything gets touched at least once."
+          : `Your lifts get redealt across ${count} sessions so every pattern still shows up in the week.`,
+        tradeoff: maintenance
+          ? "You hold your strength and your joints get a break. You will not add weight this week, and that is the point."
+          : "Nothing gets skipped and no muscle gets trained twice as often as another. Each session is a bit broader than usual.",
+        recommended: true,
+        needsCoach: true,
+        sessions: rebuilt,
+        plan: buildPlan(available, rebuilt, {
+          splitKey: count <= 3 ? "full_body_3" : SPLIT_BY_DAYS[count] ?? "as_written",
+          label: maintenance
+            ? `${count}-day maintenance`
+            : count <= 3
+              ? `${count}-day Full Body`
+              : SPLIT_LABELS[SPLIT_BY_DAYS[count]] ?? `${count}-day`,
+          mode: maintenance ? "travel" : "reduced",
+          changed: true,
+          note: maintenance
+            ? `Rebuilt as ${count} whole-body ${plural(count, "session", "sessions")} to hold your base. Short weeks like this are left out of your progress math, so nothing here counts against you.`
+            : `Rebuilt as ${count} balanced sessions using your own lifts, so every pattern is still trained this week.`,
+        }),
+      },
+      {
+        id: "carry",
+        title: maintenance
+          ? "Train what you can, leave the rest"
+          : `Run ${count} sessions and carry the rest over`,
+        detail: carried.length
+          ? `You run ${listOf(kept.map((d) => d.name))} this week, and ${listOf(carried)} ${plural(carried.length, "leads", "lead")} next week instead of being skipped.`
+          : "Your sessions stay exactly as written and pick up where they left off.",
+        tradeoff:
+          "Your sessions stay untouched and your progression carries on unbroken. This week is lopsided, but it evens out across the fortnight.",
+        recommended: false,
+        needsCoach: false,
+        sessions: kept,
+        plan: buildPlan(available, kept, {
+          splitKey: "as_written",
+          label: `${count} of ${programDays} sessions`,
+          mode: "reduced",
+          changed: true,
+          note: carried.length
+            ? `Running your program in order and carrying ${listOf(carried)} into next week. Nothing is skipped, the rotation just shifts.`
+            : "Running your program in order across the days you have.",
+        }),
+      },
+    ],
   };
 }
 
@@ -575,10 +867,15 @@ export type DemoConfig = {
   /**
    * True while the coaches are still writing a custom program. Jacob's and
    * Nuno's standard programs are already built, so those open immediately.
-   * No ETA is ever shown: the team sends it when it's ready.
+   * Every custom plan is written by hand, so the member is told it's being
+   * built and should be ready within the hour — never a live countdown.
    */
   pending: boolean;
 };
+
+/** The one line the app uses everywhere a custom program is still being written. */
+export const PROGRAM_BUILDING_LINE =
+  "Program is currently being built and should be ready within an hour.";
 
 /** Jacob's and Nuno's tracks are fixed; custom routes through the engine table. */
 export function resolveQuiz(answers: QuizAnswers): DemoConfig {

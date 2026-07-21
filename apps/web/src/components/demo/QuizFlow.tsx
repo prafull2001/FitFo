@@ -4,6 +4,7 @@ import { Check, ChevronLeft, ChevronRight } from "lucide-react";
 import { useState } from "react";
 
 import {
+  PROGRAM_BUILDING_LINE,
   SPLIT_LABELS,
   buildTargets,
   resolveQuiz,
@@ -630,10 +631,10 @@ export function QuizFlow({ onDone }: { onDone: (config: DemoConfig) => void }) {
               }}
             >
               <span className="font-bold" style={{ color: COLORS.primaryBright }}>
-                Jacob and Nuno are building your program.
+                {PROGRAM_BUILDING_LINE}
               </span>{" "}
-              They write every custom plan by hand and send it over when it&apos;s ready. Your
-              nutrition targets and meal plan are live right now.
+              Jacob and Nuno write every custom plan by hand and send it over when it&apos;s ready.
+              Your nutrition targets are live right now.
             </p>
           ) : (
             <p className="text-center text-[12px] font-medium leading-[17px]" style={{ color: COLORS.textMuted }}>

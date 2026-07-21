@@ -16,11 +16,14 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { DEMO_FIXTURE, type DemoDashboard } from "@/lib/demoDashboard";
 import type { DemoHistoryEntry } from "@/lib/demoCommunity";
 import {
+  PROGRAM_BUILDING_LINE,
   SPLITS,
   WEEKDAYS,
-  planWeek,
+  proposeWeek,
   type DemoConfig,
   type PlannedDay,
+  type WeekChoice,
+  type WeekPlan,
 } from "@/lib/demoProgram";
 import {
   SLOT_KEYS,
@@ -67,6 +70,17 @@ function greetingForNow(): string {
 
 type LoggedCardio = { type: string; minutes: string; intensity: string };
 
+/**
+ * How long a change sits with the coaches before it lands in the app.
+ *
+ * A rebuilt week really would take Jacob and Nuno part of an afternoon, and the
+ * meal plan is written by hand off the member's targets. Neither is instant, so
+ * neither pretends to be: the app shows the request going out and the answer
+ * coming back. The wait is compressed here so the flow can actually be walked
+ * end to end in one sitting.
+ */
+const COACH_TURNAROUND_MS = 9_000;
+
 export function DemoApp() {
   const [config, setConfig] = useState<DemoConfig | null>(null);
   const [tab, setTab] = useState<Tab>("home");
@@ -80,10 +94,19 @@ export function DemoApp() {
   // program so later edits to that day are picked up.
   const [extraDay, setExtraDay] = useState<string | null>(null);
 
-  // Week availability: Mon..Sun. The planner reshapes the split when days drop.
+  // Week availability: Mon..Sun. Losing days doesn't silently reshuffle the
+  // split any more — the planner explains what breaks and offers two ways out.
   const [available, setAvailable] = useState<boolean[]>([
     true, true, true, true, true, true, true,
   ]);
+  // The option the member picked, tied to the availability it was picked for so
+  // toggling another day puts the decision back in front of them.
+  const [weekChoice, setWeekChoice] = useState<{ key: string; id: string } | null>(null);
+  // A rebuilt week goes to the coaches first; a reorder lands immediately.
+  const [weekWithCoaches, setWeekWithCoaches] = useState(false);
+  // Macros are calculated the second the intake lands. The meals themselves are
+  // written around them, so they show up a beat later.
+  const [mealPlanReady, setMealPlanReady] = useState(false);
 
   // Checklist progress for the session.
   const [workoutDone, setWorkoutDone] = useState(false);
@@ -113,27 +136,48 @@ export function DemoApp() {
   const dashboard = data ?? DEMO_FIXTURE;
   const goHome = useCallback(() => setDetail(null), []);
 
-  const week = useMemo(
-    () =>
-      config && program
-        ? planWeek(available, config.preferredDays, deloadFlagged, program.map((d) => d.name))
-        : null,
-    [available, config, deloadFlagged, program],
+  const availabilityKey = available.map((v) => (v ? "1" : "0")).join("");
+  const proposal = useMemo(
+    () => (program ? proposeWeek(available, program, deloadFlagged) : null),
+    [available, deloadFlagged, program],
   );
 
-  // Today's session comes from the member's own program, matched to whatever
-  // the planner assigned today. No assignment means a genuine rest day.
+  // A choice only counts for the availability it was made against.
+  const chosen: WeekChoice | null =
+    proposal && weekChoice?.key === availabilityKey
+      ? (proposal.choices.find((c) => c.id === weekChoice.id) ?? null)
+      : null;
+  // While it's with the coaches the member still sees the week they have now,
+  // not the one they're waiting on.
+  const applied = chosen && !weekWithCoaches ? chosen : null;
+  const week: WeekPlan | null = applied?.plan ?? proposal?.plan ?? null;
+  const weekSessions = applied?.sessions ?? proposal?.sessions ?? program;
+  const decisionOpen = Boolean(proposal?.kind === "structural" && !chosen);
+
+  // Today's session comes from whatever the week is actually running, matched
+  // to the planner's assignment. No assignment means a genuine rest day.
   const todayDay: PlannedDay | null = useMemo(() => {
-    if (!config || !week || !program) return null;
+    if (!week || !weekSessions) return null;
     const jsDay = new Date().getDay(); // Sun=0
     const todayIdx = (jsDay + 6) % 7; // Mon=0
     const name = week.assignments[todayIdx];
     if (!name) return null;
-    return program.find((d) => d.name === name) ?? program[0] ?? null;
-  }, [config, week, program]);
+    return weekSessions.find((d) => d.name === name) ?? weekSessions[0] ?? null;
+  }, [week, weekSessions]);
+
+  /** Picking an option: a reorder lands now, a rebuild goes to the coaches. */
+  const chooseWeek = useCallback(
+    (choice: WeekChoice) => {
+      setWeekChoice({ key: availabilityKey, id: choice.id });
+      if (!choice.needsCoach) return;
+      setWeekWithCoaches(true);
+      setTimeout(() => setWeekWithCoaches(false), COACH_TURNAROUND_MS);
+    },
+    [availabilityKey],
+  );
 
   /** What the workout row actually runs: today's session, or one you picked. */
-  const picked = extraDay ? (program?.find((d) => d.name === extraDay) ?? null) : null;
+  const picked = extraDay ? (weekSessions?.find((d) => d.name === extraDay) ?? null) : null;
   const candidate = todayDay ?? picked;
   const sessionDay = candidate && candidate.exercises.length > 0 ? candidate : null;
 
@@ -203,6 +247,8 @@ export function DemoApp() {
             setConfig(next);
             setProgram(SPLITS[next.splitKey].map((d) => ({ ...d, exercises: [...d.exercises] })));
             setPlanReady(!next.pending);
+            // Targets are live straight away; the meals get written around them.
+            setTimeout(() => setMealPlanReady(true), COACH_TURNAROUND_MS);
           }}
         />
       </Shell>
@@ -215,7 +261,7 @@ export function DemoApp() {
         <TodayOptions
           session={sessionDay}
           pending={config.pending && !planReady}
-          program={program}
+          program={weekSessions ?? program}
           onStart={() => setDetail("workout")}
           onEdit={() => setDetail("program")}
           onPick={(day) => setExtraDay(day.name)}
@@ -263,6 +309,7 @@ export function DemoApp() {
       <Scroll>
         <NutritionScreen
           targets={config.targets}
+          mealsReady={mealPlanReady}
           pools={pools ?? undefined}
           slots={slots}
           custom={custom}
@@ -293,13 +340,22 @@ export function DemoApp() {
                 config={config}
                 week={week!}
                 available={available}
-                onToggleDay={(i) =>
-                  setAvailable((prev) => prev.map((v, j) => (j === i ? !v : v)))
-                }
+                onToggleDay={(i) => {
+                  // Changing the week withdraws whatever was with the coaches:
+                  // they'd be rewriting against days that no longer apply.
+                  setWeekWithCoaches(false);
+                  setAvailable((prev) => prev.map((v, j) => (j === i ? !v : v)));
+                }}
+                reason={proposal?.reason ?? ""}
+                choices={decisionOpen ? (proposal?.choices ?? []) : []}
+                onChoose={chooseWeek}
+                withCoaches={weekWithCoaches}
+                chosenTitle={applied?.title ?? null}
                 todayDay={sessionDay}
                 workoutDone={workoutDone}
                 checkinDone={checkinDone}
                 nutritionDone={nutritionDone}
+                mealsReady={mealPlanReady}
                 consumedKcal={consumed.kcal}
                 cardio={cardio}
                 onOpen={setDetail}
@@ -415,10 +471,16 @@ function HomeScreen({
   week,
   available,
   onToggleDay,
+  reason,
+  choices,
+  onChoose,
+  withCoaches,
+  chosenTitle,
   todayDay,
   workoutDone,
   checkinDone,
   nutritionDone,
+  mealsReady,
   consumedKcal,
   cardio,
   onOpen,
@@ -426,13 +488,19 @@ function HomeScreen({
 }: {
   dashboard: DemoDashboard;
   config: DemoConfig;
-  week: ReturnType<typeof planWeek>;
+  week: WeekPlan;
   available: boolean[];
   onToggleDay: (i: number) => void;
+  reason: string;
+  choices: WeekChoice[];
+  onChoose: (choice: WeekChoice) => void;
+  withCoaches: boolean;
+  chosenTitle: string | null;
   todayDay: PlannedDay | null;
   workoutDone: boolean;
   checkinDone: boolean;
   nutritionDone: boolean;
+  mealsReady: boolean;
   consumedKcal: number;
   cardio: LoggedCardio | null;
   onOpen: (detail: Detail) => void;
@@ -452,7 +520,7 @@ function HomeScreen({
       subtitle: workoutDone
         ? "Completed · nice work"
         : planPending
-          ? "Your coaches are writing your program"
+          ? PROGRAM_BUILDING_LINE
           : todayDay
             ? `${todayDay.name} · ${todayDay.exercises.length} exercises`
             : "Nothing scheduled · tap to train anyway",
@@ -473,7 +541,9 @@ function HomeScreen({
     {
       key: "nutrition",
       title: "Nutrition",
-      subtitle: `${consumedKcal.toLocaleString()} / ${config.targets.kcal.toLocaleString()} cal logged`,
+      subtitle: mealsReady
+        ? `${consumedKcal.toLocaleString()} / ${config.targets.kcal.toLocaleString()} cal logged`
+        : `${config.targets.kcal.toLocaleString()} cal target set · meal plan being written`,
       done: nutritionDone,
       Icon: Flame,
       accent: COLORS.primary,
@@ -641,6 +711,41 @@ function HomeScreen({
           ) : null}
           {week.note}
         </p>
+
+        {withCoaches ? (
+          <div
+            className="flex items-center gap-2.5 rounded-xl p-3"
+            style={{
+              background: "rgba(255,111,34,0.10)",
+              border: "1px solid rgba(255,111,34,0.35)",
+            }}
+          >
+            <span
+              className="h-2 w-2 shrink-0 animate-pulse rounded-full"
+              style={{ background: COLORS.primary }}
+            />
+            <span className="min-w-0 flex-1">
+              <span className="block text-[12px] font-bold" style={{ color: COLORS.textPrimary }}>
+                With Jacob and Nuno
+              </span>
+              <span
+                className="block text-[11px] font-medium leading-[15px]"
+                style={{ color: COLORS.textSecondary }}
+              >
+                They are rewriting the week now. Your current sessions stay live until the new
+                ones land.
+              </span>
+            </span>
+          </div>
+        ) : chosenTitle ? (
+          <p className="text-[11px] font-bold" style={{ color: COLORS.success }}>
+            Applied: {chosenTitle}
+          </p>
+        ) : null}
+
+        {choices.length ? (
+          <WeekDecision reason={reason} choices={choices} onChoose={onChoose} />
+        ) : null}
       </div>
 
       {/* Program management */}
@@ -686,6 +791,90 @@ function HomeScreen({
           </p>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * What happens when the week no longer fits the program.
+ *
+ * The member is told what actually breaks in their own session names, then
+ * picks between keeping the sessions untouched and keeping the week balanced.
+ * Nothing is changed behind their back, and neither option is presented as the
+ * only right answer.
+ */
+function WeekDecision({
+  reason,
+  choices,
+  onChoose,
+}: {
+  reason: string;
+  choices: WeekChoice[];
+  onChoose: (choice: WeekChoice) => void;
+}) {
+  return (
+    <div
+      className="flex flex-col gap-2.5 rounded-2xl p-3.5"
+      style={{ background: COLORS.surfaceMuted, border: `1px solid ${COLORS.borderSoft}` }}
+    >
+      <div className="flex flex-col gap-1">
+        <span
+          className="text-[10px] font-bold uppercase tracking-[1px]"
+          style={{ color: COLORS.primaryBright }}
+        >
+          This week needs a call
+        </span>
+        <p className="text-[12px] font-medium leading-[17px]" style={{ color: COLORS.textSecondary }}>
+          {reason}
+        </p>
+      </div>
+
+      {choices.map((choice) => (
+        <button
+          key={choice.id}
+          type="button"
+          onClick={() => onChoose(choice)}
+          className="flex flex-col gap-1.5 rounded-xl p-3 text-left transition-opacity active:opacity-90"
+          style={{
+            background: choice.recommended ? "rgba(255,111,34,0.10)" : COLORS.surface,
+            border: `1px solid ${choice.recommended ? "rgba(255,111,34,0.45)" : COLORS.borderSoft}`,
+          }}
+        >
+          <span className="flex items-center gap-2">
+            <span
+              className="text-[13.5px] font-bold"
+              style={{ color: choice.recommended ? COLORS.primaryBright : COLORS.textPrimary }}
+            >
+              {choice.title}
+            </span>
+            {choice.recommended ? (
+              <span
+                className="rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.6px]"
+                style={{ background: "rgba(255,111,34,0.18)", color: COLORS.primaryBright }}
+              >
+                Coaches suggest
+              </span>
+            ) : null}
+          </span>
+          <span
+            className="text-[11.5px] font-medium leading-[16px]"
+            style={{ color: COLORS.textSecondary }}
+          >
+            {choice.detail}
+          </span>
+          <span
+            className="text-[11px] font-medium leading-[15px]"
+            style={{ color: COLORS.textMuted }}
+          >
+            {choice.tradeoff}
+          </span>
+          <span className="text-[10px] font-bold" style={{ color: COLORS.textMuted }}>
+            {choice.needsCoach
+              ? "Jacob and Nuno rewrite the sessions before this lands"
+              : "Applies straight away"}
+          </span>
+        </button>
+      ))}
     </div>
   );
 }
@@ -775,11 +964,12 @@ function TodayOptions({
             style={{ background: "rgba(255,111,34,0.10)", border: "1px solid rgba(255,111,34,0.35)" }}
           >
             <p className="text-[13px] font-bold" style={{ color: COLORS.textPrimary }}>
-              Your coaches are writing your program
+              {PROGRAM_BUILDING_LINE}
             </p>
             <p className="text-[12px] font-medium leading-[17px]" style={{ color: COLORS.textSecondary }}>
-              Jacob and Nuno build custom plans by hand and send it over when it&apos;s done. Your
-              nutrition is already live, and you can train from any session below in the meantime.
+              Jacob and Nuno write every custom plan by hand and send it over when it&apos;s ready.
+              Your targets are already live, and you can train from any session below in the
+              meantime.
             </p>
           </div>
         ) : null}
@@ -794,7 +984,7 @@ function TodayOptions({
             />
             <ActionRow
               title="Edit this workout"
-              sub="Swap exercises, change sets and reps, reorder"
+              sub="Swap exercises, change sets and reps in your program"
               onClick={onEdit}
             />
           </>
