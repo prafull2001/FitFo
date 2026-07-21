@@ -134,7 +134,7 @@ export function CoachLanding() {
             className="mt-3 max-w-2xl text-[clamp(1.6rem,3.5vw,2.4rem)] font-bold leading-tight tracking-[-0.02em] text-text-primary"
             style={{ fontFamily: "var(--font-display)" }}
           >
-            Everything you need to coach — in one place.
+            Everything you need to coach. In one place.
           </h2>
           <p className="mt-3 max-w-xl text-[15px] leading-relaxed text-text-secondary">
             Brain, inbox, programs, clients, calls, and live. Built for creators who
