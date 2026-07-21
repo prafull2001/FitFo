@@ -701,7 +701,10 @@ export function ProgramsPanel({
     }
   };
 
-  const selectClient = async (client: CohortClient) => {
+  const selectClient = async (
+    client: CohortClient,
+    opts?: { openEditor?: boolean },
+  ) => {
     lastLoadedClientRef.current = client.id;
     setProgramTarget("client");
     setSelectedClientId(client.id);
@@ -711,25 +714,32 @@ export function ProgramsPanel({
     void loadProgramNotes(client.id);
     try {
       const deep = await fetchClientDeepDive(client.id);
+      // Ignore if the coach switched clients while this was in flight.
+      if (lastLoadedClientRef.current !== client.id) return;
       setClientDeep(deep);
       setBrief((b) => prefillBriefFromIntake({ ...b, audience: buildAudienceFromDeepDive(deep, client) }, deep));
       const existingDraft = loadExistingProgramDraft(deep, client);
-      if (existingDraft) {
-        setDraft(existingDraft);
-        setGenWarnings([]);
-        setReviewingJobId(null);
-        setReviewClientName(clientDisplayName(client));
-        clearNutritionEditorState();
-        void loadClientNutritionForEditor(client.id, clientDisplayName(client));
-        setActiveWeek(0);
-        setEditorTab("workout");
-        setStep("build");
-        setShowScratch(true);
-      }
+      // LaunchBriefStep only needs the client/brief prefilled. Deep-links from
+      // "Build program" pass openEditor so coaches land in the editor even when
+      // the client has no program yet (otherwise Plans home looks like a no-op).
+      if (!existingDraft && !opts?.openEditor) return;
+      const name = clientDisplayName(client);
+      setDraft(existingDraft ?? blankManualDraft(`${name} program`));
+      setGenWarnings([]);
+      setReviewingJobId(null);
+      setReviewClientName(name);
+      clearNutritionEditorState();
+      void loadClientNutritionForEditor(client.id, name);
+      setActiveWeek(0);
+      setEditorTab("workout");
+      setStep("build");
+      setShowScratch(true);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't load client profile.");
+      if (lastLoadedClientRef.current === client.id) {
+        setError(e instanceof Error ? e.message : "Couldn't load client profile.");
+      }
     } finally {
-      setLoadingClient(false);
+      if (lastLoadedClientRef.current === client.id) setLoadingClient(false);
     }
   };
 
@@ -1236,13 +1246,12 @@ export function ProgramsPanel({
       return;
     }
 
-    // Mark + clear the deep-link before the async open so roster/review
-    // refreshes can't re-enter and slam the editor open again.
-    handledInitialReviewRef.current = clientId;
-    onInitialReviewHandled?.();
-
     const review = reviews.find((row) => row.client_id === clientId);
     if (review) {
+      // Mark + clear before the async open so roster/review refreshes can't
+      // re-enter and slam the editor open again.
+      handledInitialReviewRef.current = clientId;
+      onInitialReviewHandled?.();
       void openReviewRef.current(review.job_id);
       return;
     }
@@ -1251,13 +1260,20 @@ export function ProgramsPanel({
     const section = library?.clients.find((row) => row.client_id === clientId);
     const programId = section?.programs?.[0]?.id;
     if (programId) {
+      handledInitialReviewRef.current = clientId;
+      onInitialReviewHandled?.();
       void openLibraryProgramRef.current(programId);
       return;
     }
     const client = clients.find((c) => c.id === clientId);
-    if (client) {
-      void selectClientRef.current(client);
+    if (!client) {
+      // Roster may still be loading the full list — wait rather than clearing
+      // the deep-link and stranding the coach on Plans home.
+      return;
     }
+    handledInitialReviewRef.current = clientId;
+    onInitialReviewHandled?.();
+    void selectClientRef.current(client, { openEditor: true });
   }, [
     clients,
     initialReviewClientId,
