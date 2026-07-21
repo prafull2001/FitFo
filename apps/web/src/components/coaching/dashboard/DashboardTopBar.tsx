@@ -9,6 +9,7 @@ export type DashboardTopBarProps = {
   title: string;
   notifications: ReactNode;
   coachName: string;
+  /** @deprecated Ignored — top bar uses initials only. */
   coachPhotoUrl?: string | null;
   onOpenProfileMenu: () => void;
   onMenuClick?: () => void;
@@ -25,7 +26,6 @@ export function DashboardTopBar({
   title,
   notifications,
   coachName,
-  coachPhotoUrl,
   onOpenProfileMenu,
   onMenuClick,
 }: DashboardTopBarProps) {
@@ -55,12 +55,7 @@ export function DashboardTopBar({
           aria-haspopup="dialog"
         >
           <span className="flex h-[26px] w-[26px] shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#ff5a14] text-[11px] font-bold text-black">
-            {coachPhotoUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={coachPhotoUrl} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" />
-            ) : (
-              initialsFrom(coachName)
-            )}
+            {initialsFrom(coachName)}
           </span>
           <span className="hidden text-[13px] font-medium text-[#f5f5f4] sm:block">{coachName}</span>
         </button>
