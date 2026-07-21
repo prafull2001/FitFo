@@ -574,8 +574,8 @@ export function TwoOnOnePresale({
               "radial-gradient(ellipse 70% 50% at 20% 0%, rgba(255,90,20,.22), transparent 60%), radial-gradient(ellipse 50% 40% at 90% 20%, rgba(255,120,40,.1), transparent 55%)",
           }}
         />
-        <div className="relative mx-auto grid max-w-[1100px] gap-10 px-5 pb-16 pt-10 sm:px-8 lg:grid-cols-[1.05fr_0.95fr] lg:items-center lg:gap-14 lg:pt-16">
-          <div>
+        <div className="relative mx-auto max-w-[1100px] px-5 pb-16 pt-10 sm:px-8 lg:pt-16">
+          <div className="max-w-[640px]">
             <Eyebrow>Coached by Jacob &amp; Nuno, not by an app</Eyebrow>
             <h1
               className="mt-4 text-[clamp(2rem,4.6vw,3.4rem)] font-bold leading-[1.08] tracking-[-0.03em]"
@@ -623,37 +623,6 @@ export function TwoOnOnePresale({
               ))}
             </div>
           </div>
-
-          <button
-            type="button"
-            onClick={openModal}
-            id="vslFrame"
-            aria-label="Watch the video — join to start"
-            className="group relative mx-auto aspect-[9/16] w-full max-w-[320px] overflow-hidden rounded-[28px] border border-white/12 bg-[#100e11] text-left shadow-[0_40px_90px_-40px_rgba(0,0,0,.95)]"
-          >
-            <div
-              aria-hidden
-              className="absolute inset-0 opacity-60"
-              style={{
-                backgroundImage: `url(${COACHES[0].src})`,
-                backgroundSize: "cover",
-                backgroundPosition: "center 20%",
-                filter: "saturate(0.85) brightness(0.55)",
-              }}
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-black/30" />
-            <span className="absolute left-4 top-4 rounded-full border border-white/20 bg-black/40 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#ff8a4c]">
-              VSL goes here
-            </span>
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
-              <span className="flex h-16 w-16 items-center justify-center rounded-full bg-[#ff5a14] text-2xl text-white shadow-[0_12px_40px_-8px_rgba(255,90,20,.9)] transition group-hover:scale-105">
-                ▶
-              </span>
-              <p className="text-[13.5px] leading-relaxed text-[#d4d4d8]">
-                2.5–3.5 min. Jacob &amp; Nuno talk straight to camera: who this is for, how it works, why it sticks.
-              </p>
-            </div>
-          </button>
         </div>
       </section>
 
