@@ -41,7 +41,7 @@ function weekCopy(name: string) {
     {
       day: "Train days",
       title: "Sessions that fit",
-      body: "Built around the days you can train. Life gets busy — next week bends.",
+      body: "Built around the days you can train. Life gets busy. Next week bends.",
     },
     {
       day: "Check-ins",
@@ -60,7 +60,7 @@ function docsCopy(name: string) {
   return [
     {
       title: "Onboarding",
-      body: `${name} reviews your schedule, gear, and goal — then approves the plan.`,
+      body: `${name} reviews your schedule, gear, and goal, then approves the plan.`,
     },
     {
       title: "Training",
@@ -105,7 +105,7 @@ function faqsCopy(name: string) {
     },
     {
       q: "What happens after I pay?",
-      a: "Get your code, download FitFo, redeem — you’re in.",
+      a: "Get your code, download FitFo, redeem. You’re in.",
     },
   ] as const;
 }
@@ -304,8 +304,8 @@ export function CoachMarketingLanding({
   };
   const ctaPrefix = fill(landingCopy?.cta_label, "Join now");
   const ctaButtonLabel = isIntroWeek
-    ? `${ctaPrefix} · ${todayLabel} first week`
-    : `${ctaPrefix} · ${ctaPriceLabel}`;
+    ? `${ctaPrefix} ${todayLabel} first week`
+    : `${ctaPrefix} ${ctaPriceLabel}`;
   const thenLine = fill(
     landingCopy?.then_line,
     isIntroWeek
@@ -461,7 +461,7 @@ export function CoachMarketingLanding({
               <Eyebrow>{coachName}</Eyebrow>
               {discountBadge ? (
                 <span className="inline-flex rounded-full border border-[#ff6a2c]/40 bg-[#ff5a14]/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">
-                  {landingDiscount?.code} · {discountBadge}
+                  {landingDiscount?.code} {discountBadge}
                 </span>
               ) : null}
             </div>
@@ -566,7 +566,7 @@ export function CoachMarketingLanding({
                 type="button"
                 onClick={openModal}
                 className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center"
-                aria-label="VSL placeholder — join to start"
+                aria-label="VSL placeholder. Join to start"
               >
                 {photo ? (
                   <span
@@ -582,7 +582,7 @@ export function CoachMarketingLanding({
                   ▶
                 </span>
                 <p className="relative z-[1] max-w-[220px] text-[13px] leading-relaxed text-[#a1a1aa]">
-                  VSL goes here — 2.5–3.5 min from {coachFirstName}.
+                  VSL goes here. 2.5 to 3.5 min from {coachFirstName}.
                 </p>
               </button>
             )}
@@ -602,8 +602,8 @@ export function CoachMarketingLanding({
               ) : null}
               <p className="mt-1 text-[13px] text-[#d4d4d8]">
                 {isIntroWeek
-                  ? `Join now · ${ctaPriceLabel} first week`
-                  : `Join now · ${ctaPriceLabel}/mo`}
+                  ? `Join now ${ctaPriceLabel} first week`
+                  : `Join now ${ctaPriceLabel}/mo`}
               </p>
             </div>
           </div>
@@ -651,7 +651,7 @@ export function CoachMarketingLanding({
               This is what it looks like inside.
             </h2>
             <p className="mt-3 text-[15px] leading-relaxed text-[#a1a1aa]">
-              Train, check in, hear from {coachFirstName} — all in FitFo.
+              Train, check in, hear from {coachFirstName}. All in FitFo.
             </p>
           </Reveal>
           <FitFoAppShowcase className="mt-10" />
@@ -787,7 +787,7 @@ export function CoachMarketingLanding({
                   <>
                     {ctaPriceLabel}
                     <span className="block text-[1.1rem] font-semibold text-[#a1a1aa]">
-                      first week · then {fullMonthlyLabel}/mo
+                      first week, then {fullMonthlyLabel}/mo
                     </span>
                   </>
                 ) : (
@@ -804,7 +804,7 @@ export function CoachMarketingLanding({
               </div>
               <div className="mt-2 inline-flex rounded-full border border-[#ff6a2c]/40 bg-[#ff5a14]/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.14em] text-[#ff8a4c]">
                 {discountBadge
-                  ? `${landingDiscount?.code} · ${discountBadge}`
+                  ? `${landingDiscount?.code} ${discountBadge}`
                   : "Charged today"}
               </div>
               <ul className="mt-6 space-y-3">
@@ -936,7 +936,7 @@ export function CoachMarketingLanding({
               {discountBadge ? (
                 <span className="text-[#ff8a4c]"> ({discountBadge})</span>
               ) : null}
-              . Then {isIntroWeek ? fullMonthlyLabel : monthlyLabel}/mo · cancel anytime.
+              . Then {isIntroWeek ? fullMonthlyLabel : monthlyLabel}/mo. Cancel anytime.
             </p>
             <div className="mt-6">
               <PresaleReserveCheckout
