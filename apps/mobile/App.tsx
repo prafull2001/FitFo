@@ -391,6 +391,7 @@ import {
 } from "./src/lib/fitfo";
 import {
   coachingLogsFromSession,
+  coachingWorkoutNamesMatch,
   coachingWorkoutToPlan,
   coachingWorkoutToRoutine,
   findCoachingPlanDayByName,
@@ -398,6 +399,7 @@ import {
   sessionKeyForCoachingWorkout,
 } from "./src/lib/coachingProgramPlan";
 import { coachingAssignmentsFromScheduled } from "./src/lib/coachingWeekSchedule";
+import { toIsoDate } from "./src/lib/workoutCalendarDates";
 import {
   ensureStarterWorkoutsSeeded,
   getFirstHubTipModalBody,
@@ -3727,6 +3729,83 @@ export default function App() {
     },
     [accessToken, loadCoachingMe],
   );
+
+  // Heal: FitFo completed_workouts can land without a coaching_workout_sessions
+  // row (library start, failed write, stale alreadyDone skip). Reconcile today's
+  // matching titles so Training plan / Up next stay in sync.
+  const coachingSessionHealAttemptedRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!accessToken || !coachingMe?.linked || !coachingMe.program) return;
+    const todayKey = toIsoDate(new Date());
+    const program = coachingMe.program;
+    const week = coachingMe.current_week ?? 1;
+    const sessions = coachingMe.recent_sessions ?? [];
+
+    for (const workout of completedWorkouts) {
+      if (!workout.completed_at || !workout.title?.trim()) continue;
+      if (toIsoDate(new Date(workout.completed_at)) !== todayKey) continue;
+      const matched = findCoachingPlanDayByName(program, week, workout.title);
+      if (!matched) continue;
+      const key = sessionKeyForCoachingWorkout(matched.week, matched.day);
+      const already = sessions.some((s) => {
+        if (!s.completed_at) return false;
+        const meta = parseCoachingSessionNotes(s.notes);
+        const sessionWeek = meta.week ?? matched.week;
+        const sessionDay = meta.day ?? s.day;
+        if (
+          sessionDay != null &&
+          sessionKeyForCoachingWorkout(sessionWeek, sessionDay) === key
+        ) {
+          return true;
+        }
+        return coachingWorkoutNamesMatch(matched.name, meta.name);
+      });
+      if (already) continue;
+      if (coachingSessionHealAttemptedRef.current.has(key)) continue;
+      coachingSessionHealAttemptedRef.current.add(key);
+
+      const notesPayload = JSON.stringify({
+        week: matched.week,
+        day: matched.day,
+        name: matched.name,
+        program_id: matched.program_id,
+      });
+      setCoachingMe((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          recent_sessions: [
+            {
+              id: `heal-${key}`,
+              day: matched.day,
+              completed_at: workout.completed_at,
+              notes: notesPayload,
+            },
+            ...(prev.recent_sessions ?? []),
+          ],
+        };
+      });
+      void completeCoachingWorkout(accessToken, {
+        week: matched.week,
+        day: matched.day,
+        name: matched.name,
+        program_id: matched.program_id,
+      })
+        .then(() => loadCoachingMe(accessToken))
+        .catch(() => {
+          coachingSessionHealAttemptedRef.current.delete(key);
+          void loadCoachingMe(accessToken);
+        });
+    }
+  }, [
+    accessToken,
+    coachingMe?.linked,
+    coachingMe?.program,
+    coachingMe?.current_week,
+    coachingMe?.recent_sessions,
+    completedWorkouts,
+    loadCoachingMe,
+  ]);
 
   const handleScheduleCoachingProgramWeek = useCallback(
     async (assignments: { day: number; weekday: number }[]) => {
@@ -7507,22 +7586,18 @@ export default function App() {
               programId: coachingCtx.programId,
             }
           : null;
-        if (!coachingComplete && coachingMe?.program) {
-          const matched = findCoachingPlanDayByName(
-            coachingMe.program,
-            coachingMe.current_week,
-            session.title,
-          );
-          if (matched) {
-            const key = sessionKeyForCoachingWorkout(matched.week, matched.day);
-            const alreadyDone = (coachingMe.recent_sessions ?? []).some((s) => {
-              if (!s.completed_at) return false;
-              const meta = parseCoachingSessionNotes(s.notes);
-              const week = meta.week ?? matched.week;
-              const day = meta.day ?? s.day;
-              return day != null && sessionKeyForCoachingWorkout(week, day) === key;
-            });
-            if (!alreadyDone) {
+        if (!coachingComplete) {
+          const me = coachingMeRef.current;
+          if (me?.program) {
+            const matched = findCoachingPlanDayByName(
+              me.program,
+              me.current_week,
+              session.title,
+            );
+            if (matched) {
+              // Always record (server is idempotent for the same week/day). Skipping
+              // when a stale recent_sessions row looked "done" left FitFo history
+              // completed while Training plan stayed on Up next.
               coachingComplete = {
                 week: matched.week,
                 day: matched.day,
@@ -7544,6 +7619,20 @@ export default function App() {
           // Optimistic hub update so Training plan flips Done before /me returns.
           setCoachingMe((prev) => {
             if (!prev) return prev;
+            const key = sessionKeyForCoachingWorkout(
+              coachingComplete.week,
+              coachingComplete.day,
+            );
+            const already = (prev.recent_sessions ?? []).some((s) => {
+              if (!s.completed_at) return false;
+              const meta = parseCoachingSessionNotes(s.notes);
+              const week = meta.week ?? coachingComplete.week;
+              const day = meta.day ?? s.day;
+              return (
+                day != null && sessionKeyForCoachingWorkout(week, day) === key
+              );
+            });
+            if (already) return prev;
             return {
               ...prev,
               recent_sessions: [

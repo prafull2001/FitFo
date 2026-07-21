@@ -67,6 +67,20 @@ class ResolveTodayWorkoutTests(unittest.TestCase):
         self.assertEqual(out["state"], "completed")
         self.assertEqual(out["session_id"], "s1")
 
+    def test_completed_via_brand_prefixed_session_name(self):
+        """FitFo library titles like 'Fitfo Lower A' still mark the plan day done."""
+        sessions = [
+            {
+                "id": "s-lib",
+                "day": None,
+                "completed_at": "2026-07-15T12:00:00Z",
+                "notes": '{"week": 1, "name": "Fitfo Lower A"}',
+            }
+        ]
+        out = dash.resolve_today_workout(PROGRAM, 1, sessions, today=TODAY)
+        self.assertEqual(out["state"], "completed")
+        self.assertEqual(out["session_id"], "s-lib")
+
     def test_rest_day(self):
         thursday = date(2026, 7, 16)  # day 4 in program
         out = dash.resolve_today_workout(PROGRAM, 1, [], today=thursday)

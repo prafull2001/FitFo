@@ -8,10 +8,11 @@ check-in) that the coach dashboard already reads.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 from datetime import date, datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from app.services.coaching_db import get_coaching_supabase
 from app.services import client_training_profile, coaching_plan_delivery, coaching_programs
@@ -1388,6 +1389,79 @@ def get_me(profile_id: str, *, my_username: Optional[str] = None) -> Dict[str, A
     }
 
 
+def _parse_workout_session_meta(notes: Any) -> Dict[str, Any]:
+    if not notes:
+        return {}
+    if isinstance(notes, dict):
+        return notes
+    text = str(notes).strip()
+    if not text.startswith("{"):
+        return {"name": text} if text else {}
+    try:
+        parsed = json.loads(text)
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return {"name": text}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def _session_week_day(
+    session: Dict[str, Any],
+) -> Tuple[Optional[int], Optional[int]]:
+    meta = _parse_workout_session_meta(session.get("notes"))
+    week_raw = meta.get("week")
+    day_raw = meta.get("day")
+    if day_raw is None:
+        day_raw = session.get("day")
+    try:
+        week_i = int(week_raw) if week_raw is not None else None
+    except (TypeError, ValueError):
+        week_i = None
+    try:
+        day_i = int(day_raw) if day_raw is not None else None
+    except (TypeError, ValueError):
+        day_i = None
+    return week_i, day_i
+
+
+def find_existing_workout_session(
+    client_id: str,
+    *,
+    week: Optional[int],
+    day: Optional[int],
+) -> Optional[Dict[str, Any]]:
+    """Return an existing session for the same plan week/day, if any.
+
+    Completing the same coaching day twice must not insert a duplicate row —
+    Hub "done" / Up next and coach feeds treat one session per day as truth.
+    """
+    if day is None:
+        return None
+    rows = (
+        get_coaching_supabase()
+        .table("coaching_workout_sessions")
+        .select("id, day, completed_at, notes, duration_min, started_at")
+        .eq("client_id", client_id)
+        .order("completed_at", desc=True)
+        .limit(40)
+        .execute()
+        .data
+        or []
+    )
+    for row in rows:
+        if not row.get("completed_at"):
+            continue
+        session_week, session_day = _session_week_day(row)
+        if session_day != int(day):
+            continue
+        if week is not None and session_week is not None and session_week != int(week):
+            continue
+        if week is not None and session_week is None:
+            # Legacy row with day only — treat as match for this week.
+            pass
+        return row
+    return None
+
+
 def complete_workout(
     profile_id: str,
     *,
@@ -1399,9 +1473,11 @@ def complete_workout(
     started_at: Optional[str] = None,
     logs: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
-    """Record a finished coaching workout with optional set-by-set logs for the coach."""
-    import json
+    """Record a finished coaching workout with optional set-by-set logs for the coach.
 
+    Idempotent for the same client + week + day: a second call returns the
+    existing session (and can still attach new logs) instead of inserting again.
+    """
     client = get_client_by_profile(profile_id)
     if not client:
         raise PermissionError("not_linked")
@@ -1442,60 +1518,84 @@ def complete_workout(
     }
     notes = json.dumps(meta) if meta else (name or None)
 
-    # ISO timestamp — PostgREST rejects the SQL literal ``now()`` inside a JSON body.
-    payload: Dict[str, Any] = {
-        "client_id": client_id,
-        "completed_at": datetime.now(timezone.utc).isoformat(),
-        "notes": notes,
-    }
-    if day is not None:
-        payload["day"] = day
-    if duration_min is not None:
-        payload["duration_min"] = max(1, int(duration_min))
-    if started_at:
-        payload["started_at"] = started_at
+    existing = find_existing_workout_session(client_id, week=week, day=day)
+    idempotent = False
+    if existing:
+        session = existing
+        session_id = session["id"]
+        idempotent = True
+        # Refresh notes / duration when the client retries with richer meta.
+        patch: Dict[str, Any] = {}
+        if notes and not (session.get("notes") or "").strip():
+            patch["notes"] = notes
+        elif notes and name:
+            # Keep week/day stable; prefer a clearer workout name on retry.
+            prev = _parse_workout_session_meta(session.get("notes"))
+            if not prev.get("name") and name:
+                patch["notes"] = notes
+        if duration_min is not None and not session.get("duration_min"):
+            patch["duration_min"] = max(1, int(duration_min))
+        if patch:
+            get_coaching_supabase().table("coaching_workout_sessions").update(
+                patch
+            ).eq("id", session_id).execute()
+            session = {**session, **patch}
+    else:
+        # ISO timestamp — PostgREST rejects the SQL literal ``now()`` inside a JSON body.
+        payload: Dict[str, Any] = {
+            "client_id": client_id,
+            "completed_at": datetime.now(timezone.utc).isoformat(),
+            "notes": notes,
+        }
+        if day is not None:
+            payload["day"] = day
+        if duration_min is not None:
+            payload["duration_min"] = max(1, int(duration_min))
+        if started_at:
+            payload["started_at"] = started_at
 
-    res = get_coaching_supabase().table("coaching_workout_sessions").insert(payload).execute()
-    if not res.data:
-        raise RuntimeError("Failed to record workout")
-    session = res.data[0]
-    session_id = session["id"]
+        res = get_coaching_supabase().table("coaching_workout_sessions").insert(payload).execute()
+        if not res.data:
+            raise RuntimeError("Failed to record workout")
+        session = res.data[0]
+        session_id = session["id"]
 
     log_rows: List[Dict[str, Any]] = []
-    for entry in logs or []:
-        if not isinstance(entry, dict):
-            continue
-        exercise_name = str(entry.get("exercise_name") or "").strip()
-        if not exercise_name:
-            continue
-        set_number = int(entry.get("set_number") or 1)
-        row: Dict[str, Any] = {
-            "session_id": session_id,
-            "client_id": client_id,
-            "exercise_name": exercise_name[:200],
-            "set_number": max(1, set_number),
-            "completed": True,
-        }
-        if entry.get("reps") is not None:
-            row["reps"] = int(entry["reps"])
-        if entry.get("weight_lbs") is not None:
-            row["weight_lbs"] = float(entry["weight_lbs"])
-        binding = {
-            k: entry.get(k)
-            for k in ("slot_id", "exercise_id", "role_id", "workout_id", "week_revision_id")
-            if entry.get(k) is not None
-        }
-        if binding:
-            payload_notes: Dict[str, Any] = {**binding}
-            if entry.get("notes"):
-                payload_notes["text"] = str(entry["notes"])[:400]
-            row["notes"] = json.dumps(payload_notes)[:500]
-        elif entry.get("notes"):
-            row["notes"] = str(entry["notes"])[:500]
-        log_rows.append(row)
+    if not idempotent:
+        for entry in logs or []:
+            if not isinstance(entry, dict):
+                continue
+            exercise_name = str(entry.get("exercise_name") or "").strip()
+            if not exercise_name:
+                continue
+            set_number = int(entry.get("set_number") or 1)
+            row: Dict[str, Any] = {
+                "session_id": session_id,
+                "client_id": client_id,
+                "exercise_name": exercise_name[:200],
+                "set_number": max(1, set_number),
+                "completed": True,
+            }
+            if entry.get("reps") is not None:
+                row["reps"] = int(entry["reps"])
+            if entry.get("weight_lbs") is not None:
+                row["weight_lbs"] = float(entry["weight_lbs"])
+            binding = {
+                k: entry.get(k)
+                for k in ("slot_id", "exercise_id", "role_id", "workout_id", "week_revision_id")
+                if entry.get(k) is not None
+            }
+            if binding:
+                payload_notes: Dict[str, Any] = {**binding}
+                if entry.get("notes"):
+                    payload_notes["text"] = str(entry["notes"])[:400]
+                row["notes"] = json.dumps(payload_notes)[:500]
+            elif entry.get("notes"):
+                row["notes"] = str(entry["notes"])[:500]
+            log_rows.append(row)
 
-    if log_rows:
-        get_coaching_supabase().table("coaching_workout_logs").insert(log_rows).execute()
+        if log_rows:
+            get_coaching_supabase().table("coaching_workout_logs").insert(log_rows).execute()
 
     the_date = date.today().isoformat()
     get_coaching_supabase().table("coaching_daily_checkins").upsert(
@@ -1507,39 +1607,44 @@ def complete_workout(
         on_conflict="client_id,date",
     ).execute()
 
-    try:
-        from app.services import coaching_notifications
-        from app.services.coaching_cohort import (
-            _jacob_nuno_coach_ids,
-            _preferred_client_id_for_coach,
-        )
-
-        display = client.get("preferred_name") or client.get("name") or "Client"
-        workout_label = name or (f"Day {day}" if day else "workout")
-        primary_coach_id = str(client.get("coach_id") or "")
-        coach_ids = {primary_coach_id} if primary_coach_id else set()
-        jn_ids = _jacob_nuno_coach_ids()
-        if jn_ids and primary_coach_id in jn_ids:
-            coach_ids.update(jn_ids)
-        pushed_profiles: set[str] = set()
-        for notify_coach_id in coach_ids:
-            roster_client_id = _preferred_client_id_for_coach(
-                notify_coach_id, client_id
+    if not idempotent:
+        try:
+            from app.services import coaching_notifications
+            from app.services.coaching_cohort import (
+                _jacob_nuno_coach_ids,
+                _preferred_client_id_for_coach,
             )
-            coaching_notifications.notify_coach_workout_completed(
-                coach_id=notify_coach_id,
-                client_id=roster_client_id,
-                client_name=str(display),
-                workout_name=str(workout_label),
-                log_count=len(log_rows),
-                push=coaching_notifications.should_push_to_coach_profile(
-                    notify_coach_id, already_pushed=pushed_profiles
-                ),
-            )
-    except Exception:  # noqa: BLE001
-        pass
 
-    return {**session, "logs_recorded": len(log_rows)}
+            display = client.get("preferred_name") or client.get("name") or "Client"
+            workout_label = name or (f"Day {day}" if day else "workout")
+            primary_coach_id = str(client.get("coach_id") or "")
+            coach_ids = {primary_coach_id} if primary_coach_id else set()
+            jn_ids = _jacob_nuno_coach_ids()
+            if jn_ids and primary_coach_id in jn_ids:
+                coach_ids.update(jn_ids)
+            pushed_profiles: set[str] = set()
+            for notify_coach_id in coach_ids:
+                roster_client_id = _preferred_client_id_for_coach(
+                    notify_coach_id, client_id
+                )
+                coaching_notifications.notify_coach_workout_completed(
+                    coach_id=notify_coach_id,
+                    client_id=roster_client_id,
+                    client_name=str(display),
+                    workout_name=str(workout_label),
+                    log_count=len(log_rows),
+                    push=coaching_notifications.should_push_to_coach_profile(
+                        notify_coach_id, already_pushed=pushed_profiles
+                    ),
+                )
+        except Exception:  # noqa: BLE001
+            pass
+
+    return {
+        **session,
+        "logs_recorded": len(log_rows),
+        "idempotent": idempotent,
+    }
 
 
 def get_workout_logs_for_session(profile_id: str, session_id: str) -> List[Dict[str, Any]]:

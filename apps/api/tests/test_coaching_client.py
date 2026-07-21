@@ -903,5 +903,90 @@ class ProfileIntakeSyncTests(unittest.TestCase):
         self.assertEqual(got["id"], "gabe-client")
 
 
+class CompleteWorkoutIdempotentTests(unittest.TestCase):
+    def test_second_complete_reuses_existing_session(self):
+        existing = {
+            "id": "sess-1",
+            "day": 1,
+            "completed_at": "2026-07-21T15:00:00+00:00",
+            "notes": '{"week": 1, "day": 1, "name": "Upper A"}',
+            "duration_min": 40,
+        }
+        inserts: list = []
+
+        class _SessionsQuery:
+            def __init__(self):
+                self._op = None
+                self._payload = None
+
+            def select(self, *_a, **_k):
+                self._op = "select"
+                return self
+
+            def insert(self, payload):
+                self._op = "insert"
+                self._payload = payload
+                inserts.append(payload)
+                return self
+
+            def update(self, payload):
+                self._op = "update"
+                self._payload = payload
+                return self
+
+            def eq(self, *_a, **_k):
+                return self
+
+            def order(self, *_a, **_k):
+                return self
+
+            def limit(self, *_a, **_k):
+                return self
+
+            def execute(self):
+                if self._op == "select":
+                    return _Result([existing])
+                if self._op == "insert":
+                    return _Result([{**self._payload, "id": "sess-new"}])
+                return _Result([existing])
+
+        class _CheckinQuery:
+            def upsert(self, *_a, **_k):
+                return self
+
+            def execute(self):
+                return _Result([])
+
+        class _Supa:
+            def table(self, name):
+                if name == "coaching_workout_sessions":
+                    return _SessionsQuery()
+                if name == "coaching_daily_checkins":
+                    return _CheckinQuery()
+                raise AssertionError(name)
+
+        with patch.object(
+            coaching_client,
+            "get_client_by_profile",
+            return_value={"id": "c1", "coach_id": "coach-1", "name": "A"},
+        ), patch.object(
+            coaching_client, "get_coaching_supabase", return_value=_Supa()
+        ), patch(
+            "app.services.coaching_notifications.notify_coach_workout_completed"
+        ):
+            first = coaching_client.complete_workout(
+                "prof-1", week=1, day=1, name="Upper A"
+            )
+            second = coaching_client.complete_workout(
+                "prof-1", week=1, day=1, name="Upper A"
+            )
+
+        self.assertEqual(first["id"], "sess-1")
+        self.assertTrue(first.get("idempotent"))
+        self.assertEqual(second["id"], "sess-1")
+        self.assertTrue(second.get("idempotent"))
+        self.assertEqual(inserts, [])
+
+
 if __name__ == "__main__":
     unittest.main()

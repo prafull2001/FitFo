@@ -69,12 +69,33 @@ def _is_trainable(workout: Dict[str, Any]) -> bool:
     return isinstance(exercises, list) and len(exercises) > 0
 
 
+def _normalize_workout_name(value: Any) -> str:
+    return str(value or "").strip().lower()
+
+
+def _workout_names_match(plan_name: Any, session_title: Any) -> bool:
+    plan = _normalize_workout_name(plan_name)
+    title = _normalize_workout_name(session_title)
+    if not plan or not title:
+        return False
+    if plan == title:
+        return True
+    # FitFo library titles often prefix the brand ("Fitfo Upper A").
+    if title.endswith(plan) or plan.endswith(title):
+        return True
+    if len(plan) >= 4 and plan in title:
+        return True
+    return False
+
+
 def _session_completed_for(
     sessions: List[Dict[str, Any]],
     *,
     week_number: int,
     day: int,
+    workout_name: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
+    name_fallback: Optional[Dict[str, Any]] = None
     for session in sessions:
         if not session.get("completed_at"):
             continue
@@ -90,7 +111,14 @@ def _session_completed_for(
             continue
         if session_week_i == week_number and session_day_i == day:
             return session
-    return None
+        if (
+            name_fallback is None
+            and workout_name
+            and session_week_i == week_number
+            and _workout_names_match(workout_name, meta.get("name"))
+        ):
+            name_fallback = session
+    return name_fallback
 
 
 def _index_workouts_by_calendar_key(
@@ -226,7 +254,12 @@ def resolve_today_workout(
             "phase": phase,
         }
 
-    completed = _session_completed_for(sessions, week_number=week_number, day=day)
+    completed = _session_completed_for(
+        sessions,
+        week_number=week_number,
+        day=day,
+        workout_name=summary.get("name"),
+    )
     if completed:
         return {
             "state": "completed",

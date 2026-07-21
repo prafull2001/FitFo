@@ -21,11 +21,6 @@ const CREATOR_FEATURES = [
 
 const DASHBOARD_SHOTS = [
   {
-    src: "/assets/coaching/coach-dashboard-1.png",
-    alt: "Creator Brain — train FitFo on your TikTok content",
-    label: "Creator Brain",
-  },
-  {
     src: "/assets/coaching/coach-dashboard-3.png",
     alt: "Program editor with workouts, cardio, and nutrition steps",
     label: "Programs",
@@ -70,13 +65,11 @@ function FeatureIcon({ icon }: { icon: (typeof CREATOR_FEATURES)[number]["icon"]
 }
 
 export function CoachLanding() {
-  const heroShot = DASHBOARD_SHOTS[0];
-
   return (
     <main className="flex flex-1 flex-col">
       <section className="relative overflow-hidden">
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_80%_60%_at_50%_-10%,rgba(255,111,34,0.18),transparent_55%)]" />
-        <div className="relative mx-auto w-full max-w-6xl px-5 pb-10 pt-14 sm:px-8 sm:pb-14 sm:pt-20">
+        <div className="relative mx-auto w-full max-w-6xl px-5 pb-14 pt-14 sm:px-8 sm:pb-20 sm:pt-20">
           <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-primary">
             FitFo
           </p>
@@ -105,19 +98,6 @@ export function CoachLanding() {
             </Link>
           </div>
         </div>
-
-        <div className="relative w-full border-y border-border-soft/80 bg-black/40">
-          <div className="relative h-[min(42vh,420px)] w-full overflow-hidden sm:h-[min(48vh,480px)]">
-            <Image
-              src={heroShot.src}
-              alt={heroShot.alt}
-              fill
-              priority
-              className="object-cover object-top"
-              sizes="100vw"
-            />
-          </div>
-        </div>
       </section>
 
       <section className="border-b border-border-soft">
@@ -132,8 +112,8 @@ export function CoachLanding() {
             Everything you need to coach. In one place.
           </h2>
           <p className="mt-3 max-w-xl text-[15px] leading-relaxed text-text-secondary">
-            Brain, inbox, programs, clients, calls, and live. Built for creators who
-            already have the audience.
+            Inbox, programs, clients, calls, and live. Built for creators who already
+            have the audience.
           </p>
 
           <div className="-mx-5 mt-10 flex snap-x snap-mandatory gap-4 overflow-x-auto px-5 pb-2 sm:-mx-8 sm:px-8 [scrollbar-width:thin]">
