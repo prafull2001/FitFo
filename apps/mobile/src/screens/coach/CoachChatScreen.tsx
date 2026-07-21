@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
+import { VideoView, useVideoPlayer } from "expo-video";
 
 import { Text, TextInput } from "../../components/LocalizedText";
 import { HiddenInputAccessory, hiddenInputAccessoryProps } from "../../components/HiddenInputAccessory";
@@ -51,6 +52,13 @@ function formatTime(value: string | null): string {
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return "";
   return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+function CoachChatVideo({ uri, style }: { uri: string; style: object }) {
+  const player = useVideoPlayer(uri, (instance) => {
+    instance.loop = false;
+  });
+  return <VideoView player={player} style={style} nativeControls contentFit="cover" />;
 }
 
 /**
@@ -193,15 +201,20 @@ export function CoachChatScreen({ session, client, onBack, themeMode = "dark" }:
               return (
                 <View key={m.id} style={[styles.bubbleRow, mine ? styles.bubbleRowMine : null]}>
                   <View style={[styles.bubble, mine ? styles.bubbleMine : styles.bubbleTheirs]}>
-                    {m.attachments.map((a) =>
-                      a.content_type.startsWith("image/") ? (
+                    {m.attachments.map((a) => {
+                      const isVideo =
+                        a.content_type.startsWith("video/") ||
+                        /\.(mp4|mov|m4v)(\?|$)/i.test(a.url);
+                      return a.content_type.startsWith("image/") ? (
                         <Image key={a.id} source={{ uri: a.url }} style={styles.attachment} />
+                      ) : isVideo ? (
+                        <CoachChatVideo key={a.id} uri={a.url} style={styles.attachmentVideo} />
                       ) : (
                         <Text key={a.id} style={[styles.msgText, mine ? styles.msgTextMine : null]}>
                           📎 {a.filename || "Attachment"}
                         </Text>
-                      ),
-                    )}
+                      );
+                    })}
                     {m.content ? (
                       <Text style={[styles.msgText, mine ? styles.msgTextMine : null]}>
                         {stripObjectReplacementChars(m.content)}
@@ -303,6 +316,7 @@ function createStyles(theme: Theme) {
     msgTime: { color: colors.textMuted, fontFamily: F.medium, fontSize: 10 },
     msgTimeMine: { color: colors.background, opacity: 0.8 },
     attachment: { borderRadius: 10, height: 180, width: 220 },
+    attachmentVideo: { backgroundColor: "#111", borderRadius: 10, height: 220, width: 220 },
     composer: {
       alignItems: "flex-end",
       borderTopColor: colors.borderSoft,

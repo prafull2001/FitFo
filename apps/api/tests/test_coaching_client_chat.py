@@ -262,6 +262,31 @@ class ClientChatServiceTests(unittest.TestCase):
             sent["attachments"][0]["url"], "https://cdn.example/chat/pic.jpg"
         )
 
+    def test_direct_chat_accepts_client_video(self):
+        from app.services import coaching_client_chat as svc
+
+        db = _db()
+        with _wired(db), patch(
+            "app.services.coaching_chat_store.upload_chat_media",
+            return_value="https://cdn.example/chat/form.mp4",
+        ):
+            sent = svc.send_message_for_client(
+                "prof-1",
+                "coach-1",
+                kind="direct",
+                content="Can you check my squat?",
+                media_bytes=b"fake-video-bytes",
+                media_filename="form.mp4",
+                media_content_type="video/mp4",
+            )
+            thread = svc.get_messages_for_client(
+                "prof-1", "coach-1", kind="direct"
+            )
+
+        self.assertEqual(sent["message_type"], "video")
+        self.assertEqual(sent["attachments"][0]["content_type"], "video/mp4")
+        self.assertEqual(thread["messages"][0]["attachments"][0]["url"], "https://cdn.example/chat/form.mp4")
+
     def test_empty_message_rejected(self):
         from app.services import coaching_client_chat as svc
 
