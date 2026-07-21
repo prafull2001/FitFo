@@ -908,6 +908,19 @@ export function createProgram(
   return coachRequest<CoachProgram>("/programs", { method: "POST", token, body });
 }
 
+/** Save edits to an existing coach-owned program without creating a replacement assignment. */
+export function updateProgram(
+  token: string,
+  programId: string,
+  body: Pick<CoachProgram, "name" | "weeks"> & { description?: string },
+): Promise<CoachProgram> {
+  return coachRequest<CoachProgram>(`/programs/${programId}`, {
+    method: "PATCH",
+    token,
+    body,
+  });
+}
+
 /** Broadcast a program to the whole community or selected clients. */
 export function assignTemplateBulk(
   token: string,

@@ -57,6 +57,7 @@ import {
   listPlanReviews,
   regeneratePlanReview,
   savePlanReview,
+  updateProgram,
     type BulkAssignResult,
     type ClientDeepDive,
     type CoachProgram,
@@ -88,6 +89,9 @@ interface CoachProgramsScreenProps {
   /** Deep-link from a plan review notification into the review editor. */
   initialReviewClientId?: string | null;
   onInitialReviewHandled?: () => void;
+  /** Open an already assigned client program for in-place editing. */
+  initialEditProgram?: { client: CohortClient; program: CoachProgram } | null;
+  onInitialEditHandled?: () => void;
 }
 
 export function CoachProgramsScreen({
@@ -96,6 +100,8 @@ export function CoachProgramsScreen({
   onProgramWizardActiveChange,
   initialReviewClientId = null,
   onInitialReviewHandled,
+  initialEditProgram = null,
+  onInitialEditHandled,
 }: CoachProgramsScreenProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
@@ -112,6 +118,7 @@ export function CoachProgramsScreen({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [bulkResult, setBulkResult] = useState<BulkAssignResult | null>(null);
+  const [editingProgramId, setEditingProgramId] = useState<string | null>(null);
 
   const [clients, setClients] = useState<CohortClient[]>([]);
   const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
@@ -126,7 +133,7 @@ export function CoachProgramsScreen({
   const [reviews, setReviews] = useState<PlanReviewCard[]>([]);
   const [reviewsLoading, setReviewsLoading] = useState(false);
   const [reviewingJobId, setReviewingJobId] = useState<string | null>(null);
-  const [reviewEditorStep, setReviewEditorStep] = useState<"program" | "nutrition">("program");
+  const [reviewEditorStep, setReviewEditorStep] = useState<"program" | "cardio" | "nutrition">("program");
   const [clientDeep, setClientDeep] = useState<ClientDeepDive | null>(null);
   const [clientDeepLoading, setClientDeepLoading] = useState(false);
   const [reviewProgramLogic, setReviewProgramLogic] = useState<Record<string, unknown> | null>(null);
@@ -371,6 +378,37 @@ export function CoachProgramsScreen({
     onInitialReviewHandled?.();
   }, [initialReviewClientId, onInitialReviewHandled, reviews, reviewsLoading]);
 
+  const handledInitialEditRef = useRef<string | null>(null);
+  useEffect(() => {
+    const request = initialEditProgram;
+    const programId = request?.program.id?.trim();
+    if (!request || !programId) {
+      handledInitialEditRef.current = null;
+      return;
+    }
+    if (handledInitialEditRef.current === programId) return;
+
+    handledInitialEditRef.current = programId;
+    setEditingProgramId(programId);
+    setReviewingJobId(null);
+    setReviewEditorStep("program");
+    setReviewClientName(clientDisplayName(request.client));
+    setProgramTarget("client");
+    setSelectedClientId(request.client.id);
+    setDraft({
+      id: programId,
+      name: request.program.name,
+      description: request.program.description ?? "",
+      weeks: programToDraftWeeks(request.program.weeks),
+    });
+    setActiveWeek(0);
+    setError(null);
+    setShowScratch(false);
+    setStep("build");
+    void selectClient(request.client);
+    onInitialEditHandled?.();
+  }, [initialEditProgram, onInitialEditHandled]);
+
   const ensureMealPlan = async (jobId: string) => {
     if (!mealPlanDirty && mealPlan?.days?.length) return;
     setGeneratingMeals(true);
@@ -447,7 +485,14 @@ export function CoachProgramsScreen({
     setError(null);
     try {
       const weeks = draftToWeeks(draft);
-      if (selectedClientId) {
+      if (editingProgramId) {
+        await updateProgram(session.token, editingProgramId, {
+          name: draft.name.trim(),
+          description: draft.description.trim(),
+          weeks,
+        });
+        setBulkResult(null);
+      } else if (selectedClientId) {
         const res = await assignTemplateBulk(session.token, {
           name: draft.name.trim(),
           description: draft.description.trim(),
@@ -482,6 +527,7 @@ export function CoachProgramsScreen({
 
   const resetFlow = () => {
     setShowScratch(false);
+    setEditingProgramId(null);
     setReviewingJobId(null);
     setReviewEditorStep("program");
     setReviewClientName(null);
@@ -508,7 +554,9 @@ export function CoachProgramsScreen({
   };
 
   const publishLabel =
-    programTarget === "client" && selectedClient && communitySize > 0
+    editingProgramId
+      ? "Save changes"
+      : programTarget === "client" && selectedClient && communitySize > 0
       ? `Approve & send to ${clientDisplayName(selectedClient)}`
       : communitySize > 0
         ? `Approve & send to all ${communitySize}`
@@ -638,6 +686,10 @@ export function CoachProgramsScreen({
             themeMode={themeMode}
             onBack={() => {
               if (reviewingJobId && reviewEditorStep === "nutrition") {
+                setReviewEditorStep("cardio");
+                return;
+              }
+              if (reviewingJobId && reviewEditorStep === "cardio") {
                 setReviewEditorStep("program");
                 return;
               }
@@ -646,7 +698,16 @@ export function CoachProgramsScreen({
                 setReviewEditorStep("program");
                 setShowScratch(false);
               }
+              setEditingProgramId(null);
               setStep("start");
+            }}
+            onNextCardio={() => {
+              if (!draft.name.trim()) {
+                setError("Give the program a name.");
+                return;
+              }
+              setError(null);
+              setReviewEditorStep("cardio");
             }}
             onNextNutrition={() => {
               if (!draft.name.trim()) {
@@ -696,6 +757,7 @@ export function CoachProgramsScreen({
             name={draft.name}
             onDone={resetFlow}
             theme={theme}
+            updatedExisting={Boolean(editingProgramId)}
           />
         ) : null}
         </ScrollView>
@@ -1330,6 +1392,7 @@ function BuildStep({
   themeMode,
   onBack,
   onReview,
+  onNextCardio,
   onNextNutrition,
   onSendReview,
   theme,
@@ -1343,7 +1406,7 @@ function BuildStep({
   clientDeep: ClientDeepDive | null;
   clientDeepLoading: boolean;
   reviewingJobId: string | null;
-  reviewEditorStep: "program" | "nutrition";
+  reviewEditorStep: "program" | "cardio" | "nutrition";
   reviewProgramLogic: Record<string, unknown> | null;
   reviewClientName: string | null;
   nutritionPlan: Record<string, unknown> | null;
@@ -1355,6 +1418,7 @@ function BuildStep({
   themeMode: ThemeMode;
   onBack: () => void;
   onReview: () => void;
+  onNextCardio: () => void;
   onNextNutrition: () => void;
   onSendReview: () => void;
   theme: Theme;
@@ -1365,6 +1429,8 @@ function BuildStep({
   const week = draft.weeks[wi];
   const isPlanReview = Boolean(reviewingJobId);
   const isNutrition = isPlanReview && reviewEditorStep === "nutrition";
+  const isCardio = isPlanReview && reviewEditorStep === "cardio";
+  const effectivePane = isPlanReview ? (isCardio ? "cardio" : "workout") : programPane;
   const mealReady = Boolean(mealPlan?.days?.length) && !mealPlanDirty;
   const goalTier = String(nutritionPlan?.goal_tier || "").trim().toLowerCase();
   const goalReason = String(nutritionPlan?.goal_tier_reason || "").trim();
@@ -1380,7 +1446,7 @@ function BuildStep({
       <View style={styles.sectionBlock}>
         <View style={styles.reviewBanner}>
           <Text style={styles.reviewBannerText}>
-            Step 2 of 2 · Nutrition for {reviewClientName || "client"}
+            Step 3 of 3 · Nutrition for {reviewClientName || "client"}
           </Text>
         </View>
         {goalTier === "cut" || goalTier === "maintain" || goalTier === "bulk" ? (
@@ -1405,7 +1471,7 @@ function BuildStep({
         </View>
         <View style={styles.wizardNav}>
           <Pressable onPress={onBack} style={styles.ghostBtn}>
-            <Text style={styles.ghostBtnText}>Back to Program</Text>
+            <Text style={styles.ghostBtnText}>Back to Cardio</Text>
           </Pressable>
           <Pressable
             disabled={generatingMeals}
@@ -1430,7 +1496,11 @@ function BuildStep({
     <View style={styles.sectionBlock}>
       {isPlanReview ? (
         <View style={styles.reviewBanner}>
-          <Text style={styles.reviewBannerText}>Step 1 of 2 · Program — then nutrition</Text>
+          <Text style={styles.reviewBannerText}>
+            {isCardio
+              ? `Step 2 of 3 · Cardio for ${reviewClientName || "client"}`
+              : "Step 1 of 3 · Plan"}
+          </Text>
         </View>
       ) : (
         <View style={styles.reviewBanner}>
@@ -1441,11 +1511,11 @@ function BuildStep({
         </View>
       )}
 
-      {reviewingJobId && reviewProgramLogic ? (
+      {!isCardio && reviewingJobId && reviewProgramLogic ? (
         <ProgramLogicPanel logic={reviewProgramLogic} themeMode={themeMode} />
       ) : null}
 
-      <ProgramAiEditBox
+      {!isCardio ? <ProgramAiEditBox
         token={token}
         themeMode={themeMode}
         source={{
@@ -1455,12 +1525,12 @@ function BuildStep({
           weeks: draftToWeeks(draft),
         }}
         onApply={onApplyAiWeeks}
-      />
-      {clientDeepLoading || clientDeep ? (
+      /> : null}
+      {!isCardio && (clientDeepLoading || clientDeep) ? (
         <ClientContextPanel deep={clientDeep} loading={clientDeepLoading} themeMode={themeMode} />
       ) : null}
 
-      {warnings.length ? (
+      {!isCardio && warnings.length ? (
         <View style={styles.warnBanner}>
           {warnings.map((w, i) => (
             <Text key={i} style={styles.warnText}>
@@ -1469,6 +1539,7 @@ function BuildStep({
           ))}
         </View>
       ) : null}
+      {!isCardio ? <>
       <TextInput
         keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
         onChangeText={(v) => mutate((d) => void (d.name = v))}
@@ -1486,7 +1557,8 @@ function BuildStep({
         style={[styles.input, styles.inputMultiline]}
         value={draft.description}
       />
-      <View style={styles.editorPaneTabs}>
+      </> : null}
+      {!isPlanReview ? <View style={styles.editorPaneTabs}>
         {(["workout", "cardio"] as const).map((pane) => {
           const active = programPane === pane;
           return (
@@ -1506,7 +1578,7 @@ function BuildStep({
             </Pressable>
           );
         })}
-      </View>
+      </View> : null}
       {!(reviewingJobId && draft.weeks.length <= 1) ? (
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.weekTabs}>
         {draft.weeks.map((w, i) => {
@@ -1536,7 +1608,7 @@ function BuildStep({
         })}
       </ScrollView>
       ) : null}
-      {week && programPane === "workout" ? (
+      {week && effectivePane === "workout" ? (
         week.workouts.map((day, di) => (
           <View key={di} style={styles.card}>
             <TextInput
@@ -1600,7 +1672,7 @@ function BuildStep({
           </View>
         ))
       ) : null}
-      {week && programPane === "cardio" ? (
+      {week && effectivePane === "cardio" ? (
         <View style={styles.cardioEditor}>
           <View style={styles.cardioEditorHeader}>
             <View style={{ flex: 1 }}>
@@ -1704,11 +1776,18 @@ function BuildStep({
       ) : null}
       <View style={styles.wizardNav}>
         <Pressable onPress={onBack} style={styles.ghostBtn}>
-          <Text style={styles.ghostBtnText}>Back</Text>
+          <Text style={styles.ghostBtnText}>
+            {isCardio ? "Back to Plan" : "Back"}
+          </Text>
         </Pressable>
         {isPlanReview ? (
-          <Pressable onPress={onNextNutrition} style={styles.primaryBtn}>
-            <Text style={styles.primaryBtnText}>Next: Nutrition</Text>
+          <Pressable
+            onPress={isCardio ? onNextNutrition : onNextCardio}
+            style={styles.primaryBtn}
+          >
+            <Text style={styles.primaryBtnText}>
+              {isCardio ? "Next: Nutrition" : "Next: Cardio"}
+            </Text>
           </Pressable>
         ) : (
           <Pressable onPress={onReview} style={styles.primaryBtn}>
@@ -1795,6 +1874,7 @@ function DoneStep({
   bulkResult,
   onDone,
   theme,
+  updatedExisting,
 }: {
   communitySize: number;
   clientName: string | null;
@@ -1802,6 +1882,7 @@ function DoneStep({
   bulkResult: BulkAssignResult | null;
   onDone: () => void;
   theme: Theme;
+  updatedExisting?: boolean;
 }) {
   const styles = createStyles(theme);
   const broadcasted = communitySize > 0;
@@ -1813,14 +1894,18 @@ function DoneStep({
         <Ionicons color={theme.colors.primary} name="checkmark" size={36} />
       </View>
       <Text style={styles.heroTitle}>
-        {broadcasted
+        {updatedExisting
+          ? `"${name}" was updated.`
+          : broadcasted
           ? clientName
             ? `"${name}" sent to ${clientName}.`
             : `"${name}" sent to ${sentCount} client${sentCount === 1 ? "" : "s"}.`
           : `"${name}" is ready to launch.`}
       </Text>
       <Text style={[styles.heroSub, styles.doneSub]}>
-        {broadcasted
+        {updatedExisting
+          ? "The changes are live in the client's app now."
+          : broadcasted
           ? `It's live in their apps now and replaced each one's previous active program.${
               failedCount ? ` ${failedCount} couldn't be sent. Try again.` : ""
             }`

@@ -246,7 +246,7 @@ export function parseProgramHeadline(name: string, description = "") {
 
 export function programToDraftWeeks(weeks: ProgramWeek[] | undefined | null): DraftWeek[] {
   return (weeks ?? [])
-    .filter((w) => (w.workouts ?? []).length > 0)
+    .filter((w) => (w.workouts ?? []).length > 0 || (w.cardio ?? []).length > 0)
     .map((w, wi) => ({
     label: stripEmDash(w.label || `Week ${w.week ?? wi + 1}`),
     workouts: (w.workouts ?? []).map((d, di) => ({

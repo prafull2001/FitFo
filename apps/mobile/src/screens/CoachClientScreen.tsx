@@ -35,6 +35,7 @@ import {
   startPrivateCall,
   updateClientSettings,
   type ClientDeepDive,
+  type CoachProgram,
   type CohortClient,
   type CoachSession,
 } from "../lib/coachApi";
@@ -95,6 +96,8 @@ interface CoachClientScreenProps {
   onBack: () => void;
   /** Open 1:1 DM with this client. */
   onOpenChat?: (client: CohortClient) => void;
+  /** Open this client's current assignment in the coach program editor. */
+  onEditProgram?: (program: CoachProgram) => void;
   themeMode?: ThemeMode;
   initialTab?: Tab;
 }
@@ -109,6 +112,7 @@ export function CoachClientScreen({
   client,
   onBack,
   onOpenChat,
+  onEditProgram,
   themeMode = "dark",
   initialTab = "intake",
 }: CoachClientScreenProps) {
@@ -276,7 +280,7 @@ export function CoachClientScreen({
             ) : tab === "about" ? (
               <AboutTab data={data} theme={theme} />
             ) : tab === "program" ? (
-              <ProgramTab data={data} theme={theme} />
+              <ProgramTab data={data} onEditProgram={onEditProgram} theme={theme} />
             ) : tab === "logs" ? (
               <LogsTab data={data} theme={theme} />
             ) : (
@@ -515,7 +519,15 @@ function client_goal(data: ClientDeepDive): string | null {
 }
 
 // ── Program ───────────────────────────────────────────────────────────────
-function ProgramTab({ data, theme }: { data: ClientDeepDive; theme: Theme }) {
+function ProgramTab({
+  data,
+  onEditProgram,
+  theme,
+}: {
+  data: ClientDeepDive;
+  onEditProgram?: (program: CoachProgram) => void;
+  theme: Theme;
+}) {
   const styles = createStyles(theme);
   const program = data.program;
   const weeks = (gv(program, "weeks") as Row[] | undefined) ?? [];
@@ -526,7 +538,10 @@ function ProgramTab({ data, theme }: { data: ClientDeepDive; theme: Theme }) {
   }
 
   const week = weeks[activeWeek] as Row | undefined;
-  const days = (gv(week, "days") as Row[] | undefined) ?? [];
+  const days =
+    (gv(week, "workouts") as Row[] | undefined) ??
+    (gv(week, "days") as Row[] | undefined) ??
+    [];
 
   return (
     <View style={styles.tabBody}>
@@ -534,6 +549,17 @@ function ProgramTab({ data, theme }: { data: ClientDeepDive; theme: Theme }) {
         <Text style={styles.cardSub}>
           {weeks.length} week{weeks.length === 1 ? "" : "s"} · {prettify(gstr(program, "status"))}
         </Text>
+        {onEditProgram ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Edit client program"
+            onPress={() => onEditProgram(program as unknown as CoachProgram)}
+            style={({ pressed }) => [styles.editProgramButton, pressed ? { opacity: 0.75 } : null]}
+          >
+            <Ionicons color={theme.colors.background} name="create-outline" size={17} />
+            <Text style={styles.editProgramButtonText}>Edit plan</Text>
+          </Pressable>
+        ) : null}
       </Card>
 
       {weeks.length > 0 ? (
@@ -1073,6 +1099,18 @@ function createStyles(theme: Theme) {
     },
     cardTitle: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 14 },
     cardSub: { color: colors.textSecondary, fontFamily: F.medium, fontSize: 13 },
+    editProgramButton: {
+      alignItems: "center",
+      alignSelf: "flex-start",
+      backgroundColor: colors.primary,
+      borderRadius: 8,
+      flexDirection: "row",
+      gap: 7,
+      marginTop: 4,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+    },
+    editProgramButtonText: { color: colors.background, fontFamily: F.bold, fontSize: 13 },
     statGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
     miniStat: {
       backgroundColor: colors.surfaceMuted,
