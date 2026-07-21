@@ -442,6 +442,12 @@ export interface CheckInsPanelProps {
   onSearchChange?: (value: string) => void;
 }
 
+function clientCanCheckIn(client: CohortClient): boolean {
+  // No linked FitFo profile → not a real app client yet (waitlist / code-sent).
+  // They can't submit a daily log, so don't surface them as missing check-ins.
+  return Boolean(String(client.profile_id || "").trim());
+}
+
 export function CheckInsPanel({
   clients,
   totalClients,
@@ -456,8 +462,13 @@ export function CheckInsPanel({
   const [filter, setFilter] = useState<FilterKey>("all");
   const [selected, setSelected] = useState<CohortClient | null>(null);
 
+  const roster = useMemo(
+    () => clients.filter(clientCanCheckIn),
+    [clients],
+  );
+
   const rows = useMemo(() => {
-    const list = clients.filter((client) => {
+    const list = roster.filter((client) => {
       const logged = hasLoggedToday(client);
       if (filter === "missing") return !logged;
       if (filter === "logged") return logged;
@@ -469,19 +480,19 @@ export function CheckInsPanel({
       if (aLogged !== bLogged) return aLogged - bLogged;
       return clientDisplayName(a).localeCompare(clientDisplayName(b));
     });
-  }, [clients, filter]);
+  }, [roster, filter]);
 
   const counts = useMemo(() => {
     let logged = 0;
-    for (const client of clients) {
+    for (const client of roster) {
       if (hasLoggedToday(client)) logged += 1;
     }
     return {
-      all: clients.length,
+      all: roster.length,
       logged,
-      missing: clients.length - logged,
+      missing: roster.length - logged,
     };
-  }, [clients]);
+  }, [roster]);
 
   const filters: { key: FilterKey; label: string }[] = [
     { key: "all", label: "All" },
@@ -492,7 +503,8 @@ export function CheckInsPanel({
   const selectedLive =
     selected == null
       ? null
-      : clients.find((c) => c.id === selected.id) ?? selected;
+      : roster.find((c) => c.id === selected.id) ??
+        (clientCanCheckIn(selected) ? selected : null);
 
   return (
     <div className="mx-auto w-full max-w-[1360px] pb-16">
@@ -513,7 +525,7 @@ export function CheckInsPanel({
 
       {hasMoreClients ? (
         <p className="mb-3 text-[12px]" style={{ color: DASHBOARD.textFaint }}>
-          Showing loaded clients ({clients.length} of {totalClients})
+          Showing loaded clients ({roster.length} of {totalClients})
         </p>
       ) : null}
 
@@ -636,8 +648,8 @@ export function CheckInsPanel({
       <div className="mt-3.5 flex items-center justify-between px-0.5">
         <p className="text-[12.5px]" style={{ color: DASHBOARD.textFaint }}>
           {hasMoreClients
-            ? `Showing ${clients.length} of ${totalClients}`
-            : `${rows.length} of ${clients.length} shown · missing first`}
+            ? `Showing ${roster.length} of ${totalClients}`
+            : `${rows.length} of ${roster.length} shown · missing first`}
         </p>
         {hasMoreClients ? (
           <button

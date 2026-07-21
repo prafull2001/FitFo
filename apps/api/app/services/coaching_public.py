@@ -1268,13 +1268,29 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
     public_profile = _build_public_profile(coach, onboarding)
 
     offers = _load_offers(supa, coach_id)
-    if not offers:
-        # Nothing committed yet — lazily publish whatever the coach configured in
-        # onboarding so the page is buyable on first view (idempotent upsert).
+    # Lazily (re)publish from onboarding drafts when the catalog is empty OR
+    # the coach added more priced plans in the dashboard than are live yet.
+    draft_priced = 0
+    if isinstance(onboarding.get("offers"), list):
+        for d in onboarding["offers"]:
+            if not isinstance(d, dict):
+                continue
+            cents = d.get("price_cents") or d.get("offer_price_cents") or 0
+            try:
+                if int(cents) > 0:
+                    draft_priced += 1
+            except (TypeError, ValueError):
+                pass
+    needs_offer_sync = (not offers and draft_priced > 0) or (
+        draft_priced > len(offers)
+    )
+    if needs_offer_sync:
         try:
             from app.services import coaching_publish
 
-            if coaching_publish.publish_coach_offers(coach_id=coach_id, onboarding=onboarding):
+            if coaching_publish.publish_coach_offers(
+                coach_id=coach_id, onboarding=onboarding
+            ):
                 offers = _load_offers(supa, coach_id)
         except Exception:
             pass

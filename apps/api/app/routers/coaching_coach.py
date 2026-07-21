@@ -792,11 +792,15 @@ def _maybe_publish_offers(
     if not explicit_publish and not (has_offer_patch and (live_coach or has_catalog)):
         return
 
-    onboarding = _onboarding_offers_snapshot(supa, coach_id) or {
-        "offers": body.offers,
-        "coach_offer": body.coach_offer,
-        "publish_status": body.publish_status,
-    }
+    onboarding = _onboarding_offers_snapshot(supa, coach_id) or {}
+    # Prefer the just-saved payload so new price points publish even if the
+    # snapshot read is briefly stale after upsert.
+    if body.offers is not None:
+        onboarding = {**onboarding, "offers": body.offers}
+    if body.coach_offer is not None:
+        onboarding = {**onboarding, "coach_offer": body.coach_offer}
+    if body.publish_status is not None:
+        onboarding = {**onboarding, "publish_status": body.publish_status}
     try:
         from app.services import coaching_publish
 

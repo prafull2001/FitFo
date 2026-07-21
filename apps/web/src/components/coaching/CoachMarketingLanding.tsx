@@ -269,6 +269,7 @@ export function CoachMarketingLanding({
   landingCopy = null,
 }: CoachMarketingLandingProps) {
   const [modalOpen, setModalOpen] = useState(false);
+  const [modalStep, setModalStep] = useState<"plan" | "checkout">("checkout");
   const [stickyVisible, setStickyVisible] = useState(false);
   const [vslPlaying, setVslPlaying] = useState(false);
   const vslRef = useRef<HTMLVideoElement>(null);
@@ -333,10 +334,11 @@ export function CoachMarketingLanding({
   const discountBadge = landingDiscount
     ? landingDiscountLabel(landingDiscount)
     : null;
+  // Avoid "for from $X" when templates say "for {pricePhrase}".
   const heroPricePhrase = isIntroWeek
     ? `${todayLabel} your first week`
     : multiTier
-      ? `from ${fromPriceLabel} to start`
+      ? `starting from ${fromPriceLabel}`
       : `${ctaPriceLabel} to start`;
   const tokens = {
     name: coachName,
@@ -360,8 +362,13 @@ export function CoachMarketingLanding({
       ? `Then ${fullMonthlyLabel}/mo. Cancel anytime.`
       : `Then ${monthlyLabel}/mo. Cancel anytime.`,
   );
-  const customHeadline = (landingCopy?.headline || "").trim()
+  const customHeadlineRaw = (landingCopy?.headline || "").trim()
     ? fillLandingTokens(landingCopy!.headline!.trim(), tokens)
+    : null;
+  const customHeadline = customHeadlineRaw
+    ? customHeadlineRaw
+        .replace(/\bfor\s+starting from\b/gi, "starting from")
+        .replace(/\bfor\s+from\b/gi, "starting from")
     : null;
   const igUrl =
     socialLinks?.instagram_url?.trim() ||
@@ -424,7 +431,7 @@ export function CoachMarketingLanding({
         ];
   const pricingHeading = fill(
     landingCopy?.pricing_heading,
-    "Everything included. One price.",
+    multiTier ? "Pick the plan that fits." : "Everything included. One price.",
   );
   const joinTitle = fill(landingCopy?.join_title, `Join ${coachFirstName}.`);
   const joinBlurb = fill(
@@ -436,8 +443,14 @@ export function CoachMarketingLanding({
       ? landingCopy.testimonials
       : testimonials;
 
-  const openModal = useCallback(() => setModalOpen(true), []);
-  const closeModal = useCallback(() => setModalOpen(false), []);
+  const openModal = useCallback(() => {
+    setModalStep(multiTier ? "plan" : "checkout");
+    setModalOpen(true);
+  }, [multiTier]);
+  const closeModal = useCallback(() => {
+    setModalOpen(false);
+    setModalStep("checkout");
+  }, []);
 
   useEffect(() => {
     const onScroll = () => setStickyVisible(window.scrollY > 420);
@@ -449,7 +462,7 @@ export function CoachMarketingLanding({
   useEffect(() => {
     if (!modalOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setModalOpen(false);
+      if (e.key === "Escape") closeModal();
     };
     window.addEventListener("keydown", onKey);
     const prev = document.body.style.overflow;
@@ -458,7 +471,7 @@ export function CoachMarketingLanding({
       window.removeEventListener("keydown", onKey);
       document.body.style.overflow = prev;
     };
-  }, [modalOpen]);
+  }, [modalOpen, closeModal]);
 
   const wins = winQuotes.filter(Boolean).slice(0, 6);
   const pricingIncludes =
@@ -519,12 +532,17 @@ export function CoachMarketingLanding({
               style={{ fontFamily: DISPLAY_FONT }}
             >
               {customHeadline ? (
-                highlightPhrase(customHeadline, heroPricePhrase)
+                highlightPhrase(
+                  customHeadline,
+                  multiTier ? `starting from ${fromPriceLabel}` : heroPricePhrase,
+                )
               ) : (
                 <>
                   {coachFirstName} on your plan,{" "}
                   <em className="not-italic text-[#ff6a2c]">
-                    for {heroPricePhrase}
+                    {multiTier
+                      ? `starting from ${fromPriceLabel}`
+                      : `for ${heroPricePhrase}`}
                   </em>
                   .
                 </>
@@ -567,8 +585,62 @@ export function CoachMarketingLanding({
           </div>
 
           <div
+            className={`mx-auto flex w-full flex-col items-stretch gap-4 ${
+              multiTier
+                ? "max-w-[560px] sm:flex-row sm:items-center lg:max-w-none"
+                : "max-w-[320px]"
+            }`}
+          >
+            {multiTier ? (
+              <div
+                className="order-1 flex w-full min-w-0 flex-col justify-center gap-2 sm:max-w-[220px] lg:max-w-[240px]"
+                role="radiogroup"
+                aria-label="Subscription plans"
+              >
+                <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#ff8a4c]">
+                  Choose a plan
+                </p>
+                {pricedOffers.map((offer) => {
+                  const selected = offer.id === selectedOfferId;
+                  const label = formatMoney(
+                    offer.amount_cents,
+                    offer.currency || currency,
+                  );
+                  return (
+                    <button
+                      key={offer.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => setSelectedOfferId(offer.id)}
+                      className={`flex w-full flex-col gap-0.5 rounded-2xl border px-3.5 py-3 text-left transition ${
+                        selected
+                          ? "border-[#ff6a2c]/55 bg-[#ff5a14]/10"
+                          : "border-white/10 bg-white/[0.02] hover:border-white/20"
+                      }`}
+                    >
+                      <span className="truncate text-[13px] font-semibold text-[#f5f5f4]">
+                        {offer.name}
+                      </span>
+                      <span
+                        className="text-[1.2rem] font-bold tracking-[-0.02em] text-[#f5f5f4]"
+                        style={{ fontFamily: DISPLAY_FONT }}
+                      >
+                        {label}
+                        <span className="text-[0.75rem] font-semibold text-[#a1a1aa]">
+                          /mo
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
+          <div
             id="vslFrame"
-            className="relative mx-auto aspect-[9/16] w-full max-w-[320px] overflow-hidden rounded-[28px] border border-white/12 bg-[#050406] text-left shadow-[0_40px_90px_-40px_rgba(0,0,0,.95)]"
+            className={`relative order-2 aspect-[9/16] w-full overflow-hidden rounded-[28px] border border-white/12 bg-[#050406] text-left shadow-[0_40px_90px_-40px_rgba(0,0,0,.95)] ${
+              multiTier ? "mx-0 max-w-none sm:max-w-[280px] sm:shrink-0" : "max-w-[320px]"
+            }`}
           >
             {vslSrc ? (
               <>
@@ -655,6 +727,7 @@ export function CoachMarketingLanding({
                   : `Join now ${ctaPriceLabel}/mo`}
               </p>
             </div>
+          </div>
           </div>
         </div>
       </section>
@@ -1042,29 +1115,112 @@ export function CoachMarketingLanding({
             >
               ✕
             </button>
-            <h2
-              className="pr-8 text-[clamp(22px,5vw,26px)] font-bold leading-tight tracking-[-0.02em] text-[#f5f5f4]"
-              style={{ fontFamily: DISPLAY_FONT }}
-            >
-              Join {coachName}
-            </h2>
-            <p className="mt-2 text-sm leading-relaxed text-[#a1a1aa]">
-              You&apos;ll pay{" "}
-              <strong className="text-[#e7e5e4]">{ctaPriceLabel} today</strong>
-              {discountBadge ? (
-                <span className="text-[#ff8a4c]"> ({discountBadge})</span>
-              ) : null}
-              . Then {isIntroWeek ? fullMonthlyLabel : monthlyLabel}/mo. Cancel anytime.
-            </p>
-            <div className="mt-6">
-              <PresaleReserveCheckout
-                handle={handle}
-                coachId={coachId}
-                coachName={coachName}
-                chargeNow
-                offerId={selectedOffer?.id || null}
-              />
-            </div>
+            {multiTier && modalStep === "plan" ? (
+              <>
+                <h2
+                  className="pr-8 text-[clamp(22px,5vw,26px)] font-bold leading-tight tracking-[-0.02em] text-[#f5f5f4]"
+                  style={{ fontFamily: DISPLAY_FONT }}
+                >
+                  Choose your plan
+                </h2>
+                <p className="mt-2 text-sm leading-relaxed text-[#a1a1aa]">
+                  Pick a membership with {coachFirstName}, then continue to checkout.
+                </p>
+                <div
+                  className="mt-6 space-y-2"
+                  role="radiogroup"
+                  aria-label="Subscription plans"
+                >
+                  {pricedOffers.map((offer) => {
+                    const selected = offer.id === selectedOfferId;
+                    const label = formatMoney(
+                      offer.amount_cents,
+                      offer.currency || currency,
+                    );
+                    return (
+                      <button
+                        key={offer.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        onClick={() => setSelectedOfferId(offer.id)}
+                        className={`flex w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3.5 text-left transition ${
+                          selected
+                            ? "border-[#ff6a2c]/55 bg-[#ff5a14]/10"
+                            : "border-white/10 bg-white/[0.02] hover:border-white/20"
+                        }`}
+                      >
+                        <span className="min-w-0">
+                          <span className="block truncate text-[14px] font-semibold text-[#f5f5f4]">
+                            {offer.name}
+                          </span>
+                          <span className="mt-0.5 block text-[12px] text-[#a1a1aa]">
+                            Billed monthly · cancel anytime
+                          </span>
+                        </span>
+                        <span
+                          className="shrink-0 text-[1.25rem] font-bold tracking-[-0.02em] text-[#f5f5f4]"
+                          style={{ fontFamily: DISPLAY_FONT }}
+                        >
+                          {label}
+                          <span className="text-[0.8rem] font-semibold text-[#a1a1aa]">
+                            /mo
+                          </span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <CtaButton
+                  onClick={() => setModalStep("checkout")}
+                  className="mt-6 w-full"
+                >
+                  Continue with {selectedOffer?.name || "this plan"} →
+                </CtaButton>
+              </>
+            ) : (
+              <>
+                {multiTier ? (
+                  <button
+                    type="button"
+                    onClick={() => setModalStep("plan")}
+                    className="mb-3 text-[12.5px] font-semibold text-[#ff8a4c] hover:underline"
+                  >
+                    ← Change plan
+                  </button>
+                ) : null}
+                <h2
+                  className="pr-8 text-[clamp(22px,5vw,26px)] font-bold leading-tight tracking-[-0.02em] text-[#f5f5f4]"
+                  style={{ fontFamily: DISPLAY_FONT }}
+                >
+                  Join {coachName}
+                </h2>
+                <p className="mt-2 text-sm leading-relaxed text-[#a1a1aa]">
+                  {selectedOffer?.name && multiTier ? (
+                    <>
+                      <strong className="text-[#e7e5e4]">{selectedOffer.name}</strong>
+                      {" · "}
+                    </>
+                  ) : null}
+                  You&apos;ll pay{" "}
+                  <strong className="text-[#e7e5e4]">{ctaPriceLabel} today</strong>
+                  {discountBadge ? (
+                    <span className="text-[#ff8a4c]"> ({discountBadge})</span>
+                  ) : null}
+                  . Then {isIntroWeek ? fullMonthlyLabel : monthlyLabel}/mo. Cancel
+                  anytime.
+                </p>
+                <div className="mt-6">
+                  <PresaleReserveCheckout
+                    handle={handle}
+                    coachId={coachId}
+                    coachName={coachName}
+                    chargeNow
+                    offerId={selectedOffer?.id || null}
+                  />
+                </div>
+              </>
+            )}
           </div>
         </div>
       ) : null}

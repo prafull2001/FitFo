@@ -545,12 +545,32 @@ export function ProfilePanel({
 
   const priceCents = stats?.coaching_price_cents;
   const activeClients = stats?.active_clients;
-  const pricingValue =
-    priceCents != null && priceCents > 0
-      ? `${formatMoney(priceCents)} / month${
-          activeClients != null ? ` · ${activeClients} active client${activeClients === 1 ? "" : "s"}` : ""
-        }`
-      : "No price set yet";
+  const onboardingPriceTiers = (
+    onboarding?.offers?.length
+      ? onboarding.offers
+      : onboarding?.coach_offer
+        ? [onboarding.coach_offer]
+        : []
+  ).filter((o) => (o.price_cents ?? 0) > 0);
+  const pricingValue = (() => {
+    if (onboardingPriceTiers.length > 1) {
+      const amounts = onboardingPriceTiers
+        .map((o) => o.price_cents!)
+        .sort((a, b) => a - b);
+      return `${onboardingPriceTiers.length} plans · from ${formatMoney(amounts[0]!)}/mo`;
+    }
+    const single =
+      onboardingPriceTiers[0]?.price_cents ??
+      (priceCents != null && priceCents > 0 ? priceCents : null);
+    if (single != null && single > 0) {
+      return `${formatMoney(single)} / month${
+        activeClients != null
+          ? ` · ${activeClients} active client${activeClients === 1 ? "" : "s"}`
+          : ""
+      }`;
+    }
+    return "No price set yet";
+  })();
 
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_420px] xl:items-start">
