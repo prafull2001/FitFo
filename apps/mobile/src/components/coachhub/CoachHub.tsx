@@ -941,6 +941,9 @@ export function CoachHub({
           themeMode={themeMode}
           onBack={goHub}
           onChanged={refreshHub}
+          userId={userId}
+          userEmail={userEmail}
+          username={username}
         />
       </HubQuickAccessModal>
 

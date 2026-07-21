@@ -25,6 +25,7 @@ import {
 } from "../../lib/api";
 import { COACHING_PAGE, createCoachingPageStyles } from "../coaching/coachingTabStyles";
 import { HubScreenHeader } from "./HubScreenHeader";
+import { openCoachingCancelEmail } from "../../lib/helpEmail";
 
 interface ManageSubscriptionScreenProps {
   accessToken: string;
@@ -33,6 +34,9 @@ interface ManageSubscriptionScreenProps {
   themeMode: ThemeMode;
   onBack: () => void;
   onChanged: () => void;
+  userId?: string | null;
+  userEmail?: string | null;
+  username?: string | null;
 }
 
 function formatDate(iso: string | null | undefined): string | null {
@@ -57,6 +61,9 @@ export function ManageSubscriptionScreen({
   themeMode,
   onBack,
   onChanged,
+  userId = null,
+  userEmail = null,
+  username = null,
 }: ManageSubscriptionScreenProps) {
   const theme = getTheme(themeMode);
   const shared = createCoachingPageStyles(theme);
@@ -192,6 +199,29 @@ export function ManageSubscriptionScreen({
 
   const endingSoon = cancelPending || done === "cancelled";
   const needsBillingSetup = billingRequired || (isSubscription && !billingActive && !!checkoutUrl);
+  const showEmailCancel = isSubscription && !needsBillingSetup && !canManageBilling;
+
+  const openCancelEmail = () => {
+    openCoachingCancelEmail({
+      coaching: {
+        coachName,
+        coachHandle: entitlement.coach?.handle ?? null,
+        coachId: entitlement.coach?.id ?? null,
+        planLabel,
+        entitlementId: entitlement.id,
+        status: sub?.status ?? null,
+        periodEndLabel: periodEnd,
+        cancelAtPeriodEnd: cancelPending,
+        priceLabel,
+        interval: sub?.interval ?? null,
+      },
+      profile: {
+        id: userId,
+        email: userEmail,
+        username,
+      },
+    });
+  };
 
   const statusLabel = needsBillingSetup
     ? "Billing not set up"
@@ -281,13 +311,25 @@ export function ManageSubscriptionScreen({
             </Pressable>
           </>
         ) : !canManageBilling ? (
-          <View style={s.note}>
-            <Ionicons name="information-circle-outline" size={18} color={c.textMuted} />
-            <Text style={s.noteText}>
-              Your coaching subscription is active. Billing changes are not available in the app
-              for this membership yet; contact FitFo support if you need help managing it.
-            </Text>
-          </View>
+          <>
+            <View style={s.note}>
+              <Ionicons name="information-circle-outline" size={18} color={c.textMuted} />
+              <Text style={s.noteText}>
+                Your coaching subscription is active. Billing changes are not available in the app
+                for this membership yet; contact FitFo support if you need help managing it.
+              </Text>
+            </View>
+            {showEmailCancel ? (
+              <Pressable
+                style={({ pressed }) => [s.cancelLink, pressed ? s.cancelLinkPressed : null]}
+                onPress={openCancelEmail}
+                accessibilityRole="button"
+              >
+                <Ionicons name="mail-outline" size={18} color={c.error} />
+                <Text style={s.cancelLinkText}>Cancel coaching subscription</Text>
+              </Pressable>
+            ) : null}
+          </>
         ) : endingSoon ? (
           <>
             <View style={s.note}>
