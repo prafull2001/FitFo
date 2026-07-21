@@ -445,16 +445,46 @@ class LinkServiceTests(unittest.TestCase):
                         "email": "anburyse@gmail.com",
                         "status": "active",
                     }
-                ]
+                ],
+                "coaching_entitlements": [
+                    {
+                        "id": "ent-1",
+                        "client_id": "client-1",
+                        "profile_id": "profile-old",
+                        "coach_id": "coach-1",
+                        "access_active": True,
+                        "status": "active",
+                    }
+                ],
+                "coaching_communities": [
+                    {"id": "comm-1", "coach_id": "coach-1", "name": "Coach Community"},
+                ],
+                "coaching_community_members": [
+                    {
+                        "id": "mem-1",
+                        "community_id": "comm-1",
+                        "coach_id": "coach-1",
+                        "client_id": "client-1",
+                        "profile_id": "profile-old",
+                        "status": "active",
+                    }
+                ],
             }
         )
-        with patch("app.services.coaching_client.get_coaching_supabase", return_value=db):
+        with patch("app.services.coaching_client.get_coaching_supabase", return_value=db), patch(
+            "app.services.coaching_community.get_coaching_supabase", return_value=db
+        ):
             svc.release_client_roster_slot("client-1")
 
         row = db.tables["coaching_clients"][0]
         self.assertEqual(row["status"], "cancelled")
         self.assertIsNone(row["profile_id"])
         self.assertTrue(row["email"].endswith("@released.fitfo.local"))
+        ent = db.tables["coaching_entitlements"][0]
+        self.assertFalse(ent["access_active"])
+        self.assertEqual(ent["status"], "cancelled")
+        mem = db.tables["coaching_community_members"][0]
+        self.assertEqual(mem["status"], "removed")
 
     def test_claim_after_release_inserts_new_row(self):
         from app.services import coaching_client as svc

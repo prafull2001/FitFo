@@ -826,7 +826,7 @@ def _release_roster_for_lapsed_subscription(subscription_id: str) -> None:
     rows = (
         get_coaching_supabase()
         .table("coaching_entitlements")
-        .select("client_id")
+        .select("client_id, profile_id, coach_id")
         .eq("stripe_subscription_id", subscription_id)
         .limit(1)
         .execute()
@@ -835,13 +835,21 @@ def _release_roster_for_lapsed_subscription(subscription_id: str) -> None:
     )
     if not rows:
         return
-    client_id = rows[0].get("client_id")
-    if not client_id:
-        return
+    row = rows[0]
+    client_id = row.get("client_id")
+    profile_id = str(row.get("profile_id") or "").strip()
+    coach_id = str(row.get("coach_id") or "").strip()
     try:
-        from app.services import coaching_client
+        from app.services import coaching_client, coaching_community
 
-        coaching_client.release_client_roster_slot(str(client_id))
+        if client_id:
+            coaching_client.release_client_roster_slot(str(client_id))
+        elif profile_id and coach_id:
+            # Roster row already gone — still drop leftover community access.
+            coaching_community.release_community_membership_for_client(
+                profile_id,
+                coach_id=coach_id,
+            )
     except Exception:
         _LOG.warning(
             "failed to release roster slot for subscription %s",

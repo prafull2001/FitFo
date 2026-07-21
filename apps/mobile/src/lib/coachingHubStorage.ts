@@ -2,7 +2,14 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import type { CoachingHubResponse } from "./api";
 
-const KEY_PREFIX = "@fitfo:coaching-hub:v1:";
+const KEY_PREFIX = "@fitfo:coaching-hub:v2:";
+/** Don't restore a hub snapshot older than this — avoids showing a former coach. */
+const CACHE_TTL_MS = 5 * 60 * 1000;
+
+type CachedHubEnvelope = {
+  savedAt: number;
+  hub: CoachingHubResponse;
+};
 
 function storageKey(userId: string): string {
   return `${KEY_PREFIX}${userId.trim()}`;
@@ -20,11 +27,23 @@ export async function readCachedCoachingHub(
     return null;
   }
   try {
-    const parsed = JSON.parse(raw) as CoachingHubResponse;
-    if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.activeEntitlements)) {
+    const parsed = JSON.parse(raw) as CachedHubEnvelope | CoachingHubResponse;
+    if (!parsed || typeof parsed !== "object") {
       return null;
     }
-    return parsed;
+    // v2 envelope
+    if ("hub" in parsed && parsed.hub && typeof parsed.savedAt === "number") {
+      if (Date.now() - parsed.savedAt > CACHE_TTL_MS) {
+        await AsyncStorage.removeItem(storageKey(trimmed));
+        return null;
+      }
+      if (!Array.isArray(parsed.hub.activeEntitlements)) {
+        return null;
+      }
+      return parsed.hub;
+    }
+    // Legacy bare hub — treat as stale so we don't flash a former coach.
+    return null;
   } catch {
     return null;
   }
@@ -38,7 +57,8 @@ export async function writeCachedCoachingHub(
   if (!trimmed) {
     return;
   }
-  await AsyncStorage.setItem(storageKey(trimmed), JSON.stringify(hub));
+  const envelope: CachedHubEnvelope = { savedAt: Date.now(), hub };
+  await AsyncStorage.setItem(storageKey(trimmed), JSON.stringify(envelope));
 }
 
 export async function clearCachedCoachingHub(userId: string): Promise<void> {

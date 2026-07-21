@@ -66,6 +66,10 @@ class _Query:
         self._filters.append((col, val))
         return self
 
+    def neq(self, col: str, val: Any) -> "_Query":
+        self._filters.append(("__neq__", col, val))
+        return self
+
     def is_(self, col: str, _val: Any) -> "_Query":
         # only used as `.is_(col, "null")` -> keep rows where col is falsy/None
         self._filters.append(("__isnull__", col))
@@ -107,6 +111,9 @@ class _Query:
                     return False
             elif item[0] == "__in__":
                 if row.get(item[1]) not in item[2]:
+                    return False
+            elif item[0] == "__neq__":
+                if row.get(item[1]) == item[2]:
                     return False
             elif row.get(item[0]) != item[1]:
                 return False

@@ -359,6 +359,72 @@ def release_community_members_for_profile(profile_id: str) -> None:
         _LOG.warning("community member release failed profile=%s: %s", pid, exc)
 
 
+def release_community_membership_for_client(
+    profile_id: str,
+    *,
+    coach_id: str,
+    client_id: Optional[str] = None,
+) -> None:
+    """Drop a former client from this coach's communities (and duo rooms).
+
+    Paid access is gated by entitlements, but the member hub also surfaces
+    active ``coaching_community_members`` rows. When coaching ends we must
+    clear those or the app keeps showing the coach.
+    """
+    pid = str(profile_id or "").strip()
+    cid = str(coach_id or "").strip()
+    if not pid or not cid:
+        return
+    try:
+        supa = get_coaching_supabase()
+        # Memberships stamped with this coach (solo + many duo inserts).
+        (
+            supa.table("coaching_community_members")
+            .update({"status": "removed"})
+            .eq("profile_id", pid)
+            .eq("coach_id", cid)
+            .neq("status", "removed")
+            .execute()
+        )
+        # Communities owned by this coach (covers rows that only set community_id).
+        community_ids = [
+            str(row["id"])
+            for row in (
+                supa.table("coaching_communities")
+                .select("id")
+                .eq("coach_id", cid)
+                .execute()
+                .data
+                or []
+            )
+            if row.get("id")
+        ]
+        if community_ids:
+            (
+                supa.table("coaching_community_members")
+                .update({"status": "removed"})
+                .eq("profile_id", pid)
+                .in_("community_id", community_ids)
+                .neq("status", "removed")
+                .execute()
+            )
+        if client_id:
+            (
+                supa.table("coaching_community_members")
+                .update({"status": "removed"})
+                .eq("client_id", str(client_id))
+                .neq("status", "removed")
+                .execute()
+            )
+    except Exception as exc:  # noqa: BLE001
+        _LOG.warning(
+            "community membership release failed profile=%s coach=%s: %s",
+            pid,
+            cid,
+            exc,
+        )
+
+
 def deactivate_coach_member(community_id: str, coach_id: str) -> None:
     """Remove a coach from a shared community (e.g. pending/declined invite)."""
     if not coach_id:

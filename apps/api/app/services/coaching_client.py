@@ -157,7 +157,7 @@ def release_client_roster_slot(client_id: str) -> None:
     supa = get_coaching_supabase()
     res = (
         supa.table("coaching_clients")
-        .select("id, status, email")
+        .select("id, status, email, profile_id, coach_id")
         .eq("id", client_id)
         .limit(1)
         .execute()
@@ -171,6 +171,46 @@ def release_client_roster_slot(client_id: str) -> None:
         and str(row.get("email") or "").endswith(_RELEASED_EMAIL_SUFFIX)
     ):
         return
+    profile_id = str(row.get("profile_id") or "").strip()
+    coach_id = str(row.get("coach_id") or "").strip()
+    if profile_id and coach_id:
+        try:
+            from app.services import coaching_community
+
+            coaching_community.release_community_membership_for_client(
+                profile_id,
+                coach_id=coach_id,
+                client_id=str(client_id),
+            )
+        except Exception:
+            _LOG.warning(
+                "community release failed for client %s",
+                client_id,
+                exc_info=True,
+            )
+    # End paid access on this roster row so /hub stops listing the coach.
+    try:
+        now = datetime.now(timezone.utc).isoformat()
+        (
+            supa.table("coaching_entitlements")
+            .update(
+                {
+                    "access_active": False,
+                    "status": "cancelled",
+                    "revoked_at": now,
+                    "updated_at": now,
+                }
+            )
+            .eq("client_id", client_id)
+            .eq("access_active", True)
+            .execute()
+        )
+    except Exception:
+        _LOG.warning(
+            "entitlement revoke failed for client %s",
+            client_id,
+            exc_info=True,
+        )
     supa.table("coaching_clients").update(
         {
             "status": "cancelled",
