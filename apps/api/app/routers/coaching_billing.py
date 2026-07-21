@@ -188,40 +188,71 @@ def _catalog_coach_id(supa, coach_id: str) -> str:
         return str(coach_id)
 
 
+def _offer_is_priced_active(row: Optional[Mapping[str, Any]]) -> bool:
+    if not row:
+        return False
+    # Treat missing ``active`` as live — some rows predate the column default.
+    if row.get("active") is False:
+        return False
+    try:
+        return int(row.get("amount_cents") or 0) > 0
+    except (TypeError, ValueError):
+        return False
+
+
 def _fetch_priced_offer_row(
     supa, catalog_coach_id: str, offer_ref: str
 ) -> Optional[Dict[str, Any]]:
-    """Load an active priced offer by UUID or slug for the catalog coach."""
-    cols = (
+    """Load a priced offer by UUID or slug for the catalog coach.
+
+    Looks up by id globally first so community/mirrored pages still resolve when
+    the route coach id and offer.coach_id differ slightly, then falls back to
+    slug on the catalog coach.
+    """
+    cols_with_meta = (
         "id, coach_id, name, amount_cents, currency, active, offer_type, "
         "billing_interval, metadata"
     )
-    try:
-        row = _first(
-            supa.table("coaching_offers")
-            .select(cols)
-            .eq("id", offer_ref)
-            .eq("coach_id", catalog_coach_id)
-            .limit(1)
-            .execute()
-        )
-        if row and bool(row.get("active")) and int(row.get("amount_cents") or 0) > 0:
-            return row
-    except Exception:
-        pass
-    try:
-        row = _first(
-            supa.table("coaching_offers")
-            .select(cols)
-            .eq("slug", offer_ref)
-            .eq("coach_id", catalog_coach_id)
-            .limit(1)
-            .execute()
-        )
-        if row and bool(row.get("active")) and int(row.get("amount_cents") or 0) > 0:
-            return row
-    except Exception:
-        pass
+    cols_basic = (
+        "id, coach_id, name, amount_cents, currency, active, offer_type, "
+        "billing_interval"
+    )
+
+    def _select(cols: str, **eq: str) -> Optional[Dict[str, Any]]:
+        try:
+            q = supa.table("coaching_offers").select(cols)
+            for k, v in eq.items():
+                q = q.eq(k, v)
+            return _first(q.limit(1).execute())
+        except Exception:
+            return None
+
+    # 1) UUID / id — any coach, then authorize against catalog coach.
+    for cols in (cols_with_meta, cols_basic):
+        row = _select(cols, id=offer_ref)
+        if not _offer_is_priced_active(row):
+            continue
+        offer_coach = str((row or {}).get("coach_id") or "")
+        if not offer_coach or offer_coach == str(catalog_coach_id):
+            return dict(row)  # type: ignore[arg-type]
+        # Offer owned by community partner / owner of the same catalog.
+        if _catalog_coach_id(supa, offer_coach) == str(catalog_coach_id):
+            return dict(row)  # type: ignore[arg-type]
+        if _catalog_coach_id(supa, catalog_coach_id) == offer_coach:
+            return dict(row)  # type: ignore[arg-type]
+        break
+
+    # 2) Slug on the catalog coach.
+    for cols in (cols_with_meta, cols_basic):
+        row = _select(cols, slug=offer_ref, coach_id=str(catalog_coach_id))
+        if _offer_is_priced_active(row):
+            return dict(row)  # type: ignore[arg-type]
+
+    # 3) Id + catalog coach (legacy path).
+    for cols in (cols_with_meta, cols_basic):
+        row = _select(cols, id=offer_ref, coach_id=str(catalog_coach_id))
+        if _offer_is_priced_active(row):
+            return dict(row)  # type: ignore[arg-type]
     return None
 
 
@@ -249,7 +280,15 @@ def _resolve_coaching_amount(
                 interval,
                 interval_count,
             )
-        raise HTTPException(status_code=404, detail="offer_not_found")
+        # Stale client offer ids (republish) must not block checkout — fall through
+        # to the catalog default for this coach.
+        _LOG.warning(
+            "offer_id %s not found for catalog_coach=%s route_coach=%s; "
+            "falling back to default priced offer",
+            offer_id_clean,
+            catalog_coach_id,
+            coach_id,
+        )
 
     try:
         rows = (
@@ -278,7 +317,34 @@ def _resolve_coaching_amount(
                 interval_count,
             )
     except Exception:
-        pass
+        try:
+            rows = (
+                supa.table("coaching_offers")
+                .select(
+                    "id, name, amount_cents, currency, offer_type, billing_interval"
+                )
+                .eq("coach_id", catalog_coach_id)
+                .eq("active", True)
+                .gt("amount_cents", 0)
+                .order("amount_cents", desc=False)
+                .limit(1)
+                .execute()
+                .data
+                or []
+            )
+            if rows:
+                offer_type, interval, interval_count = _offer_billing_fields(rows[0])
+                return (
+                    int(rows[0]["amount_cents"]),
+                    str(rows[0].get("currency") or "usd").lower(),
+                    str(rows[0]["id"]),
+                    str(rows[0].get("name") or "Coaching"),
+                    offer_type,
+                    interval,
+                    interval_count,
+                )
+        except Exception:
+            pass
 
     try:
         ob = _first(

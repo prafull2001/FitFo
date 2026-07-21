@@ -49,6 +49,7 @@ const COACHING_API_ERROR_MESSAGES: Record<string, string> = {
   email_required: "Enter a valid email so we can send your access code.",
   coach_required: "This checkout link is missing coach information.",
   coach_not_found: "This coach page could not be found.",
+  offer_not_found: "That plan isn't available anymore. Pick another or try again.",
   billing_unavailable: "Payments are temporarily unavailable. Please try again soon.",
   coaching_price_unavailable: "Coaching isn't available for purchase right now.",
   presale_full: "This coaching group is full.",
@@ -801,24 +802,42 @@ export async function startCoachingCheckout(
     offerId?: string;
   },
 ): Promise<{ session_id: string; client_secret: string; publishable_key: string }> {
-  return request<{ session_id: string; client_secret: string; publishable_key: string }>(
-    "/checkout/coaching",
-    {
+  const body = {
+    handle,
+    email: opts?.email,
+    phone: opts?.phone,
+    name: opts?.name,
+    fitfo_username: opts?.fitfoUsername,
+    referral_code: opts?.referralCode,
+    community_invite_code: opts?.communityInviteCode,
+    discount_code: opts?.discountCode,
+    audience_quiz: opts?.audienceQuiz,
+  };
+  const offerId = opts?.offerId?.trim() || undefined;
+  try {
+    return await request<{
+      session_id: string;
+      client_secret: string;
+      publishable_key: string;
+    }>("/checkout/coaching", {
       method: "POST",
-      body: {
-        handle,
-        email: opts?.email,
-        phone: opts?.phone,
-        name: opts?.name,
-        fitfo_username: opts?.fitfoUsername,
-        referral_code: opts?.referralCode,
-        community_invite_code: opts?.communityInviteCode,
-        discount_code: opts?.discountCode,
-        audience_quiz: opts?.audienceQuiz,
-        offer_id: opts?.offerId,
-      },
-    },
-  );
+      body: { ...body, offer_id: offerId },
+    });
+  } catch (err) {
+    // Stale / mismatched catalog ids must not block Join — retry on the coach's
+    // default priced offer (same path as checkout without a tier pick).
+    if (offerId && err instanceof CoachingApiError && err.code === "offer_not_found") {
+      return request<{
+        session_id: string;
+        client_secret: string;
+        publishable_key: string;
+      }>("/checkout/coaching", {
+        method: "POST",
+        body,
+      });
+    }
+    throw err;
+  }
 }
 
 export interface CoachDiscountLink {
