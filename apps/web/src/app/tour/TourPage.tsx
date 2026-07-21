@@ -14,6 +14,7 @@ import {
 
 import { InstagramIcon } from "@/app/[handle]/coachBrand";
 import { FitFoAppShowcase } from "@/components/site/FitFoAppShowcase";
+import { MEAL_PLAN_PRICE } from "@/lib/demoProgram";
 import { SITE_LOGO_SRC } from "@/lib/siteUrls";
 
 /**
@@ -599,6 +600,12 @@ export function TourPage() {
                   </li>
                 ))}
               </ul>
+              <p className="mt-6 border-t border-white/[0.08] pt-5 text-[13.5px] leading-relaxed text-[#a1a1aa]">
+                <b className="text-[#f5f5f4]">Meal plan, {MEAL_PLAN_PRICE} extra.</b> Jacob and
+                Nuno write your meals by hand around your targets, so it is priced on top.
+                Tracking is not: your calorie and macro targets and full food logging come with
+                every membership, and 2:1 includes the meal plan.
+              </p>
               <CtaButton onClick={joinNow} className="mt-7 w-full">
                 Join the community · {COMMUNITY_PRICE_LABEL}
                 {PRICE_SUFFIX} →

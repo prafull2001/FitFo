@@ -877,6 +877,16 @@ export type DemoConfig = {
 export const PROGRAM_BUILDING_LINE =
   "Program is currently being built and should be ready within an hour.";
 
+/**
+ * The meal plan is a paid add-on: Jacob and Nuno write the meals by hand around
+ * each member's targets, so it is priced on top of the membership.
+ *
+ * The tracking is NOT gated. Targets, macro rings and food logging come with
+ * every membership, because a member who cannot log is a member the coaches
+ * cannot coach, and what they log is what drives the whole plan.
+ */
+export const MEAL_PLAN_PRICE = "$15/mo";
+
 /** Jacob's and Nuno's tracks are fixed; custom routes through the engine table. */
 export function resolveQuiz(answers: QuizAnswers): DemoConfig {
   let splitKey: string;

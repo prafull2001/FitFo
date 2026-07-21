@@ -104,8 +104,9 @@ export function DemoApp() {
   const [weekChoice, setWeekChoice] = useState<{ key: string; id: string } | null>(null);
   // A rebuilt week goes to the coaches first; a reorder lands immediately.
   const [weekWithCoaches, setWeekWithCoaches] = useState(false);
-  // Macros are calculated the second the intake lands. The meals themselves are
-  // written around them, so they show up a beat later.
+  // The meal plan is the paid add-on; tracking is not. Off until the member
+  // adds it, then written by hand around their targets before it lands.
+  const [mealPlanOn, setMealPlanOn] = useState(false);
   const [mealPlanReady, setMealPlanReady] = useState(false);
 
   // Checklist progress for the session.
@@ -164,6 +165,12 @@ export function DemoApp() {
     if (!name) return null;
     return weekSessions.find((d) => d.name === name) ?? weekSessions[0] ?? null;
   }, [week, weekSessions]);
+
+  /** Adding the meal plan: it goes to the coaches to write, then it lands. */
+  const addMealPlan = useCallback(() => {
+    setMealPlanOn(true);
+    setTimeout(() => setMealPlanReady(true), COACH_TURNAROUND_MS);
+  }, []);
 
   /** Picking an option: a reorder lands now, a rebuild goes to the coaches. */
   const chooseWeek = useCallback(
@@ -247,8 +254,6 @@ export function DemoApp() {
             setConfig(next);
             setProgram(SPLITS[next.splitKey].map((d) => ({ ...d, exercises: [...d.exercises] })));
             setPlanReady(!next.pending);
-            // Targets are live straight away; the meals get written around them.
-            setTimeout(() => setMealPlanReady(true), COACH_TURNAROUND_MS);
           }}
         />
       </Shell>
@@ -309,7 +314,9 @@ export function DemoApp() {
       <Scroll>
         <NutritionScreen
           targets={config.targets}
+          mealPlanOn={mealPlanOn}
           mealsReady={mealPlanReady}
+          onAddMealPlan={addMealPlan}
           pools={pools ?? undefined}
           slots={slots}
           custom={custom}
@@ -355,6 +362,7 @@ export function DemoApp() {
                 workoutDone={workoutDone}
                 checkinDone={checkinDone}
                 nutritionDone={nutritionDone}
+                mealPlanOn={mealPlanOn}
                 mealsReady={mealPlanReady}
                 consumedKcal={consumed.kcal}
                 cardio={cardio}
@@ -480,6 +488,7 @@ function HomeScreen({
   workoutDone,
   checkinDone,
   nutritionDone,
+  mealPlanOn,
   mealsReady,
   consumedKcal,
   cardio,
@@ -500,6 +509,7 @@ function HomeScreen({
   workoutDone: boolean;
   checkinDone: boolean;
   nutritionDone: boolean;
+  mealPlanOn: boolean;
   mealsReady: boolean;
   consumedKcal: number;
   cardio: LoggedCardio | null;
@@ -541,9 +551,11 @@ function HomeScreen({
     {
       key: "nutrition",
       title: "Nutrition",
-      subtitle: mealsReady
+      subtitle: !mealPlanOn
         ? `${consumedKcal.toLocaleString()} / ${config.targets.kcal.toLocaleString()} cal logged`
-        : `${config.targets.kcal.toLocaleString()} cal target set · meal plan being written`,
+        : mealsReady
+          ? `${consumedKcal.toLocaleString()} / ${config.targets.kcal.toLocaleString()} cal logged`
+          : `${config.targets.kcal.toLocaleString()} cal target set · meal plan being written`,
       done: nutritionDone,
       Icon: Flame,
       accent: COLORS.primary,

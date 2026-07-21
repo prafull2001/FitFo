@@ -15,6 +15,7 @@ import {
 import { useState } from "react";
 
 import {
+  MEAL_PLAN_PRICE,
   checkinReactions,
   type CheckinInput,
   type HungerLevel,
@@ -477,7 +478,9 @@ function Scale({
  */
 export function NutritionScreen({
   targets,
+  mealPlanOn = true,
   mealsReady = true,
+  onAddMealPlan,
   pools = MEAL_DB,
   slots,
   custom,
@@ -488,10 +491,16 @@ export function NutritionScreen({
 }: {
   targets: { kcal: number; p: number; c: number; f: number };
   /**
+   * Whether the member has the meal plan add-on. The tracker above it is never
+   * gated: targets, rings and food logging come with every membership.
+   */
+  mealPlanOn?: boolean;
+  /**
    * Targets are calculated from the intake and live immediately. The meals
    * built around them are written by hand, so they arrive a beat later.
    */
   mealsReady?: boolean;
+  onAddMealPlan?: () => void;
   pools?: Record<MealSlotKey, DemoMeal[]>;
   slots: SlotState[];
   custom: CustomFood[];
@@ -559,8 +568,46 @@ export function NutritionScreen({
           </div>
         </div>
 
-        {/* Meal slots — written around the targets above, so they land second. */}
-        {mealsReady ? (
+        {/* Meal slots. Paid add-on, so members without it get the offer here
+            while everything above stays fully usable. */}
+        {!mealPlanOn ? (
+          <div
+            className="flex flex-col gap-2.5 rounded-2xl p-4"
+            style={{ background: COLORS.surface, border: `1px solid ${COLORS.borderSoft}` }}
+          >
+            <span className="flex items-center justify-between gap-3">
+              <span className="text-[14px] font-bold" style={{ color: COLORS.textPrimary }}>
+                Add the meal plan
+              </span>
+              <span
+                className="shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold"
+                style={{ background: "rgba(255,111,34,0.16)", color: COLORS.primaryBright }}
+              >
+                {MEAL_PLAN_PRICE}
+              </span>
+            </span>
+            <p
+              className="text-[12px] font-medium leading-[17px]"
+              style={{ color: COLORS.textSecondary }}
+            >
+              Jacob and Nuno write your meals around the targets above and the food rules you
+              gave us. Breakfast, lunch, dinner and snacks, each one swappable, with the
+              ingredients and macros done for you.
+            </p>
+            <p className="text-[12px] font-medium leading-[17px]" style={{ color: COLORS.textMuted }}>
+              You do not need it to track. Your targets, your rings and logging your own food
+              are part of your membership and always will be.
+            </p>
+            <button
+              type="button"
+              onClick={onAddMealPlan}
+              className="mt-1 flex h-11 items-center justify-center rounded-xl text-[14px] font-bold transition-opacity active:opacity-90"
+              style={{ background: COLORS.primary, color: "#fff" }}
+            >
+              Add the meal plan · {MEAL_PLAN_PRICE}
+            </button>
+          </div>
+        ) : mealsReady ? (
           SLOT_KEYS.map((slotKey, si) => (
             <MealSlot
               key={slotKey}
@@ -623,7 +670,7 @@ export function NutritionScreen({
           </div>
         ) : null}
 
-        {mealsReady ? (
+        {mealPlanOn && mealsReady ? (
           <p className="px-1 text-center text-[11px] font-medium" style={{ color: COLORS.textMuted }}>
             Meals come from your plan and respect the food rules you set. Swapping keeps the slot and
             the macros follow the meal.
