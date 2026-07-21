@@ -908,6 +908,61 @@ export function createProgram(
   return coachRequest<CoachProgram>("/programs", { method: "POST", token, body });
 }
 
+/** Save edits to an existing coach-owned program without creating a replacement assignment. */
+export function updateProgram(
+  token: string,
+  programId: string,
+  body: Pick<CoachProgram, "name" | "weeks"> & { description?: string },
+): Promise<CoachProgram> {
+  return coachRequest<CoachProgram>(`/programs/${programId}`, {
+    method: "PATCH",
+    token,
+    body,
+  });
+}
+
+export interface ClientNutritionPlan {
+  calories?: number;
+  protein_g?: number;
+  carbs_g?: number;
+  fat_g?: number;
+  water_oz?: number;
+  steps?: number;
+  meals_per_day?: number;
+  [key: string]: unknown;
+}
+
+export interface ClientNutritionPlanDocument {
+  nutrition_plan: ClientNutritionPlan;
+  nutrition_markdown?: string | null;
+  nutrition_skeleton?: Record<string, unknown> | null;
+  meal_plan?: { days?: unknown[] } | null;
+  meal_plan_fingerprint?: string | null;
+  meal_plan_dirty?: boolean;
+  [key: string]: unknown;
+}
+
+/** Load the coach-authoring nutrition plan for a client. */
+export function getClientNutritionPlan(
+  token: string,
+  clientId: string,
+): Promise<{ plan: ClientNutritionPlanDocument }> {
+  return coachRequest(`/clients/${encodeURIComponent(clientId)}/nutrition/plan`, { token });
+}
+
+/** Save macro and habit-target edits to a client's live nutrition plan. */
+export function updateClientNutritionPlan(
+  token: string,
+  clientId: string,
+  body: Pick<ClientNutritionPlan, "calories" | "protein_g" | "carbs_g" | "fat_g" | "water_oz" | "steps" | "meals_per_day">,
+): Promise<{ plan: ClientNutritionPlanDocument }> {
+  return coachRequest(`/clients/${encodeURIComponent(clientId)}/nutrition/plan`, {
+    method: "PATCH",
+    token,
+    body,
+  });
+}
+
 /** Broadcast a program to the whole community or selected clients. */
 export function assignTemplateBulk(
   token: string,

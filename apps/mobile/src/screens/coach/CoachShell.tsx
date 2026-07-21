@@ -24,6 +24,7 @@ import {
   refreshCoachProfile,
   type CoachChatRoom,
   type CoachSession,
+  type CoachProgram,
   type CohortClient,
 } from "../../lib/coachApi";
 import { CoachDashboardScreen } from "../CoachDashboardScreen";
@@ -113,6 +114,10 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
   const [chatRoom, setChatRoom] = useState<CoachChatRoom | null>(null);
   const [programWizardActive, setProgramWizardActive] = useState(false);
   const [pendingReviewClientId, setPendingReviewClientId] = useState<string | null>(null);
+  const [pendingEditProgram, setPendingEditProgram] = useState<{
+    client: CohortClient;
+    program: CoachProgram;
+  } | null>(null);
   // null = still checking; false = must finish web setup; true = ok to use shell
   const [onboardingReady, setOnboardingReady] = useState<boolean | null>(
     () =>
@@ -329,6 +334,8 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
               themeMode={themeMode}
               initialReviewClientId={pendingReviewClientId}
               onInitialReviewHandled={() => setPendingReviewClientId(null)}
+              initialEditProgram={pendingEditProgram}
+              onInitialEditHandled={() => setPendingEditProgram(null)}
               onProgramWizardActiveChange={setProgramWizardActive}
             />
           </TabPanel>
@@ -391,6 +398,13 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
               setClient(null);
               setClientInitialTab("intake");
               setChatClient(row);
+            }}
+            onEditProgram={(program) => {
+              setPendingEditProgram({ client, program });
+              setClient(null);
+              setClientInitialTab("intake");
+              setMountedTabs((current) => ({ ...current, programs: true }));
+              setTab("programs");
             }}
             themeMode={themeMode}
           />
