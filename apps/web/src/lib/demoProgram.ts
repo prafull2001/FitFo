@@ -543,7 +543,18 @@ export type DemoConfig = {
   preferredDays: number;
   targets: NutritionTargets;
   goal: string;
+  /**
+   * Custom builds go to the coaches first: the plan lands in the app once
+   * they've reviewed it (about an hour). Jacob's and Nuno's programs are
+   * already written, so they unlock the moment the quiz ends.
+   */
+  pending: boolean;
+  /** Epoch ms the custom plan is expected to land. null when instant. */
+  readyAt: number | null;
 };
+
+/** How long a custom build takes to come back from the coaches. */
+export const CUSTOM_BUILD_MINUTES = 60;
 
 /** Jacob's and Nuno's tracks are fixed; custom routes through the engine table. */
 export function resolveQuiz(answers: QuizAnswers): DemoConfig {
@@ -580,7 +591,16 @@ export function resolveQuiz(answers: QuizAnswers): DemoConfig {
     pace: answers.pace,
   });
 
-  return { programName, splitKey, preferredDays, targets, goal: answers.goal };
+  const pending = answers.program === "custom";
+  return {
+    programName,
+    splitKey,
+    preferredDays,
+    targets,
+    goal: answers.goal,
+    pending,
+    readyAt: pending ? Date.now() + CUSTOM_BUILD_MINUTES * 60_000 : null,
+  };
 }
 
 /** Default config when the viewer skips the quiz. */
@@ -590,4 +610,103 @@ export const DEFAULT_CONFIG: DemoConfig = {
   preferredDays: 4,
   targets: { kcal: 2600, p: 190, c: 280, f: 72, weeklyPct: -0.5 },
   goal: "lose_fat",
+  pending: false,
+  readyAt: null,
 };
+
+/* ─── Exercise library (for the builder / editor) ────────────────────────── */
+
+/**
+ * Pool the member picks from when editing a session or building a program
+ * from scratch. Grouped by movement pattern so swaps stay like-for-like —
+ * the same guardrail the engine's EXERCISE_POOLS enforce server-side.
+ */
+export const EXERCISE_LIBRARY: { group: string; items: string[] }[] = [
+  {
+    group: "Chest",
+    items: [
+      "Bench Press",
+      "Incline DB Press",
+      "Machine Chest Press",
+      "Cable Fly",
+      "Push-up",
+      "Dip",
+    ],
+  },
+  {
+    group: "Back",
+    items: [
+      "Barbell Row",
+      "Seated Cable Row",
+      "Lat Pulldown",
+      "Weighted Chin-up",
+      "Chest-Supported Row",
+      "Straight-Arm Pulldown",
+    ],
+  },
+  {
+    group: "Legs",
+    items: [
+      "Barbell Back Squat",
+      "Romanian Deadlift",
+      "Leg Press",
+      "Hip Thrust",
+      "Walking Lunge",
+      "Bulgarian Split Squat",
+      "Leg Curl",
+      "Seated Leg Curl",
+      "Leg Extension",
+    ],
+  },
+  {
+    group: "Shoulders",
+    items: [
+      "Seated DB Shoulder Press",
+      "Cable Lateral Raise",
+      "DB Lateral Raise",
+      "Rear Delt Fly",
+      "Face Pull",
+    ],
+  },
+  {
+    group: "Arms",
+    items: [
+      "EZ-Bar Curl",
+      "Hammer Curl",
+      "Incline DB Curl",
+      "Cable Triceps Pressdown",
+      "Overhead Triceps Extension",
+      "Skullcrusher",
+    ],
+  },
+  {
+    group: "Calves & core",
+    items: [
+      "Standing Calf Raise",
+      "Seated Calf Raise",
+      "Cable Crunch",
+      "Hanging Knee Raise",
+      "Plank",
+    ],
+  },
+];
+
+/** Sensible starting prescription for an exercise added by hand. */
+export function defaultPrescription(name: string): PlannedExercise {
+  const isCompound =
+    /squat|deadlift|bench|press|row|chin|pulldown|lunge|thrust|dip|push-up/i.test(name);
+  const isSmall = /raise|fly|curl|pressdown|extension|crunch|plank|face pull/i.test(name);
+  return {
+    name,
+    sets: isSmall ? 3 : 2,
+    repLo: isCompound ? 5 : isSmall ? 10 : 8,
+    repHi: isCompound ? 8 : isSmall ? 15 : 12,
+    weight: 0,
+    last: null,
+  };
+}
+
+/** A fresh, empty day for the from-scratch builder. */
+export function blankDay(index: number): PlannedDay {
+  return { name: `Day ${index + 1}`, exercises: [] };
+}

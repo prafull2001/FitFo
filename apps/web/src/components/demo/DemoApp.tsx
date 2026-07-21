@@ -16,6 +16,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { DEMO_FIXTURE, type DemoDashboard } from "@/lib/demoDashboard";
 import type { DemoHistoryEntry } from "@/lib/demoCommunity";
 import {
+  CUSTOM_BUILD_MINUTES,
   SPLITS,
   WEEKDAYS,
   planWeek,
@@ -30,9 +31,10 @@ import {
 } from "@/lib/demoMeals";
 
 import { COLORS, COACH_GRADIENT } from "./demoTheme";
-import { coachInitials } from "./demoShared";
+import { ScreenHeader, coachInitials } from "./demoShared";
 import { CommunityScreen } from "./CommunityScreen";
 import { ProfileScreen } from "./ProfileScreen";
+import { ProgramEditor } from "./ProgramEditor";
 import { QuizFlow } from "./QuizFlow";
 import { WorkoutSession } from "./WorkoutSession";
 import { CardioScreen, CheckinScreen, NutritionScreen } from "./SectionScreens";
@@ -48,7 +50,7 @@ import { CardioScreen, CheckinScreen, NutritionScreen } from "./SectionScreens";
  */
 
 type Tab = "home" | "community" | "profile";
-type Detail = "workout" | "checkin" | "nutrition" | "cardio";
+type Detail = "workout" | "checkin" | "nutrition" | "cardio" | "program";
 
 // One flat accent everywhere — per-tab accent colors read as template output.
 const TABS: { key: Tab; label: string; Icon: typeof House }[] = [
@@ -71,6 +73,12 @@ export function DemoApp() {
   const [tab, setTab] = useState<Tab>("home");
   const [detail, setDetail] = useState<Detail | null>(null);
   const [data, setData] = useState<DemoDashboard | null>(null);
+  // The member's own copy of the program: editable, swappable, rebuildable.
+  const [program, setProgram] = useState<PlannedDay[] | null>(null);
+  // Custom builds go to the coaches first; presets land instantly.
+  const [planReady, setPlanReady] = useState(true);
+  // Session picked by hand on a rest day, so an unscheduled day isn't a dead end.
+  const [extraDay, setExtraDay] = useState<PlannedDay | null>(null);
 
   // Week availability: Mon..Sun. The planner reshapes the split when days drop.
   const [available, setAvailable] = useState<boolean[]>([
@@ -110,17 +118,19 @@ export function DemoApp() {
     [available, config, deloadFlagged],
   );
 
-  // Today's session: the workout assigned to today's weekday, else the next
-  // assigned one so the demo always has something to run.
+  // Today's session comes from the member's own program, matched to whatever
+  // the planner assigned today. No assignment means a genuine rest day.
   const todayDay: PlannedDay | null = useMemo(() => {
-    if (!config || !week) return null;
-    const template = SPLITS[week.splitKey];
+    if (!config || !week || !program) return null;
     const jsDay = new Date().getDay(); // Sun=0
     const todayIdx = (jsDay + 6) % 7; // Mon=0
-    const order = [...week.assignments.slice(todayIdx), ...week.assignments.slice(0, todayIdx)];
-    const name = order.find((n) => n != null) ?? null;
-    return template.find((d) => d.name === name) ?? template[0] ?? null;
-  }, [config, week]);
+    const name = week.assignments[todayIdx];
+    if (!name) return null;
+    return program.find((d) => d.name === name) ?? program[0] ?? null;
+  }, [config, week, program]);
+
+  /** What the workout row actually runs: today's session, or one you picked. */
+  const sessionDay = todayDay ?? extraDay;
 
   const checkinInfo = dashboard.weekly_progress?.checkin ?? null;
   const weeklyDueLabel =
@@ -135,13 +145,13 @@ export function DemoApp() {
 
   const todayEntries = useMemo<DemoHistoryEntry[]>(() => {
     const entries: DemoHistoryEntry[] = [];
-    if (workoutDone && todayDay) {
+    if (workoutDone && sessionDay) {
       entries.push({
         id: "today-workout",
         date: "Today",
         kind: "workout",
-        title: todayDay.name,
-        meta: `${todayDay.exercises.length} exercises · just now`,
+        title: sessionDay.name,
+        meta: `${sessionDay.exercises.length} exercises · just now`,
       });
     }
     if (checkinDone) {
@@ -172,27 +182,60 @@ export function DemoApp() {
       });
     }
     return entries;
-  }, [workoutDone, checkinDone, nutritionDone, consumed, cardio, todayDay]);
+  }, [workoutDone, checkinDone, nutritionDone, consumed, cardio, sessionDay]);
 
   /* Quiz gate */
-  if (!config) {
+  if (!config || !program) {
     return (
       <Shell>
-        <QuizFlow onDone={setConfig} />
+        <QuizFlow
+          onDone={(next) => {
+            setConfig(next);
+            setProgram(SPLITS[next.splitKey].map((d) => ({ ...d, exercises: [...d.exercises] })));
+            setPlanReady(!next.pending);
+          }}
+        />
+      </Shell>
+    );
+  }
+
+  /* Custom builds wait on the coaches before the plan unlocks. */
+  if (!planReady) {
+    return (
+      <Shell>
+        <PlanBuilding config={config} onSkip={() => setPlanReady(true)} />
       </Shell>
     );
   }
 
   const detailView =
-    detail === "workout" && todayDay ? (
+    detail === "workout" && sessionDay ? (
       <WorkoutSession
-        day={todayDay}
+        day={sessionDay}
         onFinish={() => {
           setWorkoutDone(true);
           goHome();
         }}
         onExit={goHome}
       />
+    ) : detail === "workout" ? (
+      <Scroll>
+        <RestDayScreen
+          program={program}
+          onPick={(day) => setExtraDay(day)}
+          onCardio={() => setDetail("cardio")}
+          onBack={goHome}
+        />
+      </Scroll>
+    ) : detail === "program" ? (
+      <Scroll>
+        <ProgramEditor
+          programName={config.programName}
+          days={program}
+          onChange={setProgram}
+          onBack={goHome}
+        />
+      </Scroll>
     ) : detail === "checkin" ? (
       <Scroll>
         <CheckinScreen
@@ -242,7 +285,7 @@ export function DemoApp() {
                 onToggleDay={(i) =>
                   setAvailable((prev) => prev.map((v, j) => (j === i ? !v : v)))
                 }
-                todayDay={todayDay}
+                todayDay={sessionDay}
                 workoutDone={workoutDone}
                 checkinDone={checkinDone}
                 nutritionDone={nutritionDone}
@@ -400,7 +443,7 @@ function HomeScreen({
         ? "Completed · nice work"
         : todayDay
           ? `${todayDay.name} · ${todayDay.exercises.length} exercises`
-          : "Rest day · recover well",
+          : "Rest day · tap to train anyway or log cardio",
       done: workoutDone,
       Icon: Dumbbell,
       accent: COLORS.primary,
@@ -586,6 +629,30 @@ function HomeScreen({
         </p>
       </div>
 
+      {/* Program management */}
+      <button
+        type="button"
+        onClick={() => onOpen("program")}
+        className="flex items-center gap-3 rounded-2xl p-3.5 text-left transition-opacity active:opacity-90"
+        style={{ background: COLORS.surface, border: `1px solid ${COLORS.borderSoft}` }}
+      >
+        <span
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px]"
+          style={{ background: "rgba(255,111,34,0.14)" }}
+        >
+          <Dumbbell size={18} style={{ color: COLORS.primary }} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[15px] font-bold" style={{ color: COLORS.textPrimary }}>
+            Your program
+          </span>
+          <span className="block truncate text-[12px] font-medium" style={{ color: COLORS.textMuted }}>
+            Edit sessions, swap exercises, or build your own
+          </span>
+        </span>
+        <ChevronRight size={18} style={{ color: COLORS.textMuted }} className="shrink-0" />
+      </button>
+
       {doneCount === rows.length ? (
         <div
           className="flex flex-col items-center gap-2 rounded-2xl px-4 py-5 text-center"
@@ -647,6 +714,175 @@ function CoachHeader({ dashboard }: { dashboard: DemoDashboard }) {
           {name}
         </span>
       </span>
+    </div>
+  );
+}
+
+/* ─── Plan building (custom path) ────────────────────────────────────────── */
+
+/**
+ * Custom programs go to Jacob and Nuno before they land, so the wait is real
+ * and the app says so instead of faking instant delivery. Presets skip this
+ * screen entirely. The demo can jump the queue, clearly labelled as such.
+ */
+function PlanBuilding({ config, onSkip }: { config: DemoConfig; onSkip: () => void }) {
+  const [remaining, setRemaining] = useState(() =>
+    Math.max(0, (config.readyAt ?? Date.now()) - Date.now()),
+  );
+
+  useEffect(() => {
+    const id = setInterval(
+      () => setRemaining(Math.max(0, (config.readyAt ?? Date.now()) - Date.now())),
+      1000,
+    );
+    return () => clearInterval(id);
+  }, [config.readyAt]);
+
+  const mins = Math.floor(remaining / 60000);
+  const secs = Math.floor((remaining % 60000) / 1000);
+
+  return (
+    <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 pb-6 pt-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div className="flex flex-col items-center gap-3 text-center">
+        <span
+          className="flex h-14 w-14 items-center justify-center rounded-full"
+          style={{ background: "rgba(255,111,34,0.16)", border: "1px solid rgba(255,111,34,0.45)" }}
+        >
+          <Dumbbell size={24} style={{ color: COLORS.primaryBright }} />
+        </span>
+        <h1 className="text-[22px] font-black tracking-[-0.5px]" style={{ color: COLORS.textPrimary }}>
+          Your coaches are building it
+        </h1>
+        <p className="max-w-[280px] text-[13px] font-medium leading-[18px]" style={{ color: COLORS.textSecondary }}>
+          Custom programs get written by Jacob and Nuno, not generated on the spot. Yours usually
+          lands inside {CUSTOM_BUILD_MINUTES} minutes and we push you the second it does.
+        </p>
+        <span
+          className="rounded-full px-4 py-2 text-[15px] font-black tabular-nums"
+          style={{ background: COLORS.surface, border: `1px solid ${COLORS.borderSoft}`, color: COLORS.primaryBright }}
+        >
+          {String(mins).padStart(2, "0")}:{String(secs).padStart(2, "0")}
+        </span>
+      </div>
+
+      <div
+        className="flex flex-col gap-2 rounded-2xl p-3.5"
+        style={{ background: COLORS.surface, border: `1px solid ${COLORS.borderSoft}` }}
+      >
+        <p className="text-[13px] font-bold" style={{ color: COLORS.textPrimary }}>
+          Meanwhile, your nutrition is already live
+        </p>
+        <p className="text-[12px] font-medium leading-[17px]" style={{ color: COLORS.textMuted }}>
+          {config.targets.kcal.toLocaleString()} calories and {config.targets.p}g protein a day,
+          with your meal plan ready to log against. Start eating to the plan today.
+        </p>
+      </div>
+
+      <div
+        className="flex flex-col gap-2 rounded-2xl p-3.5"
+        style={{ background: COLORS.surface, border: `1px solid ${COLORS.borderSoft}` }}
+      >
+        <p className="text-[13px] font-bold" style={{ color: COLORS.textPrimary }}>
+          Want to train right now?
+        </p>
+        <p className="text-[12px] font-medium leading-[17px]" style={{ color: COLORS.textMuted }}>
+          Take Jacob&apos;s or Nuno&apos;s program instead and it unlocks instantly. You can switch
+          to your custom plan the moment it arrives.
+        </p>
+      </div>
+
+      <button
+        type="button"
+        onClick={onSkip}
+        className="rounded-xl py-3 text-[13px] font-bold"
+        style={{ background: COLORS.surfaceMuted, color: COLORS.textMuted }}
+      >
+        Demo: skip the wait
+      </button>
+    </div>
+  );
+}
+
+/* ─── Rest day ───────────────────────────────────────────────────────────── */
+
+/** Nothing scheduled today is not a dead end: train anyway, or log cardio. */
+function RestDayScreen({
+  program,
+  onPick,
+  onCardio,
+  onBack,
+}: {
+  program: PlannedDay[];
+  onPick: (day: PlannedDay) => void;
+  onCardio: () => void;
+  onBack: () => void;
+}) {
+  return (
+    <div className="flex flex-col gap-3 pb-6 pt-1">
+      <ScreenHeader eyebrow="Today" title="Rest day" onBack={onBack} />
+
+      <div className="flex flex-col gap-2.5 px-4">
+        <p className="text-[13px] font-medium leading-[18px]" style={{ color: COLORS.textSecondary }}>
+          Nothing is scheduled today, and rest is part of the plan. If you want to move anyway,
+          pick a session or log your own cardio. Either one still counts.
+        </p>
+
+        <button
+          type="button"
+          onClick={onCardio}
+          className="flex items-center gap-3 rounded-xl p-3 text-left"
+          style={{ background: COLORS.surface, border: "1px solid rgba(255,111,34,0.4)" }}
+        >
+          <span
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px]"
+            style={{ background: "rgba(255,111,34,0.14)" }}
+          >
+            <HeartPulse size={18} style={{ color: COLORS.primaryBright }} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[15px] font-bold" style={{ color: COLORS.textPrimary }}>
+              Add your own cardio
+            </span>
+            <span className="block text-[12px] font-medium" style={{ color: COLORS.textMuted }}>
+              Pick the type, minutes and intensity
+            </span>
+          </span>
+          <ChevronRight size={18} style={{ color: COLORS.textMuted }} className="shrink-0" />
+        </button>
+
+        <p
+          className="px-1 pt-1 text-[10px] font-bold uppercase tracking-[1px]"
+          style={{ color: COLORS.textMuted }}
+        >
+          Or run a session from your program
+        </p>
+
+        {program.map((day, i) => (
+          <button
+            key={`${day.name}-${i}`}
+            type="button"
+            onClick={() => onPick(day)}
+            className="flex items-center gap-3 rounded-xl p-3 text-left"
+            style={{ background: COLORS.surface, border: `1px solid ${COLORS.borderSoft}` }}
+          >
+            <span
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] text-[13px] font-black"
+              style={{ background: COLORS.surfaceMuted, color: COLORS.textSecondary }}
+            >
+              D{i + 1}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[15px] font-bold" style={{ color: COLORS.textPrimary }}>
+                {day.name}
+              </span>
+              <span className="block text-[12px] font-medium" style={{ color: COLORS.textMuted }}>
+                {day.exercises.length} exercises
+              </span>
+            </span>
+            <ChevronRight size={18} style={{ color: COLORS.textMuted }} className="shrink-0" />
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

@@ -92,8 +92,77 @@ function computeVolume(exercises: SessionExercise[]): number {
   );
 }
 
-const GRADES = ["S", "A", "B", "C", "D", "F"];
 const RIR_CHOICES = ["0", "1", "2", "3", "4+"];
+
+/* ─── Post-session debrief ───────────────────────────────────────────────── */
+
+/** Named bands beat 1-10: numbers get anchored and inflated. */
+const EFFORT_BANDS = [
+  { key: "cruised", label: "Cruised it", srpe: 5.5 },
+  { key: "solid", label: "Solid work", srpe: 7.5 },
+  { key: "sent", label: "Sent it", srpe: 9 },
+  { key: "cooked", label: "Cooked", srpe: 10 },
+] as const;
+
+const LOAD_FEEL = [
+  { key: "lighter", label: "Lighter than usual" },
+  { key: "right", label: "About right" },
+  { key: "heavier", label: "Heavier than usual" },
+] as const;
+
+const PAIN_SEVERITY = [
+  { key: "twinge", label: "Twinge" },
+  { key: "worked", label: "Kept going but felt it" },
+  { key: "stopped", label: "Had to stop" },
+] as const;
+
+const CUT_REASONS = [
+  { key: "time", label: "Ran out of time" },
+  { key: "equipment", label: "Gym was packed" },
+  { key: "felt_off", label: "Felt off" },
+  { key: "no_drive", label: "Just didn't have it" },
+] as const;
+
+type Debrief = {
+  effort: string | null;
+  loadFeel: string | null;
+  painExercise: string | null;
+  painSeverity: string | null;
+  cutReason: string | null;
+};
+
+/**
+ * The attribution line: what you told us -> what changed -> when you see it.
+ * Never invents a change; when nothing moves it says so. Pain outranks
+ * everything, then the objective log, then self-reported effort.
+ */
+function attribution(debrief: Debrief, ctx: { allRepsHit: boolean; nextDay: string }): string {
+  if (debrief.painExercise) {
+    if (debrief.painSeverity === "stopped") {
+      return `${debrief.painExercise} is out for the next three weeks. Same pattern, different angle goes in next session.`;
+    }
+    return `Flagging ${debrief.painExercise}. One more flag on it and it swaps automatically, same volume, different angle.`;
+  }
+  if (debrief.cutReason === "time") {
+    return `Short session logged as a time issue, so it won't count against your progression. Keep happening and we cut this day to five exercises.`;
+  }
+  if (debrief.cutReason === "equipment") {
+    return `Gym was packed, so this one is excluded from stall detection. Third time and we sub in the machine version for good.`;
+  }
+  if (debrief.loadFeel === "heavier" && ctx.allRepsHit) {
+    return `Same weights felt heavier but you still hit the reps. That's fatigue, not strength. Loads hold next session.`;
+  }
+  if (debrief.loadFeel === "heavier") {
+    return `Weights felt heavy and reps came up short. Repeating this load next session before we push again.`;
+  }
+  if (debrief.loadFeel === "lighter" && ctx.allRepsHit) {
+    return `Felt light and you hit everything. ${ctx.nextDay} your main lift takes a double jump instead of the usual single.`;
+  }
+  if (debrief.effort === "cooked" || debrief.effort === "sent") {
+    return `Hard session logged. Two more like it with no rep gains and the engine programs your deload early.`;
+  }
+  return `Logged. Everything's tracking. Next session is the same plan, one rung heavier.`;
+}
 
 export function WorkoutSession({
   day,
@@ -107,7 +176,15 @@ export function WorkoutSession({
   const [exercises, setExercises] = useState<SessionExercise[]>(() => buildSession(day));
   const [rest, setRest] = useState<{ total: number; left: number; note: string | null } | null>(null);
   const [finishOpen, setFinishOpen] = useState(false);
-  const [grade, setGrade] = useState<string | null>(null);
+  const [debrief, setDebrief] = useState<Debrief>({
+    effort: null,
+    loadFeel: null,
+    painExercise: null,
+    painSeverity: null,
+    cutReason: null,
+  });
+  const [sent, setSent] = useState(false);
+  const [painOpen, setPainOpen] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const startRef = useRef(Date.now());
 
@@ -239,9 +316,15 @@ export function WorkoutSession({
 
   const clock = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, "0")}`;
 
-  /* Finish modal */
+  /* Finish: the post-session debrief, then the attribution message */
   if (finishOpen) {
     const volume = Math.round(computeVolume(exercises));
+    // The integrity question only earns its place when the session came up
+    // short — otherwise it's noise on a clean day.
+    const cutShort = doneSets < totalSets * 0.8;
+    const allRepsHit = exercises.every((ex) =>
+      ex.sets.every((s) => !s.completed || parseInt(s.loggedReps || "0", 10) >= s.target),
+    );
     return (
       <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 pb-6 pt-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <div>
@@ -274,47 +357,140 @@ export function WorkoutSession({
           ))}
         </div>
 
-        <div
-          className="flex flex-col gap-2.5 rounded-2xl p-3.5"
-          style={{ background: COLORS.surface, border: `1px solid ${COLORS.borderSoft}` }}
-        >
-          <span className="text-[13px] font-bold" style={{ color: COLORS.textPrimary }}>
-            How did it feel?
-          </span>
-          <div className="flex gap-1.5">
-            {GRADES.map((g) => (
-              <button
-                key={g}
-                type="button"
-                onClick={() => setGrade(g)}
-                className="flex-1 rounded-xl py-2.5 text-[15px] font-black transition-colors"
-                style={{
-                  background: grade === g ? "rgba(255,111,34,0.16)" : COLORS.surfaceMuted,
-                  border: `1px solid ${grade === g ? "rgba(255,111,34,0.5)" : COLORS.borderSoft}`,
-                  color: grade === g ? COLORS.primaryBright : COLORS.textSecondary,
-                }}
-              >
-                {g}
-              </button>
-            ))}
+        {sent ? (
+          <div
+            className="flex flex-col gap-2 rounded-2xl p-4"
+            style={{ background: "rgba(255,111,34,0.10)", border: "1px solid rgba(255,111,34,0.35)" }}
+          >
+            <p
+              className="text-[11px] font-bold uppercase tracking-[1.1px]"
+              style={{ color: COLORS.primaryBright }}
+            >
+              What this changed
+            </p>
+            <p className="text-[13px] font-medium leading-[18px]" style={{ color: COLORS.textSecondary }}>
+              {attribution(debrief, { allRepsHit, nextDay: "Next session" })}
+            </p>
           </div>
-        </div>
+        ) : (
+          <>
+            {/* Q1 — effort, always */}
+            <DebriefCard
+              title="How hard was that, honestly?"
+              hint="Real answers get you better programming. We're not grading you."
+            >
+              <ChipGrid
+                options={EFFORT_BANDS.map((b) => ({ key: b.key, label: b.label }))}
+                value={debrief.effort}
+                onChange={(v) => setDebrief((d) => ({ ...d, effort: v }))}
+                columns={2}
+              />
+            </DebriefCard>
 
+            {/* Q2 — load calibration, always */}
+            <DebriefCard title="The weights today felt...">
+              <ChipGrid
+                options={LOAD_FEEL.map((l) => ({ key: l.key, label: l.label }))}
+                value={debrief.loadFeel}
+                onChange={(v) => setDebrief((d) => ({ ...d, loadFeel: v }))}
+              />
+            </DebriefCard>
+
+            {/* Q3 — pain, one tap to clear */}
+            <DebriefCard
+              title="Anything actually hurt? Not burn, not sore."
+              hint="We'll swap it, not stop you."
+            >
+              {!painOpen ? (
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPainOpen(false);
+                      setDebrief((d) => ({ ...d, painExercise: null, painSeverity: null }));
+                    }}
+                    className="flex-1 rounded-xl py-2.5 text-[12px] font-bold"
+                    style={{
+                      background: debrief.painExercise ? COLORS.surfaceMuted : "rgba(49,196,141,0.12)",
+                      border: `1px solid ${debrief.painExercise ? COLORS.borderSoft : "rgba(49,196,141,0.4)"}`,
+                      color: debrief.painExercise ? COLORS.textSecondary : COLORS.success,
+                    }}
+                  >
+                    All good
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPainOpen(true)}
+                    className="flex-1 rounded-xl py-2.5 text-[12px] font-bold"
+                    style={{
+                      background: COLORS.surfaceMuted,
+                      border: `1px solid ${COLORS.borderSoft}`,
+                      color: COLORS.textSecondary,
+                    }}
+                  >
+                    Yeah, something
+                  </button>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  <ChipGrid
+                    options={exercises.map((e) => ({ key: e.name, label: e.name }))}
+                    value={debrief.painExercise}
+                    onChange={(v) => setDebrief((d) => ({ ...d, painExercise: v }))}
+                    columns={2}
+                  />
+                  {debrief.painExercise ? (
+                    <ChipGrid
+                      options={PAIN_SEVERITY.map((s) => ({ key: s.key, label: s.label }))}
+                      value={debrief.painSeverity}
+                      onChange={(v) => setDebrief((d) => ({ ...d, painSeverity: v }))}
+                    />
+                  ) : null}
+                </div>
+              )}
+            </DebriefCard>
+
+            {/* Q4 — integrity, only when the session came up short */}
+            {cutShort ? (
+              <DebriefCard title="Looks like today got cut short. What happened?">
+                <ChipGrid
+                  options={CUT_REASONS.map((r) => ({ key: r.key, label: r.label }))}
+                  value={debrief.cutReason}
+                  onChange={(v) => setDebrief((d) => ({ ...d, cutReason: v }))}
+                  columns={2}
+                />
+              </DebriefCard>
+            ) : null}
+          </>
+        )}
+
+        {sent ? (
+          <button
+            type="button"
+            onClick={onFinish}
+            className="rounded-xl py-3.5 text-[15px] font-bold transition-opacity active:opacity-90"
+            style={{ background: COLORS.success, color: "#08130E" }}
+          >
+            Done
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={!debrief.effort || !debrief.loadFeel}
+            onClick={() => setSent(true)}
+            className="rounded-xl py-3.5 text-[15px] font-bold transition-opacity active:opacity-90 disabled:opacity-40"
+            style={{ background: COLORS.success, color: "#08130E" }}
+          >
+            Save &amp; finish
+          </button>
+        )}
         <button
           type="button"
-          onClick={onFinish}
-          className="rounded-xl py-3.5 text-[15px] font-bold transition-opacity active:opacity-90"
-          style={{ background: COLORS.success, color: "#08130E" }}
-        >
-          Save &amp; finish
-        </button>
-        <button
-          type="button"
-          onClick={goBack}
+          onClick={sent ? onFinish : goBack}
           className="text-[13px] font-bold"
           style={{ color: COLORS.textMuted }}
         >
-          Keep going
+          {sent ? "Back to today" : "Skip this"}
         </button>
       </div>
     );
@@ -576,6 +752,70 @@ export function WorkoutSession({
           <Check size={17} strokeWidth={3} /> Log set
         </button>
       </div>
+    </div>
+  );
+}
+
+function DebriefCard({
+  title,
+  hint,
+  children,
+}: {
+  title: string;
+  hint?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div
+      className="flex flex-col gap-2.5 rounded-2xl p-3.5"
+      style={{ background: COLORS.surface, border: `1px solid ${COLORS.borderSoft}` }}
+    >
+      <div>
+        <p className="text-[13px] font-bold" style={{ color: COLORS.textPrimary }}>
+          {title}
+        </p>
+        {hint ? (
+          <p className="mt-0.5 text-[11px] font-medium leading-[15px]" style={{ color: COLORS.textMuted }}>
+            {hint}
+          </p>
+        ) : null}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function ChipGrid({
+  options,
+  value,
+  onChange,
+  columns = 1,
+}: {
+  options: { key: string; label: string }[];
+  value: string | null;
+  onChange: (v: string) => void;
+  columns?: 1 | 2;
+}) {
+  return (
+    <div className={columns === 2 ? "grid grid-cols-2 gap-2" : "flex gap-2"}>
+      {options.map((option) => {
+        const active = option.key === value;
+        return (
+          <button
+            key={option.key}
+            type="button"
+            onClick={() => onChange(option.key)}
+            className="flex-1 rounded-xl px-2 py-2.5 text-[12px] font-bold transition-colors"
+            style={{
+              background: active ? "rgba(255,111,34,0.16)" : COLORS.surfaceMuted,
+              border: `1px solid ${active ? "rgba(255,111,34,0.5)" : COLORS.borderSoft}`,
+              color: active ? COLORS.primaryBright : COLORS.textSecondary,
+            }}
+          >
+            {option.label}
+          </button>
+        );
+      })}
     </div>
   );
 }
