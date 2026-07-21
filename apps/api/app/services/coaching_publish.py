@@ -36,29 +36,64 @@ def _slugify(raw: str, fallback: str) -> str:
     return (cleaned[:80] or fallback)[:80]
 
 
-def _unique_slug(
-    draft: Mapping[str, Any],
-    idx: int,
-    used: Set[str],
-    *,
-    draft_count: int = 1,
-) -> str:
-    """Stable unique slug so multi-tier saves don't collapse onto ``offer``.
+def _slug_base(draft: Mapping[str, Any], idx: int) -> str:
+    """Canonical slug for one draft, derived only from that draft.
 
-    Legacy drafts all used ``id: "offer"``. Publishing three of those upserted the
-    same catalog row three times (last write wins), so the public page kept a
-    single price. Prefer the plan name whenever id is missing/legacy or we are
-    publishing more than one priced plan.
+    Deliberately independent of how many siblings are being published. Deriving
+    it from the sibling count made publishing non-idempotent: a plan saved alone
+    slugged as its id (``one_on_one``), then re-slugged to its name the moment a
+    second plan appeared. The rename orphaned the original catalog row — a new
+    row was inserted and the old one deactivated on every 1↔2 plan transition,
+    abandoning its ``stripe_price_id`` and stranding entitlements that pointed
+    at it.
+
+    Legacy drafts all carried ``id: "offer"``; those still fall back to the plan
+    name so multi-tier saves don't collapse onto one row.
     """
     fallback = f"plan_{idx + 1}"
     raw_id = str(draft.get("id") or draft.get("type") or "").strip()
     name = str(draft.get("name") or draft.get("offer_name") or "").strip()
-    if draft_count > 1 or raw_id.lower() in ("", "offer"):
-        base = _slugify(name or raw_id or fallback, fallback)
-    else:
-        base = _slugify(raw_id or name or fallback, fallback)
+    base = (
+        _slugify(name or fallback, fallback)
+        if raw_id.lower() in ("", "offer")
+        else _slugify(raw_id, fallback)
+    )
     if base == "offer":
         base = _slugify(name or fallback, fallback)
+    return base
+
+
+def _slug_candidates(draft: Mapping[str, Any], idx: int) -> List[str]:
+    """Canonical slug first, then every slug this draft may already be stored under.
+
+    Lets a republish adopt (and rename) a row an earlier slug scheme created,
+    instead of inserting a duplicate beside it and deactivating the original.
+    Covers both historical schemes:
+      - the name-based slug the count-dependent branch produced with 2+ plans
+      - the raw-id slug it produced with a single plan, including the very old
+        ``offer`` rows that predate multi-tier pricing entirely
+    """
+    canonical = _slug_base(draft, idx)
+    name = str(draft.get("name") or draft.get("offer_name") or "").strip()
+    raw_id = str(draft.get("id") or draft.get("type") or "").strip()
+
+    candidates = [canonical]
+    for value in (name, raw_id):
+        if not value:
+            continue
+        slug = _slugify(value, canonical)
+        if slug not in candidates:
+            candidates.append(slug)
+    return candidates
+
+
+def _unique_slug(
+    draft: Mapping[str, Any],
+    idx: int,
+    used: Set[str],
+) -> str:
+    """`_slug_base`, de-duplicated against slugs already taken in this batch."""
+    base = _slug_base(draft, idx)
     slug = base
     n = 2
     while slug in used:
@@ -186,23 +221,14 @@ def publish_coach_offers(*, coach_id: str, onboarding: Mapping[str, Any]) -> Lis
     if not drafts:
         return []
 
-    # Count only transactable drafts so slug policy matches what we actually publish.
-    priced_or_app = [
-        d
-        for d in drafts
-        if int(d.get("price_cents") or d.get("offer_price_cents") or 0) > 0
-        or str(d.get("pricing_model") or "").lower() == "application"
-        or d.get("application_required")
-    ]
-    draft_count = max(len(priced_or_app), 1)
-
     supa = get_coaching_supabase()
     published: List[Dict[str, Any]] = []
     kept_slugs: set[str] = set()
     used_slugs: Set[str] = set()
+    claimed_ids: Set[str] = set()
     for idx, draft in enumerate(drafts):
         sort_order = _SORT_ORDER.get(str(draft.get("id") or ""), idx)
-        slug = _unique_slug(draft, idx, used_slugs, draft_count=draft_count)
+        slug = _unique_slug(draft, idx, used_slugs)
         row = _offer_row(coach_id, draft, sort_order, slug=slug)
 
         # Only commit offers that can actually be transacted: a priced offer or
@@ -212,15 +238,26 @@ def publish_coach_offers(*, coach_id: str, onboarding: Mapping[str, Any]) -> Lis
             continue
 
         kept_slugs.add(row["slug"])
-        existing = (
-            supa.table("coaching_offers")
-            .select("id")
-            .eq("coach_id", coach_id)
-            .eq("slug", row["slug"])
-            .limit(1)
-            .execute()
-            .data
-        )
+        # Match the canonical slug first, then any slug an earlier publish may
+        # have stored this plan under, so we update that row (renaming it to the
+        # canonical slug) rather than inserting a duplicate beside it.
+        existing = None
+        for candidate in _slug_candidates(draft, idx):
+            found = (
+                supa.table("coaching_offers")
+                .select("id")
+                .eq("coach_id", coach_id)
+                .eq("slug", candidate)
+                .limit(1)
+                .execute()
+                .data
+            )
+            row_id = str(found[0]["id"]) if found else ""
+            # Two drafts must never adopt the same catalog row.
+            if row_id and row_id not in claimed_ids:
+                existing = found
+                claimed_ids.add(row_id)
+                break
         try:
             if existing:
                 res = (
