@@ -8,7 +8,7 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
-import { Text } from "../LocalizedText";
+import { Text, TextInput } from "../LocalizedText";
 import { useScreenBottomInset, useScreenTopInset } from "../../lib/appInsets";
 import {
   adjustCardioGoalMinutes,
@@ -51,6 +51,7 @@ export function CardioTimerScreen({
   const [goalMin, setGoalMin] = useState(() =>
     clampCardioDurationMin(session.duration_min || 20),
   );
+  const [modality, setModality] = useState(session.modality);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [running, setRunning] = useState(false);
   const tickRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -71,14 +72,14 @@ export function CardioTimerScreen({
 
   const confirmFinish = () => {
     const mins = Math.max(1, Math.round(elapsedSec / 60) || (elapsedSec > 0 ? 1 : goalMin));
-    Alert.alert("Finish cardio?", `Log ${mins} min of ${session.modality}?`, [
+    Alert.alert("Finish cardio?", `Log ${mins} min of ${modality}?`, [
       { text: "Cancel", style: "cancel" },
       {
         text: "Log it",
         onPress: () =>
           onFinish({
             duration_min: mins,
-            modality: session.modality,
+            modality: modality.trim() || session.modality,
             notes: session.notes,
             source_cardio_id: session.id,
             program_week: weekNumber,
@@ -109,7 +110,17 @@ export function CardioTimerScreen({
       </View>
 
       <View style={styles.center}>
-        <Text style={styles.modality}>{session.modality}</Text>
+        {session.allow_client_modality ? (
+          <TextInput
+            value={modality}
+            onChangeText={setModality}
+            placeholder="Choose cardio modality"
+            placeholderTextColor={theme.colors.textMuted}
+            style={styles.modalityInput}
+          />
+        ) : (
+          <Text style={styles.modality}>{session.modality}</Text>
+        )}
         {session.notes?.trim() ? (
           <Text style={styles.notes}>{session.notes.trim()}</Text>
         ) : null}
@@ -171,6 +182,16 @@ function createStyles(theme: ReturnType<typeof getTheme>, isDark: boolean) {
       fontFamily: F.bold,
       fontSize: 28,
       color: c.textPrimary,
+      textAlign: "center",
+    },
+    modalityInput: {
+      borderBottomColor: theme.colors.primary,
+      borderBottomWidth: 1,
+      color: theme.colors.textPrimary,
+      fontFamily: F.bold,
+      fontSize: 24,
+      minWidth: 220,
+      padding: 8,
       textAlign: "center",
     },
     notes: {

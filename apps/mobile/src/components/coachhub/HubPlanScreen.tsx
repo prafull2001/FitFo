@@ -44,7 +44,7 @@ import {
   ScheduleCoachingCardioModal,
   type CoachingCardioWeekAssignment,
 } from "../ScheduleCoachingCardioModal";
-import { isCardioSessionLogged, weekdayLabel } from "../../lib/coachingCardio";
+import { completedCardioMinutesForWeek, isCardioSessionLogged, weekdayLabel } from "../../lib/coachingCardio";
 
 interface HubPlanScreenProps {
   themeMode: ThemeMode;
@@ -242,6 +242,14 @@ export function HubPlanScreen({
     (row): row is CoachingProgramCardioSession =>
       Boolean(row?.id && row.modality && typeof row.weekday === "number"),
   );
+  const cardioTarget = thisWeek?.cardio_target?.mode === "weekly_target"
+    ? thisWeek.cardio_target
+    : null;
+  const cardioMinutesDone = completedCardioMinutesForWeek(cardioLogs, weekNumber);
+  const cardioTargetMinutes = Math.max(0, Number(cardioTarget?.total_minutes) || 0);
+  const cardioProgress = cardioTargetMinutes
+    ? Math.min(1, cardioMinutesDone / cardioTargetMinutes)
+    : 0;
 
   const openScheduleModal = () => {
     if (!onScheduleWeek || scheduleSessions.length === 0 || schedulingWeek) return;
@@ -465,8 +473,9 @@ export function HubPlanScreen({
               {planPane === "cardio" ? (
                 <View style={s.daysHeadRow}>
                   <Text style={s.daysHeadLabel}>
-                    This week · {cardioSessions.length}{" "}
-                    {cardioSessions.length === 1 ? "session" : "sessions"}
+                    {cardioTarget
+                      ? `This week · ${cardioTargetMinutes} minute target`
+                      : `This week · ${cardioSessions.length} ${cardioSessions.length === 1 ? "session" : "sessions"}`}
                   </Text>
                 </View>
               ) : (
@@ -484,7 +493,35 @@ export function HubPlanScreen({
 
             {planPane === "cardio" ? (
               <View style={s.cardioBlock}>
-                {cardioSessions.length === 0 ? (
+                {cardioTarget ? (
+                  <View style={s.cardioTargetCard}>
+                    <Text style={s.cardioTargetTitle}>{cardioTargetMinutes} minutes of cardio this week</Text>
+                    <Text style={s.cardioTargetProgress}>{cardioMinutesDone} / {cardioTargetMinutes} minutes completed</Text>
+                    <View style={s.cardioProgressTrack}>
+                      <View style={[s.cardioProgressFill, { width: `${cardioProgress * 100}%` }]} />
+                    </View>
+                    {cardioTarget.recommended_modality ? (
+                      <Text style={s.dayMeta}>Recommended: {cardioTarget.recommended_modality}</Text>
+                    ) : null}
+                    {cardioTarget.notes ? <Text style={s.dayMeta}>{cardioTarget.notes}</Text> : null}
+                    {onStartCardio ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        style={s.startBtn}
+                        onPress={() => onStartCardio({
+                          id: `weekly-target-${weekNumber}`,
+                          weekday: new Date().getDay() === 0 ? 6 : new Date().getDay() - 1,
+                          modality: cardioTarget.recommended_modality || "Cardio",
+                          duration_min: cardioTarget.recommended_session_minutes || 30,
+                          notes: cardioTarget.notes,
+                          allow_client_modality: cardioTarget.allow_client_modality,
+                        }, weekNumber)}
+                      >
+                        <Text style={[s.startBtnText, { color: onPrimary }]}>Log cardio</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                ) : cardioSessions.length === 0 ? (
                   <View style={s.cardioEmpty}>
                     <Text style={s.cardioEmptyText}>No cardio scheduled this week.</Text>
                   </View>
@@ -905,6 +942,18 @@ function createStyles(mode: ThemeMode) {
     paneChipText: { fontFamily: F.semiBold, fontSize: 14, color: c.textMuted },
     paneChipTextOn: { color: c.primary, fontFamily: F.bold },
     cardioBlock: { gap: 12 },
+    cardioTargetCard: {
+      backgroundColor: c.surface,
+      borderColor: c.borderSoft,
+      borderRadius: 16,
+      borderWidth: 1,
+      gap: 8,
+      padding: 16,
+    },
+    cardioTargetTitle: { color: c.textPrimary, fontFamily: F.bold, fontSize: 18 },
+    cardioTargetProgress: { color: c.textSecondary, fontFamily: F.medium, fontSize: 14 },
+    cardioProgressTrack: { backgroundColor: c.track, borderRadius: 4, height: 8, overflow: "hidden" },
+    cardioProgressFill: { backgroundColor: c.primary, borderRadius: 4, height: 8 },
     cardioEmpty: {
       borderRadius: 16,
       borderWidth: 1,

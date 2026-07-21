@@ -46,11 +46,21 @@ export interface DraftCardioSession {
   durationMin: string;
   notes: string;
 }
+export interface DraftCardioTarget {
+  totalMinutes: string;
+  recommendedModality: string;
+  recommendedSessionMinutes: string;
+  minSessionMinutes: string;
+  maxSessionMinutes: string;
+  allowClientModality: boolean;
+  notes: string;
+}
 
 export interface DraftWeek {
   label: string;
   workouts: DraftWorkout[];
   cardio: DraftCardioSession[];
+  cardioTarget?: DraftCardioTarget;
 }
 
 export interface ProgramDraft {
@@ -246,7 +256,7 @@ export function parseProgramHeadline(name: string, description = "") {
 
 export function programToDraftWeeks(weeks: ProgramWeek[] | undefined | null): DraftWeek[] {
   return (weeks ?? [])
-    .filter((w) => (w.workouts ?? []).length > 0 || (w.cardio ?? []).length > 0)
+    .filter((w) => (w.workouts ?? []).length > 0 || (w.cardio ?? []).length > 0 || Boolean(w.cardio_target))
     .map((w, wi) => ({
     label: stripEmDash(w.label || `Week ${w.week ?? wi + 1}`),
     workouts: (w.workouts ?? []).map((d, di) => ({
@@ -267,6 +277,15 @@ export function programToDraftWeeks(weeks: ProgramWeek[] | undefined | null): Dr
         durationMin: String(Math.max(5, Math.min(180, Number(session.duration_min) || 20))),
         notes: String(session.notes || ""),
       })),
+    cardioTarget: w.cardio_target?.mode === "weekly_target" ? {
+      totalMinutes: String(Math.max(5, Number(w.cardio_target.total_minutes) || 150)),
+      recommendedModality: String(w.cardio_target.recommended_modality || ""),
+      recommendedSessionMinutes: String(Math.max(5, Number(w.cardio_target.recommended_session_minutes) || 30)),
+      minSessionMinutes: String(Math.max(0, Number(w.cardio_target.min_session_minutes) || 0)),
+      maxSessionMinutes: String(Math.max(0, Number(w.cardio_target.max_session_minutes) || 0)),
+      allowClientModality: Boolean(w.cardio_target.allow_client_modality),
+      notes: String(w.cardio_target.notes || ""),
+    } : undefined,
   }));
 }
 
@@ -312,6 +331,16 @@ export function draftToWeeks(draft: ProgramDraft): ProgramWeek[] {
             })),
         }
       : {}),
+    ...(w.cardioTarget ? { cardio_target: {
+      mode: "weekly_target" as const,
+      total_minutes: Math.max(5, Math.min(1440, Number(w.cardioTarget.totalMinutes) || 150)),
+      recommended_modality: w.cardioTarget.recommendedModality.trim() || undefined,
+      recommended_session_minutes: Math.max(5, Math.min(180, Number(w.cardioTarget.recommendedSessionMinutes) || 30)),
+      min_session_minutes: Math.max(0, Math.min(180, Number(w.cardioTarget.minSessionMinutes) || 0)) || undefined,
+      max_session_minutes: Math.max(0, Math.min(360, Number(w.cardioTarget.maxSessionMinutes) || 0)) || undefined,
+      allow_client_modality: w.cardioTarget.allowClientModality,
+      notes: w.cardioTarget.notes.trim() || undefined,
+    }} : {}),
   }));
 }
 

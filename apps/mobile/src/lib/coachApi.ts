@@ -563,12 +563,23 @@ export interface ProgramCardioSession {
   duration_min: number;
   notes?: string;
 }
+export interface ProgramCardioTarget {
+  mode: "weekly_target";
+  total_minutes: number;
+  recommended_modality?: string;
+  recommended_session_minutes?: number;
+  min_session_minutes?: number;
+  max_session_minutes?: number;
+  allow_client_modality?: boolean;
+  notes?: string;
+}
 
 export interface ProgramWeek {
   week?: number;
   label?: string;
   workouts: ProgramWorkout[];
   cardio?: ProgramCardioSession[];
+  cardio_target?: ProgramCardioTarget;
 }
 
 export interface CoachProgram {

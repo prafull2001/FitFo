@@ -45,6 +45,16 @@ export function isCardioSessionLogged(
   );
 }
 
+/** Sum every cardio log in a program week for flexible weekly targets. */
+export function completedCardioMinutesForWeek(
+  logs: CoachingCardioLog[] | null | undefined,
+  weekNumber: number,
+): number {
+  return (logs ?? [])
+    .filter((log) => Number(log.program_week) === weekNumber)
+    .reduce((total, log) => total + Math.max(0, Number(log.duration_min) || 0), 0);
+}
+
 export function formatTimerClock(totalSeconds: number): string {
   const safe = Math.max(0, Math.floor(totalSeconds));
   const m = Math.floor(safe / 60);

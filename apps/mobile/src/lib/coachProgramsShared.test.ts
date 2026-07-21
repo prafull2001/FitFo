@@ -55,4 +55,31 @@ describe("coach program cardio drafts", () => {
     const weeks = draftToWeeks({ id: null, name: "Plan", description: "", weeks: draft });
     expect(weeks[0]?.cardio?.[0]?.duration_min).toBe(180);
   });
+
+  it("round-trips a flexible weekly cardio target", () => {
+    const draft = programToDraftWeeks([{
+      workouts: [],
+      cardio_target: {
+        mode: "weekly_target",
+        total_minutes: 150,
+        recommended_modality: "Zone 2",
+        recommended_session_minutes: 30,
+        min_session_minutes: 20,
+        max_session_minutes: 60,
+        allow_client_modality: true,
+        notes: "Split it however you want.",
+      },
+    }]);
+    const weeks = draftToWeeks({ id: null, name: "Plan", description: "", weeks: draft });
+    expect(weeks[0]?.cardio_target).toEqual({
+      mode: "weekly_target",
+      total_minutes: 150,
+      recommended_modality: "Zone 2",
+      recommended_session_minutes: 30,
+      min_session_minutes: 20,
+      max_session_minutes: 60,
+      allow_client_modality: true,
+      notes: "Split it however you want.",
+    });
+  });
 });

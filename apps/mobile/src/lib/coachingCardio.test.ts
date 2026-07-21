@@ -4,6 +4,7 @@ import {
   adjustCardioGoalMinutes,
   applyCardioWeekdayPick,
   clampCardioDurationMin,
+  completedCardioMinutesForWeek,
   formatTimerClock,
   isCardioSessionLogged,
 } from "./coachingCardio";
@@ -34,5 +35,13 @@ describe("coachingCardio helpers", () => {
 
   it("formats timer clock", () => {
     expect(formatTimerClock(125)).toBe("02:05");
+  });
+
+  it("totals flexible cardio sessions within the selected program week", () => {
+    expect(completedCardioMinutesForWeek([
+      { id: "a", date: "2026-07-20", modality: "Walk", duration_min: 30, program_week: 1 },
+      { id: "b", date: "2026-07-22", modality: "Bike", duration_min: 45, program_week: 1 },
+      { id: "c", date: "2026-07-29", modality: "Run", duration_min: 60, program_week: 2 },
+    ], 1)).toBe(75);
   });
 });

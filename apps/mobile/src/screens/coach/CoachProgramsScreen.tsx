@@ -1745,6 +1745,52 @@ function BuildStep({
       ) : null}
       {week && effectivePane === "cardio" ? (
         <View style={styles.cardioEditor}>
+          <View style={styles.editorPaneTabs}>
+            <Pressable
+              onPress={() => mutate((d) => void (d.weeks[wi].cardioTarget = undefined))}
+              style={[styles.editorPaneTab, !week.cardioTarget ? styles.editorPaneTabActive : null]}
+            >
+              <Text style={[styles.editorPaneTabText, !week.cardioTarget ? styles.editorPaneTabTextActive : null]}>Specific days</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => mutate((d) => {
+                d.weeks[wi].cardio = [];
+                d.weeks[wi].cardioTarget ??= {
+                  totalMinutes: "150",
+                  recommendedModality: "Zone 2 cardio",
+                  recommendedSessionMinutes: "30",
+                  minSessionMinutes: "20",
+                  maxSessionMinutes: "60",
+                  allowClientModality: true,
+                  notes: "Complete this across as many sessions as you want before Sunday.",
+                };
+              })}
+              style={[styles.editorPaneTab, week.cardioTarget ? styles.editorPaneTabActive : null]}
+            >
+              <Text style={[styles.editorPaneTabText, week.cardioTarget ? styles.editorPaneTabTextActive : null]}>Weekly target</Text>
+            </Pressable>
+          </View>
+          {week.cardioTarget ? (
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>Weekly cardio target</Text>
+              <View style={styles.cardioFieldRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.exerciseMetaLabel}>TOTAL MINUTES</Text>
+                  <TextInput keyboardType="number-pad" style={styles.input} value={week.cardioTarget.totalMinutes} onChangeText={(v) => mutate((d) => void (d.weeks[wi].cardioTarget!.totalMinutes = v.replace(/[^0-9]/g, "")))} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.exerciseMetaLabel}>SESSION MINUTES</Text>
+                  <TextInput keyboardType="number-pad" style={styles.input} value={week.cardioTarget.recommendedSessionMinutes} onChangeText={(v) => mutate((d) => void (d.weeks[wi].cardioTarget!.recommendedSessionMinutes = v.replace(/[^0-9]/g, "")))} />
+                </View>
+              </View>
+              <Text style={styles.exerciseMetaLabel}>RECOMMENDED MODALITY</Text>
+              <TextInput style={styles.input} value={week.cardioTarget.recommendedModality} onChangeText={(v) => mutate((d) => void (d.weeks[wi].cardioTarget!.recommendedModality = v))} />
+              <TextInput multiline style={[styles.input, styles.inputMultiline]} value={week.cardioTarget.notes} onChangeText={(v) => mutate((d) => void (d.weeks[wi].cardioTarget!.notes = v))} />
+              <Pressable onPress={() => mutate((d) => void (d.weeks[wi].cardioTarget!.allowClientModality = !d.weeks[wi].cardioTarget!.allowClientModality))} style={styles.addLink}>
+                <Text style={styles.addLinkText}>{week.cardioTarget.allowClientModality ? "✓ " : ""}Client can choose modality</Text>
+              </Pressable>
+            </View>
+          ) : <>
           <View style={styles.cardioEditorHeader}>
             <View style={{ flex: 1 }}>
               <Text style={styles.cardTitle}>Cardio sessions</Text>
@@ -1843,6 +1889,7 @@ function BuildStep({
               </View>
             ))
           )}
+          </>}
         </View>
       ) : null}
       <View style={styles.wizardNav}>

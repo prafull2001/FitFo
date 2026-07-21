@@ -92,10 +92,21 @@ interface DraftCardioSession {
   duration_min: number;
   notes: string;
 }
+interface DraftCardioTarget {
+  mode: "weekly_target";
+  total_minutes: number;
+  recommended_modality: string;
+  recommended_session_minutes: number;
+  min_session_minutes: number;
+  max_session_minutes: number;
+  allow_client_modality: boolean;
+  notes: string;
+}
 interface DraftWeek {
   label: string;
   workouts: DraftWorkout[];
   cardio: DraftCardioSession[];
+  cardioTarget?: DraftCardioTarget;
 }
 interface Draft {
   id: string | null;
@@ -184,7 +195,7 @@ function stripEmDash(text: string): string {
 
 function programToWeeks(p: CoachProgram | { weeks: ProgramWeek[] }): DraftWeek[] {
   return (p.weeks ?? [])
-    .filter((w) => (w.workouts ?? []).length > 0)
+    .filter((w) => (w.workouts ?? []).length > 0 || (w.cardio ?? []).length > 0 || Boolean(w.cardio_target))
     .map((w, wi) => ({
     label: stripEmDash(w.label || `Week ${w.week ?? wi + 1}`),
     workouts: (w.workouts ?? []).map((d, di) => ({
@@ -208,6 +219,18 @@ function programToWeeks(p: CoachProgram | { weeks: ProgramWeek[] }): DraftWeek[]
         duration_min: Math.max(5, Math.min(180, Number(c.duration_min) || 20)),
         notes: String(c.notes || ""),
       })),
+    cardioTarget: w.cardio_target?.mode === "weekly_target"
+      ? {
+          mode: "weekly_target",
+          total_minutes: Math.max(5, Number(w.cardio_target.total_minutes) || 150),
+          recommended_modality: String(w.cardio_target.recommended_modality || ""),
+          recommended_session_minutes: Math.max(5, Number(w.cardio_target.recommended_session_minutes) || 30),
+          min_session_minutes: Math.max(0, Number(w.cardio_target.min_session_minutes) || 0),
+          max_session_minutes: Math.max(0, Number(w.cardio_target.max_session_minutes) || 0),
+          allow_client_modality: Boolean(w.cardio_target.allow_client_modality),
+          notes: String(w.cardio_target.notes || ""),
+        }
+      : undefined,
   }));
 }
 
@@ -241,6 +264,26 @@ function draftToWeeks(d: Draft): ProgramWeek[] {
               duration_min: Math.max(5, Math.min(180, c.duration_min || 20)),
               ...(c.notes.trim() ? { notes: c.notes.trim() } : {}),
             })),
+        }
+      : {}),
+    ...(w.cardioTarget
+      ? {
+          cardio_target: {
+            mode: "weekly_target" as const,
+            total_minutes: Math.max(5, Math.min(1440, w.cardioTarget.total_minutes || 150)),
+            ...(w.cardioTarget.recommended_modality.trim()
+              ? { recommended_modality: w.cardioTarget.recommended_modality.trim() }
+              : {}),
+            recommended_session_minutes: Math.max(5, Math.min(180, w.cardioTarget.recommended_session_minutes || 30)),
+            ...(w.cardioTarget.min_session_minutes > 0
+              ? { min_session_minutes: Math.min(180, w.cardioTarget.min_session_minutes) }
+              : {}),
+            ...(w.cardioTarget.max_session_minutes > 0
+              ? { max_session_minutes: Math.min(360, w.cardioTarget.max_session_minutes) }
+              : {}),
+            allow_client_modality: w.cardioTarget.allow_client_modality,
+            ...(w.cardioTarget.notes.trim() ? { notes: w.cardioTarget.notes.trim() } : {}),
+          },
         }
       : {}),
   }));
@@ -3468,6 +3511,7 @@ function CardioWeekEditor({
   mutate: (fn: (d: Draft) => void) => void;
 }) {
   const sessions = week.cardio ?? [];
+  const weeklyTarget = week.cardioTarget;
   const selected = new Set(sessions.map((s) => s.weekday));
   const seed = sessions[0];
 
@@ -3538,6 +3582,100 @@ function CardioWeekEditor({
       ? "No days yet"
       : `${sessions.length} day${sessions.length === 1 ? "" : "s"} · ${minutesLabel} min`;
 
+  const selectMode = (mode: "fixed" | "weekly") => {
+    mutate((d) => {
+      const current = d.weeks[weekIndex];
+      if (mode === "weekly") {
+        current.cardio = [];
+        current.cardioTarget = current.cardioTarget ?? {
+          mode: "weekly_target",
+          total_minutes: 150,
+          recommended_modality: "Zone 2 cardio",
+          recommended_session_minutes: 30,
+          min_session_minutes: 20,
+          max_session_minutes: 60,
+          allow_client_modality: true,
+          notes: "Complete this across as many sessions as you want before Sunday.",
+        };
+      } else {
+        current.cardioTarget = undefined;
+      }
+    });
+  };
+
+  const patchTarget = (patch: Partial<DraftCardioTarget>) => {
+    mutate((d) => {
+      const target = d.weeks[weekIndex].cardioTarget;
+      if (target) Object.assign(target, patch);
+    });
+  };
+
+  if (weeklyTarget) {
+    const numberField = (
+      label: string,
+      value: number,
+      key: keyof Pick<DraftCardioTarget, "total_minutes" | "recommended_session_minutes" | "min_session_minutes" | "max_session_minutes">,
+      placeholder: string,
+    ) => (
+      <label className="space-y-1.5">
+        <span className="block text-[10px] font-semibold uppercase tracking-wide text-text-muted">{label}</span>
+        <input
+          type="number"
+          min={key === "total_minutes" ? 5 : 0}
+          max={key === "total_minutes" ? 1440 : 360}
+          value={value || ""}
+          placeholder={placeholder}
+          onChange={(e) => patchTarget({ [key]: Number(e.target.value) || 0 })}
+          className={`${fieldInput} w-full`}
+        />
+      </label>
+    );
+    return (
+      <div className="overflow-hidden rounded-2xl border border-border-soft bg-surface">
+        <div className="flex items-center gap-3 border-b border-border-soft/60 px-4 py-3">
+          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/15 text-[12px] font-bold text-primary-bright">C</span>
+          <div className="flex-1">
+            <p className="text-[15px] font-semibold text-text-primary">Weekly cardio target</p>
+            <p className="text-[12px] text-text-muted">Client chooses how to split {weeklyTarget.total_minutes} minutes.</p>
+          </div>
+        </div>
+        <div className="space-y-4 px-4 py-4">
+          <div>
+            <p className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-text-muted">Cardio schedule</p>
+            <div className="flex gap-2">
+              <button type="button" onClick={() => selectMode("fixed")} className="rounded-full bg-white/[0.06] px-4 py-2 text-[12px] font-semibold text-text-muted">Specific days</button>
+              <button type="button" className="rounded-full bg-primary px-4 py-2 text-[12px] font-semibold text-black">Weekly target</button>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {numberField("Weekly minutes", weeklyTarget.total_minutes, "total_minutes", "150")}
+            {numberField("Recommended session", weeklyTarget.recommended_session_minutes, "recommended_session_minutes", "30")}
+            {numberField("Minimum session", weeklyTarget.min_session_minutes, "min_session_minutes", "20")}
+            {numberField("Maximum session", weeklyTarget.max_session_minutes, "max_session_minutes", "60")}
+          </div>
+          <label className="space-y-1.5">
+            <span className="block text-[10px] font-semibold uppercase tracking-wide text-text-muted">Recommended modality</span>
+            <input value={weeklyTarget.recommended_modality} onChange={(e) => patchTarget({ recommended_modality: e.target.value })} placeholder="e.g. Zone 2 cardio" className={`${fieldInput} w-full`} />
+          </label>
+          <label className="space-y-1.5">
+            <span className="block text-[10px] font-semibold uppercase tracking-wide text-text-muted">Note for client</span>
+            <textarea value={weeklyTarget.notes} onChange={(e) => patchTarget({ notes: e.target.value })} rows={2} className={`${fieldInput} w-full resize-none`} />
+          </label>
+          <button
+            type="button"
+            onClick={() => patchTarget({ allow_client_modality: !weeklyTarget.allow_client_modality })}
+            className="flex items-center gap-3 text-left"
+          >
+            <span className={`relative h-6 w-11 rounded-full transition ${weeklyTarget.allow_client_modality ? "bg-primary" : "bg-white/10"}`}>
+              <span className={`absolute top-1 h-4 w-4 rounded-full bg-white transition ${weeklyTarget.allow_client_modality ? "left-6" : "left-1"}`} />
+            </span>
+            <span className="text-[13px] font-medium text-text-secondary">Allow client to choose modality</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="overflow-hidden rounded-2xl border border-border-soft bg-surface">
       <div className="flex items-center gap-3 border-b border-border-soft/60 px-4 py-3">
@@ -3585,6 +3723,13 @@ function CardioWeekEditor({
       </div>
 
       <div className="space-y-3 px-4 py-3">
+        <div>
+          <p className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-text-muted">Cardio schedule</p>
+          <div className="flex gap-2">
+            <button type="button" className="rounded-full bg-primary px-4 py-2 text-[12px] font-semibold text-black">Specific days</button>
+            <button type="button" onClick={() => selectMode("weekly")} className="rounded-full bg-white/[0.06] px-4 py-2 text-[12px] font-semibold text-text-muted">Weekly target</button>
+          </div>
+        </div>
         <div className="hidden gap-2.5 border-b border-border-soft/40 pb-2 text-[10.5px] font-semibold uppercase tracking-wide text-text-muted sm:grid sm:grid-cols-[minmax(0,1.4fr)_88px]">
           <span>Modality</span>
           <span>Minutes</span>

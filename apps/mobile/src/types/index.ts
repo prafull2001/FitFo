@@ -239,6 +239,17 @@ export interface CoachingProgramCardioSession {
   modality: string;
   duration_min: number;
   notes?: string;
+  allow_client_modality?: boolean;
+}
+export interface CoachingProgramCardioTarget {
+  mode: "weekly_target";
+  total_minutes: number;
+  recommended_modality?: string;
+  recommended_session_minutes?: number;
+  min_session_minutes?: number;
+  max_session_minutes?: number;
+  allow_client_modality?: boolean;
+  notes?: string;
 }
 export interface CoachingProgramWeek {
   week?: number;
@@ -246,6 +257,7 @@ export interface CoachingProgramWeek {
   status?: "generated" | "locked" | string;
   workouts: CoachingProgramWorkout[];
   cardio?: CoachingProgramCardioSession[];
+  cardio_target?: CoachingProgramCardioTarget;
 }
 export interface CoachingProgram {
   id: string;
