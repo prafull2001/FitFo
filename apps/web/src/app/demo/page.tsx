@@ -9,9 +9,9 @@ import { DemoApp } from "@/components/demo/DemoApp";
  * never compete with the real marketing pages in search results.
  */
 export const metadata: Metadata = {
-  title: "FitFo client app — live demo",
+  title: "FitFo community app — live demo",
   description:
-    "Walk through the FitFo client app: today's session, targets, and weekly progress, with live data from the coaching backend.",
+    "Walk through the FitFo community-tier app: the daily checklist, community rooms, challenges, and member profile.",
   robots: { index: false, follow: false },
 };
 
@@ -24,11 +24,11 @@ export default function DemoPage() {
           Live demo
         </span>
         <h1 className="mt-4 text-3xl font-bold tracking-tight text-text-primary sm:text-4xl">
-          This is what your clients see
+          This is what your members see
         </h1>
         <p className="mt-3 text-sm leading-relaxed text-text-secondary">
-          The FitFo client app, running against the real coaching backend. Tap through
-          today&apos;s session the way your clients would — no signup, nothing to install.
+          The FitFo community tier, live. Run the daily checklist, drop a message in the
+          Wins chat, and open the member profile. No signup, nothing to install.
         </p>
       </header>
 
