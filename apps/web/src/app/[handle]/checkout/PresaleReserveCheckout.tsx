@@ -50,6 +50,7 @@ export function PresaleReserveCheckout({
   launchWhen = null,
   audienceQuiz,
   onBackToQuiz,
+  offerId,
 }: {
   handle: string;
   coachId?: string | null;
@@ -62,6 +63,8 @@ export function PresaleReserveCheckout({
   launchWhen?: string | null;
   audienceQuiz?: Record<PresaleQuizQuestionId, string> | null;
   onBackToQuiz?: () => void;
+  /** Selected catalog offer when the coach has multiple price points. */
+  offerId?: string | null;
 }) {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -121,6 +124,7 @@ export function PresaleReserveCheckout({
         referralCode: readReferralCode() ?? undefined,
         communityInviteCode: readCommunityInviteCode() ?? undefined,
         discountCode: readDiscountCode() ?? undefined,
+        offerId: offerId?.trim() || undefined,
       });
       setSession({
         clientSecret: res.client_secret,

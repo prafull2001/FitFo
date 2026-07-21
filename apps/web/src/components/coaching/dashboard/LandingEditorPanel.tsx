@@ -91,16 +91,32 @@ export function LandingEditorPanel({
     };
   }, []);
 
-  const priceCents = useMemo(() => {
-    if (draft?.priceCents && draft.priceCents > 0) return draft.priceCents;
+  const previewOffers = useMemo(() => {
+    if (draft?.offers?.length) {
+      return draft.offers.filter((o) => o.amount_cents > 0);
+    }
     const offers = onboarding?.offers?.length
       ? onboarding.offers
       : onboarding?.coach_offer
         ? [onboarding.coach_offer]
         : [];
-    const cents = offers[0]?.price_cents ?? onboarding?.offer_price_cents ?? 0;
+    return offers
+      .filter((o) => (o.price_cents ?? 0) > 0)
+      .map((o, i) => ({
+        id: (o.id || o.type || `plan_${i + 1}`).trim(),
+        name: (o.name || o.offer_name || `Plan ${i + 1}`).trim(),
+        amount_cents: o.price_cents as number,
+      }));
+  }, [draft?.offers, onboarding]);
+
+  const priceCents = useMemo(() => {
+    if (previewOffers.length) {
+      return Math.min(...previewOffers.map((o) => o.amount_cents));
+    }
+    if (draft?.priceCents && draft.priceCents > 0) return draft.priceCents;
+    const cents = onboarding?.offer_price_cents ?? 0;
     return typeof cents === "number" && cents > 0 ? cents : 10000;
-  }, [draft?.priceCents, onboarding]);
+  }, [previewOffers, draft?.priceCents, onboarding?.offer_price_cents]);
 
   const motto =
     draft?.promise?.trim() ||
@@ -164,6 +180,7 @@ export function LandingEditorPanel({
     onboarding,
     motto,
     priceCents,
+    previewOffers,
     landingCopy,
     specialties,
     testimonials,
@@ -275,6 +292,7 @@ export function LandingEditorPanel({
                   bio={coachField(coach.bio) || undefined}
                   profilePhotoUrl={photoUrl}
                   priceCents={priceCents}
+                  offers={previewOffers}
                   socialLinks={socialLinks}
                   vslVideoUrl={vslUrl}
                   vslPoster={photoUrl}

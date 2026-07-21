@@ -57,6 +57,8 @@ class CoachingCheckoutRequest(BaseModel):
     community_invite_code: Optional[str] = Field(default=None, max_length=24)
     discount_code: Optional[str] = Field(default=None, max_length=24)
     audience_quiz: Optional[Dict[str, str]] = None
+    # Optional catalog offer — when set, charge that tier instead of cheapest.
+    offer_id: Optional[str] = Field(default=None, max_length=64)
 
 
 def _resolve_checkout_discount(
@@ -145,14 +147,40 @@ def _checkout_failure_detail(exc: Exception) -> str:
     return f"checkout_failed: {reason[:240]}"
 
 
-def _resolve_coaching_amount(supa, coach_id: str) -> tuple[int, str]:
-    """Price (cents) + currency for a flat coaching purchase. Prefers the coach's
-    cheapest priced offer, then their onboarding offer price, then the platform
-    default. Lets a coach sell coaching even with no published offer catalog."""
+def _resolve_coaching_amount(
+    supa, coach_id: str, *, offer_id: Optional[str] = None
+) -> tuple[int, str, Optional[str], Optional[str]]:
+    """Price (cents), currency, optional catalog offer id + name.
+
+    When ``offer_id`` is set, use that active offer for this coach. Otherwise
+    prefer the cheapest priced offer, then onboarding draft, then platform default.
+    """
+    offer_id_clean = (offer_id or "").strip()
+    if offer_id_clean:
+        try:
+            row = _first(
+                supa.table("coaching_offers")
+                .select("id, name, amount_cents, currency, active")
+                .eq("id", offer_id_clean)
+                .eq("coach_id", coach_id)
+                .limit(1)
+                .execute()
+            )
+            if row and bool(row.get("active")) and int(row.get("amount_cents") or 0) > 0:
+                return (
+                    int(row["amount_cents"]),
+                    str(row.get("currency") or "usd").lower(),
+                    str(row["id"]),
+                    str(row.get("name") or "Coaching"),
+                )
+        except Exception:
+            pass
+        raise HTTPException(status_code=404, detail="offer_not_found")
+
     try:
         rows = (
             supa.table("coaching_offers")
-            .select("amount_cents, currency")
+            .select("id, name, amount_cents, currency")
             .eq("coach_id", coach_id)
             .eq("active", True)
             .gt("amount_cents", 0)
@@ -163,7 +191,12 @@ def _resolve_coaching_amount(supa, coach_id: str) -> tuple[int, str]:
             or []
         )
         if rows:
-            return int(rows[0]["amount_cents"]), str(rows[0].get("currency") or "usd").lower()
+            return (
+                int(rows[0]["amount_cents"]),
+                str(rows[0].get("currency") or "usd").lower(),
+                str(rows[0]["id"]),
+                str(rows[0].get("name") or "Coaching"),
+            )
     except Exception:
         pass
 
@@ -184,13 +217,20 @@ def _resolve_coaching_amount(supa, coach_id: str) -> tuple[int, str]:
         for d in drafts:
             cents = d.get("price_cents") or d.get("offer_price_cents")
             if cents and int(cents) > 0:
-                return int(cents), str(d.get("currency") or "usd").lower()
+                return (
+                    int(cents),
+                    str(d.get("currency") or "usd").lower(),
+                    None,
+                    str(d.get("name") or d.get("offer_name") or "Coaching"),
+                )
     except Exception:
         pass
 
     return (
         stripe_billing.default_coaching_price_cents(),
         stripe_billing.default_coaching_currency(),
+        None,
+        None,
     )
 
 
@@ -408,7 +448,9 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
     if not cleaned_email or "@" not in cleaned_email:
         raise HTTPException(status_code=422, detail="email_required")
 
-    amount_cents, currency = _resolve_coaching_amount(supa, str(coach["id"]))
+    amount_cents, currency, catalog_offer_id, offer_name = _resolve_coaching_amount(
+        supa, str(coach["id"]), offer_id=body.offer_id
+    )
     if amount_cents <= 0:
         raise HTTPException(status_code=409, detail="coaching_price_unavailable")
 
@@ -420,6 +462,8 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
         "offer_type": "coaching",
         "buyer_email": cleaned_email,
     }
+    if catalog_offer_id:
+        metadata["offer_id"] = catalog_offer_id
     if body.referral_code and body.referral_code.strip():
         metadata["referral_code"] = body.referral_code.strip().upper()
     if body.community_invite_code and body.community_invite_code.strip():
@@ -471,6 +515,9 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
 
     brand = coach.get("brand_name") or coach.get("name") or "Coaching"
     handle = coach.get("handle") or ""
+    product_name = (
+        f"{offer_name} · {brand}" if offer_name else f"Coaching with {brand}"
+    )
     base = stripe_billing.public_web_url()
     return_url = f"{base}/{handle}/success?session_id={{CHECKOUT_SESSION_ID}}"
     cancel_url = f"{base}/{handle}?checkout=cancelled"
@@ -486,7 +533,7 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
                 "billing_interval": "month",
                 "amount_cents": amount_cents,
                 "currency": currency,
-                "name": f"Coaching with {brand}",
+                "name": product_name,
             },
             customer_email=cleaned_email,
             success_url=return_url,

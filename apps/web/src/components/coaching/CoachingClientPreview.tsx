@@ -23,7 +23,10 @@ export type SalesPagePreviewDraft = {
   tiktok: string;
   youtube: string;
   website: string;
+  /** Cheapest tier — used for hero "from" pricing when multiple plans exist. */
   priceCents: number | null;
+  /** Subscription price points shown on the sales page. */
+  offers?: { id: string; name: string; amount_cents: number }[];
   vslUrl?: string;
   landingCopy?: LandingCopy | null;
 };

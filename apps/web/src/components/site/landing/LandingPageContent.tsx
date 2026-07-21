@@ -102,12 +102,8 @@ function LandingHero() {
         className={`${SHELL} relative grid min-h-[calc(100svh-3.5rem)] items-center gap-12 py-12 sm:min-h-[calc(100svh-72px)] sm:py-16 lg:grid-cols-[minmax(0,1fr)_minmax(280px,340px)] lg:gap-10 lg:py-10 xl:grid-cols-[minmax(0,1.1fr)_minmax(300px,380px)]`}
       >
         <div className="landing-hero-copy flex flex-col items-center text-center lg:items-start lg:pb-6 lg:text-left">
-          <SiteFullLogo
-            priority
-            className="mb-7 h-9 w-auto object-contain sm:h-10 lg:mb-8"
-          />
           <h1
-            className="max-w-[16ch] text-balance font-bold leading-[1.05] tracking-[-0.04em] text-[clamp(2.1rem,5.8vw,3.85rem)]"
+            className="max-w-[18ch] text-balance font-semibold leading-[1.12] tracking-[-0.03em] text-[clamp(1.65rem,4.2vw,2.65rem)]"
             style={{ fontFamily: "var(--font-clash), var(--font-sans), sans-serif" }}
           >
             Training from your favorite fitness creators,{" "}

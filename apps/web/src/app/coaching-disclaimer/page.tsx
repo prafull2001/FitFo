@@ -108,18 +108,7 @@ export default function CoachingDisclaimerPage() {
                 experiences and are not typical or guaranteed.
               </p>
 
-              <H2>6. AI-generated content</H2>
-              <p>
-                Some workouts and program content on Fitfo are generated or
-                parsed by artificial intelligence from creator videos and social
-                media content. This content may be incomplete, inaccurate, or
-                unsuitable for your individual fitness level. Always apply your
-                own judgment before performing any exercise. If an exercise
-                feels unsafe or causes pain, stop immediately and consult a
-                professional.
-              </p>
-
-              <H2>7. Creator independence</H2>
+              <H2>6. Creator independence</H2>
               <p>
                 Creators on the Fitfo platform operate independently. Fitfo
                 provides the technology platform but does not supervise, review,
@@ -129,7 +118,7 @@ export default function CoachingDisclaimerPage() {
                 and does not represent the position of Vaayu Athletics Inc.
               </p>
 
-              <H2>8. Questions</H2>
+              <H2>7. Questions</H2>
               <p>
                 If you have questions about this disclaimer or the nature of a
                 specific coaching program, email{" "}

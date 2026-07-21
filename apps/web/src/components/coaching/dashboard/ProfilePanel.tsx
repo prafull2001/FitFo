@@ -20,7 +20,9 @@ import {
   Lock,
   Megaphone,
   Phone,
+  Plus,
   Store,
+  Trash2,
   Users,
   Video,
   Wallet,
@@ -50,6 +52,7 @@ import {
   uploadCoachAvatar,
   uploadCoachVsl,
   type CoachBillingStatus,
+  type CoachOfferData,
   type CoachOnboarding as CoachOnboardingData,
   type CoachOnboardingUpdate,
   type CohortStats,
@@ -932,6 +935,31 @@ export function ProfilePanel({
   );
 }
 
+type PriceTierDraft = { id: string; name: string; dollars: string };
+
+function offerSlug(offer: CoachOfferData, index: number): string {
+  const raw = (offer.id || offer.type || `plan_${index + 1}`).trim().toLowerCase();
+  return raw.replace(/[^a-z0-9_-]+/g, "_").slice(0, 80) || `plan_${index + 1}`;
+}
+
+function tiersFromOffers(offers: CoachOfferData[]): PriceTierDraft[] {
+  const priced = offers.filter((o) => (o.price_cents ?? 0) > 0);
+  if (!priced.length) {
+    return [{ id: "monthly", name: "Monthly coaching", dollars: "" }];
+  }
+  return priced.map((o, i) => ({
+    id: offerSlug(o, i),
+    name: (o.name || o.offer_name || `Plan ${i + 1}`).trim() || `Plan ${i + 1}`,
+    dollars: o.price_cents ? String(Math.round(o.price_cents / 100)) : "",
+  }));
+}
+
+function nextTierId(existing: string[]): string {
+  let n = existing.length + 1;
+  while (existing.includes(`plan_${n}`)) n += 1;
+  return `plan_${n}`;
+}
+
 /**
  * Editable version of the public sales-page fields captured during onboarding.
  * Coaches can change price, promise, who-it's-for, experience badges, etc.
@@ -962,10 +990,7 @@ export function OnboardingSummary({
         : [];
   const social = pub?.social_links ?? {};
 
-  const [price, setPrice] = useState(() => {
-    const cents = offers[0]?.price_cents;
-    return cents && cents > 0 ? String(Math.round(cents / 100)) : "";
-  });
+  const [tiers, setTiers] = useState<PriceTierDraft[]>(() => tiersFromOffers(offers));
   const [promise, setPromise] = useState(
     pub?.one_line_promise || onboarding.one_line_promise || "",
   );
@@ -1042,7 +1067,20 @@ export function OnboardingSummary({
 
   useEffect(() => {
     if (!onPreviewDraftChange) return;
-    const dollars = numOrNull(price);
+    const draftOffers = tiers
+      .map((t, i) => {
+        const dollars = numOrNull(t.dollars);
+        if (dollars == null || dollars <= 0) return null;
+        return {
+          id: t.id || `plan_${i + 1}`,
+          name: t.name.trim() || `Plan ${i + 1}`,
+          amount_cents: Math.round(dollars * 100),
+        };
+      })
+      .filter((o): o is { id: string; name: string; amount_cents: number } => o != null);
+    const cheapest = draftOffers.length
+      ? Math.min(...draftOffers.map((o) => o.amount_cents))
+      : null;
     const landingCopy: LandingCopy = {
       headline: trimOrUndef(headline),
       subcopy: trimOrUndef(subcopy),
@@ -1075,7 +1113,8 @@ export function OnboardingSummary({
       tiktok,
       youtube,
       website,
-      priceCents: dollars != null && dollars > 0 ? Math.round(dollars * 100) : null,
+      priceCents: cheapest,
+      offers: draftOffers,
       vslUrl: vslUrl.trim() || undefined,
       landingCopy,
     });
@@ -1095,7 +1134,7 @@ export function OnboardingSummary({
     tiktok,
     youtube,
     website,
-    price,
+    tiers,
     headline,
     ctaLabel,
     thenLine,
@@ -1182,23 +1221,44 @@ export function OnboardingSummary({
         best_for: cleanBestFor,
       };
 
-      const dollars = numOrNull(price);
-      if (dollars != null && dollars > 0) {
-        const priceCents = Math.round(dollars * 100);
-        if (offers.length) {
-          patch.offers = offers.map((o, i) =>
-            i === 0 ? { ...o, price_cents: priceCents } : o,
-          );
-        } else {
-          patch.coach_offer = {
-            ...(onboarding.coach_offer ?? {}),
-            price_cents: priceCents,
-          };
+      if (showPricing) {
+        const bySlug = new Map(
+          offers.map((o, i) => [offerSlug(o, i), o] as const),
+        );
+        const nextOffers: CoachOfferData[] = [];
+        for (let i = 0; i < tiers.length; i += 1) {
+          const tier = tiers[i];
+          const dollars = numOrNull(tier.dollars);
+          if (dollars == null || dollars <= 0) continue;
+          const slug = (tier.id || `plan_${i + 1}`).trim().toLowerCase() || `plan_${i + 1}`;
+          const prev = bySlug.get(slug) ?? {};
+          nextOffers.push({
+            ...prev,
+            id: slug,
+            name: tier.name.trim() || `Plan ${nextOffers.length + 1}`,
+            pricing_model: prev.pricing_model || "monthly",
+            price_cents: Math.round(dollars * 100),
+            publish_status: "published",
+          });
         }
+        if (!nextOffers.length) {
+          setError("Add at least one monthly price.");
+          setSaving(false);
+          return;
+        }
+        patch.offers = nextOffers;
+        patch.offer_price_cents = nextOffers[0]?.price_cents;
       }
 
       const res = await saveCoachOnboarding(patch);
       onChange(res.onboarding);
+      const savedOffers =
+        res.onboarding.offers && res.onboarding.offers.length
+          ? res.onboarding.offers
+          : res.onboarding.coach_offer
+            ? [res.onboarding.coach_offer]
+            : [];
+      if (showPricing) setTiers(tiersFromOffers(savedOffers));
       setSaved(true);
       onSaved?.();
       window.setTimeout(() => setSaved(false), 2500);
@@ -1211,6 +1271,10 @@ export function OnboardingSummary({
 
   const showPricing = variant === "pricing" || variant === "full";
   const showPage = variant === "page" || variant === "full";
+
+  const updateTier = (index: number, patch: Partial<PriceTierDraft>) => {
+    setTiers((prev) => prev.map((t, i) => (i === index ? { ...t, ...patch } : t)));
+  };
 
   return (
     <section className={variant === "pricing" ? undefined : "space-y-1"}>
@@ -1240,25 +1304,82 @@ export function OnboardingSummary({
 
       <div className="flex flex-col gap-5">
         {showPricing ? (
-          <Field label="Coaching price" hint="Per month, USD">
-            <div className="flex w-full max-w-sm items-center gap-2 rounded-2xl border border-primary/30 bg-primary-soft/40 px-5 py-4 shadow-[0_8px_30px_rgba(255,90,20,0.08)] transition focus-within:border-primary/60 focus-within:shadow-[0_8px_30px_rgba(255,90,20,0.18)]">
-              <span
-                className="text-3xl font-bold leading-none text-primary"
-                style={{ fontFamily: "var(--font-display)" }}
-              >
-                $
-              </span>
-              <input
-                value={price}
-                onChange={(e) => setPrice(e.target.value.replace(/[^0-9.]/g, ""))}
-                inputMode="decimal"
-                placeholder="200"
-                className="min-w-0 flex-1 bg-transparent text-4xl font-bold leading-none tracking-tight text-text-primary outline-none placeholder:text-text-muted/40"
-                style={{ fontFamily: "var(--font-display)" }}
-              />
-              <span className="shrink-0 self-end pb-1 text-sm font-medium text-text-muted">
-                / month
-              </span>
+          <Field
+            label="Subscription prices"
+            hint="Add one or more monthly plans. Buyers pick a plan on your sales page."
+          >
+            <div className="space-y-3">
+              {tiers.map((tier, index) => (
+                <div
+                  key={tier.id}
+                  className="rounded-2xl border border-primary/25 bg-primary-soft/30 p-3 sm:p-4"
+                >
+                  <div className="flex items-start gap-2">
+                    <div className="min-w-0 flex-1 space-y-2">
+                      <input
+                        value={tier.name}
+                        onChange={(e) => updateTier(index, { name: e.target.value })}
+                        placeholder={index === 0 ? "Monthly coaching" : `Plan ${index + 1}`}
+                        className="w-full rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-[13px] font-semibold text-text-primary outline-none placeholder:text-text-muted/50 focus:border-primary/40"
+                      />
+                      <div className="flex items-center gap-2 rounded-xl border border-primary/30 bg-primary-soft/40 px-3 py-2.5">
+                        <span
+                          className="text-xl font-bold leading-none text-primary"
+                          style={{ fontFamily: "var(--font-display)" }}
+                        >
+                          $
+                        </span>
+                        <input
+                          value={tier.dollars}
+                          onChange={(e) =>
+                            updateTier(index, {
+                              dollars: e.target.value.replace(/[^0-9.]/g, ""),
+                            })
+                          }
+                          inputMode="decimal"
+                          placeholder={index === 0 ? "200" : "99"}
+                          className="min-w-0 flex-1 bg-transparent text-2xl font-bold leading-none tracking-tight text-text-primary outline-none placeholder:text-text-muted/40"
+                          style={{ fontFamily: "var(--font-display)" }}
+                        />
+                        <span className="shrink-0 text-sm font-medium text-text-muted">
+                          / month
+                        </span>
+                      </div>
+                    </div>
+                    {tiers.length > 1 ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setTiers((prev) => prev.filter((_, i) => i !== index))
+                        }
+                        aria-label="Remove plan"
+                        className="mt-1 rounded-lg p-2 text-text-muted transition hover:bg-white/5 hover:text-red-400"
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              ))}
+              {tiers.length < 5 ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setTiers((prev) => [
+                      ...prev,
+                      {
+                        id: nextTierId(prev.map((t) => t.id)),
+                        name: "",
+                        dollars: "",
+                      },
+                    ])
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-dashed border-primary/35 px-3 py-2 text-[12.5px] font-semibold text-primary transition hover:bg-primary/8"
+                >
+                  <Plus size={14} />
+                  Add price point
+                </button>
+              ) : null}
             </div>
           </Field>
         ) : null}

@@ -116,6 +116,14 @@ export default async function CoachStorefrontPage({
 
   const coachingPriceCents = store.coaching_price_cents ?? 0;
   const coachingCurrency = store.coaching_currency || "usd";
+  const pricedOffers = (store.offers || [])
+    .filter((o) => o.amount_cents > 0 && !o.requires_application)
+    .map((o) => ({
+      id: o.id,
+      name: o.name,
+      amount_cents: o.amount_cents,
+      currency: o.currency || coachingCurrency,
+    }));
   const isPresale = Boolean(store.presale_enabled);
   // Dashboard-built 2-on-1/community config wins over the hardcoded fallback.
   const coachingDuo =
@@ -163,6 +171,7 @@ export default async function CoachStorefrontPage({
             profilePhotoUrl={profile.profile_photo_url}
             priceCents={coachingPriceCents}
             currency={coachingCurrency}
+            offers={pricedOffers}
             socialLinks={profile.social_links || {}}
             vslVideoUrl={vsl.vslVideoUrl}
             vslPoster={vsl.vslPoster}

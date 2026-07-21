@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -111,6 +112,13 @@ function faqsCopy(name: string) {
   ] as const;
 }
 
+export type LandingPriceOffer = {
+  id: string;
+  name: string;
+  amount_cents: number;
+  currency?: string;
+};
+
 export type CoachMarketingLandingProps = {
   handle: string;
   coachId?: string | null;
@@ -121,6 +129,8 @@ export type CoachMarketingLandingProps = {
   profilePhotoUrl?: string | null;
   priceCents: number;
   currency?: string;
+  /** Multiple subscription price points; when 2+, buyers pick before checkout. */
+  offers?: LandingPriceOffer[];
   socialLinks?: SocialLinks;
   vslVideoUrl?: string | null;
   vslPoster?: string | null;
@@ -250,6 +260,7 @@ export function CoachMarketingLanding({
   profilePhotoUrl,
   priceCents,
   currency = "usd",
+  offers = [],
   socialLinks,
   vslVideoUrl,
   vslPoster,
@@ -262,6 +273,37 @@ export function CoachMarketingLanding({
   const [vslPlaying, setVslPlaying] = useState(false);
   const vslRef = useRef<HTMLVideoElement>(null);
 
+  const pricedOffers = useMemo(() => {
+    const fromProps = (offers ?? []).filter((o) => o.amount_cents > 0 && o.id);
+    if (fromProps.length) {
+      return [...fromProps].sort((a, b) => a.amount_cents - b.amount_cents);
+    }
+    if (priceCents > 0) {
+      return [
+        {
+          id: "",
+          name: "Monthly coaching",
+          amount_cents: priceCents,
+          currency,
+        },
+      ];
+    }
+    return [];
+  }, [offers, priceCents, currency]);
+  const multiTier = pricedOffers.length > 1;
+  const [selectedOfferId, setSelectedOfferId] = useState<string>(
+    () => pricedOffers[0]?.id || "",
+  );
+  useEffect(() => {
+    if (!pricedOffers.length) return;
+    if (!pricedOffers.some((o) => o.id === selectedOfferId)) {
+      setSelectedOfferId(pricedOffers[0].id);
+    }
+  }, [pricedOffers, selectedOfferId]);
+  const selectedOffer =
+    pricedOffers.find((o) => o.id === selectedOfferId) ?? pricedOffers[0] ?? null;
+  const activePriceCents = selectedOffer?.amount_cents ?? priceCents;
+
   const coachName = (displayName || brandName).trim() || "your coach";
   const coachFirstName = coachName.split(/\s+/)[0] || coachName;
   const photo =
@@ -269,9 +311,12 @@ export function CoachMarketingLanding({
     (handle.toLowerCase() === "gabeoreki" ? "/assets/team/gabe.jpg" : null);
   const vslSrc = (vslVideoUrl || "").trim();
   const vslPosterSrc = (vslPoster || photo || "").trim();
-  const landingDiscount = useLandingDiscount(handle, priceCents);
+  const landingDiscount = useLandingDiscount(handle, activePriceCents);
   const isIntroWeek = Boolean(landingDiscount?.isIntroWeek);
-  const fullMonthlyLabel = formatMoney(priceCents, currency);
+  const fullMonthlyLabel = formatMoney(activePriceCents, currency);
+  const fromPriceLabel = multiTier
+    ? formatMoney(pricedOffers[0]?.amount_cents ?? activePriceCents, currency)
+    : fullMonthlyLabel;
   // Percent-off: CTAs show the discounted monthly rate. Intro-week: CTAs show
   // the coach-set intro price today, with full monthly as the "then" rate.
   const monthlyLabel =
@@ -290,13 +335,15 @@ export function CoachMarketingLanding({
     : null;
   const heroPricePhrase = isIntroWeek
     ? `${todayLabel} your first week`
-    : `${ctaPriceLabel} to start`;
+    : multiTier
+      ? `from ${fromPriceLabel} to start`
+      : `${ctaPriceLabel} to start`;
   const tokens = {
     name: coachName,
     firstName: coachFirstName,
-    price: ctaPriceLabel,
+    price: multiTier ? fromPriceLabel : ctaPriceLabel,
     pricePhrase: heroPricePhrase,
-    monthly: monthlyLabel,
+    monthly: multiTier ? fromPriceLabel : monthlyLabel,
     fullMonthly: fullMonthlyLabel,
   };
   const fill = (template: string | undefined, fallback: string) => {
@@ -771,7 +818,7 @@ export function CoachMarketingLanding({
       >
         <div className="mx-auto max-w-[520px] text-center">
           <Reveal>
-            <Eyebrow center>One membership</Eyebrow>
+            <Eyebrow center>{multiTier ? "Choose a plan" : "One membership"}</Eyebrow>
             <h2
               className="mt-3 text-[clamp(1.6rem,3.5vw,2.4rem)] font-bold tracking-[-0.02em]"
               style={{ fontFamily: DISPLAY_FONT }}
@@ -781,29 +828,98 @@ export function CoachMarketingLanding({
           </Reveal>
           <Reveal delay={0.06}>
             <div className="mt-10 rounded-[28px] border border-white/12 bg-[#100e11] p-7 text-left shadow-[0_40px_80px_-48px_rgba(0,0,0,.9)] sm:p-9">
-              <div
-                className="text-[clamp(2.4rem,6vw,3.2rem)] font-bold tracking-[-0.03em]"
-                style={{ fontFamily: DISPLAY_FONT }}
-              >
-                {isIntroWeek ? (
-                  <>
-                    {ctaPriceLabel}
-                    <span className="block text-[1.1rem] font-semibold text-[#a1a1aa]">
-                      first week, then {fullMonthlyLabel}/mo
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    {landingDiscount && monthlyLabel !== fullMonthlyLabel ? (
-                      <span className="mr-2 text-[1.25rem] font-semibold text-[#71717a] line-through">
-                        {fullMonthlyLabel}
+              {multiTier ? (
+                <div className="space-y-2" role="radiogroup" aria-label="Subscription plans">
+                  {pricedOffers.map((offer) => {
+                    const selected = offer.id === selectedOfferId;
+                    const label = formatMoney(
+                      offer.amount_cents,
+                      offer.currency || currency,
+                    );
+                    return (
+                      <button
+                        key={offer.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        onClick={() => setSelectedOfferId(offer.id)}
+                        className={`flex w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3.5 text-left transition ${
+                          selected
+                            ? "border-[#ff6a2c]/55 bg-[#ff5a14]/10"
+                            : "border-white/10 bg-white/[0.02] hover:border-white/20"
+                        }`}
+                      >
+                        <span className="min-w-0">
+                          <span className="block text-[14px] font-semibold text-[#f5f5f4]">
+                            {offer.name}
+                          </span>
+                          <span className="mt-0.5 block text-[12px] text-[#a1a1aa]">
+                            Billed monthly
+                          </span>
+                        </span>
+                        <span
+                          className="shrink-0 text-[1.25rem] font-bold tracking-[-0.02em] text-[#f5f5f4]"
+                          style={{ fontFamily: DISPLAY_FONT }}
+                        >
+                          {label}
+                          <span className="text-[0.85rem] font-semibold text-[#a1a1aa]">
+                            /mo
+                          </span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div
+                  className="text-[clamp(2.4rem,6vw,3.2rem)] font-bold tracking-[-0.03em]"
+                  style={{ fontFamily: DISPLAY_FONT }}
+                >
+                  {isIntroWeek ? (
+                    <>
+                      {ctaPriceLabel}
+                      <span className="block text-[1.1rem] font-semibold text-[#a1a1aa]">
+                        first week, then {fullMonthlyLabel}/mo
                       </span>
-                    ) : null}
-                    {monthlyLabel}
-                    <span className="text-[1.1rem] font-semibold text-[#a1a1aa]">/mo</span>
-                  </>
-                )}
-              </div>
+                    </>
+                  ) : (
+                    <>
+                      {landingDiscount && monthlyLabel !== fullMonthlyLabel ? (
+                        <span className="mr-2 text-[1.25rem] font-semibold text-[#71717a] line-through">
+                          {fullMonthlyLabel}
+                        </span>
+                      ) : null}
+                      {monthlyLabel}
+                      <span className="text-[1.1rem] font-semibold text-[#a1a1aa]">/mo</span>
+                    </>
+                  )}
+                </div>
+              )}
+              {multiTier && selectedOffer ? (
+                <div
+                  className="mt-5 text-[clamp(1.8rem,4vw,2.4rem)] font-bold tracking-[-0.03em]"
+                  style={{ fontFamily: DISPLAY_FONT }}
+                >
+                  {isIntroWeek ? (
+                    <>
+                      {ctaPriceLabel}
+                      <span className="block text-[1rem] font-semibold text-[#a1a1aa]">
+                        first week, then {fullMonthlyLabel}/mo
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      {landingDiscount && monthlyLabel !== fullMonthlyLabel ? (
+                        <span className="mr-2 text-[1.1rem] font-semibold text-[#71717a] line-through">
+                          {fullMonthlyLabel}
+                        </span>
+                      ) : null}
+                      {monthlyLabel}
+                      <span className="text-[1rem] font-semibold text-[#a1a1aa]">/mo</span>
+                    </>
+                  )}
+                </div>
+              ) : null}
               <div className="mt-2 inline-flex rounded-full border border-[#ff6a2c]/40 bg-[#ff5a14]/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.14em] text-[#ff8a4c]">
                 {discountBadge
                   ? `${landingDiscount?.code} ${discountBadge}`
@@ -946,6 +1062,7 @@ export function CoachMarketingLanding({
                 coachId={coachId}
                 coachName={coachName}
                 chargeNow
+                offerId={selectedOffer?.id || null}
               />
             </div>
           </div>

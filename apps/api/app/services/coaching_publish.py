@@ -88,13 +88,18 @@ def _offer_row(coach_id: str, draft: Mapping[str, Any], sort_order: int) -> Dict
 
 
 def publish_coach_offers(*, coach_id: str, onboarding: Mapping[str, Any]) -> List[Dict[str, Any]]:
-    """Upsert coaching_offers from onboarding drafts. Returns the committed rows."""
+    """Upsert coaching_offers from onboarding drafts. Returns the committed rows.
+
+    Drafts removed from onboarding are deactivated (not deleted) so existing
+    entitlements that reference them stay valid.
+    """
     drafts = _collect_draft_offers(onboarding)
     if not drafts:
         return []
 
     supa = get_coaching_supabase()
     published: List[Dict[str, Any]] = []
+    kept_slugs: set[str] = set()
     for idx, draft in enumerate(drafts):
         sort_order = _SORT_ORDER.get(str(draft.get("id") or ""), idx)
         row = _offer_row(coach_id, draft, sort_order)
@@ -105,6 +110,7 @@ def publish_coach_offers(*, coach_id: str, onboarding: Mapping[str, Any]) -> Lis
         if row["amount_cents"] <= 0 and row["offer_type"] != "application":
             continue
 
+        kept_slugs.add(row["slug"])
         existing = (
             supa.table("coaching_offers")
             .select("id")
@@ -129,6 +135,30 @@ def publish_coach_offers(*, coach_id: str, onboarding: Mapping[str, Any]) -> Lis
         except Exception as exc:
             _LOG.exception(
                 "failed to publish offer coach=%s slug=%s: %s", coach_id, row["slug"], exc
+            )
+
+    # Drop price points the coach removed from the dashboard editor.
+    if kept_slugs:
+        try:
+            active = (
+                supa.table("coaching_offers")
+                .select("id, slug")
+                .eq("coach_id", coach_id)
+                .eq("active", True)
+                .execute()
+                .data
+                or []
+            )
+            now = datetime.now(timezone.utc).isoformat()
+            for existing in active:
+                slug = str(existing.get("slug") or "")
+                if slug and slug not in kept_slugs:
+                    supa.table("coaching_offers").update(
+                        {"active": False, "updated_at": now}
+                    ).eq("id", existing["id"]).execute()
+        except Exception as exc:
+            _LOG.exception(
+                "failed to deactivate stale offers coach=%s: %s", coach_id, exc
             )
 
     return published

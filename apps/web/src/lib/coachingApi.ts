@@ -794,6 +794,8 @@ export async function startCoachingCheckout(
     communityInviteCode?: string;
     discountCode?: string;
     audienceQuiz?: Partial<Record<string, string>>;
+    /** Catalog offer id when the buyer picked a price tier. */
+    offerId?: string;
   },
 ): Promise<{ session_id: string; client_secret: string; publishable_key: string }> {
   return request<{ session_id: string; client_secret: string; publishable_key: string }>(
@@ -810,6 +812,7 @@ export async function startCoachingCheckout(
         community_invite_code: opts?.communityInviteCode,
         discount_code: opts?.discountCode,
         audience_quiz: opts?.audienceQuiz,
+        offer_id: opts?.offerId,
       },
     },
   );
@@ -2218,6 +2221,10 @@ export interface CoachPrivateProfileData {
 }
 
 export interface CoachOfferData {
+  /** Stable slug used when publishing into coaching_offers. */
+  id?: string;
+  type?: string;
+  name?: string;
   offer_name?: string;
   offer_description?: string;
   primary_offer_type?: string;
