@@ -121,8 +121,11 @@ export function LiveStreamViewerScreen({
   onBackRef.current = onBack;
 
   const usePublicEndpoints = isPublic || Boolean(session.is_public);
-  // Cap portrait video so chat + composer stay on-screen without page scroll.
-  const videoMaxHeight = Math.round(windowHeight * 0.38);
+  // Match coach portrait broadcast (≈9:14) and give the stream most of the
+  // screen — leave a compact band for chat/composer below.
+  const videoHeight = Math.round(
+    Math.min(windowHeight * 0.62, Math.max(windowHeight * 0.52, 360)),
+  );
 
   // Warm Agora native module as soon as the viewer opens (parallel with join API).
   useEffect(() => {
@@ -389,7 +392,7 @@ export function LiveStreamViewerScreen({
         behavior={Platform.OS === "ios" ? "padding" : undefined}
         keyboardVerticalOffset={Platform.OS === "ios" ? 8 : 0}
       >
-        <View style={[s.videoShell, { maxHeight: videoMaxHeight }]}>
+        <View style={[s.videoShell, { height: videoHeight }]}>
           {remoteUids.length > 0 && RtcSurfaceView && agora ? (
             <View style={[s.videoGrid, remoteUids.length > 1 ? s.videoGridDuo : null]}>
               {remoteUids.map((uid, index) => (
@@ -517,9 +520,10 @@ function createStyles(mode: ThemeMode) {
       borderRadius: COACHING_PAGE.cardRadius,
       backgroundColor: "#050505",
       width: "100%",
-      aspectRatio: 16 / 9,
+      // Height is set inline from window size so portrait streams fill the frame.
       borderWidth: 1,
       borderColor: c.borderSoft,
+      flexShrink: 0,
     },
     video: { width: "100%", height: "100%" },
     videoGrid: { flex: 1, width: "100%", height: "100%" },

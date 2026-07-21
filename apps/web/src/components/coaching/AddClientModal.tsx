@@ -28,7 +28,7 @@ import {
 type Method = "hub" | "code" | "search" | "email";
 
 const CLIENT_TYPES: { value: CoachingClientType; label: string; blurb: string }[] = [
-  { value: "one_on_one", label: "1:1 Coaching", blurb: "Private programming and check-ins" },
+  { value: "one_on_one", label: "1:1 Coaching", blurb: "Private plans & check-ins" },
   { value: "community", label: "Coaching Community", blurb: "Group access, no 1:1 slot" },
 ];
 
