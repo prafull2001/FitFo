@@ -712,7 +712,7 @@ export function WebinarFollowupsPanel({
                   <button
                     key={`mass-${link.id}`}
                     type="button"
-                    onClick={() => insertDiscountUrl(link.url || "")}
+                    onClick={() => insertDiscountUrl(link)}
                     className="rounded-full px-2.5 py-1 text-[11px] font-semibold"
                     style={{ background: DASHBOARD.accentMutedBg, color: DASHBOARD.accent }}
                   >
