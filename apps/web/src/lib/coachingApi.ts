@@ -5054,6 +5054,25 @@ export async function fetchWebinarCampaigns(): Promise<WebinarCampaignSummary[]>
   return data.campaigns ?? [];
 }
 
+/** Update joined / no-show DM templates on an Outreach campaign. */
+export async function updateWebinarCampaignMessages(
+  campaignId: string,
+  input: { message_copy?: string | null; no_show_message_copy?: string | null },
+): Promise<WebinarCampaignSummary> {
+  const data = await request<{ campaign: WebinarCampaignSummary }>(
+    `/webinar-followups/${encodeURIComponent(campaignId)}`,
+    {
+      auth: "coach",
+      method: "PATCH",
+      body: {
+        message_copy: input.message_copy,
+        no_show_message_copy: input.no_show_message_copy,
+      },
+    },
+  );
+  return data.campaign;
+}
+
 export async function fetchWebinarCampaignRecipients(
   campaignId: string,
   opts: { filter?: WebinarRecipientFilter; limit?: number; offset?: number } = {},

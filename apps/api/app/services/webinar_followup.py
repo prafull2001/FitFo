@@ -76,39 +76,85 @@ def _now_iso() -> str:
 AUDIENCE_ATTENDED = "attended"
 AUDIENCE_NO_SHOW = "no_show"
 
-# Post-call join CTA — snapshotted onto Outreach campaigns.
-# ``{name}`` is replaced with the attendee's first name at send time.
-DEFAULT_POST_CALL_MESSAGE = (
-    "hey {name},\n"
-    "\n"
-    "join Jesse's community on FitFo:\n"
-    "\n"
-    "https://fitfo.app/jesse?discount=WEEK1\n"
-    "\n"
-    "only 1 dollar"
-)
-
-# RSVP'd but never joined — same join CTA.
-DEFAULT_NO_SHOW_MESSAGE = (
-    "hey {name},\n"
-    "\n"
-    "join Jesse's community on FitFo:\n"
-    "\n"
-    "https://fitfo.app/jesse?discount=WEEK1\n"
-    "\n"
-    "only 1 dollar"
-)
+STOREFRONT_ORIGIN = "https://fitfo.app"
 
 
-def default_message_copy(session_title: str = "", coach_name: str = "") -> str:
+def _coach_first_name(coach_name: str = "") -> str:
+    first = (coach_name or "").strip().split()[0] if (coach_name or "").strip() else ""
+    return first or "your coach"
+
+
+def _coach_handle(coach_id: str) -> str:
+    row = _first_row(
+        _supa()
+        .table("coaching_coaches")
+        .select("handle")
+        .eq("id", coach_id)
+        .limit(1)
+        .execute()
+    )
+    return str((row or {}).get("handle") or "").strip().lstrip("@").lower()
+
+
+def _default_join_url(*, handle: str = "", discount_url: Optional[str] = None) -> str:
+    explicit = (discount_url or "").strip()
+    if explicit:
+        return explicit
+    clean = (handle or "").strip().lstrip("@").lower()
+    if clean:
+        return f"{STOREFRONT_ORIGIN}/{clean}?discount=WEEK1"
+    return "{discount_url}"
+
+
+def default_join_message(
+    *,
+    coach_name: str = "",
+    handle: str = "",
+    discount_url: Optional[str] = None,
+) -> str:
+    """Post-call / no-show join CTA for this coach (not a hard-coded page)."""
+    label = _coach_first_name(coach_name)
+    link = _default_join_url(handle=handle, discount_url=discount_url)
+    return (
+        f"hey {{name}},\n"
+        f"\n"
+        f"join {label}'s community on FitFo:\n"
+        f"\n"
+        f"{link}\n"
+        f"\n"
+        f"only 1 dollar"
+    )
+
+
+# Backward-compatible constants (generic tokens — prefer default_join_message).
+DEFAULT_POST_CALL_MESSAGE = default_join_message()
+DEFAULT_NO_SHOW_MESSAGE = default_join_message()
+
+
+def default_message_copy(
+    session_title: str = "",
+    coach_name: str = "",
+    *,
+    handle: str = "",
+    discount_url: Optional[str] = None,
+) -> str:
     """Default DM copy for people who joined the live."""
-    _ = session_title, coach_name  # kept for call-site compatibility
-    return DEFAULT_POST_CALL_MESSAGE
+    _ = session_title
+    return default_join_message(
+        coach_name=coach_name, handle=handle, discount_url=discount_url
+    )
 
 
-def default_no_show_message_copy() -> str:
+def default_no_show_message_copy(
+    coach_name: str = "",
+    *,
+    handle: str = "",
+    discount_url: Optional[str] = None,
+) -> str:
     """Default DM copy for RSVP no-shows."""
-    return DEFAULT_NO_SHOW_MESSAGE
+    return default_join_message(
+        coach_name=coach_name, handle=handle, discount_url=discount_url
+    )
 
 
 def _first_name(full_name: Optional[str]) -> str:
@@ -212,12 +258,14 @@ def default_config_for_session(session: Dict[str, Any]) -> Dict[str, Any]:
     offers = list_active_offers(coach_id)
     primary = offers[0] if offers else None
     coach_name = _coach_display_name(coach_id)
+    handle = _coach_handle(coach_id)
+    join = default_join_message(coach_name=coach_name, handle=handle)
     return {
         "live_session_id": str(session["id"]),
         "enabled": bool(primary),
         "coaching_offer_id": str(primary["id"]) if primary else None,
-        "message_copy": default_message_copy(str(session.get("title") or ""), coach_name),
-        "no_show_message_copy": default_no_show_message_copy(),
+        "message_copy": join,
+        "no_show_message_copy": join,
         "has_active_offer": bool(primary),
     }
 
@@ -251,12 +299,15 @@ def upsert_config(
         if not offer:
             raise WebinarFollowupError("invalid_offer")
         offer_id = str(offer["id"])
-        if not copy:
-            copy = default_message_copy(
-                str(session.get("title") or ""), _coach_display_name(coach_id)
+        if not copy or not no_show_copy:
+            join = default_join_message(
+                coach_name=_coach_display_name(coach_id),
+                handle=_coach_handle(coach_id),
             )
-        if not no_show_copy:
-            no_show_copy = default_no_show_message_copy()
+            if not copy:
+                copy = join
+            if not no_show_copy:
+                no_show_copy = join
     elif coaching_offer_id:
         # Persist the selection even when disabled, but only if it's really theirs.
         offer = _offer_belongs_to_coach(coach_id, coaching_offer_id)
@@ -457,7 +508,11 @@ def create_or_get_campaign(session_id: str) -> Optional[Dict[str, Any]]:
     existing = get_campaign_by_session(session_id)
     if existing:
         if not (existing.get("no_show_message_copy") or "").strip():
-            copy = default_no_show_message_copy()
+            coach_id = str(existing.get("coach_id") or "")
+            copy = default_join_message(
+                coach_name=_coach_display_name(coach_id) if coach_id else "",
+                handle=_coach_handle(coach_id) if coach_id else "",
+            )
             _update_campaign(str(existing["id"]), {"no_show_message_copy": copy})
             existing = {**existing, "no_show_message_copy": copy}
         return existing
@@ -474,12 +529,12 @@ def create_or_get_campaign(session_id: str) -> Optional[Dict[str, Any]]:
         # Config enabled but the offer is gone/invalid — don't send.
         return None
 
-    copy = (config.get("message_copy") or "").strip() or default_message_copy(
-        str(session.get("title") or ""), _coach_display_name(coach_id)
+    join = default_join_message(
+        coach_name=_coach_display_name(coach_id),
+        handle=_coach_handle(coach_id),
     )
-    no_show_copy = (
-        (config.get("no_show_message_copy") or "").strip() or default_no_show_message_copy()
-    )
+    copy = (config.get("message_copy") or "").strip() or join
+    no_show_copy = (config.get("no_show_message_copy") or "").strip() or join
     payload = {
         "live_session_id": session_id,
         "coach_id": coach_id,
@@ -701,15 +756,16 @@ def _send_one(campaign: Dict[str, Any], recipient: Dict[str, Any]) -> bool:
 
         profile = supabase_db.get_profile_by_id(profile_id) or {}
         audience = str(recipient.get("audience") or AUDIENCE_ATTENDED)
+        fallback = default_join_message(
+            coach_name=_coach_display_name(coach_id),
+            handle=_coach_handle(coach_id),
+        )
         if audience == AUDIENCE_NO_SHOW:
             template = (
-                (campaign.get("no_show_message_copy") or "").strip()
-                or default_no_show_message_copy()
+                (campaign.get("no_show_message_copy") or "").strip() or fallback
             )
         else:
-            template = (
-                (campaign.get("message_copy") or "").strip() or default_message_copy()
-            )
+            template = (campaign.get("message_copy") or "").strip() or fallback
         content = render_message_copy(
             template,
             full_name=profile.get("full_name") or profile.get("username"),
@@ -1241,6 +1297,68 @@ def _campaign_summary(row: Dict[str, Any], session: Optional[Dict[str, Any]]) ->
         "click_through_rate": _rate(clicks, interested),
         "conversion_rate": _rate(int(row.get("conversion_count") or 0), interested),
     }
+
+
+def update_campaign_messages(
+    coach_id: str,
+    campaign_id: str,
+    *,
+    message_copy: Optional[str] = None,
+    no_show_message_copy: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Let the coach rewrite join CTAs on an Outreach campaign (and its config)."""
+    campaign = get_campaign(campaign_id)
+    if not campaign or str(campaign.get("coach_id")) != str(coach_id):
+        raise WebinarFollowupError("forbidden")
+
+    attended = (
+        message_copy
+        if message_copy is not None
+        else (campaign.get("message_copy") or "")
+    )
+    no_show = (
+        no_show_message_copy
+        if no_show_message_copy is not None
+        else (campaign.get("no_show_message_copy") or "")
+    )
+    attended = (attended or "").strip()
+    no_show = (no_show or "").strip()
+    if not attended and not no_show:
+        raise WebinarFollowupError("message_required")
+    if len(attended) > MESSAGE_MAX_LEN or len(no_show) > MESSAGE_MAX_LEN:
+        raise WebinarFollowupError("message_too_long")
+
+    patch: Dict[str, Any] = {"updated_at": _now_iso()}
+    if message_copy is not None:
+        patch["message_copy"] = attended or None
+    if no_show_message_copy is not None:
+        patch["no_show_message_copy"] = no_show or None
+    _update_campaign(campaign_id, patch)
+
+    session_id = str(campaign.get("live_session_id") or "")
+    config = get_config(session_id) if session_id else None
+    if config is not None:
+        try:
+            upsert_config(
+                coach_id,
+                session_id,
+                enabled=bool(config.get("enabled")),
+                coaching_offer_id=config.get("coaching_offer_id"),
+                message_copy=attended if message_copy is not None else config.get("message_copy"),
+                no_show_message_copy=(
+                    no_show
+                    if no_show_message_copy is not None
+                    else config.get("no_show_message_copy")
+                ),
+            )
+        except WebinarFollowupError:
+            logger.exception(
+                "sync followup config after campaign copy update failed campaign=%s",
+                campaign_id,
+            )
+
+    updated = get_campaign(campaign_id) or {**campaign, **patch}
+    return _campaign_summary(updated, get_session(session_id) if session_id else None)
 
 
 def campaign_summaries(coach_id: str) -> List[Dict[str, Any]]:

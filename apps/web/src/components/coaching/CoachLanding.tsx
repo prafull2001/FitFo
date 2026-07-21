@@ -112,14 +112,13 @@ export function CoachLanding() {
         </div>
 
         <div className="relative w-full border-y border-border-soft/80 bg-black/40">
-          <div className="mx-auto max-w-[1400px]">
+          <div className="relative h-[min(42vh,420px)] w-full overflow-hidden sm:h-[min(48vh,480px)]">
             <Image
               src={heroShot.src}
               alt={heroShot.alt}
-              width={1600}
-              height={1000}
+              fill
               priority
-              className="h-auto w-full object-cover object-top"
+              className="object-cover object-top"
               sizes="100vw"
             />
           </div>

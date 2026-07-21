@@ -115,6 +115,31 @@ def list_campaigns(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, 
     return {"campaigns": webinar_followup.campaign_summaries(str(coach["id"]))}
 
 
+class CampaignMessagesRequest(BaseModel):
+    message_copy: Optional[str] = Field(default=None, max_length=webinar_followup.MESSAGE_MAX_LEN)
+    no_show_message_copy: Optional[str] = Field(
+        default=None, max_length=webinar_followup.MESSAGE_MAX_LEN
+    )
+
+
+@router.patch("/webinar-followups/{campaign_id}")
+def update_campaign_messages(
+    campaign_id: str,
+    body: CampaignMessagesRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    try:
+        campaign = webinar_followup.update_campaign_messages(
+            str(coach["id"]),
+            campaign_id,
+            message_copy=body.message_copy,
+            no_show_message_copy=body.no_show_message_copy,
+        )
+    except webinar_followup.WebinarFollowupError as exc:
+        _raise(exc)
+    return {"campaign": campaign}
+
+
 @router.get("/webinar-followups/{campaign_id}/recipients")
 def list_campaign_recipients(
     campaign_id: str,

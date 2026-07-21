@@ -1303,7 +1303,14 @@ export function CoachDashboard() {
         ) : view === "calls" ? (
           <CallsPanel coachId={overview.coach.id} />
         ) : view === "webinars" ? (
-          <WebinarFollowupsPanel />
+          <WebinarFollowupsPanel
+            coachName={
+              (overview.coach.name as string) ||
+              (overview.coach.brand_name as string) ||
+              ""
+            }
+            coachHandle={(overview.coach.handle as string) || ""}
+          />
         ) : view === "brain" ? (
           <BrainPanel enabled={creatorBrainEnabled} />
         ) : view === "growth" ? (

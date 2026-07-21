@@ -10,12 +10,14 @@ import {
   fetchWebinarCampaignRecipients,
   listDiscountLinks,
   retryWebinarCampaignFailed,
+  updateWebinarCampaignMessages,
   type CoachDiscountLink,
   type WebinarCampaignSummary,
   type WebinarRecipient,
   type WebinarRecipientFilter,
 } from "@/lib/coachingApi";
 import { canLaunchSms, launchSmsHref } from "@/lib/coaching2on1Launch";
+import { SITE_URL } from "@/lib/siteUrls";
 import { DASHBOARD } from "./dashboardTheme";
 import { OutreachDmModal, type OutreachDmTarget } from "./OutreachDmModal";
 
@@ -28,12 +30,61 @@ function addRecipientErrorMessage(raw: string): string {
   return raw || "Couldn't add that person.";
 }
 
+function coachFirstName(name: string | null | undefined): string {
+  return (name || "").trim().split(/\s+/)[0] || "your coach";
+}
+
+/** Swap hard-coded storefront / Jesse links for this coach's offer URL. */
+function applyOfferToTemplate(
+  text: string,
+  opts: { url: string; coachName: string },
+): string {
+  const url = opts.url.trim();
+  const label = coachFirstName(opts.coachName);
+  let out = (text || "").trim();
+  if (!out) {
+    return (
+      `hey {name},\n\n` +
+      `join ${label}'s community on FitFo:\n\n` +
+      `${url}\n\n` +
+      `only 1 dollar`
+    );
+  }
+  out = out.replace(
+    /https?:\/\/(?:www\.)?fitfo\.app\/[^\s]+/gi,
+    url,
+  );
+  out = out.replace(/\{discount_url\}|\{link\}/gi, url);
+  out = out.replace(/join\s+[^'\n]+'s community/gi, `join ${label}'s community`);
+  if (!out.includes(url) && !/fitfo\.app\//i.test(out)) {
+    out = `${out.replace(/\s+$/, "")}\n\n${url}`;
+  }
+  return out;
+}
+
+function defaultJoinTemplate(coachName: string, url: string): string {
+  const label = coachFirstName(coachName);
+  const link = url.trim() || "{discount_url}";
+  return (
+    `hey {name},\n\n` +
+    `join ${label}'s community on FitFo:\n\n` +
+    `${link}\n\n` +
+    `only 1 dollar`
+  );
+}
+
 /**
  * Outreach — where coaches review structured campaign responses
  * (who's interested, awaiting, declined, clicked, converted, or failed) without
  * reading every DM thread. Separate from normal DM conversations.
  */
-export function WebinarFollowupsPanel() {
+export function WebinarFollowupsPanel({
+  coachName = "",
+  coachHandle = "",
+}: {
+  coachName?: string;
+  coachHandle?: string;
+} = {}) {
   const [campaigns, setCampaigns] = useState<WebinarCampaignSummary[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [recipients, setRecipients] = useState<WebinarRecipient[]>([]);
@@ -53,6 +104,11 @@ export function WebinarFollowupsPanel() {
   const [massDraft, setMassDraft] = useState("");
   const [massSending, setMassSending] = useState(false);
   const [massNotice, setMassNotice] = useState<string | null>(null);
+  const [draftJoined, setDraftJoined] = useState("");
+  const [draftNoShow, setDraftNoShow] = useState("");
+  const [savingCopy, setSavingCopy] = useState(false);
+  const [copyNotice, setCopyNotice] = useState<string | null>(null);
+  const [selectedLinkId, setSelectedLinkId] = useState<string | null>(null);
 
   const loadCampaigns = useCallback(async () => {
     setLoading(true);
@@ -145,6 +201,10 @@ export function WebinarFollowupsPanel() {
   }, [selectedId, filter, loadCampaigns, loadRecipients]);
 
   const preferredDiscount = useMemo(() => {
+    if (selectedLinkId) {
+      const picked = discountLinks.find((l) => l.id === selectedLinkId);
+      if (picked?.url?.trim()) return picked;
+    }
     const active = discountLinks.filter((l) => l.active && (l.url || "").trim());
     if (active.length === 0) return null;
     const intro = active.find((l) => (l.intro_price_cents ?? 0) >= 100);
@@ -152,37 +212,112 @@ export function WebinarFollowupsPanel() {
     const week1 = active.find((l) => l.code.toUpperCase() === "WEEK1");
     if (week1) return week1;
     return active[0] ?? null;
-  }, [discountLinks]);
+  }, [discountLinks, selectedLinkId]);
+
+  const storefrontUrl = useMemo(() => {
+    const handle = coachHandle.trim().replace(/^@/, "").toLowerCase();
+    const origin = SITE_URL.replace(/\/$/, "");
+    return handle ? `${origin}/${handle}` : origin;
+  }, [coachHandle]);
+
+  const fallbackOfferUrl = preferredDiscount?.url?.trim() || storefrontUrl;
+
+  useEffect(() => {
+    if (!selected) {
+      setDraftJoined("");
+      setDraftNoShow("");
+      return;
+    }
+    setDraftJoined(selected.message_copy?.trim() || "");
+    setDraftNoShow(selected.no_show_message_copy?.trim() || "");
+    setCopyNotice(null);
+  }, [selected?.id, selected?.message_copy, selected?.no_show_message_copy]);
+
+  const copyDirty = useMemo(() => {
+    if (!selected) return false;
+    return (
+      draftJoined.trim() !== (selected.message_copy || "").trim() ||
+      draftNoShow.trim() !== (selected.no_show_message_copy || "").trim()
+    );
+  }, [draftJoined, draftNoShow, selected]);
+
+  const applyOfferLink = useCallback(
+    (link: CoachDiscountLink) => {
+      const url = link.url?.trim();
+      if (!url) return;
+      setSelectedLinkId(link.id);
+      setDraftJoined((prev) =>
+        applyOfferToTemplate(prev || defaultJoinTemplate(coachName, url), {
+          url,
+          coachName,
+        }),
+      );
+      setDraftNoShow((prev) =>
+        applyOfferToTemplate(prev || defaultJoinTemplate(coachName, url), {
+          url,
+          coachName,
+        }),
+      );
+      setCopyNotice(`Using ${link.code} · save to keep`);
+      setMassDraft((prev) => {
+        if (!massOpen) return prev;
+        return applyOfferToTemplate(prev, { url, coachName });
+      });
+    },
+    [coachName, massOpen],
+  );
+
+  const saveCopy = useCallback(async () => {
+    if (!selectedId || savingCopy) return;
+    setSavingCopy(true);
+    setError(null);
+    try {
+      const updated = await updateWebinarCampaignMessages(selectedId, {
+        message_copy: draftJoined.trim() || null,
+        no_show_message_copy: draftNoShow.trim() || null,
+      });
+      setCampaigns((prev) =>
+        prev.map((c) => (c.id === updated.id ? { ...c, ...updated } : c)),
+      );
+      setCopyNotice("Saved");
+      window.setTimeout(() => setCopyNotice(null), 2000);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not save templates");
+    } finally {
+      setSavingCopy(false);
+    }
+  }, [draftJoined, draftNoShow, savingCopy, selectedId]);
 
   const openMassDm = useCallback(() => {
     if (!selected) return;
-    const defaultLink = preferredDiscount?.url?.trim() || "";
+    const defaultLink = preferredDiscount?.url?.trim() || fallbackOfferUrl;
     const base =
-      (filter === "no_show"
-        ? selected.no_show_message_copy
-        : selected.message_copy
-      )?.trim() ||
-      `hey {name},\n\nready when you are — join here:`;
-    // Prefer week-1 URL; if template already has a bare storefront, append discount.
+      (filter === "no_show" ? draftNoShow : draftJoined)?.trim() ||
+      defaultJoinTemplate(coachName, defaultLink);
     const withLink =
       defaultLink && !base.includes(defaultLink) && !base.includes("?discount=")
-        ? `${base.trim()}\n\n${defaultLink}`
+        ? applyOfferToTemplate(base, { url: defaultLink, coachName })
         : base;
     setMassDraft(withLink);
     setMassNotice(null);
     setMassOpen(true);
-  }, [filter, preferredDiscount, selected]);
+  }, [
+    coachName,
+    draftJoined,
+    draftNoShow,
+    fallbackOfferUrl,
+    filter,
+    preferredDiscount,
+    selected,
+  ]);
 
-  const insertDiscountUrl = useCallback((url: string) => {
-    const clean = url.trim();
-    if (!clean) return;
-    setMassDraft((prev) => {
-      const trimmed = prev.trimEnd();
-      if (trimmed.includes(clean)) return trimmed;
-      return trimmed ? `${trimmed}\n\n${clean}` : clean;
-    });
-    setMassOpen(true);
-  }, []);
+  const insertDiscountUrl = useCallback(
+    (link: CoachDiscountLink) => {
+      applyOfferLink(link);
+      if (!massOpen) setMassOpen(true);
+    },
+    [applyOfferLink, massOpen],
+  );
 
   const copyDiscountUrl = useCallback(async (link: CoachDiscountLink) => {
     const url = link.url?.trim();
@@ -354,33 +489,65 @@ export function WebinarFollowupsPanel() {
       {/* Recipient table */}
       {selected ? (
         <div className="rounded-xl border" style={{ borderColor: DASHBOARD.border, background: DASHBOARD.card }}>
-          {selected.message_copy || selected.no_show_message_copy ? (
-            <div
-              className="space-y-3 border-b px-4 py-3"
-              style={{ borderColor: DASHBOARD.border, background: DASHBOARD.elevated }}
-            >
-              {selected.message_copy ? (
-                <div>
-                  <div className="text-[11px] font-semibold uppercase tracking-wide text-[#71717a]">
-                    Joined the call
-                  </div>
-                  <p className="mt-1 whitespace-pre-wrap text-[13px] leading-relaxed text-[#e4e4e7]">
-                    {selected.message_copy}
-                  </p>
+          <div
+            className="space-y-3 border-b px-4 py-3"
+            style={{ borderColor: DASHBOARD.border, background: DASHBOARD.elevated }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-[12px] font-semibold text-[#f5f5f4]">
+                  DM templates
                 </div>
-              ) : null}
-              {selected.no_show_message_copy ? (
-                <div>
-                  <div className="text-[11px] font-semibold uppercase tracking-wide text-[#71717a]">
-                    Signed up · didn’t join
-                  </div>
-                  <p className="mt-1 whitespace-pre-wrap text-[13px] leading-relaxed text-[#e4e4e7]">
-                    {selected.no_show_message_copy}
-                  </p>
-                </div>
-              ) : null}
+                <p className="text-[11px] text-[#71717a]">
+                  Tap a discount below to switch the offer link to your page
+                  {coachHandle ? ` (fitfo.app/${coachHandle.replace(/^@/, "")})` : ""}.
+                  {" "}Token: {"{name}"}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                {copyNotice ? (
+                  <span className="text-[12px]" style={{ color: DASHBOARD.green }}>
+                    {copyNotice}
+                  </span>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => void saveCopy()}
+                  disabled={savingCopy || !copyDirty}
+                  className="rounded-[9px] px-3 py-1.5 text-[12px] font-bold disabled:opacity-50"
+                  style={{ background: DASHBOARD.accent, color: "#000" }}
+                >
+                  {savingCopy ? "Saving…" : "Save templates"}
+                </button>
+              </div>
             </div>
-          ) : null}
+            <div>
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#71717a]">
+                Joined the call
+              </div>
+              <textarea
+                value={draftJoined}
+                onChange={(e) => setDraftJoined(e.target.value)}
+                rows={5}
+                placeholder={defaultJoinTemplate(coachName, fallbackOfferUrl)}
+                className="mt-1 w-full resize-y rounded-lg border bg-transparent px-3 py-2 text-[13px] leading-relaxed text-[#e4e4e7] outline-none"
+                style={{ borderColor: DASHBOARD.border }}
+              />
+            </div>
+            <div>
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#71717a]">
+                Signed up · didn’t join
+              </div>
+              <textarea
+                value={draftNoShow}
+                onChange={(e) => setDraftNoShow(e.target.value)}
+                rows={5}
+                placeholder={defaultJoinTemplate(coachName, fallbackOfferUrl)}
+                className="mt-1 w-full resize-y rounded-lg border bg-transparent px-3 py-2 text-[13px] leading-relaxed text-[#e4e4e7] outline-none"
+                style={{ borderColor: DASHBOARD.border }}
+              />
+            </div>
+          </div>
           <div className="flex flex-wrap items-center justify-between gap-3 border-b p-3" style={{ borderColor: DASHBOARD.border }}>
             <div className="flex flex-wrap gap-1.5">
               {FILTERS.map((f) => (
@@ -421,63 +588,94 @@ export function WebinarFollowupsPanel() {
             </div>
           </div>
 
-          {discountLinks.length > 0 ? (
-            <div
-              className="flex flex-wrap items-center gap-2 border-b px-3 py-3"
-              style={{ borderColor: DASHBOARD.border, background: DASHBOARD.elevated }}
-            >
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-[#71717a]">
-                <Link2 size={12} /> Discount links
-              </span>
-              {[...discountLinks]
-                .sort((a, b) => {
-                  const score = (l: CoachDiscountLink) =>
-                    (l.intro_price_cents ?? 0) >= 100 || l.code.toUpperCase() === "WEEK1"
-                      ? 0
-                      : 1;
-                  return score(a) - score(b);
-                })
-                .map((link) => {
+          <div
+            className="flex flex-wrap items-center gap-2 border-b px-3 py-3"
+            style={{ borderColor: DASHBOARD.border, background: DASHBOARD.elevated }}
+          >
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-[#71717a]">
+              <Link2 size={12} /> Offer link
+            </span>
+            {coachHandle.trim() ? (
+              <button
+                type="button"
+                onClick={() => {
+                  const url = storefrontUrl;
+                  setSelectedLinkId("__storefront__");
+                  setDraftJoined((prev) =>
+                    applyOfferToTemplate(prev || defaultJoinTemplate(coachName, url), {
+                      url,
+                      coachName,
+                    }),
+                  );
+                  setDraftNoShow((prev) =>
+                    applyOfferToTemplate(prev || defaultJoinTemplate(coachName, url), {
+                      url,
+                      coachName,
+                    }),
+                  );
+                  setCopyNotice("Using your page · save to keep");
+                }}
+                className="rounded-full border px-2.5 py-1 text-[12px] font-semibold"
+                style={{
+                  borderColor:
+                    selectedLinkId === "__storefront__" ? DASHBOARD.accent : DASHBOARD.border,
+                  background:
+                    selectedLinkId === "__storefront__" ? DASHBOARD.accent : DASHBOARD.card,
+                  color: selectedLinkId === "__storefront__" ? "#000" : DASHBOARD.accent,
+                }}
+                title={storefrontUrl}
+              >
+                My page
+              </button>
+            ) : null}
+            {[...discountLinks]
+              .sort((a, b) => {
+                const score = (l: CoachDiscountLink) =>
+                  (l.intro_price_cents ?? 0) >= 100 || l.code.toUpperCase() === "WEEK1"
+                    ? 0
+                    : 1;
+                return score(a) - score(b);
+              })
+              .map((link) => {
                 const isPreferred = preferredDiscount?.id === link.id;
                 return (
-                <div
-                  key={link.id}
-                  className="inline-flex items-center gap-1 rounded-full border px-2 py-1"
-                  style={{
-                    borderColor: isPreferred ? DASHBOARD.accent : DASHBOARD.border,
-                    background: isPreferred ? DASHBOARD.accent : DASHBOARD.card,
-                  }}
-                >
-                  <button
-                    type="button"
-                    onClick={() => insertDiscountUrl(link.url || "")}
-                    className="text-[12px] font-semibold"
-                    style={{ color: isPreferred ? "#000" : DASHBOARD.accent }}
-                    title={link.url ?? undefined}
+                  <div
+                    key={link.id}
+                    className="inline-flex items-center gap-1 rounded-full border px-2 py-1"
+                    style={{
+                      borderColor: isPreferred ? DASHBOARD.accent : DASHBOARD.border,
+                      background: isPreferred ? DASHBOARD.accent : DASHBOARD.card,
+                    }}
                   >
-                    {link.code}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void copyDiscountUrl(link)}
-                    className="rounded p-0.5"
-                    style={{ color: isPreferred ? "rgba(0,0,0,0.65)" : "#71717a" }}
-                    title="Copy link"
-                  >
-                    {copiedLinkId === link.id ? (
-                      <Check size={12} style={{ color: isPreferred ? "#000" : DASHBOARD.green }} />
-                    ) : (
-                      <Copy size={12} />
-                    )}
-                  </button>
-                </div>
+                    <button
+                      type="button"
+                      onClick={() => insertDiscountUrl(link)}
+                      className="text-[12px] font-semibold"
+                      style={{ color: isPreferred ? "#000" : DASHBOARD.accent }}
+                      title={`Use ${link.url ?? link.code} in templates`}
+                    >
+                      {link.code}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void copyDiscountUrl(link)}
+                      className="rounded p-0.5"
+                      style={{ color: isPreferred ? "rgba(0,0,0,0.65)" : "#71717a" }}
+                      title="Copy link"
+                    >
+                      {copiedLinkId === link.id ? (
+                        <Check size={12} style={{ color: isPreferred ? "#000" : DASHBOARD.green }} />
+                      ) : (
+                        <Copy size={12} />
+                      )}
+                    </button>
+                  </div>
                 );
               })}
-              <span className="text-[11px] text-[#52525b]">
-                Tap WEEK1 to drop the discount URL into Mass DM · Text uses it automatically
-              </span>
-            </div>
-          ) : null}
+            <span className="text-[11px] text-[#52525b]">
+              Tap My page or a discount to switch the offer URL · then Save templates
+            </span>
+          </div>
 
           {massOpen ? (
             <div

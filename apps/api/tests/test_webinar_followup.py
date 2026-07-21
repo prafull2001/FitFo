@@ -136,15 +136,19 @@ def test_missing_config_auto_enables_with_default_post_call_copy(db):
     configs = db.tables["webinar_followup_configs"]
     assert len(configs) == 1
     assert configs[0]["enabled"] is True
-    assert configs[0]["message_copy"] == webinar_followup.DEFAULT_POST_CALL_MESSAGE
+    expected = webinar_followup.default_join_message(
+        coach_name="Coach Nuno", handle="coachx"
+    )
+    assert configs[0]["message_copy"] == expected
     campaign = db.tables["webinar_followup_campaigns"][0]
-    assert campaign["message_copy"] == webinar_followup.DEFAULT_POST_CALL_MESSAGE
+    assert campaign["message_copy"] == expected
     summaries = webinar_followup.campaign_summaries(COACH)
-    assert summaries[0]["message_copy"] == webinar_followup.DEFAULT_POST_CALL_MESSAGE
+    assert summaries[0]["message_copy"] == expected
     # Sent body personalizes {name} from profile full_name (fake → "U1").
     assert db._sent[0]["content"].startswith("hey U1,")
     assert "only 1 dollar" in db._sent[0]["content"]
-    assert "discount=WEEK1" in db._sent[0]["content"]
+    assert "fitfo.app/coachx?discount=WEEK1" in db._sent[0]["content"]
+    assert "join Coach's community" in db._sent[0]["content"]
 
 
 def test_render_message_copy_fills_name():
@@ -184,7 +188,10 @@ def test_no_show_recipients_get_no_show_copy(db, monkeypatch):
     result = webinar_followup.process_session_completion(SESSION)
     assert result["sent_count"] == 3  # u1, u2 attended + u_noshow
     campaign = db.tables["webinar_followup_campaigns"][0]
-    assert campaign["no_show_message_copy"] == webinar_followup.DEFAULT_NO_SHOW_MESSAGE
+    expected_no_show = webinar_followup.default_join_message(
+        coach_name="Coach Nuno", handle="coachx"
+    )
+    assert campaign["no_show_message_copy"] == expected_no_show
     assert campaign["no_show_count"] == 1
     assert campaign["attended_count"] == 2
     recipients = {r["client_user_id"]: r for r in db.tables["webinar_followup_recipients"]}
@@ -193,7 +200,7 @@ def test_no_show_recipients_get_no_show_copy(db, monkeypatch):
     no_show_msgs = [m for m in db._sent if m["content"].startswith("hey Alex,")]
     assert len(no_show_msgs) == 1
     assert "only 1 dollar" in no_show_msgs[0]["content"]
-    assert "discount=WEEK1" in no_show_msgs[0]["content"]
+    assert "fitfo.app/coachx?discount=WEEK1" in no_show_msgs[0]["content"]
 
 
 def test_feature_flag_env_no_longer_gates_campaign(db, monkeypatch):
