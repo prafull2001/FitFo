@@ -743,6 +743,31 @@ export function ProgramsPanel({
     }
   };
 
+  /** Attach a client to the open editor without replacing the program draft. */
+  const attachClientToEditor = async (client: CohortClient) => {
+    lastLoadedClientRef.current = client.id;
+    setProgramTarget("client");
+    setSelectedClientId(client.id);
+    setLoadingClient(true);
+    setError(null);
+    void loadProgramNotes(client.id);
+    try {
+      const deep = await fetchClientDeepDive(client.id);
+      if (lastLoadedClientRef.current !== client.id) return;
+      setClientDeep(deep);
+      const name = clientDisplayName(client);
+      setReviewClientName(name);
+      clearNutritionEditorState();
+      void loadClientNutritionForEditor(client.id, name);
+    } catch (e) {
+      if (lastLoadedClientRef.current === client.id) {
+        setError(e instanceof Error ? e.message : "Couldn't load client profile.");
+      }
+    } finally {
+      if (lastLoadedClientRef.current === client.id) setLoadingClient(false);
+    }
+  };
+
   const selectCommunity = () => {
     lastLoadedClientRef.current = null;
     setProgramTarget("community");
@@ -1603,6 +1628,8 @@ export function ProgramsPanel({
           reviewProgramLogic={reviewProgramLogic}
           reviewClientContext={reviewClientContext}
           selectedClientId={selectedClientId}
+          clients={clients}
+          onAttachClient={(c) => void attachClientToEditor(c)}
           nutritionStatus={editorNutritionStatus}
           onOpenNutrition={
             reviewingJobId || selectedClientId
@@ -1857,6 +1884,7 @@ function PlanStatusOverview({
   draft,
   nutritionStatus,
   onOpenNutrition,
+  onLinkClient,
   isPlanReview,
   mealPlanReady,
   onJumpToNutrition,
@@ -1864,6 +1892,7 @@ function PlanStatusOverview({
   draft: Draft;
   nutritionStatus: ClientNutritionStatus | null;
   onOpenNutrition?: () => void;
+  onLinkClient?: () => void;
   isPlanReview: boolean;
   mealPlanReady: boolean;
   onJumpToNutrition?: () => void;
@@ -1940,6 +1969,14 @@ function PlanStatusOverview({
               className="text-[12px] font-medium text-primary transition hover:text-primary-bright"
             >
               {nutritionStatus?.status === "none" ? "Add nutrition" : "Edit nutrition"}
+            </button>
+          ) : onLinkClient ? (
+            <button
+              type="button"
+              onClick={onLinkClient}
+              className="text-[12px] font-medium text-primary transition hover:text-primary-bright"
+            >
+              Link a client
             </button>
           ) : (
             <p className="text-[12px] text-text-muted">Link a client to manage nutrition</p>
@@ -3636,6 +3673,8 @@ function BuildStep(props: {
   reviewProgramLogic: PlanReviewDetail["program_logic"] | null;
   reviewClientContext: PlanReviewDetail["client_context"] | null;
   selectedClientId: string | null;
+  clients: CohortClient[];
+  onAttachClient?: (client: CohortClient) => void;
   nutritionStatus?: ClientNutritionStatus | null;
   onOpenNutrition?: () => void;
   onApplyAiWeeks: (weeks: ProgramWeek[]) => void;
@@ -3680,6 +3719,8 @@ function BuildStep(props: {
     reviewProgramLogic,
     reviewClientContext,
     selectedClientId,
+    clients,
+    onAttachClient,
     nutritionStatus = null,
     onOpenNutrition,
     onApplyAiWeeks,
@@ -3708,6 +3749,7 @@ function BuildStep(props: {
   } = props;
   const wi = Math.min(activeWeek, Math.max(0, draft.weeks.length - 1));
   const week = draft.weeks[wi];
+  const [clientModalOpen, setClientModalOpen] = useState(false);
   const isCardioEditor = editorTab === "cardio";
   const isNutritionEditor = showNutritionTab && editorTab === "nutrition";
   const hasClientContext = clientDeepLoading || Boolean(clientDeep) || Boolean(reviewClientContext);
@@ -3998,6 +4040,11 @@ function BuildStep(props: {
                   draft={draft}
                   nutritionStatus={nutritionStatus}
                   onOpenNutrition={onOpenNutrition}
+                  onLinkClient={
+                    !selectedClientId && onAttachClient && clients.length > 0
+                      ? () => setClientModalOpen(true)
+                      : undefined
+                  }
                   isPlanReview={isPlanReview}
                   mealPlanReady={mealPlanReady}
                   onJumpToNutrition={
@@ -4006,6 +4053,19 @@ function BuildStep(props: {
                 />
               </div>
             </div>
+
+            {onAttachClient ? (
+              <ProgramClientModal
+                clients={clients}
+                open={clientModalOpen}
+                selectedClientId={selectedClientId}
+                onClose={() => setClientModalOpen(false)}
+                onSelect={(c) => {
+                  onAttachClient(c);
+                  setClientModalOpen(false);
+                }}
+              />
+            ) : null}
 
             <div className="space-y-2">
         {!(reviewingJobId && draft.weeks.length <= 1) ? (
@@ -4063,27 +4123,43 @@ function BuildStep(props: {
             ) : null}
 
           <div className="space-y-3">
-            {week.workouts.length > 1 ? (
-              <div className="flex items-center gap-2">
-                <div className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                  {week.workouts.map((day, di) => {
-                    const active = di === activeDay;
-                    return (
-                      <button
-                        key={di}
-                        type="button"
-                        onClick={() => scrollToWorkoutDay(di)}
-                        className={`shrink-0 rounded-full px-3 py-1.5 text-[12.5px] font-semibold transition ${
-                          active
-                            ? "bg-primary text-black"
-                            : "bg-white/[0.06] text-text-muted hover:bg-white/[0.1] hover:text-text-primary"
-                        }`}
-                      >
-                        {stripEmDash(day.name) || `Day ${di + 1}`}
-                      </button>
-                    );
-                  })}
-                </div>
+            <div className="flex items-center gap-2">
+              <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                {week.workouts.map((day, di) => {
+                  const active = di === activeDay;
+                  return (
+                    <button
+                      key={di}
+                      type="button"
+                      onClick={() => scrollToWorkoutDay(di)}
+                      className={`shrink-0 rounded-full px-3 py-1.5 text-[12.5px] font-semibold transition ${
+                        active
+                          ? "bg-primary text-black"
+                          : "bg-white/[0.06] text-text-muted hover:bg-white/[0.1] hover:text-text-primary"
+                      }`}
+                    >
+                      {stripEmDash(day.name) || `Day ${di + 1}`}
+                    </button>
+                  );
+                })}
+                {!reviewingJobId ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      mutate((d) => {
+                        d.weeks[wi].workouts.push({
+                          name: `Day ${week.workouts.length + 1}`,
+                          exercises: [emptyExercise()],
+                        });
+                      })
+                    }
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-dashed border-border-soft px-3 py-1.5 text-[12.5px] font-medium text-text-muted transition hover:text-text-primary"
+                  >
+                    <Plus size={13} /> Add day
+                  </button>
+                ) : null}
+              </div>
+              {week.workouts.length > 1 ? (
                 <div className="flex shrink-0 items-center gap-1">
                   <button
                     type="button"
@@ -4104,8 +4180,8 @@ function BuildStep(props: {
                     <ArrowRight size={15} />
                   </button>
                 </div>
-              </div>
-            ) : null}
+              ) : null}
+            </div>
 
             <div
               ref={workoutScrollRef}
@@ -4339,21 +4415,6 @@ function BuildStep(props: {
                 </div>
               </div>
             ) : null}
-
-            <button
-              type="button"
-              onClick={() =>
-                mutate((d) =>
-                  void d.weeks[wi].workouts.push({
-                    name: `Day ${week.workouts.length + 1}`,
-                    exercises: [emptyExercise()],
-                  }),
-                )
-              }
-              className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-border-soft py-3.5 text-[13.5px] font-medium text-text-muted transition hover:border-primary/30 hover:text-text-primary"
-            >
-              <Plus size={16} /> Add day to {stripEmDash(week.label) || `Week ${wi + 1}`}
-            </button>
           </div>
         </>
       ) : null}
