@@ -705,11 +705,9 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
         if prof.get("username"):
             metadata["fitfo_username"] = str(prof["username"])
 
-    brand = coach.get("brand_name") or coach.get("name") or "Coaching"
     handle = route_handle or (coach.get("handle") or "")
-    product_name = (
-        f"{offer_name} · {brand}" if offer_name else f"Coaching with {brand}"
-    )
+    # Stripe Checkout line item — plan title only (no coach/brand name).
+    product_name = (offer_name or "").strip() or "Coaching"
     base = stripe_billing.public_web_url()
     return_url = f"{base}/{handle}/success?session_id={{CHECKOUT_SESSION_ID}}"
     cancel_url = f"{base}/{handle}?checkout=cancelled"
