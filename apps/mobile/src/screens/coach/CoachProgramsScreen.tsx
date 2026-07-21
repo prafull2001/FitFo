@@ -51,6 +51,7 @@ import {
   generatePlanReviewMealPlan,
   generateProgram,
   getClientDeepDive,
+  getClientNutritionPlan,
   getCohort,
   getProgramLibrary,
   importProgramFromPhotos,
@@ -58,9 +59,11 @@ import {
   regeneratePlanReview,
   savePlanReview,
   updateProgram,
+  updateClientNutritionPlan,
     type BulkAssignResult,
     type ClientDeepDive,
     type CoachProgram,
+    type ClientNutritionPlan,
     type CoachProgramLibrary,
     type CoachSession,
     type CohortClient,
@@ -406,8 +409,20 @@ export function CoachProgramsScreen({
     setShowScratch(false);
     setStep("build");
     void selectClient(request.client);
+    void getClientNutritionPlan(session.token, request.client.id)
+      .then(({ plan }) => {
+        setNutritionPlan(plan.nutrition_plan ?? null);
+        setNutritionMarkdown(plan.nutrition_markdown ?? "");
+        setNutritionSkeleton(plan.nutrition_skeleton ?? null);
+        setMealPlan(plan.meal_plan ?? null);
+        setMealPlanFingerprint(plan.meal_plan_fingerprint ?? null);
+        setMealPlanDirty(Boolean(plan.meal_plan_dirty));
+      })
+      .catch((err) => {
+        setError(err instanceof CoachApiError ? err.message : "Couldn't load the nutrition plan.");
+      });
     onInitialEditHandled?.();
-  }, [initialEditProgram, onInitialEditHandled]);
+  }, [initialEditProgram, onInitialEditHandled, session.token]);
 
   const ensureMealPlan = async (jobId: string) => {
     if (!mealPlanDirty && mealPlan?.days?.length) return;
@@ -491,6 +506,22 @@ export function CoachProgramsScreen({
           description: draft.description.trim(),
           weeks,
         });
+        if (selectedClientId && nutritionPlan) {
+          const numericNutrition = (key: keyof ClientNutritionPlan): number | undefined => {
+            const value = nutritionPlan[key];
+            const parsed = typeof value === "number" ? value : Number(value);
+            return Number.isFinite(parsed) ? Math.round(parsed) : undefined;
+          };
+          await updateClientNutritionPlan(session.token, selectedClientId, {
+            calories: numericNutrition("calories"),
+            protein_g: numericNutrition("protein_g"),
+            carbs_g: numericNutrition("carbs_g"),
+            fat_g: numericNutrition("fat_g"),
+            water_oz: numericNutrition("water_oz"),
+            steps: numericNutrition("steps"),
+            meals_per_day: numericNutrition("meals_per_day"),
+          });
+        }
         setBulkResult(null);
       } else if (selectedClientId) {
         const res = await assignTemplateBulk(session.token, {
@@ -674,10 +705,14 @@ export function CoachProgramsScreen({
             clientDeep={clientDeep}
             clientDeepLoading={clientDeepLoading}
             reviewingJobId={reviewingJobId}
+            editingProgramId={editingProgramId}
             reviewEditorStep={reviewEditorStep}
             reviewProgramLogic={reviewProgramLogic}
             reviewClientName={reviewClientName}
             nutritionPlan={nutritionPlan}
+            onChangeNutrition={(key, value) =>
+              setNutritionPlan((current) => ({ ...(current ?? {}), [key]: value }))
+            }
             mealPlan={mealPlan}
             mealPlanDirty={mealPlanDirty}
             generatingMeals={generatingMeals || saving}
@@ -685,11 +720,11 @@ export function CoachProgramsScreen({
             onApplyAiWeeks={applyAiWeeks}
             themeMode={themeMode}
             onBack={() => {
-              if (reviewingJobId && reviewEditorStep === "nutrition") {
+              if ((reviewingJobId || editingProgramId) && reviewEditorStep === "nutrition") {
                 setReviewEditorStep("cardio");
                 return;
               }
-              if (reviewingJobId && reviewEditorStep === "cardio") {
+              if ((reviewingJobId || editingProgramId) && reviewEditorStep === "cardio") {
                 setReviewEditorStep("program");
                 return;
               }
@@ -723,6 +758,7 @@ export function CoachProgramsScreen({
               }
             }}
             onSendReview={() => void approveReview()}
+            onSaveExisting={() => void publish()}
             onReview={() => {
               if (!draft.name.trim()) {
                 setError("Give the program a name.");
@@ -1380,10 +1416,12 @@ function BuildStep({
   clientDeep,
   clientDeepLoading,
   reviewingJobId,
+  editingProgramId,
   reviewEditorStep,
   reviewProgramLogic,
   reviewClientName,
   nutritionPlan,
+  onChangeNutrition,
   mealPlan,
   mealPlanDirty,
   generatingMeals,
@@ -1395,6 +1433,7 @@ function BuildStep({
   onNextCardio,
   onNextNutrition,
   onSendReview,
+  onSaveExisting,
   theme,
 }: {
   draft: ProgramDraft;
@@ -1406,10 +1445,12 @@ function BuildStep({
   clientDeep: ClientDeepDive | null;
   clientDeepLoading: boolean;
   reviewingJobId: string | null;
+  editingProgramId: string | null;
   reviewEditorStep: "program" | "cardio" | "nutrition";
   reviewProgramLogic: Record<string, unknown> | null;
   reviewClientName: string | null;
   nutritionPlan: Record<string, unknown> | null;
+  onChangeNutrition: (key: string, value: string) => void;
   mealPlan: { days?: unknown[] } | null;
   mealPlanDirty: boolean;
   generatingMeals: boolean;
@@ -1421,6 +1462,7 @@ function BuildStep({
   onNextCardio: () => void;
   onNextNutrition: () => void;
   onSendReview: () => void;
+  onSaveExisting: () => void;
   theme: Theme;
 }) {
   const styles = createStyles(theme);
@@ -1428,9 +1470,11 @@ function BuildStep({
   const wi = Math.min(activeWeek, Math.max(0, draft.weeks.length - 1));
   const week = draft.weeks[wi];
   const isPlanReview = Boolean(reviewingJobId);
-  const isNutrition = isPlanReview && reviewEditorStep === "nutrition";
-  const isCardio = isPlanReview && reviewEditorStep === "cardio";
-  const effectivePane = isPlanReview ? (isCardio ? "cardio" : "workout") : programPane;
+  const isExistingEdit = Boolean(editingProgramId);
+  const isThreeStepEditor = isPlanReview || isExistingEdit;
+  const isNutrition = isThreeStepEditor && reviewEditorStep === "nutrition";
+  const isCardio = isThreeStepEditor && reviewEditorStep === "cardio";
+  const effectivePane = isThreeStepEditor ? (isCardio ? "cardio" : "workout") : programPane;
   const mealReady = Boolean(mealPlan?.days?.length) && !mealPlanDirty;
   const goalTier = String(nutritionPlan?.goal_tier || "").trim().toLowerCase();
   const goalReason = String(nutritionPlan?.goal_tier_reason || "").trim();
@@ -1459,10 +1503,34 @@ function BuildStep({
           </View>
         ) : null}
         <View style={styles.card}>
-          <Text style={styles.mutedText}>Calories {macro("calories")} · Protein {macro("protein_g")}g</Text>
-          <Text style={styles.mutedText}>Carbs {macro("carbs_g")}g · Fat {macro("fat_g")}g</Text>
+          <Text style={styles.cardTitle}>Daily targets</Text>
+          <View style={styles.cardioFieldRow}>
+            {([
+              ["calories", "CALORIES", "kcal"],
+              ["protein_g", "PROTEIN", "g"],
+              ["carbs_g", "CARBS", "g"],
+              ["fat_g", "FAT", "g"],
+            ] as const).map(([key, label, unit]) => (
+              <View key={key} style={{ flex: 1, minWidth: 125 }}>
+                <Text style={styles.exerciseMetaLabel}>{label}</Text>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <TextInput
+                    keyboardType="number-pad"
+                    onChangeText={(value) => onChangeNutrition(key, value.replace(/[^0-9]/g, ""))}
+                    placeholder="0"
+                    placeholderTextColor={theme.colors.textMuted}
+                    style={[styles.input, { flex: 1 }]}
+                    value={macro(key) === "—" ? "" : macro(key)}
+                  />
+                  <Text style={styles.mutedText}>{unit}</Text>
+                </View>
+              </View>
+            ))}
+          </View>
           <Text style={[styles.mutedText, { marginTop: 8 }]}>
-            {generatingMeals
+            {isExistingEdit
+              ? "Recipes will refresh from these targets after you save."
+              : generatingMeals
               ? "Generating suggested meals…"
               : mealReady
                 ? "Suggested meals ready"
@@ -1474,16 +1542,19 @@ function BuildStep({
             <Text style={styles.ghostBtnText}>Back to Cardio</Text>
           </Pressable>
           <Pressable
-            disabled={generatingMeals}
-            onPress={onSendReview}
+            disabled={generatingMeals && isPlanReview}
+            onPress={isExistingEdit ? onSaveExisting : onSendReview}
             style={[styles.primaryBtn, generatingMeals ? styles.btnDisabled : null]}
           >
             {generatingMeals ? (
               <ActivityIndicator color={theme.colors.background} size="small" />
             ) : (
               <Text style={styles.primaryBtnText}>
-                {mealReady ? "Send Week 1" : "Generate meals & send"}
-                {reviewClientName ? ` to ${reviewClientName}` : ""}
+                {isExistingEdit
+                  ? "Save plan, cardio & nutrition"
+                  : `${mealReady ? "Send Week 1" : "Generate meals & send"}${
+                      reviewClientName ? ` to ${reviewClientName}` : ""
+                    }`}
               </Text>
             )}
           </Pressable>
@@ -1494,7 +1565,7 @@ function BuildStep({
 
   return (
     <View style={styles.sectionBlock}>
-      {isPlanReview ? (
+      {isThreeStepEditor ? (
         <View style={styles.reviewBanner}>
           <Text style={styles.reviewBannerText}>
             {isCardio
@@ -1558,7 +1629,7 @@ function BuildStep({
         value={draft.description}
       />
       </> : null}
-      {!isPlanReview ? <View style={styles.editorPaneTabs}>
+      {!isThreeStepEditor ? <View style={styles.editorPaneTabs}>
         {(["workout", "cardio"] as const).map((pane) => {
           const active = programPane === pane;
           return (
@@ -1579,7 +1650,7 @@ function BuildStep({
           );
         })}
       </View> : null}
-      {!(reviewingJobId && draft.weeks.length <= 1) ? (
+      {!((reviewingJobId || editingProgramId) && draft.weeks.length <= 1) ? (
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.weekTabs}>
         {draft.weeks.map((w, i) => {
           const locked = /unlock/i.test(w.label);
@@ -1780,7 +1851,7 @@ function BuildStep({
             {isCardio ? "Back to Plan" : "Back"}
           </Text>
         </Pressable>
-        {isPlanReview ? (
+        {isThreeStepEditor ? (
           <Pressable
             onPress={isCardio ? onNextNutrition : onNextCardio}
             style={styles.primaryBtn}
