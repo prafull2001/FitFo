@@ -108,11 +108,19 @@ export function LandingEditorPanel({
           model === "one_time" || model === "once" || model === "bundle";
         const weeksMatch = String(o.offer_duration || "").match(/(\d+)/);
         const weeks = weeksMatch ? Number(weeksMatch[1]) : null;
+        const intervalCount =
+          typeof o.billing_interval_count === "number" && o.billing_interval_count > 0
+            ? o.billing_interval_count
+            : model === "quarterly"
+              ? 3
+              : 1;
         return {
           id: (o.id || o.type || `plan_${i + 1}`).trim(),
           name: (o.name || o.offer_name || `Plan ${i + 1}`).trim(),
           amount_cents: o.price_cents as number,
           offer_type: isBundle ? ("one_time" as const) : ("subscription" as const),
+          billing_interval: model === "yearly" || model === "year" ? ("year" as const) : ("month" as const),
+          billing_interval_count: intervalCount,
           duration_weeks: weeks,
           duration_label: o.offer_duration?.trim() || null,
         };

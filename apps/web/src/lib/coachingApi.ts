@@ -280,11 +280,14 @@ export interface StorefrontOffer {
   amount_cents: number;
   currency: string;
   billing_interval: "month" | "year" | null;
+  /** When billing_interval is month, charge every N months (default 1). */
+  billing_interval_count?: number | null;
   installment_count: number | null;
   requires_application: boolean;
   capacity: number | null;
   stripe_price_id: string | null;
   sort_order: number;
+  metadata?: Record<string, unknown> | null;
 }
 
 export interface StorefrontPublicProfile {
@@ -2233,8 +2236,13 @@ export interface CoachOfferData {
   coaching_level?: string;
   includes?: string[];
   communication_expectation_public?: string;
-  /** `monthly` subscription or `one_time` bundle/package. */
+  /**
+   * `monthly` | `every_n_months` | `yearly` | `one_time` (bundle).
+   * With `every_n_months`, set billing_interval_count (e.g. 3 = every 3 months).
+   */
   pricing_model?: string;
+  /** Stripe recurring.interval_count for multi-month subscriptions. */
+  billing_interval_count?: number;
   price_cents?: number;
   free_trial_enabled?: boolean;
   sample_workout_enabled?: boolean;

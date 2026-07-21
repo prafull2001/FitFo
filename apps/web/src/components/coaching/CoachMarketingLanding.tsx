@@ -119,6 +119,9 @@ export type LandingPriceOffer = {
   currency?: string;
   /** subscription (default) or one_time bundle. */
   offer_type?: "subscription" | "one_time" | string;
+  billing_interval?: "month" | "year" | string | null;
+  /** Charge every N intervals (e.g. 3 + month = every 3 months). */
+  billing_interval_count?: number | null;
   /** Optional bundle length for display, e.g. 8. */
   duration_weeks?: number | null;
   /** Free-text duration from catalog description / draft, e.g. "8 weeks". */
@@ -129,17 +132,53 @@ function isBundleOffer(offer: LandingPriceOffer | null | undefined): boolean {
   return String(offer?.offer_type || "").toLowerCase() === "one_time";
 }
 
-function offerCadenceLabel(offer: LandingPriceOffer | null | undefined): string {
-  if (!isBundleOffer(offer)) return "Billed monthly";
-  if (offer?.duration_label?.trim()) return offer.duration_label.trim();
-  if (offer?.duration_weeks && offer.duration_weeks > 0) {
-    return `${offer.duration_weeks}-week bundle`;
+function offerIntervalCount(offer: LandingPriceOffer | null | undefined): number {
+  const n = offer?.billing_interval_count;
+  if (typeof n === "number" && Number.isFinite(n) && n > 1) {
+    return Math.min(Math.floor(n), 36);
   }
-  return "One-time bundle";
+  return 1;
+}
+
+function offerCadenceLabel(offer: LandingPriceOffer | null | undefined): string {
+  if (isBundleOffer(offer)) {
+    if (offer?.duration_label?.trim()) return offer.duration_label.trim();
+    if (offer?.duration_weeks && offer.duration_weeks > 0) {
+      return `${offer.duration_weeks}-week bundle`;
+    }
+    return "One-time bundle";
+  }
+  const interval = String(offer?.billing_interval || "month").toLowerCase();
+  const count = offerIntervalCount(offer);
+  if (interval === "year") return "Billed yearly";
+  if (count > 1) {
+    return `Billed every ${count} months`;
+  }
+  return "Billed monthly • cancel anytime";
 }
 
 function offerPriceSuffix(offer: LandingPriceOffer | null | undefined): string {
-  return isBundleOffer(offer) ? " once" : "/mo";
+  if (isBundleOffer(offer)) return " once";
+  const interval = String(offer?.billing_interval || "month").toLowerCase();
+  const count = offerIntervalCount(offer);
+  if (interval === "year") return "/yr";
+  if (count > 1) return ` every ${count} mo`;
+  return "/mo";
+}
+
+function offerThenLine(offer: LandingPriceOffer | null | undefined, priceLabel: string): string {
+  if (isBundleOffer(offer)) {
+    return `${offerCadenceLabel(offer)}. Pay once.`;
+  }
+  const interval = String(offer?.billing_interval || "month").toLowerCase();
+  const count = offerIntervalCount(offer);
+  if (interval === "year") {
+    return `Then ${priceLabel}/yr. Cancel anytime.`;
+  }
+  if (count > 1) {
+    return `Then ${priceLabel} every ${count} months. Cancel anytime.`;
+  }
+  return `Then ${priceLabel}/mo. Cancel anytime.`;
 }
 
 export type CoachMarketingLandingProps = {
@@ -383,13 +422,11 @@ export function CoachMarketingLanding({
     : `${ctaPrefix} ${ctaPriceLabel}`;
   const thenLine = fill(
     landingCopy?.then_line,
-    selectedIsBundle
-      ? isIntroWeek
-        ? `Intro price today, then ${fullMonthlyLabel} for the bundle.`
-        : `${offerCadenceLabel(selectedOffer)}. Pay once.`
-      : isIntroWeek
-        ? `Then ${fullMonthlyLabel}/mo. Cancel anytime.`
-        : `Then ${monthlyLabel}/mo. Cancel anytime.`,
+    selectedIsBundle && isIntroWeek
+      ? `Intro price today, then ${fullMonthlyLabel} for the bundle.`
+      : isIntroWeek && !selectedIsBundle
+        ? offerThenLine(selectedOffer, fullMonthlyLabel)
+        : offerThenLine(selectedOffer, monthlyLabel),
   );
   const customHeadlineRaw = (landingCopy?.headline || "").trim()
     ? fillLandingTokens(landingCopy!.headline!.trim(), tokens)
@@ -1065,11 +1102,10 @@ export function CoachMarketingLanding({
         <div className="mx-auto flex max-w-[640px] items-center justify-between gap-3">
           <span className="hidden text-[13px] text-[#a1a1aa] sm:block">
             <b className="text-[#f5f5f4]">{ctaPriceLabel} today.</b>{" "}
-            {selectedIsBundle
-              ? offerCadenceLabel(selectedOffer)
-              : isIntroWeek
-                ? `Then ${fullMonthlyLabel}/mo, cancel anytime.`
-                : `Then ${monthlyLabel}/mo, cancel anytime.`}
+            {offerThenLine(
+              selectedOffer,
+              isIntroWeek ? fullMonthlyLabel : monthlyLabel,
+            ).replace(/\.$/, "")}
           </span>
           <CtaButton onClick={openModal} size="sm" className="w-full sm:w-auto">
             {ctaButtonLabel}
@@ -1191,9 +1227,10 @@ export function CoachMarketingLanding({
                   {discountBadge ? (
                     <span className="text-[#ff8a4c]"> ({discountBadge})</span>
                   ) : null}
-                  {selectedIsBundle
-                    ? `. ${offerCadenceLabel(selectedOffer)}. Pay once.`
-                    : `. Then ${isIntroWeek ? fullMonthlyLabel : monthlyLabel}/mo. Cancel anytime.`}
+                  {`. ${offerThenLine(
+                    selectedOffer,
+                    isIntroWeek ? fullMonthlyLabel : monthlyLabel,
+                  )}`}
                 </p>
                 <div className="mt-6">
                   <PresaleReserveCheckout

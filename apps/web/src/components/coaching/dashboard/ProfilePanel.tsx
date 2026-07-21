@@ -960,13 +960,15 @@ export function ProfilePanel({
   );
 }
 
-type PriceBilling = "monthly" | "bundle";
+type PriceBilling = "monthly" | "every" | "yearly" | "bundle";
 
 type PriceTierDraft = {
   id: string;
   name: string;
   dollars: string;
   billing: PriceBilling;
+  /** For `every` — charge every N months (e.g. 3). */
+  intervalMonths: string;
   /** Weeks for one-time bundles (display + offer_duration). */
   durationWeeks: string;
 };
@@ -986,6 +988,16 @@ function offerBilling(offer: CoachOfferData): PriceBilling {
   ) {
     return "bundle";
   }
+  if (model === "yearly" || model === "year") return "yearly";
+  if (
+    model === "every_n_months" ||
+    model === "every" ||
+    model === "quarterly" ||
+    (typeof offer.billing_interval_count === "number" &&
+      offer.billing_interval_count > 1)
+  ) {
+    return "every";
+  }
   return "monthly";
 }
 
@@ -994,6 +1006,14 @@ function durationWeeksFromOffer(offer: CoachOfferData): string {
   if (!raw) return "";
   const match = raw.match(/(\d+)/);
   return match?.[1] ?? "";
+}
+
+function intervalMonthsFromOffer(offer: CoachOfferData): string {
+  const n = offer.billing_interval_count;
+  if (typeof n === "number" && n > 1) return String(n);
+  const model = String(offer.pricing_model || "").toLowerCase();
+  if (model === "quarterly") return "3";
+  return "3";
 }
 
 function tiersFromOffers(offers: CoachOfferData[]): PriceTierDraft[] {
@@ -1005,6 +1025,7 @@ function tiersFromOffers(offers: CoachOfferData[]): PriceTierDraft[] {
         name: "Monthly coaching",
         dollars: "",
         billing: "monthly",
+        intervalMonths: "3",
         durationWeeks: "",
       },
     ];
@@ -1014,6 +1035,7 @@ function tiersFromOffers(offers: CoachOfferData[]): PriceTierDraft[] {
     name: (o.name || o.offer_name || `Plan ${i + 1}`).trim() || `Plan ${i + 1}`,
     dollars: o.price_cents ? String(Math.round(o.price_cents / 100)) : "",
     billing: offerBilling(o),
+    intervalMonths: intervalMonthsFromOffer(o),
     durationWeeks: durationWeeksFromOffer(o),
   }));
 }
@@ -1135,11 +1157,16 @@ export function OnboardingSummary({
       .map((t, i) => {
         const dollars = numOrNull(t.dollars);
         if (dollars == null || dollars <= 0) return null;
+        const months = numOrNull(t.intervalMonths) ?? 3;
         return {
           id: t.id || `plan_${i + 1}`,
           name: t.name.trim() || `Plan ${i + 1}`,
           amount_cents: Math.round(dollars * 100),
           offer_type: t.billing === "bundle" ? ("one_time" as const) : ("subscription" as const),
+          billing_interval:
+            t.billing === "yearly" ? ("year" as const) : ("month" as const),
+          billing_interval_count:
+            t.billing === "every" ? Math.max(2, months) : t.billing === "yearly" ? 1 : 1,
           duration_weeks: numOrNull(t.durationWeeks),
         };
       })
@@ -1151,6 +1178,8 @@ export function OnboardingSummary({
           name: string;
           amount_cents: number;
           offer_type: "one_time" | "subscription";
+          billing_interval: "month" | "year";
+          billing_interval_count: number;
           duration_weeks: number | null;
         } => o != null,
       );
@@ -1309,15 +1338,25 @@ export function OnboardingSummary({
           const slug = (tier.id || `plan_${i + 1}`).trim().toLowerCase() || `plan_${i + 1}`;
           const prev = bySlug.get(slug) ?? {};
           const weeks = numOrNull(tier.durationWeeks);
+          const months = Math.max(2, numOrNull(tier.intervalMonths) ?? 3);
+          const pricingModel =
+            tier.billing === "bundle"
+              ? "one_time"
+              : tier.billing === "yearly"
+                ? "yearly"
+                : tier.billing === "every"
+                  ? "every_n_months"
+                  : "monthly";
           nextOffers.push({
             ...prev,
             id: slug,
             name: tier.name.trim() || `Plan ${nextOffers.length + 1}`,
-            pricing_model: tier.billing === "bundle" ? "one_time" : "monthly",
+            pricing_model: pricingModel,
+            billing_interval_count: tier.billing === "every" ? months : 1,
             offer_duration:
               tier.billing === "bundle" && weeks != null && weeks > 0
                 ? `${weeks} weeks`
-                : undefined,
+                : "",
             price_cents: Math.round(dollars * 100),
             publish_status: "published",
           });
@@ -1387,21 +1426,32 @@ export function OnboardingSummary({
         {showPricing ? (
           <Field
             label="Plans & bundles"
-            hint="Monthly subscriptions or one-time bundles. Buyers pick on your sales page."
+            hint="Monthly, every N months, yearly, or one-time. Buyers pick on your sales page."
           >
             <div className="space-y-3">
-              {tiers.map((tier, index) => (
+              {tiers.map((tier, index) => {
+                const priceSuffix =
+                  tier.billing === "bundle"
+                    ? "once"
+                    : tier.billing === "yearly"
+                      ? "/ year"
+                      : tier.billing === "every"
+                        ? `every ${tier.intervalMonths || "3"} mo`
+                        : "/ month";
+                return (
                 <div
                   key={tier.id}
                   className="rounded-2xl border border-primary/25 bg-primary-soft/30 p-3 sm:p-4"
                 >
                   <div className="flex items-start gap-2">
                     <div className="min-w-0 flex-1 space-y-2">
-                      <div className="flex gap-1.5">
+                      <div className="flex flex-wrap gap-1.5">
                         {(
                           [
                             { key: "monthly", label: "Monthly" },
-                            { key: "bundle", label: "Bundle" },
+                            { key: "every", label: "Every…" },
+                            { key: "yearly", label: "Yearly" },
+                            { key: "bundle", label: "One-time" },
                           ] as const
                         ).map((opt) => {
                           const active = tier.billing === opt.key;
@@ -1409,7 +1459,15 @@ export function OnboardingSummary({
                             <button
                               key={opt.key}
                               type="button"
-                              onClick={() => updateTier(index, { billing: opt.key })}
+                              onClick={() =>
+                                updateTier(index, {
+                                  billing: opt.key,
+                                  intervalMonths:
+                                    opt.key === "every"
+                                      ? tier.intervalMonths || "3"
+                                      : tier.intervalMonths,
+                                })
+                              }
                               className="rounded-lg px-2.5 py-1 text-[11.5px] font-bold transition"
                               style={{
                                 background: active ? "rgba(255,90,20,0.18)" : "transparent",
@@ -1427,12 +1485,10 @@ export function OnboardingSummary({
                         onChange={(e) => updateTier(index, { name: e.target.value })}
                         placeholder={
                           tier.billing === "bundle"
-                            ? index === 0
-                              ? "8-Week Muscle Builder"
-                              : `Bundle ${index + 1}`
-                            : index === 0
-                              ? "Monthly coaching"
-                              : `Plan ${index + 1}`
+                            ? "8-Week Muscle Builder"
+                            : tier.billing === "every"
+                              ? "24-Week Muscle Builder"
+                              : "Monthly coaching"
                         }
                         className="w-full rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-[13px] font-semibold text-text-primary outline-none placeholder:text-text-muted/50 focus:border-primary/40"
                       />
@@ -1451,14 +1507,31 @@ export function OnboardingSummary({
                             })
                           }
                           inputMode="decimal"
-                          placeholder={tier.billing === "bundle" ? "499" : "200"}
+                          placeholder={tier.billing === "bundle" ? "499" : "249"}
                           className="min-w-0 flex-1 bg-transparent text-2xl font-bold leading-none tracking-tight text-text-primary outline-none placeholder:text-text-muted/40"
                           style={{ fontFamily: "var(--font-display)" }}
                         />
                         <span className="shrink-0 text-sm font-medium text-text-muted">
-                          {tier.billing === "bundle" ? "once" : "/ month"}
+                          {priceSuffix}
                         </span>
                       </div>
+                      {tier.billing === "every" ? (
+                        <div className="flex items-center gap-2">
+                          <span className="text-[12.5px] text-text-muted">Every</span>
+                          <input
+                            value={tier.intervalMonths}
+                            onChange={(e) =>
+                              updateTier(index, {
+                                intervalMonths: e.target.value.replace(/[^0-9]/g, ""),
+                              })
+                            }
+                            inputMode="numeric"
+                            placeholder="3"
+                            className="w-16 rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-[13px] font-semibold text-text-primary outline-none placeholder:text-text-muted/50 focus:border-primary/40"
+                          />
+                          <span className="text-[12.5px] text-text-muted">months</span>
+                        </div>
+                      ) : null}
                       {tier.billing === "bundle" ? (
                         <div className="flex items-center gap-2">
                           <input
@@ -1492,7 +1565,8 @@ export function OnboardingSummary({
                     ) : null}
                   </div>
                 </div>
-              ))}
+                );
+              })}
               {tiers.length < 5 ? (
                 <div className="flex flex-wrap gap-2">
                   <button
@@ -1505,6 +1579,7 @@ export function OnboardingSummary({
                           name: "",
                           dollars: "",
                           billing: "monthly",
+                          intervalMonths: "3",
                           durationWeeks: "",
                         },
                       ])
@@ -1520,10 +1595,31 @@ export function OnboardingSummary({
                       setTiers((prev) => [
                         ...prev,
                         {
+                          id: nextTierId(prev.map((t) => t.id), "every"),
+                          name: "",
+                          dollars: "",
+                          billing: "every",
+                          intervalMonths: "3",
+                          durationWeeks: "",
+                        },
+                      ])
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-dashed border-primary/35 px-3 py-2 text-[12.5px] font-semibold text-primary transition hover:bg-primary/8"
+                  >
+                    <Plus size={14} />
+                    Add every N months
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setTiers((prev) => [
+                        ...prev,
+                        {
                           id: nextTierId(prev.map((t) => t.id), "bundle"),
                           name: "",
                           dollars: "",
                           billing: "bundle",
+                          intervalMonths: "3",
                           durationWeeks: "8",
                         },
                       ])
@@ -1531,7 +1627,7 @@ export function OnboardingSummary({
                     className="inline-flex items-center gap-1.5 rounded-xl border border-dashed border-primary/35 px-3 py-2 text-[12.5px] font-semibold text-primary transition hover:bg-primary/8"
                   >
                     <Plus size={14} />
-                    Add bundle
+                    Add one-time
                   </button>
                 </div>
               ) : null}

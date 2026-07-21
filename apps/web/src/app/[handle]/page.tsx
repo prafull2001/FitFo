@@ -120,12 +120,21 @@ export default async function CoachStorefrontPage({
     .filter((o) => o.amount_cents > 0 && !o.requires_application)
     .map((o) => {
       const durationMatch = String(o.description || "").match(/(\d+)\s*weeks?/i);
+      const metaCount = o.metadata?.billing_interval_count;
+      const intervalCount =
+        typeof o.billing_interval_count === "number" && o.billing_interval_count > 0
+          ? o.billing_interval_count
+          : typeof metaCount === "number" && metaCount > 0
+            ? metaCount
+            : 1;
       return {
         id: o.id,
         name: o.name,
         amount_cents: o.amount_cents,
         currency: o.currency || coachingCurrency,
         offer_type: o.offer_type,
+        billing_interval: o.billing_interval,
+        billing_interval_count: intervalCount,
         duration_weeks: durationMatch ? Number(durationMatch[1]) : null,
         duration_label: durationMatch ? `${durationMatch[1]} weeks` : null,
       };

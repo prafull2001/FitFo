@@ -17,8 +17,16 @@ function formatPrice(cents: number, currency: string): string {
 function priceLabel(offer: StorefrontOffer): string {
   const price = formatPrice(offer.amount_cents, offer.currency);
   switch (offer.offer_type) {
-    case "subscription":
-      return `${price} / ${offer.billing_interval === "year" ? "yr" : "mo"}`;
+    case "subscription": {
+      if (offer.billing_interval === "year") return `${price} / yr`;
+      const count =
+        typeof offer.billing_interval_count === "number" &&
+        offer.billing_interval_count > 1
+          ? offer.billing_interval_count
+          : 1;
+      if (count > 1) return `${price} every ${count} mo`;
+      return `${price} / mo`;
+    }
     case "payment_plan":
       return `${offer.installment_count ?? 0} × ${price}`;
     default:

@@ -565,9 +565,30 @@ export function formatPrice(cents: number | undefined): string {
   return Number.isInteger(dollars) ? `$${dollars}` : `$${dollars.toFixed(2)}`;
 }
 
-export function pricingSuffix(model: string | undefined): string {
-  if (model === "annual") return "/ year";
-  if (model === "one_time") return " once";
+export function pricingSuffix(
+  model: string | undefined,
+  intervalCount?: number | null,
+): string {
+  if (model === "annual" || model === "yearly" || model === "year") {
+    return "/ year";
+  }
+  if (model === "one_time" || model === "once" || model === "bundle") {
+    return " once";
+  }
+  if (
+    model === "every_n_months" ||
+    model === "every" ||
+    model === "quarterly" ||
+    (typeof intervalCount === "number" && intervalCount > 1)
+  ) {
+    const n =
+      typeof intervalCount === "number" && intervalCount > 1
+        ? intervalCount
+        : model === "quarterly"
+          ? 3
+          : 3;
+    return ` every ${n} months`;
+  }
   if (model === "monthly") return "/ month";
   return "";
 }

@@ -413,7 +413,14 @@ def create_checkout_session(
 
     recurring: Optional[Dict[str, Any]] = None
     if offer_type in ("subscription", "payment_plan"):
-        recurring = {"interval": offer.get("billing_interval") or "month"}
+        interval = str(offer.get("billing_interval") or "month").lower()
+        if interval not in ("day", "week", "month", "year"):
+            interval = "month"
+        try:
+            interval_count = max(1, min(int(offer.get("billing_interval_count") or 1), 36))
+        except (TypeError, ValueError):
+            interval_count = 1
+        recurring = {"interval": interval, "interval_count": interval_count}
 
     product_data: Dict[str, Any] = {"name": offer.get("name") or "Coaching"}
 

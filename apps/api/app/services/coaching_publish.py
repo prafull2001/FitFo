@@ -36,7 +36,21 @@ def _map_offer_type(draft: Mapping[str, Any]) -> str:
         return "application"
     if pricing in ("payment_plan", "installments"):
         return "payment_plan"
-    if pricing in ("monthly", "yearly", "subscription", "month", "year"):
+    if pricing in (
+        "monthly",
+        "yearly",
+        "subscription",
+        "month",
+        "year",
+        "every_n_months",
+        "every",
+        "quarterly",
+    ):
+        return "subscription"
+    if pricing in ("one_time", "once", "bundle", "package"):
+        return "one_time"
+    # Default priced coaching to subscription unless explicitly one-time.
+    if draft.get("price_cents") or draft.get("offer_price_cents"):
         return "subscription"
     return "one_time"
 
@@ -48,6 +62,24 @@ def _billing_interval(draft: Mapping[str, Any], offer_type: str) -> Optional[str
     if offer_type == "subscription":
         return "month"
     return None
+
+
+def _billing_interval_count(draft: Mapping[str, Any], offer_type: str) -> int:
+    if offer_type != "subscription":
+        return 1
+    pricing = str(draft.get("pricing_model") or "").lower()
+    if pricing in ("yearly", "year"):
+        return 1
+    raw = draft.get("billing_interval_count")
+    try:
+        n = int(raw or 1)
+    except (TypeError, ValueError):
+        n = 1
+    if pricing in ("every_n_months", "every", "quarterly"):
+        if pricing == "quarterly" and n < 2:
+            n = 3
+        return max(1, min(n, 36))
+    return 1
 
 
 def _description(draft: Mapping[str, Any]) -> Optional[str]:
@@ -70,6 +102,14 @@ def _offer_row(coach_id: str, draft: Mapping[str, Any], sort_order: int) -> Dict
     amount = draft.get("price_cents")
     if amount is None:
         amount = draft.get("offer_price_cents") or 0
+    interval_count = _billing_interval_count(draft, offer_type)
+    meta: Dict[str, Any] = {}
+    if isinstance(draft.get("metadata"), dict):
+        meta.update(draft["metadata"])
+    if interval_count > 1:
+        meta["billing_interval_count"] = interval_count
+    else:
+        meta.pop("billing_interval_count", None)
 
     return {
         "coach_id": coach_id,
@@ -85,6 +125,7 @@ def _offer_row(coach_id: str, draft: Mapping[str, Any], sort_order: int) -> Dict
             draft.get("application_required") or offer_type == "application"
         ),
         "capacity": draft.get("capacity"),
+        "metadata": meta,
         "active": True,
         "sort_order": sort_order,
         "updated_at": datetime.now(timezone.utc).isoformat(),

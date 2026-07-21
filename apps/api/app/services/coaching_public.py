@@ -4329,7 +4329,7 @@ def _load_offers(supa, coach_id: str) -> list[Dict[str, Any]]:
             .select(
                 "id, slug, name, description, offer_type, amount_cents, currency, "
                 "billing_interval, installment_count, requires_application, capacity, "
-                "stripe_price_id, sort_order"
+                "stripe_price_id, sort_order, metadata"
             )
             .eq("coach_id", coach_id)
             .eq("active", True)
@@ -4342,11 +4342,18 @@ def _load_offers(supa, coach_id: str) -> list[Dict[str, Any]]:
         return []
     # Surface offers that can be transacted (have a price), or that gate on an
     # application (no upfront price needed to apply).
-    return [
-        r
-        for r in rows
-        if (r.get("amount_cents") or 0) > 0 or r.get("offer_type") == "application"
-    ]
+    out: list[Dict[str, Any]] = []
+    for r in rows:
+        if (r.get("amount_cents") or 0) <= 0 and r.get("offer_type") != "application":
+            continue
+        meta = r.get("metadata") if isinstance(r.get("metadata"), dict) else {}
+        try:
+            count = int((meta or {}).get("billing_interval_count") or 1)
+        except (TypeError, ValueError):
+            count = 1
+        r = {**r, "billing_interval_count": max(1, min(count, 36))}
+        out.append(r)
+    return out
 
 
 def _first_nonempty(*vals: Any) -> Any:

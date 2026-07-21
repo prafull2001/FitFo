@@ -31,6 +31,8 @@ export type SalesPagePreviewDraft = {
     name: string;
     amount_cents: number;
     offer_type?: "subscription" | "one_time";
+    billing_interval?: "month" | "year";
+    billing_interval_count?: number;
     duration_weeks?: number | null;
   }[];
   vslUrl?: string;
