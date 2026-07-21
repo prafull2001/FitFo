@@ -39,9 +39,18 @@ export interface DraftWorkout {
   exercises: DraftExercise[];
 }
 
+export interface DraftCardioSession {
+  id: string;
+  weekday: number;
+  modality: string;
+  durationMin: string;
+  notes: string;
+}
+
 export interface DraftWeek {
   label: string;
   workouts: DraftWorkout[];
+  cardio: DraftCardioSession[];
 }
 
 export interface ProgramDraft {
@@ -249,6 +258,15 @@ export function programToDraftWeeks(weeks: ProgramWeek[] | undefined | null): Dr
         notes: e.notes ?? "",
       })),
     })),
+    cardio: (w.cardio ?? [])
+      .filter((session) => session && Number.isFinite(Number(session.weekday)))
+      .map((session, ci) => ({
+        id: String(session.id || `cardio-${wi}-${ci}`),
+        weekday: Math.max(0, Math.min(6, Number(session.weekday))),
+        modality: String(session.modality || ""),
+        durationMin: String(Math.max(5, Math.min(180, Number(session.duration_min) || 20))),
+        notes: String(session.notes || ""),
+      })),
   }));
 }
 
@@ -278,6 +296,22 @@ export function draftToWeeks(draft: ProgramDraft): ProgramWeek[] {
           notes: e.notes.trim(),
         })),
     })),
+    ...(w.cardio.length
+      ? {
+          cardio: w.cardio
+            .filter((session) => session.modality.trim())
+            .map((session, ci) => ({
+              id: session.id || `cardio-${wi}-${ci}`,
+              weekday: Math.max(0, Math.min(6, session.weekday)),
+              modality: session.modality.trim(),
+              duration_min: Math.max(
+                5,
+                Math.min(180, Number.parseInt(session.durationMin, 10) || 20),
+              ),
+              ...(session.notes.trim() ? { notes: session.notes.trim() } : {}),
+            })),
+        }
+      : {}),
   }));
 }
 

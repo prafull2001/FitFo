@@ -70,6 +70,15 @@ import { ClientContextPanel, ProgramAiEditBox, ProgramLogicPanel } from "../../c
 import { pickProgramPlanPhotos } from "../../lib/pickProgramPlanPhotos";
 
 type Theme = ReturnType<typeof getTheme>;
+const CARDIO_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
+
+function planReviewErrorMessage(error: unknown): string {
+  const raw = error instanceof CoachApiError ? error.code : error instanceof Error ? error.message : "";
+  if (/meal.?plan|recipe|no_targets/i.test(raw)) {
+    return "Recipes could not be generated. Check the nutrition targets, then tap send to retry.";
+  }
+  return error instanceof Error ? error.message : "Couldn't send the plan. Please try again.";
+}
 
 interface CoachProgramsScreenProps {
   session: CoachSession;
@@ -411,7 +420,7 @@ export function CoachProgramsScreen({
       void loadLibrary();
       void loadReviews();
     } catch (err) {
-      const raw = err instanceof CoachApiError ? err.message : err instanceof Error ? err.message : "Couldn't approve the plan.";
+      const raw = err instanceof CoachApiError ? err.code : err instanceof Error ? err.message : "Couldn't approve the plan.";
       if (/meal_plan_required_before_send/i.test(raw)) {
         setError("Meals aren't ready yet. Stay on Nutrition until recipes finish, then send.");
         setReviewEditorStep("nutrition");
@@ -420,7 +429,7 @@ export function CoachProgramsScreen({
         setReviewingJobId(null);
         void loadReviews();
       } else {
-        setError(raw);
+        setError(planReviewErrorMessage(err));
       }
     } finally {
       setSaving(false);
@@ -648,7 +657,7 @@ export function CoachProgramsScreen({
               setReviewEditorStep("nutrition");
               if (reviewingJobId && (mealPlanDirty || !mealPlan?.days?.length)) {
                 void ensureMealPlan(reviewingJobId).catch((err) => {
-                  setError(err instanceof Error ? err.message : "Couldn't generate meals.");
+                  setError(planReviewErrorMessage(err));
                 });
               }
             }}
@@ -1351,6 +1360,7 @@ function BuildStep({
   theme: Theme;
 }) {
   const styles = createStyles(theme);
+  const [programPane, setProgramPane] = useState<"workout" | "cardio">("workout");
   const wi = Math.min(activeWeek, Math.max(0, draft.weeks.length - 1));
   const week = draft.weeks[wi];
   const isPlanReview = Boolean(reviewingJobId);
@@ -1398,15 +1408,16 @@ function BuildStep({
             <Text style={styles.ghostBtnText}>Back to Program</Text>
           </Pressable>
           <Pressable
-            disabled={generatingMeals || !mealReady}
+            disabled={generatingMeals}
             onPress={onSendReview}
-            style={[styles.primaryBtn, generatingMeals || !mealReady ? styles.btnDisabled : null]}
+            style={[styles.primaryBtn, generatingMeals ? styles.btnDisabled : null]}
           >
             {generatingMeals ? (
               <ActivityIndicator color={theme.colors.background} size="small" />
             ) : (
               <Text style={styles.primaryBtnText}>
-                Send Week 1{reviewClientName ? ` to ${reviewClientName}` : ""}
+                {mealReady ? "Send Week 1" : "Generate meals & send"}
+                {reviewClientName ? ` to ${reviewClientName}` : ""}
               </Text>
             )}
           </Pressable>
@@ -1475,6 +1486,27 @@ function BuildStep({
         style={[styles.input, styles.inputMultiline]}
         value={draft.description}
       />
+      <View style={styles.editorPaneTabs}>
+        {(["workout", "cardio"] as const).map((pane) => {
+          const active = programPane === pane;
+          return (
+            <Pressable
+              key={pane}
+              onPress={() => setProgramPane(pane)}
+              style={[styles.editorPaneTab, active ? styles.editorPaneTabActive : null]}
+            >
+              <Ionicons
+                color={active ? theme.colors.background : theme.colors.textSecondary}
+                name={pane === "workout" ? "barbell-outline" : "heart-outline"}
+                size={16}
+              />
+              <Text style={[styles.editorPaneTabText, active ? styles.editorPaneTabTextActive : null]}>
+                {pane === "workout" ? "Workout" : "Cardio"}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
       {!(reviewingJobId && draft.weeks.length <= 1) ? (
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.weekTabs}>
         {draft.weeks.map((w, i) => {
@@ -1504,7 +1536,7 @@ function BuildStep({
         })}
       </ScrollView>
       ) : null}
-      {week ? (
+      {week && programPane === "workout" ? (
         week.workouts.map((day, di) => (
           <View key={di} style={styles.card}>
             <TextInput
@@ -1567,6 +1599,108 @@ function BuildStep({
             </Pressable>
           </View>
         ))
+      ) : null}
+      {week && programPane === "cardio" ? (
+        <View style={styles.cardioEditor}>
+          <View style={styles.cardioEditorHeader}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.cardTitle}>Cardio sessions</Text>
+              <Text style={styles.mutedText}>Set the day, modality, minutes, and client notes.</Text>
+            </View>
+            <Pressable
+              onPress={() =>
+                mutate((d) => {
+                  const used = new Set(d.weeks[wi].cardio.map((session) => session.weekday));
+                  const weekday = CARDIO_DAYS.findIndex((_, day) => !used.has(day));
+                  d.weeks[wi].cardio.push({
+                    id: `cardio-${Date.now()}-${d.weeks[wi].cardio.length}`,
+                    weekday: weekday >= 0 ? weekday : 0,
+                    modality: "Zone 2",
+                    durationMin: "20",
+                    notes: "",
+                  });
+                })
+              }
+              style={styles.addCardioBtn}
+            >
+              <Ionicons color={theme.colors.background} name="add" size={17} />
+              <Text style={styles.addCardioBtnText}>Add</Text>
+            </Pressable>
+          </View>
+          {week.cardio.length === 0 ? (
+            <View style={styles.cardioEmpty}>
+              <Text style={styles.mutedText}>No cardio assigned for this week.</Text>
+            </View>
+          ) : (
+            week.cardio.map((session, ci) => (
+              <View key={session.id || ci} style={styles.card}>
+                <View style={styles.cardioSessionHeader}>
+                  <Text style={styles.programName}>Session {ci + 1}</Text>
+                  <Pressable
+                    hitSlop={8}
+                    onPress={() => mutate((d) => void d.weeks[wi].cardio.splice(ci, 1))}
+                  >
+                    <Ionicons color={theme.colors.error} name="trash-outline" size={18} />
+                  </Pressable>
+                </View>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                  <View style={styles.cardioDayRow}>
+                    {CARDIO_DAYS.map((label, day) => {
+                      const selected = session.weekday === day;
+                      return (
+                        <Pressable
+                          key={label}
+                          onPress={() => mutate((d) => void (d.weeks[wi].cardio[ci].weekday = day))}
+                          style={[styles.cardioDayChip, selected ? styles.cardioDayChipActive : null]}
+                        >
+                          <Text style={[styles.cardioDayText, selected ? styles.cardioDayTextActive : null]}>
+                            {label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </ScrollView>
+                <View style={styles.cardioFieldRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.exerciseMetaLabel}>MODALITY</Text>
+                    <TextInput
+                      onChangeText={(value) =>
+                        mutate((d) => void (d.weeks[wi].cardio[ci].modality = value))
+                      }
+                      placeholder="Zone 2, incline walk…"
+                      placeholderTextColor={theme.colors.textMuted}
+                      style={styles.input}
+                      value={session.modality}
+                    />
+                  </View>
+                  <View style={styles.cardioMinutesField}>
+                    <Text style={styles.exerciseMetaLabel}>MINUTES</Text>
+                    <TextInput
+                      keyboardType="number-pad"
+                      maxLength={3}
+                      onChangeText={(value) =>
+                        mutate((d) => void (d.weeks[wi].cardio[ci].durationMin = value))
+                      }
+                      placeholder="20"
+                      placeholderTextColor={theme.colors.textMuted}
+                      style={styles.input}
+                      value={session.durationMin}
+                    />
+                  </View>
+                </View>
+                <TextInput
+                  multiline
+                  onChangeText={(value) => mutate((d) => void (d.weeks[wi].cardio[ci].notes = value))}
+                  placeholder="Notes for the client (pace, heart-rate zone, intensity…)"
+                  placeholderTextColor={theme.colors.textMuted}
+                  style={[styles.input, styles.inputMultiline]}
+                  value={session.notes}
+                />
+              </View>
+            ))
+          )}
+        </View>
       ) : null}
       <View style={styles.wizardNav}>
         <Pressable onPress={onBack} style={styles.ghostBtn}>
@@ -1988,6 +2122,59 @@ function createStyles(theme: Theme) {
       paddingHorizontal: 14,
       paddingVertical: 14,
     },
+    editorPaneTabs: {
+      backgroundColor: colors.surfaceMuted,
+      borderRadius: 12,
+      flexDirection: "row",
+      gap: 4,
+      padding: 4,
+    },
+    editorPaneTab: {
+      alignItems: "center",
+      borderRadius: 9,
+      flex: 1,
+      flexDirection: "row",
+      gap: 7,
+      justifyContent: "center",
+      paddingVertical: 10,
+    },
+    editorPaneTabActive: { backgroundColor: colors.primary },
+    editorPaneTabText: { color: colors.textSecondary, fontFamily: F.bold, fontSize: 14 },
+    editorPaneTabTextActive: { color: colors.background },
+    cardioEditor: { gap: 12 },
+    cardioEditorHeader: { alignItems: "center", flexDirection: "row", gap: 12 },
+    addCardioBtn: {
+      alignItems: "center",
+      backgroundColor: colors.primary,
+      borderRadius: 10,
+      flexDirection: "row",
+      gap: 4,
+      paddingHorizontal: 12,
+      paddingVertical: 9,
+    },
+    addCardioBtnText: { color: colors.background, fontFamily: F.bold, fontSize: 13 },
+    cardioEmpty: {
+      alignItems: "center",
+      borderColor: colors.borderSoft,
+      borderRadius: 14,
+      borderStyle: "dashed",
+      borderWidth: 1,
+      padding: 24,
+    },
+    cardioSessionHeader: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
+    cardioDayRow: { flexDirection: "row", gap: 6 },
+    cardioDayChip: {
+      borderColor: colors.borderSoft,
+      borderRadius: 999,
+      borderWidth: 1,
+      paddingHorizontal: 11,
+      paddingVertical: 7,
+    },
+    cardioDayChipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+    cardioDayText: { color: colors.textSecondary, fontFamily: F.bold, fontSize: 12 },
+    cardioDayTextActive: { color: colors.background },
+    cardioFieldRow: { flexDirection: "row", gap: 10 },
+    cardioMinutesField: { width: 92 },
     cardTitle: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 15, letterSpacing: -0.2 },
     mutedText: { color: colors.textMuted, fontFamily: F.regular, fontSize: 14, lineHeight: 20 },
     emptyCard: { alignItems: "center", gap: 10 },

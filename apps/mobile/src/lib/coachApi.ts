@@ -556,10 +556,19 @@ export interface ProgramWorkout {
   exercises: ProgramExercise[];
 }
 
+export interface ProgramCardioSession {
+  id?: string;
+  weekday: number;
+  modality: string;
+  duration_min: number;
+  notes?: string;
+}
+
 export interface ProgramWeek {
   week?: number;
   label?: string;
   workouts: ProgramWorkout[];
+  cardio?: ProgramCardioSession[];
 }
 
 export interface CoachProgram {
