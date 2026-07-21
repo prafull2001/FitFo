@@ -679,8 +679,8 @@ export function CoachHub({
                   style={[s.fuelSubtitle, dailyCheckinDone ? s.fuelSubtitleDone : null]}
                 >
                   {dailyCheckinDone
-                    ? "Logged today — tap to view or edit"
-                    : "One per day — view or edit anytime"}
+                    ? "Logged today. Tap to view or edit"
+                    : "One per day. View or edit anytime"}
                 </Text>
               </View>
               <Ionicons

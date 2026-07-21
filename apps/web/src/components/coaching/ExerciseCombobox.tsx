@@ -21,14 +21,23 @@ export function ExerciseCombobox({
   value,
   posterUrl,
   className,
+  wrapperClassName,
+  placeholder = "Search exercises…",
+  disabled = false,
   onChangeText,
   onSelectExercise,
+  onSubmit,
 }: {
   value: string;
   posterUrl?: string | null;
   className?: string;
+  wrapperClassName?: string;
+  placeholder?: string;
+  disabled?: boolean;
   onChangeText: (name: string) => void;
   onSelectExercise: (exercise: CatalogExercise) => void;
+  /** Fires on Enter when not accepting a dropdown suggestion (e.g. add free-text rule). */
+  onSubmit?: () => void;
 }) {
   const [catalog, setCatalog] = useState<CatalogExercise[]>([]);
   const [open, setOpen] = useState(false);
@@ -70,7 +79,7 @@ export function ExerciseCombobox({
   };
 
   return (
-    <div ref={wrapRef} className="relative">
+    <div ref={wrapRef} className={`relative ${wrapperClassName ?? ""}`}>
       <div className="relative">
         {posterUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -82,13 +91,28 @@ export function ExerciseCombobox({
         ) : null}
         <input
           value={value}
+          disabled={disabled}
           onChange={(e) => {
             onChangeText(e.target.value);
             setOpen(true);
             setActiveIdx(0);
           }}
-          onFocus={() => setOpen(true)}
+          onFocus={() => {
+            if (!disabled) setOpen(true);
+          }}
           onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              if (open && suggestions[activeIdx]) {
+                e.preventDefault();
+                choose(suggestions[activeIdx]);
+                return;
+              }
+              if (onSubmit) {
+                e.preventDefault();
+                onSubmit();
+              }
+              return;
+            }
             if (!open || suggestions.length === 0) return;
             if (e.key === "ArrowDown") {
               e.preventDefault();
@@ -96,14 +120,11 @@ export function ExerciseCombobox({
             } else if (e.key === "ArrowUp") {
               e.preventDefault();
               setActiveIdx((i) => Math.max(i - 1, 0));
-            } else if (e.key === "Enter" && suggestions[activeIdx]) {
-              e.preventDefault();
-              choose(suggestions[activeIdx]);
             } else if (e.key === "Escape") {
               setOpen(false);
             }
           }}
-          placeholder="Search exercises…"
+          placeholder={placeholder}
           className={`w-full ${posterUrl ? "pl-9" : ""} ${className ?? ""}`}
         />
       </div>

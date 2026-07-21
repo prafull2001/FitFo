@@ -29,6 +29,7 @@ import {
   type CreatorBrainSection,
   type CreatorBrainState,
 } from "@/lib/coachingApi";
+import { ExerciseCombobox } from "./ExerciseCombobox";
 
 const POLL_MS = 1500;
 
@@ -750,7 +751,7 @@ function SectionDetail({
           </div>
         ) : (
           <p className="rounded-xl border border-dashed border-border-soft bg-surface-muted/40 px-4 py-6 text-center text-[13px] text-text-muted">
-            Nothing distilled for this area yet — write the rules yourself below, or hit Learn 10
+            Nothing distilled for this area yet. Write the rules yourself below, or hit Learn 10
             more to pull in more of your content.
           </p>
         )}
@@ -887,18 +888,17 @@ function ManualSectionEditor({
       ) : null}
 
       <div className="mt-3 flex gap-2">
-        <input
+        <ExerciseCombobox
           value={newPoint}
-          onChange={(e) => setNewPoint(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              addPoint();
-            }
-          }}
           disabled={atLimit}
-          placeholder={atLimit ? "12 rules max — remove one to add another" : placeholder}
-          className="flex-1 rounded-lg border border-border-soft bg-surface px-3 py-2 text-[14px] text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary/50 disabled:opacity-60"
+          wrapperClassName="flex-1"
+          placeholder={
+            atLimit ? "12 rules max. Remove one to add another" : placeholder
+          }
+          className="rounded-lg border border-border-soft bg-surface px-3 py-2 text-[14px] text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary/50 disabled:opacity-60"
+          onChangeText={setNewPoint}
+          onSelectExercise={(ex) => setNewPoint(ex.name)}
+          onSubmit={addPoint}
         />
         <button
           type="button"
