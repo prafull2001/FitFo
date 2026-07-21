@@ -346,6 +346,10 @@ def enrich_today_focus(
         out["kind"] = "workout"
         return out
 
+    # Locked future lift still allows today's cardio to surface as the action.
+    if state == "locked" and out.get("kind") != "cardio":
+        out["kind"] = "workout"
+
     cardio = _cardio_session_for_weekday(program, week_number, today_d.weekday())
     cardio_done = (
         _cardio_logged_today(
@@ -356,7 +360,7 @@ def enrich_today_focus(
     )
 
     lift_done = state == "completed"
-    lift_idle = state in {"rest", "unavailable"} or not state
+    lift_idle = state in {"rest", "unavailable", "locked"} or not state
 
     if cardio and not cardio_done and (lift_idle or lift_done):
         modality = str(cardio["modality"])
@@ -404,34 +408,256 @@ def _scheduled_program_day_for_date(
     week_number: Optional[int] = None,
 ) -> Optional[int]:
     """Program day N from today's Coaching calendar booking, if any."""
-    day_iso = on_date.isoformat()
+    schedule = _coaching_schedule_by_date(
+        profile_id,
+        week_number=week_number,
+        start=on_date,
+        end=on_date,
+    )
+    return schedule.get(on_date)
+
+
+def _coaching_schedule_by_date(
+    profile_id: str,
+    *,
+    week_number: Optional[int],
+    start: date,
+    end: date,
+) -> Dict[date, int]:
+    """Map calendar dates → program day for Coaching badge rows in a range."""
     try:
         rows = supabase_db.list_scheduled_workouts(
-            profile_id, start_date=day_iso, end_date=day_iso
+            profile_id,
+            start_date=start.isoformat(),
+            end_date=end.isoformat(),
         )
     except Exception:
         _LOG.debug("daily dashboard: could not list scheduled workouts", exc_info=True)
-        return None
+        return {}
 
+    out: Dict[date, int] = {}
     for row in rows or []:
         if str(row.get("badge_label") or "").strip() != _COACHING_BADGE:
             continue
         if str(row.get("status") or "").strip() != "scheduled":
             continue
-        if str(row.get("scheduled_for") or "")[:10] != day_iso:
+        day_iso = str(row.get("scheduled_for") or "")[:10]
+        try:
+            when = date.fromisoformat(day_iso)
+        except ValueError:
+            continue
+        if when < start or when > end:
             continue
         match = _WEEK_DAY_META_RE.search(str(row.get("meta_right") or ""))
-        if not match:
+        if not match or match.group(2) is None:
             continue
         row_week = int(match.group(1))
         if week_number is not None and row_week != int(week_number):
             continue
-        if match.group(2) is None:
-            continue
         day = int(match.group(2))
-        if day >= 1:
-            return day
+        if day >= 1 and when not in out:
+            out[when] = day
+    return out
+
+
+def _program_week_workouts(
+    program: Optional[Mapping[str, Any]],
+    week_number: Optional[int],
+) -> Tuple[Optional[Dict[str, Any]], List[Dict[str, Any]], Optional[int]]:
+    if not program or week_number is None:
+        return None, [], None
+    weeks = program.get("weeks") or []
+    if not weeks:
+        return None, [], None
+    safe_week = max(1, min(len(weeks), int(week_number)))
+    week = weeks[safe_week - 1] if isinstance(weeks[safe_week - 1], dict) else {}
+    workouts = [w for w in (week.get("workouts") or []) if isinstance(w, dict)]
+    return week, workouts, safe_week
+
+
+def _workout_summary_for_day(
+    program: Optional[Mapping[str, Any]],
+    week_number: Optional[int],
+    day: int,
+) -> Optional[Dict[str, Any]]:
+    week, workouts, safe_week = _program_week_workouts(program, week_number)
+    if not week or safe_week is None:
+        return None
+    for idx, workout in enumerate(workouts):
+        if _workout_day(workout, idx) != day:
+            continue
+        if not _is_trainable(workout):
+            return None
+        return {
+            "name": workout.get("name") or f"Day {day}",
+            "day": day,
+            "exercise_count": len(workout.get("exercises") or []),
+            "focus": workout.get("focus") or workout.get("notes"),
+            "phase": week.get("theme") or week.get("label"),
+            "week_number": safe_week,
+        }
     return None
+
+
+def _locked_until_payload(
+    *,
+    available_on: date,
+    summary: Mapping[str, Any],
+    week_number: int,
+    day: int,
+    phase: Any,
+) -> Dict[str, Any]:
+    return {
+        "state": "locked",
+        "kind": "workout",
+        "reason": "not_until_date",
+        "available_on": available_on.isoformat(),
+        "workout": {
+            "name": summary.get("name"),
+            "day": day,
+            "exercise_count": summary.get("exercise_count"),
+            "focus": summary.get("focus"),
+        },
+        "week_number": week_number,
+        "day": day,
+        "session_id": None,
+        "phase": phase or summary.get("phase"),
+    }
+
+
+def _next_weekday_date(from_day: date, weekday: int) -> date:
+    """Next calendar date on ``weekday`` (0=Mon) strictly after ``from_day``."""
+    delta = (weekday - from_day.weekday()) % 7
+    if delta == 0:
+        delta = 7
+    return from_day + timedelta(days=delta)
+
+
+def gate_today_workout_to_schedule(
+    today_workout: Dict[str, Any],
+    *,
+    profile_id: str,
+    program: Optional[Mapping[str, Any]],
+    current_week: Optional[int],
+    sessions: List[Dict[str, Any]],
+    today: date,
+) -> Dict[str, Any]:
+    """Ensure "Do this now" only fires for a workout actually booked today.
+
+    When the athlete has Coaching calendar rows for the week, those dates win.
+    A lift marked ready by legacy day→weekday mapping is downgraded to
+    ``locked`` (or rest) if today isn't on the calendar.
+    """
+    out = dict(today_workout or {})
+    week_number = out.get("week_number") or current_week
+    if week_number is None:
+        return out
+
+    # Look ahead two weeks so weekend locks still resolve.
+    schedule = _coaching_schedule_by_date(
+        profile_id,
+        week_number=int(week_number),
+        start=today - timedelta(days=1),
+        end=today + timedelta(days=14),
+    )
+
+    if schedule:
+        if today in schedule:
+            scheduled_day = schedule[today]
+            if out.get("day") == scheduled_day and out.get("state") in {
+                "ready",
+                "completed",
+                "rest",
+                "continue",
+            }:
+                return out
+            return resolve_today_workout(
+                program if isinstance(program, dict) else None,
+                current_week,
+                sessions,
+                today=today,
+                scheduled_day=scheduled_day,
+            )
+
+        # Calendar says nothing today — never keep a false "ready" lift.
+        if out.get("state") == "ready" and out.get("kind") != "cardio":
+            out = {
+                "state": "rest",
+                "kind": "recovery",
+                "reason": "no_lift_today",
+                "workout": None,
+                "week_number": week_number,
+                "day": None,
+                "session_id": None,
+                "phase": out.get("phase"),
+            }
+
+        upcoming = sorted((d, day) for d, day in schedule.items() if d > today)
+        if not upcoming:
+            return out
+
+        next_date, next_day = upcoming[0]
+        if _session_completed_for(
+            sessions, week_number=int(week_number), day=next_day
+        ):
+            return out
+
+        summary = _workout_summary_for_day(program, int(week_number), next_day)
+        if not summary:
+            return out
+
+        if out.get("state") in {"rest", "locked"} or out.get("kind") == "recovery":
+            return _locked_until_payload(
+                available_on=next_date,
+                summary=summary,
+                week_number=int(week_number),
+                day=next_day,
+                phase=out.get("phase"),
+            )
+        return out
+
+    # No calendar rows — if program weekdays point at a future session, preview it locked.
+    if out.get("state") not in {"rest"} and out.get("kind") != "recovery":
+        return out
+
+    week, workouts, safe_week = _program_week_workouts(program, week_number)
+    if not week or safe_week is None:
+        return out
+
+    candidates: List[Tuple[date, int, Dict[str, Any]]] = []
+    for idx, workout in enumerate(workouts):
+        if not _is_trainable(workout):
+            continue
+        wd = _workout_weekday(workout)
+        if wd is None:
+            continue
+        day_num = _workout_day(workout, idx)
+        if _session_completed_for(sessions, week_number=safe_week, day=day_num):
+            continue
+        when = _next_weekday_date(today, wd) if wd != today.weekday() else today
+        if when <= today:
+            continue
+        candidates.append((when, day_num, workout))
+
+    if not candidates:
+        return out
+
+    candidates.sort(key=lambda row: row[0])
+    when, day_num, workout = candidates[0]
+    summary = {
+        "name": workout.get("name") or f"Day {day_num}",
+        "day": day_num,
+        "exercise_count": len(workout.get("exercises") or []),
+        "focus": workout.get("focus") or workout.get("notes"),
+        "phase": week.get("theme") or week.get("label"),
+    }
+    return _locked_until_payload(
+        available_on=when,
+        summary=summary,
+        week_number=safe_week,
+        day=day_num,
+        phase=out.get("phase"),
+    )
 
 
 def _target_row(
@@ -537,6 +763,21 @@ def resolve_next_action(
             "key": "start_workout",
             "label": "Start workout",
             "subtitle": str(name),
+        }
+    if state == "locked":
+        name = (today_workout.get("workout") or {}).get("name") or "Next workout"
+        available = today_workout.get("available_on")
+        subtitle = str(name)
+        if available:
+            try:
+                when = date.fromisoformat(str(available)[:10])
+                subtitle = f"{name} · {when.strftime('%a')} {when.day}"
+            except ValueError:
+                subtitle = f"{name} · {available}"
+        return {
+            "key": "open_plan",
+            "label": "View plan",
+            "subtitle": subtitle,
         }
     if state == "continue":
         return {
@@ -881,7 +1122,7 @@ def get_daily_dashboard(
     )
 
     scheduled_day = _scheduled_program_day_for_date(profile_id, today_d, week_number=current_week)
-    today_workout = enrich_today_focus(
+    today_workout = gate_today_workout_to_schedule(
         resolve_today_workout(
             program,
             current_week,
@@ -889,6 +1130,14 @@ def get_daily_dashboard(
             today=today_d,
             scheduled_day=scheduled_day,
         ),
+        profile_id=profile_id,
+        program=program,
+        current_week=current_week,
+        sessions=sessions,
+        today=today_d,
+    )
+    today_workout = enrich_today_focus(
+        today_workout,
         program=program,
         current_week=current_week,
         client_id=client_id,

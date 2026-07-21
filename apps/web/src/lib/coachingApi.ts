@@ -1319,10 +1319,17 @@ export function getClientProgramNotes(clientId: string): Promise<ProgramMessageN
 
 export interface CreatorBrainSection {
   title: string;
+  /** The coach's own summary when they wrote one, else the distilled summary. */
   summary: string;
+  /** Distilled points followed by any the coach added by hand. */
   points: string[];
   evidence: string[];
   confidence: "high" | "medium" | "low";
+  /** The coach-authored subset of `points`, editable in the dashboard. */
+  manual_points?: string[];
+  manual_summary?: string;
+  manual_updated_at?: string | null;
+  has_manual?: boolean;
 }
 
 export interface CreatorBrain {
@@ -1354,6 +1361,9 @@ export interface CreatorBrain {
     last_new_items?: number;
   } | null;
   sections?: Record<string, CreatorBrainSection> | null;
+  /** Raw coach-authored content, keyed by section id. */
+  manual_sections?: Record<string, { summary: string; points: string[] }> | null;
+  has_manual_sections?: boolean;
   error?: string | null;
   started_at?: string | null;
   generated_at?: string | null;
@@ -1378,6 +1388,29 @@ export function buildCreatorBrain(tiktokHandle?: string): Promise<CreatorBrainSt
     auth: "coach",
     body: { tiktok_handle: tiktokHandle?.trim() || undefined },
   });
+}
+
+/**
+ * Write one section of the brain by hand (e.g. training philosophy).
+ *
+ * Works with or without a TikTok build, and a later rebuild will not overwrite
+ * it. Sending an empty summary and no points clears the coach's version.
+ */
+export function saveCreatorBrainSection(
+  sectionKey: string,
+  input: { summary?: string; points?: string[] },
+): Promise<CreatorBrainState> {
+  return request<CreatorBrainState>(
+    `/creator-brain/sections/${encodeURIComponent(sectionKey)}`,
+    {
+      method: "PUT",
+      auth: "coach",
+      body: {
+        summary: input.summary?.trim() || null,
+        points: (input.points ?? []).map((p) => p.trim()).filter(Boolean),
+      },
+    },
+  );
 }
 
 /** AI-draft a proactive workout nudge (never auto-sends). */
@@ -2475,6 +2508,10 @@ export interface CohortClient {
   has_unclaimed_access_code?: boolean;
   status: string | null;
   tier: string | null;
+  /** 1:1 coaching vs coaching community. Defaults to one_on_one server-side. */
+  client_type?: CoachingClientType | null;
+  /** How they arrived ('access_code', 'coach_invite', 'hub', …). */
+  source?: string | null;
   created_at: string | null;
   timezone?: string | null;
   instagram_handle?: string | null;
@@ -4740,6 +4777,7 @@ export function removeCoachClient(clientId: string): Promise<void> {
 export function inviteClientByEmail(input: {
   email: string;
   name?: string;
+  clientType?: CoachingClientType;
 }): Promise<{
   client_id: string;
   email: string;
@@ -4756,7 +4794,11 @@ export function inviteClientByEmail(input: {
   }>(`/clients/invite`, {
     auth: "coach",
     method: "POST",
-    body: { email: input.email, name: input.name || undefined },
+    body: {
+      email: input.email,
+      name: input.name || undefined,
+      client_type: input.clientType || undefined,
+    },
   });
 }
 
@@ -4770,10 +4812,17 @@ export interface ClientAccessCodeResult {
   name?: string | null;
 }
 
+/** Which product a client is on — drives the roster's 1:1 / community filters. */
+export type CoachingClientType = "one_on_one" | "community";
+
 /** One-shot: create a roster slot (optional name/email) + mint a shareable access code. */
 export function createClientAccessCode(input?: {
   name?: string;
   email?: string;
+  /** Explicit pick; omit to let `origin` decide. */
+  clientType?: CoachingClientType;
+  /** Where they came from — a community entry point marks them community. */
+  origin?: string;
 }): Promise<ClientAccessCodeResult> {
   return request<ClientAccessCodeResult>("/clients/access-code", {
     auth: "coach",
@@ -4781,6 +4830,8 @@ export function createClientAccessCode(input?: {
     body: {
       name: input?.name?.trim() || undefined,
       email: input?.email?.trim() || undefined,
+      client_type: input?.clientType || undefined,
+      origin: input?.origin?.trim() || undefined,
     },
   });
 }

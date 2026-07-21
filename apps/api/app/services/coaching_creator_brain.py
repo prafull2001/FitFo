@@ -54,6 +54,12 @@ SECTION_ORDER = [
     ("never_recommends", "Things they never recommend"),
 ]
 
+SECTION_TITLES = dict(SECTION_ORDER)
+
+# Coach-written points are allowed more room than distilled ones (8): the coach
+# is the source of truth for their own rules, so we don't force them to trim.
+_MANUAL_POINT_LIMIT = 12
+
 _SYSTEM_PROMPT = """You are building a fitness creator's "Creator Brain": the decision-making system behind their coaching, distilled from their own content (TikTok captions and video transcripts).
 
 Extract ONLY what the source material supports. This brain later drives agents that act in the creator's name, so a wrong rule is worse than a missing one:
@@ -259,6 +265,81 @@ def _merge_ingestion_state(
     }
 
 
+def is_section_key(key: Any) -> bool:
+    return str(key or "").strip() in SECTION_TITLES
+
+
+def _normalize_manual_section(value: Any) -> Dict[str, Any]:
+    """One coach-authored section: a short summary plus free-form rules."""
+    value = value if isinstance(value, Mapping) else {}
+    points = [
+        str(p).strip()[:300]
+        for p in (value.get("points") if isinstance(value.get("points"), list) else [])
+        if str(p).strip()
+    ][:_MANUAL_POINT_LIMIT]
+    return {
+        "summary": str(value.get("summary") or "").strip()[:500],
+        "points": points,
+        "updated_at": str(value.get("updated_at") or "").strip() or None,
+    }
+
+
+def _normalize_manual_sections(raw: Any) -> Dict[str, Any]:
+    """Drops unknown keys and sections the coach has emptied out."""
+    raw = raw if isinstance(raw, Mapping) else {}
+    out: Dict[str, Any] = {}
+    for key, _title in SECTION_ORDER:
+        entry = _normalize_manual_section(raw.get(key))
+        if entry["summary"] or entry["points"]:
+            out[key] = entry
+    return out
+
+
+def _merge_manual_into_sections(
+    sections: Any,
+    manual: Mapping[str, Any],
+) -> Optional[Dict[str, Any]]:
+    """
+    Read-time overlay of coach-written content onto the distilled sections.
+
+    Coach points are appended into `points` so every existing consumer (rest
+    tips, nurture drafts, program agents) picks them up without changing, and
+    are repeated in `manual_points` so the dashboard can tell them apart and
+    edit them. A coach who never connected TikTok still gets a full section
+    set here, which is what makes manual-only brains work.
+    """
+    has_ai = isinstance(sections, Mapping) and bool(sections)
+    if not has_ai and not manual:
+        return sections if has_ai else None
+
+    base = _normalize_sections(sections if isinstance(sections, Mapping) else {})
+    for key, _title in SECTION_ORDER:
+        entry = manual.get(key) if isinstance(manual.get(key), Mapping) else {}
+        manual_points = list(entry.get("points") or [])
+        manual_summary = str(entry.get("summary") or "").strip()
+
+        section = base[key]
+        section["manual_points"] = manual_points
+        section["manual_summary"] = manual_summary
+        section["manual_updated_at"] = entry.get("updated_at")
+
+        if manual_points:
+            seen = {p.strip().lower() for p in section["points"]}
+            section["points"] = section["points"] + [
+                p for p in manual_points if p.strip().lower() not in seen
+            ]
+        # The coach's own words win as the section summary when they wrote one.
+        if manual_summary:
+            section["summary"] = manual_summary
+        if manual_points or manual_summary:
+            section["has_manual"] = True
+            # Coach-authored rules are first-hand, not inferred from captions.
+            section["confidence"] = "high" if manual_points else section["confidence"]
+        else:
+            section["has_manual"] = False
+    return base
+
+
 def serialize(row: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
     if not row:
         return {
@@ -267,11 +348,13 @@ def serialize(row: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
             "sync_enabled": False,
             "batch_size": _VIDEO_BATCH,
             "can_learn_more": False,
+            "has_manual_sections": False,
         }
     ingestion = row.get("ingestion_state") if isinstance(row.get("ingestion_state"), Mapping) else {}
     stats = row.get("source_stats") if isinstance(row.get("source_stats"), Mapping) else {}
     status = _normalize_status(row.get("status"))
-    sections = row.get("sections")
+    manual = _normalize_manual_sections(row.get("manual_sections"))
+    sections = _merge_manual_into_sections(row.get("sections"), manual)
     return {
         "status": status,
         "sync_enabled": bool(row.get("sync_enabled")),
@@ -282,13 +365,46 @@ def serialize(row: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
             "last_new_items": int(ingestion.get("last_new_items") or 0),
         },
         "sections": sections,
+        "manual_sections": manual,
+        "has_manual_sections": bool(manual),
         "error": row.get("error"),
         "started_at": row.get("started_at"),
         "generated_at": row.get("generated_at"),
         "last_synced_at": row.get("last_synced_at"),
         "batch_size": _VIDEO_BATCH,
-        "can_learn_more": status == "active" and bool(sections),
+        "can_learn_more": status == "active" and bool(row.get("sections")),
     }
+
+
+def save_manual_section(
+    coach_id: str,
+    section_key: str,
+    *,
+    summary: Optional[str],
+    points: Optional[List[str]],
+) -> Dict[str, Any]:
+    """
+    Write one coach-authored section. Passing an empty summary and no points
+    clears it, falling the section back to whatever the distillation produced.
+    """
+    key = str(section_key or "").strip()
+    if key not in SECTION_TITLES:
+        raise CreatorBrainError("unknown_section")
+
+    row = _row(coach_id)
+    manual = _normalize_manual_sections((row or {}).get("manual_sections"))
+    entry = _normalize_manual_section({"summary": summary, "points": points})
+
+    if entry["summary"] or entry["points"]:
+        entry["updated_at"] = _now_iso()
+        manual[key] = entry
+    else:
+        manual.pop(key, None)
+
+    updated = _upsert(coach_id, {"manual_sections": manual})
+    # Re-read so the response carries the distilled sections too, not just the
+    # columns this upsert touched.
+    return serialize(_row(coach_id) or updated)
 
 
 def get_brain(coach_id: str) -> Dict[str, Any]:

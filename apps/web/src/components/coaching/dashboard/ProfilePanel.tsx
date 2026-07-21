@@ -1442,10 +1442,7 @@ export function OnboardingSummary({
 
       <div className="flex flex-col gap-5">
         {showPricing ? (
-          <Field
-            label="Plans & bundles"
-            hint="Monthly, every N months, yearly, or one-time. Buyers pick on your sales page."
-          >
+          <Field label="Plans & bundles" hint="Shown on your sales page">
             <div className="space-y-3">
               {tiers.map((tier, index) => {
                 const priceSuffix =
@@ -1454,20 +1451,23 @@ export function OnboardingSummary({
                     : tier.billing === "yearly"
                       ? "/ year"
                       : tier.billing === "every"
-                        ? `every ${tier.intervalMonths || "3"} mo`
+                        ? null
                         : "/ month";
                 return (
-                <div
-                  key={tier.id}
-                  className="rounded-2xl border border-primary/25 bg-primary-soft/30 p-3 sm:p-4"
-                >
-                  <div className="flex items-start gap-2">
-                    <div className="min-w-0 flex-1 space-y-2">
-                      <div className="flex flex-wrap gap-1.5">
+                  <div
+                    key={tier.id}
+                    className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-3.5 sm:p-4"
+                  >
+                    <div className="flex items-center gap-2">
+                      <div
+                        className="flex min-w-0 flex-1 rounded-lg bg-black/30 p-0.5"
+                        role="group"
+                        aria-label="Billing type"
+                      >
                         {(
                           [
                             { key: "monthly", label: "Monthly" },
-                            { key: "every", label: "Every…" },
+                            { key: "every", label: "Every N" },
                             { key: "yearly", label: "Yearly" },
                             { key: "bundle", label: "One-time" },
                           ] as const
@@ -1486,11 +1486,10 @@ export function OnboardingSummary({
                                       : tier.intervalMonths,
                                 })
                               }
-                              className="rounded-lg px-2.5 py-1 text-[11.5px] font-bold transition"
+                              className="min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-[11.5px] font-semibold transition"
                               style={{
-                                background: active ? "rgba(255,90,20,0.18)" : "transparent",
+                                background: active ? "rgba(255,90,20,0.16)" : "transparent",
                                 color: active ? "#ff8a4c" : "var(--text-muted)",
-                                border: `1px solid ${active ? "rgba(255,90,20,0.45)" : "rgba(255,255,255,0.08)"}`,
                               }}
                             >
                               {opt.label}
@@ -1498,21 +1497,37 @@ export function OnboardingSummary({
                           );
                         })}
                       </div>
-                      <input
-                        value={tier.name}
-                        onChange={(e) => updateTier(index, { name: e.target.value })}
-                        placeholder={
-                          tier.billing === "bundle"
-                            ? "8-Week Muscle Builder"
-                            : tier.billing === "every"
-                              ? "24-Week Muscle Builder"
-                              : "Monthly coaching"
-                        }
-                        className="w-full rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-[13px] font-semibold text-text-primary outline-none placeholder:text-text-muted/50 focus:border-primary/40"
-                      />
-                      <div className="flex items-center gap-2 rounded-xl border border-primary/30 bg-primary-soft/40 px-3 py-2.5">
+                      {tiers.length > 1 ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setTiers((prev) => prev.filter((_, i) => i !== index))
+                          }
+                          aria-label="Remove plan"
+                          className="shrink-0 rounded-lg p-2 text-text-muted transition hover:bg-white/5 hover:text-red-400"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      ) : null}
+                    </div>
+
+                    <input
+                      value={tier.name}
+                      onChange={(e) => updateTier(index, { name: e.target.value })}
+                      placeholder={
+                        tier.billing === "bundle"
+                          ? "8-Week Muscle Builder"
+                          : tier.billing === "every"
+                            ? "24-Week Muscle Builder"
+                            : "Monthly coaching"
+                      }
+                      className="mt-3 w-full border-0 border-b border-white/[0.08] bg-transparent px-0 py-2 text-[14px] font-semibold text-text-primary outline-none placeholder:text-text-muted/45 focus:border-primary/50"
+                    />
+
+                    <div className="mt-3 flex flex-wrap items-baseline gap-x-2.5 gap-y-2">
+                      <div className="flex items-baseline gap-1">
                         <span
-                          className="text-xl font-bold leading-none text-primary"
+                          className="text-lg font-bold text-primary"
                           style={{ fontFamily: "var(--font-display)" }}
                         >
                           $
@@ -1526,16 +1541,19 @@ export function OnboardingSummary({
                           }
                           inputMode="decimal"
                           placeholder={tier.billing === "bundle" ? "499" : "249"}
-                          className="min-w-0 flex-1 bg-transparent text-2xl font-bold leading-none tracking-tight text-text-primary outline-none placeholder:text-text-muted/40"
+                          className="w-[5.5rem] bg-transparent text-2xl font-bold leading-none tracking-tight text-text-primary outline-none placeholder:text-text-muted/35"
                           style={{ fontFamily: "var(--font-display)" }}
                         />
-                        <span className="shrink-0 text-sm font-medium text-text-muted">
-                          {priceSuffix}
-                        </span>
+                        {priceSuffix ? (
+                          <span className="text-[13px] font-medium text-text-muted">
+                            {priceSuffix}
+                          </span>
+                        ) : null}
                       </div>
+
                       {tier.billing === "every" ? (
-                        <div className="flex items-center gap-2">
-                          <span className="text-[12.5px] text-text-muted">Every</span>
+                        <div className="flex items-center gap-1.5 text-[13px] text-text-muted">
+                          <span>every</span>
                           <input
                             value={tier.intervalMonths}
                             onChange={(e) =>
@@ -1545,13 +1563,16 @@ export function OnboardingSummary({
                             }
                             inputMode="numeric"
                             placeholder="3"
-                            className="w-16 rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-[13px] font-semibold text-text-primary outline-none placeholder:text-text-muted/50 focus:border-primary/40"
+                            aria-label="Billing interval in months"
+                            className="w-10 rounded-md border border-white/10 bg-black/25 px-1.5 py-1 text-center text-[13px] font-semibold text-text-primary outline-none focus:border-primary/40"
                           />
-                          <span className="text-[12.5px] text-text-muted">months</span>
+                          <span>months</span>
                         </div>
                       ) : null}
+
                       {tier.billing === "bundle" ? (
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-1.5 text-[13px] text-text-muted">
+                          <span>·</span>
                           <input
                             value={tier.durationWeeks}
                             onChange={(e) =>
@@ -1561,93 +1582,37 @@ export function OnboardingSummary({
                             }
                             inputMode="numeric"
                             placeholder="8"
-                            className="w-20 rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-[13px] font-semibold text-text-primary outline-none placeholder:text-text-muted/50 focus:border-primary/40"
+                            aria-label="Program length in weeks"
+                            className="w-10 rounded-md border border-white/10 bg-black/25 px-1.5 py-1 text-center text-[13px] font-semibold text-text-primary outline-none focus:border-primary/40"
                           />
-                          <span className="text-[12.5px] text-text-muted">
-                            weeks (optional)
-                          </span>
+                          <span>weeks</span>
                         </div>
                       ) : null}
                     </div>
-                    {tiers.length > 1 ? (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setTiers((prev) => prev.filter((_, i) => i !== index))
-                        }
-                        aria-label="Remove plan"
-                        className="mt-1 rounded-lg p-2 text-text-muted transition hover:bg-white/5 hover:text-red-400"
-                      >
-                        <Trash2 size={16} />
-                      </button>
-                    ) : null}
                   </div>
-                </div>
                 );
               })}
               {tiers.length < 5 ? (
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setTiers((prev) => [
-                        ...prev,
-                        {
-                          id: nextTierId(prev.map((t) => t.id), "plan"),
-                          name: "",
-                          dollars: "",
-                          billing: "monthly",
-                          intervalMonths: "3",
-                          durationWeeks: "",
-                        },
-                      ])
-                    }
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-dashed border-primary/35 px-3 py-2 text-[12.5px] font-semibold text-primary transition hover:bg-primary/8"
-                  >
-                    <Plus size={14} />
-                    Add monthly
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setTiers((prev) => [
-                        ...prev,
-                        {
-                          id: nextTierId(prev.map((t) => t.id), "every"),
-                          name: "",
-                          dollars: "",
-                          billing: "every",
-                          intervalMonths: "3",
-                          durationWeeks: "",
-                        },
-                      ])
-                    }
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-dashed border-primary/35 px-3 py-2 text-[12.5px] font-semibold text-primary transition hover:bg-primary/8"
-                  >
-                    <Plus size={14} />
-                    Add every N months
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setTiers((prev) => [
-                        ...prev,
-                        {
-                          id: nextTierId(prev.map((t) => t.id), "bundle"),
-                          name: "",
-                          dollars: "",
-                          billing: "bundle",
-                          intervalMonths: "3",
-                          durationWeeks: "8",
-                        },
-                      ])
-                    }
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-dashed border-primary/35 px-3 py-2 text-[12.5px] font-semibold text-primary transition hover:bg-primary/8"
-                  >
-                    <Plus size={14} />
-                    Add one-time
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setTiers((prev) => [
+                      ...prev,
+                      {
+                        id: nextTierId(prev.map((t) => t.id), "plan"),
+                        name: "",
+                        dollars: "",
+                        billing: "monthly",
+                        intervalMonths: "3",
+                        durationWeeks: "",
+                      },
+                    ])
+                  }
+                  className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-primary transition hover:text-primary-bright"
+                >
+                  <Plus size={15} />
+                  Add plan
+                </button>
               ) : null}
             </div>
           </Field>

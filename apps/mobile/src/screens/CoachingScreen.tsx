@@ -229,6 +229,9 @@ export function CoachingScreen({
         <CoachingIntakeCard
           clientId={me?.client?.id}
           coachName={coachName}
+          coachPhotoUrl={me?.coach?.photo_url}
+          coachHandle={me?.coach?.handle}
+          coachId={me?.coach?.id}
           completed={false}
           onSubmit={onSubmitIntake}
           onLoadIntake={loadSavedIntake}
@@ -377,6 +380,9 @@ export function CoachingScreen({
             <CoachingIntakeCard
               clientId={me.client?.id}
               coachName={coachName}
+              coachPhotoUrl={me.coach?.photo_url}
+              coachHandle={me.coach?.handle}
+              coachId={me.coach?.id}
               completed={Boolean(me.client?.intake_completed_at)}
               onSubmit={onSubmitIntake}
               onLoadIntake={loadSavedIntake}
@@ -390,6 +396,9 @@ export function CoachingScreen({
             <PlanDeliveryCard
               clientId={me.client?.id}
               coachName={coachName}
+              coachPhotoUrl={me.coach?.photo_url}
+              coachHandle={me.coach?.handle}
+              coachId={me.coach?.id}
               onDownload={downloadNutritionPlan}
               onLoadIntake={loadSavedIntake}
               onRefresh={refreshAll}
@@ -552,6 +561,9 @@ function ProgramHeadline({
 function PlanDeliveryCard({
   clientId,
   coachName,
+  coachPhotoUrl,
+  coachHandle,
+  coachId,
   onDownload,
   onLoadIntake,
   onRefresh,
@@ -563,6 +575,9 @@ function PlanDeliveryCard({
 }: {
   clientId?: string | null;
   coachName: string;
+  coachPhotoUrl?: string | null;
+  coachHandle?: string | null;
+  coachId?: string | null;
   onDownload: () => void;
   onLoadIntake: () => Promise<CoachingIntakeSubmission | null>;
   onRefresh: () => void;
@@ -623,6 +638,9 @@ function PlanDeliveryCard({
           <CoachingIntakeCard
             clientId={clientId}
             coachName={coachName}
+            coachPhotoUrl={coachPhotoUrl}
+            coachHandle={coachHandle}
+            coachId={coachId}
             completed
             onSubmit={onSubmitIntake}
             onLoadIntake={onLoadIntake}
@@ -662,6 +680,9 @@ function PlanDeliveryCard({
           <CoachingIntakeCard
             clientId={clientId}
             coachName={coachName}
+            coachPhotoUrl={coachPhotoUrl}
+            coachHandle={coachHandle}
+            coachId={coachId}
             completed
             onSubmit={onSubmitIntake}
             onLoadIntake={onLoadIntake}

@@ -5,15 +5,21 @@ import type {
   WorkoutPlan,
 } from "../types";
 
-function parseSets(value?: string | null): number {
-  if (!value) return 3;
+function parseSets(value?: string | number | null): number {
+  if (value == null || value === "") return 3;
+  if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+    return Math.min(Math.round(value), 10);
+  }
   const match = String(value).match(/\d+/);
   const n = match ? parseInt(match[0], 10) : 3;
   return Number.isFinite(n) && n > 0 ? Math.min(n, 10) : 3;
 }
 
-function parseReps(value?: string | null): number {
-  if (!value) return 10;
+function parseReps(value?: string | number | null): number {
+  if (value == null || value === "") return 10;
+  if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+    return Math.round(value);
+  }
   const match = String(value).match(/\d+/);
   const n = match ? parseInt(match[0], 10) : 10;
   return Number.isFinite(n) && n > 0 ? n : 10;
@@ -164,6 +170,32 @@ function normalizeWorkoutName(value?: string | null): string {
   return (value ?? "").trim().toLowerCase();
 }
 
+function coerceMetaInt(value: unknown): number | undefined {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return Math.trunc(value);
+  }
+  if (typeof value === "string" && value.trim()) {
+    const n = Number(value.trim());
+    if (Number.isFinite(n)) return Math.trunc(n);
+  }
+  return undefined;
+}
+
+/** True when a finished session title matches a plan day name (allows brand prefixes). */
+export function coachingWorkoutNamesMatch(
+  planName: string | null | undefined,
+  sessionTitle: string | null | undefined,
+): boolean {
+  const plan = normalizeWorkoutName(planName);
+  const title = normalizeWorkoutName(sessionTitle);
+  if (!plan || !title) return false;
+  if (plan === title) return true;
+  // Active sessions title-case and may prefix the program ("Fitfo Upper A").
+  if (title.endsWith(plan) || plan.endsWith(title)) return true;
+  if (plan.length >= 4 && title.includes(plan)) return true;
+  return false;
+}
+
 /**
  * Match a finished workout's title back to a plan day in the given week so a
  * completion made outside the plan's own "Start" button can still be recorded
@@ -184,7 +216,7 @@ export function findCoachingPlanDayByName(
   for (let i = 0; i < workouts.length; i += 1) {
     const workout = workouts[i];
     if ((workout.exercises?.length ?? 0) === 0) continue;
-    if (normalizeWorkoutName(workout.name) !== target) continue;
+    if (!coachingWorkoutNamesMatch(workout.name, title)) continue;
     return {
       week,
       day: workout.day ?? i + 1,
@@ -243,25 +275,37 @@ export function hasTrainableCoachingProgram(
   return countGeneratedWeeks(program.weeks) > 0;
 }
 
-export function parseCoachingSessionNotes(notes?: string | null): {
+export function parseCoachingSessionNotes(
+  notes?: string | Record<string, unknown> | null,
+): {
   week?: number;
   day?: number;
   name?: string;
   program_id?: string;
 } {
-  if (!notes?.trim()) return {};
+  if (notes == null) return {};
+
+  const fromObject = (parsed: Record<string, unknown>) => ({
+    week: coerceMetaInt(parsed.week),
+    day: coerceMetaInt(parsed.day),
+    name: typeof parsed.name === "string" ? parsed.name : undefined,
+    program_id:
+      typeof parsed.program_id === "string" ? parsed.program_id : undefined,
+  });
+
+  if (typeof notes === "object" && !Array.isArray(notes)) {
+    return fromObject(notes);
+  }
+
+  const text = String(notes).trim();
+  if (!text) return {};
   try {
-    if (notes.trim().startsWith("{")) {
-      const parsed = JSON.parse(notes) as Record<string, unknown>;
-      return {
-        week: typeof parsed.week === "number" ? parsed.week : undefined,
-        day: typeof parsed.day === "number" ? parsed.day : undefined,
-        name: typeof parsed.name === "string" ? parsed.name : undefined,
-        program_id: typeof parsed.program_id === "string" ? parsed.program_id : undefined,
-      };
+    if (text.startsWith("{")) {
+      const parsed = JSON.parse(text) as Record<string, unknown>;
+      return fromObject(parsed);
     }
   } catch {
     // Plain-text legacy notes.
   }
-  return { name: notes };
+  return { name: text };
 }

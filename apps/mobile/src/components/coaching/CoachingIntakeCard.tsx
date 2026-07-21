@@ -21,7 +21,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { Text } from "../LocalizedText";
 import type { CoachingIntakeSubmission, UserOnboarding } from "../../types";
 import { resolveCommunityAvatarSource } from "../../lib/communityFacepile";
-import { resolveDuoAvatarUrls } from "../../lib/creatorWorkouts";
+import { resolveCreatorAvatarOrNull, resolveDuoAvatarUrls } from "../../lib/creatorWorkouts";
 import { F } from "../../lib/fonts";
 import {
   EMPTY_INTAKE_PREFILL,
@@ -39,10 +39,12 @@ import { hapticLightTap } from "../../lib/haptics";
 import { getStoredMeasurementUnit, storeMeasurementUnit } from "../../lib/measurementUnitStorage";
 import {
   cmToInches,
+  feetInchesToTotalInches,
   formatMetricNumber,
   inchesToCm,
   kgToLbs,
   lbsToKg,
+  totalInchesToFeetInches,
   type MeasurementUnitSystem,
   weightUnitForSystem,
 } from "../../lib/measurementUnits";
@@ -103,6 +105,25 @@ function toCanonicalBodyStats(
     weight_lbs: validW ? wRaw : undefined,
   };
 }
+
+function imperialHeightParts(heightInches: string): { feet: string; inches: string } {
+  const trimmed = heightInches.trim();
+  if (!trimmed) return { feet: "", inches: "" };
+  const n = Number(trimmed);
+  if (!Number.isFinite(n) || n <= 0) return { feet: "", inches: "" };
+  const { feet, inches } = totalInchesToFeetInches(n);
+  return { feet: String(feet), inches: String(inches) };
+}
+
+function formatHeightReview(height: string, unit: MeasurementUnitSystem): string {
+  const trimmed = height.trim();
+  if (!trimmed) return "";
+  if (unit === "metric") return `${trimmed} cm`;
+  const n = Number(trimmed);
+  if (!Number.isFinite(n) || n <= 0) return `${trimmed} in`;
+  const { feet, inches } = totalInchesToFeetInches(n);
+  return `${feet}'${inches}"`;
+}
 import {
   ProgressPhotoSlots,
   allProgressPhotosFilled,
@@ -113,7 +134,7 @@ import {
 
 type Choice = { label: string; value: string };
 
-// "Limited time" is intentionally not a goal — session length already tells us
+// "Limited time" is intentionally not a goal - session length already tells us
 // that. Goals describe what the client is training FOR.
 const GOALS: Choice[] = [
   { label: "Build muscle", value: "build_muscle" },
@@ -164,8 +185,8 @@ const SPLIT_CHANGE_PREFERENCE: Choice[] = [
 ];
 
 const CONSECUTIVE_DAYS_OK: Choice[] = [
-  { label: "Yes — back-to-back is fine", value: "yes" },
-  { label: "No — prefer rest between", value: "no" },
+  { label: "Yes, back-to-back is fine", value: "yes" },
+  { label: "No, prefer rest between", value: "no" },
 ];
 
 const SHORT_DAY_MINUTES: Choice[] = [
@@ -324,7 +345,7 @@ const SEX: Choice[] = [
   { label: "Female", value: "female" },
 ];
 
-// ── "The Fuel" — nutrition intake ───────────────────────────────────────────
+// ── "The Fuel" - nutrition intake ───────────────────────────────────────────
 const ALLERGIES: Choice[] = [
   { label: "Peanuts", value: "peanuts" },
   { label: "Tree nuts", value: "tree_nuts" },
@@ -414,13 +435,13 @@ const BARS: Record<string, Record<string, number>> = {
 
 const DAYS_NOTE = [
   "Tap at least 2 days to build around",
-  "One is a start — add another",
+  "One is a start. Add another",
   "Two hard full-body days",
   "The consistency sweet spot",
   "Ideal for most goals",
   "Serious volume",
-  "Big commitment — recovery matters",
-  "Every day — recovery gets programmed in",
+  "Big commitment. Recovery matters",
+  "Every day. Recovery gets programmed in",
 ];
 
 type ScreenKind =
@@ -479,7 +500,7 @@ function buildScreens(coachFirst: string): Screen[] {
       big: true,
       multiSelect: true,
       title: "What are you training for?",
-      sub: "Pick up to two — the first is your main goal.",
+      sub: "Pick up to two. The first is your main goal.",
       choices: GOALS,
     },
     {
@@ -505,7 +526,7 @@ function buildScreens(coachFirst: string): Screen[] {
       field: "recentConsistency",
       optional: true,
       title: "How often have you trained lately?",
-      sub: "Anywhere counts — be honest, it only helps.",
+      sub: "Anywhere counts. Be honest, it only helps.",
       choices: RECENT_CONSISTENCY,
     },
     {
@@ -522,7 +543,7 @@ function buildScreens(coachFirst: string): Screen[] {
       kind: "scheduleConstraints",
       optional: true,
       title: "Any schedule constraints?",
-      sub: "Optional — skip if every day looks the same.",
+      sub: "Optional. Skip if every day looks the same.",
     },
     { id: "sessionLength", kind: "choice", field: "sessionLength", title: "How long is a typical session?", choices: SESSION_LENGTH },
     {
@@ -538,11 +559,11 @@ function buildScreens(coachFirst: string): Screen[] {
       kind: "multi",
       field: "currentSplits",
       title: "What split are you on?",
-      sub: "Pick all that apply — e.g. Arnold + Upper/Lower",
+      sub: "Pick all that apply, e.g. Arnold + Upper/Lower",
       choices: TRAINING_SPLIT,
       max: 3,
       custom: "customSplitNotes",
-      customPlaceholder: "Describe it — e.g. Mon chest, Tue back, Wed legs…",
+      customPlaceholder: "Describe it, e.g. Mon chest, Tue back, Wed legs…",
       when: (f) => Boolean(f.splitChangePreference && f.splitChangePreference !== "no_current_split"),
     },
     {
@@ -554,7 +575,7 @@ function buildScreens(coachFirst: string): Screen[] {
       hero: {
         value: "full_commercial_gym",
         title: "Full commercial gym",
-        sub: "Racks, machines, cables — the lot. Most lifters pick this.",
+        sub: "Racks, machines, cables, the lot. Most lifters pick this.",
       },
       heroAlt: "or build your own setup",
     },
@@ -564,7 +585,7 @@ function buildScreens(coachFirst: string): Screen[] {
       field: "preferredExercises",
       optional: true,
       title: "Exercises you like?",
-      sub: "Optional — we'll try to include these when they fit.",
+      sub: "Optional. We'll try to include these when they fit.",
       placeholder: "e.g. Incline dumbbell press",
     },
     {
@@ -573,7 +594,7 @@ function buildScreens(coachFirst: string): Screen[] {
       field: "dislikedExercises",
       optional: true,
       title: "Exercises you dislike?",
-      sub: "Optional — we'll avoid these when a good substitute exists.",
+      sub: "Optional. We'll avoid these when a good substitute exists.",
       placeholder: "e.g. Barbell upright row",
     },
     {
@@ -582,9 +603,9 @@ function buildScreens(coachFirst: string): Screen[] {
       field: "exercisesToAvoid",
       optional: true,
       title: "Exercises that must never be included?",
-      sub: "Hard exclusions — we'll program a substitute in the same pattern.",
+      sub: "Hard exclusions. We'll program a substitute in the same pattern.",
       choices: avoidNoNone,
-      hero: { value: "none", title: "Nothing — program anything", sub: "Full menu. Your coach picks what fits your goal." },
+      hero: { value: "none", title: "Nothing. Program anything", sub: "Full menu. Your coach picks what fits your goal." },
       heroAlt: "or flag specific lifts",
     },
     {
@@ -592,7 +613,7 @@ function buildScreens(coachFirst: string): Screen[] {
       kind: "pain",
       title: "Anything hurt right now?",
       choices: painNoNone,
-      hero: { value: "none", title: "Nothing hurts", sub: "Feeling good — no joints to work around." },
+      hero: { value: "none", title: "Nothing hurts", sub: "Feeling good. No joints to work around." },
       heroAlt: "or tap what's bothering you",
     },
     {
@@ -600,7 +621,7 @@ function buildScreens(coachFirst: string): Screen[] {
       kind: "painDetails",
       optional: true,
       title: "Tell us more about the pain",
-      sub: "Triggers, severity, and trend for each area. No diagnosis — just programming context.",
+      sub: "Triggers, severity, and trend for each area. No diagnosis, just programming context.",
       when: (f) => f.painFlags.some((p) => p && p !== "none"),
     },
     { id: "recovery", kind: "duo", title: "How's recovery treating you?" },
@@ -612,7 +633,7 @@ function buildScreens(coachFirst: string): Screen[] {
       optional: true,
       max: 3,
       title: "Weak points to bring up?",
-      sub: "Pick up to 3 — they get extra sets.",
+      sub: "Pick up to 3. They get extra sets.",
       choices: WEAK_POINTS,
     },
     {
@@ -620,16 +641,16 @@ function buildScreens(coachFirst: string): Screen[] {
       kind: "recentSets",
       optional: true,
       title: "Recent working sets?",
-      sub: "Optional — up to five lifts you've been hitting lately (2 working sets).",
+      sub: "Optional. Up to five lifts you've been hitting lately (2 working sets).",
     },
     { id: "cardioPreference", kind: "choice", field: "cardioPreference", title: "How should cardio be handled?", choices: CARDIO_PREFERENCE },
     {
       id: "fuel",
       kind: "section",
       secNum: "02",
-      secEyebrow: "PART TWO — THE FUEL",
+      secEyebrow: "PART TWO: THE FUEL",
       secTitle: "Training's set. Now what's on your plate.",
-      secSub: "Five quick ones so your nutrition targets fit your body — not the average person's.",
+      secSub: "Five quick ones so your nutrition targets fit your body, not the average person's.",
     },
     {
       id: "allergies",
@@ -640,7 +661,7 @@ function buildScreens(coachFirst: string): Screen[] {
       hero: { value: "none", title: "No allergies", sub: "Nothing on the menu is off-limits for safety." },
       heroAlt: "or tap what applies",
       custom: "allergyNotes",
-      customPlaceholder: "Name it — e.g. kiwi, mustard",
+      customPlaceholder: "Name it, e.g. kiwi, mustard",
     },
     {
       id: "dietaryRestrictions",
@@ -648,10 +669,10 @@ function buildScreens(coachFirst: string): Screen[] {
       field: "dietaryRestrictions",
       title: "Any dietary restrictions?",
       choices: DIETS,
-      hero: { value: "none", title: "I eat everything", sub: "No rules — your coach has the full menu to work with." },
+      hero: { value: "none", title: "I eat everything", sub: "No rules. Your coach has the full menu to work with." },
       heroAlt: "or tap how you eat",
       custom: "dietNotes",
-      customPlaceholder: "Name it — e.g. no pork, dairy-light",
+      customPlaceholder: "Name it, e.g. no pork, dairy-light",
     },
     {
       id: "foodsAvoid",
@@ -659,7 +680,7 @@ function buildScreens(coachFirst: string): Screen[] {
       field: "foodsAvoid",
       optional: true,
       title: "Foods you can't or won't eat?",
-      sub: "Beyond allergies — anything your meal plan should never include.",
+      sub: "Beyond allergies. Anything your meal plan should never include.",
       placeholder: "e.g. mushrooms, seafood, anything spicy.",
       prompts: ["Mushrooms", "Seafood", "Spicy food", "Red meat", "Cilantro"],
     },
@@ -668,12 +689,12 @@ function buildScreens(coachFirst: string): Screen[] {
       kind: "multi",
       field: "medicalConditions",
       title: "Any health conditions that affect nutrition?",
-      sub: "Only your coach sees this — it shapes what's safe to program.",
+      sub: "Only your coach sees this. It shapes what's safe to program.",
       choices: MEDICAL,
       hero: { value: "none", title: "Nothing to flag", sub: "No conditions your coach needs to plan around." },
       heroAlt: "or tap what applies",
       custom: "medicalNotes",
-      customPlaceholder: "Name it — anything else health-related",
+      customPlaceholder: "Name it, anything else health-related",
     },
     {
       id: "supplements",
@@ -681,17 +702,17 @@ function buildScreens(coachFirst: string): Screen[] {
       field: "supplements",
       title: "What's in the supplement cabinet?",
       choices: SUPPS,
-      hero: { value: "none", title: "Nothing right now", sub: "All food — your coach will say if anything's worth adding." },
+      hero: { value: "none", title: "Nothing right now", sub: "All food. Your coach will say if anything's worth adding." },
       heroAlt: "or tap what you take",
       custom: "supplementNotes",
-      customPlaceholder: "Name it — e.g. ashwagandha, ZMA",
+      customPlaceholder: "Name it, e.g. ashwagandha, ZMA",
     },
     {
       id: "home",
       kind: "section",
       secNum: "03",
       secEyebrow: "HOME STRETCH",
-      secTitle: "Almost done — notes, then optional photos.",
+      secTitle: "Almost done. Notes, then optional photos.",
       secSub: `Anything the questions missed, then starting-point photos if you want ${coachFirst} to see where you are.`,
     },
     {
@@ -708,7 +729,7 @@ function buildScreens(coachFirst: string): Screen[] {
       kind: "photos",
       optional: true,
       title: "Starting-point photos",
-      sub: "Optional — front, side, and back help your coach assess where you're starting. You can cover your face.",
+      sub: "Optional. Front, side, and back help your coach assess where you're starting. You can cover your face.",
     },
     { id: "review", kind: "review", title: "Look right?", sub: "Tap any answer to change it." },
     { id: "done", kind: "done" },
@@ -957,11 +978,17 @@ function PulseRing({ color, delay, size }: { color: string; delay: number; size:
 
 function WelcomeCoachFaces({
   coachName,
+  coachPhotoUrl,
+  coachHandle,
+  coachId,
   isDuo,
   styles,
   theme,
 }: {
   coachName: string;
+  coachPhotoUrl?: string | null;
+  coachHandle?: string | null;
+  coachId?: string | null;
   isDuo: boolean;
   styles: ReturnType<typeof createStyles>;
   theme: ReturnType<typeof getTheme>;
@@ -970,8 +997,8 @@ function WelcomeCoachFaces({
     ? resolveDuoAvatarUrls({
         apiUrls: null,
         communityName: coachName,
-        avatarUrl: null,
-        handle: null,
+        avatarUrl: coachPhotoUrl ?? null,
+        handle: coachHandle ?? null,
       })
     : null;
 
@@ -997,17 +1024,35 @@ function WelcomeCoachFaces({
             </View>
           );
         })}
-        <View style={styles.coachBadge}>
+        <View style={styles.coachBadge} pointerEvents="none">
           <Ionicons color={theme.colors.background} name="checkmark" size={12} />
         </View>
       </View>
     );
   }
 
+  const avatarSource = resolveCreatorAvatarOrNull({
+    handle: coachHandle,
+    id: coachId,
+    avatarUrl: coachPhotoUrl,
+    preferRemote: true,
+  });
+
   return (
-    <View style={styles.coachAvatar}>
-      <Ionicons color={theme.colors.background} name="person" size={40} />
-      <View style={styles.coachBadge}>
+    <View style={styles.coachAvatarWrap}>
+      <View style={styles.coachAvatar}>
+        {avatarSource ? (
+          <Image
+            source={avatarSource}
+            style={styles.coachAvatarImage}
+            contentFit="cover"
+            transition={0}
+          />
+        ) : (
+          <Ionicons color={theme.colors.background} name="person" size={40} />
+        )}
+      </View>
+      <View style={styles.coachBadge} pointerEvents="none">
         <Ionicons color={theme.colors.background} name="checkmark" size={12} />
       </View>
     </View>
@@ -1017,6 +1062,9 @@ function WelcomeCoachFaces({
 interface CoachingIntakeCardProps {
   clientId?: string | null;
   coachName: string;
+  coachPhotoUrl?: string | null;
+  coachHandle?: string | null;
+  coachId?: string | null;
   completed: boolean;
   onSubmit: (submission: CoachingIntakeSubmission) => Promise<void>;
   onLoadIntake?: () => Promise<CoachingIntakeSubmission | null>;
@@ -1027,7 +1075,7 @@ interface CoachingIntakeCardProps {
   themeMode?: ThemeMode;
   /** When set, copy targets clients updating an existing plan rather than first-time intake. */
   variant?: "default" | "plan-update";
-  /** Welcome screen only — leave intake and open the Workouts hub. */
+  /** Welcome screen only - leave intake and open the Workouts hub. */
   onGoToHub?: () => void;
 }
 
@@ -1038,6 +1086,9 @@ const EMPTY_FORM: IntakeForm = EMPTY_INTAKE_PREFILL;
 export function CoachingIntakeCard({
   clientId = null,
   coachName,
+  coachPhotoUrl = null,
+  coachHandle = null,
+  coachId = null,
   completed,
   onSubmit,
   onLoadIntake,
@@ -1069,6 +1120,9 @@ export function CoachingIntakeCard({
   const [isLoadingIntake, setIsLoadingIntake] = useState(false);
   /** Height/weight form fields follow this unit; submit always converts to in/lb. */
   const [statsUnit, setStatsUnit] = useState<MeasurementUnitSystem>("imperial");
+  /** Imperial-only UI drafts - form.height stays total inches for submit. */
+  const [heightFeetDraft, setHeightFeetDraft] = useState("");
+  const [heightInchesDraft, setHeightInchesDraft] = useState("");
   const didForcePrefillRef = useRef(false);
   const autoAdvanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -1196,6 +1250,23 @@ export function CoachingIntakeCard({
     setStatsUnit(next);
     void storeMeasurementUnit(next);
   };
+
+  // Keep ft/in drafts in sync with form.height when it changes externally
+  // (prefill / unit toggle). Don't clobber mid-typing when drafts already match.
+  useEffect(() => {
+    if (statsUnit !== "imperial") return;
+    const feet = Number.parseInt(heightFeetDraft || "0", 10) || 0;
+    const inches = Number.parseInt(heightInchesDraft || "0", 10) || 0;
+    const draftTotal =
+      !heightFeetDraft.trim() && !heightInchesDraft.trim()
+        ? ""
+        : String(feetInchesToTotalInches(feet, inches));
+    if (draftTotal === form.height.trim()) return;
+    const parts = imperialHeightParts(form.height);
+    setHeightFeetDraft(parts.feet);
+    setHeightInchesDraft(parts.inches);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only react to external height/unit
+  }, [form.height, statsUnit]);
 
   useEffect(() => {
     if (!forceOpen || completed || didForcePrefillRef.current) {
@@ -1677,7 +1748,7 @@ export function CoachingIntakeCard({
               <TextInput
                 multiline
                 onChangeText={(t) => setField("customSplitNotes", t)}
-                placeholder="Describe it — e.g. Mon chest, Tue back, Wed legs…"
+                placeholder="Describe it, e.g. Mon chest, Tue back, Wed legs…"
                 placeholderTextColor={theme.colors.textMuted}
                 style={[styles.textArea, styles.textAreaShort]}
                 textAlignVertical="top"
@@ -1751,7 +1822,7 @@ export function CoachingIntakeCard({
               })}
             </View>
             <View style={styles.daysCount}>
-              <Text style={styles.daysNum}>{n === 0 ? "—" : String(n)}</Text>
+              <Text style={styles.daysNum}>{n === 0 ? "-" : String(n)}</Text>
               <View style={styles.daysCopy}>
                 <Text style={styles.daysUnit}>days a week</Text>
                 <Text style={styles.daysNote}>{DAYS_NOTE[n]}</Text>
@@ -1795,10 +1866,32 @@ export function CoachingIntakeCard({
       }
       case "stats": {
         const metric = statsUnit === "metric";
-        const heightLabel = metric ? "Height (cm)" : "Height (in)";
         const weightLabel = metric ? "Weight (kg)" : "Weight (lb)";
-        const heightPh = metric ? "178" : "70";
         const weightPh = metric ? "84" : "185";
+
+        const setImperialHeight = (feetRaw: string, inchesRaw: string) => {
+          const feetDigits = feetRaw.replace(/[^0-9]/g, "").slice(0, 1);
+          const inchesDigits = inchesRaw.replace(/[^0-9]/g, "").slice(0, 2);
+          setHeightFeetDraft(feetDigits);
+          setHeightInchesDraft(inchesDigits);
+          if (!feetDigits && !inchesDigits) {
+            setField("height", "");
+            return;
+          }
+          let feet = Number.parseInt(feetDigits || "0", 10);
+          let inches = Number.parseInt(inchesDigits || "0", 10);
+          if (!Number.isFinite(feet)) feet = 0;
+          if (!Number.isFinite(inches)) inches = 0;
+          // Normalize only once both digits are in (so typing "10" works).
+          if (inchesDigits.length >= 2 && inches > 11) {
+            feet += Math.floor(inches / 12);
+            inches %= 12;
+            setHeightFeetDraft(String(feet));
+            setHeightInchesDraft(String(inches));
+          }
+          setField("height", String(feetInchesToTotalInches(feet, inches)));
+        };
+
         return (
           <View style={styles.statsWrap}>
             <View style={styles.statRow}>
@@ -1822,9 +1915,47 @@ export function CoachingIntakeCard({
                 )}
               </View>
             </View>
+            {metric ? (
+              <View style={styles.statRow}>
+                <Text style={styles.statLabel}>Height (cm)</Text>
+                <TextInput
+                  keyboardType="numeric"
+                  onChangeText={(t) => setField("height", t.replace(/[^0-9.]/g, ""))}
+                  placeholder="178"
+                  placeholderTextColor={theme.colors.textMuted}
+                  style={styles.statInput}
+                  value={form.height}
+                />
+              </View>
+            ) : (
+              <View style={styles.statRow}>
+                <Text style={styles.statLabel}>Height</Text>
+                <View style={styles.heightFtInRow}>
+                  <TextInput
+                    accessibilityLabel="Height feet"
+                    keyboardType="number-pad"
+                    onChangeText={(t) => setImperialHeight(t, heightInchesDraft)}
+                    placeholder="5"
+                    placeholderTextColor={theme.colors.textMuted}
+                    style={styles.heightPartInput}
+                    value={heightFeetDraft}
+                  />
+                  <Text style={styles.heightPartSuffix}>ft</Text>
+                  <TextInput
+                    accessibilityLabel="Height inches"
+                    keyboardType="number-pad"
+                    onChangeText={(t) => setImperialHeight(heightFeetDraft, t)}
+                    placeholder="10"
+                    placeholderTextColor={theme.colors.textMuted}
+                    style={styles.heightPartInput}
+                    value={heightInchesDraft}
+                  />
+                  <Text style={styles.heightPartSuffix}>in</Text>
+                </View>
+              </View>
+            )}
             {(
               [
-                { label: heightLabel, key: "height" as const, ph: heightPh },
                 { label: weightLabel, key: "currentWeight" as const, ph: weightPh },
                 { label: "Age", key: "age" as const, ph: "28" },
               ] as const
@@ -2177,10 +2308,9 @@ export function CoachingIntakeCard({
         return bits.join(" · ");
       })
       .join(", ");
-    const heightUnit = statsUnit === "metric" ? "cm" : "in";
     const weightUnit = weightUnitForSystem(statsUnit);
     const stats = [
-      form.height && `${form.height} ${heightUnit}`,
+      formatHeightReview(form.height, statsUnit),
       form.currentWeight && `${form.currentWeight} ${weightUnit}`,
       form.age && `${form.age} yr`,
       form.sex && (form.sex === "male" ? "M" : "F"),
@@ -2403,6 +2533,9 @@ export function CoachingIntakeCard({
           ) : null}
           <WelcomeCoachFaces
             coachName={coachFirst}
+            coachPhotoUrl={coachPhotoUrl}
+            coachHandle={coachHandle}
+            coachId={coachId}
             isDuo={coachCopy.isDuo}
             styles={styles}
             theme={theme}
@@ -2505,7 +2638,7 @@ export function CoachingIntakeCard({
             accessibilityRole="button"
             onPress={() => {
               // idx 0 is welcome; question 1 is idx 1. Always step back through
-              // screens first — close() is a no-op in blocking mode anyway.
+              // screens first - close() is a no-op in blocking mode anyway.
               if (idx > 0) {
                 go(-1);
                 return;
@@ -2861,6 +2994,25 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     },
     statLabel: { flex: 1, fontFamily: F.bold, fontSize: 12, letterSpacing: 0.6, textTransform: "uppercase", color: c.textMuted },
     statInput: { minWidth: 90, textAlign: "right", color: c.textPrimary, fontFamily: F.black, fontSize: 22 },
+    heightFtInRow: {
+      flexDirection: "row",
+      alignItems: "baseline",
+      gap: 6,
+    },
+    heightPartInput: {
+      minWidth: 36,
+      textAlign: "right",
+      color: c.textPrimary,
+      fontFamily: F.black,
+      fontSize: 22,
+      paddingVertical: 0,
+    },
+    heightPartSuffix: {
+      fontFamily: F.medium,
+      fontSize: 13,
+      color: c.textMuted,
+      marginRight: 4,
+    },
     sexRow: { flexDirection: "row", gap: 8 },
     statHint: { fontFamily: F.medium, fontSize: 12, lineHeight: 17, color: c.textMuted, marginTop: 2 },
 
@@ -2906,6 +3058,14 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       borderRadius: 140,
       backgroundColor: hexToRgba(theme.colors.primary, 0.12),
     },
+    coachAvatarWrap: {
+      width: 112,
+      height: 112,
+      alignItems: "center",
+      justifyContent: "center",
+      position: "relative",
+      zIndex: 2,
+    },
     coachAvatar: {
       width: 104,
       height: 104,
@@ -2921,8 +3081,9 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     },
     coachDuoWrap: {
       width: 132,
-      height: 104,
+      height: 112,
       position: "relative",
+      zIndex: 2,
     },
     coachDuoAvatar: {
       position: "absolute",
@@ -2950,8 +3111,8 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     },
     coachBadge: {
       position: "absolute",
-      right: 2,
-      bottom: 2,
+      right: 0,
+      bottom: 0,
       width: 28,
       height: 28,
       borderRadius: 14,
@@ -2960,7 +3121,8 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       borderColor: c.background,
       alignItems: "center",
       justifyContent: "center",
-      zIndex: 3,
+      zIndex: 20,
+      elevation: 8,
     },
     welcomeEyebrow: { fontFamily: F.bold, fontSize: 11, letterSpacing: 2, color: c.primaryBright, marginTop: 22 },
     welcomeTitle: { fontFamily: F.display, fontSize: 34, lineHeight: 38, color: c.textPrimary, marginTop: 8 },

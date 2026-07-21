@@ -200,6 +200,9 @@ class CreateClientRequest(BaseModel):
 class InviteClientRequest(BaseModel):
     email: str = Field(..., min_length=3, max_length=320)
     name: Optional[str] = Field(default=None, max_length=200)
+    # See CreateAccessCodeRequest: explicit pick, else inferred from origin.
+    client_type: Optional[str] = Field(default=None, max_length=32)
+    origin: Optional[str] = Field(default=None, max_length=200)
 
 
 class ClientAccessCodeRequest(BaseModel):
@@ -213,6 +216,10 @@ class CreateAccessCodeRequest(BaseModel):
 
     name: Optional[str] = Field(default=None, max_length=200)
     email: Optional[str] = Field(default=None, max_length=320)
+    # Which product they're joining. Omit to infer from `origin`, which is the
+    # entry point they arrived through (a community page marks them community).
+    client_type: Optional[str] = Field(default=None, max_length=32)
+    origin: Optional[str] = Field(default=None, max_length=200)
 
 
 class ClientSettingsPatch(BaseModel):
@@ -3215,7 +3222,11 @@ def invite_client(
 
     try:
         return coaching_client_migration.invite_client_by_email(
-            str(coach["id"]), email=body.email, name=body.name
+            str(coach["id"]),
+            email=body.email,
+            name=body.name,
+            client_type=body.client_type,
+            origin=body.origin,
         )
     except coaching_client_migration.MigrationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -3236,6 +3247,8 @@ def create_access_code(
             str(coach["id"]),
             name=body.name,
             email=body.email,
+            client_type=body.client_type,
+            origin=body.origin,
         )
     except coaching_client_migration.MigrationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -3664,6 +3677,13 @@ class CreatorBrainBuildRequest(BaseModel):
     tiktok_handle: Optional[str] = Field(default=None, max_length=80)
 
 
+class CreatorBrainSectionRequest(BaseModel):
+    """Coach-authored section content. Empty summary + no points clears it."""
+
+    summary: Optional[str] = Field(default=None, max_length=500)
+    points: Optional[List[str]] = Field(default=None, max_length=12)
+
+
 @router.get("/creator-brain")
 def get_creator_brain(
     background_tasks: BackgroundTasks,
@@ -3713,6 +3733,39 @@ def build_creator_brain(
         background_tasks.add_task(
             coaching_creator_brain.run_build, str(coach["id"]), brain["source_handle"]
         )
+    return {"enabled": True, "brain": brain}
+
+
+@router.put("/creator-brain/sections/{section_key}")
+def save_creator_brain_section(
+    section_key: str,
+    body: CreatorBrainSectionRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Write a section of the brain by hand (e.g. training philosophy).
+
+    Independent of the TikTok build: a coach can author sections without ever
+    connecting an account, and a later rebuild will not overwrite them.
+    """
+    if not coaching_creator_brain.is_enabled_for(coach):
+        raise HTTPException(status_code=403, detail="creator_brain_not_available")
+    try:
+        brain = coaching_creator_brain.save_manual_section(
+            str(coach["id"]),
+            section_key,
+            summary=body.summary,
+            points=body.points,
+        )
+    except coaching_creator_brain.CreatorBrainError as exc:
+        detail = str(exc)
+        raise HTTPException(
+            status_code=404 if detail == "unknown_section" else 400, detail=detail
+        ) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        _LOG.exception("creator brain manual save failed for coach %s", coach.get("id"))
+        raise HTTPException(status_code=503, detail="creator_brain_storage_unavailable") from exc
     return {"enabled": True, "brain": brain}
 
 

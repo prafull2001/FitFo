@@ -40,6 +40,12 @@ interface TodayScreenProps {
     program: CoachingProgram;
     clientId: string;
   }) => void;
+  onPreviewCoachingWorkout?: (args: {
+    workout: import("../../types").CoachingProgramWorkout;
+    weekNumber: number;
+    program: CoachingProgram;
+    lockedUntil?: string | null;
+  }) => void;
   onStartCardio?: (session: CoachingProgramCardioSession, weekNumber: number) => void;
   onOpenPlan: () => void;
   /** Check-in card + coach header route into the Coach tab. */
@@ -110,6 +116,7 @@ export function TodayScreen({
   currentWeek,
   clientId,
   onStartCoachingWorkout,
+  onPreviewCoachingWorkout,
   onStartCardio,
   onOpenPlan,
   onOpenCoach,
@@ -153,6 +160,35 @@ export function TodayScreen({
     if (active) void loadRef.current();
   }, [active]);
 
+  const previewLockedWorkout = useCallback(() => {
+    const focus = dashboard?.today_workout;
+    if (focus?.state !== "locked") {
+      onOpenPlan();
+      return;
+    }
+    const resolved = resolveCoachingWorkoutToStart({
+      program,
+      weekNumber: focus?.week_number ?? currentWeek ?? 1,
+      day: focus?.day ?? null,
+    });
+    if (!resolved || !program || !onPreviewCoachingWorkout) {
+      onOpenPlan();
+      return;
+    }
+    onPreviewCoachingWorkout({
+      workout: resolved.workout,
+      weekNumber: resolved.weekNumber,
+      program,
+      lockedUntil: focus.available_on ?? null,
+    });
+  }, [
+    program,
+    dashboard,
+    currentWeek,
+    onPreviewCoachingWorkout,
+    onOpenPlan,
+  ]);
+
   const startHeroAction = useCallback(() => {
     const focus = dashboard?.today_workout;
     const kind = focus?.kind ?? "workout";
@@ -170,6 +206,10 @@ export function TodayScreen({
         onStartCardio(session, weekNumber);
         return;
       }
+    }
+    if (focus?.state === "locked") {
+      previewLockedWorkout();
+      return;
     }
     if (kind === "recovery" || focus?.state === "rest") {
       if (onOpenNutrition) {
@@ -203,6 +243,7 @@ export function TodayScreen({
     onStartCardio,
     onOpenNutrition,
     onOpenPlan,
+    previewLockedWorkout,
   ]);
 
   const header = dashboard?.header ?? null;
@@ -286,6 +327,7 @@ export function TodayScreen({
         today={today}
         loading={loading && !dashboard}
         onStart={startHeroAction}
+        onPreview={previewLockedWorkout}
         onOpenPlan={onOpenPlan}
         onOpenNutrition={onOpenNutrition}
       />
@@ -392,6 +434,7 @@ function HeroCard({
   today,
   loading,
   onStart,
+  onPreview,
   onOpenPlan,
   onOpenNutrition,
 }: {
@@ -400,6 +443,7 @@ function HeroCard({
   today: ClientDailyDashboard["today_workout"];
   loading: boolean;
   onStart: () => void;
+  onPreview: () => void;
   onOpenPlan: () => void;
   onOpenNutrition?: () => void;
 }) {
@@ -426,36 +470,61 @@ function HeroCard({
 
   const isRest = state === "rest" || kind === "recovery";
   const isDone = state === "completed" && !isCardio;
+  const isLocked = state === "locked";
   const isUnavailable = state === "unavailable" || (!today && !loading);
+
+  const availableLabel = (() => {
+    const raw = today?.available_on;
+    if (!raw) return null;
+    const when = new Date(`${String(raw).slice(0, 10)}T12:00:00`);
+    if (Number.isNaN(when.getTime())) return null;
+    return when.toLocaleDateString(undefined, {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+    });
+  })();
 
   const primaryLabel = isUnavailable
     ? "Open plan"
-    : isCardio
-      ? "Start cardio"
-      : isRest
-        ? onOpenNutrition
-          ? "Log macros"
-          : "View plan"
-        : "Start workout";
+    : isLocked
+      ? "Preview workout"
+      : isCardio
+        ? "Start cardio"
+        : isRest
+          ? onOpenNutrition
+            ? "Log macros"
+            : "View plan"
+          : "Start workout";
 
   const primaryAction = isUnavailable
     ? onOpenPlan
-    : isRest && onOpenNutrition
-      ? onOpenNutrition
-      : isRest
-        ? onOpenPlan
-        : onStart;
+    : isLocked
+      ? onPreview
+      : isRest && onOpenNutrition
+        ? onOpenNutrition
+        : isRest
+          ? onOpenPlan
+          : onStart;
 
   return (
     <LinearGradient
       colors={gradient}
       start={{ x: 0, y: 0 }}
       end={{ x: 1, y: 1 }}
-      style={s.hero}
+      style={[s.hero, isLocked ? s.heroLocked : null]}
     >
       <View style={s.heroGlow} pointerEvents="none" />
       <Text style={s.heroEyebrow}>
-        {isDone ? "Completed today" : isRest ? "Recovery" : "Do this now"}
+        {isDone
+          ? "Completed today"
+          : isLocked
+            ? availableLabel
+              ? `Can't start until ${availableLabel}`
+              : "Not today"
+            : isRest
+              ? "Recovery"
+              : "Do this now"}
       </Text>
       <Text style={s.heroTitle} numberOfLines={1}>
         {loading
@@ -467,23 +536,32 @@ function HeroCard({
       <Text style={s.heroSub} numberOfLines={1}>
         {isUnavailable
           ? "Your coach is preparing your plan"
-          : isRest
-            ? "Recover today — log food and stay active"
-            : subtitle || "Tap to begin"}
+          : isLocked
+            ? availableLabel
+              ? `Scheduled for ${availableLabel}`
+              : "This session unlocks on its scheduled day"
+            : isRest
+              ? "Recover today. Log food and stay active"
+              : subtitle || "Tap to begin"}
       </Text>
       {isDone ? (
         <View style={s.heroDoneRow}>
           <Ionicons name="checkmark-circle" size={20} color="#FFFFFF" />
-          <Text style={s.heroDoneText}>Nice work — see you tomorrow</Text>
+          <Text style={s.heroDoneText}>Nice work. See you tomorrow</Text>
         </View>
       ) : (
         <View style={s.heroActions}>
           <Pressable
             accessibilityRole="button"
             onPress={primaryAction}
-            style={({ pressed }) => [s.heroPrimary, pressed ? s.pressed : null]}
+            style={({ pressed }) => [
+              s.heroPrimary,
+              pressed ? s.pressed : null,
+            ]}
           >
-            <Text style={s.heroPrimaryText}>{primaryLabel}</Text>
+            <Text style={s.heroPrimaryText}>
+              {primaryLabel}
+            </Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
@@ -622,6 +700,9 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       padding: 18,
       overflow: "hidden",
     },
+    heroLocked: {
+      opacity: 0.92,
+    },
     heroGlow: {
       position: "absolute",
       right: -30,
@@ -660,10 +741,16 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       paddingVertical: 13,
       alignItems: "center",
     },
+    heroPrimaryLocked: {
+      backgroundColor: "rgba(255,255,255,0.22)",
+    },
     heroPrimaryText: {
       fontFamily: F.bold,
       fontSize: 15,
       color: theme.mode === "dark" ? "#DD5310" : "#3A48D6",
+    },
+    heroPrimaryTextLocked: {
+      color: "#FFFFFF",
     },
     heroArrow: {
       width: 48,

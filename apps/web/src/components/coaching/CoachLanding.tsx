@@ -26,11 +26,6 @@ const DASHBOARD_SHOTS = [
     label: "Creator Brain",
   },
   {
-    src: "/assets/coaching/coach-dashboard-2.png",
-    alt: "Coach inbox with suggested replies and client context",
-    label: "Inbox",
-  },
-  {
     src: "/assets/coaching/coach-dashboard-3.png",
     alt: "Program editor with workouts, cardio, and nutrition steps",
     label: "Programs",
@@ -75,7 +70,7 @@ function FeatureIcon({ icon }: { icon: (typeof CREATOR_FEATURES)[number]["icon"]
 }
 
 export function CoachLanding() {
-  const heroShot = DASHBOARD_SHOTS[1];
+  const heroShot = DASHBOARD_SHOTS[0];
 
   return (
     <main className="flex flex-1 flex-col">

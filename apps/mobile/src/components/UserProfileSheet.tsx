@@ -20,20 +20,15 @@ import {
   ApiError,
   fetchFriendProfile,
   fetchMemberCompletedWorkout,
-  fetchMemberSavedWorkout,
 } from "../lib/api";
-import { createSavedRoutinePreviewFromRecord } from "../lib/fitfo";
 import { resolvePublicAvatarUrl } from "../lib/avatarUrl";
 import { buildContributionWeeks } from "../lib/stats";
 import { getTheme, type ThemeMode } from "../theme";
 import { WorkoutSummaryScreen } from "../screens/WorkoutSummaryScreen";
-import { SavedWorkoutDetailScreen } from "../screens/SavedWorkoutDetailScreen";
 import type {
   CompletedWorkoutRecord,
   FriendProfileResponse,
-  FriendSavedWorkoutSummary,
   FriendWorkoutSummary,
-  SavedRoutinePreview,
 } from "../types";
 
 const FLAME_COLOR = "#FF6F22";
@@ -123,8 +118,6 @@ export function UserProfileSheet({
   const [viewBusyId, setViewBusyId] = useState<string | null>(null);
   const [viewingCompletedWorkout, setViewingCompletedWorkout] =
     useState<CompletedWorkoutRecord | null>(null);
-  const [viewingSavedRoutine, setViewingSavedRoutine] =
-    useState<SavedRoutinePreview | null>(null);
   const { refresh: refreshFriends } = useFriends(accessToken);
   const { refresh: refreshRequests } = useFriendRequests(accessToken);
 
@@ -170,30 +163,6 @@ export function UserProfileSheet({
     refreshFriends();
     refreshRequests();
   }, [refreshFriends, refreshRequests]);
-
-  const handleViewSaved = useCallback(
-    async (workout: FriendSavedWorkoutSummary) => {
-      if (!profile || !accessToken || viewBusyId) {
-        return;
-      }
-      setViewBusyId(`saved-${workout.id}`);
-      try {
-        const record = await fetchMemberSavedWorkout(accessToken, profile.user_id, workout.id);
-        setViewingSavedRoutine(createSavedRoutinePreviewFromRecord(record));
-      } catch (err) {
-        const message =
-          err instanceof ApiError
-            ? err.message
-            : err instanceof Error
-              ? err.message
-              : "Couldn't open that workout.";
-        Alert.alert("View workout", message);
-      } finally {
-        setViewBusyId(null);
-      }
-    },
-    [accessToken, profile, viewBusyId],
-  );
 
   const handleViewCompleted = useCallback(
     async (workout: FriendWorkoutSummary) => {
@@ -385,80 +354,6 @@ export function UserProfileSheet({
                 </View>
               </View>
 
-              {profile.avg_session_fitfo_score != null ? (
-                <View style={styles.fitfoScoreCard}>
-                  <View style={styles.fitfoScoreCopy}>
-                    <Text style={styles.fitfoScoreLabel}>FitFo Score</Text>
-                    <Text style={styles.fitfoScoreHint}>Avg recent session</Text>
-                  </View>
-                  <Text style={styles.fitfoScoreValue} translate={false}>
-                    {profile.avg_session_fitfo_score}
-                  </Text>
-                </View>
-              ) : null}
-
-              {(profile.saved_workouts?.length ?? 0) > 0 ? (
-                <View style={styles.section}>
-                  <Text style={styles.sectionTitle}>Saved workouts</Text>
-                  <View style={styles.workoutList}>
-                    {profile.saved_workouts!.map((workout, index) => (
-                      <View
-                        key={workout.id}
-                        style={[
-                          styles.workoutRow,
-                          index > 0 ? styles.workoutRowDivider : null,
-                        ]}
-                      >
-                        <View style={styles.workoutIconWrap}>
-                          <Ionicons
-                            color={theme.colors.primary}
-                            name="bookmark-outline"
-                            size={16}
-                          />
-                        </View>
-                        <View style={styles.workoutInfo}>
-                          <Text numberOfLines={1} style={styles.workoutTitle} translate={false}>
-                            {workout.title}
-                          </Text>
-                          <Text numberOfLines={1} style={styles.workoutMeta} translate={false}>
-                            {[
-                              workout.exercise_count
-                                ? `${workout.exercise_count} exercise${
-                                    workout.exercise_count === 1 ? "" : "s"
-                                  }`
-                                : null,
-                              workout.saved_at
-                                ? formatWorkoutDate(workout.saved_at)
-                                : null,
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </Text>
-                        </View>
-                        {!isSelf ? (
-                          <Pressable
-                            accessibilityLabel={`View ${workout.title}`}
-                            accessibilityRole="button"
-                            disabled={viewBusyId != null}
-                            onPress={() => void handleViewSaved(workout)}
-                            style={({ pressed }) => [
-                              styles.viewButton,
-                              pressed || viewBusyId ? styles.pressed : null,
-                            ]}
-                          >
-                            {viewBusyId === `saved-${workout.id}` ? (
-                              <ActivityIndicator color={theme.colors.primary} size="small" />
-                            ) : (
-                              <Text style={styles.viewButtonText}>View</Text>
-                            )}
-                          </Pressable>
-                        ) : null}
-                      </View>
-                    ))}
-                  </View>
-                </View>
-              ) : null}
-
               {profile.total_workouts > 0 ? (
                 <>
                   {contributionGraph ? (
@@ -554,7 +449,7 @@ export function UserProfileSheet({
                     </View>
                   ) : null}
                 </>
-              ) : (profile.saved_workouts?.length ?? 0) === 0 ? (
+              ) : (
                 <View style={styles.emptyWrap}>
                   <View style={styles.emptyIconRing}>
                     <Ionicons
@@ -568,7 +463,7 @@ export function UserProfileSheet({
                     They haven't logged a session. Beat them to it.
                   </Text>
                 </View>
-              ) : null}
+              )}
             </ScrollView>
           ) : null}
         </View>
@@ -590,22 +485,6 @@ export function UserProfileSheet({
             themeMode={themeMode}
             viewOnly
             workout={viewingCompletedWorkout}
-          />
-        ) : null}
-      </FitFoModal>
-
-      <FitFoModal
-        animationType="slide"
-        onRequestClose={() => setViewingSavedRoutine(null)}
-        visible={Boolean(viewingSavedRoutine)}
-      >
-        {viewingSavedRoutine ? (
-          <SavedWorkoutDetailScreen
-            onBack={() => setViewingSavedRoutine(null)}
-            onStart={() => undefined}
-            routine={viewingSavedRoutine}
-            themeMode={themeMode}
-            viewOnly
           />
         ) : null}
       </FitFoModal>
@@ -698,39 +577,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: theme.colors.surfaceMuted,
-    },
-    fitfoScoreCard: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
-      borderRadius: 16,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-      backgroundColor: theme.colors.surface,
-      paddingHorizontal: 14,
-      paddingVertical: 12,
-    },
-    fitfoScoreCopy: {
-      gap: 2,
-    },
-    fitfoScoreLabel: {
-      color: theme.colors.textPrimary,
-      fontSize: 14,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "700",
-    },
-    fitfoScoreHint: {
-      color: theme.colors.textMuted,
-      fontSize: 12,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
-    },
-    fitfoScoreValue: {
-      color: theme.colors.primary,
-      fontSize: 28,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: -0.5,
     },
     scoreCard: {
       flexDirection: "row",

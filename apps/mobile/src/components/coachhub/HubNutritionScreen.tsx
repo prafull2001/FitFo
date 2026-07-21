@@ -257,7 +257,6 @@ export function HubNutritionScreen({
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [suggestedOpen, setSuggestedOpen] = useState(false);
   const [goalsOpen, setGoalsOpen] = useState(false);
   const [loggingOpen, setLoggingOpen] = useState(false);
   const [fabMenuOpen, setFabMenuOpen] = useState(false);
@@ -717,40 +716,27 @@ export function HubNutritionScreen({
 
         {showNutritionTracking && todayPlanMeals.length > 0 ? (
           <View style={s.card}>
-            <Pressable
-              accessibilityLabel={suggestedOpen ? "Hide suggested meals" : "Show suggested meals"}
-              accessibilityRole="button"
-              accessibilityState={{ expanded: suggestedOpen }}
-              onPress={() => setSuggestedOpen((open) => !open)}
-              style={s.suggestedHeader}
-            >
+            <View style={s.suggestedHeader}>
               <Text style={s.sectionTitle}>Suggested</Text>
-              <Ionicons
-                color={c.textMuted}
-                name={suggestedOpen ? "chevron-up" : "chevron-down"}
-                size={18}
-              />
-            </Pressable>
-            {suggestedOpen
-              ? todayPlanMeals.map((meal) => (
-                  <Pressable
-                    accessibilityLabel={`Log ${meal.recipe?.name ?? meal.slot}`}
-                    accessibilityRole="button"
-                    key={meal.meal_id}
-                    onPress={() => openConfirm(buildMealFromPlanSlot(meal))}
-                    style={s.mealCard}
-                  >
-                    <View style={s.mealHead}>
-                      <Text style={s.mealSlot}>{SLOT_LABELS[meal.slot] ?? titleCase(meal.slot)}</Text>
-                      {meal.nutrition?.calories ? (
-                        <Text style={s.mealCals}>{Math.round(num(meal.nutrition.calories))} cal</Text>
-                      ) : null}
-                    </View>
-                    <Text style={s.mealName}>{meal.recipe?.name ?? "—"}</Text>
-                    <Text style={s.mealLogHint}>Tap to log</Text>
-                  </Pressable>
-                ))
-              : null}
+            </View>
+            {todayPlanMeals.map((meal) => (
+              <Pressable
+                accessibilityLabel={`Log ${meal.recipe?.name ?? meal.slot}`}
+                accessibilityRole="button"
+                key={meal.meal_id}
+                onPress={() => openConfirm(buildMealFromPlanSlot(meal))}
+                style={s.mealCard}
+              >
+                <View style={s.mealHead}>
+                  <Text style={s.mealSlot}>{SLOT_LABELS[meal.slot] ?? titleCase(meal.slot)}</Text>
+                  {meal.nutrition?.calories ? (
+                    <Text style={s.mealCals}>{Math.round(num(meal.nutrition.calories))} cal</Text>
+                  ) : null}
+                </View>
+                <Text style={s.mealName}>{meal.recipe?.name ?? "—"}</Text>
+                <Text style={s.mealLogHint}>Tap to log</Text>
+              </Pressable>
+            ))}
           </View>
         ) : null}
       </ScrollView>

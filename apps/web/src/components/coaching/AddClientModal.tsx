@@ -21,10 +21,67 @@ import {
   inviteClientByEmail,
   searchFitfoProfiles,
   type ClientAccessCodeResult,
+  type CoachingClientType,
   type ProfileSearchResult,
 } from "@/lib/coachingApi";
 
 type Method = "hub" | "code" | "search" | "email";
+
+const CLIENT_TYPES: { value: CoachingClientType; label: string; blurb: string }[] = [
+  { value: "one_on_one", label: "1:1 Coaching", blurb: "Private programming and check-ins" },
+  { value: "community", label: "Coaching Community", blurb: "Group access, no 1:1 slot" },
+];
+
+/**
+ * Which product this code admits someone to.
+ *
+ * Only needed for codes a coach mints by hand: people who sign themselves up
+ * through a community entry point are typed from their origin server-side.
+ */
+function ClientTypePicker({
+  value,
+  onChange,
+}: {
+  value: CoachingClientType;
+  onChange: (next: CoachingClientType) => void;
+}) {
+  return (
+    <div>
+      <p className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-text-muted">
+        Joining as
+      </p>
+      <div className="grid grid-cols-2 gap-2">
+        {CLIENT_TYPES.map((option) => {
+          const selected = option.value === value;
+          return (
+            <button
+              key={option.value}
+              type="button"
+              aria-pressed={selected}
+              onClick={() => onChange(option.value)}
+              className={`rounded-xl border px-3 py-2.5 text-left transition ${
+                selected
+                  ? "border-primary bg-primary/10"
+                  : "border-border-soft hover:border-border"
+              }`}
+            >
+              <span
+                className={`block text-[13.5px] font-semibold ${
+                  selected ? "text-primary" : "text-text-primary"
+                }`}
+              >
+                {option.label}
+              </span>
+              <span className="mt-0.5 block text-[11.5px] leading-snug text-text-muted">
+                {option.blurb}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 export function AddClientModal({
   existingProfileIds,
@@ -53,6 +110,10 @@ export function AddClientModal({
   // Access code / email invite state
   const [inviteName, setInviteName] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
+  // Which product the code admits them to. Self-serve signups from a community
+  // entry point are typed server-side from their origin; codes a coach mints by
+  // hand have no origin to read, so the coach picks here.
+  const [clientType, setClientType] = useState<CoachingClientType>("one_on_one");
   const [inviting, setInviting] = useState(false);
   const [invited, setInvited] = useState<{ email: string; code: string; sent: boolean } | null>(
     null,
@@ -130,7 +191,11 @@ export function AddClientModal({
     setInviting(true);
     setError(null);
     try {
-      const res = await inviteClientByEmail({ email, name: inviteName.trim() || undefined });
+      const res = await inviteClientByEmail({
+        email,
+        name: inviteName.trim() || undefined,
+        clientType,
+      });
       const code = res.claim_code_display || res.claim_code;
       setInvited({ email: res.email, code, sent: res.email_sent });
       onAdded();
@@ -146,7 +211,7 @@ export function AddClientModal({
     setInviting(true);
     setError(null);
     try {
-      const res = await createClientAccessCode();
+      const res = await createClientAccessCode({ clientType });
       setGenerated(res);
       onAdded();
     } catch (e) {
@@ -430,6 +495,8 @@ export function AddClientModal({
                 }}
                 className="space-y-4"
               >
+                <ClientTypePicker value={clientType} onChange={setClientType} />
+
                 <div className="rounded-xl border border-primary/25 bg-primary/10 px-4 py-3.5 text-center">
                   <p className="text-[13px] font-semibold text-primary">One-time use code</p>
                   <p className="mt-1 text-[12.5px] leading-snug text-text-secondary">

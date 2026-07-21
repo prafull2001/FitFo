@@ -926,6 +926,8 @@ export interface SavedRoutinePreview {
   metaRight: string;
   badgeLabel?: string;
   workoutPlan?: WorkoutPlan;
+  /** When set, preview is browse-only until this ISO date (local calendar day). */
+  startLockedUntil?: string | null;
   /** Metadata carried from Quick Start until the user confirms Begin. */
   generatedQuickStart?: {
     signature: string;

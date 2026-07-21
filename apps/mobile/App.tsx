@@ -392,6 +392,7 @@ import {
 import {
   coachingLogsFromSession,
   coachingWorkoutToPlan,
+  coachingWorkoutToRoutine,
   findCoachingPlanDayByName,
   parseCoachingSessionNotes,
   sessionKeyForCoachingWorkout,
@@ -1298,6 +1299,14 @@ export default function App() {
   const freeAccessLockedRef = useRef(false);
   const activeSessionFirstSetLoggedRef = useRef(false);
   const activeSessionRef = useRef<ActiveSessionPreview | null>(null);
+  /** Survives session copies that drop coachingContext so plan finish still records. */
+  const coachingSessionContextRef = useRef<{
+    programId: string;
+    week: number;
+    day: number;
+    clientId: string;
+    name: string;
+  } | null>(null);
   const discardActiveWorkoutRef = useRef<
     (options?: { askWhy?: boolean }) => void
   >(() => {});
@@ -3754,6 +3763,13 @@ export default function App() {
       const day = args.workout.day ?? (workoutIndex >= 0 ? workoutIndex + 1 : 1);
       workoutAnalyticsSourceRef.current = "coaching_program";
       activeSessionFirstSetLoggedRef.current = false;
+      coachingSessionContextRef.current = {
+        programId: args.program.id,
+        week: args.weekNumber,
+        day,
+        clientId: args.clientId,
+        name: args.workout.name?.trim() || plan.title || "Workout",
+      };
       setActiveSession({
         ...createActiveSessionFromPlan(plan, { title: plan.title ?? args.workout.name }),
         coachingContext: {
@@ -3767,6 +3783,34 @@ export default function App() {
       setSelectedCompletedWorkout(null);
       setWorkoutCelebration(null);
       setWorkoutPreviewRoutine(null);
+    },
+    [],
+  );
+
+  const handlePreviewCoachingWorkout = useCallback(
+    (args: {
+      workout: import("./src/types").CoachingProgramWorkout;
+      weekNumber: number;
+      program: import("./src/types").CoachingProgram;
+      lockedUntil?: string | null;
+    }) => {
+      const coachName =
+        coachingMeRef.current?.coach?.brand_name ||
+        coachingMeRef.current?.coach?.name ||
+        null;
+      const routine = {
+        ...coachingWorkoutToRoutine(args.workout, {
+          program: args.program,
+          weekNumber: args.weekNumber,
+          coachName,
+        }),
+        startLockedUntil: args.lockedUntil ?? null,
+      };
+      workoutAnalyticsSourceRef.current = "coaching_program";
+      setSelectedCompletedWorkout(null);
+      setWorkoutCelebration(null);
+      setWorkoutPreviewReplayRecord(null);
+      setWorkoutPreviewRoutine(routine);
     },
     [],
   );
@@ -7436,7 +7480,16 @@ export default function App() {
         }
         refreshLeaderboardAfterWorkout(accessToken);
 
-        const coachingCtx = session.coachingContext;
+        const coachingCtx =
+          session.coachingContext ??
+          (coachingSessionContextRef.current
+            ? {
+                programId: coachingSessionContextRef.current.programId,
+                week: coachingSessionContextRef.current.week,
+                day: coachingSessionContextRef.current.day,
+                clientId: coachingSessionContextRef.current.clientId,
+              }
+            : undefined);
         // Prefer the explicit context set by the plan's "Start" button. When a
         // plan workout is finished via any other route (Workouts tab, scheduled
         // calendar, Library) there's no context, so reconcile by matching the
@@ -7448,7 +7501,9 @@ export default function App() {
           ? {
               week: coachingCtx.week,
               day: coachingCtx.day,
-              name: session.title,
+              name:
+                coachingSessionContextRef.current?.name?.trim() ||
+                session.title,
               programId: coachingCtx.programId,
             }
           : null;
@@ -7477,8 +7532,31 @@ export default function App() {
             }
           }
         }
+        coachingSessionContextRef.current = null;
         if (coachingComplete && accessToken) {
           const durationMin = durationSec > 0 ? Math.max(1, Math.round(durationSec / 60)) : undefined;
+          const notesPayload = JSON.stringify({
+            week: coachingComplete.week,
+            day: coachingComplete.day,
+            name: coachingComplete.name,
+            program_id: coachingComplete.programId,
+          });
+          // Optimistic hub update so Training plan flips Done before /me returns.
+          setCoachingMe((prev) => {
+            if (!prev) return prev;
+            return {
+              ...prev,
+              recent_sessions: [
+                {
+                  id: `optimistic-${Date.now()}`,
+                  day: coachingComplete.day,
+                  completed_at: new Date().toISOString(),
+                  notes: notesPayload,
+                },
+                ...(prev.recent_sessions ?? []),
+              ],
+            };
+          });
           void completeCoachingWorkout(accessToken, {
             week: coachingComplete.week,
             day: coachingComplete.day,
@@ -7488,12 +7566,10 @@ export default function App() {
             started_at: new Date(session.startedAt).toISOString(),
             logs: coachingLogsFromSession(session),
           })
-            .then(() => {
-              void loadCoachingMe(accessToken);
-            })
+            .then(() => loadCoachingMe(accessToken))
             .catch(() => {
-              // Non-fatal: the general workout log already saved; the plan can
-              // still be reconciled on a later completion or manual "Mark done".
+              // Roll back optimistic row if the server rejected the write.
+              void loadCoachingMe(accessToken);
             });
         }
       } catch (error) {
@@ -9144,6 +9220,7 @@ export default function App() {
         "discarded",
       );
       activeSessionRef.current = null;
+      coachingSessionContextRef.current = null;
       setActiveSession(null);
       setIsActiveWorkoutVisible(false);
       void cancelRestCompleteCue();
@@ -9896,6 +9973,9 @@ export default function App() {
             }
           }}
           onBegin={(nextRoutine) => {
+            if (nextRoutine.startLockedUntil) {
+              return;
+            }
             setWorkoutPreviewRoutine(null);
             setWorkoutPreviewReplayRecord(null);
             if (replayRecord) {
@@ -10350,6 +10430,7 @@ export default function App() {
           onCompleteWorkout={handleCompleteCoachingWorkout}
           onViewWorkoutLogs={setViewingWorkoutLogsSessionId}
           onStartCoachingWorkout={handleStartCoachingWorkout}
+          onPreviewCoachingWorkout={handlePreviewCoachingWorkout}
           onScheduleCoachingProgramWeek={handleScheduleCoachingProgramWeek}
           weekScheduleAssignments={coachingWeekScheduleAssignments}
           onSubmitIntake={handleSubmitCoachingIntake}

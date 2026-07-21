@@ -185,13 +185,3 @@ export function formatSetsReps(exercise: DemoExercise): string | null {
   return null;
 }
 
-export function formatTargetLabel(item: DemoTargetItem): string {
-  const labels: Record<string, string> = {
-    calories: "Calories",
-    protein: "Protein",
-    steps: "Steps",
-    water: "Water",
-    cardio: "Cardio",
-  };
-  return labels[item.key] ?? item.key;
-}

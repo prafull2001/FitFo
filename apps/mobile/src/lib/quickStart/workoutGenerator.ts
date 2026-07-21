@@ -1,6 +1,6 @@
 import { restSecondsForMovement } from "../exerciseRest";
 import type { CatalogExercise } from "../exerciseSubstitutions";
-import { estimateWorkoutMinutes } from "../workoutDuration";
+import { estimateWorkoutMinutes, coerceSetCount } from "../workoutDuration";
 import type { SavedRoutinePreview, WorkoutExercise, WorkoutPlan } from "../../types";
 import {
   bicepFocus,
@@ -515,7 +515,10 @@ export function summarizeQuickStartWorkout(workout: GeneratedQuickStartWorkout):
   const exercises = workout.plan.blocks.flatMap((block) => block.exercises);
   return {
     exerciseCount: exercises.length,
-    setCount: exercises.reduce((total, exercise) => total + (exercise.sets ?? 0), 0),
+    setCount: exercises.reduce(
+      (total, exercise) => total + coerceSetCount(exercise.sets),
+      0,
+    ),
     estimatedMinutes:
       estimateWorkoutMinutes(workout.plan) ?? workout.estimatedMinutes,
   };

@@ -1936,9 +1936,10 @@ export interface ClientDailyDashboard {
     plan_delivery_status?: string | null;
   } | null;
   today_workout: {
-    state: "ready" | "completed" | "rest" | "unavailable" | "continue" | string;
+    state: "ready" | "completed" | "rest" | "unavailable" | "continue" | "locked" | string;
     kind?: "workout" | "cardio" | "recovery" | string | null;
     reason?: string | null;
+    available_on?: string | null;
     workout?: {
       name?: string | null;
       day?: number | null;

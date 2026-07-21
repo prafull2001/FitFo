@@ -24,7 +24,7 @@ export type IntakeFormPrefill = {
   sessionLength: string;
   currentSplit: string;
   currentSplits: string[];
-  /** Legacy yes/no — derived from splitChangePreference on submit. */
+  /** Legacy yes/no - derived from splitChangePreference on submit. */
   keepCurrentSplit: string;
   /** no_current_split | keep_exactly | improve_structure | replace_completely */
   splitChangePreference: string;
@@ -43,7 +43,7 @@ export type IntakeFormPrefill = {
   stress: string;
   soreness: string;
   painFlags: string[];
-  /** Legacy mild|moderate|severe — derived from 1–10 scores on submit. */
+  /** Legacy mild|moderate|severe - derived from 1–10 scores on submit. */
   painSeverity: Record<string, string>;
   /** Per-area severity 1–10 as strings for TextInput. */
   painSeverityScore: Record<string, string>;
@@ -164,7 +164,7 @@ export const EMPTY_INTAKE_PREFILL: IntakeFormPrefill = {
   recentWorkingSets: [],
 };
 
-// "Limited time" is a schedule constraint, not a goal — session length covers
+// "Limited time" is a schedule constraint, not a goal - session length covers
 // it, so stay_active prefill lands on build_muscle instead.
 const ONBOARDING_GOAL_TO_INTAKE: Record<OnboardingGoal, string> = {
   build_muscle: "build_muscle",

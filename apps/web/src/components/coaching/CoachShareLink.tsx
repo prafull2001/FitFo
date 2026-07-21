@@ -64,7 +64,7 @@ export function CoachShareLink({
             {display}
           </p>
           <p className="mt-1.5 text-[13px] leading-snug text-text-muted">
-            Put this in your bio — followers buy here, then train with you in the app.
+            Put this in your bio. Followers buy here, then train with you in the app.
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">

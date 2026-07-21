@@ -49,7 +49,7 @@ import {
 import { coachingRoutinePreviewSubtitle } from "../lib/coachingProgramPlan";
 import { useEntitlements } from "../context/EntitlementsContext";
 import { canAddWorkoutExercise } from "../lib/freemium";
-import { estimateWorkoutMinutes } from "../lib/workoutDuration";
+import { countWorkoutPlanSets, estimateWorkoutMinutes } from "../lib/workoutDuration";
 import { getTheme, type ThemeMode } from "../theme";
 import type {
   SavedRoutinePreview,
@@ -313,6 +313,18 @@ export function WorkoutPreviewScreen({
   }, [initialRoutine.id]);
 
   const plan = routine.workoutPlan;
+  const lockedUntilLabel = (() => {
+    const raw = routine.startLockedUntil;
+    if (!raw) return null;
+    const when = new Date(`${String(raw).slice(0, 10)}T12:00:00`);
+    if (Number.isNaN(when.getTime())) return null;
+    return when.toLocaleDateString(undefined, {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+    });
+  })();
+  const isStartLocked = Boolean(lockedUntilLabel);
   const muscleGroups = getMuscleGroupsForPlan(plan);
   const muscleLineLabel = muscleGroups
     .map((group) => MUSCLE_GROUP_LABELS[group])
@@ -345,10 +357,7 @@ export function WorkoutPreviewScreen({
       ? exercises[substituteExerciseIndex] ?? null
       : null;
 
-  const totalSets = exercises.reduce(
-    (sum, exercise) => sum + (exercise.sets ?? 0),
-    0,
-  );
+  const totalSets = countWorkoutPlanSets(plan);
   const defaultBodyFill = theme.mode === "dark" ? "#211F1C" : "#E7EDF7";
   const defaultBodyStroke = theme.mode === "dark" ? "#3A3631" : "#C9D5E6";
   const muscleBodyScale = useMemo(() => {
@@ -390,7 +399,9 @@ export function WorkoutPreviewScreen({
   }, [muscleHits, theme.mode]);
 
   const statPills = [
-    estimatedMinutes != null ? `~${estimatedMinutes} min` : null,
+    estimatedMinutes != null && Number.isFinite(estimatedMinutes)
+      ? `~${estimatedMinutes} min`
+      : null,
     exercises.length > 0 ? `${exercises.length} exercises` : null,
     totalSets > 0 ? `${totalSets} sets` : null,
   ].filter((value): value is string => Boolean(value));
@@ -772,16 +783,38 @@ export function WorkoutPreviewScreen({
           >
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Begin workout"
-              onPress={() => onBegin(routine)}
+              accessibilityLabel={
+                isStartLocked
+                  ? `Can't start until ${lockedUntilLabel}`
+                  : "Begin workout"
+              }
+              accessibilityState={{ disabled: isStartLocked }}
+              disabled={isStartLocked}
+              onPress={() => {
+                if (isStartLocked) return;
+                onBegin(routine);
+              }}
               style={({ pressed }) => [
                 styles.beginButton,
-                { backgroundColor: accent },
-                pressed ? styles.pressed : null,
+                {
+                  backgroundColor: isStartLocked
+                    ? theme.colors.surfaceMuted
+                    : accent,
+                },
+                pressed && !isStartLocked ? styles.pressed : null,
               ]}
             >
-              <Text style={styles.beginButtonText}>Begin</Text>
-              <Ionicons color="#FFFFFF" name="play" size={16} />
+              <Text
+                style={[
+                  styles.beginButtonText,
+                  isStartLocked ? { color: theme.colors.textMuted } : null,
+                ]}
+              >
+                {isStartLocked ? `Available ${lockedUntilLabel}` : "Begin"}
+              </Text>
+              {isStartLocked ? null : (
+                <Ionicons color="#FFFFFF" name="play" size={16} />
+              )}
             </Pressable>
           </View>
         </View>

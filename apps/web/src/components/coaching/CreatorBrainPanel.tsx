@@ -10,10 +10,13 @@ import {
   HeartPulse,
   Loader2,
   MessageCircle,
+  PencilLine,
+  Plus,
   Salad,
   Sparkles,
   TrendingUp,
   UserRound,
+  X,
   type LucideIcon,
 } from "lucide-react";
 
@@ -21,6 +24,7 @@ import {
   CoachingApiError,
   buildCreatorBrain,
   getCreatorBrain,
+  saveCreatorBrainSection,
   type CreatorBrain,
   type CreatorBrainSection,
   type CreatorBrainState,
@@ -43,49 +47,79 @@ type SectionKey = (typeof SECTION_ORDER)[number];
 
 const SECTION_META: Record<
   SectionKey,
-  { label: string; icon: LucideIcon; blurb: string }
+  { label: string; title: string; icon: LucideIcon; blurb: string; placeholder: string }
 > = {
   programming_philosophy: {
     label: "Programming",
+    title: "Programming philosophy",
     icon: Dumbbell,
     blurb: "Splits, volume, and how you structure training",
+    placeholder: "e.g. Every block starts with a 4-day upper/lower split",
   },
   exercise_preferences: {
     label: "Exercises",
+    title: "Exercise preferences",
     icon: TrendingUp,
     blurb: "Movements you favor, cues, and equipment leanings",
+    placeholder: "e.g. Trap bar deadlift over conventional for most clients",
   },
   progression_rules: {
     label: "Progression",
+    title: "Progression rules",
     icon: Sparkles,
     blurb: "How you advance load, reps, and difficulty",
+    placeholder: "e.g. Add load once they hit the top of the rep range twice",
   },
   nutrition_philosophy: {
     label: "Nutrition",
+    title: "Nutrition philosophy",
     icon: Salad,
     blurb: "Calories, protein, flexibility, and diet approach",
+    placeholder: "e.g. Protein first, 1g per lb of goal bodyweight",
   },
   communication_tone: {
     label: "Tone",
+    title: "Communication tone",
     icon: MessageCircle,
     blurb: "How you talk to clients — energy and phrasing",
+    placeholder: "e.g. Direct and warm, never hype-y or drill-sergeant",
   },
   injury_modifications: {
     label: "Injuries",
+    title: "Injury modification rules",
     icon: HeartPulse,
     blurb: "Adjustments around pain and limitations",
+    placeholder: "e.g. Swap back squats for split squats on any knee pain",
   },
   beginner_vs_advanced: {
     label: "Experience",
+    title: "Beginner vs advanced decision rules",
     icon: UserRound,
     blurb: "How advice changes by client level",
+    placeholder: "e.g. Beginners get full-body 3x/week before any split",
   },
   never_recommends: {
     label: "Never recommend",
+    title: "Things they never recommend",
     icon: Ban,
     blurb: "Things you warn against or refuse to program",
+    placeholder: "e.g. Never program upright rows",
   },
 };
+
+/** A blank canvas for coaches authoring a section before any TikTok build. */
+function emptySection(key: SectionKey): CreatorBrainSection {
+  return {
+    title: SECTION_META[key].title,
+    summary: "",
+    points: [],
+    evidence: [],
+    confidence: "low",
+    manual_points: [],
+    manual_summary: "",
+    has_manual: false,
+  };
+}
 
 type FlowPhase = "setup" | "building" | "active";
 
@@ -334,6 +368,7 @@ function SetupPhase({
   brain,
   error,
   onBuild,
+  onWriteManually,
 }: {
   handle: string;
   setHandle: (value: string) => void;
@@ -343,6 +378,7 @@ function SetupPhase({
   brain: CreatorBrain | null;
   error: string | null;
   onBuild: () => void;
+  onWriteManually: () => void;
 }) {
   const failed = brain?.status === "failed";
   const canSubmit = Boolean(handle.trim()) && !running && !starting;
@@ -479,6 +515,18 @@ function SetupPhase({
             {error ? (
               <p className="mt-3 text-[13px] text-red-300">{error}</p>
             ) : null}
+
+            <p className="mt-4 text-[13px] text-text-muted">
+              No TikTok, or want to spell it out yourself?{" "}
+              <button
+                type="button"
+                onClick={onWriteManually}
+                className="inline-flex items-center gap-1 font-semibold text-primary underline-offset-2 transition hover:underline"
+              >
+                <PencilLine size={13} />
+                Write your training philosophy
+              </button>
+            </p>
           </AgentMessage>
         ) : null}
       </div>
@@ -606,8 +654,60 @@ function BuildingPhase({ brain }: { brain: CreatorBrain | null }) {
   );
 }
 
-function SectionDetail({ section }: { section: CreatorBrainSection }) {
+function SectionDetail({
+  sectionKey,
+  section,
+  onSave,
+}: {
+  sectionKey: SectionKey;
+  section: CreatorBrainSection;
+  onSave: (key: SectionKey, input: { summary: string; points: string[] }) => Promise<void>;
+}) {
   const [showEvidence, setShowEvidence] = useState(false);
+
+  const manualPoints = useMemo(() => section.manual_points ?? [], [section.manual_points]);
+  const manualSummary = section.manual_summary ?? "";
+
+  const [draftPoints, setDraftPoints] = useState<string[]>(manualPoints);
+  const [draftSummary, setDraftSummary] = useState(manualSummary);
+  const [newPoint, setNewPoint] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  // No prop-sync effect needed: the parent keys this component by section, so
+  // switching sections remounts it, and after a save the refreshed props match
+  // the draft, which clears `dirty` on its own.
+
+  // Points the distillation found, minus anything the coach also wrote, so the
+  // two lists never show the same rule twice.
+  const distilled = useMemo(() => {
+    const mine = new Set(manualPoints.map((p) => p.trim().toLowerCase()));
+    return section.points.filter((p) => !mine.has(p.trim().toLowerCase()));
+  }, [manualPoints, section.points]);
+
+  const dirty =
+    draftSummary.trim() !== manualSummary.trim() ||
+    draftPoints.length !== manualPoints.length ||
+    draftPoints.some((p, i) => p !== manualPoints[i]);
+
+  const addPoint = () => {
+    const text = newPoint.trim();
+    if (!text) return;
+    setDraftPoints((prev) => [...prev, text].slice(0, 12));
+    setNewPoint("");
+  };
+
+  const save = async () => {
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await onSave(sectionKey, { summary: draftSummary, points: draftPoints });
+    } catch (e) {
+      setSaveError(e instanceof CoachingApiError ? e.message : "Couldn't save. Try again.");
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -620,17 +720,25 @@ function SectionDetail({ section }: { section: CreatorBrainSection }) {
             </p>
           ) : null}
         </div>
-        <ConfidenceBadge level={section.confidence} />
+        <div className="flex shrink-0 items-center gap-2">
+          {section.has_manual ? (
+            <span className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary-soft px-2.5 py-1 text-[11px] font-semibold text-primary-soft-text">
+              <PencilLine size={12} />
+              Yours
+            </span>
+          ) : null}
+          <ConfidenceBadge level={section.confidence} />
+        </div>
       </div>
 
       <div className="flex-1 overflow-y-auto px-5 py-4">
-        {section.points.length ? (
+        {distilled.length ? (
           <div>
             <p className="text-[11px] font-bold uppercase tracking-wide text-text-muted">
               Rules we extracted
             </p>
             <ol className="mt-3 space-y-3">
-              {section.points.map((point, index) => (
+              {distilled.map((point, index) => (
                 <li key={point} className="flex gap-3 text-[14px] leading-snug text-text-primary">
                   <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-surface-muted text-[11px] font-bold text-text-muted">
                     {index + 1}
@@ -641,11 +749,28 @@ function SectionDetail({ section }: { section: CreatorBrainSection }) {
             </ol>
           </div>
         ) : (
-          <p className="rounded-xl border border-dashed border-border-soft bg-surface-muted/40 px-4 py-8 text-center text-[13px] text-text-muted">
-            Not enough source material for this area yet. Hit Learn 10 more to pull in more of your
-            content.
+          <p className="rounded-xl border border-dashed border-border-soft bg-surface-muted/40 px-4 py-6 text-center text-[13px] text-text-muted">
+            Nothing distilled for this area yet — write the rules yourself below, or hit Learn 10
+            more to pull in more of your content.
           </p>
         )}
+
+        <ManualSectionEditor
+          addPoint={addPoint}
+          dirty={dirty}
+          draftPoints={draftPoints}
+          draftSummary={draftSummary}
+          newPoint={newPoint}
+          onSave={() => void save()}
+          placeholder={SECTION_META[sectionKey].placeholder}
+          removePoint={(index) =>
+            setDraftPoints((prev) => prev.filter((_, i) => i !== index))
+          }
+          saveError={saveError}
+          saving={saving}
+          setDraftSummary={setDraftSummary}
+          setNewPoint={setNewPoint}
+        />
 
         {section.evidence.length ? (
           <div className="mt-6 border-t border-border-soft pt-4">
@@ -679,18 +804,144 @@ function SectionDetail({ section }: { section: CreatorBrainSection }) {
   );
 }
 
+/**
+ * Coach-authored rules for one section.
+ *
+ * These are stored apart from the distilled output and merged in on read, so
+ * what the coach writes here survives every later TikTok rebuild and reaches
+ * the same agents the distilled rules do.
+ */
+function ManualSectionEditor({
+  addPoint,
+  dirty,
+  draftPoints,
+  draftSummary,
+  newPoint,
+  onSave,
+  placeholder,
+  removePoint,
+  saveError,
+  saving,
+  setDraftSummary,
+  setNewPoint,
+}: {
+  addPoint: () => void;
+  dirty: boolean;
+  draftPoints: string[];
+  draftSummary: string;
+  newPoint: string;
+  onSave: () => void;
+  placeholder: string;
+  removePoint: (index: number) => void;
+  saveError: string | null;
+  saving: boolean;
+  setDraftSummary: (value: string) => void;
+  setNewPoint: (value: string) => void;
+}) {
+  const atLimit = draftPoints.length >= 12;
+
+  return (
+    <div className="mt-6 rounded-xl border border-border-soft bg-surface-muted/30 p-4">
+      <div className="flex items-center justify-between gap-3">
+        <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-text-muted">
+          <PencilLine size={13} />
+          Your own rules
+        </p>
+        {dirty ? (
+          <button
+            type="button"
+            disabled={saving}
+            onClick={onSave}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-[12px] font-bold text-white transition hover:bg-primary-bright disabled:opacity-60"
+          >
+            {saving ? <Loader2 className="animate-spin" size={13} /> : null}
+            Save
+          </button>
+        ) : null}
+      </div>
+
+      <p className="mt-1 text-[12px] leading-relaxed text-text-muted">
+        Written by you, kept through every rebuild, and used by your agents alongside anything
+        learned from your content.
+      </p>
+
+      {draftPoints.length ? (
+        <ul className="mt-3 space-y-2">
+          {draftPoints.map((point, index) => (
+            <li
+              key={`${point}-${index}`}
+              className="flex items-start gap-2 rounded-lg border border-border-soft bg-surface px-3 py-2"
+            >
+              <span className="flex-1 text-[14px] leading-snug text-text-primary">{point}</span>
+              <button
+                type="button"
+                aria-label={`Remove rule: ${point}`}
+                onClick={() => removePoint(index)}
+                className="shrink-0 rounded p-0.5 text-text-muted transition hover:text-text-primary"
+              >
+                <X size={14} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      <div className="mt-3 flex gap-2">
+        <input
+          value={newPoint}
+          onChange={(e) => setNewPoint(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              addPoint();
+            }
+          }}
+          disabled={atLimit}
+          placeholder={atLimit ? "12 rules max — remove one to add another" : placeholder}
+          className="flex-1 rounded-lg border border-border-soft bg-surface px-3 py-2 text-[14px] text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary/50 disabled:opacity-60"
+        />
+        <button
+          type="button"
+          onClick={addPoint}
+          disabled={atLimit || !newPoint.trim()}
+          aria-label="Add rule"
+          className="shrink-0 rounded-lg border border-border-soft px-3 text-text-secondary transition hover:border-primary/40 hover:text-text-primary disabled:opacity-40"
+        >
+          <Plus size={16} />
+        </button>
+      </div>
+
+      <textarea
+        value={draftSummary}
+        onChange={(e) => setDraftSummary(e.target.value)}
+        rows={2}
+        maxLength={500}
+        placeholder="Optional: a sentence in your own words that sums this area up (replaces the distilled summary)."
+        className="mt-2 w-full resize-none rounded-lg border border-border-soft bg-surface px-3 py-2 text-[13px] leading-relaxed text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary/50"
+      />
+
+      {saveError ? <p className="mt-2 text-[12px] text-red-400">{saveError}</p> : null}
+    </div>
+  );
+}
+
 function ActivePhase({
   entries,
   brain,
   stillBuilding = false,
   learningMore = false,
   onLearnMore,
+  onSaveSection,
 }: {
   entries: { key: SectionKey; section: CreatorBrainSection }[];
   brain: CreatorBrain;
   stillBuilding?: boolean;
   learningMore?: boolean;
   onLearnMore?: () => void;
+  onSaveSection: (
+    key: SectionKey,
+    input: { summary: string; points: string[] },
+  ) => Promise<void>;
 }) {
   const sectionsDone = brain.source_stats?.sections_done ?? 0;
   const distilling = brain.source_stats?.stage === "distilling";
@@ -711,7 +962,9 @@ function ActivePhase({
     prevSectionsDone.current = sectionsDone;
   }, [distilling, sectionsDone]);
 
-  const active = entries.find((entry) => entry.key === activeKey)?.section ?? entries[0]?.section;
+  // Resolve the whole entry, not just the section: SectionDetail saves against
+  // its key, so a fallback must carry the key it actually rendered.
+  const activeEntry = entries.find((entry) => entry.key === activeKey) ?? entries[0];
 
   const filledCount = distilling
     ? sectionsDone
@@ -818,7 +1071,14 @@ function ActivePhase({
             </div>
           </nav>
 
-          {active ? <SectionDetail key={activeKey} section={active} /> : null}
+          {activeEntry ? (
+            <SectionDetail
+              key={activeEntry.key}
+              onSave={onSaveSection}
+              section={activeEntry.section}
+              sectionKey={activeEntry.key}
+            />
+          ) : null}
         </div>
       </div>
 
@@ -890,23 +1150,43 @@ export function CreatorBrainPanel() {
     }
   };
 
+  // Authoring mode: lets a coach write their philosophy without ever connecting
+  // TikTok. Stays on by itself once they've saved something.
+  const [manualRequested, setManualRequested] = useState(false);
+  const manualMode = manualRequested || Boolean(brain?.has_manual_sections);
+
+  const saveSection = useCallback(
+    async (key: SectionKey, input: { summary: string; points: string[] }) => {
+      const next = await saveCreatorBrainSection(key, input);
+      setState((prev) => ({ ...(prev ?? { enabled: true }), ...next }));
+    },
+    [],
+  );
+
   const entries = useMemo(() => {
     const sections = brain?.sections ?? null;
-    if (!sections) return [];
+    if (!sections) {
+      // Nothing distilled yet — offer every section as a blank canvas so the
+      // coach can write their own rules first.
+      return manualMode
+        ? SECTION_ORDER.map((key) => ({ key, section: emptySection(key) }))
+        : [];
+    }
     return SECTION_ORDER.map((key) => {
       const section = sections[key];
       if (!section) return null;
       return { key, section };
     }).filter(Boolean) as { key: SectionKey; section: CreatorBrainSection }[];
-  }, [brain?.sections]);
+  }, [brain?.sections, manualMode]);
 
   const showPartialBrain = syncing && hasSectionContent(brain);
+  const authoring = manualMode && !syncing && entries.length > 0;
   const flowPhase: FlowPhase = syncing
     ? "building"
-    : brainIsLive(brain)
+    : brainIsLive(brain) || authoring
       ? "active"
       : "setup";
-  const showBrainContent = brainIsLive(brain) || showPartialBrain;
+  const showBrainContent = brainIsLive(brain) || showPartialBrain || authoring;
 
   if (loading) {
     return (
@@ -952,6 +1232,7 @@ export function CreatorBrainPanel() {
           error={error}
           handle={handle}
           onBuild={() => void startBuild()}
+          onWriteManually={() => setManualRequested(true)}
           running={running}
           setHandle={setHandle}
           setHandleTouched={setHandleTouched}
@@ -961,12 +1242,13 @@ export function CreatorBrainPanel() {
 
       {syncing && !showPartialBrain ? <BuildingPhase brain={brain} /> : null}
 
-      {showBrainContent && brain ? (
+      {showBrainContent ? (
         <ActivePhase
-          brain={brain}
+          brain={brain ?? { status: "idle" }}
           entries={entries}
           learningMore={starting}
           onLearnMore={() => void startBuild()}
+          onSaveSection={saveSection}
           stillBuilding={syncing}
         />
       ) : null}

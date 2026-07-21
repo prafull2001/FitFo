@@ -8,6 +8,7 @@ import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
 import { useTabBarScrollPadding } from "../../lib/tabBarLayout";
 import {
+  coachingWorkoutNamesMatch,
   parseCoachingSessionNotes,
   sessionKeyForCoachingWorkout,
   isProgramWeekLocked,
@@ -61,6 +62,7 @@ interface HubPlanScreenProps {
   intakeCompleted?: boolean;
   coachHandle?: string | null;
   coachId?: string | null;
+  coachPhotoUrl?: string | null;
   /** When false, suppress the blocking wait modal (tab not focused). */
   surfaceActive?: boolean;
   onStartWorkout?: (args: {
@@ -103,6 +105,7 @@ export function HubPlanScreen({
   intakeCompleted = false,
   coachHandle = null,
   coachId = null,
+  coachPhotoUrl = null,
   surfaceActive = true,
   onStartWorkout,
   onScheduleWeek,
@@ -132,9 +135,11 @@ export function HubPlanScreen({
   const weekLocked = isProgramWeekLocked(thisWeek);
   const lockedWeeks = weeks.filter((w) => isProgramWeekLocked(w));
 
+  const completedSessions = (recentSessions ?? []).filter((x) =>
+    Boolean(x.completed_at),
+  );
   const completedKeys = new Set(
-    (recentSessions ?? [])
-      .filter((x) => Boolean(x.completed_at))
+    completedSessions
       .map((x) => {
         const meta = parseCoachingSessionNotes(x.notes);
         const week = meta.week ?? weekNumber;
@@ -144,14 +149,28 @@ export function HubPlanScreen({
       .filter(Boolean) as string[],
   );
   const sessionIdByKey = new Map<string, string>();
-  for (const session of recentSessions ?? []) {
-    if (!session.completed_at) continue;
+  for (const session of completedSessions) {
     const meta = parseCoachingSessionNotes(session.notes);
     const week = meta.week ?? weekNumber;
     const day = meta.day ?? session.day;
     if (day == null) continue;
     sessionIdByKey.set(sessionKeyForCoachingWorkout(week, day), session.id);
   }
+
+  const isSessionDoneForWorkout = (
+    workoutName: string | null | undefined,
+    dayNumber: number,
+  ): boolean => {
+    const sessionKey = sessionKeyForCoachingWorkout(weekNumber, dayNumber);
+    if (completedKeys.has(sessionKey)) return true;
+    // Fallback when day keys drift but notes still carry the plan workout name.
+    return completedSessions.some((session) => {
+      const meta = parseCoachingSessionNotes(session.notes);
+      const week = meta.week ?? weekNumber;
+      if (week !== weekNumber) return false;
+      return coachingWorkoutNamesMatch(workoutName, meta.name);
+    });
+  };
 
   const [busy, setBusy] = useState<Record<number, boolean>>({});
   const [done, setDone] = useState<Record<number, boolean>>({});
@@ -198,7 +217,7 @@ export function HubPlanScreen({
         sessionKey,
         exCount,
         isRest,
-        isDone: done[di] || completedKeys.has(sessionKey),
+        isDone: done[di] || isSessionDoneForWorkout(workout.name, dayNumber),
         badge: isRest ? "" : String.fromCharCode(65 + letter++),
       };
     });
@@ -360,6 +379,9 @@ export function HubPlanScreen({
             <CoachingIntakeCard
               clientId={clientId}
               coachName={coachName}
+              coachPhotoUrl={coachPhotoUrl}
+              coachHandle={coachHandle}
+              coachId={coachId}
               completed
               onSubmit={onSubmitIntake}
               onLoadIntake={onLoadIntake}
@@ -372,70 +394,29 @@ export function HubPlanScreen({
 
         {showPlan && thisWeek ? (
           <View style={s.planWrap}>
-            {/* Week progress */}
-            <View style={s.weekBlock}>
-              <View style={s.weekHeadRow}>
-                <Text style={s.weekLabel}>
-                  Week {weekNumber} of {totalWeeks}
-                </Text>
-                {onScheduleWeek && scheduleSessions.length > 0 ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    disabled={schedulingWeek}
-                    onPress={openScheduleModal}
-                    hitSlop={8}
-                  >
-                    {schedulingWeek ? (
-                      <ActivityIndicator color={c.primary} size="small" />
-                    ) : (
-                      <Text style={s.scheduleWeekText}>
-                        {hasExistingSchedule ? "Edit schedule ›" : "Schedule week ›"}
-                      </Text>
-                    )}
-                  </Pressable>
-                ) : null}
-              </View>
-              <View style={s.tickRow}>
-                {Array.from({ length: totalWeeks }).map((_, i) => (
-                  <View
-                    key={i}
-                    style={[s.tick, { backgroundColor: i < weekNumber ? c.primary : c.track }]}
-                  />
-                ))}
-              </View>
-            </View>
-
-            <View style={s.paneToggle}>
-              {(
-                [
-                  { id: "program" as const, label: "Program" },
-                  { id: "cardio" as const, label: "Cardio" },
-                ] as const
-              ).map((pane) => {
-                const active = planPane === pane.id;
-                return (
-                  <Pressable
-                    key={pane.id}
-                    accessibilityRole="button"
-                    onPress={() => setPlanPane(pane.id)}
-                    style={[s.paneChip, active ? s.paneChipOn : null]}
-                  >
-                    <Text style={[s.paneChipText, active ? s.paneChipTextOn : null]}>
-                      {pane.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            {planPane === "cardio" ? (
-              <View style={s.cardioBlock}>
-                <View style={s.daysHeadRow}>
-                  <Text style={s.daysHeadLabel}>
-                    This week · {cardioSessions.length}{" "}
-                    {cardioSessions.length === 1 ? "session" : "sessions"}
+            <View style={s.weekSummaryCard}>
+              <View style={s.weekBlock}>
+                <View style={s.weekHeadRow}>
+                  <Text style={s.weekLabel}>
+                    Week {weekNumber} of {totalWeeks}
                   </Text>
-                  {onScheduleCardioWeek && cardioSessions.length > 0 ? (
+                  {planPane === "program" && onScheduleWeek && scheduleSessions.length > 0 ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={schedulingWeek}
+                      onPress={openScheduleModal}
+                      hitSlop={8}
+                    >
+                      {schedulingWeek ? (
+                        <ActivityIndicator color={c.primary} size="small" />
+                      ) : (
+                        <Text style={s.scheduleWeekText}>
+                          {hasExistingSchedule ? "Edit schedule ›" : "Schedule week ›"}
+                        </Text>
+                      )}
+                    </Pressable>
+                  ) : null}
+                  {planPane === "cardio" && onScheduleCardioWeek && cardioSessions.length > 0 ? (
                     <Pressable
                       accessibilityRole="button"
                       onPress={() => {
@@ -448,6 +429,61 @@ export function HubPlanScreen({
                     </Pressable>
                   ) : null}
                 </View>
+                <View style={s.tickRow}>
+                  {Array.from({ length: totalWeeks }).map((_, i) => (
+                    <View
+                      key={i}
+                      style={[s.tick, { backgroundColor: i < weekNumber ? c.primary : c.track }]}
+                    />
+                  ))}
+                </View>
+              </View>
+
+              <View style={s.paneToggle}>
+                {(
+                  [
+                    { id: "program" as const, label: "Program" },
+                    { id: "cardio" as const, label: "Cardio" },
+                  ] as const
+                ).map((pane) => {
+                  const active = planPane === pane.id;
+                  return (
+                    <Pressable
+                      key={pane.id}
+                      accessibilityRole="button"
+                      onPress={() => setPlanPane(pane.id)}
+                      style={[s.paneChip, active ? s.paneChipOn : null]}
+                    >
+                      <Text style={[s.paneChipText, active ? s.paneChipTextOn : null]}>
+                        {pane.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              {planPane === "cardio" ? (
+                <View style={s.daysHeadRow}>
+                  <Text style={s.daysHeadLabel}>
+                    This week · {cardioSessions.length}{" "}
+                    {cardioSessions.length === 1 ? "session" : "sessions"}
+                  </Text>
+                </View>
+              ) : (
+                <View style={s.daysHeadRow}>
+                  <Text style={s.daysHeadLabel}>
+                    This week · {trainingDays.length}{" "}
+                    {trainingDays.length === 1 ? "day" : "days"}
+                  </Text>
+                  <Text style={s.daysHeadDone}>
+                    {doneCount} of {trainingDays.length} done
+                  </Text>
+                </View>
+              )}
+            </View>
+
+            {planPane === "cardio" ? (
+              <View style={s.cardioBlock}>
                 {cardioSessions.length === 0 ? (
                   <View style={s.cardioEmpty}>
                     <Text style={s.cardioEmptyText}>No cardio scheduled this week.</Text>
@@ -505,16 +541,6 @@ export function HubPlanScreen({
 
             {planPane === "program" ? (
             <>
-            {/* Days header */}
-            <View style={s.daysHeadRow}>
-              <Text style={s.daysHeadLabel}>
-                This week · {trainingDays.length} {trainingDays.length === 1 ? "day" : "days"}
-              </Text>
-              <Text style={s.daysHeadDone}>
-                {doneCount} of {trainingDays.length} done
-              </Text>
-            </View>
-
             {/* Day accordion */}
             <View style={s.dayList}>
               {dayModels.map((d) => {
@@ -844,7 +870,12 @@ function createStyles(mode: ThemeMode) {
 
     // ── week + days ──
     planWrap: { gap: COACHING_PAGE.gap },
-    weekBlock: { gap: COACHING_PAGE.gap },
+    weekSummaryCard: {
+      ...shared.card,
+      ...shared.cardMuted,
+      gap: 14,
+    },
+    weekBlock: { gap: 10 },
     weekHeadRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
     weekLabel: {
       fontFamily: F.bold,
@@ -857,8 +888,6 @@ function createStyles(mode: ThemeMode) {
     paneToggle: {
       flexDirection: "row",
       gap: 8,
-      marginTop: 14,
-      marginBottom: 4,
     },
     paneChip: {
       flex: 1,
@@ -867,7 +896,7 @@ function createStyles(mode: ThemeMode) {
       borderColor: c.borderSoft,
       paddingVertical: 10,
       alignItems: "center",
-      backgroundColor: c.surface,
+      backgroundColor: c.surfaceMuted,
     },
     paneChipOn: {
       backgroundColor: mode === "dark" ? "rgba(255,111,34,0.18)" : "rgba(71,88,240,0.12)",
@@ -875,7 +904,7 @@ function createStyles(mode: ThemeMode) {
     },
     paneChipText: { fontFamily: F.semiBold, fontSize: 14, color: c.textMuted },
     paneChipTextOn: { color: c.primary, fontFamily: F.bold },
-    cardioBlock: { gap: 12, marginTop: 8 },
+    cardioBlock: { gap: 12 },
     cardioEmpty: {
       borderRadius: 16,
       borderWidth: 1,
@@ -902,8 +931,6 @@ function createStyles(mode: ThemeMode) {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
-      paddingHorizontal: 2,
-      marginBottom: -10,
     },
     daysHeadLabel: {
       fontFamily: F.bold,

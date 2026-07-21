@@ -500,6 +500,10 @@ class DailyDashboardRouteTests(unittest.TestCase):
                 return_value={"status": "ready"},
             ),
             patch(
+                "app.services.coaching_daily_dashboard.supabase_db.list_scheduled_workouts",
+                return_value=[],
+            ),
+            patch(
                 "app.services.coaching_daily_dashboard._today",
                 return_value=TODAY,
             ),
@@ -521,6 +525,80 @@ class DailyDashboardRouteTests(unittest.TestCase):
         self.assertEqual(body["next_action"]["key"], "start_workout")
         self.assertTrue(body["daily_targets"]["available"])
         self.assertEqual(body["weekly_progress"]["workouts"]["planned"], 3)
+
+
+class GateTodayWorkoutToScheduleTests(unittest.TestCase):
+    def test_calendar_locks_false_ready_until_booked_day(self):
+        monday = date(2026, 7, 20)
+        program = {
+            "id": "prog-1",
+            "weeks": [
+                {
+                    "theme": "Week 1",
+                    "workouts": [
+                        {
+                            "day": 1,
+                            "name": "Upper A",
+                            "exercises": [{"name": "Bench"}],
+                        },
+                        {
+                            "day": 2,
+                            "name": "Lower A",
+                            "exercises": [{"name": "Squat"}],
+                        },
+                    ],
+                }
+            ],
+        }
+        # Legacy day→weekday would mark Lower A ready on Tuesday (day 2).
+        tuesday = date(2026, 7, 21)
+        ready = dash.resolve_today_workout(program, 1, [], today=tuesday)
+        self.assertEqual(ready["state"], "ready")
+        self.assertEqual(ready["workout"]["name"], "Lower A")
+
+        with patch.object(
+            dash.supabase_db,
+            "list_scheduled_workouts",
+            return_value=[
+                {
+                    "badge_label": "Coaching",
+                    "status": "scheduled",
+                    "scheduled_for": "2026-07-20",
+                    "meta_right": "Week 1 · Day 1",
+                },
+                {
+                    "badge_label": "Coaching",
+                    "status": "scheduled",
+                    "scheduled_for": "2026-07-23",
+                    "meta_right": "Week 1 · Day 2",
+                },
+            ],
+        ):
+            gated = dash.gate_today_workout_to_schedule(
+                ready,
+                profile_id="prof-1",
+                program=program,
+                current_week=1,
+                sessions=[],
+                today=tuesday,
+            )
+        self.assertEqual(gated["state"], "locked")
+        self.assertEqual(gated["available_on"], "2026-07-23")
+        self.assertEqual(gated["workout"]["name"], "Lower A")
+
+    def test_locked_next_action_opens_plan(self):
+        action = dash.resolve_next_action(
+            today_workout={
+                "state": "locked",
+                "available_on": "2026-07-23",
+                "workout": {"name": "Lower A"},
+            },
+            daily_targets={"available": True, "items": []},
+            checkin_status={"submitted_this_week": True},
+            plan_building=False,
+            has_food_logs=True,
+        )
+        self.assertEqual(action["key"], "open_plan")
 
 
 if __name__ == "__main__":

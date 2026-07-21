@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  countWorkoutPlanSets,
   estimateExerciseSeconds,
   estimateWorkoutMinutes,
 } from "./workoutDuration";
@@ -24,6 +25,17 @@ describe("estimateExerciseSeconds", () => {
   it("falls back to defaults when fields are missing", () => {
     // 45 setup + 3 × (10 reps × 3.5 + 75 rest) = 45 + 3 × 110 = 375
     expect(estimateExerciseSeconds({})).toBe(375);
+  });
+
+  it("parses string ranges like coaching prescriptions", () => {
+    // 45 + 2 × (10 × 3.5 + 90) = 45 + 2 × 125 = 295
+    expect(
+      estimateExerciseSeconds({
+        sets: "2",
+        reps: "10-15",
+        rest_sec: 90,
+      }),
+    ).toBe(295);
   });
 });
 
@@ -73,5 +85,59 @@ describe("estimateWorkoutMinutes", () => {
         blocks: [{ label: "Empty", exercises: [] }],
       }),
     ).toBe(40);
+  });
+
+  it("coerces string sets/reps so badges never show NaN", () => {
+    const plan = {
+      blocks: [
+        {
+          label: "Main",
+          exercises: [
+            { name: "Bench", sets: "2", reps: "10-15", rest_sec: 90 },
+            { name: "Row", sets: "2", reps: "10-12", rest_sec: 90 },
+            { name: "Fly", sets: "2", reps: 12, rest_sec: 60 },
+          ],
+        },
+      ],
+    } as unknown as WorkoutPlan;
+    const minutes = estimateWorkoutMinutes(plan);
+    expect(minutes).not.toBeNull();
+    expect(Number.isFinite(minutes!)).toBe(true);
+    expect(minutes!).toBeGreaterThan(0);
+  });
+});
+
+describe("countWorkoutPlanSets", () => {
+  it("sums numeric sets", () => {
+    expect(
+      countWorkoutPlanSets({
+        blocks: [
+          {
+            label: "Main",
+            exercises: [
+              { name: "A", sets: 3, reps: 10 },
+              { name: "B", sets: 2, reps: 12 },
+            ],
+          },
+        ],
+      } as WorkoutPlan),
+    ).toBe(5);
+  });
+
+  it("does not concatenate string set counts", () => {
+    expect(
+      countWorkoutPlanSets({
+        blocks: [
+          {
+            label: "Main",
+            exercises: Array.from({ length: 7 }, (_, i) => ({
+              name: `Ex ${i}`,
+              sets: "2",
+              reps: 10,
+            })),
+          },
+        ],
+      } as unknown as WorkoutPlan),
+    ).toBe(14);
   });
 });

@@ -206,7 +206,7 @@ def _weekly_check_ins_by_client(
     return by_client
 
 ROSTER_COLS = (
-    "id, name, preferred_name, email, phone, status, is_founder, source, "
+    "id, name, preferred_name, email, phone, status, is_founder, source, client_type, "
     "created_at, timezone, tier, assigned_coach_id, coach_id, tier_started_at, "
     "tier_changed_at, intake_completed_at, instagram_handle, goal_statement, profile_id, "
     "coach_welcome_sent_at, check_in_interval_days"

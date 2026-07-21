@@ -35,6 +35,25 @@ const TABS: { key: TabKey; label: string; match: (h: HealthKey) => boolean }[] =
   { key: "all", label: "All clients", match: () => true },
 ];
 
+/**
+ * Product filter — a second dimension on top of the health tabs.
+ *
+ * Applied before the health counts are computed, so switching to Community
+ * makes every tab count describe community members only.
+ */
+type TypeKey = "all" | "one_on_one" | "community";
+
+const TYPE_FILTERS: { key: TypeKey; label: string }[] = [
+  { key: "all", label: "Everyone" },
+  { key: "one_on_one", label: "1:1 Coaching" },
+  { key: "community", label: "Coaching Community" },
+];
+
+/** Rows predating the client_type column are 1:1, which was the only product. */
+function clientTypeOf(client: CohortClient): "one_on_one" | "community" {
+  return client.client_type === "community" ? "community" : "one_on_one";
+}
+
 /** Lower sorts first — most urgent at the top. */
 const URGENCY: Record<HealthKey, number> = {
   needs_attention: 0,
@@ -86,11 +105,25 @@ export function ClientsPanel({
   onGenerateAccessCode,
 }: ClientsPanelProps) {
   const [tab, setTab] = useState<TabKey>("all");
+  const [typeFilter, setTypeFilter] = useState<TypeKey>("all");
 
   const withHealth = useMemo(
-    () => clients.map((c) => ({ client: c, health: clientHealth(c) })),
-    [clients],
+    () =>
+      clients
+        .filter((c) => typeFilter === "all" || clientTypeOf(c) === typeFilter)
+        .map((c) => ({ client: c, health: clientHealth(c) })),
+    [clients, typeFilter],
   );
+
+  const typeCounts = useMemo(() => {
+    const map: Record<TypeKey, number> = {
+      all: clients.length,
+      one_on_one: 0,
+      community: 0,
+    };
+    for (const c of clients) map[clientTypeOf(c)] += 1;
+    return map;
+  }, [clients]);
 
   const counts = useMemo(() => {
     const map: Record<TabKey, number> = {
@@ -160,6 +193,36 @@ export function ClientsPanel({
           Counts reflect loaded clients ({clients.length} of {totalClients})
         </p>
       ) : null}
+
+      {/* Product filter — narrows what the health tabs below are counting. */}
+      <div className="mb-3 flex flex-wrap gap-1.5">
+        {TYPE_FILTERS.map((f) => {
+          const active = f.key === typeFilter;
+          return (
+            <button
+              key={f.key}
+              type="button"
+              aria-pressed={active}
+              onClick={() => setTypeFilter(f.key)}
+              className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12.5px] transition"
+              style={{
+                border: `1px solid ${active ? DASHBOARD.accent : DASHBOARD.border}`,
+                background: active ? `${DASHBOARD.accent}1A` : "transparent",
+                color: active ? DASHBOARD.text : DASHBOARD.textMuted,
+                fontWeight: active ? 700 : 500,
+              }}
+            >
+              <span>{f.label}</span>
+              <span
+                className="text-[11px] font-bold"
+                style={{ color: active ? DASHBOARD.accentSoft : DASHBOARD.textFaint }}
+              >
+                {typeCounts[f.key]}
+              </span>
+            </button>
+          );
+        })}
+      </div>
 
       {/* Tabs */}
       <div

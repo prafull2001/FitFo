@@ -316,6 +316,16 @@ const LOCAL_AVATAR_BY_HANDLE = new Map(
   ]),
 );
 
+// Coaches with a team photo who aren't in the discover catalog yet.
+for (const [handle, avatar] of [
+  ["gabeoreki", require("../../assets/team/gabe.jpg")],
+  ["gabe", require("../../assets/team/gabe.jpg")],
+] as const) {
+  if (!LOCAL_AVATAR_BY_HANDLE.has(handle)) {
+    LOCAL_AVATAR_BY_HANDLE.set(handle, avatar);
+  }
+}
+
 const LOCAL_AVATAR_BY_ID = new Map(
   CREATOR_WORKOUT_CATALOG.map((creator) => [creator.id.toLowerCase(), creator.avatar]),
 );

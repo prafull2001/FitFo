@@ -968,6 +968,9 @@ export function CoachHub({
         <HubPlanScreen
           themeMode={themeMode}
           coachName={coachName}
+          coachHandle={active.coach.handle ?? null}
+          coachId={active.coach.id ?? null}
+          coachPhotoUrl={active.coach.avatarUrl ?? null}
           program={program}
           currentWeek={currentWeek}
           planDelivery={planDelivery}

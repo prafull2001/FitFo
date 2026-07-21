@@ -317,5 +317,115 @@ class IsEnabledForTests(unittest.TestCase):
             self.assertTrue(brain.is_enabled_for({"id": "c1", "handle": "solo"}))
 
 
+class ManualSectionTests(unittest.TestCase):
+    """Coach-authored content merged over the distilled sections on read."""
+
+    def test_manual_points_append_to_distilled_points(self):
+        row = {
+            "status": "completed",
+            "sections": {
+                "programming_philosophy": {
+                    "summary": "Distilled summary.",
+                    "points": ["Train 4 days a week"],
+                    "evidence": [],
+                    "confidence": "medium",
+                }
+            },
+            "manual_sections": {
+                "programming_philosophy": {
+                    "summary": "",
+                    "points": ["Never program to failure on squats"],
+                }
+            },
+        }
+        section = brain.serialize(row)["sections"]["programming_philosophy"]
+        self.assertEqual(
+            section["points"],
+            ["Train 4 days a week", "Never program to failure on squats"],
+        )
+        self.assertEqual(section["manual_points"], ["Never program to failure on squats"])
+        self.assertTrue(section["has_manual"])
+        # First-hand rules aren't low-confidence inferences.
+        self.assertEqual(section["confidence"], "high")
+
+    def test_manual_summary_overrides_distilled_summary(self):
+        row = {
+            "status": "completed",
+            "sections": {
+                "nutrition_philosophy": {
+                    "summary": "Distilled.",
+                    "points": [],
+                    "evidence": [],
+                    "confidence": "low",
+                }
+            },
+            "manual_sections": {
+                "nutrition_philosophy": {"summary": "Protein first, always.", "points": []}
+            },
+        }
+        section = brain.serialize(row)["sections"]["nutrition_philosophy"]
+        self.assertEqual(section["summary"], "Protein first, always.")
+
+    def test_duplicate_points_are_not_repeated(self):
+        row = {
+            "status": "completed",
+            "sections": {
+                "progression_rules": {
+                    "summary": "",
+                    "points": ["Add load at the top of the range"],
+                    "evidence": [],
+                    "confidence": "high",
+                }
+            },
+            "manual_sections": {
+                "progression_rules": {
+                    "summary": "",
+                    # Same rule, different casing/whitespace.
+                    "points": ["  add load at the top of the range "],
+                }
+            },
+        }
+        section = brain.serialize(row)["sections"]["progression_rules"]
+        self.assertEqual(section["points"], ["Add load at the top of the range"])
+
+    def test_manual_only_brain_yields_full_section_set(self):
+        """A coach who never connected TikTok still gets every section."""
+        row = {
+            "status": "idle",
+            "sections": None,
+            "manual_sections": {
+                "programming_philosophy": {"summary": "", "points": ["Upper/lower, always"]}
+            },
+        }
+        payload = brain.serialize(row)
+        self.assertEqual(len(payload["sections"]), len(brain.SECTION_ORDER))
+        self.assertEqual(
+            payload["sections"]["programming_philosophy"]["points"], ["Upper/lower, always"]
+        )
+        self.assertTrue(payload["has_manual_sections"])
+        # Nothing was distilled, so there's no batch to extend.
+        self.assertFalse(payload["can_learn_more"])
+
+    def test_no_manual_content_leaves_payload_unchanged(self):
+        payload = brain.serialize({"status": "idle", "sections": None, "manual_sections": {}})
+        self.assertIsNone(payload["sections"])
+        self.assertFalse(payload["has_manual_sections"])
+
+    def test_normalize_drops_unknown_keys_and_empty_sections(self):
+        normalized = brain._normalize_manual_sections(
+            {
+                "programming_philosophy": {"summary": "  keep me  ", "points": []},
+                "not_a_real_section": {"summary": "drop me", "points": ["x"]},
+                "never_recommends": {"summary": "", "points": ["   "]},
+            }
+        )
+        self.assertEqual(list(normalized), ["programming_philosophy"])
+        self.assertEqual(normalized["programming_philosophy"]["summary"], "keep me")
+
+    def test_save_manual_section_rejects_unknown_key(self):
+        with self.assertRaises(brain.CreatorBrainError):
+            brain.save_manual_section("c1", "nope", summary="x", points=[])
+
+
 if __name__ == "__main__":
     unittest.main()

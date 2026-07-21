@@ -1486,8 +1486,46 @@ def _unique_claim_code() -> str:
     return _generate_claim_code(10)
 
 
+CLIENT_TYPE_ONE_ON_ONE = "one_on_one"
+CLIENT_TYPE_COMMUNITY = "community"
+CLIENT_TYPES = (CLIENT_TYPE_ONE_ON_ONE, CLIENT_TYPE_COMMUNITY)
+
+# Entry points that imply a community membership rather than 1:1 coaching.
+# Matched against the origin path/label the caller passes through (for example
+# a signup that came from fitfo.app/community).
+_COMMUNITY_ORIGIN_RE = re.compile(r"(^|[/._-])communit", re.IGNORECASE)
+
+
+def resolve_client_type(
+    client_type: Optional[str], *, origin: Optional[str] = None
+) -> str:
+    """
+    Which product a new client belongs to.
+
+    An explicit pick from the coach always wins. Otherwise we infer from where
+    they came from — anyone arriving through a community entry point is a
+    community member — and fall back to 1:1, which is the default product.
+    """
+    explicit = str(client_type or "").strip().lower()
+    if explicit in CLIENT_TYPES:
+        return explicit
+    if explicit in ("1:1", "1on1", "one-on-one", "private", "coaching"):
+        return CLIENT_TYPE_ONE_ON_ONE
+    if explicit in ("community", "coaching_community", "coaching-community"):
+        return CLIENT_TYPE_COMMUNITY
+
+    if origin and _COMMUNITY_ORIGIN_RE.search(str(origin)):
+        return CLIENT_TYPE_COMMUNITY
+    return CLIENT_TYPE_ONE_ON_ONE
+
+
 def invite_client_by_email(
-    coach_id: str, *, email: str, name: Optional[str] = None
+    coach_id: str,
+    *,
+    email: str,
+    name: Optional[str] = None,
+    client_type: Optional[str] = None,
+    origin: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Add one client by email: create a ghost roster row (if new), mint a
     claim code, and email the invite. Idempotent — re-inviting the same email
@@ -1499,6 +1537,7 @@ def invite_client_by_email(
     if not _EMAIL_RE.match(clean_email):
         raise MigrationError("Enter a valid email address.")
     clean_name = str(name or "").strip()[:200]
+    resolved_type = resolve_client_type(client_type, origin=origin)
 
     supa = get_coaching_supabase()
     client = get_client_by_coach_email(coach_id, clean_email)
@@ -1512,15 +1551,22 @@ def invite_client_by_email(
             "name": clean_name or clean_email.split("@")[0],
             "status": "active",
             "source": "coach_invite",
+            "client_type": resolved_type,
         }
         created = supa.table("coaching_clients").insert(payload).execute().data or []
         if not created:
             raise MigrationError("Could not create the client. Try again.")
         client = created[0]
-    elif clean_name and not str(client.get("name") or "").strip():
-        supa.table("coaching_clients").update({"name": clean_name}).eq(
-            "id", client["id"]
-        ).execute()
+    else:
+        patch: Dict[str, Any] = {}
+        if clean_name and not str(client.get("name") or "").strip():
+            patch["name"] = clean_name
+        # An explicit pick on a re-invite corrects the existing row; a bare
+        # re-invite (no pick, no community origin) leaves it alone.
+        if (client_type or origin) and resolved_type != client.get("client_type"):
+            patch["client_type"] = resolved_type
+        if patch:
+            supa.table("coaching_clients").update(patch).eq("id", client["id"]).execute()
 
     # Reuse an existing unclaimed code for this client, else mint one.
     existing = (
@@ -1573,20 +1619,30 @@ def create_client_access_code(
     *,
     name: Optional[str] = None,
     email: Optional[str] = None,
+    client_type: Optional[str] = None,
+    origin: Optional[str] = None,
 ) -> Dict[str, Any]:
     """One-shot access code for coaches to text/DM clients.
 
     Optional email → create/reuse that roster slot and email the code when
     possible. No email → new placeholder client + code ready to copy.
+
+    `client_type` is the coach's pick in the modal; `origin` is where the
+    person came from, which marks community entry points automatically.
     """
     clean_email = str(email or "").strip().lower()
     clean_name = str(name or "").strip()[:200]
+    resolved_type = resolve_client_type(client_type, origin=origin)
 
     if clean_email:
         if _is_placeholder_import_email(clean_email):
             raise MigrationError("Enter a real email address.")
         return invite_client_by_email(
-            coach_id, email=clean_email, name=clean_name or None
+            coach_id,
+            email=clean_email,
+            name=clean_name or None,
+            client_type=client_type,
+            origin=origin,
         )
 
     digest = hashlib.sha256(
@@ -1599,6 +1655,7 @@ def create_client_access_code(
         "name": clean_name or "New client",
         "status": "active",
         "source": "access_code",
+        "client_type": resolved_type,
     }
     created = (
         get_coaching_supabase().table("coaching_clients").insert(payload).execute().data

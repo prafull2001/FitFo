@@ -157,14 +157,35 @@ interface SavedWorkoutsScreenProps {
 
 const HUB_ORANGE_GRADIENT = ["#FF9A55", "#FF6F22", "#E05612"] as const;
 const HUB_BLUE_GRADIENT = ["#7B86FF", "#4758F0", "#3A48D6"] as const;
+/** Completed = deeper brand shade so it’s distinct from the bright Start CTA. */
+const HUB_COMPLETED_ORANGE_GRADIENT = ["#E05612", "#B8440E", "#8B340C"] as const;
+const HUB_COMPLETED_BLUE_GRADIENT = ["#3A48D6", "#2E3AB8", "#24308F"] as const;
 const HUB_ORANGE_LEDGE = "#B8440E";
 const HUB_BLUE_LEDGE = "#2E3AB8";
+const HUB_COMPLETED_ORANGE_LEDGE = "#6E3010";
+const HUB_COMPLETED_BLUE_LEDGE = "#1C2670";
 
-function hubGradientColors(theme: ReturnType<typeof getTheme>): readonly [string, string, string] {
+function hubGradientColors(
+  theme: ReturnType<typeof getTheme>,
+  variant: "default" | "completed" = "default",
+): readonly [string, string, string] {
+  if (variant === "completed") {
+    return theme.mode === "dark"
+      ? HUB_COMPLETED_ORANGE_GRADIENT
+      : HUB_COMPLETED_BLUE_GRADIENT;
+  }
   return theme.mode === "dark" ? HUB_ORANGE_GRADIENT : HUB_BLUE_GRADIENT;
 }
 
-function hubLedgeColor(theme: ReturnType<typeof getTheme>): string {
+function hubLedgeColor(
+  theme: ReturnType<typeof getTheme>,
+  variant: "default" | "completed" = "default",
+): string {
+  if (variant === "completed") {
+    return theme.mode === "dark"
+      ? HUB_COMPLETED_ORANGE_LEDGE
+      : HUB_COMPLETED_BLUE_LEDGE;
+  }
   return theme.mode === "dark" ? HUB_ORANGE_LEDGE : HUB_BLUE_LEDGE;
 }
 
@@ -1203,6 +1224,7 @@ function HubPrimaryActions({
     primaryEyebrow === "START HERE" ||
     primaryEyebrow === "NEW WORKOUT" ||
     primaryEyebrow === "YOUR FIRST WORKOUT";
+  const isCompletedToday = primaryEyebrow === "COMPLETED TODAY";
   const showInProgressMenu =
     primaryEyebrow === "IN PROGRESS" &&
     Boolean(onDiscardWorkout || onEndWorkout);
@@ -1255,10 +1277,23 @@ function HubPrimaryActions({
       >
         <View
           pointerEvents="none"
-          style={[styles.hubPrimaryLedge, { backgroundColor: hubLedgeColor(theme) }]}
+          style={[
+            styles.hubPrimaryLedge,
+            {
+              backgroundColor: hubLedgeColor(
+                theme,
+                isCompletedToday ? "completed" : "default",
+              ),
+            },
+          ]}
         />
         <LinearGradient
-          colors={[...hubGradientColors(theme)]}
+          colors={[
+            ...hubGradientColors(
+              theme,
+              isCompletedToday ? "completed" : "default",
+            ),
+          ]}
           end={{ x: 1, y: 1 }}
           start={{ x: 0, y: 0 }}
           style={[
@@ -1298,7 +1333,9 @@ function HubPrimaryActions({
               ]}
             >
               {primaryEyebrow ? (
-                <Text style={styles.hubPrimaryEyebrow}>{primaryEyebrow}</Text>
+                <Text style={styles.hubPrimaryEyebrow}>
+                  {primaryEyebrow}
+                </Text>
               ) : null}
               <Text
                 numberOfLines={isFirstWorkoutActivation ? 1 : 2}
@@ -2696,7 +2733,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       ...theme.shadows.softCard,
     },
     completedTodayEyebrow: {
-      color: theme.colors.textMuted,
+      color: theme.colors.primary,
       fontSize: 11,
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",

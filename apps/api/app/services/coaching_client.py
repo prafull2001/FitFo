@@ -1442,9 +1442,10 @@ def complete_workout(
     }
     notes = json.dumps(meta) if meta else (name or None)
 
+    # ISO timestamp — PostgREST rejects the SQL literal ``now()`` inside a JSON body.
     payload: Dict[str, Any] = {
         "client_id": client_id,
-        "completed_at": "now()",
+        "completed_at": datetime.now(timezone.utc).isoformat(),
         "notes": notes,
     }
     if day is not None:

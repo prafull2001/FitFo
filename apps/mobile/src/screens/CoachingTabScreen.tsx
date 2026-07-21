@@ -63,6 +63,12 @@ interface CoachingTabScreenProps {
     program: import("../types").CoachingProgram;
     clientId: string;
   }) => void;
+  onPreviewCoachingWorkout?: (args: {
+    workout: import("../types").CoachingProgramWorkout;
+    weekNumber: number;
+    program: import("../types").CoachingProgram;
+    lockedUntil?: string | null;
+  }) => void;
   onScheduleCoachingProgramWeek?: (
     assignments: { day: number; weekday: number }[],
   ) => Promise<void>;
@@ -108,6 +114,7 @@ export function CoachingTabScreen({
   onRefresh,
   onCompleteWorkout,
   onStartCoachingWorkout,
+  onPreviewCoachingWorkout,
   onScheduleCoachingProgramWeek,
   weekScheduleAssignments,
   onSubmitIntake,
@@ -345,6 +352,7 @@ export function CoachingTabScreen({
         currentWeek={me.current_week ?? null}
         clientId={me.client?.id ?? null}
         onStartCoachingWorkout={onStartCoachingWorkout}
+        onPreviewCoachingWorkout={onPreviewCoachingWorkout}
         onStartCardio={(session, weekNumber) => setCardioTimer({ session, weekNumber })}
         onOpenPlan={() => onSectionChange("plan")}
         onOpenCoach={() => onSectionChange("coach")}
@@ -449,6 +457,9 @@ export function CoachingTabScreen({
           <CoachingIntakeCard
             clientId={me.client?.id}
             coachName={coachName}
+            coachPhotoUrl={me.coach?.photo_url}
+            coachHandle={me.coach?.handle}
+            coachId={me.coach?.id}
             completed={Boolean(me.client?.intake_completed_at)}
             onSubmit={onSubmitIntake}
             onLoadIntake={loadSavedIntake}
@@ -468,6 +479,7 @@ export function CoachingTabScreen({
         coachName={coachName}
         coachHandle={me.coach?.handle ?? null}
         coachId={me.coach?.id ?? null}
+        coachPhotoUrl={me.coach?.photo_url ?? null}
         program={me.program ?? null}
         currentWeek={me.current_week ?? null}
         planDelivery={planDelivery}
@@ -524,6 +536,9 @@ export function CoachingTabScreen({
           <CoachingIntakeCard
           clientId={me.client?.id}
           coachName={coachName}
+          coachPhotoUrl={me.coach?.photo_url}
+          coachHandle={me.coach?.handle}
+          coachId={me.coach?.id}
           completed={false}
           onSubmit={onSubmitIntake}
           onLoadIntake={loadSavedIntake}
