@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { ArrowRight, Check, Lock, X } from "lucide-react";
 
@@ -13,6 +13,12 @@ import {
 } from "@/lib/analytics";
 import { PresaleAudienceQuiz } from "@/components/coaching/PresaleAudienceQuiz";
 import type { PresaleQuizQuestionId } from "@/lib/presaleAudienceQuiz";
+import type { LandingPriceOffer } from "@/lib/landingPriceOffers";
+import {
+  offerCadenceLabel,
+  offerPriceLabel,
+  offerPriceSuffix,
+} from "@/lib/landingPriceOffers";
 import { PresaleReserveCheckout } from "./checkout/PresaleReserveCheckout";
 import {
   CoachBrandPanel,
@@ -50,9 +56,11 @@ export type PresaleLandingProps = {
   profilePhotoUrl?: string | null;
   priceCents?: number;
   currency?: string;
+  /** Catalog price points — same source as solo landings (idempotent with dashboard). */
+  offers?: LandingPriceOffer[];
   socialLinks?: SocialLinks;
   bundledCreators?: BundledCreator[];
-  /** When set, the page is presented as a 2-on-1 co-coaching duo (one plan). */
+  /** When set, the page is presented as a 2-on-1 co-coaching community. */
   coachingDuo?: CoachingDuo | null;
   /** When set, shown on the waitlist page so leads know when billing starts. */
   launchAt?: string | null;
@@ -218,6 +226,7 @@ export function PresaleLanding({
   profilePhotoUrl,
   priceCents,
   currency = "usd",
+  offers = [],
   socialLinks = {},
   bundledCreators = [],
   coachingDuo = null,
@@ -238,6 +247,37 @@ export function PresaleLanding({
   const [status, setStatus] = useState<"idle" | "loading" | "done">("idle");
   const [error, setError] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
+
+  const pricedOffers = useMemo(() => {
+    const fromProps = (offers ?? []).filter((o) => o.amount_cents > 0 && o.id);
+    if (fromProps.length) {
+      return [...fromProps].sort((a, b) => a.amount_cents - b.amount_cents);
+    }
+    if (priceCents && priceCents > 0) {
+      return [
+        {
+          id: "",
+          name: "Monthly coaching",
+          amount_cents: priceCents,
+          currency,
+        } satisfies LandingPriceOffer,
+      ];
+    }
+    return [] as LandingPriceOffer[];
+  }, [offers, priceCents, currency]);
+  const multiTier = pricedOffers.length > 1;
+  const [selectedOfferId, setSelectedOfferId] = useState(
+    () => pricedOffers[0]?.id || "",
+  );
+  useEffect(() => {
+    if (!pricedOffers.length) return;
+    if (!pricedOffers.some((o) => o.id === selectedOfferId)) {
+      setSelectedOfferId(pricedOffers[0].id);
+    }
+  }, [pricedOffers, selectedOfferId]);
+  const selectedOffer =
+    pricedOffers.find((o) => o.id === selectedOfferId) ?? pricedOffers[0] ?? null;
+  const activePriceCents = selectedOffer?.amount_cents ?? priceCents ?? 0;
 
   useEffect(() => {
     trackLandingPageOpened(cardReserve ? "creator_presale" : "creator_presale", {
@@ -274,16 +314,19 @@ export function PresaleLanding({
     };
   }, [modalOpen, closeModal]);
 
-  const landingDiscount = useLandingDiscount(handle, priceCents);
-  const hasPrice = Boolean(priceCents && priceCents > 0);
-  const basePriceCents = hasPrice ? priceCents! : 0;
+  const landingDiscount = useLandingDiscount(handle, activePriceCents);
+  const hasPrice = Boolean(activePriceCents && activePriceCents > 0);
+  const basePriceCents = hasPrice ? activePriceCents : 0;
   const isIntroWeek = Boolean(landingDiscount?.isIntroWeek);
   const displayPriceCents =
     landingDiscount && landingDiscount.discountedPriceCents > 0 && !isIntroWeek
       ? landingDiscount.discountedPriceCents
       : basePriceCents;
   const foundingPrice = hasPrice ? formatMoney(displayPriceCents, currency) : null;
-  const founding = foundingPrice ? `${foundingPrice}/mo` : null;
+  const priceSuffix = offerPriceSuffix(selectedOffer);
+  const founding = foundingPrice
+    ? offerPriceLabel(foundingPrice, selectedOffer)
+    : null;
   // Founding rate is framed as a discount off the regular launch price. We don't
   // store a separate "regular" price, so anchor it $50 above the founding rate.
   // When a promo link is active, strike the undiscounted founding rate instead.
@@ -526,65 +569,129 @@ export function PresaleLanding({
               </div>
             ) : null}
 
-            {/* Founding-rate pricing card */}
+            {/* Pricing — mirrors dashboard catalog (same offers as solo landings). */}
             {founding ? (
               <div className="mt-9">
                 <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-text-muted">
                   {landingDiscount ? "Your price" : "Pricing"}
                 </p>
 
-                <div className="mt-4 rounded-2xl border border-primary/25 bg-linear-to-br from-primary/8 to-transparent p-5">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <p className="text-[15px] font-semibold text-text-primary">
-                        {planTitle}
-                      </p>
-                      <p className="mt-0.5 text-[13px] text-text-secondary">
+                {multiTier ? (
+                  <div className="mt-4 space-y-2.5">
+                    {pricedOffers.map((offer) => {
+                      const selected = offer.id === selectedOffer?.id;
+                      const amount = formatMoney(offer.amount_cents, currency);
+                      return (
+                        <button
+                          key={offer.id}
+                          type="button"
+                          onClick={() => setSelectedOfferId(offer.id)}
+                          className="flex w-full items-start justify-between gap-3 rounded-2xl border px-4 py-3.5 text-left transition"
+                          style={{
+                            borderColor: selected
+                              ? "rgba(255,90,20,0.55)"
+                              : "rgba(255,255,255,0.1)",
+                            background: selected
+                              ? "linear-gradient(135deg, rgba(255,90,20,0.12), transparent)"
+                              : "rgba(255,255,255,0.02)",
+                          }}
+                        >
+                          <div className="min-w-0">
+                            <p className="text-[15px] font-semibold text-text-primary">
+                              {offer.name || planTitle}
+                            </p>
+                            <p className="mt-0.5 text-[12.5px] text-text-secondary">
+                              {offerCadenceLabel(offer)}
+                            </p>
+                          </div>
+                          <div className="shrink-0 text-right">
+                            <span className="text-[22px] font-bold leading-none tracking-tight text-text-primary">
+                              {amount}
+                            </span>
+                            <span className="ml-0.5 text-[12.5px] font-medium text-text-muted">
+                              {offerPriceSuffix(offer)}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                    <div className="rounded-2xl border border-white/8 bg-white/[0.02] px-4 py-3.5">
+                      <p className="text-[12.5px] font-medium text-text-secondary">
                         {landingDiscount
                           ? `${landingDiscount.code} applied · ${discountBadge}`
                           : planSubtitle}
                       </p>
-                    </div>
-                    <div className="text-right">
-                      {isIntroWeek && landingDiscount?.intro_price_cents != null ? (
-                        <>
-                          <span className="text-[30px] font-bold leading-none tracking-tight text-text-primary">
-                            {formatMoney(landingDiscount.intro_price_cents, currency)}
-                          </span>
-                          <span className="block text-[12px] font-medium text-text-muted">
-                            first week · then {founding}
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          {regularPrice ? (
-                            <span className="block text-[13px] font-medium text-text-muted line-through">
-                              {regularPrice}
+                      <div className="mt-3 grid grid-cols-1 gap-y-2.5">
+                        {pricingFeatures.map((f) => (
+                          <div
+                            key={f}
+                            className="flex items-start gap-2.5 text-[13px] leading-snug text-text-secondary"
+                          >
+                            <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
+                              <Check size={11} strokeWidth={3} />
                             </span>
-                          ) : null}
-                          <span className="text-[30px] font-bold leading-none tracking-tight text-text-primary">
-                            {foundingPrice}
-                          </span>
-                          <span className="text-[13px] font-medium text-text-muted">/mo</span>
-                        </>
-                      )}
+                            {f}
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   </div>
-
-                  <div className="mt-4 grid grid-cols-1 gap-y-3">
-                    {pricingFeatures.map((f) => (
-                      <div
-                        key={f}
-                        className="flex items-start gap-2.5 text-[13px] leading-snug text-text-secondary"
-                      >
-                        <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
-                          <Check size={11} strokeWidth={3} />
-                        </span>
-                        {f}
+                ) : (
+                  <div className="mt-4 rounded-2xl border border-primary/25 bg-linear-to-br from-primary/8 to-transparent p-5">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="text-[15px] font-semibold text-text-primary">
+                          {selectedOffer?.name || planTitle}
+                        </p>
+                        <p className="mt-0.5 text-[13px] text-text-secondary">
+                          {landingDiscount
+                            ? `${landingDiscount.code} applied · ${discountBadge}`
+                            : planSubtitle}
+                        </p>
                       </div>
-                    ))}
+                      <div className="text-right">
+                        {isIntroWeek && landingDiscount?.intro_price_cents != null ? (
+                          <>
+                            <span className="text-[30px] font-bold leading-none tracking-tight text-text-primary">
+                              {formatMoney(landingDiscount.intro_price_cents, currency)}
+                            </span>
+                            <span className="block text-[12px] font-medium text-text-muted">
+                              first week · then {founding}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            {regularPrice ? (
+                              <span className="block text-[13px] font-medium text-text-muted line-through">
+                                {regularPrice}
+                              </span>
+                            ) : null}
+                            <span className="text-[30px] font-bold leading-none tracking-tight text-text-primary">
+                              {foundingPrice}
+                            </span>
+                            <span className="text-[13px] font-medium text-text-muted">
+                              {priceSuffix}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="mt-4 grid grid-cols-1 gap-y-3">
+                      {pricingFeatures.map((f) => (
+                        <div
+                          key={f}
+                          className="flex items-start gap-2.5 text-[13px] leading-snug text-text-secondary"
+                        >
+                          <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
+                            <Check size={11} strokeWidth={3} />
+                          </span>
+                          {f}
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
             ) : null}
           </div>
@@ -662,6 +769,11 @@ export function PresaleLanding({
             depositCents={depositCents}
             founding={founding}
             launchWhen={launchWhen}
+            offerId={selectedOffer?.id || null}
+            offers={multiTier ? pricedOffers : undefined}
+            selectedOfferId={selectedOffer?.id || ""}
+            onSelectOffer={setSelectedOfferId}
+            currency={currency}
             onClose={closeModal}
           />
         ) : (
@@ -696,6 +808,11 @@ function PresaleReserveModal({
   depositCents = 0,
   launchWhen,
   founding,
+  offerId,
+  offers,
+  selectedOfferId,
+  onSelectOffer,
+  currency = "usd",
   onClose,
 }: {
   handle: string;
@@ -705,9 +822,15 @@ function PresaleReserveModal({
   depositCents?: number;
   launchWhen: string | null;
   founding: string | null;
+  offerId?: string | null;
+  offers?: LandingPriceOffer[];
+  selectedOfferId?: string;
+  onSelectOffer?: (id: string) => void;
+  currency?: string;
   onClose: () => void;
 }) {
   const todayLabel = formatDepositToday(depositCents);
+  const showPlanPicker = Boolean(offers && offers.length > 1 && onSelectOffer);
 
   return (
     <div
@@ -744,6 +867,39 @@ function PresaleReserveModal({
                 ? `Save your card to lock in the founding rate${founding ? ` (${founding})` : ""}. ${todayLabel}. You're charged ${launchWhen}.`
                 : "Save your card to lock in the founding rate. You won't be charged today."}
           </p>
+          {showPlanPicker ? (
+            <div className="mt-4 space-y-2">
+              {offers!.map((offer) => {
+                const selected = offer.id === selectedOfferId;
+                return (
+                  <button
+                    key={offer.id}
+                    type="button"
+                    onClick={() => onSelectOffer!(offer.id)}
+                    className="flex w-full items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-left transition"
+                    style={{
+                      borderColor: selected
+                        ? "rgba(255,90,20,0.55)"
+                        : "rgba(255,255,255,0.1)",
+                      background: selected
+                        ? "rgba(255,90,20,0.12)"
+                        : "transparent",
+                    }}
+                  >
+                    <span className="text-[13.5px] font-semibold text-text-primary">
+                      {offer.name}
+                    </span>
+                    <span className="shrink-0 text-[13.5px] font-bold text-text-primary">
+                      {formatMoney(offer.amount_cents, currency)}
+                      <span className="ml-0.5 text-[12px] font-medium text-text-muted">
+                        {offerPriceSuffix(offer)}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-5 sm:px-7 sm:pb-7">
@@ -754,6 +910,7 @@ function PresaleReserveModal({
             chargeNow={chargeNow}
             depositCents={depositCents}
             launchWhen={launchWhen}
+            offerId={offerId}
           />
         </div>
       </div>

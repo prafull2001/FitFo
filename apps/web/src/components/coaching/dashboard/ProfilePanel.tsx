@@ -69,6 +69,7 @@ import {
   parsePipeLines,
   type LandingCopy,
 } from "@/lib/landingCopy";
+import { draftOfferSummary } from "@/lib/landingPriceOffers";
 import { normalizeImageFile } from "@/lib/normalizeImageFile";
 import { SITE_URL } from "@/lib/siteUrls";
 
@@ -553,22 +554,24 @@ export function ProfilePanel({
         : []
   ).filter((o) => (o.price_cents ?? 0) > 0);
   const pricingValue = (() => {
-    if (onboardingPriceTiers.length > 1) {
-      const amounts = onboardingPriceTiers
-        .map((o) => o.price_cents!)
-        .sort((a, b) => a - b);
-      const bundleCount = onboardingPriceTiers.filter((o) => {
-        const m = String(o.pricing_model || "").toLowerCase();
-        return m === "one_time" || m === "once" || m === "bundle";
-      }).length;
-      const label = bundleCount === onboardingPriceTiers.length ? "bundles" : "plans";
-      return `${onboardingPriceTiers.length} ${label} · from ${formatMoney(amounts[0]!)}`;
+    if (onboardingPriceTiers.length > 0) {
+      const parts = [...onboardingPriceTiers]
+        .sort((a, b) => (a.price_cents ?? 0) - (b.price_cents ?? 0))
+        .map((o) =>
+          draftOfferSummary(
+            o.price_cents!,
+            o.pricing_model,
+            o.billing_interval_count,
+          ),
+        );
+      const joined = parts.join(" · ");
+      if (activeClients != null && onboardingPriceTiers.length === 1) {
+        return `${joined} · ${activeClients} active client${activeClients === 1 ? "" : "s"}`;
+      }
+      return joined;
     }
-    const single =
-      onboardingPriceTiers[0]?.price_cents ??
-      (priceCents != null && priceCents > 0 ? priceCents : null);
-    if (single != null && single > 0) {
-      return `${formatMoney(single)} / month${
+    if (priceCents != null && priceCents > 0) {
+      return `${formatMoney(priceCents)} / month${
         activeClients != null
           ? ` · ${activeClients} active client${activeClients === 1 ? "" : "s"}`
           : ""

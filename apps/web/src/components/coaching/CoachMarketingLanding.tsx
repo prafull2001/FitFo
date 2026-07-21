@@ -29,7 +29,16 @@ import {
   fillLandingTokens,
   type LandingCopy,
 } from "@/lib/landingCopy";
+import type { LandingPriceOffer } from "@/lib/landingPriceOffers";
+import {
+  isBundleOffer,
+  offerCadenceLabel,
+  offerPriceSuffix,
+  offerThenLine,
+} from "@/lib/landingPriceOffers";
 import { SITE_LOGO_SRC } from "@/lib/siteUrls";
+
+export type { LandingPriceOffer } from "@/lib/landingPriceOffers";
 
 const DISPLAY_FONT = "var(--font-clash), var(--font-sans), sans-serif";
 
@@ -110,75 +119,6 @@ function faqsCopy(name: string) {
       a: "Get your code, download FitFo, redeem. You’re in.",
     },
   ] as const;
-}
-
-export type LandingPriceOffer = {
-  id: string;
-  name: string;
-  amount_cents: number;
-  currency?: string;
-  /** subscription (default) or one_time bundle. */
-  offer_type?: "subscription" | "one_time" | string;
-  billing_interval?: "month" | "year" | string | null;
-  /** Charge every N intervals (e.g. 3 + month = every 3 months). */
-  billing_interval_count?: number | null;
-  /** Optional bundle length for display, e.g. 8. */
-  duration_weeks?: number | null;
-  /** Free-text duration from catalog description / draft, e.g. "8 weeks". */
-  duration_label?: string | null;
-};
-
-function isBundleOffer(offer: LandingPriceOffer | null | undefined): boolean {
-  return String(offer?.offer_type || "").toLowerCase() === "one_time";
-}
-
-function offerIntervalCount(offer: LandingPriceOffer | null | undefined): number {
-  const n = offer?.billing_interval_count;
-  if (typeof n === "number" && Number.isFinite(n) && n > 1) {
-    return Math.min(Math.floor(n), 36);
-  }
-  return 1;
-}
-
-function offerCadenceLabel(offer: LandingPriceOffer | null | undefined): string {
-  if (isBundleOffer(offer)) {
-    if (offer?.duration_label?.trim()) return offer.duration_label.trim();
-    if (offer?.duration_weeks && offer.duration_weeks > 0) {
-      return `${offer.duration_weeks}-week bundle`;
-    }
-    return "One-time bundle";
-  }
-  const interval = String(offer?.billing_interval || "month").toLowerCase();
-  const count = offerIntervalCount(offer);
-  if (interval === "year") return "Billed yearly";
-  if (count > 1) {
-    return `Billed every ${count} months`;
-  }
-  return "Billed monthly • cancel anytime";
-}
-
-function offerPriceSuffix(offer: LandingPriceOffer | null | undefined): string {
-  if (isBundleOffer(offer)) return " once";
-  const interval = String(offer?.billing_interval || "month").toLowerCase();
-  const count = offerIntervalCount(offer);
-  if (interval === "year") return "/yr";
-  if (count > 1) return ` every ${count} mo`;
-  return "/mo";
-}
-
-function offerThenLine(offer: LandingPriceOffer | null | undefined, priceLabel: string): string {
-  if (isBundleOffer(offer)) {
-    return `${offerCadenceLabel(offer)}. Pay once.`;
-  }
-  const interval = String(offer?.billing_interval || "month").toLowerCase();
-  const count = offerIntervalCount(offer);
-  if (interval === "year") {
-    return `Then ${priceLabel}/yr. Cancel anytime.`;
-  }
-  if (count > 1) {
-    return `Then ${priceLabel} every ${count} months. Cancel anytime.`;
-  }
-  return `Then ${priceLabel}/mo. Cancel anytime.`;
 }
 
 export type CoachMarketingLandingProps = {

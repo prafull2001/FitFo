@@ -1268,9 +1268,10 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
     public_profile = _build_public_profile(coach, onboarding)
 
     offers = _load_offers(supa, coach_id)
-    # Lazily (re)publish from onboarding drafts when the catalog is empty OR
-    # the coach added more priced plans in the dashboard than are live yet.
-    draft_priced = 0
+    # Lazily (re)publish from onboarding drafts when the catalog is empty,
+    # draft count exceeds live count, OR draft prices/cadences drifted from
+    # the catalog (keeps 2:1 community + solo pages idempotent with Pricing).
+    draft_priced_rows: list[Dict[str, Any]] = []
     if isinstance(onboarding.get("offers"), list):
         for d in onboarding["offers"]:
             if not isinstance(d, dict):
@@ -1278,11 +1279,54 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
             cents = d.get("price_cents") or d.get("offer_price_cents") or 0
             try:
                 if int(cents) > 0:
-                    draft_priced += 1
+                    draft_priced_rows.append(d)
             except (TypeError, ValueError):
                 pass
+    draft_priced = len(draft_priced_rows)
+
+    def _offer_sync_key(rows: list[Dict[str, Any]], *, from_draft: bool) -> list[tuple]:
+        keys: list[tuple] = []
+        for r in rows:
+            if from_draft:
+                slug = str(r.get("id") or r.get("type") or "").strip().lower()[:80]
+                try:
+                    amount = int(r.get("price_cents") or r.get("offer_price_cents") or 0)
+                except (TypeError, ValueError):
+                    amount = 0
+                try:
+                    count = int(r.get("billing_interval_count") or 1)
+                except (TypeError, ValueError):
+                    count = 1
+                pricing = str(r.get("pricing_model") or "").lower()
+                if pricing in ("one_time", "once", "bundle", "package"):
+                    offer_type = "one_time"
+                elif pricing in ("yearly", "year"):
+                    offer_type = "subscription"
+                    count = 1
+                else:
+                    offer_type = "subscription"
+                    if pricing in ("every_n_months", "every", "quarterly") and count < 2:
+                        count = 3 if pricing == "quarterly" else count
+            else:
+                slug = str(r.get("slug") or r.get("id") or "").strip().lower()[:80]
+                try:
+                    amount = int(r.get("amount_cents") or 0)
+                except (TypeError, ValueError):
+                    amount = 0
+                try:
+                    count = int(r.get("billing_interval_count") or 1)
+                except (TypeError, ValueError):
+                    count = 1
+                offer_type = str(r.get("offer_type") or "subscription").lower()
+            if amount <= 0 or not slug:
+                continue
+            keys.append((slug, amount, offer_type, max(1, min(count, 36))))
+        return sorted(keys)
+
+    draft_keys = _offer_sync_key(draft_priced_rows, from_draft=True)
+    live_keys = _offer_sync_key(list(offers), from_draft=False)
     needs_offer_sync = (not offers and draft_priced > 0) or (
-        draft_priced > len(offers)
+        draft_priced > 0 and draft_keys != live_keys
     )
     if needs_offer_sync:
         try:

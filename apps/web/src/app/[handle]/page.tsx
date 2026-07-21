@@ -207,6 +207,7 @@ export default async function CoachStorefrontPage({
             profilePhotoUrl={profile.profile_photo_url}
             priceCents={coachingPriceCents}
             currency={coachingCurrency}
+            offers={pricedOffers}
             launchAt={launchAt}
             socialLinks={profile.social_links || {}}
             bundledCreators={bundledCreatorsFor(handle)}
@@ -243,6 +244,7 @@ export default async function CoachStorefrontPage({
           profilePhotoUrl={profile.profile_photo_url}
           priceCents={coachingPriceCents || undefined}
           currency={coachingCurrency}
+          offers={pricedOffers}
           socialLinks={profile.social_links || {}}
           bundledCreators={bundledCreatorsFor(handle)}
           coachingDuo={coachingDuo}
