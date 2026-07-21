@@ -4,7 +4,6 @@ import { Check, ChevronLeft, ChevronRight } from "lucide-react";
 import { useState } from "react";
 
 import {
-  DEFAULT_CONFIG,
   SPLIT_LABELS,
   buildTargets,
   resolveQuiz,
@@ -15,10 +14,10 @@ import {
 import { COLORS } from "./demoTheme";
 
 /**
- * Intake quiz that runs before the app (forms.py INTAKE_QUIZ, demo cut).
- * Program pick first — Jacob's / Nuno's / custom. Custom answers the training
- * questions; everyone answers the nutrition questions. The result screen shows
- * the assigned split + calorie/protein targets, then unlocks the app.
+ * Intake, taken once when a member joins. Program choice first: a coach's
+ * standard program opens straight away, or the team builds a custom one.
+ * Custom answers the training questions, everyone answers the nutrition
+ * questions, and the summary hands over into the app.
  */
 
 type Step =
@@ -282,16 +281,7 @@ export function QuizFlow({ onDone }: { onDone: (config: DemoConfig) => void }) {
             ))}
           </div>
         </div>
-        {step === "program" ? (
-          <button
-            type="button"
-            onClick={() => onDone(DEFAULT_CONFIG)}
-            className="text-[12px] font-bold"
-            style={{ color: COLORS.textMuted }}
-          >
-            Skip for now
-          </button>
-        ) : null}
+
       </div>
 
       {step === "program" ? (
@@ -299,24 +289,24 @@ export function QuizFlow({ onDone }: { onDone: (config: DemoConfig) => void }) {
           <Header
             eyebrow="Set up your plan"
             title="Whose program do you want to run?"
-            sub="Pick a coach's system or have one built around your schedule."
+            sub="Have your coaches build one around you, or start on a standard program today."
           />
           {(
             [
               {
                 key: "jacob" as const,
-                title: "Jacob's Program",
-                sub: "6-day push / pull / legs. High frequency, built for gym rats.",
+                title: "Jacob's standard program",
+                sub: "His 6-day push / pull / legs, ready the moment you finish. Swap to a custom build whenever you want.",
               },
               {
                 key: "nuno" as const,
-                title: "Nuno's Program",
-                sub: "4-day upper / lower. Maximum result per hour in the gym.",
+                title: "Nuno's standard program",
+                sub: "His 4-day upper / lower, ready the moment you finish. Swap to a custom build whenever you want.",
               },
               {
                 key: "custom" as const,
-                title: "My own custom program",
-                sub: "Answer a few training questions and the system builds your split.",
+                title: "Built for me",
+                sub: "Answer a few questions and Jacob and Nuno write your program around your schedule, equipment and level.",
               },
             ]
           ).map((option) => (
@@ -350,9 +340,9 @@ export function QuizFlow({ onDone }: { onDone: (config: DemoConfig) => void }) {
       {step === "training" ? (
         <>
           <Header
-            eyebrow="Custom program"
+            eyebrow="Your program"
             title="Your training setup"
-            sub="Your days a week picks the split. The rest shapes the exercises your coaches choose."
+            sub="Your coaches build the split from this, the way they do for every client."
           />
           <Field label="Where will you train?">
             <KeyChips options={OPT.equipment} value={equipment} onChange={(v) => setEquipment(v as typeof equipment)} />
@@ -368,7 +358,7 @@ export function QuizFlow({ onDone }: { onDone: (config: DemoConfig) => void }) {
           </Field>
           {experience === "new" && days === "6" ? (
             <p className="text-[12px] font-medium" style={{ color: COLORS.primaryBright }}>
-              New lifters cap at 5 days — recovery is where you grow. We&apos;ll build the 5-day.
+              Your coaches cap new lifters at 5 days. Recovery is where you grow, so they&apos;ll build the 5-day.
             </p>
           ) : null}
           <NextButton onClick={() => setStep("nutrition")} />
@@ -378,9 +368,9 @@ export function QuizFlow({ onDone }: { onDone: (config: DemoConfig) => void }) {
       {step === "nutrition" ? (
         <>
           <Header
-            eyebrow="Nutrition · everyone answers this"
+            eyebrow="Nutrition"
             title="Your nutrition setup"
-            sub="This sets your calories, protein and weekly rate."
+            sub="This is what your coaches set your calories and protein from."
           />
           <Field label="#1 result you want in 12 weeks">
             <KeyChips options={OPT.goal} value={goal} onChange={setGoal} stacked />
@@ -640,21 +630,20 @@ export function QuizFlow({ onDone }: { onDone: (config: DemoConfig) => void }) {
               }}
             >
               <span className="font-bold" style={{ color: COLORS.primaryBright }}>
-                Jacob and Nuno are writing it now.
+                Jacob and Nuno are building your program.
               </span>{" "}
-              Custom programs get built by hand, so yours lands within the hour. Your nutrition is
-              live immediately.
+              They write every custom plan by hand and send it over when it&apos;s ready. Your
+              nutrition targets and meal plan are live right now.
             </p>
           ) : (
             <p className="text-center text-[12px] font-medium leading-[17px]" style={{ color: COLORS.textMuted }}>
-              Your program is in the app right now. Check-ins feed the overnight engine from here:
-              weight trend, hunger, soreness and sleep move your calories and training one guarded
-              step at a time.
+              Your program is in the app right now. From here your check-ins go to your coaches,
+              and your training and nutrition get reviewed against what you actually logged.
             </p>
           )}
 
           <NextButton
-            label={config.pending ? "See my plan status" : "Start training"}
+            label={config.pending ? "Open my app" : "Start training"}
             onClick={() => onDone(config)}
           />
         </>

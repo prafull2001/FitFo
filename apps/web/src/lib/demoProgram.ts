@@ -327,8 +327,8 @@ export function planWeek(
     const names = namesFor(SPLITS.full_body_3).slice(0, availableCount);
     const note =
       availableCount === 0
-        ? "No training days marked this week. Nothing is scheduled, and this week is excluded from progression and adherence math. Mark a day open whenever you get one."
-        : `Travel week: ${availableCount === 1 ? "one full-body session" : "two full-body sessions"} to hold your base. This week is excluded from progression and adherence math, so pick the plan back up when you land.`;
+        ? "No training days marked this week. Nothing is scheduled and nothing counts against you. Mark a day available whenever you get one."
+        : `Travel week: ${availableCount === 1 ? "one full-body session" : "two full-body sessions"} to hold your base. A short week like this will not count against your progress, so pick the plan back up when you land.`;
     return {
       splitKey: "full_body_3",
       splitLabel: availableCount === 1 ? "1-day minimalist Full Body" : "2-day minimalist Full Body",
@@ -363,7 +363,7 @@ export function planWeek(
       assignments,
       changed: true,
       mode: "deload",
-      note: "Deload week programmed: same days, 60% of your working weights, every set at RIR 3-4. Your soreness data earned this, and progression resumes next week.",
+      note: "Deload week programmed: same days, 60% of your working weights, every set at RIR 3-4. Your check-ins earned this, and you are back on full loads next week.",
       loadMultiplier: 0.6,
     };
   }
@@ -491,11 +491,9 @@ export type CheckinInput = {
 };
 
 /**
- * What tonight's autopilot pass would say about this check-in. Engine v2
- * priority order: pain swap > life-stress mode > acute rest > deload watch >
- * hunger > calorie guardrails. Stress separates "life is heavy" from
- * "training is heavy" so a stressed member never gets a calorie cut, and pain
- * routes to an exercise swap instead of a full deload.
+ * What the coaches take from this check-in, written the way they'd say it.
+ * Priority: pain first, then life stress vs training stress, then recovery,
+ * then hunger, then the calorie guardrails.
  */
 export function checkinReactions(input: CheckinInput, goal: string): string[] {
   const notes: string[] = [];
@@ -503,34 +501,34 @@ export function checkinReactions(input: CheckinInput, goal: string): string[] {
 
   if (input.pain) {
     notes.push(
-      `${input.pain[0].toUpperCase()}${input.pain.slice(1)} pain flagged. Tonight swaps the exercises loading it for joint-friendly variants. No deload needed for a joint issue.`,
+      `${input.pain[0].toUpperCase()}${input.pain.slice(1)} pain flagged. Your coaches will swap the exercises loading it for joint-friendly angles. A sore joint needs a different movement, not a lighter week.`,
     );
   }
   if (highStress && input.soreness < 7) {
     notes.push(
-      "Stress is high but muscles are fine, so you're in life-stress mode: volume holds, intensity drops 10%, and calories don't move. Water retention from stress can mask fat loss, so the scale gets extra patience this week.",
+      "Stress is high but your muscles are fine, so your coaches hold your volume and ease the intensity rather than cut your food. Stress holds water, which can hide fat loss, so the scale gets more patience this week.",
     );
   } else if (input.soreness >= 8 && input.sleepHours < 6 && input.energy <= 3) {
     notes.push(
-      "Soreness 8+, short sleep and low energy together. Tonight's update pushes your next session back a day.",
+      "Soreness 8+, short sleep and low energy on the same day. Your coaches will push the next session back a day so you can train it properly.",
     );
   } else if (input.soreness >= 7) {
     notes.push(
-      `Muscle soreness ${input.soreness}/10 logged. Three high-soreness days in a rolling five plus a stall programs a 60% deload week.`,
+      `Muscle soreness ${input.soreness}/10 logged. A few more days like this next to stalled lifts and your coaches will put you into a lighter week on purpose.`,
     );
   } else if (!input.pain) {
-    notes.push("Recovery looks fine, so progression runs as planned tonight.");
+    notes.push("Recovery looks good, so your plan carries on as written.");
   }
 
   if (input.hunger === "high") {
     notes.push(
       goal === "lose_fat"
-        ? "High hunger while on track rotates in a satiety tip instead of cutting further."
-        : "High hunger noted, so satiety tips rotate in tonight.",
+        ? "Hunger is high while the scale is on track, so you get food that fills you up rather than a smaller target."
+        : "Hunger is high, so expect fuller, higher-volume meals in your plan.",
     );
   } else if (input.hunger === "low" && goal === "lose_fat") {
     notes.push(
-      "Low hunger on a cut gets watched: if the scale stalls while intake sits near your floor, calories hold or go up. The engine never cuts below your BMR.",
+      "Low hunger on a cut is worth watching. If the scale stalls while you are eating this little, your coaches hold or raise your calories instead of cutting again.",
     );
   }
 
@@ -575,17 +573,12 @@ export type DemoConfig = {
   /** Food rules from the quiz, applied to the meal plan. */
   dietary: Dietary;
   /**
-   * Custom builds go to the coaches first: the plan lands in the app once
-   * they've reviewed it (about an hour). Jacob's and Nuno's programs are
-   * already written, so they unlock the moment the quiz ends.
+   * True while the coaches are still writing a custom program. Jacob's and
+   * Nuno's standard programs are already built, so those open immediately.
+   * No ETA is ever shown: the team sends it when it's ready.
    */
   pending: boolean;
-  /** Epoch ms the custom plan is expected to land. null when instant. */
-  readyAt: number | null;
 };
-
-/** How long a custom build takes to come back from the coaches. */
-export const CUSTOM_BUILD_MINUTES = 60;
 
 /** Jacob's and Nuno's tracks are fixed; custom routes through the engine table. */
 export function resolveQuiz(answers: QuizAnswers): DemoConfig {
@@ -631,7 +624,6 @@ export function resolveQuiz(answers: QuizAnswers): DemoConfig {
     goal: answers.goal,
     dietary: answers.dietary ?? { patterns: [], allergens: [], dislikes: [] },
     pending,
-    readyAt: pending ? Date.now() + CUSTOM_BUILD_MINUTES * 60_000 : null,
   };
 }
 
@@ -644,7 +636,6 @@ export const DEFAULT_CONFIG: DemoConfig = {
   goal: "lose_fat",
   dietary: { patterns: [], allergens: [], dislikes: [] },
   pending: false,
-  readyAt: null,
 };
 
 /* ─── Exercise library (for the builder / editor) ────────────────────────── */

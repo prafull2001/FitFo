@@ -53,11 +53,11 @@ const HUNGER_CHOICES: { key: HungerLevel; label: string }[] = [
 const PAIN_SPOTS = ["knee", "low back", "shoulder", "elbow", "hip"];
 
 /**
- * Daily/weekly check-in, v2 after the coaching simulation: ~20 seconds, and
- * every field earns its place. Stress separates life-load from training-load,
- * hunger collapses to three chips (the engine only cares about the extremes),
- * pain is a flag that costs nothing when you're fine, and workout quality is
- * gone — the tracker's set data already says how the session went.
+ * Daily/weekly check-in: about twenty seconds, and every field earns its
+ * place. Stress separates life-load from training-load, hunger collapses to
+ * three chips, pain is a flag that costs nothing when you're fine, and
+ * workout quality is gone because the tracker's set data already says how the
+ * session went.
  */
 export function CheckinScreen({
   weeklyDueLabel,
@@ -92,7 +92,7 @@ export function CheckinScreen({
       waist.trim()
         ? `Waist at ${waist.trim()} in is the metric that matters on a recomp, not just the scale.`
         : "Add a waist measurement next week. On a recomp it moves when the scale will not.",
-      "Calories move at most once per 7 days, off your smoothed trend rather than any single weigh-in.",
+      "Calories change at most once a week, judged on your trend rather than any single weigh-in.",
     ]);
     onSubmit({
       soreness,
@@ -138,7 +138,7 @@ export function CheckinScreen({
               Check-in sent
             </p>
             <p className="text-[12px] font-medium leading-[17px]" style={{ color: COLORS.textSecondary }}>
-              This is the exact data the overnight engine adjusts your plan with.
+              Your coaches read this with the rest of your week. Any program updates land in the morning.
             </p>
           </div>
 
@@ -151,7 +151,7 @@ export function CheckinScreen({
                 className="text-[11px] font-bold uppercase tracking-[1.1px]"
                 style={{ color: COLORS.primaryBright }}
               >
-                Tonight&apos;s autopilot pass
+                What your coaches see
               </p>
               {reactions.map((reaction) => (
                 <p
@@ -248,8 +248,8 @@ export function CheckinScreen({
               </div>
             </FieldCard>
 
-            <Scale label="Muscle soreness" hint="7+ flags deload watch" value={soreness} onChange={setSoreness} />
-            <Scale label="Energy" hint="3 or under flags fatigue" value={energy} onChange={setEnergy} />
+            <Scale label="Muscle soreness" hint="7+ and your coaches ease the week" value={soreness} onChange={setSoreness} />
+            <Scale label="Energy" hint="3 or under and they pull the intensity back" value={energy} onChange={setEnergy} />
 
             <FieldCard label="Stress today">
               <div className="flex gap-2">
@@ -270,7 +270,7 @@ export function CheckinScreen({
                 ))}
               </div>
               <span className="text-[11px] font-medium" style={{ color: COLORS.textMuted }}>
-                high stress routes to recovery mode, never a calorie cut
+                high stress means recovery work, never a smaller target
               </span>
             </FieldCard>
 
@@ -328,7 +328,7 @@ export function CheckinScreen({
               )}
               {pain ? (
                 <span className="text-[11px] font-medium" style={{ color: COLORS.primaryBright }}>
-                  {pain} flagged. The engine swaps what loads it, no full deload
+                  {pain} flagged. Your coaches swap what loads it, they don't pull your week
                 </span>
               ) : null}
             </FieldCard>
@@ -590,8 +590,8 @@ export function NutritionScreen({
         ) : null}
 
         <p className="px-1 text-center text-[11px] font-medium" style={{ color: COLORS.textMuted }}>
-          Meals come from your plan and respect your food rules. Swap keeps the slot, macros follow
-          the meal. Nothing here is saved past this browser tab.
+          Meals come from your plan and respect the food rules you set. Swapping keeps the slot and the
+          macros follow the meal.
         </p>
       </div>
     </div>

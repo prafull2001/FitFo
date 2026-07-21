@@ -7,13 +7,13 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Reac
 import { SITE_LOGO_SRC } from "@/lib/siteUrls";
 
 /**
- * Demo-mode copy of the JN Coaching page (/coaching/jacob-and-nuno), with the
- * $30 community tier added alongside the 1:1 offer and a stage-prop checkout
- * that hands off into the /demo quiz.
+ * Walkthrough copy of the JN Coaching page (/coaching/jacob-and-nuno), with
+ * the $30 community tier added alongside the 2:1 offer and a checkout that
+ * hands off into the member intake.
  *
- * Deliberately a COPY, not a shared component: the live coaching page must
- * keep its real checkout, analytics and API calls untouched. Everything here
- * is static, nothing is charged, and no analytics fire.
+ * Deliberately a COPY, not a shared component: the live coaching page keeps
+ * its real checkout, analytics and API calls untouched. Nothing here charges a
+ * card and no analytics fire.
  */
 
 const DISPLAY_FONT = "var(--font-clash), var(--font-sans), sans-serif";
@@ -39,7 +39,7 @@ const WEEK = [
   {
     day: "Day 1",
     title: "Start in minutes",
-    body: "Join, take the quiz, and your plan is waiting. Pick Jacob's or Nuno's program and you train the same day.",
+    body: "Join, run your intake, and your coaches build your plan. Start on Jacob's or Nuno's standard program and you train the same day.",
   },
   {
     day: "Train days",
@@ -49,19 +49,19 @@ const WEEK = [
   {
     day: "Check-ins",
     title: "Thirty seconds, every day",
-    body: "Weight, sleep, soreness, stress, hunger. Short enough that you actually do it, deep enough to coach from.",
+    body: "Log weight, sessions, and how you feel. A human on the JN desk reads what matters and answers.",
   },
   {
-    day: "Overnight",
-    title: "The plan updates itself",
-    body: "Calories and training get reviewed against what you actually logged, and every change tells you which of your numbers caused it.",
+    day: "Weekly",
+    title: "Plan reviewed against reality",
+    body: "Calories and training reviewed against what you actually logged. Adjustments come approved by your coaches.",
   },
 ] as const;
 
 const DOCS = [
   {
     title: "Onboarding",
-    body: "Tell us your schedule, equipment, and goal. Take Jacob's or Nuno's program and it lands instantly, or have a custom one built for you.",
+    body: "Tell us your schedule, equipment, and goal. Your coaches review and approve the plan before you train for real.",
   },
   {
     title: "Training",
@@ -69,7 +69,7 @@ const DOCS = [
   },
   {
     title: "Check-ins",
-    body: "Quick daily updates on sleep, energy, stress and soreness. High stress routes you to recovery, never to a calorie cut.",
+    body: "Quick updates on sleep, energy, and progress. When you write something that matters, a coach reads it and answers.",
   },
   {
     title: "Nutrition",
@@ -86,7 +86,7 @@ const DOCS = [
 ] as const;
 
 const COMMUNITY_PERKS = [
-  "A program that adapts to your check-ins every night",
+  "A program your coaches adjust from your check-ins",
   "Full set-by-set tracking with rest timers and progression",
   "Meal plan with one-tap swaps and your own calorie targets",
   "Wins, community and form-check chats with the coaches",
@@ -141,11 +141,11 @@ const CLIENT_WINS = [
 const FAQS = [
   {
     q: "What is the difference between the two?",
-    a: "The community is our system, automated: the quiz builds your plan, your check-ins adjust it overnight, and the room keeps you accountable. 1:1 adds Jacob and Nuno personally reading your week and approving every change.",
+    a: "Both put you in the FitFo app with the same training and nutrition system. The community gets you a plan built from your intake, weekly reviews against what you logged, and the members room. 2:1 adds Jacob and Nuno personally on your week, answering you directly.",
   },
   {
     q: "How fast do I get my program?",
-    a: "Take Jacob's or Nuno's program and it is in the app the second you finish the quiz. Ask for a custom build and your coaches put it together, usually inside an hour.",
+    a: "Start on Jacob's or Nuno's standard program and it is in the app the second you finish your intake. Ask for a custom build and your coaches write it and send it over.",
   },
   {
     q: "Do I need a gym or experience?",
@@ -153,7 +153,7 @@ const FAQS = [
   },
   {
     q: "What if my week falls apart?",
-    a: "Tap the days you cannot train. The plan reshapes around them, and if the days you have left are all back-to-back it drops you to a split that actually recovers instead of cramming five sessions in.",
+    a: "Mark the days you are not available. Your week reshapes around them, and if the days you have left are all back to back you get a split that actually recovers instead of five sessions crammed together.",
   },
   {
     q: "Can I change the program myself?",
@@ -323,7 +323,7 @@ export function TourPage() {
             <div className="mt-7 flex flex-col items-start gap-2.5">
               <CtaButton onClick={openCheckout}>Join the community · $30/mo →</CtaButton>
               <p className="text-[13px] text-[#71717a]">
-                Cancel anytime. 1:1 coaching is $100/mo when you want us on every rep.
+                Cancel anytime. 2:1 coaching is $100/mo when you want us on every rep.
               </p>
             </div>
             <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-3">
@@ -384,7 +384,7 @@ export function TourPage() {
         </div>
       </section>
 
-      {/* APP — live demo instead of a static showcase */}
+      {/* APP */}
       <section id="app" className="border-y border-white/[0.06] bg-[#0c0a0d] px-5 py-20 sm:px-8">
         <div className="mx-auto max-w-[1100px]">
           <Reveal className="mx-auto max-w-[560px] text-center">
@@ -397,14 +397,9 @@ export function TourPage() {
             </h2>
             <p className="mt-3 text-[15px] leading-relaxed text-[#a1a1aa]">
               Train, check in, talk to real people, watch the proof stack up, and hear from your
-              coaches. Open the live demo and tap through it yourself.
+              coaches. Everything below is what you get the day you join.
             </p>
-            <Link
-              href="/demo"
-              className="mt-7 inline-flex h-12 items-center justify-center rounded-full border border-white/12 px-6 text-[15px] font-semibold text-[#f5f5f4] no-underline transition hover:border-[#ff6a2c]/60"
-            >
-              Open the live demo →
-            </Link>
+
           </Reveal>
         </div>
       </section>
@@ -565,15 +560,16 @@ export function TourPage() {
                 <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#ff8a4c]">
                   The community
                 </div>
+                <h3 className="mt-1 text-[20px] font-bold text-[#f5f5f4]">FitFo Community</h3>
                 <div
-                  className="mt-2 text-[clamp(2.2rem,5vw,2.9rem)] font-bold tracking-[-0.03em]"
+                  className="mt-1 text-[clamp(2.2rem,5vw,2.9rem)] font-bold tracking-[-0.03em]"
                   style={{ fontFamily: DISPLAY_FONT }}
                 >
                   $30<span className="text-[1.05rem] font-semibold text-[#a1a1aa]">/mo</span>
                 </div>
                 <p className="mt-3 text-[14px] leading-relaxed text-[#a1a1aa]">
-                  Our system, automated. The quiz builds your plan, your check-ins tune it
-                  overnight, and the room keeps you showing up.
+                  Your intake goes to Jacob and Nuno, they build your plan, and your check-ins
+                  get reviewed against what you actually logged. The room keeps you showing up.
                 </p>
                 <ul className="mt-6 flex-1 space-y-3">
                   {COMMUNITY_PERKS.map((item) => (
@@ -590,21 +586,22 @@ export function TourPage() {
               </div>
             </Reveal>
 
-            {/* 1:1 $100 */}
+            {/* 2:1 $100 */}
             <Reveal delay={0.06}>
               <div className="flex h-full flex-col rounded-[28px] border border-white/12 bg-[#100e11] p-7 shadow-[0_40px_80px_-48px_rgba(0,0,0,.9)] sm:p-8">
                 <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#71717a]">
                   The flagship
                 </div>
+                <h3 className="mt-1 text-[20px] font-bold text-[#f5f5f4]">2:1 Coaching</h3>
                 <div
-                  className="mt-2 text-[clamp(2.2rem,5vw,2.9rem)] font-bold tracking-[-0.03em]"
+                  className="mt-1 text-[clamp(2.2rem,5vw,2.9rem)] font-bold tracking-[-0.03em]"
                   style={{ fontFamily: DISPLAY_FONT }}
                 >
                   $100<span className="text-[1.05rem] font-semibold text-[#a1a1aa]">/mo</span>
                 </div>
                 <p className="mt-3 text-[14px] leading-relaxed text-[#a1a1aa]">
-                  1:1 coaching. Jacob and Nuno personally read your week, approve every change, and
-                  answer you directly. Limited spots.
+                  Two coaches, one mission: you. Jacob and Nuno both read your week, approve every change,
+                  and answer you directly. Limited spots.
                 </p>
                 <ul className="mt-6 flex-1 space-y-3">
                   {ONE_ON_ONE_PERKS.map((item) => (
@@ -618,7 +615,7 @@ export function TourPage() {
                   href="/coaching/jacob-and-nuno"
                   className="mt-7 inline-flex h-12 w-full items-center justify-center rounded-full border border-white/12 text-[15px] font-semibold text-[#f5f5f4] no-underline transition hover:border-[#ff6a2c]/60"
                 >
-                  See 1:1 coaching →
+                  See 2:1 coaching →
                 </Link>
                 <p className="mt-3 text-center text-[13px] text-[#71717a]">
                   First charge $100 today, then $100/mo.
@@ -693,14 +690,9 @@ export function TourPage() {
           <span className="text-[14px] font-bold">
             <span className="text-[#ff6a2c]">JN</span> Coaching
           </span>
-          <Link
-            href="/demo"
-            className="rounded-full border border-white/12 px-4 py-2 text-[13px] text-[#a1a1aa] no-underline transition hover:text-white"
-          >
-            Open the live demo →
-          </Link>
+          <span className="text-[13px] text-[#a1a1aa]">Coaching lives in the FitFo app.</span>
           <small className="text-[12px] text-[#52525b]">
-            Product walkthrough. No payments are processed on this page.
+            No payment is processed on this page.
           </small>
         </div>
       </footer>
@@ -772,19 +764,17 @@ function CheckoutModal({ onClose }: { onClose: () => void }) {
               You&apos;re in.
             </h2>
             <p className="mt-2 text-[14.5px] leading-relaxed text-[#a1a1aa]">
-              Welcome to the community{name.trim() ? `, ${name.trim().split(" ")[0]}` : ""}. Next up
-              is the setup quiz so we can build your program and your targets.
+              Welcome to the community{name.trim() ? `, ${name.trim().split(" ")[0]}` : ""}. Next is
+              your intake so your coaches can build your program and set your targets.
             </p>
             <Link
               href="/demo"
               className="mt-6 inline-flex h-12 w-full items-center justify-center rounded-full bg-[#ff5a14] text-[15px] font-semibold text-white no-underline transition hover:brightness-110"
               style={{ boxShadow: "0 14px 36px -14px rgba(255,90,20,.85)" }}
             >
-              Set up my plan →
+              Start my intake →
             </Link>
-            <p className="mt-3 text-[12px] text-[#71717a]">
-              Demo checkout. Nothing was charged.
-            </p>
+
           </div>
         ) : (
           <>
@@ -821,20 +811,20 @@ function CheckoutModal({ onClose }: { onClose: () => void }) {
               <input
                 defaultValue="4242 4242 4242 4242"
                 readOnly
-                aria-label="Card number (demo)"
+                aria-label="Card number"
                 className={`${field} text-[#71717a]`}
               />
               <div className="flex gap-3">
                 <input
                   defaultValue="12 / 28"
                   readOnly
-                  aria-label="Expiry (demo)"
+                  aria-label="Expiry"
                   className={`${field} text-[#71717a]`}
                 />
                 <input
                   defaultValue="424"
                   readOnly
-                  aria-label="CVC (demo)"
+                  aria-label="CVC"
                   className={`${field} text-[#71717a]`}
                 />
               </div>
@@ -844,8 +834,7 @@ function CheckoutModal({ onClose }: { onClose: () => void }) {
               Complete purchase · $30/mo
             </CtaButton>
             <p className="mt-3 text-center text-[12px] leading-relaxed text-[#71717a]">
-              Demo checkout for the walkthrough. The card is a test number and no payment is
-              processed.
+              No payment is processed on this page.
             </p>
           </>
         )}

@@ -12,7 +12,7 @@ import { ProgressRing } from "./demoShared";
  * Web port of the mobile in-workout tracker (ActiveWorkoutScreen +
  * WorkoutSetCard + WorkoutRestOverlay): one set at a time, weight/reps/RIR
  * per set, LAST-session values, rest countdown between sets, cursor-driven
- * advance, and a finish summary with volume + S–F self-grade.
+ * advance, and a finish summary with volume plus a short debrief.
  */
 
 type SetRow = {
@@ -141,13 +141,13 @@ function attribution(debrief: Debrief, ctx: { allRepsHit: boolean; nextDay: stri
     if (debrief.painSeverity === "stopped") {
       return `${debrief.painExercise} is out for the next three weeks. Same pattern, different angle goes in next session.`;
     }
-    return `Flagging ${debrief.painExercise}. One more flag on it and it swaps automatically, same volume, different angle.`;
+    return `Flagging ${debrief.painExercise}. One more flag on it and your coaches swap it out, same volume, different angle.`;
   }
   if (debrief.cutReason === "time") {
-    return `Short session logged as a time issue, so it won't count against your progression. Keep happening and we cut this day down by an exercise.`;
+    return `Short session logged as a time issue, so it won't count against you. Keep happening and your coaches trim this day down.`;
   }
   if (debrief.cutReason === "equipment") {
-    return `Gym was packed, so this one is excluded from stall detection. Third time and we sub in the machine version for good.`;
+    return `Gym was packed, so this one won't read as a stall. Third time and your coaches sub in the machine version for good.`;
   }
   if (debrief.loadFeel === "heavier" && ctx.allRepsHit) {
     return `Same weights felt heavier but you still hit the reps. That's fatigue, not strength. Loads hold next session.`;
@@ -159,7 +159,7 @@ function attribution(debrief: Debrief, ctx: { allRepsHit: boolean; nextDay: stri
     return `Felt light and you hit everything. ${ctx.nextDay} your main lift takes a double jump instead of the usual single.`;
   }
   if (debrief.effort === "cooked" || debrief.effort === "sent") {
-    return `Hard session logged. Two more like it with no rep gains and the engine programs your deload early.`;
+    return `Hard session logged. Two more like it with no rep gains and your coaches will pull the week back early.`;
   }
   return `Logged. Everything's tracking. Next session is the same plan, one rung heavier.`;
 }
@@ -579,7 +579,7 @@ export function WorkoutSession({
             }}
           >
             <span className="font-bold" style={{ color: COLORS.primaryBright }}>
-              Autopilot:{" "}
+              Next session:{" "}
             </span>
             {rest.note}
           </p>
