@@ -292,7 +292,19 @@ export function filterPools(dietary: {
 export const NUTRI_TARGET = { kcal: 2150, p: 185, c: 210, f: 65 };
 
 export type SlotState = { idx: number; logged: boolean };
-export type CustomFood = { nm: string; kcal: number; p: number; c: number; f: number };
+export type CustomFood = {
+  nm: string;
+  kcal: number;
+  p: number;
+  c: number;
+  f: number;
+  /**
+   * Which meal it was logged against. Set in standard nutrition, where members
+   * log their own food into breakfast / lunch / dinner / snack themselves.
+   * Undefined means logged loose against the day, as the meal-plan tier does.
+   */
+  slot?: MealSlotKey;
+};
 
 /** Consumed totals = macros of logged slots' current meal + all custom foods. */
 export function computeConsumed(

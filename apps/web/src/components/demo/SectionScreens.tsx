@@ -10,6 +10,7 @@ import {
   Mountain,
   Plus,
   RefreshCw,
+  Sparkles,
   Waves,
 } from "lucide-react";
 import { useState } from "react";
@@ -514,7 +515,24 @@ export function NutritionScreen({
 
   return (
     <div className="flex flex-col gap-3 pb-6 pt-1">
-      <ScreenHeader eyebrow="Nutrition" title="Today's fuel" onBack={onBack} />
+      <ScreenHeader
+        eyebrow="Nutrition"
+        title="Today's fuel"
+        onBack={onBack}
+        action={
+          mealPlanOn ? null : (
+            <button
+              type="button"
+              onClick={onAddMealPlan}
+              className="flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[12.5px] font-bold transition-opacity active:opacity-90"
+              style={{ background: COLORS.primary, color: "#fff" }}
+            >
+              <Sparkles size={14} />
+              Upgrade
+            </button>
+          )
+        }
+      />
 
       <div className="flex flex-col gap-3 px-4">
         {/* Rings */}
@@ -568,45 +586,28 @@ export function NutritionScreen({
           </div>
         </div>
 
-        {/* Meal slots. Paid add-on, so members without it get the offer here
-            while everything above stays fully usable. */}
+        {/* Standard nutrition: the member logs their own food into each meal.
+            Upgrading swaps these for coach-written meals with swaps and
+            recipes, but the tracking itself is the same and always included. */}
         {!mealPlanOn ? (
-          <div
-            className="flex flex-col gap-2.5 rounded-2xl p-4"
-            style={{ background: COLORS.surface, border: `1px solid ${COLORS.borderSoft}` }}
-          >
-            <span className="flex items-center justify-between gap-3">
-              <span className="text-[14px] font-bold" style={{ color: COLORS.textPrimary }}>
-                Add the meal plan
-              </span>
-              <span
-                className="shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold"
-                style={{ background: "rgba(255,111,34,0.16)", color: COLORS.primaryBright }}
-              >
-                {MEAL_PLAN_PRICE}
-              </span>
-            </span>
+          <>
+            {SLOT_KEYS.map((slotKey) => (
+              <StandardSlot
+                key={slotKey}
+                slot={slotKey}
+                foods={custom.filter((f) => f.slot === slotKey)}
+                onAdd={onAddCustom}
+              />
+            ))}
             <p
-              className="text-[12px] font-medium leading-[17px]"
-              style={{ color: COLORS.textSecondary }}
+              className="px-1 text-center text-[11px] font-medium leading-[16px]"
+              style={{ color: COLORS.textMuted }}
             >
-              Jacob and Nuno write your meals around the targets above and the food rules you
-              gave us. Breakfast, lunch, dinner and snacks, each one swappable, with the
-              ingredients and macros done for you.
+              Log what you eat and it counts against your targets. Upgrade for {MEAL_PLAN_PRICE}{" "}
+              and Jacob and Nuno write these meals for you instead, with one-tap swaps and the
+              macros done.
             </p>
-            <p className="text-[12px] font-medium leading-[17px]" style={{ color: COLORS.textMuted }}>
-              You do not need it to track. Your targets, your rings and logging your own food
-              are part of your membership and always will be.
-            </p>
-            <button
-              type="button"
-              onClick={onAddMealPlan}
-              className="mt-1 flex h-11 items-center justify-center rounded-xl text-[14px] font-bold transition-opacity active:opacity-90"
-              style={{ background: COLORS.primary, color: "#fff" }}
-            >
-              Add the meal plan · {MEAL_PLAN_PRICE}
-            </button>
-          </div>
+          </>
         ) : mealsReady ? (
           SLOT_KEYS.map((slotKey, si) => (
             <MealSlot
@@ -647,9 +648,11 @@ export function NutritionScreen({
           </div>
         )}
 
-        <CustomFoodForm onAdd={onAddCustom} />
+        {/* Standard nutrition logs into the meals above, so the loose
+            "ate something else" form is only for the meal-plan tier. */}
+        {mealPlanOn ? <CustomFoodForm onAdd={onAddCustom} /> : null}
 
-        {custom.length ? (
+        {mealPlanOn && custom.length ? (
           <div
             className="flex flex-col gap-2 rounded-2xl p-3.5"
             style={{ background: COLORS.surface, border: `1px solid ${COLORS.borderSoft}` }}
@@ -677,6 +680,72 @@ export function NutritionScreen({
           </p>
         ) : null}
       </div>
+    </div>
+  );
+}
+
+/**
+ * Standard nutrition: one meal, logged by the member.
+ *
+ * Same four meals as the paid plan and the same effect on the day's totals.
+ * What the upgrade buys is not the ability to track, it is Jacob and Nuno
+ * filling these in for you.
+ */
+function StandardSlot({
+  slot,
+  foods,
+  onAdd,
+}: {
+  slot: MealSlotKey;
+  foods: CustomFood[];
+  onAdd: (food: CustomFood) => void;
+}) {
+  const meta = SLOT_META[slot];
+  const kcal = foods.reduce((a, f) => a + f.kcal, 0);
+  const protein = foods.reduce((a, f) => a + f.p, 0);
+  const logged = foods.length > 0;
+
+  return (
+    <div
+      className="flex flex-col gap-2.5 rounded-2xl p-3.5"
+      style={{
+        background: logged ? "rgba(49,196,141,0.06)" : COLORS.surface,
+        border: `1px solid ${logged ? "rgba(49,196,141,0.35)" : COLORS.borderSoft}`,
+      }}
+    >
+      <div className="flex items-center gap-2.5">
+        <span className="text-[18px]" aria-hidden>
+          {meta.ic}
+        </span>
+        <span
+          className="flex-1 text-[10px] font-bold uppercase tracking-[1.2px]"
+          style={{ color: COLORS.textMuted }}
+        >
+          {meta.label}
+        </span>
+        <span
+          className="text-[12px] font-bold"
+          style={{ color: logged ? COLORS.success : COLORS.textMuted }}
+        >
+          {logged ? `${kcal.toLocaleString()} cal · ${protein}P` : "Nothing logged"}
+        </span>
+      </div>
+
+      {foods.map((food, i) => (
+        <div key={`${food.nm}-${i}`} className="flex items-center justify-between gap-3">
+          <span
+            className="min-w-0 flex-1 truncate text-[13.5px] font-semibold"
+            style={{ color: COLORS.textPrimary }}
+          >
+            {food.nm}
+          </span>
+          <span className="shrink-0 text-[12px] font-medium" style={{ color: COLORS.textMuted }}>
+            {food.kcal} cal · {food.p}P
+          </span>
+        </div>
+      ))}
+
+      <CustomFoodForm slot={slot} label={`Add to ${meta.label.toLowerCase()}`} onAdd={onAdd} />
     </div>
   );
 }
@@ -890,7 +959,16 @@ function MealSlot({
   );
 }
 
-function CustomFoodForm({ onAdd }: { onAdd: (food: CustomFood) => void }) {
+function CustomFoodForm({
+  onAdd,
+  slot,
+  label,
+}: {
+  onAdd: (food: CustomFood) => void;
+  /** Set in standard nutrition so the entry files under that meal. */
+  slot?: MealSlotKey;
+  label?: string;
+}) {
   const [open, setOpen] = useState(false);
   const [nm, setNm] = useState("");
   const [kcal, setKcal] = useState("");
@@ -900,7 +978,14 @@ function CustomFoodForm({ onAdd }: { onAdd: (food: CustomFood) => void }) {
 
   const add = () => {
     if (!ready) return;
-    onAdd({ nm: nm.trim(), kcal: parseInt(kcal, 10) || 0, p: parseInt(p, 10) || 0, c: 0, f: 0 });
+    onAdd({
+      nm: nm.trim(),
+      kcal: parseInt(kcal, 10) || 0,
+      p: parseInt(p, 10) || 0,
+      c: 0,
+      f: 0,
+      ...(slot ? { slot } : {}),
+    });
     setNm("");
     setKcal("");
     setP("");
@@ -915,7 +1000,7 @@ function CustomFoodForm({ onAdd }: { onAdd: (food: CustomFood) => void }) {
         className="flex items-center justify-center gap-2 rounded-2xl py-3 text-[13px] font-bold"
         style={{ background: COLORS.surface, border: `1px dashed ${COLORS.border}`, color: COLORS.textSecondary }}
       >
-        <Plus size={15} /> Ate something else? Add your own food
+        <Plus size={15} /> {label ?? "Ate something else? Add your own food"}
       </button>
     );
   }

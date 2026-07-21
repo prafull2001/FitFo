@@ -1,6 +1,7 @@
 "use client";
 
 import { ChevronLeft } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { COLORS } from "./demoTheme";
 
@@ -68,10 +69,13 @@ export function ScreenHeader({
   eyebrow,
   title,
   onBack,
+  action,
 }: {
   eyebrow: string;
   title: string;
   onBack: () => void;
+  /** Optional control pinned to the top right, e.g. an upgrade button. */
+  action?: ReactNode;
 }) {
   return (
     <div className="flex items-center gap-2 px-4 pb-2 pt-1">
@@ -84,7 +88,7 @@ export function ScreenHeader({
       >
         <ChevronLeft size={20} style={{ color: COLORS.textSecondary }} />
       </button>
-      <div className="min-w-0">
+      <div className="min-w-0 flex-1">
         <p
           className="text-[10px] font-bold uppercase tracking-[1.3px]"
           style={{ color: COLORS.primary }}
@@ -98,6 +102,7 @@ export function ScreenHeader({
           {title}
         </h1>
       </div>
+      {action ? <div className="shrink-0">{action}</div> : null}
     </div>
   );
 }
