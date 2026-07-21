@@ -3,199 +3,172 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 
+import { InstagramIcon } from "@/app/[handle]/coachBrand";
+import { FitFoAppShowcase } from "@/components/site/FitFoAppShowcase";
 import { SITE_LOGO_SRC } from "@/lib/siteUrls";
 
 /**
- * The Jacob & Nuno community landing.
+ * Visual copy of the live Jacob & Nuno storefront
+ * (components/coaching/CoachMarketingLanding), with every prop resolved to
+ * fixed values and one extra section for the $30 community tier.
  *
- * Follows fitfo.app/jacoboestreichercoaching section for section and in the
- * same voice, with the $30 community tier sitting alongside the 2:1 offer.
- *
- * Deliberately a COPY of that page rather than a shared component: the live
- * storefront keeps its real checkout, analytics and API calls untouched. Every
- * join button here skips billing and hands straight into the member intake.
+ * Deliberately a COPY rather than a shared component: the live storefront keeps
+ * its real checkout, analytics and API calls untouched. This page makes zero
+ * network calls and every button hands straight into setup.
  */
 
 const DISPLAY_FONT = "var(--font-clash), var(--font-sans), sans-serif";
 
-const COACHES = [
-  {
-    name: "Jacob",
-    handle: "@jacoboestreichercoaching",
-    src: "/assets/team/jacob1.jpeg",
-    alt: "Jacob, competitive physique coach",
-    objectPosition: "center 12%",
-  },
-  {
-    name: "Nuno",
-    handle: "@nunoliftz",
-    src: "/assets/team/nuno1.jpeg",
-    alt: "Nuno, hypertrophy and physique coach",
-    objectPosition: "center 20%",
-  },
+const COMMUNITY_NAME = "Jacob & Nuno";
+const FIRST_MARK = "Jacob";
+const MOTTO = "We’re going to get you jacked.";
+const IG_HANDLE = "@jacoboestreichercoaching";
+const IG_URL = "https://instagram.com/jacoboestreichercoaching";
+const NUNO_IG_HANDLE = "@nunoliftz";
+const NUNO_IG_URL = "https://instagram.com/nunoliftz";
+const PRICE_LABEL = "$100";
+const PRICE_SUFFIX = "/mo";
+const CTA_LABEL = `Join now ${PRICE_LABEL}`;
+const THEN_LINE = `Then ${PRICE_LABEL}${PRICE_SUFFIX}. Cancel anytime.`;
+const COMMUNITY_PRICE_LABEL = "$30";
+
+const DUO_PHOTOS = [
+  { name: "Jacob", photoUrl: "/assets/team/jacob1.jpeg" },
+  { name: "Nuno", photoUrl: "/assets/team/nuno1.jpeg" },
 ] as const;
+
+const HERO_PHOTO = DUO_PHOTOS[0].photoUrl;
 
 const WEEK = [
   {
     day: "Day 1",
     title: "Start in minutes",
-    body: "Join, run your intake, and your coaches build your plan. Start on Jacob's or Nuno's standard program and you train the same day.",
+    body: `Join, open FitFo. ${COMMUNITY_NAME} locks in your first plan.`,
   },
   {
     day: "Train days",
-    title: "Sessions that fit your week",
-    body: "Your plan matches the days you can actually train. Tap a day you are away and next week bends instead of falling apart.",
+    title: "Sessions that fit",
+    body: "Built around the days you can train. Life gets busy. Next week bends.",
   },
   {
     day: "Check-ins",
-    title: "Thirty seconds, every day",
-    body: "Log weight, sessions, and how you feel. Jacob and Nuno read what matters and answer.",
+    title: `${COMMUNITY_NAME} stays on it`,
+    body: "Log weight, sessions, how you feel. They read it and answer.",
   },
   {
     day: "Weekly",
-    title: "Plan reviewed against reality",
-    body: "Calories and training reviewed against what you actually logged. Adjustments come approved by your coaches.",
+    title: "Plan vs reality",
+    body: `${COMMUNITY_NAME} reviews what you logged and adjusts.`,
   },
 ] as const;
 
 const DOCS = [
   {
     title: "Onboarding",
-    body: "Tell us your schedule, equipment, and goal. Your coaches review and approve the plan before you train for real.",
+    body: `${COMMUNITY_NAME} reviews your schedule, gear, and goal, then approves the plan.`,
   },
   {
     title: "Training",
-    body: "A real set-by-set tracker. Weight, reps and effort on every set, with rest timers and last week's numbers in front of you.",
+    body: "Sessions match your days and equipment. Bad week? The plan bends.",
   },
   {
     title: "Check-ins",
-    body: "Quick updates on sleep, energy, and progress. When you write something that matters, a coach reads it and answers.",
+    body: `Quick updates. When it matters, ${COMMUNITY_NAME} reads it and answers.`,
   },
   {
     title: "Nutrition",
-    body: "A meal plan for every slot with one-tap swaps, editable ingredients, and room for your own food when life happens.",
+    body: `Targets from what you logged. ${COMMUNITY_NAME} approves every change.`,
   },
   {
-    title: "The Room",
-    body: "Wins, the main chat, and form checks. Post the lift, get the fix. Jacob and Nuno post and reply as themselves.",
+    title: "Community",
+    body: `${COMMUNITY_NAME} posts and replies as themselves.`,
   },
   {
-    title: "Your program, your call",
-    body: "Edit any workout, build a program from scratch, or add your own cardio on a day with nothing scheduled.",
+    title: "Membership",
+    body: "Join today, then monthly. Cancel anytime. Lives in FitFo.",
   },
 ] as const;
 
-const COMMUNITY_PERKS = [
-  "A program your coaches adjust from your check-ins",
-  "Full set-by-set tracking with rest timers and progression",
-  "Meal plan with one-tap swaps and your own calorie targets",
-  "Wins, community and form-check chats with the coaches",
-  "Monthly challenges and giveaways",
+const RECORD_BULLETS = [
+  `${COMMUNITY_NAME} reads your intake and approves your plan.`,
+  `Rough week? ${COMMUNITY_NAME} writes back.`,
+  "Weekly adjustments from what you logged.",
 ] as const;
 
-const ONE_ON_ONE_PERKS = [
-  "A plan built from your intake, approved by Jacob & Nuno",
-  "Weekly reviews of training and nutrition against your logs",
-  "Direct coaching support when you need it",
-  "Form feedback and plan adjustments",
-  "Everything in the community tier",
+const PRICING_INCLUDES = [
+  `Plan approved by ${COMMUNITY_NAME}`,
+  "Weekly training + nutrition reviews",
+  `Direct support from ${COMMUNITY_NAME}`,
+  "Form feedback and plan changes",
+  "Community in FitFo",
 ] as const;
 
-const CLIENT_WINS = [
-  {
-    name: "Marcus D.",
-    metric: "−11 lb · 14 weeks",
-    quote:
-      "First time a plan actually moved with my travel weeks. Jacob caught the plateau before I did.",
-  },
-  {
-    name: "Sam R.",
-    metric: "+18 lb squat · 10 weeks",
-    quote: "I used to restart every Monday. Now I check in, they adjust, and I just train.",
-  },
-  {
-    name: "Elena K.",
-    metric: "Stage prep · 16 weeks",
-    quote:
-      "Nuno's form notes on my hip hinge alone were worth it. Felt coached, not left in an app.",
-  },
-  {
-    name: "Chris P.",
-    metric: "−9.2 lb · kept strength",
-    quote:
-      "Cut without losing my bench. Weekly reviews against what I logged, not what I wished I ate.",
-  },
-  {
-    name: "Jordan M.",
-    metric: "4 sessions / week locked",
-    quote: "Schedule blew up twice. They bent the week instead of letting me fall off. That stuck.",
-  },
-  {
-    name: "Priya S.",
-    metric: "First consistent cut",
-    quote:
-      "The room keeps me honest. Seeing other people's check-ins made me stop training alone.",
-  },
+const COMMUNITY_INCLUDES = [
+  "A program built from your intake, adjusted by Jacob and Nuno from your check-ins",
+  "Full training and nutrition tracking in the same app",
+  "The members room, where Jacob and Nuno post and reply",
+  `2:1 at ${PRICE_LABEL}${PRICE_SUFFIX} adds Jacob and Nuno personally on your week`,
 ] as const;
 
 const FAQS = [
   {
-    q: "What is the difference between the two?",
-    a: "Both put you in the FitFo app with the same training and nutrition system. The community gets you a plan built from your intake, weekly reviews against what you logged, and the members room. 2:1 adds Jacob and Nuno personally on your week, answering you directly.",
+    q: "Who builds my plan?",
+    a: `${COMMUNITY_NAME}. They approve your plan and answer your check-ins.`,
   },
   {
-    q: "How fast do I get my program?",
-    a: "Start on Jacob's or Nuno's standard program and it is in the app the second you finish your intake. Ask for a custom build and it is written by hand and should be ready within an hour.",
+    q: "What am I charged?",
+    a: `${PRICE_LABEL} a month for 2:1, or ${COMMUNITY_PRICE_LABEL} a month for the community. Cancel anytime.`,
   },
   {
-    q: "Do I need a gym or experience?",
-    a: "No. Your plan is built from your equipment, schedule, and level. Day one starts with a session you can actually do.",
+    q: "Do I need a gym?",
+    a: "No. Built from your equipment, schedule, and level.",
   },
   {
-    q: "What if my week falls apart?",
-    a: "Mark the days you are not available. Your week reshapes around them, and if the days you have left are all back to back you get a split that actually recovers instead of five sessions crammed together.",
+    q: "How is this different from an app?",
+    a: `${COMMUNITY_NAME} reviews what you actually did each week. The plan bends around your life.`,
   },
   {
-    q: "Can I change the program myself?",
-    a: "Yes. Edit any session, swap exercises, build your own program from scratch, or add your own cardio on a day with nothing scheduled.",
+    q: "What happens after I join?",
+    a: "Answer a few questions, open FitFo, and you’re in.",
   },
 ] as const;
 
-function Eyebrow({ children, center }: { children: ReactNode; center?: boolean }) {
-  return (
-    <span
-      className={`inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-[#ff8a4c] ${
-        center ? "justify-center" : ""
-      }`}
-    >
-      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#ff6a2c]" />
-      {children}
-    </span>
-  );
-}
-
 function useInView<T extends HTMLElement = HTMLElement>() {
-  const ref = useRef<T | null>(null);
+  const ref = useRef<T>(null);
   const [inView, setInView] = useState(false);
+
   useEffect(() => {
-    const node = ref.current;
-    if (!node) return;
-    const obs = new IntersectionObserver(
+    const el = ref.current;
+    if (!el) return;
+    if (typeof IntersectionObserver === "undefined") {
+      const id = requestAnimationFrame(() => setInView(true));
+      return () => cancelAnimationFrame(id);
+    }
+    const io = new IntersectionObserver(
       (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
+        for (const e of entries) {
+          if (e.isIntersecting) {
             setInView(true);
-            obs.disconnect();
+            io.disconnect();
+            break;
           }
-        });
+        }
       },
-      { rootMargin: "0px 0px -10% 0px", threshold: 0.08 },
+      { threshold: 0.18, rootMargin: "0px 0px -8% 0px" },
     );
-    obs.observe(node);
-    return () => obs.disconnect();
+    io.observe(el);
+    return () => io.disconnect();
   }, []);
+
   return { ref, inView };
 }
 
@@ -219,6 +192,19 @@ function Reveal({
     >
       {children}
     </div>
+  );
+}
+
+function Eyebrow({ children, center }: { children: ReactNode; center?: boolean }) {
+  return (
+    <span
+      className={`inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-[#ff8a4c] ${
+        center ? "justify-center" : ""
+      }`}
+    >
+      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#ff6a2c]" />
+      {children}
+    </span>
   );
 }
 
@@ -249,6 +235,7 @@ function CtaButton({
 
 export function TourPage() {
   const router = useRouter();
+  const joinNow = useCallback(() => router.push("/demo"), [router]);
   const [stickyVisible, setStickyVisible] = useState(false);
 
   useEffect(() => {
@@ -258,16 +245,11 @@ export function TourPage() {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  // Every join button goes straight into the intake. Billing is skipped for
-  // now, so joining is one tap and you land in the app as a member.
-  const joinNow = useCallback(() => router.push("/demo"), [router]);
-
   return (
     <div className="relative min-h-screen w-full bg-[#070608] text-[#f5f5f4]">
-      {/* NAV */}
       <header className="sticky top-0 z-40 border-b border-white/[0.06] bg-[#070608]/85 backdrop-blur-xl">
         <div className="mx-auto flex max-w-[1100px] items-center justify-between px-5 py-3.5 sm:px-8">
-          <span className="flex items-center gap-2.5">
+          <Link href="/" className="flex items-center gap-2.5 no-underline">
             <Image
               src={SITE_LOGO_SRC}
               alt=""
@@ -276,17 +258,16 @@ export function TourPage() {
               className="h-[26px] w-[26px] object-contain"
             />
             <span className="text-[15px] font-bold tracking-[-0.01em]">
-              <span className="text-[#ff6a2c]">Jacob &amp; Nuno</span>{" "}
+              <span className="text-[#ff6a2c]">{COMMUNITY_NAME}</span>{" "}
               <span className="text-[#f5f5f4]">Coaching</span>
             </span>
-          </span>
+          </Link>
           <CtaButton onClick={joinNow} size="sm">
-            Join now · $30
+            {CTA_LABEL}
           </CtaButton>
         </div>
       </header>
 
-      {/* HERO */}
       <section className="relative overflow-hidden">
         <div
           aria-hidden
@@ -296,58 +277,101 @@ export function TourPage() {
               "radial-gradient(ellipse 70% 50% at 20% 0%, rgba(255,90,20,.22), transparent 60%), radial-gradient(ellipse 50% 40% at 90% 20%, rgba(255,120,40,.1), transparent 55%)",
           }}
         />
-        <div className="relative mx-auto max-w-[1100px] px-5 pb-16 pt-10 sm:px-8 lg:pt-16">
-          <div className="max-w-[640px]">
-            <Eyebrow>Two coaches, one plan, $30 to start</Eyebrow>
+        <div className="relative mx-auto grid max-w-[1100px] gap-10 px-5 pb-16 pt-10 sm:px-8 lg:grid-cols-[1.05fr_0.95fr] lg:items-center lg:gap-14 lg:pt-16">
+          <div>
+            <div className="flex flex-col items-start gap-2.5">
+              <Eyebrow>{COMMUNITY_NAME}</Eyebrow>
+            </div>
             <h1
               className="mt-4 text-[clamp(2rem,4.6vw,3.4rem)] font-bold leading-[1.08] tracking-[-0.03em]"
               style={{ fontFamily: DISPLAY_FONT }}
             >
-              Jacob &amp; Nuno on your plan,{" "}
-              <em className="not-italic text-[#ff6a2c]">for $30 to start</em>.
+              {COMMUNITY_NAME} on your plan,{" "}
+              <em className="not-italic text-[#ff6a2c]">for {PRICE_LABEL} to start</em>.
             </h1>
             <p className="mt-4 max-w-[520px] text-[15.5px] leading-relaxed text-[#a1a1aa]">
-              We&apos;re going to get you jacked. Real coaching, a training room chasing the same
-              thing, and a plan that moves with what you actually did. Not another PDF you follow
-              alone.
+              {MOTTO}
             </p>
             <div className="mt-7 flex flex-col items-start gap-2.5">
-              <CtaButton onClick={joinNow}>Join the community · $30/mo →</CtaButton>
-              <p className="text-[13px] text-[#71717a]">
-                Cancel anytime. 2:1 coaching is $100/mo when you want us on every rep.
-              </p>
+              <CtaButton onClick={joinNow}>{CTA_LABEL} →</CtaButton>
+              <p className="text-[13px] text-[#71717a]">{THEN_LINE}</p>
             </div>
-            <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-3">
-              {COACHES.map((c) => (
-                <a
-                  key={c.name}
-                  href={`https://instagram.com/${c.handle.replace(/^@/, "")}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center gap-2.5 no-underline"
-                >
-                  <span className="relative h-12 w-12 overflow-hidden rounded-full border border-white/20">
-                    <Image
-                      src={c.src}
-                      alt={c.alt}
-                      fill
-                      className="object-cover"
-                      style={{ objectPosition: c.objectPosition }}
-                      sizes="48px"
-                    />
-                  </span>
-                  <span className="leading-tight">
-                    <span className="block text-[14px] font-bold text-[#f5f5f4]">{c.name}</span>
-                    <span className="block text-[12px] text-[#71717a]">{c.handle}</span>
-                  </span>
-                </a>
-              ))}
+            <div className="mt-6 flex flex-wrap items-center gap-5">
+              <a
+                href={IG_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 text-[14px] font-semibold text-[#ff8a4c] hover:underline"
+              >
+                <InstagramIcon size={16} />
+                {IG_HANDLE}
+              </a>
+              <a
+                href={NUNO_IG_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 text-[14px] font-semibold text-[#ff8a4c] hover:underline"
+              >
+                <InstagramIcon size={16} />
+                {NUNO_IG_HANDLE}
+              </a>
+            </div>
+          </div>
+
+          <div
+            id="vslFrame"
+            className="relative mx-auto aspect-[9/16] w-full max-w-[320px] overflow-hidden rounded-[28px] border border-white/12 bg-[#050406] text-left shadow-[0_40px_90px_-40px_rgba(0,0,0,.95)]"
+          >
+            <button
+              type="button"
+              onClick={joinNow}
+              className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center"
+              aria-label={`Join ${COMMUNITY_NAME}`}
+            >
+              <span
+                aria-hidden
+                className="absolute inset-0 bg-cover bg-center opacity-25"
+                style={{
+                  backgroundImage: `url(${HERO_PHOTO})`,
+                  filter: "saturate(0.7) brightness(0.35)",
+                }}
+              />
+            </button>
+
+            <span className="pointer-events-none absolute left-4 top-4 z-[2] rounded-full border border-[#ff8a4c]/50 bg-black/50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#ff8a4c]">
+              {FIRST_MARK}
+            </span>
+            <div className="pointer-events-none absolute inset-0 z-[1] flex items-center justify-center">
+              <div className="flex -space-x-6">
+                {DUO_PHOTOS.map((p, i) => (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    key={p.name}
+                    src={p.photoUrl}
+                    alt=""
+                    className="h-28 w-28 rounded-full border-2 border-[#070608] object-cover shadow-xl sm:h-32 sm:w-32"
+                    style={{ zIndex: DUO_PHOTOS.length - i }}
+                  />
+                ))}
+              </div>
+            </div>
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[2] bg-gradient-to-t from-black/90 via-black/50 to-transparent p-5 pt-16">
+              <p
+                className="text-[22px] font-bold text-white"
+                style={{ fontFamily: DISPLAY_FONT }}
+              >
+                {COMMUNITY_NAME}
+              </p>
+              <p className="mt-1 text-[13px] font-semibold text-[#ff8a4c]">{IG_HANDLE}</p>
+              <p className="mt-1 text-[13px] text-[#d4d4d8]">
+                {CTA_LABEL}
+                {PRICE_SUFFIX}
+              </p>
             </div>
           </div>
         </div>
       </section>
 
-      {/* WEEK */}
       <section id="week" className="px-5 py-20 sm:px-8">
         <div className="mx-auto max-w-[1100px]">
           <Reveal>
@@ -356,7 +380,7 @@ export function TourPage() {
               className="mt-3 max-w-[640px] text-[clamp(1.6rem,3.5vw,2.4rem)] font-bold leading-tight tracking-[-0.02em]"
               style={{ fontFamily: DISPLAY_FONT }}
             >
-              You train. The plan keeps up. Your coaches stay on it.
+              You train. The plan keeps up. {COMMUNITY_NAME} stays on it.
             </h2>
           </Reveal>
           <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -367,7 +391,9 @@ export function TourPage() {
                     {w.day}
                   </div>
                   <h3 className="mt-2 text-[16px] font-bold text-[#f5f5f4]">{w.title}</h3>
-                  <p className="mt-2 text-[13.5px] leading-relaxed text-[#a1a1aa]">{w.body}</p>
+                  <p className="mt-2 text-[13.5px] leading-relaxed text-[#a1a1aa]">
+                    {w.body}
+                  </p>
                 </div>
               </Reveal>
             ))}
@@ -375,8 +401,10 @@ export function TourPage() {
         </div>
       </section>
 
-      {/* APP */}
-      <section id="app" className="border-y border-white/[0.06] bg-[#0c0a0d] px-5 py-20 sm:px-8">
+      <section
+        id="app"
+        className="border-y border-white/[0.06] bg-[#0c0a0d] px-5 py-20 sm:px-8"
+      >
         <div className="mx-auto max-w-[1100px]">
           <Reveal className="mx-auto max-w-[560px] text-center">
             <Eyebrow center>See the app</Eyebrow>
@@ -387,15 +415,13 @@ export function TourPage() {
               This is what it looks like inside.
             </h2>
             <p className="mt-3 text-[15px] leading-relaxed text-[#a1a1aa]">
-              Train, check in, talk to real people, watch the proof stack up, and hear from your
-              coaches. Everything below is what you get the day you join.
+              Train, check in, hear from {COMMUNITY_NAME}. All in FitFo.
             </p>
-
           </Reveal>
+          <FitFoAppShowcase className="mt-10" />
         </div>
       </section>
 
-      {/* HOW / DOCS */}
       <section id="how" className="px-5 py-20 sm:px-8">
         <div className="mx-auto max-w-[1100px]">
           <Reveal>
@@ -406,61 +432,46 @@ export function TourPage() {
             >
               Plain answers, feature by feature.
             </h2>
-            <p className="mt-3 max-w-[480px] text-[15px] text-[#a1a1aa]">
-              No mystery mechanics. This is exactly what happens after you join.
-            </p>
           </Reveal>
           <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {DOCS.map((d, i) => (
               <Reveal key={d.title} delay={i * 0.04}>
                 <div className="h-full rounded-2xl border border-white/[0.08] bg-white/[0.02] p-5">
                   <h3 className="text-[16px] font-bold text-[#f5f5f4]">{d.title}</h3>
-                  <p className="mt-2 text-[13.5px] leading-relaxed text-[#a1a1aa]">{d.body}</p>
+                  <p className="mt-2 text-[13.5px] leading-relaxed text-[#a1a1aa]">
+                    {d.body}
+                  </p>
                 </div>
               </Reveal>
             ))}
           </div>
           <div className="mt-12 flex flex-col items-center gap-2">
-            <CtaButton onClick={joinNow}>Join the community · $30/mo →</CtaButton>
-            <p className="text-[13px] text-[#71717a]">Cancel anytime.</p>
+            <CtaButton onClick={joinNow}>{CTA_LABEL} →</CtaButton>
+            <p className="text-[13px] text-[#71717a]">{THEN_LINE}</p>
           </div>
         </div>
       </section>
 
-      {/* COACH LOOP */}
       <section className="border-y border-white/[0.06] bg-[#0c0a0d] px-5 py-20 sm:px-8">
         <div className="mx-auto grid max-w-[1100px] gap-10 lg:grid-cols-2 lg:items-center">
           <Reveal>
-            <Eyebrow>A real coach, on record</Eyebrow>
+            <Eyebrow>{COMMUNITY_NAME}, on record</Eyebrow>
             <h2
               className="mt-3 text-[clamp(1.5rem,3.2vw,2.2rem)] font-bold tracking-[-0.02em]"
               style={{ fontFamily: DISPLAY_FONT }}
             >
-              Your coaches actually see your week.
+              {COMMUNITY_NAME} actually sees your week.
             </h2>
             <ul className="mt-6 space-y-4">
-              {[
-                [
-                  "Your check-ins drive the plan.",
-                  " Every change cites your own numbers, so you always know why the week looks different.",
-                ],
-                [
-                  "The room answers fast.",
-                  " Rough week, plateau, schedule blew up. Post it and people who train the same way answer.",
-                ],
-                [
-                  "Form checks get coached.",
-                  " Drop a video in the form channel and Jacob or Nuno tell you exactly what to fix.",
-                ],
-              ].map(([bold, rest]) => (
-                <li key={bold} className="flex gap-3 text-[14.5px] leading-relaxed text-[#d4d4d8]">
+              {RECORD_BULLETS.map((line) => (
+                <li
+                  key={line}
+                  className="flex gap-3 text-[14.5px] leading-relaxed text-[#d4d4d8]"
+                >
                   <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#ff5a14] text-[11px] font-black text-[#0a0604]">
                     ✓
                   </span>
-                  <span>
-                    <b className="text-[#f5f5f4]">{bold}</b>
-                    {rest}
-                  </span>
+                  <span>{line}</span>
                 </li>
               ))}
             </ul>
@@ -475,10 +486,10 @@ export function TourPage() {
               </div>
               <div className="mb-3 rounded-2xl rounded-br-md bg-[#ff5a14]/15 px-4 py-3 text-[13.5px] leading-relaxed text-[#f5f5f4]">
                 <div className="mb-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">
-                  Coach JN
+                  {COMMUNITY_NAME}
                 </div>
-                That&apos;s a normal week, not a failed one. We moved Thursday&apos;s session and
-                pulled Friday volume down. Get Monday in and you&apos;re back on pace.
+                That&apos;s a normal week, not a failed one. I moved Thursday&apos;s session
+                and pulled Friday volume down. Get Monday in and you&apos;re back on pace.
               </div>
               <div className="rounded-2xl rounded-bl-md bg-white/[0.06] px-4 py-3 text-[13.5px] leading-relaxed text-[#d4d4d8]">
                 <div className="mb-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[#71717a]">
@@ -491,141 +502,102 @@ export function TourPage() {
         </div>
       </section>
 
-      {/* CLIENT WINS */}
-      <section id="wins" className="px-5 py-20 sm:px-8">
-        <div className="mx-auto max-w-[1100px]">
+      <section
+        id="pricing"
+        className="border-y border-white/[0.06] bg-[#0c0a0d] px-5 py-20 sm:px-8"
+      >
+        <div className="mx-auto max-w-[520px] text-center">
           <Reveal>
-            <Eyebrow>Client wins</Eyebrow>
-            <h2
-              className="mt-3 max-w-[560px] text-[clamp(1.6rem,3.5vw,2.4rem)] font-bold tracking-[-0.02em]"
-              style={{ fontFamily: DISPLAY_FONT }}
-            >
-              People who stopped training alone.
-            </h2>
-            <p className="mt-3 max-w-[520px] text-[15px] text-[#a1a1aa]">
-              What members say after a few weeks with Jacob &amp; Nuno on their plan.
-            </p>
-          </Reveal>
-          <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {CLIENT_WINS.map((win, i) => (
-              <Reveal key={win.name} delay={i * 0.04}>
-                <article className="flex h-full flex-col rounded-2xl border border-white/[0.08] bg-white/[0.02] p-5">
-                  <span className="inline-flex w-fit rounded-full border border-[#ff6a2c]/35 bg-[#ff5a14]/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">
-                    {win.metric}
-                  </span>
-                  <p className="mt-4 flex-1 text-[15px] leading-relaxed text-[#d4d4d8]">
-                    “{win.quote}”
-                  </p>
-                  <p className="mt-5 text-[13px] font-semibold text-[#f5f5f4]">{win.name}</p>
-                </article>
-              </Reveal>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* PRICING — both ways in */}
-      <section id="pricing" className="border-y border-white/[0.06] bg-[#0c0a0d] px-5 py-20 sm:px-8">
-        <div className="mx-auto max-w-[1100px]">
-          <Reveal className="mx-auto max-w-[560px] text-center">
-            <Eyebrow center>Two ways in</Eyebrow>
+            <Eyebrow center>One membership</Eyebrow>
             <h2
               className="mt-3 text-[clamp(1.6rem,3.5vw,2.4rem)] font-bold tracking-[-0.02em]"
               style={{ fontFamily: DISPLAY_FONT }}
             >
-              Pick your level of us.
+              Everything included. One price.
             </h2>
-            <p className="mt-3 text-[15px] leading-relaxed text-[#a1a1aa]">
-              Same coaches, same standards, same app. The difference is how much of us is in your
-              week.
-            </p>
           </Reveal>
-
-          <div className="mx-auto mt-10 grid max-w-[860px] gap-5 lg:grid-cols-2">
-            {/* Community $30 */}
-            <Reveal>
-              <div className="relative flex h-full flex-col rounded-[28px] border border-[#ff6a2c]/45 bg-[#100e11] p-7 shadow-[0_40px_80px_-48px_rgba(0,0,0,.9)] sm:p-8">
-                <span className="absolute -top-3 left-7 rounded-full bg-[#ff5a14] px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.14em] text-[#0a0604]">
-                  New
+          <Reveal delay={0.06}>
+            <div className="mt-10 rounded-[28px] border border-white/12 bg-[#100e11] p-7 text-left shadow-[0_40px_80px_-48px_rgba(0,0,0,.9)] sm:p-9">
+              <div
+                className="text-[clamp(2.4rem,6vw,3.2rem)] font-bold tracking-[-0.03em]"
+                style={{ fontFamily: DISPLAY_FONT }}
+              >
+                {PRICE_LABEL}
+                <span className="text-[1.1rem] font-semibold text-[#a1a1aa]">
+                  {PRICE_SUFFIX}
                 </span>
-                <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#ff8a4c]">
-                  The community
-                </div>
-                <h3 className="mt-1 text-[20px] font-bold text-[#f5f5f4]">FitFo Community</h3>
-                <div
-                  className="mt-1 text-[clamp(2.2rem,5vw,2.9rem)] font-bold tracking-[-0.03em]"
-                  style={{ fontFamily: DISPLAY_FONT }}
-                >
-                  $30<span className="text-[1.05rem] font-semibold text-[#a1a1aa]">/mo</span>
-                </div>
-                <p className="mt-3 text-[14px] leading-relaxed text-[#a1a1aa]">
-                  Your intake goes to Jacob and Nuno, they build your plan, and your check-ins
-                  get reviewed against what you actually logged. The room keeps you showing up.
-                </p>
-                <ul className="mt-6 flex-1 space-y-3">
-                  {COMMUNITY_PERKS.map((item) => (
-                    <li key={item} className="flex gap-3 text-[14px] leading-snug text-[#d4d4d8]">
-                      <span className="mt-0.5 text-[#ff6a2c]">✓</span>
-                      {item}
-                    </li>
-                  ))}
-                </ul>
-                <CtaButton onClick={joinNow} className="mt-7 w-full">
-                  Join now · $30/mo →
-                </CtaButton>
-                <p className="mt-3 text-center text-[13px] text-[#71717a]">Cancel anytime.</p>
               </div>
-            </Reveal>
-
-            {/* 2:1 $100 */}
-            <Reveal delay={0.06}>
-              <div className="flex h-full flex-col rounded-[28px] border border-white/12 bg-[#100e11] p-7 shadow-[0_40px_80px_-48px_rgba(0,0,0,.9)] sm:p-8">
-                <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#71717a]">
-                  The flagship
-                </div>
-                <h3 className="mt-1 text-[20px] font-bold text-[#f5f5f4]">2:1 Coaching</h3>
-                <div
-                  className="mt-1 text-[clamp(2.2rem,5vw,2.9rem)] font-bold tracking-[-0.03em]"
-                  style={{ fontFamily: DISPLAY_FONT }}
-                >
-                  $100<span className="text-[1.05rem] font-semibold text-[#a1a1aa]">/mo</span>
-                </div>
-                <p className="mt-3 text-[14px] leading-relaxed text-[#a1a1aa]">
-                  Two coaches, one mission: you. Jacob and Nuno both read your week, approve every change,
-                  and answer you directly. Limited spots.
-                </p>
-                <ul className="mt-6 flex-1 space-y-3">
-                  {ONE_ON_ONE_PERKS.map((item) => (
-                    <li key={item} className="flex gap-3 text-[14px] leading-snug text-[#d4d4d8]">
-                      <span className="mt-0.5 text-[#ff6a2c]">✓</span>
-                      {item}
-                    </li>
-                  ))}
-                </ul>
-                <Link
-                  href="/coaching/jacob-and-nuno"
-                  className="mt-7 inline-flex h-12 w-full items-center justify-center rounded-full border border-white/12 text-[15px] font-semibold text-[#f5f5f4] no-underline transition hover:border-[#ff6a2c]/60"
-                >
-                  See 2:1 coaching →
-                </Link>
-                <p className="mt-3 text-center text-[13px] text-[#71717a]">
-                  First charge $100 today, then $100/mo.
-                </p>
+              <div className="mt-2 inline-flex rounded-full border border-[#ff6a2c]/40 bg-[#ff5a14]/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.14em] text-[#ff8a4c]">
+                Billed monthly
               </div>
-            </Reveal>
-          </div>
-
-          <Reveal delay={0.1}>
-            <p className="mx-auto mt-8 max-w-[520px] rounded-xl border border-white/[0.08] bg-white/[0.03] p-4 text-center text-[13px] leading-relaxed text-[#a1a1aa]">
-              <b className="text-[#e7e5e4]">The 3-session promise:</b> do 3 sessions in your first
-              14 days on either tier, and if you don&apos;t feel the difference, your coaches
-              personally rebuild your plan.
-            </p>
+              <ul className="mt-6 space-y-3">
+                {PRICING_INCLUDES.map((item) => (
+                  <li
+                    key={item}
+                    className="flex gap-3 text-[14px] leading-snug text-[#d4d4d8]"
+                  >
+                    <span className="mt-0.5 text-[#ff6a2c]">✓</span>
+                    {item}
+                  </li>
+                ))}
+              </ul>
+              <CtaButton onClick={joinNow} className="mt-7 w-full">
+                {CTA_LABEL} →
+              </CtaButton>
+              <p className="mt-3 text-center text-[13px] text-[#71717a]">{THEN_LINE}</p>
+            </div>
           </Reveal>
         </div>
       </section>
 
-      {/* JOIN + FAQ */}
+      <section id="community" className="px-5 py-20 sm:px-8">
+        <div className="mx-auto max-w-[520px] text-center">
+          <Reveal>
+            <Eyebrow center>Community option</Eyebrow>
+            <h2
+              className="mt-3 text-[clamp(1.6rem,3.5vw,2.4rem)] font-bold tracking-[-0.02em]"
+              style={{ fontFamily: DISPLAY_FONT }}
+            >
+              Or start in the community for {COMMUNITY_PRICE_LABEL}.
+            </h2>
+            <p className="mt-3 text-[15px] leading-relaxed text-[#a1a1aa]">
+              {COMMUNITY_PRICE_LABEL}/mo is the community tier. You answer the same intake,
+              and Jacob and Nuno build the program you start on, then adjust it from your
+              check-ins. Everything lives in the same app, and the members room comes with
+              it.
+            </p>
+          </Reveal>
+          <Reveal delay={0.06}>
+            <div className="mt-8 rounded-[28px] border border-white/12 bg-[#100e11] p-7 text-left shadow-[0_40px_80px_-48px_rgba(0,0,0,.9)] sm:p-9">
+              <div
+                className="text-[clamp(2rem,5vw,2.6rem)] font-bold tracking-[-0.03em]"
+                style={{ fontFamily: DISPLAY_FONT }}
+              >
+                {COMMUNITY_PRICE_LABEL}
+                <span className="text-[1.1rem] font-semibold text-[#a1a1aa]">
+                  {PRICE_SUFFIX}
+                </span>
+              </div>
+              <ul className="mt-6 space-y-3">
+                {COMMUNITY_INCLUDES.map((item) => (
+                  <li
+                    key={item}
+                    className="flex gap-3 text-[14px] leading-snug text-[#d4d4d8]"
+                  >
+                    <span className="mt-0.5 text-[#ff6a2c]">✓</span>
+                    {item}
+                  </li>
+                ))}
+              </ul>
+              <CtaButton onClick={joinNow} className="mt-7 w-full">
+                Join the community · {COMMUNITY_PRICE_LABEL}
+                {PRICE_SUFFIX} →
+              </CtaButton>
+            </div>
+          </Reveal>
+        </div>
+      </section>
+
       <section id="join" className="px-5 py-20 sm:px-8">
         <div className="mx-auto max-w-[640px]">
           <div className="rounded-[28px] border border-white/12 bg-[#100e11] p-7 text-center sm:p-10">
@@ -634,20 +606,14 @@ export function TourPage() {
               className="mt-3 text-[clamp(1.5rem,3.5vw,2.1rem)] font-bold tracking-[-0.02em]"
               style={{ fontFamily: DISPLAY_FONT }}
             >
-              Join, take the quiz, train today.
+              Join {COMMUNITY_NAME}.
             </h2>
             <p className="mx-auto mt-3 max-w-[420px] text-[15px] leading-relaxed text-[#a1a1aa]">
-              One tap and you are straight into the setup quiz, no checkout to get through. Take
-              Jacob&apos;s or Nuno&apos;s program and your first session is waiting immediately.
+              Join today. Answer a few questions. Start in FitFo.
             </p>
             <CtaButton onClick={joinNow} className="mt-7 w-full max-w-[360px]">
-              Join now · $30/mo →
+              {CTA_LABEL} →
             </CtaButton>
-            <p className="mt-4 text-[12px] leading-relaxed text-[#71717a]">
-              By continuing you agree to receive emails and texts from{" "}
-              <b className="text-[#a1a1aa]">Jacob &amp; Nuno Coaching</b> about your membership. Reply STOP
-              anytime to opt out.
-            </p>
           </div>
 
           <div className="mt-16">
@@ -665,7 +631,9 @@ export function TourPage() {
                 >
                   <summary className="flex cursor-pointer list-none items-center justify-between gap-3 py-4 text-left text-[15px] font-semibold text-[#f5f5f4] [&::-webkit-details-marker]:hidden">
                     {f.q}
-                    <span className="text-[#71717a] transition group-open:rotate-45">+</span>
+                    <span className="text-[#71717a] transition group-open:rotate-45">
+                      +
+                    </span>
                   </summary>
                   <p className="pb-4 text-[14px] leading-relaxed text-[#a1a1aa]">{f.a}</p>
                 </details>
@@ -675,34 +643,35 @@ export function TourPage() {
         </div>
       </section>
 
-      {/* FOOTER */}
-      <footer className="border-t border-white/[0.06] px-5 py-10 pb-28 sm:px-8">
+      <footer className="border-t border-white/[0.06] px-5 py-10 sm:px-8">
         <div className="mx-auto flex max-w-[1100px] flex-col items-center justify-between gap-4 sm:flex-row">
           <span className="text-[14px] font-bold">
-            <span className="text-[#ff6a2c]">Jacob &amp; Nuno</span> Coaching
+            <span className="text-[#ff6a2c]">{COMMUNITY_NAME}</span> Coaching
           </span>
-          <span className="text-[13px] text-[#a1a1aa]">Coaching lives in the FitFo app.</span>
           <small className="text-[12px] text-[#52525b]">© 2026 Vaayu Athletics Inc</small>
         </div>
       </footer>
 
-      {/* STICKY CTA */}
       <div
         className={`fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-[#070608]/92 px-4 py-3 backdrop-blur-xl transition ${
-          stickyVisible ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-4 opacity-0"
+          stickyVisible
+            ? "translate-y-0 opacity-100"
+            : "pointer-events-none translate-y-4 opacity-0"
         }`}
         style={{ paddingBottom: "max(12px, env(safe-area-inset-bottom))" }}
       >
-        <div className="mx-auto flex max-w-[640px] items-center justify-between gap-3">
-          <span className="hidden text-[13px] text-[#a1a1aa] sm:block">
-            <b className="text-[#f5f5f4]">$30/mo.</b> Cancel anytime.
-          </span>
-          <CtaButton onClick={joinNow} size="sm" className="w-full sm:w-auto">
-            Join now · $30
-          </CtaButton>
+        <div className="mx-auto flex max-w-[640px] flex-col items-stretch gap-1.5 sm:items-end">
+          <div className="flex w-full items-center justify-between gap-3">
+            <span className="hidden text-[13px] text-[#a1a1aa] sm:block">
+              <b className="text-[#f5f5f4]">{PRICE_LABEL}/mo</b> for 2:1, or $30/mo in the
+              community. Cancel anytime
+            </span>
+            <CtaButton onClick={joinNow} size="sm" className="w-full sm:w-auto">
+              {CTA_LABEL}
+            </CtaButton>
+          </div>
         </div>
       </div>
-
     </div>
   );
 }
