@@ -1007,7 +1007,7 @@ function VideoPersonalityCallout({
   return (
     <div
       role="note"
-      className={`relative rounded-2xl border border-[#ff6a2c]/25 bg-[#1a100d] px-5 py-5 shadow-[0_18px_50px_rgba(0,0,0,0.3)] ${className}`}
+      className={`rounded-2xl border border-[#ff6a2c]/25 bg-[#1a100d] px-5 py-5 shadow-[0_18px_50px_rgba(0,0,0,0.3)] ${className}`}
     >
       {showPointer ? (
         <span
