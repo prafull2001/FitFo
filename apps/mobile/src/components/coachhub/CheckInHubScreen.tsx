@@ -49,6 +49,13 @@ export function CheckInHubScreen({
   const mondayOnly = status?.full_checkin_monday_only ?? intervalDays === 7;
   const openToday = status?.full_checkin_open ?? status?.can_submit_new ?? true;
   const canStart = !submitted && (status?.can_submit_new ?? openToday);
+  const nextOpenRaw = status?.next_full_checkin_date || status?.next_opens_at || null;
+  const nextOpenLabel = (() => {
+    if (!nextOpenRaw) return null;
+    const d = new Date(nextOpenRaw);
+    if (!Number.isFinite(d.getTime())) return null;
+    return d.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
+  })();
 
   const done = weeksIn(history);
   const kicker = submitted
@@ -109,7 +116,19 @@ export function CheckInHubScreen({
             <Text style={s.heroBtnText}>Start check-in</Text>
             <Ionicons name="arrow-forward" size={16} color="#fff" />
           </Pressable>
-        ) : null}
+        ) : (
+          <View style={[s.heroBtn, s.heroBtnDisabled]} accessibilityRole="text">
+            <Text style={s.heroBtnTextDisabled}>
+              {submitted
+                ? "Checked in"
+                : !openToday && mondayOnly
+                  ? nextOpenLabel
+                    ? `Opens ${nextOpenLabel}`
+                    : "Opens Mondays"
+                  : "Not available yet"}
+            </Text>
+          </View>
+        )}
       </LinearGradient>
 
       {/* Weight card */}
@@ -265,7 +284,15 @@ function createStyles(mode: ThemeMode) {
       borderRadius: 10,
       paddingVertical: 12,
     },
+    heroBtnDisabled: {
+      backgroundColor: "rgba(255,255,255,0.16)",
+    },
     heroBtnText: { fontFamily: F.bold, fontSize: 15, color: "#fff" },
+    heroBtnTextDisabled: {
+      fontFamily: F.bold,
+      fontSize: 15,
+      color: "rgba(255,255,255,0.88)",
+    },
 
     card: {
       backgroundColor: c.surface,

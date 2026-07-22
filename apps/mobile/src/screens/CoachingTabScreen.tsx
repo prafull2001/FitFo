@@ -493,6 +493,7 @@ export function CoachingTabScreen({
         weekScheduleAssignments={weekScheduleAssignments}
         onCompleteWorkout={onCompleteWorkout}
         onViewWorkoutLogs={onViewWorkoutLogs}
+        onOpenCheckIn={() => onSectionChange("coach")}
         cardioLogs={me.cardio_logs}
         onScheduleCardioWeek={handleScheduleCardioWeek}
         onStartCardio={(session, weekNumber) => setCardioTimer({ session, weekNumber })}

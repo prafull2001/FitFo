@@ -150,25 +150,80 @@ function billingMeta(l: CohortLead): { label: string; bg: string; color: string 
   return { label: "No card", bg: DASHBOARD.grayBg, color: DASHBOARD.textSecondary };
 }
 
+function leadActionTs(iso: string | null | undefined): number {
+  if (!iso?.trim()) return Number.NEGATIVE_INFINITY;
+  const t = Date.parse(iso);
+  return Number.isFinite(t) ? t : Number.NEGATIVE_INFINITY;
+}
+
+/**
+ * Status tag = most recent meaningful action (by timestamp), not a fixed
+ * hierarchy. So a webinar RSVP that you texted shows "Texted", not stuck on
+ * "Webinar signup".
+ */
 function leadStatus(l: CohortLead): { label: string; bg: string; color: string } {
   if (l.pipeline_status === "needs_help") {
     return { label: "Needs help", bg: DASHBOARD.yellowBg, color: DASHBOARD.yellow };
   }
-  if (l.code_redeemed_at || l.launch_paid_at) {
-    return { label: "Joined", bg: DASHBOARD.greenBg, color: DASHBOARD.green };
+
+  const isWebinar = l.kind === "live_rsvp";
+  type Candidate = { at: number; label: string; bg: string; color: string; rank: number };
+  const candidates: Candidate[] = [];
+
+  const joinedAt = Math.max(
+    leadActionTs(l.code_redeemed_at),
+    leadActionTs(l.launch_paid_at),
+  );
+  if (joinedAt > Number.NEGATIVE_INFINITY) {
+    candidates.push({
+      at: joinedAt,
+      label: "Joined",
+      bg: DASHBOARD.greenBg,
+      color: DASHBOARD.green,
+      rank: 40,
+    });
   }
-  if (l.texted_in_at || l.last_inbound_at) {
-    return { label: "In conversation", bg: DASHBOARD.blueBg, color: DASHBOARD.blue };
+
+  const repliedAt = Math.max(
+    leadActionTs(l.texted_in_at),
+    leadActionTs(l.last_inbound_at),
+  );
+  if (repliedAt > Number.NEGATIVE_INFINITY) {
+    candidates.push({
+      at: repliedAt,
+      label: "In conversation",
+      bg: DASHBOARD.blueBg,
+      color: DASHBOARD.blue,
+      rank: 30,
+    });
   }
-  // Webinar landing RSVPs land as live_rsvp — don't show them as generic "New".
-  if (l.kind === "live_rsvp") {
-    return {
-      label: "Webinar signup",
-      bg: "rgba(255,90,20,0.14)",
-      color: DASHBOARD.accentSoft,
-    };
+
+  const textedAt = Math.max(
+    leadActionTs(l.notified_at),
+    leadActionTs(l.email_notified_at),
+  );
+  if (textedAt > Number.NEGATIVE_INFINITY) {
+    candidates.push({
+      at: textedAt,
+      label: "Texted",
+      bg: "rgba(96,165,250,0.14)",
+      color: "#93c5fd",
+      rank: 20,
+    });
   }
-  return { label: "New", bg: DASHBOARD.grayBg, color: DASHBOARD.gray };
+
+  const createdAt = leadActionTs(l.created_at);
+  candidates.push({
+    at: createdAt > Number.NEGATIVE_INFINITY ? createdAt : 0,
+    label: isWebinar ? "Webinar signup" : "New",
+    bg: isWebinar ? "rgba(255,90,20,0.14)" : DASHBOARD.grayBg,
+    color: isWebinar ? DASHBOARD.accentSoft : DASHBOARD.gray,
+    rank: 10,
+  });
+
+  candidates.sort((a, b) => b.at - a.at || b.rank - a.rank);
+  const top = candidates[0]!;
+  return { label: top.label, bg: top.bg, color: top.color };
 }
 
 function formatMoney(cents: number): string {

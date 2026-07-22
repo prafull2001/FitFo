@@ -983,6 +983,7 @@ export function CoachHub({
           onRefresh={refreshHub}
           onStartWorkout={onStartCoachingWorkout}
           onViewWorkoutLogs={onViewWorkoutLogs}
+          onOpenCheckIn={() => setView({ name: "checkin" })}
           onScheduleWeek={onScheduleCoachingProgramWeek}
           weekScheduleAssignments={weekScheduleAssignments}
           onCompleteWorkout={onCompleteWorkout}

@@ -238,6 +238,67 @@ export function countGeneratedWeeks(weeks: { status?: string; workouts?: unknown
 }
 
 /**
+ * Calendar `current_week` can land on a locked rolling week before Monday
+ * check-in unlocks it. Prefer the latest trainable week so Training Plan stays
+ * usable, while callers can still detect that a newer week is waiting.
+ */
+export function resolveTrainableProgramWeek(
+  weeks: { status?: string; workouts?: unknown[] }[],
+  calendarWeek: number | null | undefined,
+): {
+  displayWeek: number;
+  calendarWeek: number;
+  calendarWeekLocked: boolean;
+  hasTrainableWeek: boolean;
+} {
+  const total = weeks.length;
+  if (!total) {
+    return {
+      displayWeek: 1,
+      calendarWeek: 1,
+      calendarWeekLocked: true,
+      hasTrainableWeek: false,
+    };
+  }
+  const cal = Math.min(Math.max(calendarWeek ?? 1, 1), total);
+  const calLocked = isProgramWeekLocked(weeks[cal - 1]);
+  if (!calLocked) {
+    return {
+      displayWeek: cal,
+      calendarWeek: cal,
+      calendarWeekLocked: false,
+      hasTrainableWeek: true,
+    };
+  }
+  for (let i = cal - 1; i >= 1; i -= 1) {
+    if (!isProgramWeekLocked(weeks[i - 1])) {
+      return {
+        displayWeek: i,
+        calendarWeek: cal,
+        calendarWeekLocked: true,
+        hasTrainableWeek: true,
+      };
+    }
+  }
+  for (let i = cal + 1; i <= total; i += 1) {
+    if (!isProgramWeekLocked(weeks[i - 1])) {
+      return {
+        displayWeek: i,
+        calendarWeek: cal,
+        calendarWeekLocked: true,
+        hasTrainableWeek: true,
+      };
+    }
+  }
+  return {
+    displayWeek: cal,
+    calendarWeek: cal,
+    calendarWeekLocked: true,
+    hasTrainableWeek: false,
+  };
+}
+
+/**
  * Resolve which program workout to launch when a member taps "Start workout".
  * Prefers the workout whose `day` matches the dashboard's target day, else the
  * first week workout that actually has exercises. Returns null when nothing is
