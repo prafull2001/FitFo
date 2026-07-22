@@ -101,10 +101,6 @@ const DOCS = [
     title: "The members room",
     body: `${COACHES} post in there and reply as themselves. Both memberships get in.`,
   },
-  {
-    title: "The lectures",
-    body: "Recorded sessions on training, eating and the questions people keep asking.",
-  },
 ] as const;
 
 const RECORD_BULLETS = [
@@ -119,7 +115,7 @@ const PRICING_INCLUDES = [
   `Your programming written for you privately by ${COACHES}`,
   "Your nutrition written for you, and rewritten as your results move",
   "Dedicated time on your file every week",
-  "The coaching calls",
+  "The lectures and the coaching calls",
 ] as const;
 
 /** The App. Specific and numerous on purpose: this is a full product. */
@@ -130,7 +126,6 @@ const APP_INCLUDES = [
   "Set by set training tracking: weight, reps and your last numbers",
   "Food and cardio logged in the same place",
   `The members room, where ${COACHES} post and reply`,
-  "The lectures",
 ] as const;
 
 const COMPARISON = [
@@ -150,9 +145,9 @@ const COMPARISON = [
     coaching: "Dedicated time on your file every week",
   },
   {
-    row: "Calls",
-    app: "Recorded lectures",
-    coaching: "The live coaching calls",
+    row: "Calls and lectures",
+    app: "Not included",
+    coaching: "The recorded lectures, and the live coaching calls",
   },
 ] as const;
 
@@ -658,7 +653,7 @@ export function TourPage() {
               {APP_PRICE_LABEL} a month. You answer the same intake, {COACHES} build your
               program from it, and it updates every week off your daily check-ins. Your
               calorie and macro targets are set for you, training and food are tracked in
-              one place, and the members room and the lectures come with it.
+              one place, and the members room comes with it.
             </p>
           </Reveal>
           <Reveal delay={0.06}>
@@ -789,8 +784,8 @@ export function TourPage() {
           </Reveal>
           <Reveal delay={0.08}>
             <p className="mx-auto mt-6 max-w-[560px] text-center text-[13.5px] leading-relaxed text-[#71717a]">
-              Both memberships include the members room, the lectures, and full set by set,
-              food and cardio tracking. The table is only what changes.
+              Both memberships include the members room and full set by set, food and
+              cardio tracking. The table is only what changes.
             </p>
           </Reveal>
         </div>

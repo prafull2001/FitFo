@@ -75,7 +75,7 @@ export const DEMO_MESSAGES: Record<DemoChannelKey, DemoChatMessage[]> = {
       author: "Nuno",
       role: "coach",
       time: "6:30 AM",
-      text: "New lecture went up: cutting without wrecking your training. Post questions here and we will cover them in the next one.",
+      text: "Drop your squat videos in Form checks. We go through every one.",
       reactions: [{ emoji: "👍", count: 18 }],
     },
     {
