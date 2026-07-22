@@ -12,11 +12,11 @@ services deployed. It ports, from culin-backend:
   (``validateRecipeStructure`` in ``recipeValidation.ts``),
 
 and, from fitfo-planner: the slot macro weighting (``goals.py``) and the
-"never return an empty meal" fallback template (``fallback.py``).
+"never return an empty meal" fallback library (``fallback.py``).
 
 When fitfo-planner IS configured, callers keep using it (Layer1 re-scoring
 is strictly better); this is the default/fallback engine. Cost model: one
-LLM call per unique day-menu variant (default 3 per week), not per meal.
+LLM call per unique day-menu variant (up to seven per week), not per meal.
 """
 
 from __future__ import annotations
@@ -25,6 +25,7 @@ import json
 import logging
 import os
 import re
+from copy import deepcopy
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 import httpx
@@ -50,29 +51,417 @@ _SLOT_WEIGHTS: Dict[str, float] = {
 }
 _DEFAULT_SLOT_WEIGHT = 1.0
 
-# fitfo-planner fallback.py: boring staples so a client never gets an empty meal.
-_TEMPLATE_STAPLES: Dict[str, List[Dict[str, Any]]] = {
+# Rich offline recipes keep meal plans useful when an LLM is unavailable. Each
+# slot has a full week of options so fallback mode does not repeat one menu.
+_FALLBACK_LIBRARY: Dict[str, List[Dict[str, Any]]] = {
     "breakfast": [
-        {"item": "eggs", "amount": 3, "unit": "count"},
-        {"item": "oats", "amount": 0.5, "unit": "cup"},
-        {"item": "banana", "amount": 1, "unit": "count"},
+        {
+            "name": "Banana Oat Protein Pancakes",
+            "ingredients": [
+                {"item": "rolled oats", "amount": 80, "unit": "g"},
+                {"item": "egg whites", "amount": 180, "unit": "g"},
+                {"item": "banana", "amount": 1, "unit": "count"},
+                {"item": "cinnamon", "amount": 0.5, "unit": "tsp"},
+            ],
+            "instructions": [
+                "Blend the oats, egg whites, banana, and cinnamon until smooth.",
+                "Cook small pancakes in a lightly oiled skillet over medium heat for 2–3 minutes per side.",
+                "Stack the pancakes and serve warm.",
+            ],
+        },
+        {
+            "name": "Greek Yogurt Berry Crunch",
+            "ingredients": [
+                {"item": "plain Greek yogurt", "amount": 300, "unit": "g"},
+                {"item": "mixed berries", "amount": 1, "unit": "cup"},
+                {"item": "rolled oats", "amount": 50, "unit": "g"},
+                {"item": "almonds", "amount": 20, "unit": "g"},
+            ],
+            "instructions": [
+                "Spoon the Greek yogurt into a bowl.",
+                "Top with berries, oats, and roughly chopped almonds.",
+                "Stir just before eating to keep the topping crisp.",
+            ],
+        },
+        {
+            "name": "Turkey Egg Breakfast Wrap",
+            "ingredients": [
+                {"item": "whole eggs", "amount": 2, "unit": "count"},
+                {"item": "egg whites", "amount": 120, "unit": "g"},
+                {"item": "sliced turkey breast", "amount": 90, "unit": "g"},
+                {"item": "whole wheat tortilla", "amount": 1, "unit": "count"},
+                {"item": "baby spinach", "amount": 1, "unit": "cup"},
+            ],
+            "instructions": [
+                "Scramble the eggs and egg whites in a skillet over medium heat for 3–4 minutes.",
+                "Add the turkey and spinach and cook until the spinach wilts.",
+                "Spoon into the warmed tortilla, roll tightly, and slice in half.",
+            ],
+        },
+        {
+            "name": "Apple Cinnamon Overnight Oats",
+            "ingredients": [
+                {"item": "rolled oats", "amount": 80, "unit": "g"},
+                {"item": "low-fat milk", "amount": 1, "unit": "cup"},
+                {"item": "plain Greek yogurt", "amount": 150, "unit": "g"},
+                {"item": "apple", "amount": 1, "unit": "count"},
+                {"item": "chia seeds", "amount": 1, "unit": "tbsp"},
+            ],
+            "instructions": [
+                "Combine the oats, milk, yogurt, and chia seeds in a covered jar.",
+                "Fold in the diced apple and cinnamon, then refrigerate for at least 6 hours.",
+                "Stir well and add a splash of milk before serving if needed.",
+            ],
+        },
+        {
+            "name": "Sweet Potato Egg Hash",
+            "ingredients": [
+                {"item": "sweet potato", "amount": 250, "unit": "g"},
+                {"item": "whole eggs", "amount": 3, "unit": "count"},
+                {"item": "egg whites", "amount": 100, "unit": "g"},
+                {"item": "baby spinach", "amount": 1, "unit": "cup"},
+            ],
+            "instructions": [
+                "Dice the sweet potato and saute it in a covered skillet over medium heat for 10–12 minutes.",
+                "Add spinach, then pour in the beaten eggs and egg whites.",
+                "Cook for 3–4 minutes, folding until the eggs are set, then season and serve.",
+            ],
+        },
+        {
+            "name": "Peanut Butter Protein Oats",
+            "ingredients": [
+                {"item": "rolled oats", "amount": 80, "unit": "g"},
+                {"item": "low-fat milk", "amount": 1, "unit": "cup"},
+                {"item": "protein powder", "amount": 1, "unit": "scoop"},
+                {"item": "peanut butter", "amount": 1, "unit": "tbsp"},
+                {"item": "banana", "amount": 1, "unit": "count"},
+            ],
+            "instructions": [
+                "Simmer the oats and milk over medium-low heat for 5–7 minutes.",
+                "Remove from the heat and stir in the protein powder and peanut butter.",
+                "Top with sliced banana and serve warm.",
+            ],
+        },
+        {
+            "name": "Cottage Cheese Berry Toast",
+            "ingredients": [
+                {"item": "whole grain bread", "amount": 3, "unit": "slices"},
+                {"item": "low-fat cottage cheese", "amount": 1, "unit": "cup"},
+                {"item": "mixed berries", "amount": 1, "unit": "cup"},
+                {"item": "honey", "amount": 1, "unit": "tsp"},
+            ],
+            "instructions": [
+                "Toast the bread until crisp and golden.",
+                "Spread cottage cheese evenly over each slice.",
+                "Top with berries, drizzle with honey, and serve immediately.",
+            ],
+        },
     ],
     "lunch": [
-        {"item": "chicken breast", "amount": 150, "unit": "g"},
-        {"item": "brown rice", "amount": 1, "unit": "cup"},
-        {"item": "broccoli", "amount": 1, "unit": "cup"},
+        {
+            "name": "Lemon Herb Chicken Rice Bowl",
+            "ingredients": [
+                {"item": "chicken breast", "amount": 180, "unit": "g"},
+                {"item": "cooked brown rice", "amount": 1.5, "unit": "cups"},
+                {"item": "broccoli", "amount": 1.5, "unit": "cups"},
+                {"item": "olive oil", "amount": 1, "unit": "tbsp"},
+                {"item": "lemon", "amount": 0.5, "unit": "count"},
+            ],
+            "instructions": [
+                "Season the chicken with lemon, salt, pepper, and dried herbs.",
+                "Grill or pan-sear over medium-high heat for 6–7 minutes per side, until cooked through.",
+                "Serve over rice with steamed broccoli and the olive oil drizzled on top.",
+            ],
+        },
+        {
+            "name": "Turkey Taco Quinoa Bowl",
+            "ingredients": [
+                {"item": "lean ground turkey", "amount": 180, "unit": "g"},
+                {"item": "cooked quinoa", "amount": 1.5, "unit": "cups"},
+                {"item": "black beans", "amount": 0.5, "unit": "cup"},
+                {"item": "salsa", "amount": 0.5, "unit": "cup"},
+                {"item": "romaine lettuce", "amount": 1, "unit": "cup"},
+            ],
+            "instructions": [
+                "Brown the turkey in a skillet over medium-high heat for 7–8 minutes with taco seasoning.",
+                "Warm the quinoa and black beans, then layer them over chopped romaine.",
+                "Add the turkey and finish with salsa.",
+            ],
+        },
+        {
+            "name": "Mediterranean Tuna Pita",
+            "ingredients": [
+                {"item": "canned tuna in water", "amount": 170, "unit": "g"},
+                {"item": "whole wheat pita", "amount": 2, "unit": "count"},
+                {"item": "plain Greek yogurt", "amount": 0.25, "unit": "cup"},
+                {"item": "cucumber", "amount": 0.5, "unit": "cup"},
+                {"item": "tomato", "amount": 0.5, "unit": "cup"},
+            ],
+            "instructions": [
+                "Mix the drained tuna with Greek yogurt, salt, pepper, and lemon juice.",
+                "Fold in the diced cucumber and tomato.",
+                "Warm the pitas, fill with the tuna mixture, and serve.",
+            ],
+        },
+        {
+            "name": "Ginger Beef Noodle Bowl",
+            "ingredients": [
+                {"item": "lean beef strips", "amount": 180, "unit": "g"},
+                {"item": "rice noodles", "amount": 100, "unit": "g"},
+                {"item": "mixed stir-fry vegetables", "amount": 2, "unit": "cups"},
+                {"item": "low-sodium soy sauce", "amount": 1, "unit": "tbsp"},
+                {"item": "fresh ginger", "amount": 1, "unit": "tsp"},
+            ],
+            "instructions": [
+                "Cook the rice noodles according to the package directions and drain.",
+                "Sear the beef with ginger over high heat for 3–4 minutes, then add the vegetables.",
+                "Toss with noodles and soy sauce for 1 minute before serving.",
+            ],
+        },
+        {
+            "name": "Pesto Chicken Pasta Salad",
+            "ingredients": [
+                {"item": "chicken breast", "amount": 180, "unit": "g"},
+                {"item": "whole wheat pasta", "amount": 110, "unit": "g"},
+                {"item": "cherry tomatoes", "amount": 1, "unit": "cup"},
+                {"item": "baby spinach", "amount": 1, "unit": "cup"},
+                {"item": "basil pesto", "amount": 1, "unit": "tbsp"},
+            ],
+            "instructions": [
+                "Boil the pasta until al dente, drain, and cool slightly.",
+                "Grill the seasoned chicken for 6–7 minutes per side and slice it.",
+                "Toss the pasta with pesto, tomatoes, spinach, and sliced chicken.",
+            ],
+        },
+        {
+            "name": "Smoky Chicken Burrito Bowl",
+            "ingredients": [
+                {"item": "chicken breast", "amount": 180, "unit": "g"},
+                {"item": "cooked jasmine rice", "amount": 1.5, "unit": "cups"},
+                {"item": "black beans", "amount": 0.5, "unit": "cup"},
+                {"item": "corn", "amount": 0.5, "unit": "cup"},
+                {"item": "salsa", "amount": 0.5, "unit": "cup"},
+            ],
+            "instructions": [
+                "Coat the chicken with smoked paprika, cumin, salt, and pepper.",
+                "Pan-sear over medium-high heat for 6–7 minutes per side, then rest and slice.",
+                "Build the bowl with rice, beans, corn, chicken, and salsa.",
+            ],
+        },
+        {
+            "name": "Salmon Sweet Potato Power Bowl",
+            "ingredients": [
+                {"item": "salmon fillet", "amount": 170, "unit": "g"},
+                {"item": "sweet potato", "amount": 300, "unit": "g"},
+                {"item": "green beans", "amount": 1.5, "unit": "cups"},
+                {"item": "olive oil", "amount": 1, "unit": "tbsp"},
+            ],
+            "instructions": [
+                "Roast the cubed sweet potato at 425°F for 25 minutes, turning once.",
+                "Season the salmon and bake beside the potato for the final 12–14 minutes.",
+                "Serve with steamed green beans and drizzle with olive oil.",
+            ],
+        },
     ],
     "dinner": [
-        {"item": "salmon", "amount": 150, "unit": "g"},
-        {"item": "sweet potato", "amount": 1, "unit": "count"},
-        {"item": "spinach", "amount": 1, "unit": "cup"},
+        {
+            "name": "Garlic Salmon with Sweet Potato",
+            "ingredients": [
+                {"item": "salmon fillet", "amount": 190, "unit": "g"},
+                {"item": "sweet potato", "amount": 300, "unit": "g"},
+                {"item": "asparagus", "amount": 2, "unit": "cups"},
+                {"item": "olive oil", "amount": 1, "unit": "tbsp"},
+            ],
+            "instructions": [
+                "Roast the cubed sweet potato with half the oil at 425°F for 20 minutes.",
+                "Add the seasoned salmon and asparagus to the tray and roast for 12–14 minutes more.",
+                "Finish with lemon juice and the remaining olive oil.",
+            ],
+        },
+        {
+            "name": "Turkey Quinoa Stir-Fry",
+            "ingredients": [
+                {"item": "lean ground turkey", "amount": 200, "unit": "g"},
+                {"item": "cooked quinoa", "amount": 1.5, "unit": "cups"},
+                {"item": "mixed stir-fry vegetables", "amount": 2, "unit": "cups"},
+                {"item": "low-sodium soy sauce", "amount": 1, "unit": "tbsp"},
+            ],
+            "instructions": [
+                "Brown the turkey in a large skillet over medium-high heat for 7–8 minutes.",
+                "Add the vegetables and stir-fry for 4–5 minutes until crisp-tender.",
+                "Fold in warm quinoa and soy sauce, toss for 1 minute, and serve.",
+            ],
+        },
+        {
+            "name": "Rosemary Chicken Potato Tray Bake",
+            "ingredients": [
+                {"item": "chicken breast", "amount": 200, "unit": "g"},
+                {"item": "baby potatoes", "amount": 350, "unit": "g"},
+                {"item": "zucchini", "amount": 2, "unit": "cups"},
+                {"item": "olive oil", "amount": 1, "unit": "tbsp"},
+            ],
+            "instructions": [
+                "Toss the halved potatoes with olive oil and rosemary and roast at 425°F for 15 minutes.",
+                "Add the seasoned chicken and zucchini and roast for 20–25 minutes more.",
+                "Rest the chicken for 5 minutes, slice, and serve with the vegetables.",
+            ],
+        },
+        {
+            "name": "Beef and Broccoli Rice Plate",
+            "ingredients": [
+                {"item": "lean beef strips", "amount": 200, "unit": "g"},
+                {"item": "cooked jasmine rice", "amount": 1.5, "unit": "cups"},
+                {"item": "broccoli", "amount": 2, "unit": "cups"},
+                {"item": "low-sodium soy sauce", "amount": 1, "unit": "tbsp"},
+                {"item": "sesame oil", "amount": 1, "unit": "tsp"},
+            ],
+            "instructions": [
+                "Sear the beef in a hot skillet for 3–4 minutes, then transfer it to a plate.",
+                "Stir-fry the broccoli with a splash of water for 4 minutes.",
+                "Return the beef, add soy sauce and sesame oil, and serve over rice.",
+            ],
+        },
+        {
+            "name": "Chicken Fajita Rice Skillet",
+            "ingredients": [
+                {"item": "chicken breast", "amount": 200, "unit": "g"},
+                {"item": "cooked brown rice", "amount": 1.5, "unit": "cups"},
+                {"item": "bell peppers", "amount": 1.5, "unit": "cups"},
+                {"item": "onion", "amount": 0.5, "unit": "cup"},
+                {"item": "avocado", "amount": 0.5, "unit": "count"},
+            ],
+            "instructions": [
+                "Slice and season the chicken, peppers, and onion with cumin and paprika.",
+                "Sear the chicken over medium-high heat for 6–8 minutes, then saute the vegetables for 5 minutes.",
+                "Serve over warm rice with sliced avocado.",
+            ],
+        },
+        {
+            "name": "Baked Cod with Herbed Couscous",
+            "ingredients": [
+                {"item": "cod fillet", "amount": 220, "unit": "g"},
+                {"item": "cooked couscous", "amount": 1.5, "unit": "cups"},
+                {"item": "green beans", "amount": 2, "unit": "cups"},
+                {"item": "olive oil", "amount": 1, "unit": "tbsp"},
+            ],
+            "instructions": [
+                "Season the cod with garlic, lemon, salt, and pepper and bake at 400°F for 12–15 minutes.",
+                "Prepare the couscous and fold in chopped parsley and half the olive oil.",
+                "Steam the green beans and serve everything with the remaining oil.",
+            ],
+        },
+        {
+            "name": "Turkey Meatballs with Tomato Pasta",
+            "ingredients": [
+                {"item": "lean ground turkey", "amount": 220, "unit": "g"},
+                {"item": "whole wheat pasta", "amount": 110, "unit": "g"},
+                {"item": "tomato sauce", "amount": 1, "unit": "cup"},
+                {"item": "baby spinach", "amount": 2, "unit": "cups"},
+            ],
+            "instructions": [
+                "Shape the seasoned turkey into small meatballs and bake at 425°F for 15–18 minutes.",
+                "Boil the pasta until al dente and warm the tomato sauce in a skillet.",
+                "Wilt the spinach into the sauce, add the meatballs, and serve over pasta.",
+            ],
+        },
     ],
     "snack": [
-        {"item": "greek yogurt", "amount": 1, "unit": "cup"},
-        {"item": "almonds", "amount": 0.25, "unit": "cup"},
+        {
+            "name": "Yogurt Almond Berry Bowl",
+            "ingredients": [
+                {"item": "plain Greek yogurt", "amount": 250, "unit": "g"},
+                {"item": "mixed berries", "amount": 1, "unit": "cup"},
+                {"item": "almonds", "amount": 25, "unit": "g"},
+            ],
+            "instructions": [
+                "Spoon the yogurt into a bowl.",
+                "Top with berries and chopped almonds.",
+                "Mix just before eating.",
+            ],
+        },
+        {
+            "name": "Apple Peanut Butter Protein Plate",
+            "ingredients": [
+                {"item": "apple", "amount": 1, "unit": "count"},
+                {"item": "peanut butter", "amount": 2, "unit": "tbsp"},
+                {"item": "protein shake", "amount": 1, "unit": "serving"},
+            ],
+            "instructions": [
+                "Slice the apple into wedges.",
+                "Portion the peanut butter for dipping.",
+                "Serve with a freshly mixed protein shake.",
+            ],
+        },
+        {
+            "name": "Cottage Cheese Pineapple Bowl",
+            "ingredients": [
+                {"item": "low-fat cottage cheese", "amount": 1, "unit": "cup"},
+                {"item": "pineapple", "amount": 1, "unit": "cup"},
+                {"item": "pumpkin seeds", "amount": 20, "unit": "g"},
+            ],
+            "instructions": [
+                "Add the cottage cheese to a bowl.",
+                "Top with pineapple and pumpkin seeds.",
+                "Stir together just before eating.",
+            ],
+        },
+        {
+            "name": "Turkey Hummus Roll-Ups",
+            "ingredients": [
+                {"item": "sliced turkey breast", "amount": 120, "unit": "g"},
+                {"item": "hummus", "amount": 0.25, "unit": "cup"},
+                {"item": "whole wheat tortilla", "amount": 1, "unit": "count"},
+                {"item": "baby spinach", "amount": 1, "unit": "cup"},
+            ],
+            "instructions": [
+                "Spread hummus across the tortilla.",
+                "Layer with turkey and spinach, then roll tightly.",
+                "Slice into bite-size rounds and serve.",
+            ],
+        },
+        {
+            "name": "Chocolate Banana Protein Smoothie",
+            "ingredients": [
+                {"item": "banana", "amount": 1, "unit": "count"},
+                {"item": "chocolate protein powder", "amount": 1, "unit": "scoop"},
+                {"item": "low-fat milk", "amount": 1, "unit": "cup"},
+                {"item": "peanut butter", "amount": 1, "unit": "tbsp"},
+            ],
+            "instructions": [
+                "Add all ingredients to a blender with a handful of ice.",
+                "Blend on high for 45–60 seconds until smooth.",
+                "Pour into a glass and serve immediately.",
+            ],
+        },
+        {
+            "name": "Egg and Avocado Toast",
+            "ingredients": [
+                {"item": "whole grain bread", "amount": 2, "unit": "slices"},
+                {"item": "whole eggs", "amount": 2, "unit": "count"},
+                {"item": "avocado", "amount": 0.5, "unit": "count"},
+            ],
+            "instructions": [
+                "Toast the bread and mash the avocado over it.",
+                "Cook the eggs to your preference in a skillet over medium heat.",
+                "Place the eggs on the toast, season, and serve.",
+            ],
+        },
+        {
+            "name": "No-Bake Oat Energy Bowl",
+            "ingredients": [
+                {"item": "rolled oats", "amount": 60, "unit": "g"},
+                {"item": "plain Greek yogurt", "amount": 200, "unit": "g"},
+                {"item": "peanut butter", "amount": 1, "unit": "tbsp"},
+                {"item": "banana", "amount": 0.5, "unit": "count"},
+            ],
+            "instructions": [
+                "Stir the oats and Greek yogurt together in a bowl.",
+                "Fold in peanut butter and sliced banana.",
+                "Chill for 10 minutes or eat immediately.",
+            ],
+        },
     ],
 }
-_DEFAULT_TEMPLATE = _TEMPLATE_STAPLES["lunch"]
 
 
 class MealPlanGenerationError(RuntimeError):
@@ -271,17 +660,28 @@ def _clean_macros(raw: Any, spec: Mapping[str, Any]) -> Dict[str, int]:
     }
 
 
-def fallback_recipe(slot: str, spec: Mapping[str, Any]) -> Dict[str, Any]:
-    staples = _TEMPLATE_STAPLES.get(slot.strip().lower(), _DEFAULT_TEMPLATE)
+def _fallback_options(slot: str) -> List[Dict[str, Any]]:
+    normalized = slot.strip().lower()
+    if normalized == "pre_workout":
+        return _FALLBACK_LIBRARY["snack"]
+    if normalized == "post_workout":
+        return _FALLBACK_LIBRARY["lunch"]
+    return _FALLBACK_LIBRARY.get(normalized, _FALLBACK_LIBRARY["lunch"])
+
+
+def fallback_recipe(
+    slot: str,
+    spec: Mapping[str, Any],
+    *,
+    variant: int = 0,
+) -> Dict[str, Any]:
+    options = _fallback_options(slot)
+    template = options[variant % len(options)]
     return {
         "slot": slot,
-        "name": f"Simple {slot.title()} Plate",
-        "ingredients": [dict(item) for item in staples],
-        "instructions": [
-            "Combine the listed ingredients using your preferred simple cooking "
-            "method (bake, grill, or saute).",
-            "Season to taste and portion according to your targets.",
-        ],
+        "name": template["name"],
+        "ingredients": [dict(item) for item in template["ingredients"]],
+        "instructions": list(template["instructions"]),
         "servings": 1,
         "macros_estimate": {
             "calories": spec.get("calories"),
@@ -298,6 +698,7 @@ def generate_recipes(
     restrictions: Sequence[str],
     *,
     variety_hint: Optional[str] = None,
+    fallback_variant: int = 0,
     timeout: float = 60.0,
 ) -> List[Dict[str, Any]]:
     """One constrained LLM call returning one validated recipe per slot.
@@ -311,7 +712,10 @@ def generate_recipes(
     if len(slot_specs) > MAX_SLOTS_PER_REQUEST:
         raise MealPlanGenerationError(f"too many slots ({len(slot_specs)} > {MAX_SLOTS_PER_REQUEST})")
     if not is_configured():
-        return [fallback_recipe(s["slot"], s) for s in slot_specs]
+        return [
+            fallback_recipe(s["slot"], s, variant=fallback_variant + index)
+            for index, s in enumerate(slot_specs)
+        ]
 
     payload = {
         "model": _model(),
@@ -341,20 +745,34 @@ def generate_recipes(
             _LOG.warning("meal-plan generation attempt %d failed: %s", attempt + 1, exc)
     if raw_recipes is None:
         _LOG.warning("meal-plan generation exhausted retries (%s); using fallback", last_error)
-        return [fallback_recipe(s["slot"], s) for s in slot_specs]
+        return [
+            fallback_recipe(s["slot"], s, variant=fallback_variant + index)
+            for index, s in enumerate(slot_specs)
+        ]
 
-    specs_by_slot = {s["slot"]: s for s in slot_specs}
-    recipes: List[Dict[str, Any]] = []
-    seen_slots: set[str] = set()
+    candidates_by_slot: Dict[str, List[Mapping[str, Any]]] = {}
     for raw in raw_recipes:
         if not isinstance(raw, Mapping):
             continue
         slot = raw.get("slot")
-        if slot not in specs_by_slot or slot in seen_slots:
+        if not isinstance(slot, str) or slot not in {s["slot"] for s in slot_specs}:
             continue
         if not validate_recipe_structure(raw):
             continue
-        seen_slots.add(slot)
+        candidates_by_slot.setdefault(slot, []).append(raw)
+
+    # Consume candidates in requested order. This preserves repeated slots
+    # (for example two snacks in a five-meal day) instead of collapsing them.
+    recipes: List[Dict[str, Any]] = []
+    for index, spec in enumerate(slot_specs):
+        slot = str(spec["slot"])
+        candidates = candidates_by_slot.get(slot) or []
+        if not candidates:
+            recipes.append(
+                fallback_recipe(slot, spec, variant=fallback_variant + index)
+            )
+            continue
+        raw = candidates.pop(0)
         recipes.append(
             {
                 "slot": slot,
@@ -371,14 +789,10 @@ def generate_recipes(
                     str(step).strip() for step in raw["instructions"] if str(step).strip()
                 ],
                 "servings": int(raw.get("servings") or 1),
-                "macros_estimate": _clean_macros(raw.get("macros_estimate"), specs_by_slot[slot]),
+                "macros_estimate": _clean_macros(raw.get("macros_estimate"), spec),
                 "source": "fitfo_ai",
             }
         )
-
-    for spec in slot_specs:
-        if spec["slot"] not in seen_slots:
-            recipes.append(fallback_recipe(spec["slot"], spec))
     return recipes
 
 
@@ -389,7 +803,7 @@ def build_week_plan(
     restrictions: Sequence[str],
     week_start: str,
     client_id: str,
-    day_variants: int = 3,
+    day_variants: int = 7,
 ) -> Dict[str, Any]:
     """A full 7-day plan in the same ``days`` tree fitfo-planner returns.
 
@@ -406,7 +820,14 @@ def build_week_plan(
             used = ", ".join(r["name"] for menu in variants for r in menu)
             hint = f"For variety, avoid repeating these dishes: {used}."
         try:
-            variants.append(generate_recipes(slot_specs, restrictions, variety_hint=hint))
+            variants.append(
+                generate_recipes(
+                    slot_specs,
+                    restrictions,
+                    variety_hint=hint,
+                    fallback_variant=i,
+                )
+            )
         except MealPlanGenerationError as exc:
             _LOG.warning("day variant %d failed: %s", i + 1, exc)
     if not variants:
@@ -444,4 +865,108 @@ def build_week_plan(
                 }
             )
         days.append({"week_start": week_start, "day": day, "meals": meals})
-    return {"days": days, "source": "fitfo_ai"}
+    return {
+        "days": days,
+        "source": "fitfo_ai" if is_configured() else "recipe_library",
+    }
+
+
+def reroll_week_meal(
+    meal_plan: Mapping[str, Any],
+    *,
+    targets: Mapping[str, Any],
+    slots: Sequence[str],
+    restrictions: Sequence[str],
+    day: str,
+    meal_id: Optional[str] = None,
+    slot: Optional[str] = None,
+) -> tuple[Dict[str, Any], Dict[str, Any]]:
+    """Replace one meal in an existing week while preserving the rest of it."""
+    normalized_day = str(day or "").strip().lower()
+    normalized_meal_id = str(meal_id or "").strip()
+    normalized_slot = str(slot or "").strip().lower()
+    if normalized_day not in _WEEK_DAYS:
+        raise ValueError("invalid_meal_day")
+    if not normalized_meal_id and not normalized_slot:
+        raise ValueError("meal_id_or_slot_required")
+
+    next_plan = deepcopy(dict(meal_plan))
+    days = next_plan.get("days")
+    if not isinstance(days, list):
+        raise ValueError("meal_plan_missing")
+
+    target_meal: Optional[Dict[str, Any]] = None
+    for day_entry in days:
+        if not isinstance(day_entry, dict) or day_entry.get("day") != normalized_day:
+            continue
+        for meal in day_entry.get("meals") or []:
+            if not isinstance(meal, dict):
+                continue
+            matches_id = normalized_meal_id and str(meal.get("meal_id") or "") == normalized_meal_id
+            matches_slot = not normalized_meal_id and str(meal.get("slot") or "").lower() == normalized_slot
+            if matches_id or matches_slot:
+                target_meal = meal
+                break
+        break
+    if target_meal is None:
+        raise ValueError("meal_not_found")
+
+    target_slot = str(target_meal.get("slot") or normalized_slot).strip().lower()
+    specs = split_across_slots(targets, list(slots))
+    matching_specs = [s for s in specs if str(s.get("slot") or "").lower() == target_slot]
+    nutrition = target_meal.get("nutrition") if isinstance(target_meal.get("nutrition"), Mapping) else {}
+    spec = matching_specs[0] if matching_specs else {
+        "slot": target_slot,
+        "calories": nutrition.get("calories") or 0,
+        "protein_g": nutrition.get("protein_g") or 0,
+        "carbs_g": nutrition.get("carbs_g") or 0,
+        "fat_g": nutrition.get("fat_g") or 0,
+    }
+
+    existing_names = [
+        str(meal.get("recipe", {}).get("name") or "").strip()
+        for day_entry in days
+        if isinstance(day_entry, Mapping)
+        for meal in (day_entry.get("meals") or [])
+        if isinstance(meal, Mapping) and isinstance(meal.get("recipe"), Mapping)
+    ]
+    current_name = str((target_meal.get("recipe") or {}).get("name") or "").strip()
+    fallback_options = _fallback_options(target_slot)
+    fallback_index = next(
+        (
+            index + 1
+            for index, option in enumerate(fallback_options)
+            if option.get("name") == current_name
+        ),
+        len(existing_names),
+    )
+    avoid = ", ".join(name for name in existing_names if name)
+    hint = (
+        f"Create a distinctly different dish. Do not return any of these existing meals: {avoid}."
+        if avoid
+        else "Create a distinctly different dish from a basic staple plate."
+    )
+    recipe = generate_recipes(
+        [spec],
+        restrictions,
+        variety_hint=hint,
+        fallback_variant=fallback_index,
+    )[0]
+    macros = recipe.get("macros_estimate") or {}
+    target_meal["recipe"] = {
+        "name": recipe["name"],
+        "ingredients": recipe["ingredients"],
+        "instructions": recipe["instructions"],
+        "servings": recipe["servings"],
+    }
+    target_meal["nutrition"] = {
+        "calories": macros.get("calories"),
+        "protein_g": macros.get("protein_g"),
+        "carbs_g": macros.get("carbs_g"),
+        "fat_g": macros.get("fat_g"),
+    }
+    target_meal["adherence"] = {
+        "target_calories": spec.get("calories"),
+        "actual_calories": macros.get("calories"),
+    }
+    return next_plan, deepcopy(target_meal)

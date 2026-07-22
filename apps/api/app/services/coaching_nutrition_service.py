@@ -1719,6 +1719,54 @@ def generate_and_store_client_meal_plan(
     }
 
 
+def reroll_client_meal(
+    client_id: str,
+    *,
+    day: str,
+    meal_id: Optional[str] = None,
+    slot: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Regenerate one live-plan meal and persist it without touching the week."""
+    from app.services import coaching_nutrition_ai as nutrition_ai
+
+    client = _client_by_id(client_id)
+    if not client:
+        raise LookupError("client_not_found")
+    row = ensure_nutrition_draft(client_id)
+    current_meal_plan = row.get("meal_plan")
+    if not isinstance(current_meal_plan, Mapping) or not current_meal_plan.get("days"):
+        raise ValueError("meal_plan_missing")
+    plan = _nutrition_plan_payload_from_row(row)
+    skeleton = _live_skeleton_from_row(row, plan)
+    intake_row = _latest_intake_row(client_id)
+    next_meal_plan, next_meal = meal_plan_ai.reroll_week_meal(
+        current_meal_plan,
+        targets=plan,
+        slots=nutrition_ai.slots_from_skeleton(skeleton),
+        restrictions=_restrictions_from_intake(intake_row),
+        day=day,
+        meal_id=meal_id,
+        slot=slot,
+    )
+    next_meal_plan["generated_at"] = datetime.now(timezone.utc).isoformat()
+    fp = nutrition_ai.fingerprint_for(plan, skeleton)
+    get_coaching_supabase().table("coaching_nutrition_targets").update(
+        {
+            "meal_plan": next_meal_plan,
+            "meal_plan_fingerprint": fp,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+    ).eq("client_id", client_id).execute()
+    review = get_client_nutrition_plan(client_id)
+    return {
+        "status": "completed",
+        "meal": next_meal,
+        "meal_plan": next_meal_plan,
+        "meal_plan_fingerprint": fp,
+        "plan": review,
+    }
+
+
 def _sync_ready_plan_job_nutrition(client_id: str, plan: Mapping[str, Any]) -> None:
     """Keep the latest ready plan job in sync with live coach edits."""
     try:

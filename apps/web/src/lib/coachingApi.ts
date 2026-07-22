@@ -4008,6 +4008,22 @@ export function generateClientMealPlan(clientId: string): Promise<{
   );
 }
 
+export function rerollClientMeal(
+  clientId: string,
+  body: { day: string; meal_id?: string; slot?: string },
+): Promise<{
+  status: string;
+  meal?: CoachNutritionMeal;
+  meal_plan?: CoachNutritionMealPlan;
+  meal_plan_fingerprint?: string;
+  plan?: ClientNutritionPlan;
+}> {
+  return request(
+    `/clients/${encodeURIComponent(clientId)}/nutrition/reroll-meal`,
+    { auth: "coach", method: "POST", body, timeoutMs: AI_REQUEST_TIMEOUT_MS },
+  );
+}
+
 export function sendClientNutritionPlan(clientId: string): Promise<{ ok: boolean; plan: ClientNutritionPlan }> {
   return request<{ ok: boolean; plan: ClientNutritionPlan }>(
     `/clients/${encodeURIComponent(clientId)}/nutrition/send-plan`,
@@ -4224,6 +4240,28 @@ export interface ClientNutritionStatus {
 
 export type NutritionEnrichmentStatus = "none" | "ready" | "running" | "completed";
 
+export type CoachNutritionMeal = {
+  meal_id?: string;
+  slot: string;
+  recipe?: {
+    name?: string;
+    ingredients?: Array<{
+      item?: string;
+      amount?: number;
+      unit?: string;
+    }>;
+    /** API may return a single string or a step list. */
+    instructions?: string | string[] | null;
+    servings?: number;
+  } | null;
+  nutrition?: {
+    calories?: number;
+    protein_g?: number;
+    carbs_g?: number;
+    fat_g?: number;
+  } | null;
+};
+
 /** Shared Hub meal-plan shape used by plan-review drafts and live Client Diet. */
 export type CoachNutritionMealPlan = {
   generated_at?: string;
@@ -4231,23 +4269,7 @@ export type CoachNutritionMealPlan = {
   days?: Array<{
     day: string;
     week_start?: string;
-    meals: Array<{
-      meal_id?: string;
-      slot: string;
-      recipe?: {
-        name?: string;
-        ingredients?: unknown[];
-        /** API may return a single string or a step list. */
-        instructions?: string | string[] | null;
-        servings?: number;
-      } | null;
-      nutrition?: {
-        calories?: number;
-        protein_g?: number;
-        carbs_g?: number;
-        fat_g?: number;
-      } | null;
-    }>;
+    meals: CoachNutritionMeal[];
   }>;
 } | null;
 
@@ -4752,6 +4774,25 @@ export function generatePlanReviewMealPlan(
   return request(`/me/plan-reviews/${encodeURIComponent(jobId)}/nutrition/generate-plan`, {
     auth: "coach",
     method: "POST",
+    timeoutMs: AI_REQUEST_TIMEOUT_MS,
+  });
+}
+
+export function rerollPlanReviewMeal(
+  jobId: string,
+  body: { day: string; meal_id?: string; slot?: string },
+): Promise<{
+  status: string;
+  meal?: CoachNutritionMeal;
+  meal_plan?: PlanReviewDetail["meal_plan"];
+  meal_plan_fingerprint?: string;
+  meal_plan_dirty?: boolean;
+  review?: PlanReviewDetail;
+}> {
+  return request(`/me/plan-reviews/${encodeURIComponent(jobId)}/nutrition/reroll-meal`, {
+    auth: "coach",
+    method: "POST",
+    body,
     timeoutMs: AI_REQUEST_TIMEOUT_MS,
   });
 }

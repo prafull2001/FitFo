@@ -903,6 +903,78 @@ def generate_job_meal_plan(job_id: str, *, coach_id: str) -> Dict[str, Any]:
     }
 
 
+def reroll_job_meal(
+    job_id: str,
+    *,
+    coach_id: str,
+    day: str,
+    meal_id: Optional[str] = None,
+    slot: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Replace one recipe on a pending plan review and keep the draft clean."""
+    from app.services import coaching_nutrition_ai as nutrition_ai
+    from app.services import meal_plan_ai
+
+    rows = (
+        get_coaching_supabase().table("coaching_plan_jobs").select("*").eq("id", job_id).limit(1).execute().data
+        or []
+    )
+    if not rows:
+        raise LookupError("job_not_found")
+    job = rows[0]
+    if str(job.get("coach_id")) != str(coach_id):
+        raise PermissionError("not_your_job")
+    if job.get("status") != "pending_review":
+        raise ValueError(f"job_not_pending_review:{job.get('status')}")
+
+    job = _ensure_job_nutrition(job)
+    current_meal_plan = job.get("meal_plan")
+    if not isinstance(current_meal_plan, Mapping) or not current_meal_plan.get("days"):
+        raise ValueError("meal_plan_missing")
+    plan = job.get("nutrition_plan") if isinstance(job.get("nutrition_plan"), dict) else {}
+    skeleton = (
+        job.get("nutrition_skeleton")
+        if isinstance(job.get("nutrition_skeleton"), dict)
+        else nutrition_ai.default_skeleton(int(plan.get("meals_per_day") or 3))
+    )
+    snapshot = job.get("input_snapshot") if isinstance(job.get("input_snapshot"), dict) else {}
+    intake = snapshot.get("intake") if isinstance(snapshot.get("intake"), dict) else {}
+    restrictions = [str(x).strip() for x in (intake.get("food_restrictions") or []) if str(x).strip()]
+    next_meal_plan, next_meal = meal_plan_ai.reroll_week_meal(
+        current_meal_plan,
+        targets=plan,
+        slots=nutrition_ai.slots_from_skeleton(skeleton),
+        restrictions=restrictions,
+        day=day,
+        meal_id=meal_id,
+        slot=slot,
+    )
+    next_meal_plan["generated_at"] = _now().isoformat()
+    fp = nutrition_ai.fingerprint_for(plan, skeleton)
+    (
+        get_coaching_supabase()
+        .table("coaching_plan_jobs")
+        .update(
+            {
+                "meal_plan": next_meal_plan,
+                "meal_plan_fingerprint": fp,
+                "updated_at": _now().isoformat(),
+            }
+        )
+        .eq("id", job_id)
+        .execute()
+    )
+    review = get_plan_review(coach_id, job_id)
+    return {
+        "status": "completed",
+        "meal": next_meal,
+        "meal_plan": next_meal_plan,
+        "meal_plan_fingerprint": fp,
+        "meal_plan_dirty": False,
+        "review": review,
+    }
+
+
 def ensure_job_meal_plan_for_approve(job: Mapping[str, Any]) -> Mapping[str, Any]:
     """Before approve: regenerate recipes if missing or dirty. Fail closed."""
     from app.services import coaching_nutrition_ai as nutrition_ai

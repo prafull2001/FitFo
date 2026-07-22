@@ -265,6 +265,57 @@ class MealPlanAiTests(unittest.TestCase):
                 self.assertTrue(meal["recipe"]["name"])
                 self.assertTrue(meal["recipe"]["instructions"])
 
+    def test_offline_week_uses_a_different_menu_each_day(self):
+        with mock.patch.dict(os.environ, {"OPENAI_API_KEY": ""}):
+            plan = meal_plan_ai.build_week_plan(
+                targets={"calories": 2200, "protein_g": 170, "carbs_g": 220, "fat_g": 75},
+                slots=["breakfast", "lunch", "dinner"],
+                restrictions=[],
+                week_start="2026-07-13",
+                client_id="client-variety",
+            )
+        menus = [tuple(meal["recipe"]["name"] for meal in day["meals"]) for day in plan["days"]]
+        self.assertEqual(len(set(menus)), 7)
+        self.assertEqual(len({menu[0] for menu in menus}), 7)
+
+    def test_offline_generation_preserves_repeated_snack_slots(self):
+        specs = meal_plan_ai.split_across_slots(
+            {"calories": 2500, "protein_g": 180, "carbs_g": 260, "fat_g": 75},
+            ["breakfast", "snack", "lunch", "snack", "dinner"],
+        )
+        with mock.patch.dict(os.environ, {"OPENAI_API_KEY": ""}):
+            recipes = meal_plan_ai.generate_recipes(specs, [])
+        self.assertEqual(len(recipes), 5)
+        self.assertEqual([recipe["slot"] for recipe in recipes].count("snack"), 2)
+
+    def test_reroll_week_meal_changes_only_the_selected_recipe(self):
+        targets = {"calories": 2200, "protein_g": 170, "carbs_g": 220, "fat_g": 75}
+        slots = ["breakfast", "lunch", "dinner"]
+        with mock.patch.dict(os.environ, {"OPENAI_API_KEY": ""}):
+            plan = meal_plan_ai.build_week_plan(
+                targets=targets,
+                slots=slots,
+                restrictions=[],
+                week_start="2026-07-13",
+                client_id="client-reroll",
+            )
+            selected = plan["days"][0]["meals"][1]
+            before_name = selected["recipe"]["name"]
+            next_plan, next_meal = meal_plan_ai.reroll_week_meal(
+                plan,
+                targets=targets,
+                slots=slots,
+                restrictions=[],
+                day="mon",
+                meal_id=selected["meal_id"],
+            )
+        self.assertNotEqual(next_meal["recipe"]["name"], before_name)
+        self.assertEqual(plan["days"][0]["meals"][1]["recipe"]["name"], before_name)
+        self.assertEqual(
+            next_plan["days"][0]["meals"][0],
+            plan["days"][0]["meals"][0],
+        )
+
     def test_generate_recipes_filters_invalid_and_backfills_missing_slots(self):
         specs = meal_plan_ai.split_across_slots(
             {"calories": 1800, "protein_g": 140, "carbs_g": 180, "fat_g": 60},

@@ -105,6 +105,12 @@ class PlanReviewRegenerateRequest(BaseModel):
     overrides: Optional[Dict[str, Any]] = None
 
 
+class MealRerollRequest(BaseModel):
+    day: str = Field(..., min_length=3, max_length=3)
+    meal_id: Optional[str] = Field(default=None, max_length=240)
+    slot: Optional[str] = Field(default=None, max_length=40)
+
+
 class OutreachSuggestRequest(BaseModel):
     reason: str = Field(default="no_workouts", max_length=40)
 
@@ -3045,6 +3051,36 @@ def generate_plan_review_meal_plan(
         raise HTTPException(status_code=500, detail=f"Could not generate meal plan: {exc}") from exc
 
 
+@router.post("/me/plan-reviews/{job_id}/nutrition/reroll-meal")
+def reroll_plan_review_meal(
+    job_id: str,
+    body: MealRerollRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Regenerate one recipe while leaving the rest of the draft unchanged."""
+    try:
+        return coaching_plan_delivery.reroll_job_meal(
+            job_id,
+            coach_id=coach["id"],
+            day=body.day,
+            meal_id=body.meal_id,
+            slot=body.slot,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        _LOG.exception("coach meal reroll failed")
+        raise HTTPException(status_code=500, detail=f"Could not reroll meal: {exc}") from exc
+
+
 @router.post("/me/plan-reviews/{job_id}/approve")
 def approve_plan_review(job_id: str, coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]:
     try:
@@ -3616,6 +3652,35 @@ def coach_generate_client_meal_plan(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not generate meal plan: {exc}") from exc
+
+
+@router.post("/clients/{client_id}/nutrition/reroll-meal")
+def coach_reroll_client_meal(
+    client_id: str,
+    body: MealRerollRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Regenerate one recipe on a client's live nutrition plan."""
+    if not coaching_cohort.coach_can_access_client(coach, client_id):
+        raise HTTPException(status_code=404, detail="client_not_found")
+    try:
+        return coaching_nutrition_service.reroll_client_meal(
+            client_id,
+            day=body.day,
+            meal_id=body.meal_id,
+            slot=body.slot,
+        )
+    except LookupError:
+        raise HTTPException(status_code=404, detail="client_not_found")
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        _LOG.exception("client meal reroll failed")
+        raise HTTPException(status_code=400, detail=f"Could not reroll meal: {exc}") from exc
 
 
 @router.post("/clients/{client_id}/nutrition/send-plan")

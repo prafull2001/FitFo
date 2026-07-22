@@ -1,7 +1,17 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, Loader2, Mic, RotateCcw, Sparkles, X } from "lucide-react";
+import {
+  Check,
+  ChevronRight,
+  Loader2,
+  Mic,
+  RefreshCw,
+  RotateCcw,
+  Shuffle,
+  Sparkles,
+  X,
+} from "lucide-react";
 
 import {
   applyClientNutritionAiEdit,
@@ -10,6 +20,9 @@ import {
   generatePlanReviewMealPlan,
   previewNutritionAiEdit,
   previewPlanReviewNutritionAiEdit,
+  rerollClientMeal,
+  rerollPlanReviewMeal,
+  type CoachNutritionMeal,
   type CoachNutritionMealPlan,
   type CoachNutritionSkeleton,
   type PlanReviewNutritionAiEditPreview,
@@ -64,6 +77,13 @@ type NutritionMealPlan = CoachNutritionMealPlan;
 
 type PreviewState = PlanReviewNutritionAiEditPreview;
 
+type SelectedMealRef = {
+  day: string;
+  index: number;
+  mealId?: string;
+  slot: string;
+};
+
 function macroValue(plan: Record<string, unknown> | null | undefined, key: string): string {
   const raw = plan?.[key];
   if (typeof raw === "number" && Number.isFinite(raw)) return String(Math.round(raw));
@@ -83,6 +103,29 @@ type MacroFieldKey = NutritionMacroKey;
 function macroDraftValue(plan: Record<string, unknown> | null | undefined, key: MacroFieldKey): string {
   const display = macroValue(plan, key);
   return display === "—" ? "" : display.replace(/[^\d]/g, "");
+}
+
+function formatIngredient(ingredient: {
+  item?: string;
+  amount?: number;
+  unit?: string;
+}): string {
+  const amount = Number(ingredient.amount);
+  const amountLabel = Number.isFinite(amount)
+    ? Number.isInteger(amount)
+      ? String(amount)
+      : String(Math.round(amount * 100) / 100)
+    : "";
+  return [amountLabel, ingredient.unit?.trim(), ingredient.item?.trim()].filter(Boolean).join(" ");
+}
+
+function recipeSteps(instructions: string | string[] | null | undefined): string[] {
+  if (Array.isArray(instructions)) return instructions.map((step) => step.trim()).filter(Boolean);
+  if (typeof instructions !== "string") return [];
+  return instructions
+    .split(/\n+/)
+    .map((step) => step.replace(/^\s*\d+[.)]\s*/, "").trim())
+    .filter(Boolean);
 }
 
 export type NutritionAgentStateChange = {
@@ -143,6 +186,8 @@ export function NutritionAgentPanel({
   const [savingMacro, setSavingMacro] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedDay, setSelectedDay] = useState("mon");
+  const [selectedMealRef, setSelectedMealRef] = useState<SelectedMealRef | null>(null);
+  const [rerollingMeal, setRerollingMeal] = useState<string | null>(null);
   const [showRaw, setShowRaw] = useState(false);
   const [listening, setListening] = useState(false);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
@@ -221,6 +266,20 @@ export function NutritionAgentPanel({
 
   const activeDay = days.find((d) => d.day === selectedDay) ?? days[0] ?? null;
   const recipeReady = Boolean(mealPlan?.days?.length) && !mealPlanDirty && !preview;
+  const weekMealCount = (mealPlan?.days ?? []).reduce(
+    (total, day) => total + (day.meals?.length ?? 0),
+    0,
+  );
+  const selectedMeal = useMemo<CoachNutritionMeal | null>(() => {
+    if (!selectedMealRef) return null;
+    const day = mealPlan?.days?.find((candidate) => candidate.day === selectedMealRef.day);
+    if (!day) return null;
+    if (selectedMealRef.mealId) {
+      return day.meals.find((meal) => meal.meal_id === selectedMealRef.mealId) ?? null;
+    }
+    const indexed = day.meals[selectedMealRef.index];
+    return indexed?.slot === selectedMealRef.slot ? indexed : null;
+  }, [mealPlan, selectedMealRef]);
 
   const needsAutoGenerate = useMemo(() => {
     if (loading || savingMacro) return false;
@@ -281,6 +340,49 @@ export function NutritionAgentPanel({
     }
   };
 
+  const rerollRecipe = async (mealRef: SelectedMealRef) => {
+    if (rerollingMeal || generating || preview) return;
+    if (mode === "planReview" && !jobId) return;
+    if (mode === "clientDiet" && !clientId) return;
+    const mealKey = mealRef.mealId ?? `${mealRef.day}:${mealRef.slot}:${mealRef.index}`;
+    setRerollingMeal(mealKey);
+    setError(null);
+    try {
+      const body = {
+        day: mealRef.day,
+        meal_id: mealRef.mealId,
+        slot: mealRef.slot,
+      };
+      if (mode === "clientDiet" && clientId) {
+        const result = await rerollClientMeal(clientId, body);
+        const plan = result.plan;
+        onStateChange({
+          nutritionMarkdown: plan?.nutrition_markdown ?? nutritionMarkdown,
+          nutritionPlan: plan?.nutrition_plan ?? nutritionPlan,
+          nutritionSkeleton: plan?.nutrition_skeleton ?? nutritionSkeleton,
+          mealPlan: result.meal_plan ?? plan?.meal_plan ?? mealPlan,
+          mealPlanDirty: plan?.meal_plan_dirty ?? false,
+          mealPlanFingerprint: result.meal_plan_fingerprint ?? plan?.meal_plan_fingerprint,
+        });
+      } else {
+        const result = await rerollPlanReviewMeal(jobId!, body);
+        const review = result.review;
+        onStateChange({
+          nutritionMarkdown: review?.nutrition_markdown ?? nutritionMarkdown,
+          nutritionPlan: review?.nutrition_plan ?? nutritionPlan,
+          nutritionSkeleton: review?.nutrition_skeleton ?? nutritionSkeleton,
+          mealPlan: result.meal_plan ?? review?.meal_plan ?? mealPlan,
+          mealPlanDirty: result.meal_plan_dirty ?? review?.meal_plan_dirty ?? false,
+          mealPlanFingerprint: result.meal_plan_fingerprint ?? review?.meal_plan_fingerprint,
+        });
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't reroll that meal.");
+    } finally {
+      setRerollingMeal(null);
+    }
+  };
+
   useEffect(() => {
     if (!needsAutoGenerate || generating || enrichmentRunning || savingMacro) return;
     if (mode === "planReview" && !jobId) return;
@@ -329,6 +431,16 @@ export function NutritionAgentPanel({
       recognitionRef.current?.stop();
     };
   }, []);
+
+  useEffect(() => {
+    if (!selectedMealRef) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSelectedMealRef(null);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [selectedMealRef]);
+
   const toggleMic = () => {
     if (listening) {
       recognitionRef.current?.stop();
@@ -656,24 +768,42 @@ export function NutritionAgentPanel({
           ) : null}
 
           <div>
-            <div className="mb-3 flex items-center justify-between gap-2">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
                   Weekly meal plan
                 </p>
+                {weekMealCount > 0 && !isPreviewDisplay ? (
+                  <span className="text-[11px] text-text-muted">
+                    {weekMealCount} meals · {mealPlan?.days?.length ?? 0} days
+                  </span>
+                ) : null}
                 {isPreviewDisplay ? (
                   <span className="rounded-md bg-amber-400/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-200">
                     Preview
                   </span>
                 ) : null}
               </div>
-              <button
-                type="button"
-                onClick={() => setShowRaw((v) => !v)}
-                className="text-[12px] font-semibold text-text-muted hover:text-text-primary"
-              >
-                {showRaw ? "Hide notes" : "Edit notes"}
-              </button>
+              <div className="flex items-center gap-3">
+                {recipeReady ? (
+                  <button
+                    type="button"
+                    onClick={() => void generateRecipes()}
+                    disabled={generating || Boolean(rerollingMeal)}
+                    className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-primary-bright hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <RefreshCw size={13} className={generating ? "animate-spin" : ""} />
+                    {generating ? "Regenerating…" : "Regenerate week"}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => setShowRaw((v) => !v)}
+                  className="text-[12px] font-semibold text-text-muted hover:text-text-primary"
+                >
+                  {showRaw ? "Hide notes" : "Edit notes"}
+                </button>
+              </div>
             </div>
 
             {days.length ? (
@@ -712,30 +842,85 @@ export function NutritionAgentPanel({
                       "focus" in meal && typeof meal.focus === "string" ? meal.focus.trim() : "";
                     const nutrition =
                       "nutrition" in meal && meal.nutrition && typeof meal.nutrition === "object"
-                        ? (meal.nutrition as { calories?: number })
+                        ? (meal.nutrition as {
+                            calories?: number;
+                            protein_g?: number;
+                            carbs_g?: number;
+                            fat_g?: number;
+                          })
                         : null;
                     const mealTitle = recipeName
                       || focus
                       || (isPreviewDisplay
                         ? "Recipes generate after you apply"
                         : "Slot ready — generate recipes");
+                    const mealRef: SelectedMealRef = {
+                      day: activeDay?.day ?? selectedDay,
+                      index: idx,
+                      mealId:
+                        "meal_id" in meal && typeof meal.meal_id === "string"
+                          ? meal.meal_id
+                          : undefined,
+                      slot: meal.slot,
+                    };
+                    const mealKey = mealRef.mealId ?? `${mealRef.day}:${meal.slot}:${idx}`;
+                    const isRerolling = rerollingMeal === mealKey;
                     return (
                       <div
                         key={`${meal.slot}-${idx}`}
-                        className="flex items-start justify-between gap-4 px-4 py-3"
+                        className="group flex items-stretch transition-colors hover:bg-surface-muted/30"
                       >
-                        <div className="min-w-0 flex-1">
-                          <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
-                            {SLOT_LABELS[meal.slot] ?? meal.slot}
-                          </p>
-                          <p className="mt-0.5 text-[15px] font-medium text-text-primary">
-                            {mealTitle}
-                          </p>
-                        </div>
-                        {nutrition?.calories != null ? (
-                          <p className="shrink-0 text-[13px] font-semibold text-text-secondary">
-                            {Math.round(Number(nutrition.calories))} cal
-                          </p>
+                        <button
+                          type="button"
+                          disabled={!recipeName || isPreviewDisplay}
+                          onClick={() => setSelectedMealRef(mealRef)}
+                          className="flex min-w-0 flex-1 items-center justify-between gap-4 px-4 py-3.5 text-left disabled:cursor-default"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+                              {SLOT_LABELS[meal.slot] ?? meal.slot}
+                            </p>
+                            <p className="mt-0.5 text-[15px] font-medium text-text-primary">
+                              {mealTitle}
+                            </p>
+                            {nutrition?.protein_g != null ? (
+                              <p className="mt-1 text-[11px] text-text-muted">
+                                {Math.round(Number(nutrition.protein_g))}g protein ·{" "}
+                                {Math.round(Number(nutrition.carbs_g ?? 0))}g carbs ·{" "}
+                                {Math.round(Number(nutrition.fat_g ?? 0))}g fat
+                              </p>
+                            ) : null}
+                          </div>
+                          <div className="flex shrink-0 items-center gap-2">
+                            {nutrition?.calories != null ? (
+                              <p className="text-[13px] font-semibold text-text-secondary">
+                                {Math.round(Number(nutrition.calories))} cal
+                              </p>
+                            ) : null}
+                            {recipeName ? (
+                              <ChevronRight
+                                aria-hidden="true"
+                                className="text-text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-text-primary"
+                                size={16}
+                              />
+                            ) : null}
+                          </div>
+                        </button>
+                        {recipeName && !isPreviewDisplay ? (
+                          <button
+                            type="button"
+                            aria-label={`Reroll ${mealTitle}`}
+                            title="Reroll this meal"
+                            disabled={generating || Boolean(rerollingMeal)}
+                            onClick={() => void rerollRecipe(mealRef)}
+                            className="flex w-12 shrink-0 items-center justify-center border-l border-border-soft text-text-muted hover:bg-primary/10 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            {isRerolling ? (
+                              <Loader2 size={15} className="animate-spin" />
+                            ) : (
+                              <Shuffle size={15} />
+                            )}
+                          </button>
                         ) : null}
                       </div>
                     );
@@ -789,6 +974,141 @@ export function NutritionAgentPanel({
           ) : null}
         </div>
       </div>
+
+      {selectedMealRef && selectedMeal?.recipe ? (
+        <div className="fixed inset-0 z-[100] flex justify-end" role="presentation">
+          <button
+            type="button"
+            aria-label="Close recipe details"
+            onClick={() => setSelectedMealRef(null)}
+            className="absolute inset-0 bg-black/70 backdrop-blur-[2px]"
+          />
+          <aside
+            aria-label={`${selectedMeal.recipe.name ?? "Meal"} recipe details`}
+            aria-modal="true"
+            role="dialog"
+            className="relative flex h-full w-full max-w-[520px] flex-col border-l border-border-soft bg-surface shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-4 border-b border-border-soft px-5 py-5 sm:px-7">
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">
+                  {DAY_LABELS[selectedMealRef.day] ?? selectedMealRef.day} ·{" "}
+                  {SLOT_LABELS[selectedMeal.slot] ?? selectedMeal.slot}
+                </p>
+                <h2 className="mt-2 text-2xl font-bold leading-tight text-text-primary">
+                  {selectedMeal.recipe.name ?? "Meal details"}
+                </h2>
+                {selectedMeal.recipe.servings ? (
+                  <p className="mt-2 text-[13px] text-text-muted">
+                    Makes {selectedMeal.recipe.servings}{" "}
+                    {selectedMeal.recipe.servings === 1 ? "serving" : "servings"}
+                  </p>
+                ) : null}
+              </div>
+              <button
+                type="button"
+                aria-label="Close recipe details"
+                onClick={() => setSelectedMealRef(null)}
+                className="rounded-md border border-border-soft p-2 text-text-muted hover:bg-surface-muted hover:text-text-primary"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-7 overflow-y-auto px-5 py-6 sm:px-7">
+              <section>
+                <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-text-muted">
+                  Estimated macros
+                </h3>
+                <div className="mt-3 grid grid-cols-4 gap-px overflow-hidden rounded-lg border border-border-soft bg-border-soft">
+                  {[
+                    { label: "Calories", value: selectedMeal.nutrition?.calories, suffix: "cal" },
+                    { label: "Protein", value: selectedMeal.nutrition?.protein_g, suffix: "g" },
+                    { label: "Carbs", value: selectedMeal.nutrition?.carbs_g, suffix: "g" },
+                    { label: "Fat", value: selectedMeal.nutrition?.fat_g, suffix: "g" },
+                  ].map((macro) => (
+                    <div key={macro.label} className="bg-bg/40 px-2 py-3 text-center">
+                      <p className="text-base font-bold text-text-primary">
+                        {macro.value == null ? "—" : Math.round(Number(macro.value))}
+                        {macro.value == null ? "" : macro.suffix}
+                      </p>
+                      <p className="mt-0.5 text-[9px] font-semibold uppercase tracking-wide text-text-muted">
+                        {macro.label}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              <section>
+                <div className="flex items-center justify-between gap-3">
+                  <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-text-muted">
+                    Ingredients
+                  </h3>
+                  <span className="text-[11px] text-text-muted">
+                    {selectedMeal.recipe.ingredients?.length ?? 0} items
+                  </span>
+                </div>
+                {selectedMeal.recipe.ingredients?.length ? (
+                  <ul className="mt-3 divide-y divide-border-soft border-y border-border-soft">
+                    {selectedMeal.recipe.ingredients.map((ingredient, index) => (
+                      <li
+                        key={`${ingredient.item ?? "ingredient"}-${index}`}
+                        className="flex items-center gap-3 py-3 text-[14px] text-text-secondary"
+                      >
+                        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
+                        {formatIngredient(ingredient)}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-3 text-[13px] text-text-muted">No ingredient list available.</p>
+                )}
+              </section>
+
+              <section>
+                <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-text-muted">
+                  Recipe
+                </h3>
+                {recipeSteps(selectedMeal.recipe.instructions).length ? (
+                  <ol className="mt-4 space-y-4">
+                    {recipeSteps(selectedMeal.recipe.instructions).map((step, index) => (
+                      <li key={`${index}-${step}`} className="flex gap-3 text-[14px] leading-relaxed text-text-secondary">
+                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[11px] font-bold text-primary-bright">
+                          {index + 1}
+                        </span>
+                        <span className="pt-0.5">{step}</span>
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <p className="mt-3 text-[13px] text-text-muted">No preparation steps available.</p>
+                )}
+              </section>
+
+              <p className="border-t border-border-soft pt-4 text-[11px] leading-relaxed text-text-muted">
+                Macros are estimates. Exact values can vary by brand, preparation, and serving size.
+              </p>
+            </div>
+
+            <div className="border-t border-border-soft px-5 py-4 sm:px-7">
+              <button
+                type="button"
+                onClick={() => void rerollRecipe(selectedMealRef)}
+                disabled={generating || Boolean(rerollingMeal)}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary px-4 py-3 text-[13px] font-bold text-black disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {rerollingMeal ? (
+                  <Loader2 size={16} className="animate-spin" />
+                ) : (
+                  <Shuffle size={16} />
+                )}
+                {rerollingMeal ? "Finding a new meal…" : "Reroll this meal"}
+              </button>
+            </div>
+          </aside>
+        </div>
+      ) : null}
     </div>
   );
 }
