@@ -71,7 +71,7 @@ const WEEK = [
   {
     day: "Check-ins",
     title: "You log the week",
-    body: `Weight, sessions, sleep, how the training felt. ${COACHES} read it.`,
+    body: `Weight, sessions, sleep, how the training felt. ${COACHES} read all of it.`,
   },
   {
     day: "Weekly",
@@ -136,28 +136,23 @@ const APP_INCLUDES = [
 const COMPARISON = [
   {
     row: "Your program",
-    app: `Built by ${COACHES}, updated weekly from your daily check-ins`,
-    coaching: `Built by ${COACHES}, yours privately, updated from your results and progression`,
-  },
-  {
-    row: "Coach time",
-    app: "Read every week, and your next week written from them",
-    coaching: "Dedicated time on your file every week",
+    app: "Updates weekly off your daily check-ins",
+    coaching: "Written privately for you, and rewritten off your results",
   },
   {
     row: "Nutrition",
-    app: "Targets set for you, you track against them",
-    coaching: "Written for you and rewritten as your results move",
+    app: "Targets set for you, you run your own food",
+    coaching: "Your food written for you, and rewritten as your results move",
+  },
+  {
+    row: "Coach time",
+    app: "Your check-ins are read each week",
+    coaching: "Dedicated time on your file every week",
   },
   {
     row: "Calls",
-    app: "Lectures",
-    coaching: "The coaching calls",
-  },
-  {
-    row: "The room",
-    app: "Full access",
-    coaching: "Full access",
+    app: "Recorded lectures",
+    coaching: "The live coaching calls",
   },
 ] as const;
 
@@ -557,7 +552,7 @@ export function TourPage() {
             </h2>
             <p className="mt-3 text-[15px] leading-relaxed text-[#a1a1aa]">
               Everything in The App, and then your programming and your nutrition are both
-              written for you privately by {COACHES}. They are rewritten around your
+              written for you privately by {COACHES}, and both are rewritten around your
               results and your progression, not just what you logged that week.
             </p>
           </Reveal>
@@ -578,8 +573,8 @@ export function TourPage() {
               </div>
               <p className="mt-3 text-[13.5px] leading-relaxed text-[#a1a1aa]">
                 Three months gets you the full arc with {COACHES}: your program built,
-                pushed, then rewritten off what actually moved. One payment, everything
-                below included.
+                pushed, then rewritten off what actually moved. One payment, and everything
+                below is included.
               </p>
               <ul className="mt-6 space-y-3">
                 {PRICING_INCLUDES.map((item) => (
@@ -791,6 +786,12 @@ export function TourPage() {
                 </tbody>
               </table>
             </div>
+          </Reveal>
+          <Reveal delay={0.08}>
+            <p className="mx-auto mt-6 max-w-[560px] text-center text-[13.5px] leading-relaxed text-[#71717a]">
+              Both memberships include the members room, the lectures, and full set by set,
+              food and cardio tracking. The table is only what changes.
+            </p>
           </Reveal>
         </div>
       </section>
