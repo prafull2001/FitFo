@@ -127,6 +127,11 @@ export default async function CoachStorefrontPage({
           : typeof metaCount === "number" && metaCount > 0
             ? metaCount
             : 1;
+      const metaCompareAt = o.metadata?.compare_at_cents;
+      const compareAtCents =
+        typeof metaCompareAt === "number" && metaCompareAt > o.amount_cents
+          ? metaCompareAt
+          : null;
       return {
         id: o.id,
         name: o.name,
@@ -137,6 +142,7 @@ export default async function CoachStorefrontPage({
         billing_interval_count: intervalCount,
         duration_weeks: durationMatch ? Number(durationMatch[1]) : null,
         duration_label: durationMatch ? `${durationMatch[1]} weeks` : null,
+        compare_at_cents: compareAtCents,
       };
     });
   const isPresale = Boolean(store.presale_enabled);

@@ -39,6 +39,7 @@ import type { LandingPriceOffer } from "@/lib/landingPriceOffers";
 import {
   isBundleOffer,
   offerCadenceLabel,
+  offerIntervalCount,
   offerPriceSuffix,
   offerThenLine,
 } from "@/lib/landingPriceOffers";
@@ -258,6 +259,50 @@ function CtaButton({
   );
 }
 
+function OfferPriceDisplay({
+  offer,
+  currency,
+  compareAtCents,
+  size = "md",
+}: {
+  offer: LandingPriceOffer;
+  currency: string;
+  compareAtCents?: number | null;
+  size?: "sm" | "md" | "lg";
+}) {
+  const amount = formatMoney(offer.amount_cents, offer.currency || currency);
+  const compareAt =
+    compareAtCents && compareAtCents > offer.amount_cents
+      ? formatMoney(compareAtCents, offer.currency || currency)
+      : null;
+  const savings =
+    compareAtCents && compareAtCents > offer.amount_cents
+      ? formatMoney(compareAtCents - offer.amount_cents, offer.currency || currency)
+      : null;
+  const amountClass =
+    size === "lg" ? "text-[1.5rem]" : size === "sm" ? "text-[1.05rem]" : "text-[1.25rem]";
+
+  return (
+    <span className="flex shrink-0 flex-col items-end leading-none">
+      {compareAt && savings ? (
+        <span className="mb-1 flex items-center gap-1.5 text-[10.5px] font-semibold">
+          <span className="text-[#71717a] line-through">{compareAt}</span>
+          <span className="text-[#ff8a4c]">Save {savings}</span>
+        </span>
+      ) : null}
+      <span
+        className={`${amountClass} font-bold tracking-[-0.02em] text-[#f5f5f4]`}
+        style={{ fontFamily: DISPLAY_FONT }}
+      >
+        {amount}
+        <span className="ml-0.5 text-[0.7em] font-semibold text-[#a1a1aa]">
+          {offerPriceSuffix(offer).trimStart()}
+        </span>
+      </span>
+    </span>
+  );
+}
+
 /**
  * Full-page marketing landing (Jesse-style hero + VSL). Used for solo coaches
  * and equal 2:1 communities — same component, community branding when duo set.
@@ -326,6 +371,61 @@ export function CoachMarketingLanding({
       (coachingDuo.layout ?? "equal") === "equal" &&
       coachingDuo.coaches.length >= 2,
   );
+  const duoFirstNames = new Set(
+    (coachingDuo?.coaches ?? []).map((coach) =>
+      coach.name.trim().split(/\s+/)[0]?.toLowerCase(),
+    ),
+  );
+  const isJacobNunoCommunity =
+    isEqualCommunity && duoFirstNames.has("jacob") && duoFirstNames.has("nuno");
+  const standardDuoMonthlyCents = isJacobNunoCommunity
+    ? Math.max(
+        0,
+        ...pricedOffers
+          .filter(
+            (offer) =>
+              !isBundleOffer(offer) &&
+              String(offer.billing_interval || "month").toLowerCase() === "month" &&
+              offerIntervalCount(offer) === 1,
+          )
+          .map((offer) => offer.amount_cents),
+      )
+    : 0;
+  const communityOfferId = isJacobNunoCommunity
+    ? pricedOffers
+        .filter(
+          (offer) =>
+            !isBundleOffer(offer) &&
+            String(offer.billing_interval || "month").toLowerCase() === "month" &&
+            offerIntervalCount(offer) === 1,
+        )
+        .sort((a, b) => a.amount_cents - b.amount_cents)[0]?.id
+    : null;
+  const offerDisplayName = (offer: LandingPriceOffer | null | undefined) => {
+    if (!offer) return "this plan";
+    if (!isJacobNunoCommunity) return offer.name;
+    if (isBundleOffer(offer) || offerIntervalCount(offer) > 1) {
+      return "Bundled 2:1 Coaching";
+    }
+    if (offer.id === communityOfferId) return "Community";
+    return "2:1 Coaching";
+  };
+  const offerCompareAtCents = (offer: LandingPriceOffer | null | undefined) => {
+    if (!offer) return null;
+    if (offer.compare_at_cents && offer.compare_at_cents > offer.amount_cents) {
+      return offer.compare_at_cents;
+    }
+    const count = offerIntervalCount(offer);
+    if (isJacobNunoCommunity && count > 1 && standardDuoMonthlyCents > 0) {
+      return standardDuoMonthlyCents * count;
+    }
+    return null;
+  };
+  const selectedCompareAtCents = offerCompareAtCents(selectedOffer);
+  const selectedSavingsCents =
+    selectedCompareAtCents && selectedCompareAtCents > activePriceCents
+      ? selectedCompareAtCents - activePriceCents
+      : 0;
   const communityName = isEqualCommunity
     ? communityNameFor(coachingDuo!)
     : null;
@@ -602,10 +702,6 @@ export function CoachMarketingLanding({
               <div className="mt-6 w-full max-w-[420px] space-y-2" role="list">
                 {pricedOffers.map((offer) => {
                   const selected = offer.id === selectedOfferId;
-                  const label = formatMoney(
-                    offer.amount_cents,
-                    offer.currency || currency,
-                  );
                   return (
                     <button
                       key={offer.id}
@@ -623,21 +719,18 @@ export function CoachMarketingLanding({
                     >
                       <span className="min-w-0">
                         <span className="block text-[13.5px] font-semibold text-[#f5f5f4]">
-                          {offer.name}
+                          {offerDisplayName(offer)}
                         </span>
                         <span className="mt-0.5 block text-[12px] text-[#a1a1aa]">
                           {offerCadenceLabel(offer)}
                         </span>
                       </span>
-                      <span
-                        className="shrink-0 text-[1.1rem] font-bold tracking-[-0.02em] text-[#f5f5f4]"
-                        style={{ fontFamily: DISPLAY_FONT }}
-                      >
-                        {label}
-                        <span className="text-[0.8rem] font-semibold text-[#a1a1aa]">
-                          {offerPriceSuffix(offer)}
-                        </span>
-                      </span>
+                      <OfferPriceDisplay
+                        offer={offer}
+                        currency={currency}
+                        compareAtCents={offerCompareAtCents(offer)}
+                        size="sm"
+                      />
                     </button>
                   );
                 })}
@@ -931,10 +1024,6 @@ export function CoachMarketingLanding({
                 <div className="space-y-2" role="radiogroup" aria-label="Subscription plans">
                   {pricedOffers.map((offer) => {
                     const selected = offer.id === selectedOfferId;
-                    const label = formatMoney(
-                      offer.amount_cents,
-                      offer.currency || currency,
-                    );
                     return (
                       <button
                         key={offer.id}
@@ -950,21 +1039,17 @@ export function CoachMarketingLanding({
                       >
                         <span className="min-w-0">
                           <span className="block text-[14px] font-semibold text-[#f5f5f4]">
-                            {offer.name}
+                            {offerDisplayName(offer)}
                           </span>
                           <span className="mt-0.5 block text-[12px] text-[#a1a1aa]">
                             {offerCadenceLabel(offer)}
                           </span>
                         </span>
-                        <span
-                          className="shrink-0 text-[1.25rem] font-bold tracking-[-0.02em] text-[#f5f5f4]"
-                          style={{ fontFamily: DISPLAY_FONT }}
-                        >
-                          {label}
-                          <span className="text-[0.85rem] font-semibold text-[#a1a1aa]">
-                            {offerPriceSuffix(offer)}
-                          </span>
-                        </span>
+                        <OfferPriceDisplay
+                          offer={offer}
+                          currency={currency}
+                          compareAtCents={offerCompareAtCents(offer)}
+                        />
                       </button>
                     );
                   })}
@@ -1012,6 +1097,16 @@ export function CoachMarketingLanding({
                     </>
                   ) : (
                     <>
+                      {selectedCompareAtCents && selectedSavingsCents > 0 ? (
+                        <>
+                          <span className="mr-2 text-[1.1rem] font-semibold text-[#71717a] line-through">
+                            {formatMoney(selectedCompareAtCents, currency)}
+                          </span>
+                          <span className="mr-2 text-[0.85rem] font-semibold text-[#ff8a4c]">
+                            Save {formatMoney(selectedSavingsCents, currency)}
+                          </span>
+                        </>
+                      ) : null}
                       {landingDiscount && monthlyLabel !== fullMonthlyLabel ? (
                         <span className="mr-2 text-[1.1rem] font-semibold text-[#71717a] line-through">
                           {fullMonthlyLabel}
@@ -1176,10 +1271,6 @@ export function CoachMarketingLanding({
                 >
                   {pricedOffers.map((offer) => {
                     const selected = offer.id === selectedOfferId;
-                    const label = formatMoney(
-                      offer.amount_cents,
-                      offer.currency || currency,
-                    );
                     return (
                       <button
                         key={offer.id}
@@ -1195,23 +1286,17 @@ export function CoachMarketingLanding({
                       >
                         <span className="min-w-0">
                           <span className="block truncate text-[14px] font-semibold text-[#f5f5f4]">
-                            {offer.name}
+                            {offerDisplayName(offer)}
                           </span>
                           <span className="mt-0.5 block text-[12px] text-[#a1a1aa]">
-                            {isBundleOffer(offer)
-                              ? offerCadenceLabel(offer)
-                              : "Billed monthly · cancel anytime"}
+                            {offerCadenceLabel(offer)}
                           </span>
                         </span>
-                        <span
-                          className="shrink-0 text-[1.25rem] font-bold tracking-[-0.02em] text-[#f5f5f4]"
-                          style={{ fontFamily: DISPLAY_FONT }}
-                        >
-                          {label}
-                          <span className="text-[0.8rem] font-semibold text-[#a1a1aa]">
-                            {offerPriceSuffix(offer)}
-                          </span>
-                        </span>
+                        <OfferPriceDisplay
+                          offer={offer}
+                          currency={currency}
+                          compareAtCents={offerCompareAtCents(offer)}
+                        />
                       </button>
                     );
                   })}
@@ -1220,7 +1305,7 @@ export function CoachMarketingLanding({
                   onClick={() => setModalStep("checkout")}
                   className="mt-6 w-full"
                 >
-                  Continue with {selectedOffer?.name || "this plan"} →
+                  Continue with {offerDisplayName(selectedOffer)} →
                 </CtaButton>
               </>
             ) : (
@@ -1243,7 +1328,9 @@ export function CoachMarketingLanding({
                 <p className="mt-2 text-sm leading-relaxed text-[#a1a1aa]">
                   {selectedOffer?.name && multiTier ? (
                     <>
-                      <strong className="text-[#e7e5e4]">{selectedOffer.name}</strong>
+                      <strong className="text-[#e7e5e4]">
+                        {offerDisplayName(selectedOffer)}
+                      </strong>
                       {" · "}
                     </>
                   ) : null}
