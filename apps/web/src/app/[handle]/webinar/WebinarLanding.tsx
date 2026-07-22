@@ -110,6 +110,76 @@ function resolveLiveVenue(location: string | null | undefined): string {
   return trimmed || "In the FitFo app";
 }
 
+/** UTC stamp for calendar links / ICS: 20260721T193000Z. */
+function toCalendarStamp(d: Date): string {
+  return d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+}
+
+/** Escape free text for an ICS field (RFC 5545). */
+function escapeIcsText(v: string): string {
+  return v
+    .replace(/\\/g, "\\\\")
+    .replace(/;/g, "\\;")
+    .replace(/,/g, "\\,")
+    .replace(/\r?\n/g, "\\n");
+}
+
+// No end time is captured, so assume a one-hour live.
+const LIVE_DEFAULT_DURATION_MS = 60 * 60 * 1000;
+
+/**
+ * "Add to calendar" targets for the confirmed live time. Returns null when
+ * there's no concrete upcoming time (waitlist / unset / already passed) so the
+ * confirmation degrades cleanly instead of linking to a bogus event.
+ */
+function buildCalendarLinks(opts: {
+  startsAt: string | null | undefined;
+  title: string;
+  details: string;
+  location: string;
+  uidSeed: string;
+}): { appleHref: string; googleHref: string } | null {
+  const { startsAt, title, details, location, uidSeed } = opts;
+  if (!startsAt) return null;
+  const start = new Date(startsAt);
+  if (Number.isNaN(start.getTime()) || start.getTime() < Date.now()) return null;
+  const end = new Date(start.getTime() + LIVE_DEFAULT_DURATION_MS);
+  const startStamp = toCalendarStamp(start);
+  const endStamp = toCalendarStamp(end);
+
+  const google = new URL("https://calendar.google.com/calendar/render");
+  google.searchParams.set("action", "TEMPLATE");
+  google.searchParams.set("text", title);
+  google.searchParams.set("dates", `${startStamp}/${endStamp}`);
+  if (details) google.searchParams.set("details", details);
+  if (location) google.searchParams.set("location", location);
+
+  const ics = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//FitFo//Live//EN",
+    "CALSCALE:GREGORIAN",
+    "METHOD:PUBLISH",
+    "BEGIN:VEVENT",
+    `UID:${startStamp}-${uidSeed || "live"}@fitfo.app`,
+    `DTSTAMP:${toCalendarStamp(new Date())}`,
+    `DTSTART:${startStamp}`,
+    `DTEND:${endStamp}`,
+    `SUMMARY:${escapeIcsText(title)}`,
+    details ? `DESCRIPTION:${escapeIcsText(details)}` : null,
+    location ? `LOCATION:${escapeIcsText(location)}` : null,
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ]
+    .filter(Boolean)
+    .join("\r\n");
+
+  return {
+    appleHref: `data:text/calendar;charset=utf-8,${encodeURIComponent(ics)}`,
+    googleHref: google.toString(),
+  };
+}
+
 export function WebinarLanding({
   handle,
   coachId,
@@ -153,6 +223,17 @@ export function WebinarLanding({
   const communityName =
     isDuo && duoLayout === "equal" ? communityNameFor(coachingDuo!) : null;
   const heroName = communityName ?? brandName;
+
+  // Null when there's no concrete upcoming time — waitlist / unset / passed.
+  const calendar = buildCalendarLinks({
+    startsAt,
+    title,
+    details:
+      (description || "").trim() ||
+      `Join ${firstName}'s live call in the FitFo app.`,
+    location: venueLabel,
+    uidSeed: handle,
+  });
 
   useEffect(() => {
     trackLandingPageOpened("creator_webinar", {
