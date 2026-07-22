@@ -1353,10 +1353,16 @@ export function OnboardingSummary({
         years_training: numOrNull(yearsTraining),
         clients_helped: numOrNull(clientsHelped),
         social_links: socialLinks,
-        vsl_video_url: vslUrl.trim() || null,
         testimonials: testimonials.map((s) => s.trim()).filter(Boolean),
         landing_copy: Object.keys(cleanLanding).length ? cleanLanding : null,
       };
+      // Upload sets vslUrl immediately. Omit empty so Save can't wipe a just-uploaded
+      // video (server keeps the existing URL). Remove uses DELETE /me/vsl instead.
+      if (vslUrl.trim()) {
+        nextPub.vsl_video_url = vslUrl.trim();
+      } else {
+        delete nextPub.vsl_video_url;
+      }
 
       const patch: CoachOnboardingUpdate = {
         coach_public_profile: nextPub,

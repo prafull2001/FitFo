@@ -218,10 +218,14 @@ export function LandingEditorPanel({
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-semibold transition hover:bg-white/5"
-            style={{ color: DASHBOARD.textSecondary }}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[12px] font-bold transition hover:bg-white/5"
+            style={{
+              borderColor: DASHBOARD.borderStrong,
+              color: DASHBOARD.text,
+              background: DASHBOARD.elevated,
+            }}
           >
-            <ArrowLeft size={16} />
+            <ArrowLeft size={14} />
             Profile
           </button>
           <div className="min-w-0">

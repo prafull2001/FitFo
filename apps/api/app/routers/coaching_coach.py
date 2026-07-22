@@ -721,6 +721,24 @@ def upsert_my_onboarding(
     payload = {"coach_id": coach["id"], "updated_at": now, **answers}
     try:
         supa = get_coaching_supabase()
+        # Preserve vsl_video_url when Save omits it (upload race). DELETE /me/vsl
+        # clears the row first; an explicit null in the payload still clears.
+        incoming_pub = answers.get("coach_public_profile")
+        if isinstance(incoming_pub, dict) and "vsl_video_url" not in incoming_pub:
+            existing = (
+                supa.table("coaching_coach_onboarding")
+                .select("coach_public_profile")
+                .eq("coach_id", coach["id"])
+                .limit(1)
+                .execute()
+            )
+            prev_vsl = None
+            if existing.data and isinstance(existing.data[0].get("coach_public_profile"), dict):
+                prev_vsl = existing.data[0]["coach_public_profile"].get("vsl_video_url")
+            if isinstance(prev_vsl, str) and prev_vsl.strip():
+                incoming_pub = {**incoming_pub, "vsl_video_url": prev_vsl}
+                answers["coach_public_profile"] = incoming_pub
+                payload["coach_public_profile"] = incoming_pub
         res = (
             supa.table("coaching_coach_onboarding")
             .upsert(payload, on_conflict="coach_id")
