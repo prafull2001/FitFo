@@ -42,16 +42,13 @@ const PRICE_LABEL = "$125";
 const PRICE_SUFFIX = "/mo";
 const QUARTER_PRICE_LABEL = "$250";
 const QUARTER_TERM_LABEL = "for 3 months";
-/** Three months bought a month at a time, so the saving argues itself. */
-const QUARTER_AT_MONTHLY = "$375";
 
 /** The App. A complete membership with a narrower job, not a smaller one. */
 const APP_PRICE_LABEL = "$30";
 
 const CTA_LABEL = `Start 3 months ${QUARTER_PRICE_LABEL}`;
 const CTA_SHORT = `2:1 · ${QUARTER_PRICE_LABEL}`;
-const MONTHLY_LINE = `Or ${PRICE_LABEL}${PRICE_SUFFIX}, cancel anytime.`;
-const TERM_LINE = `Three months at ${PRICE_LABEL}${PRICE_SUFFIX} is ${QUARTER_AT_MONTHLY}. That is one full block: build, push, then a rewrite off what actually moved.`;
+const MONTHLY_LINE = `Or ${PRICE_LABEL} a month, cancel anytime.`;
 
 const DUO_PHOTOS = [
   { name: "Jacob", photoUrl: "/assets/team/jacob1.jpeg" },
@@ -175,11 +172,11 @@ const FAQS = [
   },
   {
     q: "Why three months?",
-    a: `Three months at ${PRICE_LABEL}${PRICE_SUFFIX} is ${QUARTER_AT_MONTHLY}. That is one full block: build, push, then a rewrite off what actually moved, and the shortest run where your numbers change enough to be worth reading. ${QUARTER_PRICE_LABEL} is the cheaper way to do it.`,
+    a: `Three months gets you the full arc: your program built, pushed, then rewritten off what actually moved. If you would rather go month to month, it is ${PRICE_LABEL} a month and you can cancel anytime.`,
   },
   {
     q: "What am I charged?",
-    a: `${QUARTER_PRICE_LABEL} ${QUARTER_TERM_LABEL} for 2:1, or ${PRICE_LABEL} a month. The App is ${APP_PRICE_LABEL} a month. The monthly ones cancel anytime.`,
+    a: `2:1 Coaching is ${QUARTER_PRICE_LABEL} for three months, or ${PRICE_LABEL} a month. The App is ${APP_PRICE_LABEL} a month. Monthly plans cancel anytime.`,
   },
   {
     q: "What happens after the three months?",
@@ -545,16 +542,14 @@ export function TourPage() {
             <div className="mt-7 flex flex-col items-start gap-2.5">
               <CtaButton onClick={joinNow}>{CTA_LABEL} →</CtaButton>
               <p className="max-w-[440px] text-[13px] leading-relaxed text-[#71717a]">
-                {TERM_LINE} {MONTHLY_LINE}{" "}
-                <a
-                  href="#app"
-                  className="font-semibold text-[#ff8a4c] underline-offset-4 hover:underline"
-                >
-                  Or take The App at {APP_PRICE_LABEL}
-                  {PRICE_SUFFIX}
-                </a>
-                .
+                {QUARTER_PRICE_LABEL} for three months, or {PRICE_LABEL} a month.
               </p>
+              <a
+                href="#app"
+                className="text-[13px] font-semibold text-[#ff8a4c] underline-offset-4 hover:underline"
+              >
+                The App · {APP_PRICE_LABEL} a month →
+              </a>
             </div>
             <div className="mt-6 flex flex-wrap items-center gap-5">
               <a
@@ -797,10 +792,9 @@ export function TourPage() {
                 Save $125
               </div>
               <p className="mt-3 text-[13.5px] leading-relaxed text-[#a1a1aa]">
-                Three months at {PRICE_LABEL}
-                {PRICE_SUFFIX} is {QUARTER_AT_MONTHLY}. That is one full block: build, push,
-                then a rewrite off what actually moved, and the shortest run where your
-                numbers change enough to be worth reading.
+                Three months gets you the full arc with {COACHES}: your program built,
+                pushed, then rewritten off what actually moved. One payment, everything
+                below included.
               </p>
               <ul className="mt-6 space-y-3">
                 {PRICING_INCLUDES.map((item) => (
@@ -818,12 +812,11 @@ export function TourPage() {
               </CtaButton>
               <div className="mt-5 border-t border-white/[0.08] pt-4">
                 <p className="text-[13px] leading-relaxed text-[#a1a1aa]">
+                  Rather not commit to three months? Go month to month at{" "}
                   <b className="text-[#f5f5f4]">
-                    {PRICE_LABEL}
-                    {PRICE_SUFFIX}
-                  </b>{" "}
-                  month to month. Cancel anytime, at {QUARTER_AT_MONTHLY} for the same
-                  three months.
+                    {PRICE_LABEL} a month
+                  </b>
+                  , cancel anytime.
                 </p>
                 <button
                   type="button"
@@ -925,8 +918,7 @@ export function TourPage() {
                   </div>
                   <div className="mt-3 border-t border-white/[0.06] pt-3">
                     <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#ff8a4c]">
-                      2:1 {PRICE_LABEL}
-                      {PRICE_SUFFIX} or {QUARTER_PRICE_LABEL}/3mo
+                      2:1 · {QUARTER_PRICE_LABEL} {QUARTER_TERM_LABEL}
                     </div>
                     <p className="mt-1 text-[13.5px] leading-relaxed text-[#d4d4d8]">
                       {r.coaching}
@@ -956,8 +948,8 @@ export function TourPage() {
                         2:1 Coaching
                       </div>
                       <div className="mt-1 text-[13px] font-semibold text-[#a1a1aa]">
-                        {PRICE_LABEL}
-                        {PRICE_SUFFIX} or {QUARTER_PRICE_LABEL}/3mo
+                        {QUARTER_PRICE_LABEL} {QUARTER_TERM_LABEL}, or {PRICE_LABEL} a
+                        month
                       </div>
                     </th>
                   </tr>
@@ -998,13 +990,12 @@ export function TourPage() {
             </h2>
             <p className="mx-auto mt-3 max-w-[440px] text-[15px] leading-relaxed text-[#a1a1aa]">
               Answer the intake, get your program, start this week. 2:1 Coaching is{" "}
-              {QUARTER_PRICE_LABEL} {QUARTER_TERM_LABEL}, and The App is {APP_PRICE_LABEL}
-              {PRICE_SUFFIX}.
+              {QUARTER_PRICE_LABEL} for three months, or {PRICE_LABEL} a month. The App is{" "}
+              {APP_PRICE_LABEL} a month.
             </p>
             <CtaButton onClick={joinNow} className="mt-7 w-full max-w-[360px]">
               {CTA_LABEL} →
             </CtaButton>
-            <p className="mt-3 text-[13px] text-[#71717a]">{MONTHLY_LINE}</p>
           </div>
 
           <div className="mt-16">
