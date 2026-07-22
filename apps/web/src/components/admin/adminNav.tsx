@@ -1,6 +1,7 @@
 import {
   Bell,
   Briefcase,
+  Code2,
   KeyRound,
   Mail,
   Network,
@@ -74,6 +75,13 @@ export const ADMIN_NAV: AdminNavItem[] = [
     href: "/admin/notifications",
     icon: Bell,
     description: "Send and schedule push broadcasts.",
+    category: "Operations",
+  },
+  {
+    label: "Developer applicants",
+    href: "/admin/developer-applications",
+    icon: Code2,
+    description: "Review resumes, intro videos, links, and interview decisions.",
     category: "Operations",
   },
   {
