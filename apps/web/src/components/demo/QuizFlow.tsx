@@ -87,8 +87,8 @@ const PROGRAM_OPTIONS = [
 
 /** A welcome, not a receipt. The price was on the button they tapped. */
 const OFFER_LINES: Record<DemoOffer, string> = {
-  "coaching-3mo": "Welcome to 2:1 Coaching",
-  "coaching-monthly": "Welcome to 2:1 Coaching",
+  "coaching-3mo": "Welcome to VIP Community",
+  "coaching-monthly": "Welcome to VIP Community",
   community: "Welcome to The Community",
 };
 

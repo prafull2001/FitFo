@@ -105,11 +105,11 @@ const COMPARISON = [
 const FAQS = [
   {
     q: "Which one should I be on?",
-    a: "The community membership keeps your plan moving with your week. 2:1 puts two coaches on your goal: your nutrition written for you, time set aside for you every week, and the calls. If you want the plan to keep up, take the community. If you want to be coached to your goal, take 2:1.",
+    a: "The Community keeps your plan moving with your week. VIP Community puts two coaches on your goal: your nutrition written for you, time set aside for you every week, and the calls. If you want the plan to keep up, take The Community. If you want to be coached to your goal, take VIP.",
   },
   {
     q: "Who writes my program?",
-    a: `${COACHES}, on both. On 2:1 it is yours privately, and your nutrition is written for you too.`,
+    a: `${COACHES}, on both. In VIP Community it is yours privately, and your nutrition is written for you too.`,
   },
   {
     q: "Why three months?",
@@ -117,7 +117,7 @@ const FAQS = [
   },
   {
     q: "What am I charged?",
-    a: `2:1 Coaching is ${QUARTER_PRICE_LABEL} for three months, or ${PRICE_LABEL} a month. The Community is ${COMMUNITY_PRICE_LABEL} a month. Monthly plans cancel anytime.`,
+    a: `VIP Community is ${QUARTER_PRICE_LABEL} for three months, or ${PRICE_LABEL} a month. The Community is ${COMMUNITY_PRICE_LABEL} a month. Monthly plans cancel anytime.`,
   },
   {
     q: "What happens after the three months?",
@@ -442,7 +442,7 @@ export function TourPage() {
                 orange primaries, so the header never adds a third. */}
             <CtaButton onClick={joinCoachingQuarter} size="sm" variant="outline">
               <span className="hidden whitespace-nowrap sm:inline">
-                2:1 Coaching · {QUARTER_PRICE_LABEL}
+                VIP Community · {QUARTER_PRICE_LABEL}
               </span>
               <span className="whitespace-nowrap sm:hidden">
                 {QUARTER_PRICE_LABEL} for 3 months
@@ -474,7 +474,7 @@ export function TourPage() {
               <em className="not-italic text-[#ff6a2c]">get you to your goal</em>.
             </h1>
             <p className="mt-4 max-w-[520px] text-[15.5px] leading-relaxed text-[#a1a1aa]">
-              {MOTTO} 2:1 Coaching with {COACHES}: your programming and your nutrition
+              {MOTTO} VIP Community with {COACHES}: your programming and your nutrition
               written for you privately, and rewritten around your results.
             </p>
             <div className="mt-7 flex flex-col items-start gap-2.5">
@@ -482,15 +482,6 @@ export function TourPage() {
               <p className="max-w-[440px] text-[14px] leading-relaxed text-[#a1a1aa]">
                 {QUARTER_PRICE_LABEL} for three months, or {PRICE_LABEL} a month.
               </p>
-              {/* A real button, not a hover underline: on touch the hover cue
-                  never fires, so the $30 path has to read as tappable on its own. */}
-              <button
-                type="button"
-                onClick={joinCommunity}
-                className="mt-1 inline-flex items-center rounded-full border border-white/20 px-4 py-2 text-[13px] font-semibold text-[#ff8a4c] transition hover:border-[#ff8a4c]/60"
-              >
-                The Community · {COMMUNITY_PRICE_LABEL} a month →
-              </button>
             </div>
             <div className="mt-6 flex flex-wrap items-center gap-5">
               <a
@@ -537,7 +528,7 @@ export function TourPage() {
               type="button"
               onClick={joinCoachingQuarter}
               className="absolute inset-0 z-[3]"
-              aria-label="Join 2:1 Coaching"
+              aria-label="Join VIP Community"
             />
 
             <span className="pointer-events-none absolute left-4 top-4 z-[2] rounded-full border border-[#ff8a4c]/50 bg-black/50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#ff8a4c]">
@@ -555,14 +546,14 @@ export function TourPage() {
               {/* pr clears the Join pill so the price never sits under it on
                   narrow cards. */}
               <p className="mt-1 pr-24 text-[13px] text-[#d4d4d8]">
-                2:1 Coaching · {QUARTER_PRICE_LABEL} {QUARTER_TERM_LABEL}
+                VIP Community · {QUARTER_PRICE_LABEL} {QUARTER_TERM_LABEL}
               </p>
               {/* The whole card is the button; this pill is the visible handle. */}
               <span
                 className="absolute bottom-5 right-4 inline-flex items-center rounded-full bg-[#ff5a14] px-3.5 py-1.5 text-[12px] font-bold text-[#1a0a02]"
                 style={{ boxShadow: "0 10px 26px -10px rgba(255,90,20,.85)" }}
               >
-                Join 2:1 →
+                Join VIP →
               </span>
             </div>
           </div>
@@ -601,7 +592,7 @@ export function TourPage() {
       >
         <div className="mx-auto max-w-[560px] text-center">
           <Reveal>
-            <Eyebrow center>2:1 Coaching</Eyebrow>
+            <Eyebrow center>VIP Community</Eyebrow>
             <h2
               className="mt-3 text-[clamp(1.6rem,3.5vw,2.4rem)] font-bold tracking-[-0.02em]"
               style={{ fontFamily: DISPLAY_FONT }}
@@ -761,7 +752,7 @@ export function TourPage() {
                   </div>
                   <div className="mt-3 border-t border-white/[0.06] pt-3">
                     <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#ff8a4c]">
-                      2:1 · {QUARTER_PRICE_LABEL} {QUARTER_TERM_LABEL}
+                      VIP Community · {QUARTER_PRICE_LABEL} {QUARTER_TERM_LABEL}
                     </div>
                     <p className="mt-1 text-[13.5px] leading-relaxed text-[#d4d4d8]">
                       {r.coaching}
@@ -788,7 +779,7 @@ export function TourPage() {
                     </th>
                     <th className="w-[39%] px-5 py-4 align-bottom">
                       <div className="text-[15px] font-bold text-[#ff8a4c]">
-                        2:1 Coaching
+                        VIP Community
                       </div>
                       <div className="mt-1 text-[13px] font-semibold text-[#a1a1aa]">
                         {QUARTER_PRICE_LABEL} {QUARTER_TERM_LABEL}, or {PRICE_LABEL} a
@@ -856,8 +847,11 @@ export function TourPage() {
         </div>
       </section>
 
-      {/* Extra bottom padding clears the always-on join bar. */}
-      <footer className="border-t border-white/[0.06] px-5 pb-28 pt-10 sm:px-8">
+      {/* Its own band: darker ground and a real rule above it, so the footer
+          reads as the end of the page rather than blending into the last
+          section or the always-on join bar. The deep bottom padding is what
+          clears that bar. */}
+      <footer className="mt-10 border-t border-white/[0.12] bg-[#08070a] px-5 pb-32 pt-12 sm:px-8">
         <div className="mx-auto flex max-w-[1100px] flex-col items-center justify-between gap-4 sm:flex-row">
           <span className="text-[14px] font-bold">
             <span className="text-[#ff6a2c]">{COACHES_NAME}</span> Coaching
@@ -868,8 +862,9 @@ export function TourPage() {
 
       {/*
         Both ways in, on screen from the top of the page and never scrolled
-        away. Whichever section you happen to be reading, The Community and the 2:1
-        are one tap apart.
+        away. Whichever section you happen to be reading, The Community and VIP
+        Community are one tap apart. This is also the only place the $30 way in
+        sits beside the lead offer, now that the hero carries VIP alone.
       */}
       <div
         className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-[#070608]/95 px-4 py-3 backdrop-blur-xl"
