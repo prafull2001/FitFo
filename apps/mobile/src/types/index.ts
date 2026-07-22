@@ -728,6 +728,7 @@ export interface AuthMethodsResponse {
   email: string | null;
   apple_linked: boolean;
   google_linked: boolean;
+  google_email: string | null;
   password_linked: boolean;
   login_credentials?: LoginCredentialMethod[];
   credentials_limit?: number;

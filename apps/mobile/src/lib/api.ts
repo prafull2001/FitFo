@@ -1065,6 +1065,15 @@ export async function linkGoogleAccount(
   });
 }
 
+export async function unlinkGoogleAccount(
+  accessToken: string,
+): Promise<AuthMethodsResponse> {
+  return request<AuthMethodsResponse>("/auth/unlink/google", {
+    method: "DELETE",
+    accessToken,
+  });
+}
+
 export async function linkAppleAccount(
   accessToken: string,
   identityToken: string,

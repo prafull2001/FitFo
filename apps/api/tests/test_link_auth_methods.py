@@ -13,6 +13,7 @@ from app.routers.auth import (
     link_phone_send,
     link_phone_verify,
     list_auth_methods,
+    unlink_google,
 )
 from app.schemas.auth import (
     LinkAppleRequest,
@@ -39,6 +40,7 @@ PROFILE = {
     "email": "me@example.com",
     "apple_user_id": None,
     "google_user_id": None,
+    "google_email": None,
     "full_name": "Test User",
 }
 
@@ -53,13 +55,21 @@ class _Verification:
 
 class AuthMethodsTests(unittest.TestCase):
     def test_lists_linked_methods(self) -> None:
-        profile = {**PROFILE, "google_user_id": "g-sub"}
+        profile = {
+            **PROFILE,
+            "google_user_id": "g-sub",
+            "google_email": "google@example.com",
+        }
         with patch(
             "app.services.supabase_db.get_profile_by_id", return_value=profile
+        ), patch(
+            "app.services.profile_login_credentials.list_login_credentials",
+            return_value=[],
         ):
             res = list_auth_methods(profile_id="prof-1")
         self.assertEqual(res.phone, "+15551230000")
         self.assertTrue(res.google_linked)
+        self.assertEqual(res.google_email, "google@example.com")
         self.assertFalse(res.apple_linked)
 
 
@@ -68,7 +78,7 @@ class LinkGoogleTests(unittest.TestCase):
         with (
             patch(
                 "app.services.google_auth.verify_identity_token",
-                return_value={"sub": "g-sub"},
+                return_value={"sub": "g-sub", "email": "google@example.com", "email_verified": True},
             ),
             patch(
                 "app.services.supabase_db.get_profile_by_id", return_value=PROFILE
@@ -79,18 +89,22 @@ class LinkGoogleTests(unittest.TestCase):
             ),
             patch(
                 "app.services.supabase_db.attach_google_user_id",
-                return_value={**PROFILE, "google_user_id": "g-sub"},
+                return_value={**PROFILE, "google_user_id": "g-sub", "google_email": "google@example.com"},
             ) as attach,
         ):
             res = link_google(LinkGoogleRequest(id_token="tok"), profile_id="prof-1")
-        attach.assert_called_once_with("prof-1", google_user_id="g-sub")
+        attach.assert_called_once_with(
+            "prof-1",
+            google_user_id="g-sub",
+            google_email="google@example.com",
+        )
         self.assertEqual(res.message, "Google account linked.")
 
     def test_conflict_when_google_owned_by_other_account(self) -> None:
         with (
             patch(
                 "app.services.google_auth.verify_identity_token",
-                return_value={"sub": "g-sub"},
+                return_value={"sub": "g-sub", "email": "google@example.com", "email_verified": True},
             ),
             patch(
                 "app.services.supabase_db.get_profile_by_id", return_value=PROFILE
@@ -109,7 +123,7 @@ class LinkGoogleTests(unittest.TestCase):
         with (
             patch(
                 "app.services.google_auth.verify_identity_token",
-                return_value={"sub": "g-sub"},
+                return_value={"sub": "g-sub", "email": "google@example.com", "email_verified": True},
             ),
             patch("app.services.supabase_db.get_profile_by_id", return_value=mine),
             patch(
@@ -121,6 +135,46 @@ class LinkGoogleTests(unittest.TestCase):
             res = link_google(LinkGoogleRequest(id_token="tok"), profile_id="prof-1")
         attach.assert_not_called()
         self.assertEqual(res.message, "Google account already linked.")
+
+
+class UnlinkGoogleTests(unittest.TestCase):
+    def test_unlinks_google_when_other_methods_exist(self) -> None:
+        linked = {**PROFILE, "google_user_id": "g-sub", "google_email": "google@example.com"}
+        cleared = {**PROFILE, "google_user_id": None, "google_email": None}
+        with (
+            patch("app.services.supabase_db.get_profile_by_id", return_value=linked),
+            patch(
+                "app.services.profile_login_credentials.list_login_credentials",
+                return_value=[],
+            ),
+            patch(
+                "app.services.supabase_db.clear_google_user_id",
+                return_value=cleared,
+            ) as clear_google,
+        ):
+            res = unlink_google(profile_id="prof-1")
+        clear_google.assert_called_once_with("prof-1")
+        self.assertFalse(res.google_linked)
+        self.assertIsNone(res.google_email)
+
+    def test_rejects_unlink_when_google_is_only_method(self) -> None:
+        google_only = {
+            **PROFILE,
+            "phone": None,
+            "google_user_id": "g-sub",
+            "google_email": "google@example.com",
+            "password_set_at": None,
+        }
+        with (
+            patch("app.services.supabase_db.get_profile_by_id", return_value=google_only),
+            patch(
+                "app.services.profile_login_credentials.list_login_credentials",
+                return_value=[],
+            ),
+        ):
+            with self.assertRaises(HTTPException) as raised:
+                unlink_google(profile_id="prof-1")
+        self.assertEqual(raised.exception.status_code, 400)
 
 
 class LinkAppleTests(unittest.TestCase):

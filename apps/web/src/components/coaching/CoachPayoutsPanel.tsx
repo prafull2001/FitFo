@@ -22,6 +22,7 @@ import {
   COACHING_PAYOUTS_BETA_MESSAGE,
   isJacobOrNunoCoach,
 } from "@/lib/coachingPayoutsBeta";
+import { PayoutsBetaWarning } from "./PayoutsBetaWarning";
 
 function money(cents: number, currency = "USD"): string {
   return new Intl.NumberFormat("en-US", {
@@ -280,17 +281,6 @@ export function CoachPayoutsPanel() {
         </p>
       </div>
 
-      {!payoutsBetaEnabled ? (
-        <div className="rounded-xl border-2 border-amber-400 bg-amber-50 px-4 py-4 text-center">
-          <p className="text-base font-bold uppercase tracking-wide text-amber-900">
-            Do not click
-          </p>
-          <p className="mt-2 text-sm font-medium text-amber-900">
-            {COACHING_PAYOUTS_BETA_MESSAGE}
-          </p>
-        </div>
-      ) : null}
-
       {error && error !== "signin" ? (
         <div className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700">
           {error}
@@ -359,6 +349,12 @@ export function CoachPayoutsPanel() {
             </button>
           </div>
         </div>
+        <PayoutsBetaWarning className="mt-4" />
+        {!payoutsBetaEnabled ? (
+          <p className="mt-3 text-[12px] font-medium text-text-muted">
+            {COACHING_PAYOUTS_BETA_MESSAGE}
+          </p>
+        ) : null}
       </section>
 
       {/* Earnings buckets */}

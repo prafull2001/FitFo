@@ -77,6 +77,7 @@ import {
   COACHING_PAYOUTS_BETA_MESSAGE,
   isJacobOrNunoCoach,
 } from "@/lib/coachingPayoutsBeta";
+import { PayoutsBetaWarning } from "../PayoutsBetaWarning";
 
 import { DASHBOARD } from "./dashboardTheme";
 
@@ -838,22 +839,6 @@ export function ProfilePanel({
             onToggle={() => openSection("payouts")}
           >
             <div className="space-y-3">
-              {!payoutsBetaEnabled ? (
-                <div
-                  className="rounded-xl border-2 px-4 py-4 text-center"
-                  style={{ borderColor: "#fbbf24", backgroundColor: "#fffbeb" }}
-                >
-                  <p
-                    className="text-base font-bold uppercase tracking-wide"
-                    style={{ color: "#78350f" }}
-                  >
-                    Do not click
-                  </p>
-                  <p className="mt-2 text-sm font-medium" style={{ color: "#78350f" }}>
-                    {COACHING_PAYOUTS_BETA_MESSAGE}
-                  </p>
-                </div>
-              ) : null}
               <p className="text-[12.5px] leading-snug" style={{ color: DASHBOARD.textMuted }}>
                 Connect your Stripe account to receive automatic deposits. Your
                 share of each sale is held for 8 days (refund window), then
@@ -900,6 +885,12 @@ export function ProfilePanel({
                 >
                   Refresh status
                 </button>
+              ) : null}
+              <PayoutsBetaWarning />
+              {!payoutsBetaEnabled ? (
+                <p className="text-[12px] font-medium" style={{ color: DASHBOARD.textMuted }}>
+                  {COACHING_PAYOUTS_BETA_MESSAGE}
+                </p>
               ) : null}
               {billingError ? (
                 <p className="text-[13px] leading-snug text-red-400">

@@ -16,7 +16,7 @@ const CONNECT_BETA_EMAILS = new Set([
 ]);
 
 export const COACHING_PAYOUTS_BETA_MESSAGE =
-  "Do not click — payouts are in beta testing right now. Only Jacob, Nuno, Ethan, and Arjun are testing Stripe setup; everyone else please wait.";
+  "Stripe payouts are in beta. Connect and payout buttons are disabled until FitFo turns this on for your account.";
 
 export function isJacobOrNunoCoach(coach: {
   handle?: string | null;

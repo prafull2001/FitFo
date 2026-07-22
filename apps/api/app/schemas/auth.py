@@ -386,6 +386,7 @@ class AuthMethodsResponse(BaseModel):
     email: Optional[str] = None
     apple_linked: bool = False
     google_linked: bool = False
+    google_email: Optional[str] = None
     password_linked: bool = False
     login_credentials: list[LoginCredentialMethod] = Field(default_factory=list)
     credentials_limit: int = 5
