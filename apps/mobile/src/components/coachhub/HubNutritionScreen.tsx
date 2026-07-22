@@ -23,6 +23,7 @@ import {
   getClientNutrition,
   logClientNutrition,
   logClientNutritionBatch,
+  rerollClientNutritionMeal,
   syncNutritionSteps,
   updateClientNutritionTargets,
   type NutritionTargetsInput,
@@ -42,11 +43,13 @@ import type {
   ClientNutrition,
   NutritionLogEntry,
   NutritionMealPlanDay,
+  NutritionMealPlanMeal,
   NutritionTargets,
 } from "../../types";
 import { COACHING_PAGE } from "../coaching/coachingTabStyles";
 import { PresaleLaunchCountdown } from "../coaching/PresaleLaunchCountdown";
 import { NutritionGoalsSheet } from "./NutritionGoalsSheet";
+import { NutritionMealDetailsSheet } from "./NutritionMealDetailsSheet";
 import type { CoachingPlanDelivery } from "../../types";
 import {
   FoodLoggingModal,
@@ -83,6 +86,13 @@ const SLOT_LABELS: Record<string, string> = {
 };
 
 const WEEKDAY_KEYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
+
+type SuggestedMealRef = {
+  day: string;
+  index: number;
+  mealId: string;
+  slot: string;
+};
 
 function weekdayKeyFromIso(iso: string): string {
   const [y, m, d] = iso.split("-").map(Number);
@@ -266,6 +276,8 @@ export function HubNutritionScreen({
   const [recentMeals, setRecentMeals] = useState<ParsedMeal[]>([]);
   const [confirmMeal, setConfirmMeal] = useState<ParsedMeal | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
+  const [selectedSuggestedMeal, setSelectedSuggestedMeal] = useState<SuggestedMealRef | null>(null);
+  const [rerollingSuggestedMeal, setRerollingSuggestedMeal] = useState(false);
   const [initialModalMeal, setInitialModalMeal] = useState<ParsedMeal | null>(null);
   const [editingLogId, setEditingLogId] = useState<string | null>(null);
   const [copyBusy, setCopyBusy] = useState(false);
@@ -522,6 +534,51 @@ export function HubNutritionScreen({
   const todayPlanDay: NutritionMealPlanDay | null =
     planDays.find((d) => d.day === weekdayKeyFromIso(viewDate)) ?? null;
   const todayPlanMeals = Array.isArray(todayPlanDay?.meals) ? todayPlanDay.meals : [];
+  const selectedSuggestedMealValue = useMemo<NutritionMealPlanMeal | null>(() => {
+    if (!selectedSuggestedMeal) return null;
+    const day = planDays.find((candidate) => candidate.day === selectedSuggestedMeal.day);
+    if (!day) return null;
+    const byId = day.meals.find((meal) => meal.meal_id === selectedSuggestedMeal.mealId);
+    if (byId) return byId;
+    const byIndex = day.meals[selectedSuggestedMeal.index];
+    return byIndex?.slot === selectedSuggestedMeal.slot ? byIndex : null;
+  }, [planDays, selectedSuggestedMeal]);
+
+  const openSuggestedMeal = (meal: NutritionMealPlanMeal, index: number) => {
+    setSelectedSuggestedMeal({
+      day: todayPlanDay?.day ?? weekdayKeyFromIso(viewDate),
+      index,
+      mealId: meal.meal_id,
+      slot: meal.slot,
+    });
+  };
+
+  const rerollSuggestedMeal = async () => {
+    if (!selectedSuggestedMeal || rerollingSuggestedMeal) return;
+    setRerollingSuggestedMeal(true);
+    try {
+      const result = await rerollClientNutritionMeal(accessToken, {
+        day: selectedSuggestedMeal.day,
+        meal_id: selectedSuggestedMeal.mealId,
+        slot: selectedSuggestedMeal.slot,
+      });
+      if (result.meal_plan) {
+        setData((current) =>
+          current ? { ...current, meal_plan: result.meal_plan ?? current.meal_plan } : current,
+        );
+      } else {
+        await load(viewDate);
+      }
+      lightTap();
+    } catch (e) {
+      Alert.alert(
+        "Could not reroll meal",
+        e instanceof Error ? e.message : "Try again in a moment.",
+      );
+    } finally {
+      setRerollingSuggestedMeal(false);
+    }
+  };
   // Leave room for the bottom FAB so meal rows aren't covered.
   const scrollBottomPad = fabBottom + FAB_SIZE + 24;
 
@@ -742,13 +799,13 @@ export function HubNutritionScreen({
             <View style={s.suggestedHeader}>
               <Text style={s.sectionTitle}>Suggested</Text>
             </View>
-            {todayPlanMeals.map((meal) => (
+            {todayPlanMeals.map((meal, index) => (
               <Pressable
-                accessibilityLabel={`Log ${meal.recipe?.name ?? meal.slot}`}
+                accessibilityLabel={`View ${meal.recipe?.name ?? meal.slot} recipe`}
                 accessibilityRole="button"
                 key={meal.meal_id}
-                onPress={() => openConfirm(buildMealFromPlanSlot(meal))}
-                style={s.mealCard}
+                onPress={() => openSuggestedMeal(meal, index)}
+                style={({ pressed }) => [s.mealCard, pressed ? s.mealCardPressed : null]}
               >
                 <View style={s.mealHead}>
                   <Text style={s.mealSlot}>{SLOT_LABELS[meal.slot] ?? titleCase(meal.slot)}</Text>
@@ -757,7 +814,10 @@ export function HubNutritionScreen({
                   ) : null}
                 </View>
                 <Text style={s.mealName}>{meal.recipe?.name ?? "—"}</Text>
-                <Text style={s.mealLogHint}>Tap to log</Text>
+                <View style={s.mealViewRow}>
+                  <Text style={s.mealLogHint}>View recipe & macros</Text>
+                  <Ionicons color={c.primary} name="chevron-forward" size={14} />
+                </View>
               </Pressable>
             ))}
           </View>
@@ -811,6 +871,23 @@ export function HubNutritionScreen({
           targets={displayTargets}
           themeMode={themeMode}
           visible
+        />
+      ) : null}
+
+      {selectedSuggestedMealValue ? (
+        <NutritionMealDetailsSheet
+          dayLabel={formatViewDateLabel(viewDate, today)}
+          meal={selectedSuggestedMealValue}
+          onClose={() => {
+            if (!rerollingSuggestedMeal) setSelectedSuggestedMeal(null);
+          }}
+          onLog={() => {
+            setSelectedSuggestedMeal(null);
+            openConfirm(buildMealFromPlanSlot(selectedSuggestedMealValue));
+          }}
+          onReroll={() => void rerollSuggestedMeal()}
+          rerolling={rerollingSuggestedMeal}
+          themeMode={themeMode}
         />
       ) : null}
 
@@ -1477,9 +1554,11 @@ const createStyles = (mode: ThemeMode) => {
       justifyContent: "center",
     },
     mealCard: { borderRadius: 12, padding: 11, gap: 3, backgroundColor: c.surfaceMuted },
+    mealCardPressed: { opacity: 0.78, transform: [{ scale: 0.995 }] },
     mealHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
     mealSlot: { fontFamily: F.bold, fontSize: 10, letterSpacing: 0.8, textTransform: "uppercase", color: c.primary },
     mealCals: { fontFamily: F.bold, fontSize: 12, color: c.textMuted },
     mealName: { fontFamily: F.bold, fontSize: 15, color: c.textPrimary },
+    mealViewRow: { flexDirection: "row", alignItems: "center", gap: 1, marginTop: 2 },
   });
 };

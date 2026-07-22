@@ -156,6 +156,37 @@ class NutritionClientApiTests(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(sync.call_args.kwargs["on_date"], "2026-07-09")
 
+    def test_reroll_suggested_meal(self):
+        replacement = {
+            "meal_id": "mon-lunch-2",
+            "slot": "lunch",
+            "recipe": {
+                "name": "Chicken Burrito Bowl",
+                "ingredients": [{"item": "chicken breast", "amount": 6, "unit": "oz"}],
+                "instructions": ["Cook the chicken.", "Assemble the bowl."],
+                "servings": 1,
+            },
+            "nutrition": {"calories": 640, "protein_g": 52, "carbs_g": 68, "fat_g": 18},
+        }
+        meal_plan = {"days": [{"day": "mon", "meals": [replacement]}]}
+        with self._link(), patch(
+            "app.routers.coaching_client.coaching_nutrition_service.reroll_client_meal",
+            return_value={"status": "completed", "meal": replacement, "meal_plan": meal_plan},
+        ) as reroll:
+            resp = self.client.post(
+                "/coaching/client/nutrition/reroll-meal",
+                json={"day": "mon", "meal_id": "mon-lunch-1", "slot": "lunch"},
+            )
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["meal"]["recipe"]["name"], "Chicken Burrito Bowl")
+        reroll.assert_called_once_with(
+            "client-1",
+            day="mon",
+            meal_id="mon-lunch-1",
+            slot="lunch",
+        )
+
     def test_saved_meals_crud(self):
         with self._link(), patch(
             "app.routers.coaching_client.coaching_nutrition_service.list_saved_meals",

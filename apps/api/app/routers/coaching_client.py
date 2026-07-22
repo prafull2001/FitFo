@@ -257,6 +257,12 @@ class NutritionAiRequest(BaseModel):
     mode: str = Field(default="ask", max_length=20)
 
 
+class NutritionMealRerollRequest(BaseModel):
+    day: str = Field(..., min_length=3, max_length=3)
+    meal_id: Optional[str] = Field(default=None, max_length=240)
+    slot: Optional[str] = Field(default=None, max_length=40)
+
+
 @router.get("/me")
 def client_me(profile_id: str = Depends(require_profile_id)) -> Dict[str, Any]:
     try:
@@ -1148,6 +1154,39 @@ def generate_nutrition_meal_plan(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not generate meal plan: {exc}") from exc
+
+
+@router.post("/nutrition/reroll-meal")
+def reroll_nutrition_meal(
+    body: NutritionMealRerollRequest,
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, Any]:
+    """Replace one suggested recipe for the signed-in member."""
+    try:
+        client = _require_linked_client(profile_id)
+        result = coaching_nutrition_service.reroll_client_meal(
+            str(client["id"]),
+            day=body.day,
+            meal_id=body.meal_id,
+            slot=body.slot,
+        )
+        return {
+            "status": result.get("status"),
+            "meal": result.get("meal"),
+            "meal_plan": result.get("meal_plan"),
+        }
+    except HTTPException:
+        raise
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not reroll meal: {exc}") from exc
 
 
 def _await_and_store_meal_plan(client_id: str, job_id: str) -> None:

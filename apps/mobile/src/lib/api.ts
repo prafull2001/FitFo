@@ -93,6 +93,8 @@ import type {
   NutritionFoodItem,
   NutritionFoodDetails,
   NutritionAiParseResult,
+  NutritionMealPlan,
+  NutritionMealPlanMeal,
   NutritionSavedMeal,
   NutritionTargets,
   ChallengeRecord,
@@ -2492,6 +2494,25 @@ export async function generateClientMealPlan(
       accessToken,
     },
   );
+}
+
+export async function rerollClientNutritionMeal(
+  accessToken: string,
+  body: { day: string; meal_id?: string; slot?: string },
+): Promise<{
+  status: string;
+  meal?: NutritionMealPlanMeal;
+  meal_plan?: NutritionMealPlan;
+}> {
+  return request<{
+    status: string;
+    meal?: NutritionMealPlanMeal;
+    meal_plan?: NutritionMealPlan;
+  }>("/coaching/client/nutrition/reroll-meal", {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify(body),
+  });
 }
 
 export interface NutritionTargetsInput {

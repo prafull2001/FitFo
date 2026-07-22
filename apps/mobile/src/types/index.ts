@@ -416,7 +416,7 @@ export interface NutritionSavedMeal {
 export interface NutritionMealRecipe {
   name?: string;
   ingredients?: { item: string; amount: number; unit: string }[];
-  instructions?: string[];
+  instructions?: string | string[] | null;
   servings?: number;
 }
 
@@ -440,6 +440,7 @@ export interface NutritionMealPlanDay {
 
 export interface NutritionMealPlan {
   generated_at?: string;
+  source?: string;
   days: NutritionMealPlanDay[];
 }
 
