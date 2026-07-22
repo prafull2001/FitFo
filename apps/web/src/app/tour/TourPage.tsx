@@ -63,7 +63,7 @@ const PRICING_INCLUDES = [
   `Your programming written for you privately by ${COACHES}`,
   "Your nutrition written for you, and rewritten as your results move",
   "Time set aside for you every week",
-  "The coaching calls",
+  "The group coaching calls",
 ] as const;
 
 /** The Community. Specific and numerous on purpose: this is a full product. */
@@ -98,14 +98,14 @@ const COMPARISON = [
   {
     row: "Calls",
     app: "Not included",
-    coaching: "The live coaching calls",
+    coaching: "The group coaching calls",
   },
 ] as const;
 
 const FAQS = [
   {
     q: "Which one should I be on?",
-    a: "The Community keeps your plan moving with your week. VIP Community puts two coaches on your goal: your nutrition written for you, time set aside for you every week, and the calls. If you want the plan to keep up, take The Community. If you want to be coached to your goal, take VIP.",
+    a: "The Community keeps your plan moving with your week. VIP Community puts two coaches on your goal: your nutrition written for you, time set aside for you every week, and the group coaching calls. If you want the plan to keep up, take The Community. If you want to be coached to your goal, take VIP.",
   },
   {
     q: "Who writes my program?",
