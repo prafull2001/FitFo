@@ -1,4 +1,4 @@
--- Developer recruiting intake from fitfo.app/Developer-Application.
+-- Developer recruiting intake from fitfo.app/developer-application.
 -- Resumes are private and are only exposed to authenticated admins by a
 -- short-lived signed URL.
 

@@ -254,7 +254,7 @@ export default function DeveloperApplicationsPage() {
         actions={
           <div className="flex gap-2">
             <Link
-              href="/Developer-Application"
+              href="/developer-application"
               target="_blank"
               className="rounded-lg border border-border px-3 py-2 text-sm text-text-secondary transition hover:text-text-primary"
             >

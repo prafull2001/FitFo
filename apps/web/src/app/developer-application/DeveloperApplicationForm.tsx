@@ -23,6 +23,7 @@ import {
 
 import { SiteFullLogo } from "@/components/site/SiteFullLogo";
 
+// Keep the public deadline aligned with the API's server-side enforcement.
 const API_BASE = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(
   /\/$/,
   "",
