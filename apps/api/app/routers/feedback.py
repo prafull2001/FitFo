@@ -562,7 +562,7 @@ async def submit_coach_partner_application(
     return {"ok": True, "id": row.get("id")}
 
 
-_DEVELOPER_APPLICATION_DEFAULT_DEADLINE = "2026-07-23T23:59:00-04:00"
+_DEVELOPER_APPLICATION_DEFAULT_DEADLINE = "2026-07-24T23:59:00-04:00"
 _DEVELOPER_APPLICATION_BUCKET = (
     os.environ.get("SUPABASE_DEVELOPER_APPLICATIONS_BUCKET")
     or "developer-applications"
@@ -755,7 +755,7 @@ async def submit_developer_application(
     if datetime.now(timezone.utc) > _developer_application_deadline():
         raise HTTPException(
             status_code=410,
-            detail="Developer applications closed Thursday at 11:59 PM Eastern.",
+            detail="Developer applications closed Friday at 11:59 PM Eastern.",
         )
 
     clean_name = full_name.strip()

@@ -32,7 +32,7 @@ const API_BASE = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").re
 );
 const DEADLINE = new Date(
   process.env.NEXT_PUBLIC_DEVELOPER_APPLICATION_DEADLINE ||
-    "2026-07-23T23:59:00-04:00",
+    "2026-07-24T23:59:00-04:00",
 );
 const MAX_RESUME_BYTES = 10 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 1024 * 1024 * 1024;
@@ -397,6 +397,28 @@ export function DeveloperApplicationForm() {
               work and energy match what we&apos;re building, we&apos;ll reach out by email.
             </p>
           </div>
+
+          <div
+            role="note"
+            className="relative mt-8 max-w-lg rounded-2xl border border-[#ff6a2c]/25 bg-[#1a100d] px-5 py-5 shadow-[0_18px_50px_rgba(0,0,0,0.3)]"
+          >
+            <span
+              aria-hidden
+              className="absolute right-[-9px] top-1/2 h-4 w-4 -translate-y-1/2 rotate-45 border-r border-t border-[#ff6a2c]/25 bg-[#1a100d]"
+            />
+            <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.18em] text-[#ff7c42]">
+              <Video size={14} /> For your intro video
+            </div>
+            <p className="mt-3 text-sm font-bold leading-6 text-white/76">
+              Don&apos;t stress it. Act like yourself. Be funny if that&apos;s you. We just
+              want to understand what kind of person you are and how you interact with
+              people.
+            </p>
+            <p className="mt-3 text-xs leading-5 text-white/42">
+              In one minute, tell us about yourself, your experience, and why you want
+              to join FitFo.
+            </p>
+          </div>
         </aside>
 
         <section className="rounded-[28px] border border-white/[0.09] bg-[#101010]/90 p-5 shadow-2xl shadow-black/50 backdrop-blur-xl sm:p-8 lg:p-10">
@@ -676,12 +698,6 @@ export function DeveloperApplicationForm() {
                         disabled={Boolean(pendingVideoUpload)}
                       />
                     </div>
-                    <div className="mt-3 rounded-xl border border-[#ff6a2c]/15 bg-[#ff5a14]/[0.055] px-4 py-3 text-xs leading-5 text-white/53">
-                      Talk about <strong className="text-white/80">yourself</strong>, your{" "}
-                      <strong className="text-white/80">experience</strong>, and{" "}
-                      <strong className="text-white/80">why you want to join FitFo</strong>.
-                      If you use a link, keep it accessible to anyone with the link.
-                    </div>
                   </Field>
                 </div>
               </FormSection>
@@ -712,7 +728,7 @@ export function DeveloperApplicationForm() {
 
               <div className="flex flex-col gap-4 border-t border-white/[0.07] pt-7 sm:flex-row sm:items-center sm:justify-between">
                 <p className="text-xs leading-5 text-white/32">
-                  Submit by Thursday at 11:59 PM Eastern.
+                  Submit by Friday at 11:59 PM Eastern.
                   <br />We&apos;ll contact selected applicants by email.
                 </p>
                 <button
