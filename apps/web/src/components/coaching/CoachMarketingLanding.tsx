@@ -169,6 +169,41 @@ function highlightPhrase(text: string, phrase: string): ReactNode {
   );
 }
 
+/** Duo names stay one unit so both headline lines are always 4 words. */
+function heroNameUnit(name: string): string {
+  return name.trim().replace(/\s+&\s+/g, "\u00a0&\u00a0");
+}
+
+/** Split copy into two lines with the same word count (ceil/floor halves). */
+function splitEvenWordLines(text: string): [string, string] {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  if (words.length <= 1) return [text.trim(), ""];
+  const mid = Math.ceil(words.length / 2);
+  return [words.slice(0, mid).join(" "), words.slice(mid).join(" ")];
+}
+
+function BalancedHeroHeadline({
+  name,
+  priceLabel,
+  priceTail,
+}: {
+  name: string;
+  priceLabel: string;
+  /** Completes a 4-word second line after "from {price}" — e.g. "a month". */
+  priceTail: string;
+}) {
+  return (
+    <>
+      <span className="block">{heroNameUnit(name)} on your plan</span>
+      <span className="block">
+        from{" "}
+        <em className="not-italic font-medium text-[#ff6a2c]">{priceLabel}</em>
+        {` ${priceTail}`}
+      </span>
+    </>
+  );
+}
+
 function useInView<T extends HTMLElement = HTMLElement>() {
   const ref = useRef<T>(null);
   const [inView, setInView] = useState(false);
@@ -670,22 +705,40 @@ export function CoachMarketingLanding({
               </span>
             ) : null}
             <h1
-              className="text-[clamp(1.55rem,3.6vw,2.35rem)] font-bold leading-[1.12] tracking-[-0.03em]"
+              className="max-w-[22em] text-[clamp(1.55rem,3.6vw,2.35rem)] font-bold leading-[1.18] tracking-[-0.03em]"
               style={{ fontFamily: DISPLAY_FONT }}
             >
               {customHeadline ? (
-                highlightPhrase(
-                  customHeadline,
-                  multiTier ? `starting from ${fromPriceLabel}` : heroPricePhrase,
-                )
+                (() => {
+                  const [line1, line2] = splitEvenWordLines(customHeadline);
+                  const priceNeedle = multiTier
+                    ? `starting from ${fromPriceLabel}`
+                    : heroPricePhrase;
+                  return (
+                    <>
+                      <span className="block">{line1}</span>
+                      {line2 ? (
+                        <span className="block">
+                          {highlightPhrase(line2, priceNeedle)}
+                        </span>
+                      ) : null}
+                    </>
+                  );
+                })()
               ) : (
-                <>
-                  {coachFirstName} on your plan,{" "}
-                  <em className="not-italic font-medium text-[#ff6a2c]">
-                    {multiTier ? `from ${fromPriceLabel}` : heroPricePhrase}
-                  </em>
-                  .
-                </>
+                <BalancedHeroHeadline
+                  name={coachFirstName}
+                  priceLabel={
+                    multiTier
+                      ? fromPriceLabel
+                      : isIntroWeek
+                        ? todayLabel
+                        : ctaPriceLabel
+                  }
+                  priceTail={
+                    isIntroWeek ? "this week" : multiTier ? "a month" : "to start"
+                  }
+                />
               )}
             </h1>
             {heroLine ? (
