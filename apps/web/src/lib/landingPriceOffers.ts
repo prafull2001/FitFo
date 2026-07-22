@@ -13,6 +13,8 @@ export type LandingPriceOffer = {
   duration_weeks?: number | null;
   /** Free-text duration from catalog description / draft, e.g. "8 weeks". */
   duration_label?: string | null;
+  /** Regular value shown crossed out when this package is discounted. */
+  compare_at_cents?: number | null;
 };
 
 export function isBundleOffer(offer: LandingPriceOffer | null | undefined): boolean {
@@ -53,7 +55,7 @@ export function offerPriceSuffix(
   const interval = String(offer?.billing_interval || "month").toLowerCase();
   const count = offerIntervalCount(offer);
   if (interval === "year") return "/yr";
-  if (count > 1) return ` every ${count} mo`;
+  if (count > 1) return ` every ${count} months`;
   return "/mo";
 }
 
