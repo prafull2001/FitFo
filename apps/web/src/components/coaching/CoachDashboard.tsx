@@ -873,6 +873,24 @@ export function CoachDashboard() {
     [overview?.clients],
   );
 
+  // Same rule as CheckInsPanel: linked FitFo profiles only (not waitlist codes).
+  const missingDailyLogs = useMemo(() => {
+    const stats = overview?.stats;
+    if (typeof stats?.missing_checkins_today === "number") {
+      return Math.max(0, stats.missing_checkins_today);
+    }
+    const roster = overview?.clients ?? [];
+    const hasMore = overview?.clients_pagination?.has_more ?? false;
+    if (!hasMore) {
+      return roster.filter(
+        (c) =>
+          Boolean(String(c.profile_id || "").trim()) &&
+          !(c.daily_log_today || c.checked_in_today),
+      ).length;
+    }
+    return Math.max(0, (stats?.active_clients ?? 0) - (stats?.checked_in_today ?? 0));
+  }, [overview?.stats, overview?.clients, overview?.clients_pagination?.has_more]);
+
   // ── Email + password gate ──────────────────────────────────────────────
   if (authPhase === "checking") {
     return (
@@ -965,11 +983,6 @@ export function CoachDashboard() {
   const stats = overview?.stats;
   // Match the Plans "Needs review" queue — not missing nutrition plans.
   const plansNeedingReview = stats?.pending_programs ?? 0;
-
-  const missingDailyLogs = Math.max(
-    0,
-    (stats?.active_clients ?? 0) - (stats?.checked_in_today ?? 0),
-  );
 
   const navSections = buildNavSections({
     unreadMessages: stats?.unread_messages ?? 0,
@@ -1249,6 +1262,9 @@ export function CoachDashboard() {
                         checked_in_today: wasLogged
                           ? prev.stats.checked_in_today
                           : (prev.stats.checked_in_today ?? 0) + 1,
+                        missing_checkins_today: wasLogged
+                          ? prev.stats.missing_checkins_today
+                          : Math.max(0, (prev.stats.missing_checkins_today ?? 0) - 1),
                       }
                     : prev.stats,
                 };

@@ -50,14 +50,14 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { handle } = await params;
   const store = await load(handle);
-  const webinar = store?.webinar;
-  if (!store || !webinar?.enabled) {
+  if (!store) {
     return { title: "Not found", robots: { index: false } };
   }
+  const webinar = store.webinar;
 
-  const title = resolveLiveLandingTitle(webinar.title, store.brand_name);
+  const title = resolveLiveLandingTitle(webinar?.title, store.brand_name);
   const description = resolveLiveLandingDescription(
-    webinar.description,
+    webinar?.description,
     store.public_profile.one_line_promise,
     store.brand_name,
   );
@@ -82,16 +82,16 @@ export default async function CreatorWebinarPage({
 }) {
   const { handle } = await params;
   const store = await load(handle);
-  const webinar = store?.webinar;
-  if (!store || !webinar?.enabled) notFound();
+  if (!store) notFound();
+  const webinar = store.webinar;
 
   const profile = store.public_profile;
   const heroName =
     (profile.display_name || store.brand_name || store.name || handle).trim() ||
     handle;
-  const title = resolveLiveLandingTitle(webinar.title, heroName);
-  const description = (webinar.description || "").trim()
-    ? resolveLiveLandingDescription(webinar.description, null, heroName)
+  const title = resolveLiveLandingTitle(webinar?.title, heroName);
+  const description = (webinar?.description || "").trim()
+    ? resolveLiveLandingDescription(webinar?.description, null, heroName)
     : null;
   const specialties = (profile.training_specialties || []).filter(Boolean);
   const certifications = (profile.certifications || []).filter(Boolean);
@@ -120,9 +120,9 @@ export default async function CreatorWebinarPage({
       coachingDuo={coachingDuo}
       title={title}
       description={description}
-      startsAt={webinar.starts_at}
-      location={webinar.location}
-      ctaLabel={webinar.cta_label}
+      startsAt={webinar?.starts_at}
+      location={webinar?.location}
+      ctaLabel={webinar?.cta_label}
     />
   );
 }

@@ -1216,6 +1216,12 @@ async def upload_my_vsl(
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
+        msg = str(exc)
+        if "invalid_mime_type" in msg or "mime type" in msg.lower():
+            raise HTTPException(
+                status_code=400,
+                detail="Could not upload that video format. Export as MP4 and try again.",
+            ) from exc
         raise HTTPException(status_code=400, detail=f"Could not upload video: {exc}") from exc
 
 

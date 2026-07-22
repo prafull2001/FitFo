@@ -151,7 +151,7 @@ export default async function CoachStorefrontPage({
   // Live + presale both use the quiz → name/phone/email → checkout funnel
   // (PresaleLanding cardReserve). Direct "Get coaching" storefront is retired
   // so every paid signup captures lead answers the same way.
-  const liveRsvpEnabled = Boolean(store.webinar?.enabled);
+  const liveRsvpEnabled = true;
   const reserveReady =
     store.checkout_enabled && coachingPriceCents > 0;
   if (reserveReady) {

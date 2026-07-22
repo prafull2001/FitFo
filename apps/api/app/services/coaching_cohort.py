@@ -1443,6 +1443,7 @@ def _get_leads_only_overview(coach: Dict[str, Any]) -> Dict[str, Any]:
             "at_risk": 0,
             "hit_yesterday": 0,
             "checked_in_today": 0,
+            "missing_checkins_today": 0,
             "unread_messages": 0,
             "leads": {"total": lead_total},
             "pending_programs": 0,
@@ -1889,9 +1890,14 @@ def get_cohort_overview(
 
     active_count = sum(1 for c in all_clients if c.get("status") == "active")
     hit_yesterday_count = sum(1 for c in all_clients if hit_yesterday_by.get(c["id"]))
+    # Match Check-ins panel: only linked FitFo profiles can submit a daily log.
+    checkin_eligible = [
+        c for c in all_clients if str(c.get("profile_id") or "").strip()
+    ]
     checked_in_today_count = sum(
-        1 for c in all_clients if checked_in_today_by.get(c["id"])
+        1 for c in checkin_eligible if checked_in_today_by.get(c["id"])
     )
+    missing_checkins_today = len(checkin_eligible) - checked_in_today_count
     at_risk_count = len(inactive_all)
 
     if paginated:
@@ -2052,6 +2058,7 @@ def get_cohort_overview(
             "at_risk": at_risk_count,
             "hit_yesterday": hit_yesterday_count,
             "checked_in_today": checked_in_today_count,
+            "missing_checkins_today": missing_checkins_today,
             "unread_messages": unread_messages,
             "leads": {"total": lead_total},
             "pending_programs": plan_review_count,

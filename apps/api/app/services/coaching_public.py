@@ -487,7 +487,8 @@ def _webinar_public_payload(coach: Mapping[str, Any]) -> Dict[str, Any]:
     if not starts_at:
         starts_at = _next_announced_call_starts_at(str(coach.get("id") or ""))
     return {
-        "enabled": bool(coach.get("webinar_enabled")),
+        # Always live: every coach with a handle gets fitfo.app/<handle>/webinar.
+        "enabled": True,
         "title": coach.get("webinar_title"),
         "description": coach.get("webinar_description"),
         "starts_at": starts_at,

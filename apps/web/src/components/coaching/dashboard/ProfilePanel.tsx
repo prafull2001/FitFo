@@ -14,6 +14,7 @@ import {
   CalendarDays,
   Camera,
   Check,
+  ChevronDown,
   Copy,
   ExternalLink,
   Landmark,
@@ -93,6 +94,30 @@ function prettyHost(): string {
 
 function formatMoney(cents: number): string {
   return `$${Math.round(cents / 100).toLocaleString()}`;
+}
+
+/** Collapsed by default so the landing editor stays short. */
+function LandingMore({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <details className="group rounded-xl border border-white/[0.08] bg-white/[0.02]">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3.5 py-3 text-[13px] font-medium text-text-primary [&::-webkit-details-marker]:hidden">
+        {label}
+        <ChevronDown
+          size={16}
+          className="shrink-0 text-text-muted transition group-open:rotate-180"
+        />
+      </summary>
+      <div className="flex flex-col gap-4 border-t border-white/[0.06] px-3.5 py-4">
+        {children}
+      </div>
+    </details>
+  );
 }
 
 type ProfileCoach = {
@@ -1456,13 +1481,8 @@ export function OnboardingSummary({
   return (
     <section className={variant === "pricing" ? undefined : "space-y-1"}>
       {showPage ? (
-        <div className="mb-4 flex items-center justify-between gap-3">
-          <div>
-            <h2 className="text-sm font-semibold text-text-primary">Landing page</h2>
-            <p className="mt-0.5 text-[12.5px] text-text-muted">
-              Start with your sales video. It shows in the preview the moment it uploads.
-            </p>
-          </div>
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <h2 className="text-sm font-semibold text-text-primary">Landing page</h2>
           {cleanHandle && variant !== "full" ? (
             <a
               href={`/${cleanHandle}`}
@@ -1506,7 +1526,7 @@ export function OnboardingSummary({
         ) : null}
 
         {showPricing ? (
-          <Field label="Plans & bundles" hint="Shown on your sales page">
+          <Field label="Plans & bundles">
             <div className="space-y-3">
               {tiers.map((tier, index) => {
                 const priceSuffix =
@@ -1684,264 +1704,256 @@ export function OnboardingSummary({
 
         {showPage ? (
           <>
-        <Field
-          label="Hero headline"
-          hint="Full H1. Example: {firstName} on your plan, {pricePhrase}."
-        >
-          <textarea
-            value={headline}
-            onChange={(e) => setHeadline(e.target.value)}
-            rows={2}
-            placeholder="{firstName} on your plan, {pricePhrase}."
-            className={inputCls}
-          />
-        </Field>
-
-        <Field label="Hero subcopy" hint="Under the headline">
-          <input
-            value={subcopy}
-            onChange={(e) => {
-              setSubcopy(e.target.value);
-              setPromise(e.target.value);
-            }}
-            placeholder="I'm going to get you aesthetic."
-            maxLength={160}
-            className={inputCls}
-          />
-        </Field>
-
-        <Field label="CTA label" hint='Shown as "{label} · {price}"'>
-          <input
-            value={ctaLabel}
-            onChange={(e) => setCtaLabel(e.target.value)}
-            placeholder="Join now"
-            className={inputCls}
-          />
-        </Field>
-
-        <Field label="Then line" hint="Under the CTA button">
-          <input
-            value={thenLine}
-            onChange={(e) => setThenLine(e.target.value)}
-            placeholder="Then {fullMonthly}/mo. Cancel anytime."
-            className={inputCls}
-          />
-        </Field>
-
-        <Field label="Who it's for">
-          <input
-            value={idealClient}
-            onChange={(e) => setIdealClient(e.target.value)}
-            placeholder="Intermediate lifters who want to add size."
-            className={inputCls}
-          />
-        </Field>
-
-        <Field label="Proof" hint="One credibility line">
-          <input
-            value={proofLine}
-            onChange={(e) => setProofLine(e.target.value)}
-            placeholder="Helped 50+ lifters add 20lbs to their bench."
-            className={inputCls}
-          />
-        </Field>
-
-        <Field label="Best for" hint="Who thrives with you">
-          <TagInput
-            items={bestFor}
-            onChange={setBestFor}
-            placeholder="Intermediate lifters"
-          />
-        </Field>
-
-        <Field label="Specialties">
-          <TagInput
-            items={specialties}
-            onChange={setSpecialties}
-            placeholder="Hypertrophy"
-          />
-        </Field>
-
-        <Field label="Experience" hint="Shown as badges">
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-            <label className="text-[12px] text-text-muted">
-              Years coaching
-              <input
-                value={yearsCoaching}
-                onChange={(e) => setYearsCoaching(e.target.value.replace(/[^0-9]/g, ""))}
-                inputMode="numeric"
-                placeholder="2"
-                className={`${inputCls} mt-1`}
-              />
-            </label>
-            <label className="text-[12px] text-text-muted">
-              Years training
-              <input
-                value={yearsTraining}
-                onChange={(e) => setYearsTraining(e.target.value.replace(/[^0-9]/g, ""))}
-                inputMode="numeric"
-                placeholder="10"
-                className={`${inputCls} mt-1`}
-              />
-            </label>
-            <label className="text-[12px] text-text-muted">
-              Clients helped
-              <input
-                value={clientsHelped}
-                onChange={(e) => setClientsHelped(e.target.value.replace(/[^0-9]/g, ""))}
-                inputMode="numeric"
-                placeholder="25"
-                className={`${inputCls} mt-1`}
-              />
-            </label>
-          </div>
-        </Field>
-
-        <Field label="Certifications">
-          <TagInput
-            items={certifications}
-            onChange={setCertifications}
-            placeholder="NASM CPT"
-          />
-        </Field>
-
-        <Field label="Links">
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <input
-              value={instagram}
-              onChange={(e) => setInstagram(e.target.value)}
-              placeholder="Instagram URL"
-              className={inputCls}
-            />
-            <input
-              value={tiktok}
-              onChange={(e) => setTiktok(e.target.value)}
-              placeholder="TikTok URL"
-              className={inputCls}
-            />
-            <input
-              value={youtube}
-              onChange={(e) => setYoutube(e.target.value)}
-              placeholder="YouTube URL"
-              className={inputCls}
-            />
-            <input
-              value={website}
-              onChange={(e) => setWebsite(e.target.value)}
-              placeholder="Website URL"
-              className={inputCls}
-            />
-          </div>
-        </Field>
-
-        <div className="border-t border-border-soft pt-4">
-          <p className="mb-3 text-[12px] font-semibold uppercase tracking-wide text-text-muted">
-            Page sections
-          </p>
-          <div className="flex flex-col gap-5">
-            <Field label="Week section heading">
-              <input
-                value={weekHeading}
-                onChange={(e) => setWeekHeading(e.target.value)}
-                placeholder="You train. The plan keeps up. {firstName} stays on it."
-                className={inputCls}
-              />
-            </Field>
-            <Field
-              label="Week cards"
-              hint="One per line: Day | Title | Body"
-            >
+            <Field label="Headline">
               <textarea
-                value={weekLines}
-                onChange={(e) => setWeekLines(e.target.value)}
-                rows={5}
-                placeholder={"Day 1 | Start in minutes | Pay, open FitFo…"}
+                value={headline}
+                onChange={(e) => setHeadline(e.target.value)}
+                rows={2}
+                placeholder="{firstName} on your plan, {pricePhrase}."
                 className={inputCls}
               />
             </Field>
-            <Field label="Features heading">
+
+            <Field label="Subcopy">
               <input
-                value={featuresHeading}
-                onChange={(e) => setFeaturesHeading(e.target.value)}
-                placeholder="Plain answers, feature by feature."
+                value={subcopy}
+                onChange={(e) => {
+                  setSubcopy(e.target.value);
+                  setPromise(e.target.value);
+                }}
+                placeholder="I'm going to get you aesthetic."
+                maxLength={160}
                 className={inputCls}
               />
             </Field>
-            <Field label="Feature cards" hint="One per line: Title | Body">
-              <textarea
-                value={featureLines}
-                onChange={(e) => setFeatureLines(e.target.value)}
-                rows={5}
-                placeholder={"Onboarding | {firstName} reviews your schedule…"}
-                className={inputCls}
-              />
-            </Field>
-            <Field label="On-record heading">
-              <input
-                value={recordHeading}
-                onChange={(e) => setRecordHeading(e.target.value)}
-                placeholder="{firstName} actually sees your week."
-                className={inputCls}
-              />
-            </Field>
-            <Field label="On-record bullets" hint="One per line">
-              <textarea
-                value={recordBullets}
-                onChange={(e) => setRecordBullets(e.target.value)}
-                rows={3}
-                placeholder={"{firstName} reads your intake and approves your plan."}
-                className={inputCls}
-              />
-            </Field>
-            <Field label="Pricing heading">
-              <input
-                value={pricingHeading}
-                onChange={(e) => setPricingHeading(e.target.value)}
-                placeholder="Everything included. One price."
-                className={inputCls}
-              />
-            </Field>
-            <Field label="Pricing includes">
-              <TagInput
-                items={pricingIncludes}
-                onChange={setPricingIncludes}
-                placeholder={`Plan approved by your coach`}
-              />
-            </Field>
-            <Field label="Join title">
-              <input
-                value={joinTitle}
-                onChange={(e) => setJoinTitle(e.target.value)}
-                placeholder="Join {firstName}."
-                className={inputCls}
-              />
-            </Field>
-            <Field label="Join blurb">
-              <input
-                value={joinBlurb}
-                onChange={(e) => setJoinBlurb(e.target.value)}
-                placeholder="Pay today. Get your code. Start in FitFo."
-                className={inputCls}
-              />
-            </Field>
-            <Field label="Testimonials" hint="One quote per tag">
-              <TagInput
-                items={testimonials}
-                onChange={setTestimonials}
-                placeholder="Best coaching I've had"
-              />
-            </Field>
-            <Field label="FAQ" hint="One per line: Question | Answer">
-              <textarea
-                value={faqLines}
-                onChange={(e) => setFaqLines(e.target.value)}
-                rows={5}
-                placeholder={"Who builds my plan? | {firstName}."}
-                className={inputCls}
-              />
-            </Field>
-          </div>
-        </div>
+
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+              <Field label="Button">
+                <input
+                  value={ctaLabel}
+                  onChange={(e) => setCtaLabel(e.target.value)}
+                  placeholder="Join now"
+                  className={inputCls}
+                />
+              </Field>
+              <Field label="Under button">
+                <input
+                  value={thenLine}
+                  onChange={(e) => setThenLine(e.target.value)}
+                  placeholder="Then {fullMonthly}/mo. Cancel anytime."
+                  className={inputCls}
+                />
+              </Field>
+            </div>
+
+            <LandingMore label="About you">
+              <Field label="Who it's for">
+                <input
+                  value={idealClient}
+                  onChange={(e) => setIdealClient(e.target.value)}
+                  placeholder="Intermediate lifters who want to add size."
+                  className={inputCls}
+                />
+              </Field>
+              <Field label="Proof">
+                <input
+                  value={proofLine}
+                  onChange={(e) => setProofLine(e.target.value)}
+                  placeholder="Helped 50+ lifters add 20lbs to their bench."
+                  className={inputCls}
+                />
+              </Field>
+              <Field label="Best for">
+                <TagInput
+                  items={bestFor}
+                  onChange={setBestFor}
+                  placeholder="Intermediate lifters"
+                />
+              </Field>
+              <Field label="Specialties">
+                <TagInput
+                  items={specialties}
+                  onChange={setSpecialties}
+                  placeholder="Hypertrophy"
+                />
+              </Field>
+              <Field label="Experience">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <label className="text-[12px] text-text-muted">
+                    Years coaching
+                    <input
+                      value={yearsCoaching}
+                      onChange={(e) =>
+                        setYearsCoaching(e.target.value.replace(/[^0-9]/g, ""))
+                      }
+                      inputMode="numeric"
+                      placeholder="2"
+                      className={`${inputCls} mt-1`}
+                    />
+                  </label>
+                  <label className="text-[12px] text-text-muted">
+                    Years training
+                    <input
+                      value={yearsTraining}
+                      onChange={(e) =>
+                        setYearsTraining(e.target.value.replace(/[^0-9]/g, ""))
+                      }
+                      inputMode="numeric"
+                      placeholder="10"
+                      className={`${inputCls} mt-1`}
+                    />
+                  </label>
+                  <label className="text-[12px] text-text-muted">
+                    Clients helped
+                    <input
+                      value={clientsHelped}
+                      onChange={(e) =>
+                        setClientsHelped(e.target.value.replace(/[^0-9]/g, ""))
+                      }
+                      inputMode="numeric"
+                      placeholder="25"
+                      className={`${inputCls} mt-1`}
+                    />
+                  </label>
+                </div>
+              </Field>
+              <Field label="Certifications">
+                <TagInput
+                  items={certifications}
+                  onChange={setCertifications}
+                  placeholder="NASM CPT"
+                />
+              </Field>
+              <Field label="Links">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <input
+                    value={instagram}
+                    onChange={(e) => setInstagram(e.target.value)}
+                    placeholder="Instagram"
+                    className={inputCls}
+                  />
+                  <input
+                    value={tiktok}
+                    onChange={(e) => setTiktok(e.target.value)}
+                    placeholder="TikTok"
+                    className={inputCls}
+                  />
+                  <input
+                    value={youtube}
+                    onChange={(e) => setYoutube(e.target.value)}
+                    placeholder="YouTube"
+                    className={inputCls}
+                  />
+                  <input
+                    value={website}
+                    onChange={(e) => setWebsite(e.target.value)}
+                    placeholder="Website"
+                    className={inputCls}
+                  />
+                </div>
+              </Field>
+            </LandingMore>
+
+            <LandingMore label="Rest of the page">
+              <Field label="Week heading">
+                <input
+                  value={weekHeading}
+                  onChange={(e) => setWeekHeading(e.target.value)}
+                  placeholder="You train. The plan keeps up."
+                  className={inputCls}
+                />
+              </Field>
+              <Field label="Week cards">
+                <textarea
+                  value={weekLines}
+                  onChange={(e) => setWeekLines(e.target.value)}
+                  rows={4}
+                  placeholder={"Day 1 | Start in minutes | Pay, open FitFo…"}
+                  className={inputCls}
+                />
+              </Field>
+              <Field label="Features heading">
+                <input
+                  value={featuresHeading}
+                  onChange={(e) => setFeaturesHeading(e.target.value)}
+                  placeholder="Plain answers, feature by feature."
+                  className={inputCls}
+                />
+              </Field>
+              <Field label="Features">
+                <textarea
+                  value={featureLines}
+                  onChange={(e) => setFeatureLines(e.target.value)}
+                  rows={4}
+                  placeholder={"Onboarding | {firstName} reviews your schedule…"}
+                  className={inputCls}
+                />
+              </Field>
+              <Field label="On-record heading">
+                <input
+                  value={recordHeading}
+                  onChange={(e) => setRecordHeading(e.target.value)}
+                  placeholder="{firstName} actually sees your week."
+                  className={inputCls}
+                />
+              </Field>
+              <Field label="On-record bullets">
+                <textarea
+                  value={recordBullets}
+                  onChange={(e) => setRecordBullets(e.target.value)}
+                  rows={3}
+                  placeholder={"{firstName} reads your intake and approves your plan."}
+                  className={inputCls}
+                />
+              </Field>
+              <Field label="Pricing heading">
+                <input
+                  value={pricingHeading}
+                  onChange={(e) => setPricingHeading(e.target.value)}
+                  placeholder="Everything included. One price."
+                  className={inputCls}
+                />
+              </Field>
+              <Field label="Pricing includes">
+                <TagInput
+                  items={pricingIncludes}
+                  onChange={setPricingIncludes}
+                  placeholder="Plan approved by your coach"
+                />
+              </Field>
+              <Field label="Join title">
+                <input
+                  value={joinTitle}
+                  onChange={(e) => setJoinTitle(e.target.value)}
+                  placeholder="Join {firstName}."
+                  className={inputCls}
+                />
+              </Field>
+              <Field label="Join blurb">
+                <input
+                  value={joinBlurb}
+                  onChange={(e) => setJoinBlurb(e.target.value)}
+                  placeholder="Pay today. Get your code. Start in FitFo."
+                  className={inputCls}
+                />
+              </Field>
+              <Field label="Testimonials">
+                <TagInput
+                  items={testimonials}
+                  onChange={setTestimonials}
+                  placeholder="Best coaching I've had"
+                />
+              </Field>
+              <Field label="FAQ">
+                <textarea
+                  value={faqLines}
+                  onChange={(e) => setFaqLines(e.target.value)}
+                  rows={4}
+                  placeholder={"Who builds my plan? | {firstName}."}
+                  className={inputCls}
+                />
+              </Field>
+            </LandingMore>
           </>
         ) : null}
 
@@ -2008,7 +2020,6 @@ function CoachWebinarSettings({
   onSaved: (updated: CoachProfile) => void;
   embedded?: boolean;
 }) {
-  const [enabled, setEnabled] = useState(Boolean(coach.webinar_enabled));
   const [title, setTitle] = useState(coach.webinar_title || "");
   const [description, setDescription] = useState(coach.webinar_description || "");
   const [startsAt, setStartsAt] = useState(
@@ -2021,7 +2032,7 @@ function CoachWebinarSettings({
   const [copied, setCopied] = useState(false);
   const [savedFlash, setSavedFlash] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
-  /** Left brand panel on fitfo.app/<handle>/webinar — from storefront public profile. */
+  /** Left brand panel on fitfo.app/<handle>/webinar from storefront public profile. */
   const [pageProfile, setPageProfile] = useState<{
     name: string;
     motto: string | null;
@@ -2030,7 +2041,6 @@ function CoachWebinarSettings({
   const hydratedFromLiveRef = useRef(false);
 
   useEffect(() => {
-    setEnabled(Boolean(coach.webinar_enabled));
     setTitle(coach.webinar_title || "");
     setDescription(coach.webinar_description || "");
     setStartsAt(webinarDateTimeInputValue(coach.webinar_starts_at));
@@ -2039,11 +2049,25 @@ function CoachWebinarSettings({
     hydratedFromLiveRef.current = false;
   }, [coach]);
 
+  // Keep DB flag on for older clients / sticky links that still check it.
+  useEffect(() => {
+    if (coach.webinar_enabled) return;
+    let cancelled = false;
+    void updateCoachProfile({ webinar_enabled: true })
+      .then((updated) => {
+        if (!cancelled) onSaved(updated);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [coach.webinar_enabled, onSaved]);
+
   // Pull what fans actually see: left profile (photo/name/promise) + any live
   // event fields (including announced-call date when webinar_starts_at is empty).
   useEffect(() => {
     const handle = (coach.handle || "").trim().replace(/^@/, "");
-    if (!handle || !enabled) {
+    if (!handle) {
       setPageProfile(null);
       return;
     }
@@ -2093,7 +2117,6 @@ function CoachWebinarSettings({
     coach.webinar_starts_at,
     coach.webinar_location,
     coach.webinar_cta_label,
-    enabled,
   ]);
 
   const publicUrl = webinarPublicUrl(coach.handle);
@@ -2109,7 +2132,6 @@ function CoachWebinarSettings({
     ctaLabel !== (coach.webinar_cta_label || "");
 
   const save = async (patch: {
-    webinar_enabled?: boolean;
     webinar_title?: string;
     webinar_description?: string;
     webinar_starts_at?: string;
@@ -2119,18 +2141,18 @@ function CoachWebinarSettings({
     setBusy(true);
     setError(null);
     try {
-      const updated = await updateCoachProfile(patch);
+      const updated = await updateCoachProfile({
+        webinar_enabled: true,
+        ...patch,
+      });
       onSaved(updated);
-      setEnabled(Boolean(updated.webinar_enabled));
       setTitle(updated.webinar_title || "");
       setDescription(updated.webinar_description || "");
       setStartsAt(webinarDateTimeInputValue(updated.webinar_starts_at));
       setLocation(updated.webinar_location || "");
       setCtaLabel(updated.webinar_cta_label || "");
-      if (patch.webinar_enabled === undefined) {
-        setSavedFlash(true);
-        window.setTimeout(() => setSavedFlash(false), 1600);
-      }
+      setSavedFlash(true);
+      window.setTimeout(() => setSavedFlash(false), 1600);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not update live page.");
     } finally {
@@ -2179,50 +2201,25 @@ function CoachWebinarSettings({
             }
       }
     >
-      <div className="flex flex-wrap items-start justify-between gap-3 px-4 py-3.5">
-        <div className="flex min-w-0 items-start gap-3">
-          <Video size={16} className="mt-0.5 shrink-0" style={{ color: DASHBOARD.textMuted }} />
-          <div className="min-w-0">
-            <h3 className="text-[13.5px] font-semibold" style={{ color: DASHBOARD.text }}>
-              Live RSVP page
-            </h3>
-            <p
-              className="mt-1 max-w-md text-[12.5px] leading-snug"
-              style={{ color: DASHBOARD.textMuted }}
-            >
-              {enabled
-                ? "Share this page in your bio. Fans enter their phone to RSVP — you text them the stream link later."
-                : "Turn on to get a signup page for your next live. Put the link in your bio."}
-            </p>
-          </div>
+      <div className="flex flex-wrap items-start gap-3 px-4 py-3.5">
+        <Video size={16} className="mt-0.5 shrink-0" style={{ color: DASHBOARD.textMuted }} />
+        <div className="min-w-0">
+          <h3 className="text-[13.5px] font-semibold" style={{ color: DASHBOARD.text }}>
+            Live RSVP page
+          </h3>
+          <p
+            className="mt-1 max-w-md text-[12.5px] leading-snug"
+            style={{ color: DASHBOARD.textMuted }}
+          >
+            Always live. Put the link in your bio. Fans RSVP with their phone.
+          </p>
         </div>
-
-        <button
-          type="button"
-          role="switch"
-          aria-checked={enabled}
-          aria-label={enabled ? "Turn live RSVP page off" : "Turn live RSVP page on"}
-          disabled={busy}
-          onClick={() => void save({ webinar_enabled: !enabled })}
-          className="relative h-7 w-12 shrink-0 rounded-full transition disabled:opacity-50"
-          style={{
-            background: enabled ? DASHBOARD.accent : DASHBOARD.elevated,
-            border: enabled ? "none" : `1px solid ${DASHBOARD.border}`,
-          }}
-        >
-          <span
-            className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition ${
-              enabled ? "left-5" : "left-0.5"
-            }`}
-          />
-        </button>
       </div>
 
-      {enabled ? (
-        <div
-          className="space-y-5 border-t px-4 py-4"
-          style={{ borderColor: DASHBOARD.border }}
-        >
+      <div
+        className="space-y-5 border-t px-4 py-4"
+        style={{ borderColor: DASHBOARD.border }}
+      >
           {publicUrl && displayUrl ? (
             <div>
               <p className="text-[12.5px] font-medium" style={labelStyle}>
@@ -2259,7 +2256,7 @@ function CoachWebinarSettings({
             </div>
           ) : (
             <p className="text-[13px]" style={{ color: DASHBOARD.textMuted }}>
-              Set a handle on your coaching page first — then you&apos;ll get a live link here.
+              Set a handle on your coaching page first. Then you&apos;ll get a live link here.
             </p>
           )}
 
@@ -2418,8 +2415,7 @@ function CoachWebinarSettings({
               </span>
             ) : null}
           </div>
-        </div>
-      ) : null}
+      </div>
 
       {error ? (
         <p className="px-4 pb-4 text-[13px] text-red-400">{error}</p>

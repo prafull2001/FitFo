@@ -23,8 +23,7 @@ type VslUploadCardProps = {
 };
 
 /**
- * Dead-simple sales video upload — drop a file or tap once. Lives at the top
- * of the landing editor because the VSL is the page's main conversion asset.
+ * Sales video upload at the top of the landing editor.
  */
 export function VslUploadCard({ vslUrl, onUploaded, onCleared }: VslUploadCardProps) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -99,17 +98,11 @@ export function VslUploadCard({ vslUrl, onUploaded, onCleared }: VslUploadCardPr
 
   return (
     <div className="rounded-2xl border border-primary/25 bg-linear-to-b from-primary/12 to-transparent p-4 sm:p-5">
-      <div className="flex items-start gap-3">
-        <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-black">
+      <div className="flex items-center gap-3">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-black">
           <Film size={18} strokeWidth={2.25} />
         </span>
-        <div className="min-w-0 flex-1">
-          <p className="text-[15px] font-bold text-text-primary">Sales video</p>
-          <p className="mt-0.5 text-[13px] leading-snug text-text-secondary">
-            Drop a 2 to 4 min clip (MP4/MOV, under 100 MB). It goes live on your page
-            instantly. No extra save.
-          </p>
-        </div>
+        <p className="text-[15px] font-semibold text-text-primary">Sales video</p>
       </div>
 
       <input

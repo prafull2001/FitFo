@@ -4875,15 +4875,28 @@ def upload_coach_vsl_bytes(
     if not extension:
         raise ValueError("Use an MP4 or MOV video.")
     bucket = _avatar_bucket()
-    path = f"coaching/vsl/{coach_id}/vsl.{extension}"
-    upload_bytes_to_storage(
-        path=path,
-        content=data,
-        content_type=normalized,
-        bucket=bucket,
-        upsert=True,
-    )
-    return profile_avatar_public_url(bucket=bucket, object_path=path)
+
+    def _store(ctype: str, ext: str) -> str:
+        path = f"coaching/vsl/{coach_id}/vsl.{ext}"
+        upload_bytes_to_storage(
+            path=path,
+            content=data,
+            content_type=ctype,
+            bucket=bucket,
+            upsert=True,
+        )
+        return profile_avatar_public_url(bucket=bucket, object_path=path)
+
+    try:
+        return _store(normalized, extension)
+    except Exception as exc:
+        # Older profile-avatars buckets allow video/mp4 but not video/quicktime.
+        err = str(exc).lower()
+        if normalized == "video/quicktime" and (
+            "invalid_mime_type" in err or "mime type" in err
+        ):
+            return _store("video/mp4", "mp4")
+        raise
 
 
 CHECKIN_PHOTO_MAX_BYTES = AVATAR_MAX_UPLOAD_BYTES
