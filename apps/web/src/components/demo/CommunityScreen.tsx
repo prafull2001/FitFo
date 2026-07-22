@@ -23,6 +23,13 @@ import { COLORS } from "./demoTheme";
  * and the member-driven video-request board (sorted by upvotes). All state is
  * local to the browser.
  */
+/**
+ * Challenges and giveaways are parked until the real prizes exist. The whole
+ * section (card, entry button, giveaway row) is held behind this flag rather
+ * than deleted; flip it to true when the prizes land.
+ */
+const CHALLENGES_ENABLED = false;
+
 export function CommunityScreen() {
   const [channel, setChannel] = useState<DemoChannelKey>("wins");
   const [messages, setMessages] = useState<Record<DemoChannelKey, DemoChatMessage[]>>(DEMO_MESSAGES);
@@ -181,7 +188,8 @@ export function CommunityScreen() {
         </div>
       </div>
 
-      {/* Challenge + giveaway: neutral body so the orange accents can point. */}
+      {/* Challenge + giveaway: parked behind CHALLENGES_ENABLED until the real prizes exist. */}
+      {CHALLENGES_ENABLED ? (
       <div
         className="flex flex-col gap-3 rounded-2xl p-4"
         style={{ background: COLORS.surface, border: `1px solid ${COLORS.borderSoft}` }}
@@ -268,6 +276,7 @@ export function CommunityScreen() {
           </p>
         </div>
       </div>
+      ) : null}
 
       <VideoRequestBoard />
     </div>
