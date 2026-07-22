@@ -790,42 +790,60 @@ export function CoachMarketingLanding({
                 </div>
               </div>
 
-              {multiTier ? (
-                <div className="flex flex-col gap-2 px-3 py-3.5 sm:px-4 sm:py-4" role="list">
-                  {pricedOffers.map((offer) => {
-                    const selected = offer.id === selectedOfferId;
-                    return (
-                      <button
-                        key={offer.id}
-                        type="button"
-                        role="listitem"
-                        onClick={() => {
-                          setSelectedOfferId(offer.id);
-                          openModal();
-                        }}
-                        className={`flex w-full items-center justify-between gap-3 rounded-2xl border px-3.5 py-2.5 text-left transition ${
-                          selected
-                            ? "border-[#ff6a2c]/55 bg-[#ff5a14]/12"
-                            : "border-white/10 bg-white/[0.03] hover:border-white/20 hover:bg-white/[0.05]"
-                        }`}
+              {pricedOffers.length > 0 ? (
+                <div className="flex flex-col gap-2.5 px-3 py-3.5 sm:px-4 sm:py-4">
+                  <div
+                    className={multiTier ? "flex flex-col gap-2" : undefined}
+                    role={multiTier ? "list" : undefined}
+                  >
+                    {(multiTier ? pricedOffers : pricedOffers.slice(0, 1)).map(
+                      (offer) => {
+                        const selected = offer.id === selectedOfferId;
+                        return (
+                          <button
+                            key={offer.id}
+                            type="button"
+                            role={multiTier ? "listitem" : undefined}
+                            onClick={() => {
+                              setSelectedOfferId(offer.id);
+                              openModal();
+                            }}
+                            className={`flex w-full items-center justify-between gap-3 rounded-2xl border px-3.5 py-2.5 text-left transition ${
+                              selected || !multiTier
+                                ? "border-[#ff6a2c]/55 bg-[#ff5a14]/12"
+                                : "border-white/10 bg-white/[0.03] hover:border-white/20 hover:bg-white/[0.05]"
+                            }`}
+                          >
+                            <span className="min-w-0">
+                              <span className="block text-[12.5px] font-semibold leading-snug text-[#f5f5f4]">
+                                {offerDisplayName(offer)}
+                              </span>
+                              <span className="mt-0.5 block text-[11px] leading-snug text-[#a1a1aa]">
+                                {offerCadenceLabel(offer)}
+                              </span>
+                            </span>
+                            <OfferPriceDisplay
+                              offer={offer}
+                              currency={currency}
+                              compareAtCents={offerCompareAtCents(offer)}
+                              size="sm"
+                            />
+                          </button>
+                        );
+                      },
+                    )}
+                  </div>
+                  <ul className="space-y-2 px-1">
+                    {pricingIncludes.slice(0, 5).map((item) => (
+                      <li
+                        key={item}
+                        className="flex gap-2 text-[12px] leading-snug text-[#d4d4d8]"
                       >
-                        <span className="min-w-0">
-                          <span className="block text-[12.5px] font-semibold leading-snug text-[#f5f5f4]">
-                            {offerDisplayName(offer)}
-                          </span>
-                          <span className="mt-0.5 block text-[11px] leading-snug text-[#a1a1aa]">
-                            {offerCadenceLabel(offer)}
-                          </span>
-                        </span>
-                        <OfferPriceDisplay
-                          offer={offer}
-                          currency={currency}
-                          compareAtCents={offerCompareAtCents(offer)}
-                          size="sm"
-                        />
-                      </button>
-                    );
-                  })}
+                        <span className="mt-0.5 shrink-0 text-[#ff6a2c]">✓</span>
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               ) : null}
 
@@ -1167,31 +1185,43 @@ export function CoachMarketingLanding({
                   })}
                 </div>
               ) : (
-                <div
-                  className="text-[clamp(2.4rem,6vw,3.2rem)] font-bold tracking-[-0.03em]"
-                  style={{ fontFamily: DISPLAY_FONT }}
-                >
-                  {isIntroWeek ? (
-                    <>
-                      {ctaPriceLabel}
-                      <span className="block text-[1.1rem] font-semibold text-[#a1a1aa]">
-                        first week, then {fullMonthlyLabel}
-                        {selectedPriceSuffix}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      {landingDiscount && monthlyLabel !== fullMonthlyLabel ? (
-                        <span className="mr-2 text-[1.25rem] font-semibold text-[#71717a] line-through">
-                          {fullMonthlyLabel}
+                <div>
+                  {selectedOffer ? (
+                    <div className="mb-4">
+                      <p className="text-[15px] font-semibold text-[#f5f5f4]">
+                        {offerDisplayName(selectedOffer)}
+                      </p>
+                      <p className="mt-0.5 text-[12.5px] text-[#a1a1aa]">
+                        {offerCadenceLabel(selectedOffer)}
+                      </p>
+                    </div>
+                  ) : null}
+                  <div
+                    className="text-[clamp(2.4rem,6vw,3.2rem)] font-bold tracking-[-0.03em]"
+                    style={{ fontFamily: DISPLAY_FONT }}
+                  >
+                    {isIntroWeek ? (
+                      <>
+                        {ctaPriceLabel}
+                        <span className="block text-[1.1rem] font-semibold text-[#a1a1aa]">
+                          first week, then {fullMonthlyLabel}
+                          {selectedPriceSuffix}
                         </span>
-                      ) : null}
-                      {monthlyLabel}
-                      <span className="text-[1.1rem] font-semibold text-[#a1a1aa]">
-                        {selectedPriceSuffix}
-                      </span>
-                    </>
-                  )}
+                      </>
+                    ) : (
+                      <>
+                        {landingDiscount && monthlyLabel !== fullMonthlyLabel ? (
+                          <span className="mr-2 text-[1.25rem] font-semibold text-[#71717a] line-through">
+                            {fullMonthlyLabel}
+                          </span>
+                        ) : null}
+                        {monthlyLabel}
+                        <span className="text-[1.1rem] font-semibold text-[#a1a1aa]">
+                          {selectedPriceSuffix}
+                        </span>
+                      </>
+                    )}
+                  </div>
                 </div>
               )}
               {multiTier && selectedOffer ? (

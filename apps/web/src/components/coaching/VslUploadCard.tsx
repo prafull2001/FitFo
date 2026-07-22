@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState, type DragEvent } from "react";
+import { useCallback, useId, useRef, useState, type DragEvent } from "react";
 import { Check, Film, Loader2, Trash2, Upload } from "lucide-react";
 
 import {
@@ -16,6 +16,15 @@ function formatMb(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(bytes >= 10 * 1024 * 1024 ? 0 : 1)} MB`;
 }
 
+/** Keep the player fresh after Replace when the storage path is unchanged. */
+function withCacheBust(url: string): string {
+  const trimmed = url.trim();
+  if (!trimmed) return trimmed;
+  const base = trimmed.split("#")[0] || trimmed;
+  const sep = base.includes("?") ? "&" : "?";
+  return `${base}${sep}_=${Date.now()}`;
+}
+
 type VslUploadCardProps = {
   vslUrl: string;
   onUploaded: (url: string, profile: CoachPublicProfileData) => void;
@@ -26,11 +35,23 @@ type VslUploadCardProps = {
  * Sales video upload at the top of the landing editor.
  */
 export function VslUploadCard({ vslUrl, onUploaded, onCleared }: VslUploadCardProps) {
+  const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  const [playerKey, setPlayerKey] = useState(0);
+
+  const openPicker = useCallback(() => {
+    if (busy) return;
+    setError(null);
+    const input = inputRef.current;
+    if (!input) return;
+    // Allow selecting the same file again after a failed/partial Replace.
+    input.value = "";
+    input.click();
+  }, [busy]);
 
   const runUpload = useCallback(
     async (file: File) => {
@@ -60,7 +81,12 @@ export function VslUploadCard({ vslUrl, onUploaded, onCleared }: VslUploadCardPr
           onProgress: (pct) => setProgress(pct),
         });
         setProgress(100);
-        onUploaded(res.vsl_video_url, res.coach_public_profile);
+        const nextUrl = withCacheBust(res.vsl_video_url);
+        setPlayerKey((k) => k + 1);
+        onUploaded(nextUrl, {
+          ...res.coach_public_profile,
+          vsl_video_url: nextUrl,
+        });
       } catch (err) {
         setError(err instanceof Error ? err.message : "Could not upload video.");
       } finally {
@@ -89,6 +115,7 @@ export function VslUploadCard({ vslUrl, onUploaded, onCleared }: VslUploadCardPr
       const res = await clearCoachVsl();
       onCleared(res.coach_public_profile);
       setProgress(0);
+      setPlayerKey((k) => k + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not remove video.");
     } finally {
@@ -105,11 +132,18 @@ export function VslUploadCard({ vslUrl, onUploaded, onCleared }: VslUploadCardPr
         <p className="text-[15px] font-semibold text-text-primary">Sales video</p>
       </div>
 
+      {/*
+        Don't use display:none — some browsers block programmatic .click() on
+        hidden file inputs, which made Replace appear broken.
+      */}
       <input
+        id={inputId}
         ref={inputRef}
         type="file"
         accept={ACCEPT}
-        className="hidden"
+        tabIndex={-1}
+        aria-hidden
+        className="pointer-events-none absolute h-px w-px overflow-hidden opacity-0"
         onChange={(e) => {
           const file = e.target.files?.[0];
           e.target.value = "";
@@ -120,7 +154,7 @@ export function VslUploadCard({ vslUrl, onUploaded, onCleared }: VslUploadCardPr
       {vslUrl ? (
         <div className="mt-4 overflow-hidden rounded-xl border border-border-soft bg-black/40">
           <video
-            key={vslUrl}
+            key={`${playerKey}-${vslUrl}`}
             src={vslUrl}
             controls
             playsInline
@@ -130,18 +164,28 @@ export function VslUploadCard({ vslUrl, onUploaded, onCleared }: VslUploadCardPr
           <div className="flex flex-wrap items-center gap-2 border-t border-border-soft bg-surface/80 px-3 py-2.5">
             <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-emerald-400">
               <Check size={14} />
-              Live on your page
+              {busy && progress > 0 && progress < 100
+                ? `Uploading… ${progress}%`
+                : "Live on your page"}
             </span>
             <div className="flex-1" />
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => inputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-[12px] font-bold text-black transition hover:bg-primary-bright disabled:opacity-60"
+            <label
+              htmlFor={inputId}
+              onClick={(e) => {
+                if (busy) {
+                  e.preventDefault();
+                  return;
+                }
+                // Ensure same-file reselect works even via label activation.
+                if (inputRef.current) inputRef.current.value = "";
+              }}
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-[12px] font-bold text-black transition hover:bg-primary-bright ${
+                busy ? "pointer-events-none opacity-60" : ""
+              }`}
             >
               {busy ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
               {busy ? "Uploading…" : "Replace"}
-            </button>
+            </label>
             <button
               type="button"
               disabled={busy}
@@ -152,12 +196,20 @@ export function VslUploadCard({ vslUrl, onUploaded, onCleared }: VslUploadCardPr
               Remove
             </button>
           </div>
+          {busy ? (
+            <div className="h-1 w-full bg-white/10">
+              <div
+                className="h-full bg-primary transition-[width] duration-150"
+                style={{ width: `${Math.max(progress, 4)}%` }}
+              />
+            </div>
+          ) : null}
         </div>
       ) : (
         <button
           type="button"
           disabled={busy}
-          onClick={() => inputRef.current?.click()}
+          onClick={openPicker}
           onDragEnter={(e) => {
             e.preventDefault();
             setDragOver(true);

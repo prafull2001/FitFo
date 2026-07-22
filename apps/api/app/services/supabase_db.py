@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
@@ -5001,7 +5002,24 @@ def upload_coach_vsl_bytes(
         bucket=bucket,
         upsert=True,
     )
-    return profile_avatar_public_url(bucket=bucket, object_path=path)
+    # Drop prior uploads with a different extension so Replace can't leave an
+    # older vsl.mp4 winning over a new vsl.mov (or the reverse).
+    storage = get_supabase().storage.from_(bucket)
+    for other_ext in _COACH_VSL_EXTENSIONS.values():
+        if other_ext == extension:
+            continue
+        try:
+            storage.remove([coach_vsl_object_path(coach_id, other_ext)])
+        except Exception as exc:
+            _LOG.info(
+                "vsl replace cleanup %s/%s skipped: %s",
+                coach_id,
+                other_ext,
+                exc,
+            )
+    # Cache-bust so browsers/CDNs don't keep showing the previous Replace.
+    base = profile_avatar_public_url(bucket=bucket, object_path=path)
+    return f"{base}?v={int(time.time())}"
 
 
 CHECKIN_PHOTO_MAX_BYTES = AVATAR_MAX_UPLOAD_BYTES
