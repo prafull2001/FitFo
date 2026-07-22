@@ -1,6 +1,6 @@
 /**
  * Shared palette for the /demo phone. `darkColors` from apps/mobile/src/theme.ts
- * verbatim — the app renders these tabs in dark mode, so the demo does too.
+ * verbatim. The app renders these tabs in dark mode, so this build does too.
  */
 export const COLORS = {
   background: "#080808",

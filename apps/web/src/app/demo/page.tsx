@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { DemoApp } from "@/components/demo/DemoApp";
+import { DemoAppClient } from "./DemoAppClient";
 
 /**
  * The member app. Reached after joining: intake first, then the daily
@@ -15,10 +15,17 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default function Page() {
+export default async function Page({
+  searchParams,
+}: {
+  searchParams: Promise<{ capture?: string }>;
+}) {
+  // Bare render for headless screenshot capture: no page padding, no centring.
+  const bare = (await searchParams).capture === "1";
+  if (bare) return <DemoAppClient />;
   return (
     <main className="flex min-h-screen flex-col items-center bg-bg px-4 py-8">
-      <DemoApp />
+      <DemoAppClient />
     </main>
   );
 }

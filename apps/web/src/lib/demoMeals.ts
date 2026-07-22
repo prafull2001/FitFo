@@ -31,7 +31,7 @@ export const SLOT_META: Record<MealSlotKey, { label: string; ic: string }> = {
   snack: { label: "Snack", ic: "🥤" },
 };
 
-/** Seed pools from the FitFo repo — replaced by the live meal library later. */
+/** Seed pools from the FitFo repo, replaced by the live meal library later. */
 export const MEAL_DB: Record<MealSlotKey, DemoMeal[]> = {
   breakfast: [
     {

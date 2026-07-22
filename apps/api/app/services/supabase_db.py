@@ -352,6 +352,7 @@ def _utc_now_iso() -> str:
 
 PROFILE_SELECT_FIELDS = (
     "id, full_name, username, instagram_handle, instagram_status, phone, email, apple_user_id, "
+    "google_user_id, google_email, "
     "avatar_url, free_access_started_at, creator_pass_code, "
     "creator_pass_redeemed_at, creator_code_trial_code, "
     "creator_code_trial_expires_at, referral_code, pro_bonus_expires_at, "
@@ -3509,6 +3510,7 @@ def create_profile_with_google(
     }
     if clean_email:
         payload["email"] = clean_email
+        payload["google_email"] = clean_email
     result = supa.table("profiles").insert(payload).execute()
     if not result.data:
         raise RuntimeError("Supabase insert (profiles via google) returned no data")
@@ -3519,18 +3521,39 @@ def attach_google_user_id(
     profile_id: str,
     *,
     google_user_id: str,
+    google_email: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
     """Stamp google_user_id onto an existing profile (account linking). Leaves
     the user's existing name/email untouched."""
     supa = get_supabase()
+    payload: Dict[str, Any] = {"google_user_id": google_user_id.strip()}
+    clean_google_email = (google_email or "").strip().lower() or None
+    if clean_google_email:
+        payload["google_email"] = clean_google_email
     result = (
         supa.table("profiles")
-        .update({"google_user_id": google_user_id.strip()})
+        .update(payload)
         .eq("id", profile_id)
         .execute()
     )
     if not result.data:
         return None
+    _PROFILE_CACHE.invalidate(profile_id)
+    return _attach_profile_onboarding(result.data[0])
+
+
+def clear_google_user_id(profile_id: str) -> Dict[str, Any]:
+    """Remove Google sign-in from an existing profile."""
+    supa = get_supabase()
+    result = (
+        supa.table("profiles")
+        .update({"google_user_id": None, "google_email": None})
+        .eq("id", profile_id)
+        .execute()
+    )
+    if not result.data:
+        raise ProfileNotFoundError(f"Profile {profile_id} not found")
+    _PROFILE_CACHE.invalidate(profile_id)
     return _attach_profile_onboarding(result.data[0])
 
 
@@ -3550,6 +3573,7 @@ def attach_apple_user_id(
     )
     if not result.data:
         return None
+    _PROFILE_CACHE.invalidate(profile_id)
     return _attach_profile_onboarding(result.data[0])
 
 

@@ -30,8 +30,8 @@ removed.
   proposals in the coach dashboard, or admin override) apply to future
   payments only.
 - 2:1 (Jacob & Nuno) subscriptions are ledgered under Jacob
-  (`COACHING_2ON1_LEDGER_COACH_HANDLE`, default `jacob`) and split by the
-  partnership — $100/mo → $30 FitFo, $35 Jacob, $35 Nuno.
+  (`COACHING_2ON1_LEDGER_COACH_HANDLE`, default `jacoboestreichercoaching`)
+  and split by the partnership — $100/mo → $30 FitFo, $35 Jacob, $35 Nuno.
 
 ## Pre-escrow ("on hold by FitFo")
 
@@ -76,7 +76,7 @@ dashboard shows the status per coach and can resend the test with
    `account.updated` arrives for Express accounts).
 4. Env (droplet): `COACHING_STRIPE_SECRET_KEY` etc. unchanged. Optional:
    `COACHING_ESCROW_DAYS` (default **8**), `COACHING_2ON1_LEDGER_COACH_HANDLE`
-   (default jacob).
+   (default jacoboestreichercoaching).
 5. The escrow worker runs hourly inside the API scheduler (same
    single-replica rule as the other jobs: `DISABLE_NOTIFICATION_SCHEDULER=1`
    on extra replicas).

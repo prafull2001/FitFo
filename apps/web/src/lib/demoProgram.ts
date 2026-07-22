@@ -1,6 +1,6 @@
 /**
- * Client-side port of the FitFo autopilot engine
- * (apps/api/app/services/autopilot/) for the /demo:
+ * Client-side port of the FitFo programming rules that the coaches work from
+ * (the training and nutrition services in apps/api):
  *
  *  - SPLIT_BY_DAYS + day templates (templates.py SPLITS, simplified to named
  *    exercises instead of pattern pools)
@@ -271,7 +271,7 @@ function longestRun(available: boolean[]): number {
 
 /**
  * Place `count` workouts on available days without ever stacking 3 training
- * days in a row (unless the split is built for it) — a rest day is inserted
+ * days in a row (unless the split is built for it). A rest day is inserted
  * after two consecutive sessions when there's room to spare.
  */
 function placeWorkouts(
@@ -342,7 +342,7 @@ export function rebuildSessions(source: PlannedDay[], count: number): PlannedDay
   const names = rebuiltNames(Math.max(1, count));
   const days: PlannedDay[] = names.map((name) => ({ name, exercises: [] }));
 
-  // Dedupe by exercise name — the same lift usually appears on more than one
+  // Dedupe by exercise name. The same lift usually appears on more than one
   // day of a split, and a rebuilt session shouldn't run it twice.
   const seen = new Set<string>();
   const buckets = new Map<string, PlannedExercise[]>();
@@ -358,7 +358,7 @@ export function rebuildSessions(source: PlannedDay[], count: number): PlannedDay
     }
   }
 
-  // Cap length so a rebuilt session is still finishable in an hour.
+  // Cap length so a rebuilt session is still finishable in one gym trip.
   const cap = count <= 2 ? 7 : 6;
 
   // Deal one pattern at a time across every session before moving to the next.
@@ -411,8 +411,8 @@ export type WeekChoice = {
 
 export type WeekProposal = {
   /**
-   * "settled" — the week runs as written.
-   * "structural" — running it as written would change what the week trains, so
+   * "settled": the week runs as written.
+   * "structural": running it as written would change what the week trains, so
    * the member gets the reason and two ways out instead of a silent reshuffle.
    */
   kind: "settled" | "structural";
@@ -454,7 +454,7 @@ function buildPlan(
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
-/** "Upper A, Lower A and Upper B" — session lists read to the member as prose. */
+/** "Upper A, Lower A and Upper B": session lists read to the member as prose. */
 function listOf(items: string[]): string {
   if (items.length <= 1) return items[0] ?? "";
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
@@ -494,7 +494,9 @@ export function proposeWeek(
         mode: "deload",
         changed: true,
         loadMultiplier: 0.6,
-        note: "Deload week programmed: same sessions, 60% of your working weights, every set left 3 to 4 reps short. Your check-ins earned this and you are back on full loads next week.",
+        // The week card prepends "Deload programmed:" itself, so the note
+        // must not repeat the label or the banner reads doubled.
+        note: "Same sessions, 60% of your working weights, every set left 3 to 4 reps short. Your check-ins earned this and you are back on full loads next week.",
       }),
       program,
     );
@@ -595,7 +597,7 @@ export function proposeWeek(
     );
   }
 
-  /* Fewer days than the program needs — the frequency decision. */
+  /* Fewer days than the program needs: the frequency decision. */
   const rebuilt = rebuildSessions(program, count);
   const kept = program.slice(0, count);
   const carried = program.slice(count).map((d) => d.name);
@@ -783,7 +785,9 @@ export type CheckinInput = {
 };
 
 /**
- * What the coaches take from this check-in, written the way they'd say it.
+ * What the plan takes from this check-in, in the standing-weekly-rules voice:
+ * what the rules do with a day like this, reviewed weekly. Nothing here
+ * promises a same-day personal move on one check-in.
  * Priority: pain first, then life stress vs training stress, then recovery,
  * then hunger, then the calorie guardrails.
  */
@@ -793,34 +797,34 @@ export function checkinReactions(input: CheckinInput, goal: string): string[] {
 
   if (input.pain) {
     notes.push(
-      `${input.pain[0].toUpperCase()}${input.pain.slice(1)} pain flagged. Your coaches will swap the exercises loading it for joint-friendly angles. A sore joint needs a different movement, not a lighter week.`,
+      `${input.pain[0].toUpperCase()}${input.pain.slice(1)} pain flagged. Exercises loading that joint get swapped for joint-friendly angles in your next weekly rewrite. A sore joint needs a different movement, not a lighter week.`,
     );
   }
   if (highStress && input.soreness < 7) {
     notes.push(
-      "Stress is high but your muscles are fine, so your coaches hold your volume and ease the intensity rather than cut your food. Stress holds water, which can hide fat loss, so the scale gets more patience this week.",
+      "Stress is high but your muscles are fine, so the plan holds your volume and eases intensity rather than cutting food. Stress holds water, which can hide fat loss, so the scale gets patience this week.",
     );
   } else if (input.soreness >= 8 && input.sleepHours < 6 && input.energy <= 3) {
     notes.push(
-      "Soreness 8+, short sleep and low energy on the same day. Your coaches will push the next session back a day so you can train it properly.",
+      "Soreness 8+, short sleep and low energy logged together. Days like this next to stalled lifts are what earn a lighter week in the weekly rewrite.",
     );
   } else if (input.soreness >= 7) {
     notes.push(
-      `Muscle soreness ${input.soreness}/10 logged. A few more days like this next to stalled lifts and your coaches will put you into a lighter week on purpose.`,
+      `Muscle soreness ${input.soreness}/10 logged. A run of days like this next to stalled lifts is what earns a lighter week in the weekly rewrite.`,
     );
   } else if (!input.pain) {
-    notes.push("Recovery looks good, so your plan carries on as written.");
+    notes.push("Recovery looks good, so the plan carries on as written.");
   }
 
   if (input.hunger === "high") {
     notes.push(
       goal === "lose_fat"
-        ? "Hunger is high while the scale is on track, so you get food that fills you up rather than a smaller target."
+        ? "Hunger is high while the scale is on track, so the plan leans on food that fills you up rather than a smaller target."
         : "Hunger is high, so expect fuller, higher-volume meals in your plan.",
     );
   } else if (input.hunger === "low" && goal === "lose_fat") {
     notes.push(
-      "Low hunger on a cut is worth watching. If the scale stalls while you are eating this little, your coaches hold or raise your calories instead of cutting again.",
+      "Low hunger on a cut is worth watching. If the scale stalls while you are eating this little, the plan holds or raises your calories instead of cutting again.",
     );
   }
 
@@ -862,20 +866,29 @@ export type DemoConfig = {
   preferredDays: number;
   targets: NutritionTargets;
   goal: string;
-  /** Food rules from the quiz, applied to the meal plan. */
+  /** Intake body weight (lb); the starting point of the member's trend. */
+  weightLb: number;
+  /**
+   * Food rules, asked on the meal plan add-on rather than the intake. Empty
+   * for every member who has not taken the add-on, which leaves the food
+   * pools unfiltered.
+   */
   dietary: Dietary;
   /**
    * True while the coaches are still writing a custom program. Jacob's and
    * Nuno's standard programs are already built, so those open immediately.
-   * Every custom plan is written by hand, so the member is told it's being
-   * built and should be ready within the hour — never a live countdown.
+   * Every custom program is written by hand, so the member is told it is being
+   * built. Never a time promise, a countdown or an estimate.
    */
   pending: boolean;
 };
 
 /** The one line the app uses everywhere a custom program is still being written. */
 export const PROGRAM_BUILDING_LINE =
-  "Program is currently being built and should be ready within an hour.";
+  "Your program is being built by the team. It lands here once they have approved it.";
+
+/** Row-sized version of the same fact, for places that show one short line. */
+export const PROGRAM_BUILDING_SHORT = "Being built by the team";
 
 /**
  * The meal plan is a paid add-on: Jacob and Nuno write the meals by hand around
@@ -929,6 +942,7 @@ export function resolveQuiz(answers: QuizAnswers): DemoConfig {
     preferredDays,
     targets,
     goal: answers.goal,
+    weightLb: answers.weightLb,
     dietary: answers.dietary ?? { patterns: [], allergens: [], dislikes: [] },
     pending,
   };
@@ -941,6 +955,7 @@ export const DEFAULT_CONFIG: DemoConfig = {
   preferredDays: 4,
   targets: { kcal: 2600, p: 190, c: 280, f: 72, weeklyPct: -0.5 },
   goal: "lose_fat",
+  weightLb: 178,
   dietary: { patterns: [], allergens: [], dislikes: [] },
   pending: false,
 };
@@ -949,7 +964,7 @@ export const DEFAULT_CONFIG: DemoConfig = {
 
 /**
  * Pool the member picks from when editing a session or building a program
- * from scratch. Grouped by movement pattern so swaps stay like-for-like —
+ * from scratch. Grouped by movement pattern so swaps stay like-for-like,
  * the same guardrail the engine's EXERCISE_POOLS enforce server-side.
  */
 export const EXERCISE_LIBRARY: { group: string; items: string[] }[] = [

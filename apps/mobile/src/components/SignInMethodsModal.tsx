@@ -21,6 +21,7 @@ import {
   mergeAccounts,
   mergePhoneSend,
   removeLoginCredential,
+  unlinkGoogleAccount,
   unlinkPrimaryEmailPassword,
   type MergeAccountMethod,
 } from "../lib/api";
@@ -49,6 +50,7 @@ type LinkBusy =
   | "merge"
   | "merge-phone-send"
   | "unlink-primary-email"
+  | "unlink-google"
   | `unlink-credential-${string}`
   | null;
 
@@ -393,6 +395,21 @@ export function SignInMethodsModal({
       setBusy(null);
     }
   }, [accessToken, loadMethods, onProfileUpdated]);
+
+  const handleUnlinkGoogle = useCallback(async () => {
+    setBusy("unlink-google");
+    setFlowError(null);
+    setNotice(null);
+    try {
+      await unlinkGoogleAccount(accessToken);
+      setNotice("Google sign-in removed.");
+      await loadMethods();
+    } catch (error) {
+      setFlowError(errorMessage(error, "Couldn't remove Google sign-in. Try again."));
+    } finally {
+      setBusy(null);
+    }
+  }, [accessToken, loadMethods]);
 
   const handleRemoveCredential = useCallback(
     async (credentialId: string) => {
@@ -741,9 +758,7 @@ export function SignInMethodsModal({
                         <Text style={styles.methodTitle}>Google</Text>
                         <Text style={styles.methodBody}>Sign in with Google</Text>
                       </View>
-                      {methods.google_linked ? (
-                        renderStatusPill(true)
-                      ) : (
+                      {!methods.google_linked ? (
                         <Pressable
                           disabled={busy !== null}
                           onPress={() => void handleLinkGoogle()}
@@ -755,8 +770,29 @@ export function SignInMethodsModal({
                             <Text style={styles.linkButtonText}>Link</Text>
                           )}
                         </Pressable>
-                      )}
+                      ) : null}
                     </View>
+
+                    {methods.google_linked ? (
+                      <View style={styles.linkedEmailRow}>
+                        <View style={styles.linkedEmailCopy}>
+                          <Text translate={false} style={styles.linkedEmailText}>
+                            {methods.google_email ?? "Google account linked"}
+                          </Text>
+                        </View>
+                        <Pressable
+                          disabled={busy !== null}
+                          onPress={() => void handleUnlinkGoogle()}
+                          style={styles.unlinkButton}
+                        >
+                          {busy === "unlink-google" ? (
+                            <ActivityIndicator color={theme.colors.error} size="small" />
+                          ) : (
+                            <Text style={styles.unlinkButtonText}>Remove</Text>
+                          )}
+                        </Pressable>
+                      </View>
+                    ) : null}
                   </View>
                 ) : null}
 

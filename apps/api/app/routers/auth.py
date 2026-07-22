@@ -1039,7 +1039,9 @@ def google_sign_in(body: GoogleSignInRequest) -> GoogleSignInResponse:
                         linked = existing
                     else:
                         linked = supabase_db.attach_google_user_id(
-                            str(existing["id"]), google_user_id=google_user_id
+                            str(existing["id"]),
+                            google_user_id=google_user_id,
+                            google_email=email if email_verified else None,
                         )
                         # Rare race: update returned nothing — re-read.
                         if linked is None:
@@ -1064,7 +1066,9 @@ def google_sign_in(body: GoogleSignInRequest) -> GoogleSignInResponse:
                         existing = supabase_db.get_profile_by_email(email)
                         if existing is not None and not existing.get("google_user_id"):
                             recovered = supabase_db.attach_google_user_id(
-                                str(existing["id"]), google_user_id=google_user_id
+                                str(existing["id"]),
+                                google_user_id=google_user_id,
+                                google_email=email if email_verified else None,
                             )
                     if recovered is None:
                         raise create_exc
@@ -1434,6 +1438,69 @@ def _identity_conflict(method: str, message: str) -> HTTPException:
     )
 
 
+def _google_email_from_payload(payload: Dict[str, Any]) -> Optional[str]:
+    raw_email = payload.get("email")
+    email = (
+        raw_email.strip().lower()
+        if isinstance(raw_email, str) and raw_email.strip()
+        else None
+    )
+    email_verified = payload.get("email_verified") in (True, "true")
+    return email if email_verified else None
+
+
+def _profile_google_email(profile: Dict[str, Any]) -> Optional[str]:
+    if not profile.get("google_user_id"):
+        return None
+    stored = profile.get("google_email")
+    if isinstance(stored, str) and stored.strip():
+        return stored.strip().lower()
+    profile_email = profile.get("email")
+    if isinstance(profile_email, str) and profile_email.strip():
+        return profile_email.strip().lower()
+    return None
+
+
+def _profile_has_other_sign_in_methods(
+    profile: Dict[str, Any],
+    credentials: list[Any],
+    *,
+    exclude: frozenset[str] = frozenset(),
+) -> bool:
+    if "phone" not in exclude and profile.get("phone"):
+        return True
+    if "apple" not in exclude and profile.get("apple_user_id"):
+        return True
+    if "google" not in exclude and profile.get("google_user_id"):
+        return True
+    if "password" not in exclude and profile.get("password_set_at"):
+        return True
+    if "credentials" not in exclude and any(
+        not credential.get("consumed") for credential in credentials
+    ):
+        return True
+    return False
+
+
+def _auth_methods_response(
+    profile_id: str, profile: Dict[str, Any]
+) -> AuthMethodsResponse:
+    from app.services import profile_login_credentials
+
+    credentials = profile_login_credentials.list_login_credentials(profile_id)
+    return AuthMethodsResponse(
+        ok=True,
+        phone=(profile.get("phone") or None),
+        email=(profile.get("email") or None),
+        apple_linked=bool(profile.get("apple_user_id")),
+        google_linked=bool(profile.get("google_user_id")),
+        google_email=_profile_google_email(profile),
+        password_linked=bool(profile.get("password_set_at")),
+        login_credentials=credentials,
+        credentials_limit=profile_login_credentials.MAX_LOGIN_CREDENTIALS_PER_PROFILE,
+    )
+
+
 def _merge_summary_from_raw(raw: Dict[str, Any]) -> MergeAccountSummary:
     return MergeAccountSummary(
         completed_workouts=int(raw.get("completed_workouts") or 0),
@@ -1524,21 +1591,9 @@ def list_auth_methods(
     profile_id: str = Depends(require_profile_id),
 ) -> AuthMethodsResponse:
     """Which sign-in methods are attached to the calling account."""
-    from app.services import profile_login_credentials
-
     try:
         profile = _require_own_profile(profile_id)
-        credentials = profile_login_credentials.list_login_credentials(profile_id)
-        return AuthMethodsResponse(
-            ok=True,
-            phone=(profile.get("phone") or None),
-            email=(profile.get("email") or None),
-            apple_linked=bool(profile.get("apple_user_id")),
-            google_linked=bool(profile.get("google_user_id")),
-            password_linked=bool(profile.get("password_set_at")),
-            login_credentials=credentials,
-            credentials_limit=profile_login_credentials.MAX_LOGIN_CREDENTIALS_PER_PROFILE,
-        )
+        return _auth_methods_response(profile_id, profile)
     except HTTPException:
         raise
     except supabase_db.SupabaseNotConfiguredError as exc:
@@ -1567,6 +1622,7 @@ def link_google(
         raise HTTPException(
             status_code=400, detail="Google identity token is missing a subject."
         )
+    google_email = _google_email_from_payload(payload)
 
     try:
         _require_own_profile(profile_id)
@@ -1581,7 +1637,9 @@ def link_google(
             message = "Google account already linked."
         else:
             updated = supabase_db.attach_google_user_id(
-                profile_id, google_user_id=google_user_id
+                profile_id,
+                google_user_id=google_user_id,
+                google_email=google_email,
             )
             if updated is None:
                 raise HTTPException(status_code=404, detail="Profile not found.")
@@ -1597,6 +1655,41 @@ def link_google(
     except Exception as exc:
         raise HTTPException(
             status_code=500, detail=f"Failed to link Google account: {exc}"
+        ) from exc
+
+
+@router.delete("/unlink/google", response_model=AuthMethodsResponse)
+def unlink_google(
+    profile_id: str = Depends(require_profile_id),
+) -> AuthMethodsResponse:
+    """Remove Google sign-in from the calling profile."""
+    from app.services import profile_login_credentials
+
+    try:
+        profile = _require_own_profile(profile_id)
+        if not profile.get("google_user_id"):
+            raise HTTPException(
+                status_code=400, detail="Google sign-in is not linked to this account."
+            )
+        credentials = profile_login_credentials.list_login_credentials(profile_id)
+        if not _profile_has_other_sign_in_methods(
+            profile, credentials, exclude=frozenset({"google"})
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail="Add another sign-in method before removing Google.",
+            )
+        updated = supabase_db.clear_google_user_id(profile_id)
+        return _auth_methods_response(profile_id, updated)
+    except HTTPException:
+        raise
+    except supabase_db.ProfileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except supabase_db.SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500, detail=f"Failed to unlink Google account: {exc}"
         ) from exc
 
 
@@ -1900,17 +1993,7 @@ def unlink_login_credential(
         _require_own_profile(profile_id)
         profile_login_credentials.remove_login_credential(profile_id, credential_id)
         profile = _require_own_profile(profile_id)
-        credentials = profile_login_credentials.list_login_credentials(profile_id)
-        return AuthMethodsResponse(
-            ok=True,
-            phone=(profile.get("phone") or None),
-            email=(profile.get("email") or None),
-            apple_linked=bool(profile.get("apple_user_id")),
-            google_linked=bool(profile.get("google_user_id")),
-            password_linked=bool(profile.get("password_set_at")),
-            login_credentials=credentials,
-            credentials_limit=profile_login_credentials.MAX_LOGIN_CREDENTIALS_PER_PROFILE,
-        )
+        return _auth_methods_response(profile_id, profile)
     except HTTPException:
         raise
     except supabase_db.ProfileNotFoundError as exc:

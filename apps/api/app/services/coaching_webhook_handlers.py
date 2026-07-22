@@ -299,7 +299,7 @@ def _2on1_ledger_coach_id() -> Optional[str]:
     import os
 
     handle = (
-        os.getenv("COACHING_2ON1_LEDGER_COACH_HANDLE") or "jacob"
+        os.getenv("COACHING_2ON1_LEDGER_COACH_HANDLE") or "jacoboestreichercoaching"
     ).strip().lower()
     try:
         rows = (

@@ -13,131 +13,19 @@ import {
 } from "@/lib/demoProgram";
 
 import { COLORS } from "./demoTheme";
+import type { DemoOffer } from "./demoSession";
 
 /**
- * Intake, taken once when a member joins. Program choice first: a coach's
- * standard program opens straight away, or the team builds a custom one.
- * Custom answers the training questions, everyone answers the nutrition
- * questions, and the summary hands over into the app.
+ * Intake, taken once when a member joins.
+ *
+ * It asks only what the program and the daily targets are built from: whose
+ * program you are running, the training setup on a custom build, and the
+ * numbers behind your calories. Food rules are not asked here. They belong to
+ * the written meal plan, which is a separate add-on, so the intake stays short
+ * and every question in it changes something.
  */
 
-type Step =
-  | "program"
-  | "training"
-  | "nutrition"
-  | "body"
-  | "food"
-  | "day"
-  | "kitchen"
-  | "honest"
-  | "history"
-  | "result";
-
-/** Multi-select chips where one option ("none") clears the rest. */
-const FOOD_PATTERNS = [
-  "No restrictions",
-  "Vegetarian",
-  "Vegan",
-  "Pescatarian",
-  "Halal",
-  "Kosher",
-  "Gluten-free",
-  "Dairy-free",
-];
-const ALLERGENS = ["None", "Peanuts", "Tree nuts", "Shellfish", "Fish", "Eggs", "Dairy", "Soy"];
-const DISLIKES = [
-  "Fish",
-  "Eggs",
-  "Mushrooms",
-  "Cottage cheese",
-  "Greek yogurt",
-  "Red meat",
-  "Tofu",
-  "Protein shakes",
-  "Beans",
-  "Nothing really",
-];
-const KEEPERS = [
-  "Chocolate",
-  "Ice cream",
-  "Chips",
-  "Pizza",
-  "Fast food",
-  "Bread and pasta",
-  "Energy drinks",
-  "Peanut butter",
-  "Coffee drinks",
-  "Nothing, I'm fine",
-];
-const MEALS_PER_DAY = ["2", "3", "4", "5+", "It's random"];
-const TROUBLE_WINDOW = [
-  { key: "mornings", label: "Mornings" },
-  { key: "afternoon", label: "Afternoon slump" },
-  { key: "after_dinner", label: "After dinner" },
-  { key: "late_night", label: "Late night" },
-  { key: "weekends", label: "Weekends" },
-  { key: "never", label: "It doesn't" },
-];
-const COOKING = [
-  { key: "none", label: "Zero. I'm buying it made." },
-  { key: "microwave", label: "Microwave and a shaker." },
-  { key: "some", label: "I can cook a few things." },
-  { key: "full", label: "I cook properly and meal prep." },
-];
-const WHERE = [
-  { key: "home", label: "Home" },
-  { key: "dorm", label: "Dorm or shared kitchen" },
-  { key: "campus", label: "Campus dining" },
-  { key: "road", label: "Work or on the road" },
-];
-const BUDGET = [
-  { key: "tight", label: "Tight, cheapest options" },
-  { key: "normal", label: "Normal, I don't think about it" },
-  { key: "open", label: "Not an issue" },
-];
-const EATING_OUT = [
-  { key: "never", label: "Basically never" },
-  { key: "low", label: "1-2x a week" },
-  { key: "mid", label: "3-5x a week" },
-  { key: "high", label: "Most meals" },
-];
-const ALCOHOL = [
-  { key: "never", label: "Never" },
-  { key: "monthly", label: "A few times a month" },
-  { key: "weekly", label: "1-2 nights a week" },
-  { key: "often", label: "3+ nights a week" },
-];
-const CAFFEINE = [
-  { key: "none", label: "None" },
-  { key: "one", label: "1 coffee or so" },
-  { key: "two", label: "2-3" },
-  { key: "lots", label: "4+ or energy drinks" },
-];
-const WATER = [
-  { key: "low", label: "Barely any" },
-  { key: "mid", label: "A couple bottles" },
-  { key: "high", label: "Always drinking it" },
-  { key: "unknown", label: "No idea" },
-];
-const TRIED = [
-  "First real attempt",
-  "Just eating less",
-  "Calorie counting",
-  "Keto or low carb",
-  "Intermittent fasting",
-  "A coach's meal plan",
-  "Cutting out food groups",
-];
-const WENT_WRONG = [
-  "Got boring",
-  "Too restrictive",
-  "Too much effort",
-  "Life got busy",
-  "Weekends killed it",
-  "Wasn't seeing results",
-  "Started eating out more",
-  "It worked, I just stopped",
-];
+type Step = "program" | "training" | "nutrition" | "body" | "result";
 
 const OPT = {
   goal: [
@@ -174,7 +62,43 @@ const OPT = {
   ],
 };
 
-export function QuizFlow({ onDone }: { onDone: (config: DemoConfig) => void }) {
+/**
+ * Your own build leads. The standard programs are complete programs in their
+ * own right, not placeholders: picking one IS the choice, and the weekly
+ * rewrite works off it the same as off a custom build.
+ */
+const PROGRAM_OPTIONS = [
+  {
+    key: "custom" as const,
+    title: "Built for me",
+    sub: "Answer a few questions and Jacob and Nuno write your program around your schedule, equipment and level.",
+  },
+  {
+    key: "jacob" as const,
+    title: "Jacob’s standard program",
+    sub: "Start today on his 6-day push / pull / legs. Your check-ins drive the weekly rewrite from day one.",
+  },
+  {
+    key: "nuno" as const,
+    title: "Nuno’s standard program",
+    sub: "Start today on his 4-day upper / lower. Rewritten every week off what you actually log.",
+  },
+];
+
+/** One line naming what the member is joining, shown through the intake. */
+const OFFER_LINES: Record<DemoOffer, string> = {
+  "coaching-3mo": "2:1 Coaching · $250 for three months",
+  "coaching-monthly": "2:1 Coaching · $125 a month",
+  community: "The Community · $30 a month",
+};
+
+export function QuizFlow({
+  offer = null,
+  onDone,
+}: {
+  offer?: DemoOffer | null;
+  onDone: (config: DemoConfig) => void;
+}) {
   const [step, setStep] = useState<Step>("program");
   const [program, setProgram] = useState<QuizAnswers["program"] | null>(null);
   const [equipment, setEquipment] = useState<"full_gym" | "home_gym">("full_gym");
@@ -190,42 +114,9 @@ export function QuizFlow({ onDone }: { onDone: (config: DemoConfig) => void }) {
   const [weightLb, setWeightLb] = useState("178");
   const [config, setConfig] = useState<DemoConfig | null>(null);
 
-  // Nutrition detail. Everything here changes either a number or a food list.
-  const [patterns, setPatterns] = useState<string[]>(["No restrictions"]);
-  const [allergens, setAllergens] = useState<string[]>(["None"]);
-  const [dislikes, setDislikes] = useState<string[]>([]);
-  const [keepers, setKeepers] = useState<string[]>([]);
-  const [mealsPerDay, setMealsPerDay] = useState("3");
-  const [trouble, setTrouble] = useState("after_dinner");
-  const [cooking, setCooking] = useState("some");
-  const [where, setWhere] = useState("home");
-  const [budget, setBudget] = useState("normal");
-  const [eatingOut, setEatingOut] = useState("low");
-  const [alcohol, setAlcohol] = useState("monthly");
-  const [caffeine, setCaffeine] = useState("one");
-  const [water, setWater] = useState("mid");
-  const [tried, setTried] = useState<string[]>([]);
-  const [wentWrong, setWentWrong] = useState<string[]>([]);
-
-  /** Multi-select where an "everything's fine" option clears the rest. */
-  const toggle = (
-    list: string[],
-    setList: (v: string[]) => void,
-    value: string,
-    exclusive?: string,
-  ) => {
-    if (exclusive && value === exclusive) {
-      setList([exclusive]);
-      return;
-    }
-    const without = list.filter((v) => v !== exclusive);
-    setList(without.includes(value) ? without.filter((v) => v !== value) : [...without, value]);
-  };
-
   const finishQuiz = () => {
     const resolved = resolveQuiz({
       program: program ?? "nuno",
-      dietary: { patterns, allergens, dislikes },
       equipment,
       daysPerWeek: parseInt(days, 10),
       sessionMinutes: parseInt(minutes, 10),
@@ -242,22 +133,51 @@ export function QuizFlow({ onDone }: { onDone: (config: DemoConfig) => void }) {
     setStep("result");
   };
 
+  /**
+   * The days the selected program actually trains, so the preview on the body
+   * step and the result screen are computed from the same number: Jacob 6,
+   * Nuno 4, custom whatever was chosen (with the same new-lifter cap the
+   * engine applies).
+   */
+  const previewDays = (() => {
+    if (program === "jacob") return 6;
+    if (program === "custom") {
+      let d = parseInt(days, 10) || 4;
+      if (experience === "new" && d > 5) d = 5;
+      return Math.max(3, Math.min(6, d));
+    }
+    // Nuno's program, and the fallback finishQuiz uses when nothing is picked.
+    return 4;
+  })();
+
   const stepOrder: Step[] = [
     "program",
     ...(program === "custom" ? (["training"] as Step[]) : []),
     "nutrition",
     "body",
-    "food",
-    "day",
-    "kitchen",
-    "honest",
-    "history",
     "result",
   ];
   const stepIndex = Math.max(0, stepOrder.indexOf(step));
 
   return (
     <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 pb-6 pt-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      {/* Which membership this intake was started for, named once and kept
+          small. Wraps to a second line on narrow phones; the price is never
+          clipped. */}
+      {offer ? (
+        <p
+          className="rounded-xl px-3 py-2 text-[12px] font-bold leading-[17px]"
+          style={{
+            background: "rgba(255,111,34,0.10)",
+            border: "1px solid rgba(255,111,34,0.35)",
+            color: COLORS.textSecondary,
+          }}
+        >
+          You&apos;re joining{" "}
+          <span style={{ color: COLORS.primaryBright }}>{OFFER_LINES[offer]}</span>
+        </p>
+      ) : null}
+
       {/* Progress + back */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2.5">
@@ -289,28 +209,10 @@ export function QuizFlow({ onDone }: { onDone: (config: DemoConfig) => void }) {
         <>
           <Header
             eyebrow="Set up your plan"
-            title="Whose program do you want to run?"
-            sub="Have your coaches build one around you, or start on a standard program today."
+            title="Whose program are you running?"
+            sub="Have Jacob and Nuno build one around you, or take a head start on a program they already wrote."
           />
-          {(
-            [
-              {
-                key: "jacob" as const,
-                title: "Jacob's standard program",
-                sub: "His 6-day push / pull / legs, ready the moment you finish. Swap to a custom build whenever you want.",
-              },
-              {
-                key: "nuno" as const,
-                title: "Nuno's standard program",
-                sub: "His 4-day upper / lower, ready the moment you finish. Swap to a custom build whenever you want.",
-              },
-              {
-                key: "custom" as const,
-                title: "Built for me",
-                sub: "Answer a few questions and Jacob and Nuno write your program around your schedule, equipment and level.",
-              },
-            ]
-          ).map((option) => (
+          {PROGRAM_OPTIONS.map((option) => (
             <button
               key={option.key}
               type="button"
@@ -343,7 +245,7 @@ export function QuizFlow({ onDone }: { onDone: (config: DemoConfig) => void }) {
           <Header
             eyebrow="Your program"
             title="Your training setup"
-            sub="Your coaches build the split from this, the way they do for every client."
+            sub="Jacob and Nuno build the split from this, the way they do for every client."
           />
           <Field label="Where will you train?">
             <KeyChips options={OPT.equipment} value={equipment} onChange={(v) => setEquipment(v as typeof equipment)} />
@@ -359,7 +261,7 @@ export function QuizFlow({ onDone }: { onDone: (config: DemoConfig) => void }) {
           </Field>
           {experience === "new" && days === "6" ? (
             <p className="text-[12px] font-medium" style={{ color: COLORS.primaryBright }}>
-              Your coaches cap new lifters at 5 days. Recovery is where you grow, so they&apos;ll build the 5-day.
+              Jacob and Nuno cap new lifters at 5 days. Recovery is where you grow, so they&apos;ll build the 5-day.
             </p>
           ) : null}
           <NextButton onClick={() => setStep("nutrition")} />
@@ -371,7 +273,7 @@ export function QuizFlow({ onDone }: { onDone: (config: DemoConfig) => void }) {
           <Header
             eyebrow="Nutrition"
             title="Your nutrition setup"
-            sub="This is what your coaches set your calories and protein from."
+            sub="This is what Jacob and Nuno set your calories and protein from."
           />
           <Field label="#1 result you want in 12 weeks">
             <KeyChips options={OPT.goal} value={goal} onChange={setGoal} stacked />
@@ -391,191 +293,23 @@ export function QuizFlow({ onDone }: { onDone: (config: DemoConfig) => void }) {
 
       {step === "body" ? (
         <>
-          <Header eyebrow="Nutrition" title="Calorie math" sub="Three numbers and we can build your targets." />
+          <Header eyebrow="Nutrition" title="Calorie math" sub="Three numbers and your targets are set." />
           <div className="flex gap-2.5">
             <NumberField label="Age" value={age} onChange={setAge} />
             <NumberField label="Height (in)" value={heightIn} onChange={setHeightIn} />
             <NumberField label="Weight (lb)" value={weightLb} onChange={setWeightLb} />
           </div>
-          {/* Mid-quiz payoff: from here they're refining a plan they own. */}
+          {/* The numbers land before the last tap, so the intake pays off inside itself. */}
           <TargetPreview
             sex={sex}
             age={age}
             heightIn={heightIn}
             weightLb={weightLb}
             activity={activity}
-            days={parseInt(days, 10)}
+            days={previewDays}
             goal={goal}
             pace={pace}
           />
-          <NextButton onClick={() => setStep("food")} />
-        </>
-      ) : null}
-
-      {step === "food" ? (
-        <>
-          <Header
-            eyebrow="Your food"
-            title="So the plan doesn't hand you food you hate"
-            sub="Tap anything that applies."
-          />
-          <Field label="Anything you don't eat?">
-            <MultiChips
-              options={FOOD_PATTERNS}
-              values={patterns}
-              onToggle={(v) => toggle(patterns, setPatterns, v, "No restrictions")}
-            />
-          </Field>
-          <Field label="Allergies. Stuff that'll actually mess you up.">
-            <MultiChips
-              options={ALLERGENS}
-              values={allergens}
-              onToggle={(v) => toggle(allergens, setAllergens, v, "None")}
-            />
-          </Field>
-          <Field label="Not eating it, no matter how good the macros are">
-            <MultiChips
-              options={DISLIKES}
-              values={dislikes}
-              onToggle={(v) => toggle(dislikes, setDislikes, v, "Nothing really")}
-            />
-          </Field>
-          <Field label="What's staying in the plan no matter what?">
-            <MultiChips
-              options={KEEPERS}
-              values={keepers}
-              onToggle={(v) => toggle(keepers, setKeepers, v, "Nothing, I'm fine")}
-            />
-          </Field>
-          <p className="text-[11px] font-medium leading-[15px]" style={{ color: COLORS.textMuted }}>
-            Whatever you keep gets budgeted inside your calories, not on top of them. No food is
-            banned here.
-          </p>
-          <NextButton onClick={() => setStep("day")} />
-        </>
-      ) : null}
-
-      {step === "day" ? (
-        <>
-          <Header
-            eyebrow="Your day"
-            title="So your meals land when you actually eat"
-            sub="Two questions."
-          />
-          <Field label="Meals a day that fit your life">
-            <Chips options={MEALS_PER_DAY} value={mealsPerDay} onChange={setMealsPerDay} />
-          </Field>
-          {mealsPerDay === "It's random" ? (
-            <p className="text-[11px] font-medium leading-[15px]" style={{ color: COLORS.primaryBright }}>
-              Then we skip per-meal targets and give you daily totals plus one anchor: 40g protein
-              at your first meal.
-            </p>
-          ) : null}
-          <Field label="When does it usually go sideways?">
-            <KeyChips options={TROUBLE_WINDOW} value={trouble} onChange={setTrouble} stacked />
-          </Field>
-          {trouble === "weekends" ? (
-            <p className="text-[11px] font-medium leading-[15px]" style={{ color: COLORS.primaryBright }}>
-              We'll budget your week instead of your day, so Saturday has room in it.
-            </p>
-          ) : null}
-          <NextButton onClick={() => setStep("kitchen")} />
-        </>
-      ) : null}
-
-      {step === "kitchen" ? (
-        <>
-          <Header
-            eyebrow="Constraints"
-            title="Cooking, money, where you eat"
-            sub="So the plan is one you'll actually run."
-          />
-          <Field label="How much cooking are you realistically doing?">
-            <KeyChips options={COOKING} value={cooking} onChange={setCooking} stacked />
-          </Field>
-          <Field label="Where do you eat most of it?">
-            <KeyChips options={WHERE} value={where} onChange={setWhere} stacked />
-          </Field>
-          <Field label="Grocery budget">
-            <KeyChips options={BUDGET} value={budget} onChange={setBudget} stacked />
-          </Field>
-          <Field label="Eating out">
-            <KeyChips options={EATING_OUT} value={eatingOut} onChange={setEatingOut} stacked />
-          </Field>
-          {eatingOut === "mid" || eatingOut === "high" ? (
-            <p className="text-[11px] font-medium leading-[15px]" style={{ color: COLORS.primaryBright }}>
-              You'll get named orders with macros attached instead of recipes you won't cook.
-            </p>
-          ) : null}
-          <NextButton onClick={() => setStep("honest")} />
-        </>
-      ) : null}
-
-      {step === "honest" ? (
-        <>
-          <Header
-            eyebrow="The honest stuff"
-            title="No judgment. This just changes the math."
-            sub="Guessing here is what makes plans stop working."
-          />
-          <Field label="Alcohol">
-            <KeyChips options={ALCOHOL} value={alcohol} onChange={setAlcohol} stacked />
-          </Field>
-          {alcohol === "weekly" || alcohol === "often" ? (
-            <p className="text-[11px] font-medium leading-[15px]" style={{ color: COLORS.primaryBright }}>
-              We budget those nights into your week rather than pretending they don't happen.
-            </p>
-          ) : null}
-          <Field label="Caffeine">
-            <KeyChips options={CAFFEINE} value={caffeine} onChange={setCaffeine} stacked />
-          </Field>
-          <Field label="Water">
-            <KeyChips options={WATER} value={water} onChange={setWater} stacked />
-          </Field>
-          {water === "low" || water === "unknown" ? (
-            <p className="text-[11px] font-medium leading-[15px]" style={{ color: COLORS.primaryBright }}>
-              Low water means your scale swings a few pounds on nothing, so we smooth your trend
-              over more days before touching calories.
-            </p>
-          ) : null}
-          <NextButton onClick={() => setStep("history")} />
-        </>
-      ) : null}
-
-      {step === "history" ? (
-        <>
-          <Header
-            eyebrow="Last one"
-            title="What you've tried, and what went wrong"
-            sub="This is the part that actually changes the plan."
-          />
-          <Field label="What have you tried before?">
-            <MultiChips
-              options={TRIED}
-              values={tried}
-              onToggle={(v) => toggle(tried, setTried, v, "First real attempt")}
-            />
-          </Field>
-          <Field label="What went wrong last time?">
-            <MultiChips
-              options={WENT_WRONG}
-              values={wentWrong}
-              onToggle={(v) => toggle(wentWrong, setWentWrong, v)}
-            />
-          </Field>
-          {wentWrong.length ? (
-            <p className="text-[11px] font-medium leading-[15px]" style={{ color: COLORS.primaryBright }}>
-              {wentWrong.includes("Got boring")
-                ? "Boring gets fixed with a weekly meal rotation instead of the same five meals."
-                : wentWrong.includes("Too restrictive")
-                  ? "Too restrictive means we cap your deficit and widen what stays in the plan."
-                  : wentWrong.includes("Too much effort")
-                    ? "Too much effort means the lowest-friction format we have: fewest ingredients, repeated meals."
-                    : wentWrong.includes("Weekends killed it")
-                      ? "Weekends get budgeted weekly so Saturday stops being a write-off."
-                      : "Noted. That goes straight into how your plan is built."}
-            </p>
-          ) : null}
           <NextButton label="Build my plan" onClick={finishQuiz} />
         </>
       ) : null}
@@ -633,13 +367,12 @@ export function QuizFlow({ onDone }: { onDone: (config: DemoConfig) => void }) {
               <span className="font-bold" style={{ color: COLORS.primaryBright }}>
                 {PROGRAM_BUILDING_LINE}
               </span>{" "}
-              Jacob and Nuno write every custom plan by hand and send it over when it&apos;s ready.
-              Your nutrition targets are live right now.
+              Jacob and Nuno write every program by hand. Your nutrition targets are live right now.
             </p>
           ) : (
             <p className="text-center text-[12px] font-medium leading-[17px]" style={{ color: COLORS.textMuted }}>
-              Your program is in the app right now. From here your check-ins go to your coaches,
-              and your training and nutrition get reviewed against what you actually logged.
+              Your program is in the app right now. From here your check-ins go to Jacob and Nuno,
+              and your training and nutrition get read against what you actually logged.
             </p>
           )}
 
@@ -723,41 +456,7 @@ function KeyChips({
   );
 }
 
-/** Wrapping multi-select, sized for long food labels. */
-function MultiChips({
-  options,
-  values,
-  onToggle,
-}: {
-  options: string[];
-  values: string[];
-  onToggle: (v: string) => void;
-}) {
-  return (
-    <div className="flex flex-wrap gap-2">
-      {options.map((option) => {
-        const active = values.includes(option);
-        return (
-          <button
-            key={option}
-            type="button"
-            onClick={() => onToggle(option)}
-            className="rounded-xl px-3 py-2 text-[12px] font-bold transition-colors"
-            style={{
-              background: active ? "rgba(255,111,34,0.16)" : COLORS.surfaceMuted,
-              border: `1px solid ${active ? "rgba(255,111,34,0.5)" : COLORS.borderSoft}`,
-              color: active ? COLORS.primaryBright : COLORS.textSecondary,
-            }}
-          >
-            {option}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-/** Shows the numbers mid-quiz so the rest feels like refining, not filling in. */
+/** Shows the numbers inside the intake, before the member commits to anything. */
 function TargetPreview({
   sex,
   age,
@@ -805,7 +504,7 @@ function TargetPreview({
         <span className="font-bold" style={{ color: COLORS.textPrimary }}>
           {targets.p}g protein
         </span>{" "}
-        a day. The next few questions shape what that actually looks like on a plate.
+        a day. That is what your training and your food get measured against from here.
       </p>
     </div>
   );
