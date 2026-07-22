@@ -332,6 +332,7 @@ export function CoachMarketingLanding({
   const [modalStep, setModalStep] = useState<"plan" | "checkout">("checkout");
   const [stickyVisible, setStickyVisible] = useState(false);
   const [vslPlaying, setVslPlaying] = useState(false);
+  const [vslError, setVslError] = useState(false);
   const vslRef = useRef<HTMLVideoElement>(null);
 
   const pricedOffers = useMemo(() => {
@@ -757,25 +758,38 @@ export function CoachMarketingLanding({
             {vslSrc ? (
               <>
                 <video
+                  key={vslSrc}
                   ref={vslRef}
                   src={vslSrc}
                   poster={vslPosterSrc || undefined}
                   playsInline
-                  controls={vslPlaying}
+                  controls={vslPlaying && !vslError}
                   preload={vslPosterSrc ? "none" : "metadata"}
                   className="absolute inset-0 h-full w-full object-cover"
-                  onPlay={() => setVslPlaying(true)}
+                  onPlay={() => {
+                    setVslError(false);
+                    setVslPlaying(true);
+                  }}
                   onEnded={() => setVslPlaying(false)}
+                  onError={() => {
+                    setVslPlaying(false);
+                    setVslError(true);
+                  }}
                 />
-                {!vslPlaying ? (
+                {!vslPlaying || vslError ? (
                   <button
                     type="button"
                     onClick={() => {
+                      setVslError(false);
                       const el = vslRef.current;
                       if (!el) return;
-                      void el.play().then(() => setVslPlaying(true)).catch(() => undefined);
+                      el.load();
+                      void el
+                        .play()
+                        .then(() => setVslPlaying(true))
+                        .catch(() => setVslError(true));
                     }}
-                    className="absolute inset-0 z-[1] flex flex-col items-center justify-center gap-3"
+                    className="absolute inset-0 z-[1] flex flex-col items-center justify-center gap-3 px-6"
                     aria-label="Play video"
                   >
                     {vslPosterSrc ? (
@@ -791,6 +805,9 @@ export function CoachMarketingLanding({
                     <span className="relative z-[1] flex h-16 w-16 items-center justify-center rounded-full bg-[#ff5a14] text-2xl text-white shadow-[0_12px_40px_-8px_rgba(255,90,20,.9)] transition hover:scale-105">
                       ▶
                     </span>
+                    <p className="relative z-[1] text-[13px] font-medium text-[#f5f5f4]">
+                      {vslError ? "Can't play here. Try Safari, or re-upload as MP4." : "Watch the video"}
+                    </p>
                   </button>
                 ) : null}
               </>

@@ -4610,6 +4610,57 @@ def _first_nonempty(*vals: Any) -> Any:
     return None
 
 
+def _resolve_vsl_video_url(
+    coach: Mapping[str, Any], pub: Mapping[str, Any]
+) -> Any:
+    """Profile jsonb URL, or recover from coach-vsl storage if a Save wiped it."""
+    stored = _first_nonempty(pub.get("vsl_video_url"))
+    if stored:
+        return stored
+    coach_id = str(coach.get("id") or "").strip()
+    if not coach_id:
+        return None
+    try:
+        from app.services import supabase_db
+
+        recovered = supabase_db.resolve_coach_vsl_public_url(coach_id, None)
+    except Exception:
+        _LOG.warning("vsl recover failed coach=%s", coach_id, exc_info=True)
+        return None
+    if not recovered:
+        return None
+    # Best-effort backfill so the next read skips storage probing.
+    try:
+        from app.services.coaching_db import get_coaching_supabase
+
+        supa = get_coaching_supabase()
+        existing = (
+            supa.table("coaching_coach_onboarding")
+            .select("coach_public_profile")
+            .eq("coach_id", coach_id)
+            .limit(1)
+            .execute()
+        )
+        prev: Dict[str, Any] = {}
+        if existing.data and isinstance(existing.data[0].get("coach_public_profile"), dict):
+            prev = dict(existing.data[0]["coach_public_profile"])
+        if not (isinstance(prev.get("vsl_video_url"), str) and prev["vsl_video_url"].strip()):
+            prev["vsl_video_url"] = recovered
+            from datetime import datetime, timezone
+
+            supa.table("coaching_coach_onboarding").upsert(
+                {
+                    "coach_id": coach_id,
+                    "coach_public_profile": prev,
+                    "updated_at": datetime.now(timezone.utc).isoformat(),
+                },
+                on_conflict="coach_id",
+            ).execute()
+    except Exception:
+        _LOG.warning("vsl backfill failed coach=%s", coach_id, exc_info=True)
+    return recovered
+
+
 def _build_public_profile(
     coach: Mapping[str, Any], onboarding: Mapping[str, Any]
 ) -> Dict[str, Any]:
@@ -4660,7 +4711,7 @@ def _build_public_profile(
         "best_for": _first_nonempty(pub.get("best_for"), onboarding.get("best_for")) or [],
         "testimonials": _first_nonempty(pub.get("testimonials"), onboarding.get("testimonials")) or [],
         "transformation_images": _first_nonempty(pub.get("transformation_images")) or [],
-        "vsl_video_url": _first_nonempty(pub.get("vsl_video_url")),
+        "vsl_video_url": _resolve_vsl_video_url(coach, pub),
         "social_links": social,
     }
     landing_copy = pub.get("landing_copy")

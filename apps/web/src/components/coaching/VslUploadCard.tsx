@@ -198,7 +198,9 @@ export function VslUploadCard({ vslUrl, onUploaded, onCleared }: VslUploadCardPr
               <span className="text-[16px] font-bold text-text-primary">
                 {dragOver ? "Drop it here" : "Drop video or click to upload"}
               </span>
-              <span className="text-[12px] text-text-muted">MP4 or MOV · up to 100 MB</span>
+              <span className="text-[12px] text-text-muted">
+                MP4 preferred (plays everywhere) · MOV ok on Safari · up to 100 MB
+              </span>
             </>
           )}
         </button>

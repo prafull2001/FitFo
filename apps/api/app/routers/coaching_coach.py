@@ -744,6 +744,19 @@ def upsert_my_onboarding(
                     incoming_pub = {**incoming_pub, "vsl_video_url": prev_vsl.strip()}
                     answers["coach_public_profile"] = incoming_pub
                     payload["coach_public_profile"] = incoming_pub
+                else:
+                    # Upload may have written the file before jsonb was patched
+                    # (or a racing Save wiped the URL). Recover from storage.
+                    try:
+                        recovered = supabase_db.resolve_coach_vsl_public_url(
+                            str(coach["id"]), None
+                        )
+                    except Exception:
+                        recovered = None
+                    if recovered:
+                        incoming_pub = {**incoming_pub, "vsl_video_url": recovered}
+                        answers["coach_public_profile"] = incoming_pub
+                        payload["coach_public_profile"] = incoming_pub
         res = (
             supa.table("coaching_coach_onboarding")
             .upsert(payload, on_conflict="coach_id")

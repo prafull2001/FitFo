@@ -4908,6 +4908,61 @@ def upload_live_replay_bytes(
     return profile_avatar_public_url(bucket=bucket, object_path=path)
 
 
+def coach_vsl_object_path(coach_id: str, extension: str) -> str:
+    return f"{coach_id}/vsl.{extension}"
+
+
+def resolve_coach_vsl_public_url(
+    coach_id: str, stored_url: str | None = None
+) -> str | None:
+    """Return the sales-video URL: profile value, else a file already in storage.
+
+    Uploads write to ``coach-vsl/{coach_id}/vsl.{mp4|mov|m4v}``. A concurrent
+    onboarding Save can wipe ``vsl_video_url`` from jsonb after a successful
+    upload — recover by listing that folder so the public page still plays.
+    """
+    if isinstance(stored_url, str) and stored_url.strip():
+        return stored_url.strip()
+    cid = (coach_id or "").strip()
+    if not cid:
+        return None
+
+    bucket = _vsl_bucket_name()
+    names: set[str] = set()
+    try:
+        items = get_supabase().storage.from_(bucket).list(cid) or []
+        for item in items:
+            name = item.get("name") if isinstance(item, dict) else getattr(item, "name", None)
+            if name:
+                names.add(str(name))
+    except Exception as exc:
+        _LOG.warning("resolve_coach_vsl_public_url list(%s) failed: %s", cid, exc)
+
+    for ext in ("mp4", "mov", "m4v"):
+        filename = f"vsl.{ext}"
+        if filename in names:
+            return profile_avatar_public_url(
+                bucket=bucket, object_path=coach_vsl_object_path(cid, ext)
+            )
+
+    # List can fail (RLS / missing bucket) even when the public object exists.
+    if not names:
+        try:
+            import urllib.request
+
+            for ext in ("mp4", "mov", "m4v"):
+                url = profile_avatar_public_url(
+                    bucket=bucket, object_path=coach_vsl_object_path(cid, ext)
+                )
+                req = urllib.request.Request(url, method="HEAD")
+                with urllib.request.urlopen(req, timeout=2.5) as resp:
+                    if 200 <= getattr(resp, "status", 200) < 300:
+                        return url
+        except Exception:
+            pass
+    return None
+
+
 def upload_coach_vsl_bytes(
     coach_id: str,
     data: bytes,
@@ -4938,7 +4993,7 @@ def upload_coach_vsl_bytes(
         raise ValueError("Use an MP4 or MOV video.")
 
     bucket = ensure_vsl_bucket()
-    path = f"{coach_id}/vsl.{extension}"
+    path = coach_vsl_object_path(coach_id, extension)
     upload_bytes_to_storage(
         path=path,
         content=data,

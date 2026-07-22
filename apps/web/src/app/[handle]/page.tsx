@@ -13,7 +13,7 @@ import {
   communityNameFor,
   normalizeStoredDuo,
 } from "./coachingDuos";
-import { resolveVslProps } from "./vslOverrides";
+import { recoverVslUrlFromStorage, resolveVslProps } from "./vslOverrides";
 
 // Static routes (/admin, /coaching, /app, …) always win over this dynamic
 // segment in Next.js. This set is a fast-path 404 for asset-ish paths that
@@ -150,7 +150,16 @@ export default async function CoachStorefrontPage({
   const coachingDuo =
     normalizeStoredDuo(store.coaching_duo, store.coach_id) ??
     coachingDuoFor(handle);
-  const vsl = resolveVslProps(handle, profile.vsl_video_url);
+  let vsl = resolveVslProps(handle, profile.vsl_video_url);
+  if (!vsl.vslVideoUrl) {
+    const recovered = await recoverVslUrlFromStorage(
+      store.coach_id,
+      profile.profile_photo_url || store.share_photo_url,
+    );
+    if (recovered) {
+      vsl = { ...vsl, vslVideoUrl: recovered, vslAspectRatio: "9/16" };
+    }
+  }
   const canBuy =
     store.checkout_enabled && coachingPriceCents > 0 && !isPresale;
   const launchAt = store.launch_at;
