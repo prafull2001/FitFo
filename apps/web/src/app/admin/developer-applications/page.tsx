@@ -262,7 +262,7 @@ export default function DeveloperApplicationsPage() {
   return (
     <main className={ADMIN_PAGE_MAIN_CLASS}>
       <AdminPageHeader
-        title="Developer applications"
+        title="Applications"
         description="Review every applicant, open their materials, leave internal notes, and build the interview list."
         actions={
           <div className="flex gap-2">

@@ -78,7 +78,7 @@ export const ADMIN_NAV: AdminNavItem[] = [
     category: "Operations",
   },
   {
-    label: "Developer applicants",
+    label: "Applications",
     href: "/admin/developer-applications",
     icon: Code2,
     description: "Review resumes, intro videos, links, and interview decisions.",
