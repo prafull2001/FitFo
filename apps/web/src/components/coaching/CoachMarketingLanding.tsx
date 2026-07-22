@@ -1229,27 +1229,27 @@ export function CoachMarketingLanding({
         }`}
         style={{ paddingBottom: "max(12px, env(safe-area-inset-bottom))" }}
       >
-        <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-4">
-          <span className="hidden min-w-0 flex-1 text-[13px] leading-snug text-[#a1a1aa] sm:block">
-            <b className="text-[#f5f5f4]">{ctaPriceLabel} today.</b>{" "}
-            {offerThenLine(
-              selectedOffer,
-              isIntroWeek ? fullMonthlyLabel : monthlyLabel,
-            ).replace(/\.$/, "")}
-          </span>
-          <div className="flex w-full flex-col gap-1.5 sm:w-auto sm:min-w-[210px]">
-            <CtaButton onClick={openModal} size="sm" className="w-full">
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-1.5">
+          <div className="flex w-full items-center justify-between gap-4">
+            <span className="hidden min-w-0 flex-1 text-[13px] leading-snug text-[#a1a1aa] sm:block">
+              <b className="text-[#f5f5f4]">{ctaPriceLabel} today.</b>{" "}
+              {offerThenLine(
+                selectedOffer,
+                isIntroWeek ? fullMonthlyLabel : monthlyLabel,
+              ).replace(/\.$/, "")}
+            </span>
+            <CtaButton onClick={openModal} size="sm" className="w-full shrink-0 sm:w-auto">
               {ctaButtonLabel}
             </CtaButton>
-            {liveRsvpEnabled ? (
-              <Link
-                href={`/${handle}/webinar`}
-                className="flex h-9 w-full select-none items-center justify-center rounded-full border border-white/14 bg-white/[0.05] px-4 text-[12.5px] font-semibold text-[#e4e4e7] transition hover:border-white/25 hover:bg-white/[0.1] hover:text-[#fafaf9]"
-              >
-                Free live call · Save your spot
-              </Link>
-            ) : null}
           </div>
+          {liveRsvpEnabled ? (
+            <Link
+              href={`/${handle}/webinar`}
+              className="mx-auto flex h-9 w-full max-w-sm select-none items-center justify-center rounded-full border border-white/14 bg-white/[0.05] px-4 text-[12.5px] font-semibold text-[#e4e4e7] transition hover:border-white/25 hover:bg-white/[0.1] hover:text-[#fafaf9] sm:w-auto sm:min-w-[240px]"
+            >
+              Free live call · Save your spot
+            </Link>
+          ) : null}
         </div>
       </div>
 
