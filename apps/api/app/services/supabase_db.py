@@ -4805,7 +4805,12 @@ def _vsl_bucket_name() -> str:
 
 
 def ensure_vsl_bucket() -> str:
-    """Create/update a public video bucket. profile-avatars rejects video/* with 415."""
+    """Return the VSL bucket id. Best-effort create/update via Storage API.
+
+    SQL migration ``190_coach_vsl_storage_mimes.sql`` is the source of truth.
+    Storage admin calls often fail even when the bucket already exists, so we
+    never block the upload on create/update errors — just try the upload next.
+    """
     global _vsl_bucket_ready
     bucket = _vsl_bucket_name()
     if _vsl_bucket_ready:
@@ -4829,29 +4834,12 @@ def ensure_vsl_bucket() -> str:
             storage.create_bucket(bucket, options=opts)
         else:
             storage.update_bucket(bucket, opts)
-        _vsl_bucket_ready = True
-        return bucket
     except Exception as exc:
-        _LOG.exception("ensure_vsl_bucket(%s) failed: %s", bucket, exc)
-        # Last resort: clear MIME allowlist entirely (null = allow all).
-        try:
-            storage.update_bucket(
-                bucket,
-                {
-                    "public": True,
-                    "file_size_limit": 209_715_200,
-                    "allowed_mime_types": None,  # type: ignore[dict-item]
-                },
-            )
-            _vsl_bucket_ready = True
-            return bucket
-        except Exception as exc2:
-            _LOG.exception("ensure_vsl_bucket clear-mimes failed: %s", exc2)
-            raise ValueError(
-                "Could not prepare video storage for sales videos. "
-                "Apply sql/190_coach_vsl_storage_mimes.sql or create a public "
-                f"'{bucket}' bucket that allows video/mp4 and video/quicktime."
-            ) from exc2
+        # Bucket may already exist from SQL; proceed and let upload fail clearly.
+        _LOG.warning("ensure_vsl_bucket(%s) admin API skipped: %s", bucket, exc)
+
+    _vsl_bucket_ready = True
+    return bucket
 
 LIVE_RECORDING_MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 _LIVE_RECORDING_EXTENSIONS = {
