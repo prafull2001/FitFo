@@ -3217,22 +3217,6 @@ export async function deleteMarketingBatch(): Promise<void> {
   await marketingBatchRequest<{ ok: boolean }>("/me/marketing/batch", { method: "DELETE" });
 }
 
-/** Storage buckets often allow video/mp4 but reject video/quicktime for .mov. */
-function coerceVslUploadFile(file: File): File {
-  const type = (file.type || "").toLowerCase();
-  const name = file.name.toLowerCase();
-  const isMov =
-    type.includes("quicktime") ||
-    type === "video/mov" ||
-    name.endsWith(".mov");
-  if (!isMov) return file;
-  const base = file.name.replace(/\.mov$/i, "") || "vsl";
-  return new File([file], `${base}.mp4`, {
-    type: "video/mp4",
-    lastModified: file.lastModified,
-  });
-}
-
 /** Upload a sales/VSL video for the coach's public page. */
 export async function uploadCoachVsl(
   file: File,
@@ -3245,7 +3229,7 @@ export async function uploadCoachVsl(
   // Bypass the Next.js gateway — Vercel rejects bodies over ~4.5 MB.
   const url = coachingBinaryUploadUrl("/me/vsl");
   const form = new FormData();
-  form.append("file", coerceVslUploadFile(file));
+  form.append("file", file);
 
   if (!opts?.onProgress) {
     const res = await fetch(url, {

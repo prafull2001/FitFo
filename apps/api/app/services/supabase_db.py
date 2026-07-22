@@ -4790,47 +4790,68 @@ _COACH_VSL_EXTENSIONS = {
     "video/quicktime": "mov",
     "video/x-m4v": "m4v",
 }
-_AVATAR_BUCKET_VIDEO_MIMES = [
-    "image/jpeg",
-    "image/png",
-    "image/webp",
+_VSL_BUCKET_MIMES = [
     "video/mp4",
     "video/quicktime",
     "video/webm",
     "video/x-m4v",
-    "audio/webm",
-    "audio/mp4",
-    "audio/mpeg",
-    "audio/wav",
-    "audio/ogg",
-    "audio/aac",
 ]
-_avatar_bucket_video_ready = False
+_vsl_bucket_ready = False
 
 
-def ensure_avatar_bucket_allows_video() -> None:
-    """Expand profile-avatars MIME allowlist so VSL/MOV uploads succeed.
+def _vsl_bucket_name() -> str:
+    """Dedicated public bucket for sales videos (profile-avatars is image-only)."""
+    return (os.environ.get("SUPABASE_VSL_BUCKET") or "coach-vsl").strip() or "coach-vsl"
 
-    Older buckets only allowed image/*; Storage then rejects video/quicktime
-    with 415 invalid_mime_type. Idempotent per process.
-    """
-    global _avatar_bucket_video_ready
-    if _avatar_bucket_video_ready:
-        return
-    bucket = _avatar_bucket()
+
+def ensure_vsl_bucket() -> str:
+    """Create/update a public video bucket. profile-avatars rejects video/* with 415."""
+    global _vsl_bucket_ready
+    bucket = _vsl_bucket_name()
+    if _vsl_bucket_ready:
+        return bucket
+
+    storage = get_supabase().storage
+    opts = {
+        "public": True,
+        "file_size_limit": 209_715_200,
+        "allowed_mime_types": list(_VSL_BUCKET_MIMES),
+    }
     try:
-        get_supabase().storage.update_bucket(
-            bucket,
-            {
-                "public": True,
-                "file_size_limit": 209_715_200,
-                "allowed_mime_types": list(_AVATAR_BUCKET_VIDEO_MIMES),
-            },
-        )
-        _avatar_bucket_video_ready = True
-    except Exception:
-        # Best-effort — upload may still succeed if the bucket was already updated.
-        pass
+        existing_ids: set[str] = set()
+        for item in storage.list_buckets() or []:
+            bid = getattr(item, "id", None)
+            if bid is None and isinstance(item, dict):
+                bid = item.get("id")
+            if bid:
+                existing_ids.add(str(bid))
+        if bucket not in existing_ids:
+            storage.create_bucket(bucket, options=opts)
+        else:
+            storage.update_bucket(bucket, opts)
+        _vsl_bucket_ready = True
+        return bucket
+    except Exception as exc:
+        _LOG.exception("ensure_vsl_bucket(%s) failed: %s", bucket, exc)
+        # Last resort: clear MIME allowlist entirely (null = allow all).
+        try:
+            storage.update_bucket(
+                bucket,
+                {
+                    "public": True,
+                    "file_size_limit": 209_715_200,
+                    "allowed_mime_types": None,  # type: ignore[dict-item]
+                },
+            )
+            _vsl_bucket_ready = True
+            return bucket
+        except Exception as exc2:
+            _LOG.exception("ensure_vsl_bucket clear-mimes failed: %s", exc2)
+            raise ValueError(
+                "Could not prepare video storage for sales videos. "
+                "Apply sql/190_coach_vsl_storage_mimes.sql or create a public "
+                f"'{bucket}' bucket that allows video/mp4 and video/quicktime."
+            ) from exc2
 
 LIVE_RECORDING_MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 _LIVE_RECORDING_EXTENSIONS = {
@@ -4908,9 +4929,8 @@ def upload_coach_vsl_bytes(
 ) -> str:
     """Upload a coach sales/VSL video and return its public URL.
 
-    Stored under ``coaching/vsl/{coach_id}/vsl.{ext}`` in the public avatars
-    bucket (same pattern as chat media / check-in photos). Accepts MP4 and MOV
-    (video/quicktime).
+    Uses the dedicated public ``coach-vsl`` bucket (not profile-avatars, which
+    only allows images and rejects video/mp4 + video/quicktime with 415).
     """
     if len(data) > COACH_VSL_MAX_UPLOAD_BYTES:
         raise ValueError("Video must be smaller than 100 MB.")
@@ -4928,37 +4948,17 @@ def upload_coach_vsl_bytes(
     extension = _COACH_VSL_EXTENSIONS.get(normalized)
     if not extension:
         raise ValueError("Use an MP4 or MOV video.")
-    bucket = _avatar_bucket()
-    ensure_avatar_bucket_allows_video()
 
-    def _store(ctype: str, ext: str) -> str:
-        path = f"coaching/vsl/{coach_id}/vsl.{ext}"
-        upload_bytes_to_storage(
-            path=path,
-            content=data,
-            content_type=ctype,
-            bucket=bucket,
-            upsert=True,
-        )
-        return profile_avatar_public_url(bucket=bucket, object_path=path)
-
-    try:
-        return _store(normalized, extension)
-    except Exception as exc:
-        err = str(exc).lower()
-        if "invalid_mime_type" not in err and "mime type" not in err:
-            raise
-        # Bucket may have been stale — force-refresh allowlist and retry once.
-        global _avatar_bucket_video_ready
-        _avatar_bucket_video_ready = False
-        ensure_avatar_bucket_allows_video()
-        try:
-            return _store(normalized, extension)
-        except Exception:
-            # Last resort: some buckets only allow video/mp4.
-            if normalized != "video/mp4":
-                return _store("video/mp4", "mp4")
-            raise
+    bucket = ensure_vsl_bucket()
+    path = f"{coach_id}/vsl.{extension}"
+    upload_bytes_to_storage(
+        path=path,
+        content=data,
+        content_type=normalized,
+        bucket=bucket,
+        upsert=True,
+    )
+    return profile_avatar_public_url(bucket=bucket, object_path=path)
 
 
 CHECKIN_PHOTO_MAX_BYTES = AVATAR_MAX_UPLOAD_BYTES
