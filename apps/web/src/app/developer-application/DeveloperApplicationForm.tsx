@@ -174,12 +174,11 @@ export function DeveloperApplicationForm() {
       age >= 13 &&
       age <= 100 &&
       fields.school.trim().length > 0 &&
-      (Boolean(videoFile) || /^https?:\/\//i.test(fields.videoUrl.trim())) &&
       Boolean(resume) &&
       agreed &&
       !closed
     );
-  }, [agreed, closed, fields, resume, videoFile]);
+  }, [agreed, closed, fields, resume]);
 
   const chooseResume = (file?: File) => {
     setError(null);
@@ -330,7 +329,14 @@ export function DeveloperApplicationForm() {
     }
   };
 
-  if (done) return <SuccessState email={fields.email} />;
+  if (done) {
+    return (
+      <SuccessState
+        email={fields.email}
+        hasVideo={Boolean(videoFile || fields.videoUrl.trim())}
+      />
+    );
+  }
   if (!started) {
     return (
       <OverviewScreen
@@ -384,7 +390,7 @@ export function DeveloperApplicationForm() {
 
           <div className="mt-9 grid max-w-lg gap-3 sm:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3">
             <Stat number="01" label="Application" />
-            <Stat number="01:00" label="Intro video" />
+            <Stat number="01:00" label="Recommended video" />
             <Stat number="48h" label="Application window" />
           </div>
 
@@ -586,8 +592,12 @@ export function DeveloperApplicationForm() {
                   <Field
                     label="One-minute intro video"
                     htmlFor="video-file"
-                    required
-                    hint="Upload a file or paste a public link"
+                    hint={
+                      <>
+                        Optional ·{" "}
+                        <span className="text-[#ff7c42]">Recommended</span>
+                      </>
+                    }
                   >
                     <input
                       ref={videoInput}
@@ -980,7 +990,7 @@ function OverviewScreen({
               Ready to build with us?
             </h2>
             <p className="mt-2 text-sm text-white/48">
-              Resume and a one minute introduction video are required.
+              A resume is required. A one minute introduction video is recommended.
             </p>
           </div>
           <button
@@ -1088,7 +1098,7 @@ function Field({
   label: string;
   htmlFor: string;
   required?: boolean;
-  hint?: string;
+  hint?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -1168,7 +1178,7 @@ function Background() {
   );
 }
 
-function SuccessState({ email }: { email: string }) {
+function SuccessState({ email, hasVideo }: { email: string; hasVideo: boolean }) {
   return (
     <main className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-[#070707] px-5 text-white">
       <Background />
@@ -1189,8 +1199,12 @@ function SuccessState({ email }: { email: string }) {
         </p>
         <div className="mt-7 flex items-center justify-center gap-2 text-xs text-white/35">
           <FileText size={14} /> Resume saved
-          <span className="text-white/15">·</span>
-          <Video size={14} /> Video saved
+          {hasVideo ? (
+            <>
+              <span className="text-white/15">·</span>
+              <Video size={14} /> Video saved
+            </>
+          ) : null}
         </div>
         <Link
           href="/"

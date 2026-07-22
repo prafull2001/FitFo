@@ -25,6 +25,11 @@ from app.services.cancellation_feedback import (
     find_recent_duplicate,
     merge_submission_payload,
 )
+from app.services.developer_application_compat import (
+    is_missing_developer_application_column,
+    join_legacy_metadata,
+    split_legacy_metadata,
+)
 from app.services.supabase_db import get_supabase, upload_bytes_to_storage
 
 _log = logging.getLogger(__name__)
@@ -596,6 +601,45 @@ _DEVELOPER_VIDEO_TYPES = {
     ".3gp": "video/3gpp",
 }
 
+_DEVELOPER_APPLICATION_LEGACY_FIELDS = {
+    "id",
+    "full_name",
+    "email",
+    "age",
+    "school",
+    "github_url",
+    "portfolio_url",
+    "linkedin_url",
+    "instagram_url",
+    "video_url",
+    "resume_path",
+    "resume_filename",
+    "resume_content_type",
+    "agree_review",
+    "user_agent",
+}
+
+
+def _legacy_developer_application_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    """Fit the current request into the pre-phone/video-upload table shape."""
+    metadata = {
+        "phone": payload.get("phone"),
+        "video_path": payload.get("video_path"),
+        "video_filename": payload.get("video_filename"),
+        "video_content_type": payload.get("video_content_type"),
+        "video_size_bytes": payload.get("video_size_bytes"),
+    }
+    legacy = {
+        key: value
+        for key, value in payload.items()
+        if key in _DEVELOPER_APPLICATION_LEGACY_FIELDS
+    }
+    # The original schema required video_url. An empty string represents the
+    # now-optional video when no public link was submitted.
+    legacy["video_url"] = legacy.get("video_url") or ""
+    legacy["admin_notes"] = join_legacy_metadata(metadata)
+    return legacy
+
 
 def _developer_application_deadline() -> datetime:
     raw = (
@@ -652,9 +696,10 @@ def _validate_developer_resume(filename: str, content: bytes) -> tuple[str, str]
 
 
 def _find_active_developer_application(email: str) -> Optional[dict[str, Any]]:
+    supa = get_supabase()
     try:
         rows = (
-            get_supabase()
+            supa
             .table("developer_applications")
             .select(
                 "id, status, created_at, video_path, video_filename, "
@@ -668,9 +713,28 @@ def _find_active_developer_application(email: str) -> Optional[dict[str, Any]]:
             .data
             or []
         )
-    except Exception:
-        _log.exception("developer application duplicate check failed")
-        return None
+    except Exception as exc:
+        if not is_missing_developer_application_column(exc):
+            _log.exception("developer application duplicate check failed")
+            return None
+        try:
+            rows = (
+                supa.table("developer_applications")
+                .select("id, status, created_at, admin_notes")
+                .ilike("email", email)
+                .in_("status", ["new", "reviewing", "interview"])
+                .order("created_at", desc=True)
+                .limit(1)
+                .execute()
+                .data
+                or []
+            )
+        except Exception:
+            _log.exception("developer application legacy duplicate check failed")
+            return None
+        if rows:
+            metadata, _ = split_legacy_metadata(rows[0].get("admin_notes"))
+            rows[0].update(metadata)
     return rows[0] if rows else None
 
 
@@ -803,11 +867,6 @@ async def submit_developer_application(
             video_size_bytes,
         )
         clean_video_url = None
-    elif not clean_video_url:
-        raise HTTPException(
-            status_code=422,
-            detail="Upload your one-minute intro video or add a public link.",
-        )
     links = {
         "github_url": _clean_application_url(github_url, label="GitHub"),
         "portfolio_url": _clean_application_url(portfolio_url, label="Portfolio"),
@@ -938,12 +997,28 @@ async def submit_developer_application(
         "agree_review": agree_review,
         "user_agent": (request.headers.get("user-agent") or "")[:500] or None,
     }
+    insert_error: Exception | None = None
     try:
-        result = (
-            get_supabase().table("developer_applications").insert(payload).execute()
-        )
-    except Exception as exc:
-        _log.exception("developer application insert failed")
+        result = get_supabase().table("developer_applications").insert(payload).execute()
+    except Exception as initial_exc:
+        insert_error = initial_exc
+        if is_missing_developer_application_column(initial_exc):
+            _log.warning(
+                "developer applications schema is behind SQL 190; using compatibility insert"
+            )
+            try:
+                result = (
+                    get_supabase()
+                    .table("developer_applications")
+                    .insert(_legacy_developer_application_payload(payload))
+                    .execute()
+                )
+            except Exception as fallback_exc:
+                insert_error = fallback_exc
+            else:
+                insert_error = None
+    if insert_error is not None:
+        _log.error("developer application insert failed: %s", insert_error)
         try:
             get_supabase().storage.from_(_DEVELOPER_APPLICATION_BUCKET).remove(
                 [resume_path]
@@ -953,7 +1028,7 @@ async def submit_developer_application(
         raise HTTPException(
             status_code=500,
             detail="Could not save your application. Please try again.",
-        ) from exc
+        ) from insert_error
 
     row = (result.data or [{}])[0] if result.data else {}
     return {
@@ -967,21 +1042,42 @@ async def submit_developer_application(
 def complete_developer_application_video(application_id: str) -> dict[str, Any]:
     """Verify a direct-to-storage video upload and mark it ready for admins."""
     supa = get_supabase()
-    rows = (
-        supa.table("developer_applications")
-        .select("id, video_path, video_size_bytes, video_uploaded_at")
-        .eq("id", application_id.strip())
-        .limit(1)
-        .execute()
-        .data
-        or []
-    )
+    legacy_schema = False
+    try:
+        rows = (
+            supa.table("developer_applications")
+            .select("id, video_path, video_size_bytes, video_uploaded_at, admin_notes")
+            .eq("id", application_id.strip())
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+    except Exception as exc:
+        if not is_missing_developer_application_column(exc):
+            raise
+        legacy_schema = True
+        rows = (
+            supa.table("developer_applications")
+            .select("id, admin_notes")
+            .eq("id", application_id.strip())
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
     if not rows:
         raise HTTPException(status_code=404, detail="Application not found.")
     row = rows[0]
-    if row.get("video_uploaded_at"):
+    legacy_metadata, visible_notes = split_legacy_metadata(row.get("admin_notes"))
+    video_uploaded_at = row.get("video_uploaded_at") or legacy_metadata.get(
+        "video_uploaded_at"
+    )
+    if video_uploaded_at:
         return {"ok": True}
-    video_path = str(row.get("video_path") or "").strip()
+    video_path = str(
+        row.get("video_path") or legacy_metadata.get("video_path") or ""
+    ).strip()
     if not video_path:
         raise HTTPException(status_code=422, detail="Application has no video upload.")
     try:
@@ -995,15 +1091,26 @@ def complete_developer_application_video(application_id: str) -> dict[str, Any]:
     actual_size = (
         info.get("size") if isinstance(info, dict) else None
     ) or (metadata.get("size") if isinstance(metadata, dict) else None)
-    expected_size = int(row.get("video_size_bytes") or 0)
+    expected_size = int(
+        row.get("video_size_bytes")
+        or legacy_metadata.get("video_size_bytes")
+        or 0
+    )
     if not actual_size or (expected_size and int(actual_size) != expected_size):
         raise HTTPException(
             status_code=409,
             detail="Video upload is still processing. Please retry.",
         )
+    uploaded_at = datetime.now(timezone.utc).isoformat()
+    update = {"video_uploaded_at": uploaded_at}
+    if legacy_schema:
+        legacy_metadata["video_uploaded_at"] = uploaded_at
+        update = {
+            "admin_notes": join_legacy_metadata(legacy_metadata, visible_notes)
+        }
     (
         supa.table("developer_applications")
-        .update({"video_uploaded_at": datetime.now(timezone.utc).isoformat()})
+        .update(update)
         .eq("id", application_id.strip())
         .execute()
     )

@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from app.routers import feedback
 from app.services import developer_application_review
+from app.services.developer_application_compat import split_legacy_metadata
 
 
 class _FakeTable:
@@ -31,6 +32,31 @@ class _FakeSupabase:
     def table(self, name):
         assert name == "developer_applications"
         return self.table_client
+
+
+class _LegacySchemaTable(_FakeTable):
+    def __init__(self) -> None:
+        super().__init__()
+        self.payloads = []
+
+    def insert(self, payload):
+        self.payload = payload
+        self.payloads.append(payload)
+        return self
+
+    def execute(self):
+        if "phone" in self.payload:
+            raise RuntimeError(
+                "PGRST204: Could not find the 'phone' column of "
+                "'developer_applications' in the schema cache"
+            )
+        return super().execute()
+
+
+class _LegacySchemaSupabase(_FakeSupabase):
+    def __init__(self) -> None:
+        self.table_client = _LegacySchemaTable()
+        self.storage = _FakeStorage()
 
 
 class _FakeBucket:
@@ -76,7 +102,7 @@ def test_developer_application_requires_complete_video_url() -> None:
         raise AssertionError("incomplete URL should be rejected")
 
 
-def test_submit_developer_application_persists_resume_and_fields() -> None:
+def test_submit_developer_application_allows_no_video() -> None:
     supabase = _FakeSupabase()
     future = datetime(2099, 1, 1, tzinfo=timezone.utc)
     with (
@@ -97,7 +123,6 @@ def test_submit_developer_application_persists_resume_and_fields() -> None:
                 "portfolio_url": "",
                 "linkedin_url": "",
                 "instagram_url": "",
-                "video_url": "https://www.loom.com/share/example",
                 "agree_review": "true",
             },
             files={"resume": ("Ada Resume.pdf", b"%PDF-1.7\nresume", "application/pdf")},
@@ -109,7 +134,41 @@ def test_submit_developer_application_persists_resume_and_fields() -> None:
     assert supabase.table_client.payload["email"] == "ada@example.com"
     assert supabase.table_client.payload["phone"] == "+1 555 123 4567"
     assert supabase.table_client.payload["resume_filename"] == "Ada Resume.pdf"
-    assert supabase.table_client.payload["video_url"].startswith("https://")
+    assert supabase.table_client.payload["video_url"] is None
+    assert supabase.table_client.payload["video_filename"] is None
+
+
+def test_submit_falls_back_when_production_schema_is_behind() -> None:
+    supabase = _LegacySchemaSupabase()
+    future = datetime(2099, 1, 1, tzinfo=timezone.utc)
+    with (
+        patch.object(feedback, "_developer_application_deadline", return_value=future),
+        patch.object(feedback, "_find_active_developer_application", return_value=None),
+        patch.object(feedback, "upload_bytes_to_storage"),
+        patch.object(feedback, "get_supabase", return_value=supabase),
+    ):
+        response = _client().post(
+            "/feedback/developer-application",
+            data={
+                "full_name": "Ada Lovelace",
+                "email": "ada@example.com",
+                "phone": "+1 555 123 4567",
+                "age": "20",
+                "school": "FitFo University",
+                "video_url": "https://youtube.com/watch?v=example",
+                "agree_review": "true",
+            },
+            files={"resume": ("resume.pdf", b"%PDF-1.7\nresume", "application/pdf")},
+        )
+
+    assert response.status_code == 200
+    assert len(supabase.table_client.payloads) == 2
+    legacy_payload = supabase.table_client.payloads[-1]
+    assert "phone" not in legacy_payload
+    assert legacy_payload["video_url"] == "https://youtube.com/watch?v=example"
+    metadata, visible_notes = split_legacy_metadata(legacy_payload["admin_notes"])
+    assert metadata["phone"] == "+1 555 123 4567"
+    assert visible_notes is None
 
 
 def test_one_gb_video_metadata_is_allowed_for_resumable_upload() -> None:

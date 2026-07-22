@@ -441,7 +441,9 @@ export default function DeveloperApplicationsPage() {
                     label={
                       selected.video_file_url || selected.video_url
                         ? "Watch video"
-                        : "Upload pending"
+                        : selected.video_filename
+                          ? "Upload pending"
+                          : "No video submitted"
                     }
                     primary
                   />
@@ -487,7 +489,9 @@ export default function DeveloperApplicationsPage() {
                         ? `${selected.video_filename} · ${formatBytes(
                             selected.video_size_bytes,
                           )}`
-                        : "Public video link · applicant, experience, and why FitFo"}
+                        : selected.video_url
+                          ? "Public video link · applicant, experience, and why FitFo"
+                          : "Optional video not submitted"}
                     </p>
                   </div>
                   {selected.video_file_url || selected.video_url ? (
@@ -499,10 +503,12 @@ export default function DeveloperApplicationsPage() {
                     >
                         Open video <ExternalLink size={13} />
                     </a>
-                  ) : (
+                  ) : selected.video_filename ? (
                     <span className="text-sm font-semibold text-amber-300">
                       Upload pending
                     </span>
+                  ) : (
+                    <span className="text-sm text-text-muted">Not submitted</span>
                   )}
                 </div>
               </div>
