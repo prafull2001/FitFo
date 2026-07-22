@@ -87,7 +87,7 @@ export function ProfileScreen({
           className="shrink-0 rounded-full px-2.5 py-1 text-[10px] font-black uppercase tracking-wide"
           style={{ background: "rgba(255,111,34,0.16)", color: COLORS.primaryBright }}
         >
-          The App
+          Community
         </span>
       </div>
 

@@ -19,7 +19,7 @@ import { SITE_LOGO_SRC } from "@/lib/siteUrls";
 /**
  * Visual copy of the live Jacob & Nuno storefront
  * (components/coaching/CoachMarketingLanding), with every prop resolved to
- * fixed values and two offers on the page: 2:1 coaching and The App.
+ * fixed values and two offers on the page: 2:1 coaching and The Community.
  *
  * Deliberately a COPY rather than a shared component: the live storefront keeps
  * its real checkout, analytics and API calls untouched. This page makes zero
@@ -30,7 +30,6 @@ const DISPLAY_FONT = "var(--font-clash), var(--font-sans), sans-serif";
 
 const COACHES_NAME = "Jacob & Nuno";
 const COACHES = "Jacob and Nuno";
-const FIRST_MARK = "Jacob";
 const MOTTO = "We’re going to get you jacked.";
 const IG_HANDLE = "@jacoboestreichercoaching";
 const IG_URL = "https://instagram.com/jacoboestreichercoaching";
@@ -43,8 +42,8 @@ const PRICE_SUFFIX = "/mo";
 const QUARTER_PRICE_LABEL = "$250";
 const QUARTER_TERM_LABEL = "for 3 months";
 
-/** The App. A complete membership with a narrower job, not a smaller one. */
-const APP_PRICE_LABEL = "$30";
+/** The Community. A complete membership with a narrower job, not a smaller one. */
+const COMMUNITY_PRICE_LABEL = "$30";
 
 const CTA_LABEL = `Start 3 months ${QUARTER_PRICE_LABEL}`;
 const CTA_SHORT = `2:1 · ${QUARTER_PRICE_LABEL}`;
@@ -54,22 +53,20 @@ const DUO_PHOTOS = [
   { name: "Nuno", photoUrl: "/assets/team/nuno1.jpeg" },
 ] as const;
 
-const HERO_PHOTO = DUO_PHOTOS[0].photoUrl;
-
 
 
 
 /** 2:1 Coaching. Private is the word for it, every time. */
 const PRICING_INCLUDES = [
-  "Everything in The App",
+  "Everything in the community membership: your program, your targets, full tracking and the members room",
   `Your programming written for you privately by ${COACHES}`,
   "Your nutrition written for you, and rewritten as your results move",
   "Dedicated time on your file every week",
   "The coaching calls",
 ] as const;
 
-/** The App. Specific and numerous on purpose: this is a full product. */
-const APP_INCLUDES = [
+/** The Community. Specific and numerous on purpose: this is a full product. */
+const COMMUNITY_INCLUDES = [
   `A program built from your intake by ${COACHES}`,
   "Rewritten every week off your daily check-ins",
   "Calorie and macro targets set for you",
@@ -105,7 +102,7 @@ const COMPARISON = [
 const FAQS = [
   {
     q: "Which one should I be on?",
-    a: "The App keeps your plan moving with your week. 2:1 puts two coaches on your goal: your nutrition written for you, dedicated time on your file, and the calls. If you want the plan to keep up, take The App. If you want to be coached to a number, take 2:1.",
+    a: "The community membership keeps your plan moving with your week. 2:1 puts two coaches on your goal: your nutrition written for you, dedicated time on your file, and the calls. If you want the plan to keep up, take the community. If you want to be coached to a number, take 2:1.",
   },
   {
     q: "Who writes my program?",
@@ -117,7 +114,7 @@ const FAQS = [
   },
   {
     q: "What am I charged?",
-    a: `2:1 Coaching is ${QUARTER_PRICE_LABEL} for three months, or ${PRICE_LABEL} a month. The App is ${APP_PRICE_LABEL} a month. Monthly plans cancel anytime.`,
+    a: `2:1 Coaching is ${QUARTER_PRICE_LABEL} for three months, or ${PRICE_LABEL} a month. The Community is ${COMMUNITY_PRICE_LABEL} a month. Monthly plans cancel anytime.`,
   },
   {
     q: "What happens after the three months?",
@@ -243,40 +240,107 @@ const TOUR_SHOTS = [
 
 function TourShowcase() {
   const [idx, setIdx] = useState(0);
+  /* Auto-advance runs only until the visitor drives it themselves (arrow,
+     swipe, dot or key). After that the rotation is entirely theirs. */
+  const [autoPlay, setAutoPlay] = useState(true);
+  const touchX = useRef<number | null>(null);
+
   useEffect(() => {
+    if (!autoPlay) return;
     const id = setInterval(() => setIdx((i) => (i + 1) % TOUR_SHOTS.length), 3400);
     return () => clearInterval(id);
+  }, [autoPlay]);
+
+  const step = useCallback((delta: number) => {
+    setAutoPlay(false);
+    setIdx((i) => (i + delta + TOUR_SHOTS.length) % TOUR_SHOTS.length);
   }, []);
+
+  const jump = useCallback((i: number) => {
+    setAutoPlay(false);
+    setIdx(i);
+  }, []);
+
+  const arrowClass =
+    "z-10 flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/15 bg-black/60 text-[20px] leading-none text-[#f5f5f4] backdrop-blur transition hover:border-[#ff6a2c]/60 hover:text-[#ff8a4c] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#ff6a2c]";
+
   return (
-    <div className="flex flex-col items-center">
-      <div className="relative aspect-[1000/1978] w-[300px] overflow-hidden rounded-[36px] border border-white/[0.12] shadow-[0_40px_80px_-40px_rgba(255,90,20,.35)]">
-        {TOUR_SHOTS.map((shot, i) => (
-          <Image
-            key={shot.src}
-            src={shot.src}
-            alt={shot.alt}
-            width={1000}
-            height={1978}
-            className={`absolute inset-0 h-full w-full transition-opacity duration-500 ${
-              i === idx ? "opacity-100" : "opacity-0"
-            }`}
-          />
-        ))}
+    <div
+      className="flex flex-col items-center focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#ff6a2c]/60 rounded-[40px]"
+      role="group"
+      aria-label="App screens"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === "ArrowLeft") {
+          e.preventDefault();
+          step(-1);
+        } else if (e.key === "ArrowRight") {
+          e.preventDefault();
+          step(1);
+        }
+      }}
+    >
+      <div className="relative flex w-full max-w-[420px] items-center justify-center">
+        <button
+          type="button"
+          aria-label="Previous screen"
+          onClick={() => step(-1)}
+          className={`absolute left-0 top-1/2 -translate-y-1/2 ${arrowClass}`}
+        >
+          ‹
+        </button>
+        <div
+          className="relative aspect-[1000/1978] w-[300px] overflow-hidden rounded-[36px] border border-white/[0.12] shadow-[0_40px_80px_-40px_rgba(255,90,20,.35)]"
+          onTouchStart={(e) => {
+            touchX.current = e.touches[0]?.clientX ?? null;
+          }}
+          onTouchEnd={(e) => {
+            if (touchX.current === null) return;
+            const dx = (e.changedTouches[0]?.clientX ?? touchX.current) - touchX.current;
+            touchX.current = null;
+            if (Math.abs(dx) > 40) step(dx < 0 ? 1 : -1);
+          }}
+        >
+          {TOUR_SHOTS.map((shot, i) => (
+            <Image
+              key={shot.src}
+              src={shot.src}
+              alt={shot.alt}
+              width={1000}
+              height={1978}
+              className={`absolute inset-0 h-full w-full transition-opacity duration-500 ${
+                i === idx ? "opacity-100" : "opacity-0"
+              }`}
+            />
+          ))}
+        </div>
+        <button
+          type="button"
+          aria-label="Next screen"
+          onClick={() => step(1)}
+          className={`absolute right-0 top-1/2 -translate-y-1/2 ${arrowClass}`}
+        >
+          ›
+        </button>
       </div>
       <p className="mt-4 text-[11px] font-bold uppercase tracking-[0.14em] text-[#71717a]">
         {TOUR_SHOTS[idx].label}
       </p>
-      <div className="mt-2 flex gap-1.5">
+      <div className="mt-1 flex gap-0.5">
         {TOUR_SHOTS.map((shot, i) => (
           <button
             key={shot.src}
             type="button"
             aria-label={`Show ${shot.label}`}
-            onClick={() => setIdx(i)}
-            className={`h-1.5 rounded-full transition-all ${
-              i === idx ? "w-5 bg-[#ff6a2c]" : "w-1.5 bg-white/20"
-            }`}
-          />
+            onClick={() => jump(i)}
+            className="flex h-6 min-w-6 items-center justify-center px-1"
+          >
+            <span
+              className={`h-1.5 rounded-full transition-all ${
+                i === idx ? "w-5 bg-[#ff6a2c]" : "w-1.5 bg-white/20"
+              }`}
+            />
+          </button>
         ))}
       </div>
     </div>
@@ -306,12 +370,12 @@ export function TourPage() {
             </span>
           </Link>
           <div className="flex items-center gap-2 sm:gap-3">
-            {/* Hidden on phones; the sticky bottom bar already carries The App. */}
+            {/* Hidden on phones; the sticky bottom bar already carries The Community. */}
             <a
               href="#app"
               className="hidden whitespace-nowrap rounded-full px-3 py-1.5 text-[13px] font-semibold text-[#a1a1aa] no-underline transition hover:text-[#f5f5f4] sm:inline-block"
             >
-              The App {APP_PRICE_LABEL}
+              The Community {COMMUNITY_PRICE_LABEL}
             </a>
             <CtaButton onClick={joinNow} size="sm">
               <span className="hidden whitespace-nowrap sm:inline">{CTA_SHORT}</span>
@@ -355,7 +419,7 @@ export function TourPage() {
                 href="#app"
                 className="text-[13px] font-semibold text-[#ff8a4c] underline-offset-4 hover:underline"
               >
-                The App · {APP_PRICE_LABEL} a month →
+                The Community · {COMMUNITY_PRICE_LABEL} a month →
               </a>
             </div>
             <div className="mt-6 flex flex-wrap items-center gap-5">
@@ -384,40 +448,32 @@ export function TourPage() {
             id="vslFrame"
             className="relative mx-auto aspect-[9/16] w-full max-w-[320px] overflow-hidden rounded-[28px] border border-white/12 bg-[#050406] text-left shadow-[0_40px_90px_-40px_rgba(0,0,0,.95)]"
           >
+            {/* Both coaches carry the card: split photo, one badge, both handles. */}
+            <div aria-hidden className="absolute inset-0 flex">
+              {DUO_PHOTOS.map((p, i) => (
+                <div
+                  key={p.name}
+                  className={`h-full w-1/2 bg-cover bg-center ${
+                    i === 0 ? "border-r border-white/25" : ""
+                  }`}
+                  style={{
+                    backgroundImage: `url(${p.photoUrl})`,
+                    filter: "saturate(0.8) brightness(0.6)",
+                  }}
+                />
+              ))}
+            </div>
             <button
               type="button"
               onClick={joinNow}
-              className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center"
+              className="absolute inset-0 z-[3]"
               aria-label={`Join ${COACHES_NAME}`}
-            >
-              <span
-                aria-hidden
-                className="absolute inset-0 bg-cover bg-center opacity-25"
-                style={{
-                  backgroundImage: `url(${HERO_PHOTO})`,
-                  filter: "saturate(0.7) brightness(0.35)",
-                }}
-              />
-            </button>
+            />
 
             <span className="pointer-events-none absolute left-4 top-4 z-[2] rounded-full border border-[#ff8a4c]/50 bg-black/50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#ff8a4c]">
-              {FIRST_MARK}
+              {COACHES_NAME}
             </span>
-            <div className="pointer-events-none absolute inset-0 z-[1] flex items-center justify-center">
-              <div className="flex -space-x-6">
-                {DUO_PHOTOS.map((p, i) => (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    key={p.name}
-                    src={p.photoUrl}
-                    alt=""
-                    className="h-28 w-28 rounded-full border-2 border-[#070608] object-cover shadow-xl sm:h-32 sm:w-32"
-                    style={{ zIndex: DUO_PHOTOS.length - i }}
-                  />
-                ))}
-              </div>
-            </div>
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[2] bg-gradient-to-t from-black/90 via-black/50 to-transparent p-5 pt-16">
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[2] bg-gradient-to-t from-black/95 via-black/60 to-transparent p-5 pt-20">
               <p
                 className="text-[22px] font-bold text-white"
                 style={{ fontFamily: DISPLAY_FONT }}
@@ -425,6 +481,7 @@ export function TourPage() {
                 {COACHES_NAME}
               </p>
               <p className="mt-1 text-[13px] font-semibold text-[#ff8a4c]">{IG_HANDLE}</p>
+              <p className="text-[13px] font-semibold text-[#ff8a4c]">{NUNO_IG_HANDLE}</p>
               <p className="mt-1 text-[13px] text-[#d4d4d8]">
                 2:1 Coaching · {QUARTER_PRICE_LABEL} {QUARTER_TERM_LABEL}
               </p>
@@ -458,7 +515,7 @@ export function TourPage() {
       </section>
 
 
-      {/* The anchor offer. 2:1 comes first, The App is the other way in. */}
+      {/* The anchor offer. 2:1 comes first, The Community is the other way in. */}
       <section
         id="coaching"
         className="border-y border-white/[0.06] bg-[#0c0a0d] px-5 py-20 sm:px-8"
@@ -473,9 +530,10 @@ export function TourPage() {
               Three months with {COACHES_NAME}.
             </h2>
             <p className="mt-3 text-[15px] leading-relaxed text-[#a1a1aa]">
-              Everything in The App, and then your programming and your nutrition are both
-              written for you privately by {COACHES}, and both are rewritten around your
-              results and your progression, not just what you logged that week.
+              Everything in the community membership: your program, your targets, full
+              tracking and the members room. Then your programming and your nutrition are
+              both written for you privately by {COACHES}, and both are rewritten around
+              your results and your progression, not just what you logged that week.
             </p>
           </Reveal>
           <Reveal delay={0.06}>
@@ -538,7 +596,7 @@ export function TourPage() {
       <section id="app" className="px-5 py-20 sm:px-8">
         <div className="mx-auto max-w-[560px] text-center">
           <Reveal>
-            <Eyebrow center>The App</Eyebrow>
+            <Eyebrow center>The Community</Eyebrow>
             <h2
               className="mt-3 text-[clamp(1.6rem,3.5vw,2.4rem)] font-bold tracking-[-0.02em]"
               style={{ fontFamily: DISPLAY_FONT }}
@@ -546,7 +604,7 @@ export function TourPage() {
               A program that adjusts to your week.
             </h2>
             <p className="mt-3 text-[15px] leading-relaxed text-[#a1a1aa]">
-              {APP_PRICE_LABEL} a month. You answer the same intake, {COACHES} build your
+              {COMMUNITY_PRICE_LABEL} a month. You answer the same intake, {COACHES} build your
               program from it, and it updates every week off your daily check-ins. Your
               calorie and macro targets are set for you, training and food are tracked in
               one place, and the members room comes with it.
@@ -558,13 +616,13 @@ export function TourPage() {
                 className="text-[clamp(2rem,5vw,2.6rem)] font-bold tracking-[-0.03em]"
                 style={{ fontFamily: DISPLAY_FONT }}
               >
-                {APP_PRICE_LABEL}
+                {COMMUNITY_PRICE_LABEL}
                 <span className="text-[1.1rem] font-semibold tracking-normal text-[#a1a1aa]">
                   {PRICE_SUFFIX}
                 </span>
               </div>
               <ul className="mt-6 space-y-3">
-                {APP_INCLUDES.map((item) => (
+                {COMMUNITY_INCLUDES.map((item) => (
                   <li
                     key={item}
                     className="flex gap-3 text-[14px] leading-snug text-[#d4d4d8]"
@@ -575,7 +633,7 @@ export function TourPage() {
                 ))}
               </ul>
               <CtaButton onClick={joinNow} className="mt-7 w-full">
-                Get The App · {APP_PRICE_LABEL}
+                Join The Community · {COMMUNITY_PRICE_LABEL}
                 {PRICE_SUFFIX} →
               </CtaButton>
               <p className="mt-3 text-center text-[13px] text-[#71717a]">
@@ -612,7 +670,7 @@ export function TourPage() {
                   <div className="text-[13px] font-bold text-[#f5f5f4]">{r.row}</div>
                   <div className="mt-3">
                     <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#71717a]">
-                      The App {APP_PRICE_LABEL}
+                      The Community {COMMUNITY_PRICE_LABEL}
                       {PRICE_SUFFIX}
                     </div>
                     <p className="mt-1 text-[13.5px] leading-relaxed text-[#a1a1aa]">
@@ -640,9 +698,9 @@ export function TourPage() {
                       <span className="sr-only">Feature</span>
                     </th>
                     <th className="w-[39%] px-5 py-4 align-bottom">
-                      <div className="text-[15px] font-bold text-[#f5f5f4]">The App</div>
+                      <div className="text-[15px] font-bold text-[#f5f5f4]">The Community</div>
                       <div className="mt-1 text-[13px] font-semibold text-[#a1a1aa]">
-                        {APP_PRICE_LABEL}
+                        {COMMUNITY_PRICE_LABEL}
                         {PRICE_SUFFIX}
                       </div>
                     </th>
@@ -728,7 +786,7 @@ export function TourPage() {
 
       {/*
         Both ways in, on screen from the top of the page and never scrolled
-        away. Whichever section you happen to be reading, The App and the 2:1
+        away. Whichever section you happen to be reading, The Community and the 2:1
         are one tap apart.
       */}
       <div
@@ -745,7 +803,7 @@ export function TourPage() {
               onClick={joinNow}
               className="inline-flex h-11 flex-1 items-center justify-center rounded-full border border-white/20 bg-white/[0.06] px-4 text-[13.5px] font-semibold text-[#f5f5f4] transition hover:bg-white/[0.12] sm:h-9 sm:flex-none sm:text-[13px]"
             >
-              The App · {APP_PRICE_LABEL}
+              The Community · {COMMUNITY_PRICE_LABEL}
               {PRICE_SUFFIX}
             </button>
             <CtaButton onClick={joinNow} size="sm" className="h-11 flex-1 sm:h-9 sm:flex-none">
