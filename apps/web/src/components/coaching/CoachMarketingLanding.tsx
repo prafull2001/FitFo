@@ -1227,27 +1227,27 @@ export function CoachMarketingLanding({
         }`}
         style={{ paddingBottom: "max(12px, env(safe-area-inset-bottom))" }}
       >
-        <div className="mx-auto flex w-full max-w-[640px] items-center justify-between gap-4">
-          <span className="hidden min-w-0 flex-1 text-[13px] leading-snug text-[#a1a1aa] sm:block">
-            <b className="text-[#f5f5f4]">{ctaPriceLabel} today.</b>{" "}
-            {offerThenLine(
-              selectedOffer,
-              isIntroWeek ? fullMonthlyLabel : monthlyLabel,
-            ).replace(/\.$/, "")}
-          </span>
-          <div className="flex w-full flex-col items-stretch gap-1 sm:w-auto sm:items-end">
-            <CtaButton onClick={openModal} size="sm" className="w-full sm:w-auto">
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-1">
+          <div className="flex w-full items-center justify-between gap-4">
+            <span className="hidden min-w-0 flex-1 text-[13px] leading-none text-[#a1a1aa] sm:block">
+              <b className="text-[#f5f5f4]">{ctaPriceLabel} today.</b>{" "}
+              {offerThenLine(
+                selectedOffer,
+                isIntroWeek ? fullMonthlyLabel : monthlyLabel,
+              ).replace(/\.$/, "")}
+            </span>
+            <CtaButton onClick={openModal} size="sm" className="w-full shrink-0 sm:w-auto">
               {ctaButtonLabel}
             </CtaButton>
-            {liveRsvpEnabled ? (
-              <Link
-                href={`/${handle}/webinar`}
-                className="text-center text-[12.5px] font-medium leading-none text-[#a1a1aa] transition hover:text-[#f5f5f4]"
-              >
-                Free live call · Save your spot
-              </Link>
-            ) : null}
           </div>
+          {liveRsvpEnabled ? (
+            <Link
+              href={`/${handle}/webinar`}
+              className="self-end text-[12.5px] font-medium leading-none text-[#a1a1aa] transition hover:text-[#f5f5f4]"
+            >
+              Free live call · Save your spot
+            </Link>
+          ) : null}
         </div>
       </div>
 

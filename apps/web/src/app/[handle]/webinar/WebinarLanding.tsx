@@ -359,6 +359,30 @@ export function WebinarLanding({
                 )}
               </div>
 
+              {calendar ? (
+                <div className="flex gap-2">
+                  <a
+                    href={calendar.appleHref}
+                    download="fitfo-live.ics"
+                    className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-border-soft bg-surface-muted px-3 py-3 text-[13px] font-semibold text-text-primary transition hover:border-primary/35"
+                  >
+                    <span className="inline-flex h-4 w-3.25 shrink-0 items-center justify-center text-text-primary">
+                      <AppleLogo className="h-full w-full" />
+                    </span>
+                    Apple Calendar
+                  </a>
+                  <a
+                    href={calendar.googleHref}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-border-soft bg-surface-muted px-3 py-3 text-[13px] font-semibold text-text-primary transition hover:border-primary/35"
+                  >
+                    <Calendar size={15} className="shrink-0 text-primary" />
+                    Google Calendar
+                  </a>
+                </div>
+              ) : null}
+
               <div className="rounded-2xl border border-primary/30 bg-black/40 p-5">
                 <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary">
                   FitFo Pro
