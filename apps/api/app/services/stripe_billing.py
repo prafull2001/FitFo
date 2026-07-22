@@ -321,14 +321,22 @@ def ensure_offer_price(
     stripe = _stripe()
     acct = {"stripe_account": account_id}  # act on the connected account
 
+    from app.services.coaching_publish import sanitize_offer_display_name
+
+    product_name = sanitize_offer_display_name(str(offer.get("name") or ""))
     product_id = offer.get("stripe_product_id")
     if not product_id:
         product = stripe.Product.create(
-            name=offer["name"],
+            name=product_name,
             metadata={"offer_id": str(offer.get("id") or "")},
             **acct,
         )
         product_id = product.id
+    else:
+        try:
+            stripe.Product.modify(product_id, name=product_name, **acct)
+        except Exception:
+            pass
 
     recurring = None
     if offer["offer_type"] == "subscription":
@@ -422,7 +430,11 @@ def create_checkout_session(
             interval_count = 1
         recurring = {"interval": interval, "interval_count": interval_count}
 
-    product_data: Dict[str, Any] = {"name": offer.get("name") or "Coaching"}
+    from app.services.coaching_publish import sanitize_offer_display_name
+
+    product_data: Dict[str, Any] = {
+        "name": sanitize_offer_display_name(str(offer.get("name") or "")),
+    }
 
     price_data: Dict[str, Any] = {
         "currency": offer.get("currency") or "usd",

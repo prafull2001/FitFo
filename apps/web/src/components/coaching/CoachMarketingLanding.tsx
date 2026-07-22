@@ -42,6 +42,7 @@ import {
   offerIntervalCount,
   offerPriceSuffix,
   offerThenLine,
+  sanitizeOfferDisplayName,
 } from "@/lib/landingPriceOffers";
 import { SITE_LOGO_SRC } from "@/lib/siteUrls";
 
@@ -403,7 +404,7 @@ export function CoachMarketingLanding({
     : null;
   const offerDisplayName = (offer: LandingPriceOffer | null | undefined) => {
     if (!offer) return "this plan";
-    if (!isJacobNunoCommunity) return offer.name;
+    if (!isJacobNunoCommunity) return sanitizeOfferDisplayName(offer.name);
     if (isBundleOffer(offer) || offerIntervalCount(offer) > 1) {
       return "Bundled 2:1 Coaching";
     }

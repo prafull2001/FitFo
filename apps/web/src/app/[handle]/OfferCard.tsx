@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { CheckoutModal } from "@/components/coaching/CheckoutModal";
 import { type StorefrontOffer } from "@/lib/coachingApi";
+import { sanitizeOfferDisplayName } from "@/lib/landingPriceOffers";
 
 function formatPrice(cents: number, currency: string): string {
   return new Intl.NumberFormat("en-US", {
@@ -65,7 +66,9 @@ export function OfferCard({
     <>
       <div className="flex flex-col rounded-2xl border border-border-soft bg-surface p-6">
         <div className="flex items-baseline justify-between gap-3">
-          <h3 className="text-[17px] font-semibold text-text-primary">{offer.name}</h3>
+          <h3 className="text-[17px] font-semibold text-text-primary">
+            {sanitizeOfferDisplayName(offer.name)}
+          </h3>
           <span className="shrink-0 text-[15px] font-semibold text-text-primary">
             {priceLabel(offer)}
           </span>

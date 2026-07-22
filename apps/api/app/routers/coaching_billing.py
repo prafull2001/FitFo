@@ -707,7 +707,9 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
 
     handle = route_handle or (coach.get("handle") or "")
     # Stripe Checkout line item — plan title only (no coach/brand name).
-    product_name = (offer_name or "").strip() or "Coaching"
+    from app.services.coaching_publish import sanitize_offer_display_name
+
+    product_name = sanitize_offer_display_name(offer_name)
     base = stripe_billing.public_web_url()
     return_url = f"{base}/{handle}/success?session_id={{CHECKOUT_SESSION_ID}}"
     cancel_url = f"{base}/{handle}?checkout=cancelled"

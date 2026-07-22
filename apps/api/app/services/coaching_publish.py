@@ -19,6 +19,20 @@ from app.services.coaching_db import get_coaching_supabase
 _LOG = logging.getLogger(__name__)
 
 _SORT_ORDER = {"one_on_one": 0, "mass": 1, "program": 2}
+_MUSCLE_BUILDER_RE = re.compile(r"muscle\s*builder", re.IGNORECASE)
+_DEFAULT_OFFER_NAME = "Coaching Community"
+
+
+def sanitize_offer_display_name(
+    name: Optional[str],
+    *,
+    default: str = _DEFAULT_OFFER_NAME,
+) -> str:
+    """Never surface legacy 'N-Week Muscle Builder' labels in checkout or catalog."""
+    raw = (name or "").strip()
+    if not raw or _MUSCLE_BUILDER_RE.search(raw):
+        return default
+    return raw[:200]
 
 
 def _collect_draft_offers(onboarding: Mapping[str, Any]) -> List[Dict[str, Any]]:
@@ -176,7 +190,9 @@ def _offer_row(
     *,
     slug: str,
 ) -> Dict[str, Any]:
-    name = str(draft.get("name") or draft.get("offer_name") or "Coaching").strip()[:200] or "Coaching"
+    name = sanitize_offer_display_name(
+        str(draft.get("name") or draft.get("offer_name") or "")
+    )
     offer_type = _map_offer_type(draft)
     amount = draft.get("price_cents")
     if amount is None:

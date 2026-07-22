@@ -17,6 +17,12 @@ export type LandingPriceOffer = {
   compare_at_cents?: number | null;
 };
 
+export function sanitizeOfferDisplayName(name: string | null | undefined): string {
+  const raw = (name || "").trim();
+  if (!raw || /muscle\s*builder/i.test(raw)) return "Coaching Community";
+  return raw;
+}
+
 export function isBundleOffer(offer: LandingPriceOffer | null | undefined): boolean {
   return String(offer?.offer_type || "").toLowerCase() === "one_time";
 }

@@ -4577,6 +4577,8 @@ def _load_offers(supa, coach_id: str) -> list[Dict[str, Any]]:
         return []
     # Surface offers that can be transacted (have a price), or that gate on an
     # application (no upfront price needed to apply).
+    from app.services.coaching_publish import sanitize_offer_display_name
+
     out: list[Dict[str, Any]] = []
     for r in rows:
         if (r.get("amount_cents") or 0) <= 0 and r.get("offer_type") != "application":
@@ -4586,7 +4588,11 @@ def _load_offers(supa, coach_id: str) -> list[Dict[str, Any]]:
             count = int((meta or {}).get("billing_interval_count") or 1)
         except (TypeError, ValueError):
             count = 1
-        r = {**r, "billing_interval_count": max(1, min(count, 36))}
+        r = {
+            **r,
+            "name": sanitize_offer_display_name(str(r.get("name") or "")),
+            "billing_interval_count": max(1, min(count, 36)),
+        }
         out.append(r)
     return out
 

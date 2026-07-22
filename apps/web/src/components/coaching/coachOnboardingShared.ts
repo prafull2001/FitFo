@@ -377,7 +377,7 @@ export function defaultWizardState(coach?: Partial<CoachProfile>): CoachOnboardi
       communication_rules_private: "",
     },
     offer: {
-      offer_name: "8-Week Muscle Builder",
+      offer_name: "Coaching Community",
       offer_description: "",
       primary_offer_type: "program_checkins",
       offer_duration: "8 weeks",

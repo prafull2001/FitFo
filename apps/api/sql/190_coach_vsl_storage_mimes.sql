@@ -11,7 +11,13 @@ values (
     'video/mp4',
     'video/quicktime',
     'video/webm',
-    'video/x-m4v'
+    'video/x-m4v',
+    'audio/webm',
+    'audio/mp4',
+    'audio/mpeg',
+    'audio/wav',
+    'audio/ogg',
+    'audio/aac'
   ]
 )
 on conflict (id) do update

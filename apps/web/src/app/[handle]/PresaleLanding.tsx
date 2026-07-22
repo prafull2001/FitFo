@@ -18,6 +18,7 @@ import {
   offerCadenceLabel,
   offerPriceLabel,
   offerPriceSuffix,
+  sanitizeOfferDisplayName,
 } from "@/lib/landingPriceOffers";
 import { PresaleReserveCheckout } from "./checkout/PresaleReserveCheckout";
 import {
@@ -352,7 +353,7 @@ export function PresaleLanding({
   const heroMotto = communityName ? toCommunityVoice(motto) : motto;
   // Community pages announce both coaches by name (and read in the plural).
   const launchSubject = communityName ?? (displayName || brandName).trim();
-  const planTitle = isDuo ? "Coaching Community" : "Monthly Coaching";
+  const planTitle = "Coaching Community";
   const planSubtitle = isDuo
     ? coachingDuo?.headline ?? "Train with certainty, not guesswork."
     : "Full online coaching in the FitFo app";
@@ -585,7 +586,7 @@ export function PresaleLanding({
                         >
                           <div className="min-w-0">
                             <p className="text-[15px] font-semibold text-text-primary">
-                              {offer.name || planTitle}
+                              {sanitizeOfferDisplayName(offer.name) || planTitle}
                             </p>
                             <p className="mt-0.5 text-[12.5px] text-text-secondary">
                               {offerCadenceLabel(offer)}
@@ -874,7 +875,7 @@ function PresaleReserveModal({
                     }}
                   >
                     <span className="text-[13.5px] font-semibold text-text-primary">
-                      {offer.name}
+                      {sanitizeOfferDisplayName(offer.name)}
                     </span>
                     <span className="shrink-0 text-[13.5px] font-bold text-text-primary">
                       {formatMoney(offer.amount_cents, currency)}

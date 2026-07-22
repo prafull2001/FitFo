@@ -1598,13 +1598,7 @@ export function OnboardingSummary({
                     <input
                       value={tier.name}
                       onChange={(e) => updateTier(index, { name: e.target.value })}
-                      placeholder={
-                        tier.billing === "bundle"
-                          ? "8-Week Muscle Builder"
-                          : tier.billing === "every"
-                            ? "24-Week Muscle Builder"
-                            : "Monthly coaching"
-                      }
+                      placeholder="Coaching Community"
                       className="mt-3 w-full border-0 border-b border-white/[0.08] bg-transparent px-0 py-2 text-[14px] font-semibold text-text-primary outline-none placeholder:text-text-muted/45 focus:border-primary/50"
                     />
 
