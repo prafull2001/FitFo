@@ -17,6 +17,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { DEMO_FIXTURE, type DemoDashboard } from "@/lib/demoDashboard";
 import type { DemoHistoryEntry } from "@/lib/demoCommunity";
 import {
+  DEFAULT_CONFIG,
   PROGRAM_BUILDING_LINE,
   PROGRAM_BUILDING_SHORT,
   SPLITS,
@@ -37,9 +38,11 @@ import {
 
 import { COLORS, COACH_GRADIENT } from "./demoTheme";
 import {
+  isDemoOffer,
   readDemoSession,
   writeDemoSession,
   type ActiveWorkout,
+  type DemoOffer,
   type LoggedCardio,
   type WorkoutSummary,
 } from "./demoSession";
@@ -56,8 +59,7 @@ import { CardioScreen, CheckinScreen, NutritionScreen } from "./SectionScreens";
  *
  * Intake first, then three tabs. Home is the daily checklist plus the week
  * planner, where marking a day unavailable reshapes the split; Community holds
- * the chats, the challenge and video requests; Profile holds trends and
- * history.
+ * the chats and video requests; Profile holds trends and history.
  */
 
 type Tab = "home" | "community" | "profile";
@@ -88,6 +90,14 @@ function greetingForNow(): string {
  */
 const COACH_TURNAROUND_MS = 9_000;
 
+/**
+ * When a custom build lands: a random point between 30 and 90 minutes out,
+ * fixed at the moment the build is ordered and kept across reloads. The spread
+ * is what makes it read like a person's turnaround; a flat "one hour" reads
+ * like a machine's.
+ */
+const buildDeliveryAt = () => Date.now() + (30 + Math.random() * 60) * 60_000;
+
 export function DemoApp() {
   const router = useRouter();
 
@@ -100,6 +110,12 @@ export function DemoApp() {
   const [restored] = useState(readDemoSession);
 
   const [config, setConfig] = useState<DemoConfig | null>(restored?.config ?? null);
+  // Which membership the member tapped on the offer page. Null on direct visits.
+  const [offer, setOffer] = useState<DemoOffer | null>(restored?.offer ?? null);
+  // 2:1 Coaching includes the written nutrition; the meal plan is never an
+  // upsell on those memberships, so a restored coaching session always has it.
+  const restoredCoaching =
+    restored?.offer === "coaching-3mo" || restored?.offer === "coaching-monthly";
   const [tab, setTab] = useState<Tab>("home");
   // A reload mid-workout lands back inside the workout, not on home.
   const [detail, setDetail] = useState<Detail | null>(
@@ -110,6 +126,11 @@ export function DemoApp() {
   const [program, setProgram] = useState<PlannedDay[] | null>(restored?.program ?? null);
   // Custom builds go to the coaches first; presets land instantly.
   const [planReady, setPlanReady] = useState(restored?.planReady ?? true);
+  // When the coaches' build lands. Set once when the build is ordered, kept
+  // across reloads, so the wait reads like a person's turnaround, not a timer
+  // that restarts every visit.
+  const [planDueAt, setPlanDueAt] = useState<number | null>(restored?.planDueAt ?? null);
+  const [mealDueAt, setMealDueAt] = useState<number | null>(restored?.mealDueAt ?? null);
   // Session name picked by hand on a rest day, resolved against the live
   // program so later edits to that day are picked up.
   const [extraDay, setExtraDay] = useState<string | null>(
@@ -136,10 +157,14 @@ export function DemoApp() {
   );
   // A rebuilt week goes to the coaches first; a reorder lands immediately.
   const [weekWithCoaches, setWeekWithCoaches] = useState(false);
-  // The meal plan is the paid add-on; tracking is not. Off until the member
-  // adds it, then written by hand around their targets before it lands.
-  const [mealPlanOn, setMealPlanOn] = useState(restored?.mealPlanOn ?? false);
-  const [mealPlanReady, setMealPlanReady] = useState(restored?.mealPlanReady ?? false);
+  // The meal plan is the paid add-on on The Community; tracking is not. Off
+  // until the member adds it, then written by hand around their targets before
+  // it lands. On 2:1 Coaching the written nutrition is part of the membership,
+  // so it is on and ready from the start, never sold back to the member.
+  const [mealPlanOn, setMealPlanOn] = useState(restoredCoaching || (restored?.mealPlanOn ?? false));
+  const [mealPlanReady, setMealPlanReady] = useState(
+    restoredCoaching || (restored?.mealPlanReady ?? false),
+  );
 
   // Checklist progress for the session.
   const [workoutDone, setWorkoutDone] = useState(restored?.workoutDone ?? false);
@@ -171,6 +196,10 @@ export function DemoApp() {
   const dashboard = data ?? DEMO_FIXTURE;
   const goHome = useCallback(() => setDetail(null), []);
 
+  // True for either 2:1 Coaching offer: the meal plan is included, so no
+  // surface in the app may sell it back to this member.
+  const coaching = offer === "coaching-3mo" || offer === "coaching-monthly";
+
   const availabilityKey = available.map((v) => (v ? "1" : "0")).join("");
   const proposal = useMemo(
     () => (program ? proposeWeek(available, program, deloadFlagged) : null),
@@ -200,11 +229,61 @@ export function DemoApp() {
     return weekSessions.find((d) => d.name === name) ?? weekSessions[0] ?? null;
   }, [week, weekSessions]);
 
+  /**
+   * On 2:1 Coaching the written meals are part of what was bought. The moment
+   * the offer is known, the plan is on and ready: no wait, no upsell, and a
+   * session restored mid-flight is corrected the same way.
+   */
+  useEffect(() => {
+    if (!coaching) return;
+    const id = setTimeout(() => {
+      setMealPlanOn(true);
+      setMealPlanReady(true);
+    }, 0);
+    return () => clearTimeout(id);
+  }, [coaching]);
+
   /** Adding the meal plan: it goes to the coaches to write, then it lands. */
   const addMealPlan = useCallback(() => {
     setMealPlanOn(true);
-    setTimeout(() => setMealPlanReady(true), COACH_TURNAROUND_MS);
+    setMealDueAt(Date.now() + COACH_TURNAROUND_MS);
   }, []);
+
+  /**
+   * Delivery. Anything owed to the member resolves against its due time, not a
+   * timer that only exists while one tab stays open: a reload, or coming back
+   * later, lands whatever fell due in between and re-arms whatever has not.
+   */
+  useEffect(() => {
+    if (planReady || planDueAt == null) return;
+    // Anything already past due lands on the next tick; the rest waits it out.
+    const id = setTimeout(
+      () => {
+        setPlanReady(true);
+        setPlanDueAt(null);
+      },
+      Math.max(0, planDueAt - Date.now()),
+    );
+    return () => clearTimeout(id);
+  }, [planReady, planDueAt]);
+
+  useEffect(() => {
+    if (!mealPlanOn || mealPlanReady) return;
+    // A session restored owing the meals but missing its due time (written
+    // before due times existed) gets one now instead of waiting forever.
+    if (mealDueAt == null) {
+      const id = setTimeout(() => setMealDueAt(Date.now() + COACH_TURNAROUND_MS), 0);
+      return () => clearTimeout(id);
+    }
+    const id = setTimeout(
+      () => {
+        setMealPlanReady(true);
+        setMealDueAt(null);
+      },
+      Math.max(0, mealDueAt - Date.now()),
+    );
+    return () => clearTimeout(id);
+  }, [mealPlanOn, mealPlanReady, mealDueAt]);
 
   /**
    * The add-on is bought on its own page, so coming back with mealplan=on is
@@ -224,6 +303,20 @@ export function DemoApp() {
   }, [addMealPlan, mealPlanAlreadyWritten]);
 
   /**
+   * The offer arrives on the URL from whichever button was tapped on the offer
+   * page. It can share the URL with mealplan=on: each effect reads only its own
+   * param, so neither clobbers the other.
+   */
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const fromUrl = params.get("offer");
+    if (!isDemoOffer(fromUrl)) return;
+    const id = setTimeout(() => setOffer(fromUrl), 0);
+    return () => clearTimeout(id);
+  }, []);
+
+  /**
    * Everything the member has done, saved as they do it, so leaving for the
    * add-on page and coming back costs them nothing. Nothing is written until
    * the intake is answered: an empty session is just a fresh start.
@@ -231,13 +324,16 @@ export function DemoApp() {
   useEffect(() => {
     if (!config || !program) return;
     writeDemoSession({
+      offer: offer ?? undefined,
       config,
       program,
       planReady,
+      planDueAt: planDueAt ?? undefined,
       available,
       weekChoice,
       mealPlanOn,
       mealPlanReady,
+      mealDueAt: mealDueAt ?? undefined,
       workoutDone,
       checkinDone,
       deloadFlagged,
@@ -248,9 +344,12 @@ export function DemoApp() {
       completedWorkouts,
     });
   }, [
+    offer,
     config,
     program,
     planReady,
+    planDueAt,
+    mealDueAt,
     available,
     weekChoice,
     mealPlanOn,
@@ -264,6 +363,38 @@ export function DemoApp() {
     activeWorkout,
     completedWorkouts,
   ]);
+
+  /**
+   * Screenshot capture and deep links: ?screen= jumps straight to a seeded
+   * screen (standard program, one workout done, breakfast logged) so the
+   * showcase can photograph the real product; &capture=1 strips the bezel.
+   */
+  const [captureMode, setCaptureMode] = useState(false);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const screen = params.get("screen");
+    if (!screen) return;
+    const id = setTimeout(() => {
+      setCaptureMode(params.get("capture") === "1");
+      setConfig(DEFAULT_CONFIG);
+      const seeded = SPLITS[DEFAULT_CONFIG.splitKey].map((d) => ({ ...d, exercises: [...d.exercises] }));
+      setProgram(seeded);
+      setPlanReady(true);
+      setWorkoutDone(true);
+      setCustom([{ id: "cap-b1", nm: "Greek yogurt & berries", kcal: 320, p: 31, c: 38, f: 4, at: "8:05 AM", day: 0 }]);
+      if (screen === "community") setTab("community");
+      else if (screen === "program") setDetail("program");
+      else if (screen === "checkin") setDetail("checkin");
+      else if (screen === "fuel") setDetail("nutrition");
+      else if (screen === "workout") {
+        setWorkoutDone(false);
+        setExtraDay(seeded[0].name);
+        setDetail("workout");
+      }
+    }, 0);
+    return () => clearTimeout(id);
+  }, []);
 
   /** Upgrade opens the add-on offer; nothing is switched on until it is taken. */
   const openMealPlanOffer = useCallback(() => router.push("/meal-plan"), [router]);
@@ -352,12 +483,14 @@ export function DemoApp() {
   /* Quiz gate */
   if (!config || !program) {
     return (
-      <Shell>
+      <Shell capture={captureMode}>
         <QuizFlow
+          offer={offer}
           onDone={(next) => {
             setConfig(next);
             setProgram(SPLITS[next.splitKey].map((d) => ({ ...d, exercises: [...d.exercises] })));
             setPlanReady(!next.pending);
+            setPlanDueAt(next.pending ? buildDeliveryAt() : null);
           }}
         />
       </Shell>
@@ -426,6 +559,7 @@ export function DemoApp() {
       <Scroll>
         <NutritionScreen
           targets={config.targets}
+          coaching={coaching}
           mealPlanOn={mealPlanOn}
           mealsReady={mealPlanReady}
           onAddMealPlan={openMealPlanOffer}
@@ -450,7 +584,7 @@ export function DemoApp() {
     ) : null;
 
   return (
-    <Shell>
+    <Shell capture={captureMode}>
       {detailView ?? (
         <>
           <div className="flex-1 overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -486,6 +620,7 @@ export function DemoApp() {
             {tab === "community" ? <CommunityScreen /> : null}
             {tab === "profile" ? (
               <ProfileScreen
+                coaching={coaching}
                 weightLb={config.weightLb}
                 plannedWorkouts={weekSessions?.length ?? program.length}
                 todayEntries={todayEntries}
@@ -507,7 +642,20 @@ function Scroll({ children }: { children: React.ReactNode }) {
   );
 }
 
-function Shell({ children }: { children: React.ReactNode }) {
+function Shell({ children, capture = false }: { children: React.ReactNode; capture?: boolean }) {
+  if (capture) {
+    // Bezel-free, exact-viewport render for headless screenshots.
+    return (
+      <div
+        className="flex flex-col overflow-hidden"
+        style={{ width: 390, height: 771, background: COLORS.background }}
+      >
+        <style>{"nextjs-portal{display:none!important}"}</style>
+        <StatusBar />
+        {children}
+      </div>
+    );
+  }
   return (
     <div className="flex w-full flex-col items-center gap-6">
       <PhoneFrame>{children}</PhoneFrame>
@@ -681,8 +829,8 @@ function HomeScreen({
       key: "cardio",
       title: "Cardio",
       subtitle: cardio
-        ? `${cardio.minutes} min · ${cardio.intensity.toLowerCase()} · target hit`
-        : "Zone 2 · 30 min target",
+        ? `${cardio.minutes} min · ${cardio.intensity.toLowerCase()} · logged`
+        : "Log type, minutes and intensity",
       done: cardio != null,
       Icon: HeartPulse,
       accent: COLORS.primary,
@@ -855,14 +1003,13 @@ function HomeScreen({
             />
             <span className="min-w-0 flex-1">
               <span className="block text-[12px] font-bold" style={{ color: COLORS.textPrimary }}>
-                With Jacob and Nuno
+                With the team
               </span>
               <span
                 className="block text-[11px] font-medium leading-[15px]"
                 style={{ color: COLORS.textSecondary }}
               >
-                They are rewriting the week now. Your current sessions stay live until the new
-                ones land.
+                Your current sessions stay live until the new week lands.
               </span>
             </span>
           </div>
@@ -1001,7 +1148,7 @@ function WeekDecision({
             </span>
             <span className="text-[12px] font-bold" style={{ color: COLORS.textSecondary }}>
               {choice.needsCoach
-                ? "Jacob and Nuno rewrite the sessions before this lands"
+                ? "Rewritten by the team before it lands"
                 : "Applies straight away"}
             </span>
           </span>

@@ -26,10 +26,13 @@ type FilterKey = (typeof FILTERS)[number]["key"];
  * note that the rest builds as they train.
  */
 export function ProfileScreen({
+  coaching = false,
   weightLb,
   plannedWorkouts,
   todayEntries,
 }: {
+  /** True when this member joined on a 2:1 Coaching offer. */
+  coaching?: boolean;
   /** The member's intake weight (lb): the first point of their trend. */
   weightLb: number;
   /** Sessions in this week's plan, the denominator of the workouts stat. */
@@ -47,11 +50,13 @@ export function ProfileScreen({
   const anythingToday = todayEntries.length > 0;
 
   // Values stay ink-colored; only deltas get color (the Whoop register).
+  // Denominators are only ever real ones: sessions actually planned, days in
+  // the week. Cardio has no invented target, so it is a plain count.
   const stats = [
     { label: "Workouts", value: `${workoutsDone} / ${Math.max(1, plannedWorkouts)}` },
     { label: "Check-ins", value: `${checkinsDone} / 7` },
     { label: "Nutrition", value: `${nutritionDays} / 7` },
-    { label: "Cardio", value: `${cardioDone} / 3` },
+    { label: "Cardio", value: `${cardioDone}` },
   ];
 
   const feed = useMemo(() => {
@@ -87,7 +92,7 @@ export function ProfileScreen({
           className="shrink-0 rounded-full px-2.5 py-1 text-[10px] font-black uppercase tracking-wide"
           style={{ background: "rgba(255,111,34,0.16)", color: COLORS.primaryBright }}
         >
-          Community
+          {coaching ? "2:1 Coaching" : "The Community"}
         </span>
       </div>
 

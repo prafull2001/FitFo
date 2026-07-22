@@ -20,6 +20,14 @@ import type { DemoConfig, PlannedDay } from "@/lib/demoProgram";
 
 export type LoggedCardio = { type: string; minutes: string; intensity: string };
 
+/** Which membership the member tapped on the offer page, if any. */
+export type DemoOffer = "coaching-3mo" | "coaching-monthly" | "community";
+
+const OFFERS: readonly DemoOffer[] = ["coaching-3mo", "coaching-monthly", "community"];
+
+export const isDemoOffer = (v: unknown): v is DemoOffer =>
+  typeof v === "string" && (OFFERS as readonly string[]).includes(v);
+
 /** One set of an in-progress workout, exactly as it sits in the tracker. */
 export type ActiveWorkoutSet = {
   loggedWeight: string;
@@ -70,17 +78,23 @@ export type WorkoutSummary = {
 
 export type DemoSession = {
   version: number;
+  /** The membership this session was started for. Absent on direct visits. */
+  offer?: DemoOffer;
   /** What the intake produced. */
   config: DemoConfig;
   /** The member's program, including anything they renamed or edited. */
   program: PlannedDay[];
   planReady: boolean;
+  /** When the coaches' build lands (epoch ms). Absent when nothing is owed. */
+  planDueAt?: number;
   /** Week availability, Mon..Sun, and the option they picked against it. */
   available: boolean[];
   weekChoice: { key: string; id: string } | null;
   /** The add-on, and whether the coaches had finished writing it. */
   mealPlanOn: boolean;
   mealPlanReady: boolean;
+  /** When the written meals land (epoch ms). Absent when nothing is owed. */
+  mealDueAt?: number;
   /** What they have done since: the checklist and the day's log. */
   workoutDone: boolean;
   checkinDone: boolean;
@@ -212,10 +226,13 @@ function isDemoSession(v: unknown): v is DemoSession {
   return (
     isRec(v) &&
     v.version === VERSION &&
+    (v.offer === undefined || isDemoOffer(v.offer)) &&
     isConfig(v.config) &&
     isArrOf(v.program, isPlannedDay) &&
     v.program.length > 0 &&
     isBool(v.planReady) &&
+    (v.planDueAt === undefined || isNum(v.planDueAt)) &&
+    (v.mealDueAt === undefined || isNum(v.mealDueAt)) &&
     isArrOf(v.available, isBool) &&
     v.available.length === 7 &&
     (v.weekChoice === null || isWeekChoice(v.weekChoice)) &&

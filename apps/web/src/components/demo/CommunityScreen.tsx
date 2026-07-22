@@ -19,14 +19,12 @@ import { COLORS } from "./demoTheme";
 
 /**
  * The community tab: three chat channels (wins, main room, form checks) with
- * the team reaction set on every message, the running challenge + giveaway,
- * and the member-driven video-request board (sorted by upvotes). All state is
- * local to the browser.
+ * the team reaction set on every message, and the member-driven video-request
+ * board (sorted by upvotes). All state is local to the browser.
  */
 /**
- * Challenges and giveaways are parked until the real prizes exist. The whole
- * section (card, entry button, giveaway row) is held behind this flag rather
- * than deleted; flip it to true when the prizes land.
+ * One section is parked until the real prizes exist. It is held behind this
+ * flag rather than deleted; flip it to true when the prizes land.
  */
 const CHALLENGES_ENABLED = false;
 
@@ -188,7 +186,7 @@ export function CommunityScreen() {
         </div>
       </div>
 
-      {/* Challenge + giveaway: parked behind CHALLENGES_ENABLED until the real prizes exist. */}
+      {/* Parked behind CHALLENGES_ENABLED until the real prizes exist. */}
       {CHALLENGES_ENABLED ? (
       <div
         className="flex flex-col gap-3 rounded-2xl p-4"

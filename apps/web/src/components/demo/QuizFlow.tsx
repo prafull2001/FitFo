@@ -13,6 +13,7 @@ import {
 } from "@/lib/demoProgram";
 
 import { COLORS } from "./demoTheme";
+import type { DemoOffer } from "./demoSession";
 
 /**
  * Intake, taken once when a member joins.
@@ -61,7 +62,11 @@ const OPT = {
   ],
 };
 
-/** Your own build leads. The standard programs are the head start behind it. */
+/**
+ * Your own build leads. The standard programs are complete programs in their
+ * own right, not placeholders: picking one IS the choice, and the weekly
+ * rewrite works off it the same as off a custom build.
+ */
 const PROGRAM_OPTIONS = [
   {
     key: "custom" as const,
@@ -71,16 +76,29 @@ const PROGRAM_OPTIONS = [
   {
     key: "jacob" as const,
     title: "Jacob’s standard program",
-    sub: "Start today on his 6-day push / pull / legs. Your own build replaces it when it lands.",
+    sub: "Start today on his 6-day push / pull / legs. Your check-ins drive the weekly rewrite from day one.",
   },
   {
     key: "nuno" as const,
     title: "Nuno’s standard program",
-    sub: "Start today on his 4-day upper / lower. Your own build replaces it when it lands.",
+    sub: "Start today on his 4-day upper / lower. Rewritten every week off what you actually log.",
   },
 ];
 
-export function QuizFlow({ onDone }: { onDone: (config: DemoConfig) => void }) {
+/** One line naming what the member is joining, shown through the intake. */
+const OFFER_LINES: Record<DemoOffer, string> = {
+  "coaching-3mo": "2:1 Coaching · $250 for three months",
+  "coaching-monthly": "2:1 Coaching · $125 a month",
+  community: "The Community · $30 a month",
+};
+
+export function QuizFlow({
+  offer = null,
+  onDone,
+}: {
+  offer?: DemoOffer | null;
+  onDone: (config: DemoConfig) => void;
+}) {
   const [step, setStep] = useState<Step>("program");
   const [program, setProgram] = useState<QuizAnswers["program"] | null>(null);
   const [equipment, setEquipment] = useState<"full_gym" | "home_gym">("full_gym");
@@ -115,6 +133,23 @@ export function QuizFlow({ onDone }: { onDone: (config: DemoConfig) => void }) {
     setStep("result");
   };
 
+  /**
+   * The days the selected program actually trains, so the preview on the body
+   * step and the result screen are computed from the same number: Jacob 6,
+   * Nuno 4, custom whatever was chosen (with the same new-lifter cap the
+   * engine applies).
+   */
+  const previewDays = (() => {
+    if (program === "jacob") return 6;
+    if (program === "custom") {
+      let d = parseInt(days, 10) || 4;
+      if (experience === "new" && d > 5) d = 5;
+      return Math.max(3, Math.min(6, d));
+    }
+    // Nuno's program, and the fallback finishQuiz uses when nothing is picked.
+    return 4;
+  })();
+
   const stepOrder: Step[] = [
     "program",
     ...(program === "custom" ? (["training"] as Step[]) : []),
@@ -126,6 +161,23 @@ export function QuizFlow({ onDone }: { onDone: (config: DemoConfig) => void }) {
 
   return (
     <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 pb-6 pt-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      {/* Which membership this intake was started for, named once and kept
+          small. Wraps to a second line on narrow phones; the price is never
+          clipped. */}
+      {offer ? (
+        <p
+          className="rounded-xl px-3 py-2 text-[12px] font-bold leading-[17px]"
+          style={{
+            background: "rgba(255,111,34,0.10)",
+            border: "1px solid rgba(255,111,34,0.35)",
+            color: COLORS.textSecondary,
+          }}
+        >
+          You&apos;re joining{" "}
+          <span style={{ color: COLORS.primaryBright }}>{OFFER_LINES[offer]}</span>
+        </p>
+      ) : null}
+
       {/* Progress + back */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2.5">
@@ -254,7 +306,7 @@ export function QuizFlow({ onDone }: { onDone: (config: DemoConfig) => void }) {
             heightIn={heightIn}
             weightLb={weightLb}
             activity={activity}
-            days={parseInt(days, 10)}
+            days={previewDays}
             goal={goal}
             pace={pace}
           />

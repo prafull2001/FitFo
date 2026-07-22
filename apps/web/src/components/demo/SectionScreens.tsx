@@ -102,11 +102,24 @@ export function CheckinScreen({
   const [reactions, setReactions] = useState<string[] | null>(null);
 
   const submitWeekly = () => {
+    // The waist line speaks to the member's actual goal, same as the daily
+    // reactions do; a fat-loss member never reads feedback written for a recomp.
+    const waistLine = waist.trim()
+      ? {
+          lose_fat: `Waist at ${waist.trim()} in tracked against your trend. On a cut it tells the truth faster than the scale does.`,
+          build_muscle: `Waist at ${waist.trim()} in logged. On a gaining phase it is the guardrail: scale up, waist steady means the weight is going where it should.`,
+          recomp: `Waist at ${waist.trim()} in is the metric that matters on a recomp, not just the scale.`,
+          get_fit: `Waist at ${waist.trim()} in logged next to your weight. Together they say more than either one alone.`,
+        }[goal] ?? `Waist at ${waist.trim()} in logged with your weight.`
+      : {
+          lose_fat: "Add a waist measurement next week. On a cut it moves before the scale settles.",
+          build_muscle: "Add a waist measurement next week. It is how a gaining phase stays honest.",
+          recomp: "Add a waist measurement next week. On a recomp it moves when the scale will not.",
+          get_fit: "Add a waist measurement next week. It rounds out what the scale says.",
+        }[goal] ?? "Add a waist measurement next week.";
     setReactions([
       "Weekly check-in logged with photos and measurements. Your coaches review these against your daily numbers.",
-      waist.trim()
-        ? `Waist at ${waist.trim()} in is the metric that matters on a recomp, not just the scale.`
-        : "Add a waist measurement next week. On a recomp it moves when the scale will not.",
+      waistLine,
       "Calories change at most once a week, judged on your trend rather than any single weigh-in.",
     ]);
     onSubmit({
@@ -263,8 +276,8 @@ export function CheckinScreen({
               </div>
             </FieldCard>
 
-            <Scale label="Muscle soreness" hint="7+ and your coaches ease the week" value={soreness} onChange={setSoreness} />
-            <Scale label="Energy" hint="3 or under and they pull the intensity back" value={energy} onChange={setEnergy} />
+            <Scale label="Muscle soreness" hint="7+ counts toward a lighter week" value={soreness} onChange={setSoreness} />
+            <Scale label="Energy" hint="3 or under eases intensity in the next rewrite" value={energy} onChange={setEnergy} />
 
             <FieldCard label="Stress today">
               <div className="flex gap-2">
@@ -285,7 +298,7 @@ export function CheckinScreen({
                 ))}
               </div>
               <span className="text-[11px] font-medium" style={{ color: COLORS.textMuted }}>
-                high stress means recovery work, never a smaller target
+                High stress means recovery work, never a smaller target
               </span>
             </FieldCard>
 
@@ -552,6 +565,7 @@ const EMPTY_DRAFT: FoodDraft = { nm: "", kcal: 0, p: 0, c: 0, f: 0 };
  */
 export function NutritionScreen({
   targets,
+  coaching = false,
   mealPlanOn = true,
   mealsReady = true,
   onAddMealPlan,
@@ -565,6 +579,11 @@ export function NutritionScreen({
   onBack,
 }: {
   targets: { kcal: number; p: number; c: number; f: number };
+  /**
+   * True on a 2:1 Coaching membership. The written meals are included there,
+   * so no upgrade button and no add-on price may ever render for this member.
+   */
+  coaching?: boolean;
   /**
    * Whether the member has the meal plan add-on. The tracker is never gated:
    * targets, rings, the log and every way of adding to it come with every
@@ -665,7 +684,7 @@ export function NutritionScreen({
         title="Fuel"
         onBack={onBack}
         action={
-          mealPlanOn ? null : (
+          coaching || mealPlanOn ? null : (
             <button
               type="button"
               onClick={onAddMealPlan}
@@ -951,7 +970,7 @@ export function NutritionScreen({
               here once they have approved it.
             </p>
           </div>
-        ) : !mealPlanOn ? (
+        ) : !mealPlanOn && !coaching ? (
           <p
             className="px-1 text-center text-[11px] font-medium leading-[16px]"
             style={{ color: COLORS.textMuted }}
@@ -1780,21 +1799,20 @@ export function CardioScreen({
       <ScreenHeader eyebrow="Cardio" title="Cardio" onBack={onBack} />
 
       <div className="flex flex-col gap-3 px-4">
+        {/* Only what this member has actually logged today. No invented weekly
+            counts and no coach-target counters that nothing in state backs. */}
         <div
-          className="flex items-center justify-between rounded-2xl p-3.5"
+          className="flex flex-col gap-0.5 rounded-2xl p-3.5"
           style={{ background: COLORS.surface, border: `1px solid ${COLORS.borderSoft}` }}
         >
-          <div>
-            <p className="text-[13px] font-bold" style={{ color: COLORS.textPrimary }}>
-              This week
-            </p>
-            <p className="text-[12px] font-medium" style={{ color: COLORS.textMuted }}>
-              Coach target: 3 zone-2 sessions
-            </p>
-          </div>
-          <span className="text-[15px] font-black" style={{ color: COLORS.primaryBright }}>
-            {logged ? "3" : "2"} / 3
-          </span>
+          <p className="text-[13px] font-bold" style={{ color: COLORS.textPrimary }}>
+            Today
+          </p>
+          <p className="text-[12px] font-medium leading-[17px]" style={{ color: COLORS.textMuted }}>
+            {logged
+              ? `${CARDIO_TYPES.find((t) => t.key === logged.type)?.label ?? "Cardio"} · ${logged.minutes} min · ${logged.intensity.toLowerCase()}`
+              : "Nothing logged yet. What you log is what next week gets written from."}
+          </p>
         </div>
 
         {logged ? (
@@ -1813,7 +1831,8 @@ export function CardioScreen({
             </p>
             <p className="text-[13px] font-medium" style={{ color: COLORS.textSecondary }}>
               {CARDIO_TYPES.find((t) => t.key === logged.type)?.label ?? "Cardio"} ·{" "}
-              {logged.intensity.toLowerCase()} intensity · week target hit
+              {logged.intensity.toLowerCase()}{" "}
+              intensity · in today&apos;s history
             </p>
             <div className="mt-1 flex w-full gap-2">
               <button
