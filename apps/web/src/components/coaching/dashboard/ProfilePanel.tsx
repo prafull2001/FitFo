@@ -37,9 +37,9 @@ import {
   buildCoachSettingsPreviewInput,
   type SalesPagePreviewDraft,
 } from "../CoachingClientPreview";
+import { VslUploadCard } from "../VslUploadCard";
 import { Field, TagInput, inputCls } from "../coachOnboardingUi";
 import {
-  clearCoachVsl,
   fetchCoachBilling,
   fetchCoachOnboarding,
   fetchMyPresale,
@@ -51,7 +51,6 @@ import {
   updateCoachPassword,
   updateCoachProfile,
   uploadCoachAvatar,
-  uploadCoachVsl,
   type CoachBillingStatus,
   type CoachOfferData,
   type CoachOnboarding as CoachOnboardingData,
@@ -1126,9 +1125,6 @@ export function OnboardingSummary({
   const [youtube, setYoutube] = useState(social.youtube_url ?? "");
   const [website, setWebsite] = useState(social.website_url ?? "");
   const [vslUrl, setVslUrl] = useState(pub?.vsl_video_url ?? "");
-  const [vslBusy, setVslBusy] = useState(false);
-  const [vslError, setVslError] = useState<string | null>(null);
-  const vslInputRef = useRef<HTMLInputElement>(null);
 
   const lc = (pub?.landing_copy ?? {}) as LandingCopy;
   const [headline, setHeadline] = useState(lc.headline ?? "");
@@ -1462,12 +1458,9 @@ export function OnboardingSummary({
       {showPage ? (
         <div className="mb-4 flex items-center justify-between gap-3">
           <div>
-            <h2 className="text-sm font-semibold text-text-primary">
-              {variant === "full" ? "Offer & landing" : "Landing page"}
-            </h2>
+            <h2 className="text-sm font-semibold text-text-primary">Landing page</h2>
             <p className="mt-0.5 text-[12.5px] text-text-muted">
-              Edit everything on fitfo.app/{cleanHandle || "you"} — leave blank for defaults.
-              Tokens: {"{name}"} {"{firstName}"} {"{price}"} {"{pricePhrase}"} {"{monthly}"}.
+              Start with your sales video — it shows in the preview the moment it uploads.
             </p>
           </div>
           {cleanHandle && variant !== "full" ? (
@@ -1484,6 +1477,34 @@ export function OnboardingSummary({
       ) : null}
 
       <div className="flex flex-col gap-5">
+        {showPage ? (
+          <VslUploadCard
+            vslUrl={vslUrl}
+            onUploaded={(url, profile) => {
+              setVslUrl(url);
+              onChange({
+                ...onboarding,
+                coach_public_profile: {
+                  ...(onboarding.coach_public_profile ?? {}),
+                  ...profile,
+                  vsl_video_url: url,
+                },
+              });
+            }}
+            onCleared={(profile) => {
+              setVslUrl("");
+              onChange({
+                ...onboarding,
+                coach_public_profile: {
+                  ...(onboarding.coach_public_profile ?? {}),
+                  ...profile,
+                  vsl_video_url: null,
+                },
+              });
+            }}
+          />
+        ) : null}
+
         {showPricing ? (
           <Field label="Plans & bundles" hint="Shown on your sales page">
             <div className="space-y-3">
@@ -1782,113 +1803,6 @@ export function OnboardingSummary({
             onChange={setCertifications}
             placeholder="NASM CPT"
           />
-        </Field>
-
-        <Field
-          label="Sales video"
-          hint="Optional VSL on your public page. MP4 or MOV, up to 100 MB."
-        >
-          <input
-            ref={vslInputRef}
-            type="file"
-            accept="video/mp4,video/quicktime,video/x-m4v,.mp4,.mov,.m4v"
-            className="hidden"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              e.target.value = "";
-              if (!file) return;
-              void (async () => {
-                setVslBusy(true);
-                setVslError(null);
-                try {
-                  const res = await uploadCoachVsl(file);
-                  setVslUrl(res.vsl_video_url);
-                  onChange({
-                    ...onboarding,
-                    coach_public_profile: {
-                      ...(onboarding.coach_public_profile ?? {}),
-                      ...res.coach_public_profile,
-                      vsl_video_url: res.vsl_video_url,
-                    },
-                  });
-                } catch (err) {
-                  setVslError(
-                    err instanceof Error ? err.message : "Could not upload video.",
-                  );
-                } finally {
-                  setVslBusy(false);
-                }
-              })();
-            }}
-          />
-          {vslUrl ? (
-            <div className="overflow-hidden rounded-2xl border border-border-soft bg-black/30">
-              <video
-                src={vslUrl}
-                controls
-                playsInline
-                preload="metadata"
-                className="aspect-video w-full bg-black object-contain"
-              />
-              <div className="flex flex-wrap items-center gap-2 border-t border-border-soft bg-surface px-3 py-2.5">
-                <button
-                  type="button"
-                  disabled={vslBusy}
-                  onClick={() => vslInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-border-soft px-3 py-1.5 text-[12px] font-semibold text-text-primary transition hover:border-primary/40 disabled:opacity-60"
-                >
-                  <Video size={14} />
-                  {vslBusy ? "Uploading…" : "Replace"}
-                </button>
-                <button
-                  type="button"
-                  disabled={vslBusy}
-                  onClick={() => {
-                    void (async () => {
-                      setVslBusy(true);
-                      setVslError(null);
-                      try {
-                        const res = await clearCoachVsl();
-                        setVslUrl("");
-                        onChange({
-                          ...onboarding,
-                          coach_public_profile: {
-                            ...(onboarding.coach_public_profile ?? {}),
-                            ...res.coach_public_profile,
-                            vsl_video_url: null,
-                          },
-                        });
-                      } catch (err) {
-                        setVslError(
-                          err instanceof Error
-                            ? err.message
-                            : "Could not remove video.",
-                        );
-                      } finally {
-                        setVslBusy(false);
-                      }
-                    })();
-                  }}
-                  className="rounded-lg px-3 py-1.5 text-[12px] font-medium text-text-muted transition hover:text-red-300 disabled:opacity-60"
-                >
-                  Remove
-                </button>
-              </div>
-            </div>
-          ) : (
-            <button
-              type="button"
-              disabled={vslBusy}
-              onClick={() => vslInputRef.current?.click()}
-              className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-border-soft bg-surface-muted/40 px-4 py-8 text-sm font-medium text-text-secondary transition hover:border-primary/40 hover:text-text-primary disabled:opacity-60"
-            >
-              <Video size={18} className="text-primary" />
-              {vslBusy ? "Uploading…" : "Upload sales video"}
-            </button>
-          )}
-          {vslError ? (
-            <p className="mt-2 text-[13px] text-red-400">{vslError}</p>
-          ) : null}
         </Field>
 
         <Field label="Links">

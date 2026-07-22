@@ -3205,30 +3205,71 @@ export async function deleteMarketingBatch(): Promise<void> {
 /** Upload a sales/VSL video for the coach's public page. */
 export async function uploadCoachVsl(
   file: File,
+  opts?: { onProgress?: (pct: number) => void },
 ): Promise<{ vsl_video_url: string; coach_public_profile: CoachPublicProfileData }> {
   const token = getCoachToken();
+  const url = coachingRequestUrl("/me/vsl");
   const form = new FormData();
   form.append("file", file);
-  const res = await fetch(coachingRequestUrl("/me/vsl"), {
-    method: "POST",
-    credentials: "include",
-    headers: token ? { "X-Coach-Token": token } : {},
-    body: form,
-  });
-  if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    let message = `HTTP ${res.status}`;
-    try {
-      message = JSON.parse(text).detail || message;
-    } catch {
-      if (text) message = text;
+
+  if (!opts?.onProgress) {
+    const res = await fetch(url, {
+      method: "POST",
+      credentials: "include",
+      headers: token ? { "X-Coach-Token": token } : {},
+      body: form,
+    });
+    if (!res.ok) {
+      const text = await res.text().catch(() => "");
+      let message = `HTTP ${res.status}`;
+      try {
+        message = JSON.parse(text).detail || message;
+      } catch {
+        if (text) message = text;
+      }
+      throw new CoachingApiError(res.status, message);
     }
-    throw new CoachingApiError(res.status, message);
+    return (await res.json()) as {
+      vsl_video_url: string;
+      coach_public_profile: CoachPublicProfileData;
+    };
   }
-  return (await res.json()) as {
-    vsl_video_url: string;
-    coach_public_profile: CoachPublicProfileData;
-  };
+
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", url);
+    xhr.withCredentials = true;
+    if (token) xhr.setRequestHeader("X-Coach-Token", token);
+    xhr.upload.onprogress = (event) => {
+      if (!event.lengthComputable || event.total <= 0) return;
+      opts.onProgress?.(Math.min(99, Math.round((event.loaded / event.total) * 100)));
+    };
+    xhr.onload = () => {
+      const text = xhr.responseText || "";
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          resolve(
+            JSON.parse(text) as {
+              vsl_video_url: string;
+              coach_public_profile: CoachPublicProfileData;
+            },
+          );
+        } catch {
+          reject(new CoachingApiError(xhr.status, "Invalid upload response."));
+        }
+        return;
+      }
+      let message = `HTTP ${xhr.status}`;
+      try {
+        message = JSON.parse(text).detail || message;
+      } catch {
+        if (text) message = text;
+      }
+      reject(new CoachingApiError(xhr.status, message));
+    };
+    xhr.onerror = () => reject(new CoachingApiError(0, "Upload failed. Check your connection."));
+    xhr.send(form);
+  });
 }
 
 /** Remove the sales/VSL video from the coach's public page. */

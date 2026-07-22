@@ -229,7 +229,9 @@ export function LandingEditorPanel({
               Landing page
             </p>
             <p className="truncate text-[12px]" style={{ color: DASHBOARD.textMuted }}>
-              {handle ? `fitfo.app/${handle}` : "Edit offer + preview"}
+              {handle
+                ? `Drop your sales video · fitfo.app/${handle}`
+                : "Drop your sales video to get started"}
             </p>
           </div>
         </div>
@@ -283,8 +285,15 @@ export function LandingEditorPanel({
           className="relative min-h-[480px] overflow-hidden lg:min-h-0"
           style={{ background: "#070608" }}
         >
-          <div className="pointer-events-none absolute left-4 top-4 z-10 rounded-full border border-white/10 bg-black/50 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.12em] text-[#a1a1aa]">
-            Live preview
+          <div className="pointer-events-none absolute left-4 top-4 z-10 max-w-[240px] rounded-xl border border-white/10 bg-black/55 px-3 py-2 backdrop-blur-sm">
+            <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#a1a1aa]">
+              Live preview
+            </p>
+            {!vslUrl ? (
+              <p className="mt-1 text-[12px] leading-snug text-[#a1a1aa]">
+                Upload a sales video on the left — it appears here right away.
+              </p>
+            ) : null}
           </div>
           <div className="h-full overflow-y-auto overflow-x-hidden overscroll-contain">
             <div
