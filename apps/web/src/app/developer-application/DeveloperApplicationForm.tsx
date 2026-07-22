@@ -366,7 +366,7 @@ export function DeveloperApplicationForm() {
               setStarted(false);
               window.scrollTo({ top: 0, behavior: "smooth" });
             }}
-            className="mb-5 inline-flex items-center gap-2 text-xs font-bold text-white/42 transition hover:text-white/75 disabled:cursor-not-allowed disabled:opacity-40"
+            className="mb-5 flex w-fit items-center gap-2 text-xs font-bold text-white/42 transition hover:text-white/75 disabled:cursor-not-allowed disabled:opacity-40"
           >
             <ArrowRight size={14} className="rotate-180" /> Back to role overview
           </button>
@@ -803,6 +803,25 @@ function OverviewScreen({
               coaching business. We are starting in fitness, then taking the model into
               new creator led verticals.
             </p>
+            <button
+              type="button"
+              disabled={closed}
+              onClick={() =>
+                document.getElementById("begin-application")?.scrollIntoView({
+                  behavior: "smooth",
+                  block: "center",
+                })
+              }
+              className="group mt-7 inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[#ff6a2c]/35 bg-[#ff5a14]/10 px-5 text-sm font-black text-[#ff9a6e] transition hover:border-[#ff6a2c]/65 hover:bg-[#ff5a14]/15 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {closed ? "Applications closed" : "Skip to begin application"}
+              {!closed ? (
+                <ArrowRight
+                  size={16}
+                  className="rotate-90 transition group-hover:translate-y-0.5"
+                />
+              ) : null}
+            </button>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -923,7 +942,10 @@ function OverviewScreen({
           </div>
         </section>
 
-        <section className="mt-5 flex flex-col gap-6 rounded-[28px] border border-[#ff6a2c]/25 bg-[#ff5a14]/[0.08] p-6 sm:flex-row sm:items-center sm:justify-between sm:p-9 lg:p-10">
+        <section
+          id="begin-application"
+          className="mt-5 flex scroll-mt-6 flex-col gap-6 rounded-[28px] border border-[#ff6a2c]/25 bg-[#ff5a14]/[0.08] p-6 sm:flex-row sm:items-center sm:justify-between sm:p-9 lg:p-10"
+        >
           <div>
             <p className="text-[11px] font-black uppercase tracking-[0.2em] text-[#ff9a6e]">
               Developer application
