@@ -281,7 +281,7 @@ function OfferPriceDisplay({
       ? formatMoney(compareAtCents - offer.amount_cents, offer.currency || currency)
       : null;
   const amountClass =
-    size === "lg" ? "text-[1.5rem]" : size === "sm" ? "text-[1.05rem]" : "text-[1.25rem]";
+    size === "lg" ? "text-[1.5rem]" : size === "sm" ? "text-[0.95rem]" : "text-[1.25rem]";
 
   return (
     <span className="flex shrink-0 flex-col items-end leading-none">
@@ -670,7 +670,7 @@ export function CoachMarketingLanding({
               </span>
             ) : null}
             <h1
-              className="text-[clamp(2.1rem,4.8vw,3.5rem)] font-bold leading-[1.06] tracking-[-0.035em]"
+              className="text-[clamp(1.55rem,3.6vw,2.35rem)] font-bold leading-[1.12] tracking-[-0.03em]"
               style={{ fontFamily: DISPLAY_FONT }}
             >
               {customHeadline ? (
@@ -690,18 +690,20 @@ export function CoachMarketingLanding({
             </h1>
             {heroLine ? (
               <p
-                className="mt-4 max-w-[420px] text-[16px] leading-relaxed text-[#a1a1aa]"
+                className="mt-3 max-w-[420px] text-[14px] leading-relaxed text-[#a1a1aa]"
                 style={{ fontFamily: DISPLAY_FONT }}
               >
                 {heroLine}
               </p>
             ) : null}
-            <div className="mt-8 flex flex-col items-start gap-2">
-              <CtaButton onClick={openModal}>{ctaButtonLabel} →</CtaButton>
-              <p className="text-[13px] text-[#71717a]">{thenLine}</p>
+            <div className="mt-6 flex flex-col items-start gap-1.5">
+              <CtaButton onClick={openModal} size="sm">
+                {ctaButtonLabel} →
+              </CtaButton>
+              <p className="text-[12px] text-[#71717a]">{thenLine}</p>
             </div>
             {multiTier ? (
-              <div className="mt-6 w-full max-w-[420px] space-y-2" role="list">
+              <div className="mt-5 w-full max-w-[420px] space-y-1.5" role="list">
                 {pricedOffers.map((offer) => {
                   const selected = offer.id === selectedOfferId;
                   return (
@@ -713,17 +715,17 @@ export function CoachMarketingLanding({
                         setSelectedOfferId(offer.id);
                         openModal();
                       }}
-                      className={`flex w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left transition ${
+                      className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left transition ${
                         selected
                           ? "border-[#ff6a2c]/55 bg-[#ff5a14]/10"
                           : "border-white/10 bg-white/[0.02] hover:border-white/20"
                       }`}
                     >
                       <span className="min-w-0">
-                        <span className="block text-[13.5px] font-semibold text-[#f5f5f4]">
+                        <span className="block text-[12.5px] font-semibold text-[#f5f5f4]">
                           {offerDisplayName(offer)}
                         </span>
-                        <span className="mt-0.5 block text-[12px] text-[#a1a1aa]">
+                        <span className="mt-0.5 block text-[11px] text-[#a1a1aa]">
                           {offerCadenceLabel(offer)}
                         </span>
                       </span>
@@ -743,9 +745,9 @@ export function CoachMarketingLanding({
                 href={igUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="mt-6 inline-flex items-center gap-2 text-[14px] font-medium text-[#a1a1aa] transition hover:text-[#ff8a4c]"
+                className="mt-5 inline-flex items-center gap-2 text-[13px] font-medium text-[#a1a1aa] transition hover:text-[#ff8a4c]"
               >
-                <InstagramIcon size={15} />
+                <InstagramIcon size={14} />
                 {igHandle}
               </a>
             ) : null}
