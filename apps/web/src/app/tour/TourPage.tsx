@@ -13,6 +13,7 @@ import {
 } from "react";
 
 import { InstagramIcon } from "@/app/[handle]/coachBrand";
+import { FitFoAppShowcase } from "@/components/site/FitFoAppShowcase";
 import { MEAL_PLAN_PRICE } from "@/lib/demoProgram";
 import { SITE_LOGO_SRC } from "@/lib/siteUrls";
 
@@ -48,7 +49,6 @@ const APP_PRICE_LABEL = "$30";
 
 const CTA_LABEL = `Start 3 months ${QUARTER_PRICE_LABEL}`;
 const CTA_SHORT = `2:1 · ${QUARTER_PRICE_LABEL}`;
-const MONTHLY_LINE = `Or ${PRICE_LABEL} a month, cancel anytime.`;
 
 const DUO_PHOTOS = [
   { name: "Jacob", photoUrl: "/assets/team/jacob1.jpeg" },
@@ -289,193 +289,6 @@ function CtaButton({
  * other coach's product. Every name on them is Jacob & Nuno or neutral.
  */
 
-function PhoneCard({ caption, children }: { caption: string; children: ReactNode }) {
-  return (
-    <div className="flex flex-col items-center gap-3">
-      <div className="w-full max-w-[280px] rounded-[30px] border border-white/12 bg-[#151118] p-2 shadow-[0_30px_70px_-40px_rgba(0,0,0,.95)]">
-        <div className="flex flex-col gap-3 overflow-hidden rounded-[24px] bg-[#0c0a0d] px-3.5 pb-4 pt-3">
-          {/* Status strip, chrome only */}
-          <div className="flex items-center justify-between px-1">
-            <span className="text-[10px] font-bold text-[#d4d4d8]">9:41</span>
-            <span className="h-[14px] w-[52px] rounded-full bg-black" />
-            <span className="flex items-center gap-1">
-              <span className="h-[7px] w-[12px] rounded-[2px] border border-[#71717a]" />
-            </span>
-          </div>
-          {children}
-        </div>
-      </div>
-      <span className="text-[12px] font-semibold uppercase tracking-[0.14em] text-[#71717a]">
-        {caption}
-      </span>
-    </div>
-  );
-}
-
-function VignetteRow({
-  title,
-  sub,
-  done,
-}: {
-  title: string;
-  sub: string;
-  done?: boolean;
-}) {
-  return (
-    <div
-      className={`flex items-center gap-2.5 rounded-xl p-2.5 ${
-        done ? "border border-emerald-400/40 bg-emerald-400/10" : "bg-white/[0.05]"
-      }`}
-    >
-      <span
-        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[11px] font-black ${
-          done ? "bg-emerald-400/25 text-emerald-300" : "bg-[#ff5a14]/15 text-[#ff8a4c]"
-        }`}
-      >
-        {done ? "✓" : "•"}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block text-[12px] font-bold text-[#f5f5f4]">{title}</span>
-        <span
-          className={`block text-[10px] font-medium leading-[13px] ${
-            done ? "text-emerald-300" : "text-[#a1a1aa]"
-          }`}
-        >
-          {sub}
-        </span>
-      </span>
-    </div>
-  );
-}
-
-function AppVignettes({ className = "" }: { className?: string }) {
-  return (
-    <div className={`grid gap-8 sm:grid-cols-3 sm:gap-5 ${className}`}>
-      {/* 1 · Home: the daily checklist */}
-      <PhoneCard caption="Your day">
-        <div className="px-1">
-          <p className="text-[15px] font-bold text-[#f5f5f4]">Good morning</p>
-          <p className="text-[10px] font-medium text-[#a1a1aa]">
-            Your coaches: Jacob &amp; Nuno
-          </p>
-        </div>
-        <div className="flex flex-col gap-2 rounded-2xl border border-white/[0.07] bg-white/[0.03] p-2.5">
-          <div className="flex items-baseline justify-between px-0.5">
-            <span className="text-[11px] font-bold text-[#f5f5f4]">
-              Today&apos;s checklist
-            </span>
-            <span className="text-[10px] font-bold text-[#71717a]">1 of 4 done</span>
-          </div>
-          <div className="h-1 overflow-hidden rounded-full bg-white/[0.08]">
-            <span className="block h-full w-1/4 rounded-full bg-[#ff5a14]" />
-          </div>
-          <VignetteRow done title="Workout" sub="Upper A · completed" />
-          <VignetteRow title="Check-in" sub="Daily · 30 seconds" />
-          <VignetteRow title="Nutrition" sub="1,180 / 2,600 cal logged" />
-          <VignetteRow title="Cardio" sub="Zone 2 · 30 min target" />
-        </div>
-        <p className="px-1 text-[10px] font-medium text-[#71717a]">
-          Your week: sessions placed on the days you actually have.
-        </p>
-      </PhoneCard>
-
-      {/* 2 · The tracker, mid-set */}
-      <PhoneCard caption="Training">
-        <div className="px-1">
-          <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-[#ff8a4c]">
-            Upper A · 12:38
-          </p>
-          <p className="text-[15px] font-bold text-[#f5f5f4]">Bench Press</p>
-        </div>
-        <div className="flex flex-col gap-2.5 rounded-2xl border border-white/[0.07] bg-white/[0.03] p-3">
-          <span className="self-start rounded-full bg-[#ff5a14]/15 px-2 py-0.5 text-[9px] font-black uppercase tracking-wide text-[#ff8a4c]">
-            Set 1 of 2
-          </span>
-          <div className="flex gap-2">
-            <div className="flex-1 rounded-xl bg-white/[0.05] px-2.5 py-2">
-              <p className="text-[8px] font-black uppercase tracking-[1px] text-[#71717a]">
-                Weight
-              </p>
-              <p className="text-[22px] font-black text-[#f5f5f4]">155</p>
-              <p className="text-[8px] font-bold text-[#71717a]">LAST 150</p>
-            </div>
-            <div className="flex-1 rounded-xl bg-white/[0.05] px-2.5 py-2">
-              <p className="text-[8px] font-black uppercase tracking-[1px] text-[#71717a]">
-                Reps
-              </p>
-              <p className="text-[22px] font-black text-[#f5f5f4]">8</p>
-              <p className="text-[8px] font-bold text-[#71717a]">LAST 8</p>
-            </div>
-          </div>
-          <div className="rounded-xl bg-[#ff5a14] py-2 text-center text-[12px] font-bold text-[#1a0a02]">
-            ✓ Log set
-          </div>
-        </div>
-        <p className="px-1 text-[10px] font-medium text-[#71717a]">
-          Last week&apos;s numbers sit next to every set.
-        </p>
-      </PhoneCard>
-
-      {/* 3 · Fuel: the food log */}
-      <PhoneCard caption="Fuel">
-        <div className="px-1">
-          <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-[#ff8a4c]">
-            Nutrition
-          </p>
-          <p className="text-[15px] font-bold text-[#f5f5f4]">Today</p>
-        </div>
-        <div className="flex flex-col items-center gap-2 rounded-2xl border border-white/[0.07] bg-white/[0.03] p-3">
-          <div className="relative flex h-[86px] w-[86px] items-center justify-center">
-            <svg viewBox="0 0 86 86" className="absolute inset-0 h-full w-full -rotate-90">
-              <circle cx="43" cy="43" r="37" fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="8" />
-              <circle
-                cx="43"
-                cy="43"
-                r="37"
-                fill="none"
-                stroke="#ff5a14"
-                strokeWidth="8"
-                strokeLinecap="round"
-                strokeDasharray="232.5"
-                strokeDashoffset="127.9"
-              />
-            </svg>
-            <span className="text-center">
-              <span className="block text-[17px] font-black leading-5 text-[#f5f5f4]">1,420</span>
-              <span className="block text-[8px] font-medium text-[#71717a]">cal left</span>
-            </span>
-          </div>
-          <div className="flex gap-3">
-            {[
-              ["P", "96/190g"],
-              ["C", "112/280g"],
-              ["F", "38/72g"],
-            ].map(([k, v]) => (
-              <span key={k} className="text-[9px] font-bold text-[#a1a1aa]">
-                <span className="text-[#ff8a4c]">{k}</span> {v}
-              </span>
-            ))}
-          </div>
-        </div>
-        <div className="flex items-center gap-2 rounded-xl bg-white/[0.05] p-2.5">
-          <span className="min-w-0 flex-1">
-            <span className="block text-[11px] font-bold text-[#f5f5f4]">
-              Greek yogurt &amp; berries
-            </span>
-            <span className="block text-[9px] font-medium text-[#a1a1aa]">
-              310 cal · 32p · 8:05 AM
-            </span>
-          </span>
-          <span className="text-[10px] font-bold text-emerald-300">Logged</span>
-        </div>
-        <p className="px-1 text-[10px] font-medium text-[#71717a]">
-          Targets set for you. Log food and cardio against them.
-        </p>
-      </PhoneCard>
-    </div>
-  );
-}
-
 export function TourPage() {
   const router = useRouter();
   const joinNow = useCallback(() => router.push("/demo"), [router]);
@@ -672,36 +485,8 @@ export function TourPage() {
               Train, check in, hear from {COACHES}. Both memberships live here.
             </p>
           </Reveal>
-          <AppVignettes className="mt-10" />
-        </div>
-      </section>
-
-      <section id="how" className="px-5 py-20 sm:px-8">
-        <div className="mx-auto max-w-[1100px]">
-          <Reveal>
-            <Eyebrow>What the app actually does</Eyebrow>
-            <h2
-              className="mt-3 max-w-[560px] text-[clamp(1.6rem,3.5vw,2.4rem)] font-bold tracking-[-0.02em]"
-              style={{ fontFamily: DISPLAY_FONT }}
-            >
-              What you get for {APP_PRICE_LABEL}.
-            </h2>
-          </Reveal>
-          <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {DOCS.map((d, i) => (
-              <Reveal key={d.title} delay={i * 0.04}>
-                <div className="h-full rounded-2xl border border-white/[0.08] bg-white/[0.02] p-5">
-                  <h3 className="text-[16px] font-bold text-[#f5f5f4]">{d.title}</h3>
-                  <p className="mt-2 text-[13.5px] leading-relaxed text-[#a1a1aa]">
-                    {d.body}
-                  </p>
-                </div>
-              </Reveal>
-            ))}
-          </div>
-          <div className="mt-12 flex flex-col items-center gap-2">
-            <CtaButton onClick={joinNow}>{CTA_LABEL} →</CtaButton>
-            <p className="text-[13px] text-[#71717a]">{MONTHLY_LINE}</p>
+          <div className="mt-10 flex justify-center">
+            <FitFoAppShowcase width={300} float glow />
           </div>
         </div>
       </section>
@@ -761,7 +546,8 @@ export function TourPage() {
         id="coaching"
         className="border-y border-white/[0.06] bg-[#0c0a0d] px-5 py-20 sm:px-8"
       >
-        <div className="mx-auto max-w-[560px] text-center">
+        <div className="mx-auto grid max-w-[1100px] items-center gap-12 lg:grid-cols-[1fr_320px]">
+        <div className="mx-auto w-full max-w-[560px] text-center">
           <Reveal>
             <Eyebrow center>2:1 Coaching</Eyebrow>
             <h2
@@ -829,6 +615,53 @@ export function TourPage() {
               </div>
             </div>
           </Reveal>
+        </div>
+        <Reveal delay={0.1} className="mx-auto lg:mx-0">
+          <div className="w-[280px] overflow-hidden rounded-[36px] border border-white/[0.12] shadow-[0_40px_80px_-40px_rgba(255,90,20,.25)]">
+            <Image
+              src="/assets/app/05-coach-chat.png"
+              alt="A private thread with Jacob and Nuno inside the FitFo app"
+              width={1000}
+              height={1978}
+              className="h-auto w-full"
+            />
+          </div>
+          <p className="mt-3 text-center text-[11px] font-bold uppercase tracking-[0.14em] text-[#71717a]">
+            Private with your coaches
+          </p>
+        </Reveal>
+        </div>
+      </section>
+
+      <section id="how" className="px-5 py-20 sm:px-8">
+        <div className="mx-auto max-w-[1100px]">
+          <Reveal>
+            <Eyebrow>What the app actually does</Eyebrow>
+            <h2
+              className="mt-3 max-w-[560px] text-[clamp(1.6rem,3.5vw,2.4rem)] font-bold tracking-[-0.02em]"
+              style={{ fontFamily: DISPLAY_FONT }}
+            >
+              What you get for {APP_PRICE_LABEL}.
+            </h2>
+          </Reveal>
+          <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {DOCS.map((d, i) => (
+              <Reveal key={d.title} delay={i * 0.04}>
+                <div className="h-full rounded-2xl border border-white/[0.08] bg-white/[0.02] p-5">
+                  <h3 className="text-[16px] font-bold text-[#f5f5f4]">{d.title}</h3>
+                  <p className="mt-2 text-[13.5px] leading-relaxed text-[#a1a1aa]">
+                    {d.body}
+                  </p>
+                </div>
+              </Reveal>
+            ))}
+          </div>
+          <div className="mt-12 flex flex-col items-center gap-2">
+            <CtaButton onClick={joinNow}>
+              Get The App · {APP_PRICE_LABEL}
+              {PRICE_SUFFIX} →
+            </CtaButton>
+          </div>
         </div>
       </section>
 

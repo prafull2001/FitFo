@@ -64,7 +64,7 @@ export const DEMO_MESSAGES: Record<DemoChannelKey, DemoChatMessage[]> = {
       author: "Priya S.",
       role: "member",
       time: "11:03 AM",
-      text: "Squat PR 185x3. Challenge week 3 done ✅",
+      text: "Squat PR 185x3 ✅",
       attachment: "video",
       reactions: [{ emoji: "🎉", count: 9 }],
     },
@@ -98,7 +98,7 @@ export const DEMO_MESSAGES: Record<DemoChannelKey, DemoChatMessage[]> = {
       author: "Jacob",
       role: "coach",
       time: "12:05 PM",
-      text: "Reminder: July challenge recaps are due Sunday night. Post yours in Wins so it counts.",
+      text: "Reminder: weekly check-ins are due Sunday night. Post the win in Wins when it's in.",
     },
   ],
   form: [
