@@ -20,9 +20,13 @@ from pydantic import BaseModel, Field
 from app.routers.admin_auth import require_admin_users_access
 from app.services import admin_user_search
 from app.services.cancellation_feedback import dedupe_cancellation_rows
-from app.services import jwt_auth, revenuecat_api
+from app.services import developer_application_review, jwt_auth, revenuecat_api
 from app.services import supabase_db
-from app.services.supabase_db import get_supabase, is_placeholder_profile_email
+from app.services.supabase_db import (
+    create_signed_download_url_for_path,
+    get_supabase,
+    is_placeholder_profile_email,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -1860,6 +1864,163 @@ def review_coach_partner_application(
     if not rows:
         raise HTTPException(status_code=404, detail="Application not found")
     return {"application": rows[0]}
+
+
+_DEVELOPER_APPLICATION_BUCKET = (
+    os.environ.get("SUPABASE_DEVELOPER_APPLICATIONS_BUCKET")
+    or "developer-applications"
+).strip()
+_DEVELOPER_APPLICATION_SELECT = (
+    "id, full_name, email, age, school, github_url, portfolio_url, linkedin_url, "
+    "instagram_url, video_url, resume_path, resume_filename, resume_content_type, "
+    "agree_review, status, admin_notes, reviewed_at, reviewed_by, ai_score, "
+    "ai_recommendation, ai_summary, ai_strengths, ai_concerns, ai_model, "
+    "ai_reviewed_at, user_agent, created_at"
+)
+_DEVELOPER_APPLICATION_STATUSES = ("new", "reviewing", "interview", "rejected")
+
+
+class DeveloperApplicationReviewRequest(BaseModel):
+    status: Literal["new", "reviewing", "interview", "rejected"]
+    admin_notes: Optional[str] = Field(None, max_length=4000)
+    reviewed_by: Optional[str] = Field(None, max_length=200)
+
+
+def _with_developer_resume_url(row: dict[str, Any]) -> dict[str, Any]:
+    enriched = dict(row)
+    path = str(enriched.get("resume_path") or "").strip()
+    enriched["resume_url"] = (
+        create_signed_download_url_for_path(
+            bucket=_DEVELOPER_APPLICATION_BUCKET,
+            path=path,
+            expires_in_seconds=3600,
+        )
+        if path
+        else None
+    )
+    return enriched
+
+
+@router.get(
+    "/developer-applications",
+    dependencies=[Depends(require_admin_users_access)],
+)
+def list_developer_applications(
+    limit: int = Query(500, ge=1, le=1000),
+    offset: int = Query(0, ge=0),
+    status: Optional[
+        Literal["new", "reviewing", "interview", "rejected"]
+    ] = Query(None),
+) -> dict[str, Any]:
+    """Developer applications with private, one-hour resume download links."""
+    base = get_supabase().table("developer_applications").select(
+        _DEVELOPER_APPLICATION_SELECT
+    )
+    if status:
+        base = base.eq("status", status)
+    rows = _safe_rows(
+        base.order("created_at", desc=True).range(offset, offset + limit - 1)
+    )
+    applications = [_with_developer_resume_url(row) for row in rows]
+    return {
+        "applications": applications,
+        "total": len(applications),
+        "limit": limit,
+        "offset": offset,
+    }
+
+
+@router.patch(
+    "/developer-applications/{application_id}",
+    dependencies=[Depends(require_admin_users_access)],
+)
+def review_developer_application(
+    application_id: str,
+    body: DeveloperApplicationReviewRequest,
+) -> dict[str, Any]:
+    """Save recruiting status and internal review notes for one applicant."""
+    if body.status not in _DEVELOPER_APPLICATION_STATUSES:
+        raise HTTPException(status_code=422, detail="Invalid status")
+
+    patch: dict[str, Any] = {
+        "status": body.status,
+        "admin_notes": (body.admin_notes or "").strip() or None,
+        "reviewed_at": datetime.now(timezone.utc).isoformat(),
+        "reviewed_by": (body.reviewed_by or "").strip() or None,
+    }
+    rows = _safe_rows(
+        get_supabase()
+        .table("developer_applications")
+        .update(patch)
+        .eq("id", application_id.strip())
+        .select(_DEVELOPER_APPLICATION_SELECT)
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="Application not found")
+    return {"application": _with_developer_resume_url(rows[0])}
+
+
+@router.post(
+    "/developer-applications/{application_id}/ai-review",
+    dependencies=[Depends(require_admin_users_access)],
+)
+async def ai_review_developer_application(
+    application_id: str,
+) -> dict[str, Any]:
+    """Generate and persist an evidence-based reviewer aid for one applicant."""
+    supa = get_supabase()
+    rows = (
+        supa.table("developer_applications")
+        .select(_DEVELOPER_APPLICATION_SELECT)
+        .eq("id", application_id.strip())
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="Application not found")
+    application = rows[0]
+    resume_path = str(application.get("resume_path") or "").strip()
+    if not resume_path:
+        raise HTTPException(status_code=422, detail="This application has no resume.")
+    try:
+        raw = supa.storage.from_(_DEVELOPER_APPLICATION_BUCKET).download(resume_path)
+    except Exception as exc:
+        logger.exception("developer resume download failed")
+        raise HTTPException(status_code=502, detail="Could not load the resume.") from exc
+    if isinstance(raw, memoryview):
+        raw = raw.tobytes()
+    if not isinstance(raw, (bytes, bytearray)) or not raw:
+        raise HTTPException(status_code=502, detail="Could not load the resume.")
+
+    try:
+        review = await developer_application_review.review_application(
+            application,
+            resume_content=bytes(raw),
+        )
+    except Exception as exc:
+        logger.exception("developer application AI review failed")
+        detail = (
+            "AI review is not configured. Set OPENAI_API_KEY on the API."
+            if "OPENAI_API_KEY is not set" in str(exc)
+            else "The AI review could not be generated. Try again."
+        )
+        raise HTTPException(
+            status_code=503 if "not configured" in detail else 502,
+            detail=detail,
+        ) from exc
+
+    review["ai_reviewed_at"] = datetime.now(timezone.utc).isoformat()
+    updated = _safe_rows(
+        supa.table("developer_applications")
+        .update(review)
+        .eq("id", application_id.strip())
+        .select(_DEVELOPER_APPLICATION_SELECT)
+    )
+    if not updated:
+        raise HTTPException(status_code=500, detail="Could not save the AI review.")
+    return {"application": _with_developer_resume_url(updated[0])}
 
 
 _TIME_TO_FIRST_LABELS = {

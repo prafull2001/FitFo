@@ -10,16 +10,22 @@ denial-of-service foothold — single insert, validated payload, no fan-out.
 """
 
 import logging
+import os
+import re
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Optional
+from urllib.parse import urlparse
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 
 from app.services.cancellation_feedback import (
     find_recent_duplicate,
     merge_submission_payload,
 )
-from app.services.supabase_db import get_supabase
+from app.services.supabase_db import get_supabase, upload_bytes_to_storage
 
 _log = logging.getLogger(__name__)
 
@@ -554,3 +560,206 @@ async def submit_coach_partner_application(
 
     row = (result.data or [{}])[0] if result.data else {}
     return {"ok": True, "id": row.get("id")}
+
+
+_DEVELOPER_APPLICATION_DEFAULT_DEADLINE = "2026-07-23T23:59:00-04:00"
+_DEVELOPER_APPLICATION_BUCKET = (
+    os.environ.get("SUPABASE_DEVELOPER_APPLICATIONS_BUCKET")
+    or "developer-applications"
+).strip()
+_DEVELOPER_RESUME_MAX_BYTES = 10 * 1024 * 1024
+_DEVELOPER_RESUME_TYPES = {
+    ".pdf": "application/pdf",
+    ".doc": "application/msword",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+}
+
+
+def _developer_application_deadline() -> datetime:
+    raw = (
+        os.environ.get("DEVELOPER_APPLICATION_DEADLINE")
+        or _DEVELOPER_APPLICATION_DEFAULT_DEADLINE
+    ).strip()
+    try:
+        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        _log.error("invalid DEVELOPER_APPLICATION_DEADLINE=%r; using default", raw)
+        parsed = datetime.fromisoformat(_DEVELOPER_APPLICATION_DEFAULT_DEADLINE)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _clean_application_url(value: Optional[str], *, label: str) -> Optional[str]:
+    clean = (value or "").strip()
+    if not clean:
+        return None
+    parsed = urlparse(clean)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise HTTPException(
+            status_code=422,
+            detail=f"{label} must be a complete http:// or https:// link.",
+        )
+    return clean
+
+
+def _validate_developer_resume(filename: str, content: bytes) -> tuple[str, str]:
+    suffix = Path(filename).suffix.lower()
+    content_type = _DEVELOPER_RESUME_TYPES.get(suffix)
+    if not content_type:
+        raise HTTPException(
+            status_code=422,
+            detail="Resume must be a PDF, DOC, or DOCX file.",
+        )
+    if not content:
+        raise HTTPException(status_code=422, detail="Resume file is empty.")
+    if len(content) > _DEVELOPER_RESUME_MAX_BYTES:
+        raise HTTPException(status_code=422, detail="Resume must be smaller than 10 MB.")
+
+    valid_magic = (
+        (suffix == ".pdf" and content.startswith(b"%PDF-"))
+        or (suffix == ".doc" and content.startswith(bytes.fromhex("D0CF11E0")))
+        or (suffix == ".docx" and content.startswith(b"PK"))
+    )
+    if not valid_magic:
+        raise HTTPException(
+            status_code=422,
+            detail="Resume contents do not match the selected file type.",
+        )
+    return suffix, content_type
+
+
+def _find_active_developer_application(email: str) -> Optional[dict[str, Any]]:
+    try:
+        rows = (
+            get_supabase()
+            .table("developer_applications")
+            .select("id, status, created_at")
+            .ilike("email", email)
+            .in_("status", ["new", "reviewing", "interview"])
+            .order("created_at", desc=True)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        _log.exception("developer application duplicate check failed")
+        return None
+    return rows[0] if rows else None
+
+
+@router.post("/developer-application")
+async def submit_developer_application(
+    request: Request,
+    full_name: str = Form(...),
+    email: str = Form(...),
+    age: int = Form(...),
+    school: str = Form(...),
+    video_url: str = Form(...),
+    agree_review: bool = Form(...),
+    resume: UploadFile = File(...),
+    github_url: Optional[str] = Form(None),
+    portfolio_url: Optional[str] = Form(None),
+    linkedin_url: Optional[str] = Form(None),
+    instagram_url: Optional[str] = Form(None),
+) -> dict[str, Any]:
+    """Store a developer application and its private resume for admin review."""
+    if datetime.now(timezone.utc) > _developer_application_deadline():
+        raise HTTPException(
+            status_code=410,
+            detail="Developer applications closed Thursday at 11:59 PM Eastern.",
+        )
+
+    clean_name = full_name.strip()
+    clean_email = email.strip().lower()
+    clean_school = school.strip()
+    if not clean_name or len(clean_name) > 200:
+        raise HTTPException(status_code=422, detail="Enter your full name.")
+    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", clean_email):
+        raise HTTPException(status_code=422, detail="Enter a valid email address.")
+    if len(clean_email) > 320:
+        raise HTTPException(status_code=422, detail="Email address is too long.")
+    if age < 13 or age > 100:
+        raise HTTPException(status_code=422, detail="Age must be between 13 and 100.")
+    if not clean_school or len(clean_school) > 240:
+        raise HTTPException(status_code=422, detail="Enter your school.")
+    if not agree_review:
+        raise HTTPException(
+            status_code=422,
+            detail="You must agree to the application review terms.",
+        )
+
+    clean_video_url = _clean_application_url(video_url, label="Intro video")
+    if not clean_video_url:
+        raise HTTPException(status_code=422, detail="Add your one-minute intro video.")
+    links = {
+        "github_url": _clean_application_url(github_url, label="GitHub"),
+        "portfolio_url": _clean_application_url(portfolio_url, label="Portfolio"),
+        "linkedin_url": _clean_application_url(linkedin_url, label="LinkedIn"),
+        "instagram_url": _clean_application_url(instagram_url, label="Instagram"),
+    }
+
+    duplicate = _find_active_developer_application(clean_email)
+    if duplicate:
+        raise HTTPException(
+            status_code=409,
+            detail="We already have an active application for this email.",
+        )
+
+    original_filename = Path(resume.filename or "resume.pdf").name[:240]
+    content = await resume.read(_DEVELOPER_RESUME_MAX_BYTES + 1)
+    suffix, content_type = _validate_developer_resume(original_filename, content)
+    safe_stem = re.sub(r"[^a-zA-Z0-9_-]+", "-", Path(original_filename).stem).strip("-")
+    safe_filename = f"{safe_stem or 'resume'}{suffix}"
+    application_id = str(uuid.uuid4())
+    resume_path = f"{application_id}/{safe_filename}"
+
+    try:
+        upload_bytes_to_storage(
+            path=resume_path,
+            content=content,
+            content_type=content_type,
+            upsert=False,
+            bucket=_DEVELOPER_APPLICATION_BUCKET,
+        )
+    except Exception as exc:
+        _log.exception("developer resume upload failed")
+        raise HTTPException(
+            status_code=500,
+            detail="Could not upload your resume. Please try again.",
+        ) from exc
+
+    payload = {
+        "id": application_id,
+        "full_name": clean_name,
+        "email": clean_email,
+        "age": age,
+        "school": clean_school,
+        **links,
+        "video_url": clean_video_url,
+        "resume_path": resume_path,
+        "resume_filename": original_filename,
+        "resume_content_type": content_type,
+        "agree_review": agree_review,
+        "user_agent": (request.headers.get("user-agent") or "")[:500] or None,
+    }
+    try:
+        result = (
+            get_supabase().table("developer_applications").insert(payload).execute()
+        )
+    except Exception as exc:
+        _log.exception("developer application insert failed")
+        try:
+            get_supabase().storage.from_(_DEVELOPER_APPLICATION_BUCKET).remove(
+                [resume_path]
+            )
+        except Exception:
+            _log.exception("failed to clean up orphaned developer resume")
+        raise HTTPException(
+            status_code=500,
+            detail="Could not save your application. Please try again.",
+        ) from exc
+
+    row = (result.data or [{}])[0] if result.data else {}
+    return {"ok": True, "id": row.get("id") or application_id}
