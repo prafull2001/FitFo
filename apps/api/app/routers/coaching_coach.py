@@ -1203,9 +1203,18 @@ async def upload_my_vsl(
         raw = await file.read()
         if len(raw) > supabase_db.COACH_VSL_MAX_UPLOAD_BYTES:
             raise HTTPException(status_code=400, detail="Video must be smaller than 100 MB.")
-        content_type = file.content_type or "video/mp4"
+        filename = (file.filename or "").strip()
+        content_type = (file.content_type or "").strip() or "application/octet-stream"
+        # Safari/iPhone often sends .mov as video/quicktime — keep that.
+        if filename.lower().endswith(".mov") and (
+            not content_type or content_type == "application/octet-stream"
+        ):
+            content_type = "video/quicktime"
         url = supabase_db.upload_coach_vsl_bytes(
-            coach["id"], raw, content_type=content_type
+            coach["id"],
+            raw,
+            content_type=content_type,
+            filename=filename or None,
         )
         pub = _patch_public_profile_field(coach["id"], vsl_video_url=url)
         return {"vsl_video_url": url, "coach_public_profile": pub}
@@ -1216,12 +1225,6 @@ async def upload_my_vsl(
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
-        msg = str(exc)
-        if "invalid_mime_type" in msg or "mime type" in msg.lower():
-            raise HTTPException(
-                status_code=400,
-                detail="Could not upload that video format. Export as MP4 and try again.",
-            ) from exc
         raise HTTPException(status_code=400, detail=f"Could not upload video: {exc}") from exc
 
 
