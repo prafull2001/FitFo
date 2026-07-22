@@ -422,8 +422,10 @@ export function TourPage() {
               height={26}
               className="h-[26px] w-[26px] object-contain"
             />
-            {/* One line at every width: smaller type below sm, never wrapped. */}
-            <span className="whitespace-nowrap text-[13px] font-bold tracking-[-0.01em] sm:text-[15px]">
+            {/* Below sm the mark carries the brand on its own, which is what
+                buys the CTA beside it enough room to name the offer in full
+                without shrinking or clipping. */}
+            <span className="hidden whitespace-nowrap text-[13px] font-bold tracking-[-0.01em] sm:inline sm:text-[15px]">
               <span className="text-[#ff6a2c]">{COACHES_NAME}</span>{" "}
               <span className="text-[#f5f5f4]">Coaching</span>
             </span>
@@ -441,11 +443,8 @@ export function TourPage() {
             {/* Outline on purpose: the hero and the sticky bar carry the solid
                 orange primaries, so the header never adds a third. */}
             <CtaButton onClick={joinCoachingQuarter} size="sm" variant="outline">
-              <span className="hidden whitespace-nowrap sm:inline">
-                VIP Community · {QUARTER_PRICE_LABEL}
-              </span>
-              <span className="whitespace-nowrap sm:hidden">
-                {QUARTER_PRICE_LABEL} for 3 months
+              <span className="whitespace-nowrap">
+                VIP Community · {QUARTER_PRICE_LABEL} {QUARTER_TERM_LABEL}
               </span>
             </CtaButton>
           </div>
@@ -875,20 +874,35 @@ export function TourPage() {
             Two ways in.
           </span>
           <div className="flex w-full items-center gap-2 sm:w-auto">
+            {/* Below sm each button stacks its name over its price. Both
+                offers are named in full at every width that way, and neither
+                label has to shrink or clip to share a 375px row. */}
             <button
               type="button"
               onClick={joinCommunity}
-              className="inline-flex h-11 flex-1 items-center justify-center whitespace-nowrap rounded-full border border-white/20 bg-white/[0.06] px-4 text-[13.5px] font-semibold text-[#f5f5f4] transition hover:bg-white/[0.12] sm:h-9 sm:flex-none sm:text-[13px]"
+              className="inline-flex h-11 flex-1 flex-col items-center justify-center rounded-full border border-white/20 bg-white/[0.06] px-3 text-[12.5px] font-semibold leading-[15px] text-[#f5f5f4] transition hover:bg-white/[0.12] sm:h-9 sm:flex-none sm:flex-row sm:gap-1 sm:px-4 sm:text-[13px]"
             >
-              The Community · {COMMUNITY_PRICE_LABEL}
-              {PRICE_SUFFIX}
+              <span className="whitespace-nowrap">The Community</span>
+              <span aria-hidden className="hidden sm:inline">
+                ·
+              </span>
+              <span className="whitespace-nowrap text-[11.5px] text-[#a1a1aa] sm:text-[13px] sm:text-[#f5f5f4]">
+                {COMMUNITY_PRICE_LABEL}
+                {PRICE_SUFFIX}
+              </span>
             </button>
             <CtaButton
               onClick={joinCoachingQuarter}
               size="sm"
-              className="h-11 flex-1 whitespace-nowrap sm:h-9 sm:flex-none"
+              className="h-11 flex-1 flex-col px-3 leading-[15px] sm:h-9 sm:flex-none sm:flex-row sm:gap-1 sm:px-4"
             >
-              {CTA_STICKY}
+              <span className="whitespace-nowrap">VIP Community</span>
+              <span aria-hidden className="hidden sm:inline">
+                ·
+              </span>
+              <span className="whitespace-nowrap text-[11.5px] sm:text-[13px]">
+                {CTA_STICKY}
+              </span>
             </CtaButton>
           </div>
         </div>
