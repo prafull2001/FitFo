@@ -106,8 +106,8 @@ export function VslUploadCard({ vslUrl, onUploaded, onCleared }: VslUploadCardPr
         <div className="min-w-0 flex-1">
           <p className="text-[15px] font-bold text-text-primary">Sales video</p>
           <p className="mt-0.5 text-[13px] leading-snug text-text-secondary">
-            Drop a 2–4 min clip (MP4/MOV, under 100 MB). It goes live on your page
-            instantly — no extra save.
+            Drop a 2 to 4 min clip (MP4/MOV, under 100 MB). It goes live on your page
+            instantly. No extra save.
           </p>
         </div>
       </div>

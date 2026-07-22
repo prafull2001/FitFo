@@ -291,7 +291,7 @@ export function LandingEditorPanel({
             </p>
             {!vslUrl ? (
               <p className="mt-1 text-[12px] leading-snug text-[#a1a1aa]">
-                Upload a sales video on the left — it appears here right away.
+                Upload a sales video on the left. It appears here right away.
               </p>
             ) : null}
           </div>

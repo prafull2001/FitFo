@@ -159,7 +159,7 @@ function highlightPhrase(text: string, phrase: string): ReactNode {
     i === 0
       ? [part]
       : [
-          <em key={i} className="not-italic text-[#ff6a2c]">
+          <em key={i} className="not-italic font-medium text-[#ff6a2c]">
             {phrase}
           </em>,
           part,
@@ -401,6 +401,7 @@ export function CoachMarketingLanding({
     ? customHeadlineRaw
         .replace(/\bfor\s+starting from\b/gi, "starting from")
         .replace(/\bfor\s+from\b/gi, "starting from")
+        .replace(/,\s*for\s+/gi, ", ")
     : null;
   const igUrl =
     socialLinks?.instagram_url?.trim() ||
@@ -577,11 +578,9 @@ export function CoachMarketingLanding({
                 )
               ) : (
                 <>
-                  On your plan,{" "}
-                  <em className="not-italic text-[#ff6a2c]">
-                    {multiTier
-                      ? `from ${fromPriceLabel}`
-                      : `for ${heroPricePhrase}`}
+                  {coachFirstName} on your plan,{" "}
+                  <em className="not-italic font-medium text-[#ff6a2c]">
+                    {multiTier ? `from ${fromPriceLabel}` : heroPricePhrase}
                   </em>
                   .
                 </>

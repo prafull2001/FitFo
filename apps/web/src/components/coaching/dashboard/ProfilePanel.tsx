@@ -1460,7 +1460,7 @@ export function OnboardingSummary({
           <div>
             <h2 className="text-sm font-semibold text-text-primary">Landing page</h2>
             <p className="mt-0.5 text-[12.5px] text-text-muted">
-              Start with your sales video — it shows in the preview the moment it uploads.
+              Start with your sales video. It shows in the preview the moment it uploads.
             </p>
           </div>
           {cleanHandle && variant !== "full" ? (
@@ -1686,13 +1686,13 @@ export function OnboardingSummary({
           <>
         <Field
           label="Hero headline"
-          hint="Full H1. Example: {firstName} on your plan, for {pricePhrase}."
+          hint="Full H1. Example: {firstName} on your plan, {pricePhrase}."
         >
           <textarea
             value={headline}
             onChange={(e) => setHeadline(e.target.value)}
             rows={2}
-            placeholder="{firstName} on your plan, for {pricePhrase}."
+            placeholder="{firstName} on your plan, {pricePhrase}."
             className={inputCls}
           />
         </Field>

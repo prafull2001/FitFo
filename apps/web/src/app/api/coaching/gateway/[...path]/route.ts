@@ -30,9 +30,7 @@ function gatewayTimeoutMs(pathname: string): number {
     (path.includes("plan-reviews/") && path.endsWith("/regenerate")) ||
     path.endsWith("transcribe") ||
     path.endsWith("/recording") ||
-  if (
     path.endsWith("/replay") ||
-    path.endsWith("/recording") ||
     path === "me/vsl" ||
     path.endsWith("/me/vsl") ||
     path.endsWith("/process-notes") ||
