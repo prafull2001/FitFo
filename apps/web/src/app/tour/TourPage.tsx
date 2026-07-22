@@ -546,8 +546,7 @@ export function TourPage() {
         id="coaching"
         className="border-y border-white/[0.06] bg-[#0c0a0d] px-5 py-20 sm:px-8"
       >
-        <div className="mx-auto grid max-w-[1100px] items-center gap-12 lg:grid-cols-[1fr_320px]">
-        <div className="mx-auto w-full max-w-[560px] text-center">
+        <div className="mx-auto max-w-[560px] text-center">
           <Reveal>
             <Eyebrow center>2:1 Coaching</Eyebrow>
             <h2
@@ -615,21 +614,6 @@ export function TourPage() {
               </div>
             </div>
           </Reveal>
-        </div>
-        <Reveal delay={0.1} className="mx-auto lg:mx-0">
-          <div className="w-[280px] overflow-hidden rounded-[36px] border border-white/[0.12] shadow-[0_40px_80px_-40px_rgba(255,90,20,.25)]">
-            <Image
-              src="/assets/app/05-coach-chat.png"
-              alt="A private thread with Jacob and Nuno inside the FitFo app"
-              width={1000}
-              height={1978}
-              className="h-auto w-full"
-            />
-          </div>
-          <p className="mt-3 text-center text-[11px] font-bold uppercase tracking-[0.14em] text-[#71717a]">
-            Private with your coaches
-          </p>
-        </Reveal>
         </div>
       </section>
 
