@@ -505,7 +505,7 @@ export function CoachMarketingLanding({
       ? landingDiscount.discountedPriceCents
       : activePriceCents;
   const dailyLabel = dailyPriceLabel(recurringCents, currency, selectedOffer);
-  const dailyLine = dailyLabel ? `That's about ${dailyLabel} a day.` : null;
+  const dailyLine = dailyLabel ? `About ${dailyLabel} a day.` : null;
   const ctaPriceLabel = todayLabel;
   const discountBadge = landingDiscount
     ? landingDiscountLabel(landingDiscount)
@@ -1234,7 +1234,7 @@ export function CoachMarketingLanding({
               ) : null}
               {dailyLabel ? (
                 <p className="mt-2 text-[15px] font-semibold text-[#ff8a4c]">
-                  That&apos;s about {dailyLabel} a day.
+                  About {dailyLabel} a day.
                 </p>
               ) : null}
               <div className="mt-2 inline-flex rounded-full border border-[#ff6a2c]/40 bg-[#ff5a14]/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.14em] text-[#ff8a4c]">
