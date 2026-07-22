@@ -13,7 +13,6 @@ import {
 } from "react";
 
 import { InstagramIcon } from "@/app/[handle]/coachBrand";
-import { FitFoAppShowcase } from "@/components/site/FitFoAppShowcase";
 import { MEAL_PLAN_PRICE } from "@/lib/demoProgram";
 import { SITE_LOGO_SRC } from "@/lib/siteUrls";
 
@@ -57,57 +56,8 @@ const DUO_PHOTOS = [
 
 const HERO_PHOTO = DUO_PHOTOS[0].photoUrl;
 
-const WEEK = [
-  {
-    day: "Day 1",
-    title: "Start in minutes",
-    body: `Answer the intake. ${COACHES} build the program you start on.`,
-  },
-  {
-    day: "Train days",
-    title: "Sessions that fit",
-    body: "Built around the days you can train, the equipment you have and where you are now.",
-  },
-  {
-    day: "Check-ins",
-    title: "You log the week",
-    body: `Weight, sessions, sleep, how the training felt. ${COACHES} read all of it.`,
-  },
-  {
-    day: "Weekly",
-    title: "The plan moves",
-    body: `${COACHES} rewrite what comes next off what you actually did.`,
-  },
-] as const;
 
-const DOCS = [
-  {
-    title: "Onboarding",
-    body: `Goal, training days, equipment, and where you are now. ${COACHES} build from your answers.`,
-  },
-  {
-    title: "Training",
-    body: "Every set logged: weight, reps and effort, with last week’s numbers next to the next set.",
-  },
-  {
-    title: "Check-ins",
-    body: "Daily and short enough that you actually do them. That is what the next week is written from.",
-  },
-  {
-    title: "Nutrition",
-    body: `Calories and macros set for you. Log food and cardio against them in the same place. Written meal plans are a ${MEAL_PLAN_PRICE.replace("/mo", "")} add-on.`,
-  },
-  {
-    title: "The members room",
-    body: `${COACHES} post in there and reply as themselves. Both memberships get in.`,
-  },
-] as const;
 
-const RECORD_BULLETS = [
-  `${COACHES} read your intake and write the program you start on.`,
-  "Post in the room and you get a coach, not a template. On 2:1 they are in your file every week whether you post or not.",
-  "What you log is what next week gets written from.",
-] as const;
 
 /** 2:1 Coaching. Private is the word for it, every time. */
 const PRICING_INCLUDES = [
@@ -126,6 +76,7 @@ const APP_INCLUDES = [
   "Set by set training tracking: weight, reps and your last numbers",
   "Food and cardio logged in the same place",
   `The members room, where ${COACHES} post and reply`,
+  `Written meal plans are a ${MEAL_PLAN_PRICE} add-on`,
 ] as const;
 
 const COMPARISON = [
@@ -279,6 +230,59 @@ function CtaButton({
  * other coach's product. Every name on them is Jacob & Nuno or neutral.
  */
 
+
+/** The screens this page shows: the rooms and tools members get. No coach DM. */
+const TOUR_SHOTS = [
+  { src: "/assets/app/02-hub.png", alt: "The member hub in FitFo", label: "Your hub" },
+  { src: "/assets/app/07-community.png", alt: "The members room in FitFo", label: "The members room" },
+  { src: "/assets/app/03-training-plan.png", alt: "Training plan week view", label: "Training plan" },
+  { src: "/assets/app/04-finish-workout.png", alt: "Finish workout screen", label: "Log workouts" },
+  { src: "/assets/app/08-nutrition.png", alt: "Nutrition and meal logging", label: "Nutrition" },
+  { src: "/assets/app/06-check-in.png", alt: "Daily check-in", label: "Check-ins" },
+] as const;
+
+function TourShowcase() {
+  const [idx, setIdx] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setIdx((i) => (i + 1) % TOUR_SHOTS.length), 3400);
+    return () => clearInterval(id);
+  }, []);
+  return (
+    <div className="flex flex-col items-center">
+      <div className="relative aspect-[1000/1978] w-[300px] overflow-hidden rounded-[36px] border border-white/[0.12] shadow-[0_40px_80px_-40px_rgba(255,90,20,.35)]">
+        {TOUR_SHOTS.map((shot, i) => (
+          <Image
+            key={shot.src}
+            src={shot.src}
+            alt={shot.alt}
+            width={1000}
+            height={1978}
+            className={`absolute inset-0 h-full w-full transition-opacity duration-500 ${
+              i === idx ? "opacity-100" : "opacity-0"
+            }`}
+          />
+        ))}
+      </div>
+      <p className="mt-4 text-[11px] font-bold uppercase tracking-[0.14em] text-[#71717a]">
+        {TOUR_SHOTS[idx].label}
+      </p>
+      <div className="mt-2 flex gap-1.5">
+        {TOUR_SHOTS.map((shot, i) => (
+          <button
+            key={shot.src}
+            type="button"
+            aria-label={`Show ${shot.label}`}
+            onClick={() => setIdx(i)}
+            className={`h-1.5 rounded-full transition-all ${
+              i === idx ? "w-5 bg-[#ff6a2c]" : "w-1.5 bg-white/20"
+            }`}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function TourPage() {
   const router = useRouter();
   const joinNow = useCallback(() => router.push("/demo"), [router]);
@@ -429,34 +433,6 @@ export function TourPage() {
         </div>
       </section>
 
-      <section id="week" className="px-5 py-20 sm:px-8">
-        <div className="mx-auto max-w-[1100px]">
-          <Reveal>
-            <Eyebrow>What a week looks like</Eyebrow>
-            <h2
-              className="mt-3 max-w-[640px] text-[clamp(1.6rem,3.5vw,2.4rem)] font-bold leading-tight tracking-[-0.02em]"
-              style={{ fontFamily: DISPLAY_FONT }}
-            >
-              You train. {COACHES} keep the plan up to date.
-            </h2>
-          </Reveal>
-          <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {WEEK.map((w, i) => (
-              <Reveal key={w.day} delay={i * 0.05}>
-                <div className="h-full rounded-2xl border border-white/[0.08] bg-white/[0.02] p-5">
-                  <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#ff8a4c]">
-                    {w.day}
-                  </div>
-                  <h3 className="mt-2 text-[16px] font-bold text-[#f5f5f4]">{w.title}</h3>
-                  <p className="mt-2 text-[13.5px] leading-relaxed text-[#a1a1aa]">
-                    {w.body}
-                  </p>
-                </div>
-              </Reveal>
-            ))}
-          </div>
-        </div>
-      </section>
 
       <section
         id="inside"
@@ -476,60 +452,11 @@ export function TourPage() {
             </p>
           </Reveal>
           <div className="mt-10 flex justify-center">
-            <FitFoAppShowcase width={300} float glow />
+            <TourShowcase />
           </div>
         </div>
       </section>
 
-      <section className="border-y border-white/[0.06] bg-[#0c0a0d] px-5 py-20 sm:px-8">
-        <div className="mx-auto grid max-w-[1100px] gap-10 lg:grid-cols-2 lg:items-center">
-          <Reveal>
-            <Eyebrow>{COACHES_NAME}, on record</Eyebrow>
-            <h2
-              className="mt-3 text-[clamp(1.5rem,3.2vw,2.2rem)] font-bold tracking-[-0.02em]"
-              style={{ fontFamily: DISPLAY_FONT }}
-            >
-              {COACHES} actually see your week.
-            </h2>
-            <ul className="mt-6 space-y-4">
-              {RECORD_BULLETS.map((line) => (
-                <li
-                  key={line}
-                  className="flex gap-3 text-[14.5px] leading-relaxed text-[#d4d4d8]"
-                >
-                  <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#ff5a14] text-[11px] font-black text-[#0a0604]">
-                    ✓
-                  </span>
-                  <span>{line}</span>
-                </li>
-              ))}
-            </ul>
-          </Reveal>
-          <Reveal delay={0.08}>
-            <div className="rounded-2xl border border-white/[0.1] bg-[#100e11] p-5 shadow-[0_30px_70px_-40px_rgba(0,0,0,.9)]">
-              <div className="mb-3 rounded-2xl rounded-bl-md bg-white/[0.06] px-4 py-3 text-[13.5px] leading-relaxed text-[#d4d4d8]">
-                <div className="mb-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[#71717a]">
-                  Member
-                </div>
-                Rough week. Only got 2 sessions in and ate out a lot.
-              </div>
-              <div className="mb-3 rounded-2xl rounded-br-md bg-[#ff5a14]/15 px-4 py-3 text-[13.5px] leading-relaxed text-[#f5f5f4]">
-                <div className="mb-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">
-                  {COACHES_NAME}
-                </div>
-                That&apos;s a normal week, not a failed one. I moved Thursday&apos;s session
-                and pulled Friday volume down. Get Monday in and you&apos;re back on pace.
-              </div>
-              <div className="rounded-2xl rounded-bl-md bg-white/[0.06] px-4 py-3 text-[13.5px] leading-relaxed text-[#d4d4d8]">
-                <div className="mb-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[#71717a]">
-                  Member
-                </div>
-                Done. Monday&apos;s booked.
-              </div>
-            </div>
-          </Reveal>
-        </div>
-      </section>
 
       {/* The anchor offer. 2:1 comes first, The App is the other way in. */}
       <section
@@ -607,37 +534,6 @@ export function TourPage() {
         </div>
       </section>
 
-      <section id="how" className="px-5 py-20 sm:px-8">
-        <div className="mx-auto max-w-[1100px]">
-          <Reveal>
-            <Eyebrow>What the app actually does</Eyebrow>
-            <h2
-              className="mt-3 max-w-[560px] text-[clamp(1.6rem,3.5vw,2.4rem)] font-bold tracking-[-0.02em]"
-              style={{ fontFamily: DISPLAY_FONT }}
-            >
-              What you get for {APP_PRICE_LABEL}.
-            </h2>
-          </Reveal>
-          <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {DOCS.map((d, i) => (
-              <Reveal key={d.title} delay={i * 0.04}>
-                <div className="h-full rounded-2xl border border-white/[0.08] bg-white/[0.02] p-5">
-                  <h3 className="text-[16px] font-bold text-[#f5f5f4]">{d.title}</h3>
-                  <p className="mt-2 text-[13.5px] leading-relaxed text-[#a1a1aa]">
-                    {d.body}
-                  </p>
-                </div>
-              </Reveal>
-            ))}
-          </div>
-          <div className="mt-12 flex flex-col items-center gap-2">
-            <CtaButton onClick={joinNow}>
-              Get The App · {APP_PRICE_LABEL}
-              {PRICE_SUFFIX} →
-            </CtaButton>
-          </div>
-        </div>
-      </section>
 
       <section id="app" className="px-5 py-20 sm:px-8">
         <div className="mx-auto max-w-[560px] text-center">
@@ -793,24 +689,6 @@ export function TourPage() {
 
       <section id="join" className="px-5 py-20 sm:px-8">
         <div className="mx-auto max-w-[640px]">
-          <div className="rounded-[28px] border border-white/12 bg-[#100e11] p-7 text-center sm:p-10">
-            <Eyebrow center>Start today</Eyebrow>
-            <h2
-              className="mt-3 text-[clamp(1.5rem,3.5vw,2.1rem)] font-bold tracking-[-0.02em]"
-              style={{ fontFamily: DISPLAY_FONT }}
-            >
-              Train with {COACHES}.
-            </h2>
-            <p className="mx-auto mt-3 max-w-[440px] text-[15px] leading-relaxed text-[#a1a1aa]">
-              Answer the intake, get your program, start this week. 2:1 Coaching is{" "}
-              {QUARTER_PRICE_LABEL} for three months, or {PRICE_LABEL} a month. The App is{" "}
-              {APP_PRICE_LABEL} a month.
-            </p>
-            <CtaButton onClick={joinNow} className="mt-7 w-full max-w-[360px]">
-              {CTA_LABEL} →
-            </CtaButton>
-          </div>
-
           <div className="mt-16">
             <h2
               className="text-center text-[clamp(1.4rem,3vw,1.9rem)] font-bold tracking-[-0.02em]"
