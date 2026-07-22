@@ -118,6 +118,26 @@ interface Activity {
   last_active_at: string | null;
 }
 
+interface AppActivity {
+  app_version: string | null;
+  platform: string | null;
+  last_seen_at: string | null;
+}
+
+interface AppVersionAdoption {
+  available: boolean;
+  days: number;
+  total_active_users: number;
+  newest_version: string | null;
+  newest_version_users: number;
+  newest_version_adoption: number | null;
+  versions: {
+    app_version: string;
+    platform: string;
+    users: number;
+  }[];
+}
+
 interface Outreach {
   instagram_dm_url: string | null;
   instagram_profile_url: string | null;
@@ -131,6 +151,7 @@ interface AdminUser {
   subscription: SubscriptionState | null;
   onboarding: Onboarding | null;
   activity: Activity;
+  app_activity?: AppActivity | null;
   outreach: Outreach;
   workout_count: number;
 }
@@ -574,6 +595,8 @@ function AdminUsersPageInner() {
   const deepLinkApplied = useRef(false);
 
   const [users, setUsers] = useState<AdminUser[]>([]);
+  const [versionAdoption, setVersionAdoption] =
+    useState<AppVersionAdoption | null>(null);
   const [total, setTotal] = useState(0);
   const [search, setSearch] = useState(deepLinkUserId ?? deepLinkQuery ?? "");
   const [debouncedSearch, setDebouncedSearch] = useState(
@@ -659,6 +682,30 @@ function AdminUsersPageInner() {
   useEffect(() => {
     void fetchUsers();
   }, [fetchUsers]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch(
+          `${ADMIN_USERS_API}/app-version-adoption?days=30`,
+          { cache: "no-store" },
+        );
+        if (res.status === 401) {
+          if (!cancelled) setNeedsLogin(true);
+          return;
+        }
+        if (!res.ok) return;
+        const data = (await res.json()) as AppVersionAdoption;
+        if (!cancelled) setVersionAdoption(data);
+      } catch {
+        // Adoption strip is best-effort; list still works.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     setPage(0);
@@ -944,16 +991,73 @@ function AdminUsersPageInner() {
         </div>
       ) : null}
 
+      {versionAdoption?.available ? (
+        <div className="mt-5 grid gap-3 border border-border bg-surface/40 px-4 py-3 sm:grid-cols-3">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-wide text-text-muted">
+              Newest version (30d)
+            </p>
+            <p className="mt-1 text-lg font-semibold tabular-nums text-text-primary">
+              {versionAdoption.newest_version ?? "—"}
+            </p>
+            <p className="text-xs text-text-muted">
+              {versionAdoption.newest_version_users.toLocaleString()} users on
+              newest
+            </p>
+          </div>
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-wide text-text-muted">
+              Adoption
+            </p>
+            <p className="mt-1 text-lg font-semibold tabular-nums text-text-primary">
+              {versionAdoption.newest_version_adoption != null
+                ? `${versionAdoption.newest_version_adoption}%`
+                : "—"}
+            </p>
+            <p className="text-xs text-text-muted">
+              newest ÷ {versionAdoption.total_active_users.toLocaleString()}{" "}
+              active devices (API-seen)
+            </p>
+          </div>
+          <div className="min-w-0">
+            <p className="text-[10px] font-bold uppercase tracking-wide text-text-muted">
+              Top versions
+            </p>
+            <ul className="mt-1 space-y-0.5 text-xs text-text-secondary">
+              {versionAdoption.versions.slice(0, 4).map((row) => (
+                <li
+                  key={`${row.app_version}-${row.platform}`}
+                  className="flex justify-between gap-2 tabular-nums"
+                >
+                  <span className="truncate">
+                    {row.app_version}
+                    <span className="text-text-muted"> · {row.platform}</span>
+                  </span>
+                  <span>{row.users.toLocaleString()}</span>
+                </li>
+              ))}
+              {versionAdoption.versions.length === 0 ? (
+                <li className="text-text-muted">
+                  No version signals yet — needs a shipped build sending
+                  X-App-Version.
+                </li>
+              ) : null}
+            </ul>
+          </div>
+        </div>
+      ) : null}
+
       <div className="mt-5 overflow-x-auto border border-border">
         <table className="w-full table-fixed text-left text-xs">
           <colgroup>
-            <col className="w-[19%]" />
             <col className="w-[17%]" />
-            <col className="w-[12%]" />
+            <col className="w-[15%]" />
+            <col className="w-[11%]" />
             <col className="w-[10%]" />
+            <col className="w-[6%]" />
             <col className="w-[7%]" />
-            <col className="w-[8%]" />
             <col className="w-[9%]" />
+            <col className="w-[10%]" />
             <col className="w-[9%]" />
           </colgroup>
           <thead>
@@ -964,6 +1068,7 @@ function AdminUsersPageInner() {
               <th className="px-2 py-2 font-semibold">Status</th>
               <th className="px-2 py-2 text-right font-semibold">Wk</th>
               <th className="px-2 py-2 text-right font-semibold">Imp</th>
+              <th className="px-2 py-2 font-semibold">App</th>
               <th className="px-2 py-2 font-semibold">Joined</th>
               <th className="px-2 py-2 font-semibold">Active</th>
             </tr>
@@ -971,7 +1076,7 @@ function AdminUsersPageInner() {
           <tbody>
             {loading ? (
               <tr>
-                <td colSpan={8} className="px-4 py-12 text-center text-text-muted">
+                <td colSpan={9} className="px-4 py-12 text-center text-text-muted">
                   Loading...
                 </td>
               </tr>
@@ -1003,7 +1108,7 @@ function AdminUsersPageInner() {
               : null}
             {!loading && users.length === 0 ? (
               <tr>
-                <td colSpan={8} className="px-4 py-12 text-center text-text-muted">
+                <td colSpan={9} className="px-4 py-12 text-center text-text-muted">
                   No users found.
                 </td>
               </tr>
@@ -1344,6 +1449,25 @@ function UserRow({
           <span className="text-[10px] text-text-muted">/{u.activity.saved_count}</span>
         </td>
         <td className="whitespace-nowrap px-2 py-2 text-text-secondary">
+          {u.app_activity?.app_version ? (
+            <span title={u.app_activity.platform ?? undefined}>
+              {u.app_activity.app_version}
+              {u.app_activity.platform ? (
+                <span className="text-[10px] text-text-muted">
+                  {" "}
+                  {u.app_activity.platform === "ios"
+                    ? "iOS"
+                    : u.app_activity.platform === "android"
+                      ? "And"
+                      : u.app_activity.platform}
+                </span>
+              ) : null}
+            </span>
+          ) : (
+            <span className="text-text-muted">—</span>
+          )}
+        </td>
+        <td className="whitespace-nowrap px-2 py-2 text-text-secondary">
           {formatShortDate(p.created_at)}
         </td>
         <td className="whitespace-nowrap px-2 py-2 text-text-secondary">
@@ -1664,6 +1788,22 @@ function UserOverviewTab({ detail }: { detail: DetailUser }) {
           <Field
             label="Last active"
             value={formatDateTime(detail.activity.last_active_at)}
+          />
+          <Field
+            label="App version"
+            value={
+              detail.app_activity?.app_version
+                ? `${detail.app_activity.app_version}${
+                    detail.app_activity.platform
+                      ? ` · ${detail.app_activity.platform}`
+                      : ""
+                  }`
+                : null
+            }
+          />
+          <Field
+            label="App version seen"
+            value={formatDateTime(detail.app_activity?.last_seen_at)}
           />
         </dl>
 

@@ -108,6 +108,7 @@ import type {
 
 import Constants from "expo-constants";
 
+import { getAppVersionPlatform, getNativeAppVersion } from "./appVersion";
 import { normalizeWeightUnit } from "./measurementUnits";
 import type { RevenueCatSyncSubscriptionSnapshot } from "./revenueCat";
 import type { PrivateCall } from "./privateCallTypes";
@@ -514,7 +515,11 @@ async function performFetch(
       headers: {
         "Content-Type": "application/json",
         ...(accessToken
-          ? { Authorization: `Bearer ${accessToken}` }
+          ? {
+              Authorization: `Bearer ${accessToken}`,
+              "X-App-Version": getNativeAppVersion(),
+              "X-App-Platform": getAppVersionPlatform(),
+            }
           : {}),
         ...fetchInit.headers,
       },

@@ -117,4 +117,30 @@ describe("workoutRestTimer", () => {
       endAtMs: 121_000,
     });
   });
+
+  it("does not treat a long pause as remaining rest when starting a fresh rest", () => {
+    // Regression: logging a set after a long pause used to shift the new rest
+    // by the pause delta, so remaining looked like hours (e.g. 9:04:17).
+    const pauseStartedAtMs = 1_000;
+    const resumeAtMs = pauseStartedAtMs + 9 * 3600_000 + 4 * 60_000 + 17_000;
+    const pauseDeltaMs = resumeAtMs - pauseStartedAtMs;
+    const restTargetSec = 150;
+    const freshStartedAt = resumeAtMs;
+    const freshEndAt = computeRestEndAtMs(freshStartedAt, restTargetSec);
+
+    // Correct: brand-new rest is not shifted — remaining ≈ configured rest.
+    expect(computeRestRemainingSeconds(freshEndAt, resumeAtMs)).toBe(
+      restTargetSec,
+    );
+
+    // Incorrect legacy path: shifting a fresh rest by the pause age.
+    const wronglyShifted = shiftRestTiming(
+      freshStartedAt,
+      freshEndAt,
+      pauseDeltaMs,
+    );
+    expect(
+      computeRestRemainingSeconds(wronglyShifted.endAtMs, resumeAtMs),
+    ).toBeGreaterThan(9 * 3600);
+  });
 });

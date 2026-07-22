@@ -1,10 +1,11 @@
-"""App usage metrics for admin dashboards (WAU, total users)."""
+"""App usage metrics for admin dashboards (WAU, total users, version adoption)."""
 
 from __future__ import annotations
 
 import logging
 from typing import Any, Dict
 
+from app.services import user_app_activity
 from app.services.supabase_db import fetch_total_user_count, get_supabase
 
 logger = logging.getLogger(__name__)
@@ -13,6 +14,7 @@ logger = logging.getLogger(__name__)
 def get_app_usage_metrics() -> Dict[str, Any]:
     """Return weekly active users and totals from the main FitFo app database."""
     supa = get_supabase()
+    version_adoption = user_app_activity.get_app_version_adoption(days=30)
     try:
         result = supa.rpc("admin_app_usage_metrics", {}).execute()
     except Exception as exc:
@@ -28,6 +30,7 @@ def get_app_usage_metrics() -> Dict[str, Any]:
             "total_users": total_users,
             "available": False,
             "source": "supabase",
+            "version_adoption": version_adoption,
         }
 
     row = (result.data or [{}])[0] if isinstance(result.data, list) else result.data
@@ -50,4 +53,5 @@ def get_app_usage_metrics() -> Dict[str, Any]:
         "total_users": int(total) if total is not None else None,
         "available": wau is not None and total is not None,
         "source": "supabase",
+        "version_adoption": version_adoption,
     }

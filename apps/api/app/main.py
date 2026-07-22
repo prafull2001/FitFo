@@ -84,7 +84,9 @@ from app.routers import (
     workout_groups,
     workout_posts,
 )
-from app.services import notification_scheduler, system_health_metrics
+import threading
+
+from app.services import notification_scheduler, system_health_metrics, user_app_activity
 from app.services.schema_migrations import ensure_pending_schema
 
 
@@ -158,6 +160,27 @@ async def collect_system_health_metrics(request, call_next):
             method=request.method,
             status_code=status_code,
         )
+        # Best-effort: record latest native app version for authenticated traffic.
+        # Copy headers first — Request is not safe after the response returns.
+        try:
+            headers = request.headers
+            app_version = headers.get(user_app_activity.HEADER_APP_VERSION)
+            if app_version:
+                platform = headers.get(user_app_activity.HEADER_APP_PLATFORM)
+                authorization = headers.get("authorization") or headers.get(
+                    "Authorization"
+                )
+                threading.Thread(
+                    target=user_app_activity.maybe_record_from_headers,
+                    kwargs={
+                        "app_version": app_version,
+                        "platform": platform,
+                        "authorization": authorization,
+                    },
+                    daemon=True,
+                ).start()
+        except Exception:
+            pass
 
 app.include_router(health.router)
 app.include_router(app_config.router)

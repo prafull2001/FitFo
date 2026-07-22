@@ -21,7 +21,7 @@ from app.routers.admin_auth import require_admin_users_access
 from app.services import admin_user_search
 from app.services.cancellation_feedback import dedupe_cancellation_rows
 from app.services import developer_application_review, jwt_auth, revenuecat_api
-from app.services import supabase_db
+from app.services import supabase_db, user_app_activity
 from app.services.supabase_db import (
     create_signed_download_url_for_path,
     get_supabase,
@@ -1109,6 +1109,7 @@ def _hydrate_users(
     }
 
     activity_by_user = _activity_for_users(supa, profiles)
+    app_activity_by_user = user_app_activity.fetch_activity_by_user_ids(user_ids)
 
     users = []
     for profile in profiles:
@@ -1121,12 +1122,18 @@ def _hydrate_users(
             "last_import_at": None,
             "last_active_at": profile.get("updated_at"),
         }
+        app_row = app_activity_by_user.get(uid) or {}
         user = {
             "profile": profile,
             "revenuecat": rc_by_user.get(uid),
             "subscription": sub_by_user.get(uid),
             "onboarding": onboarding_by_user.get(uid),
             "activity": activity,
+            "app_activity": {
+                "app_version": app_row.get("app_version"),
+                "platform": app_row.get("platform"),
+                "last_seen_at": app_row.get("last_seen_at"),
+            },
             "outreach": _outreach_for_profile(profile),
             # Backward compatibility for the existing table.
             "workout_count": activity["workout_count"],
@@ -1228,6 +1235,17 @@ def _apply_filters(
             if _user_has_onboarding(user) is has_onboarding
         ]
     return filtered
+
+
+@router.get(
+    "/app-version-adoption",
+    dependencies=[Depends(require_admin_users_access)],
+)
+def app_version_adoption(
+    days: int = Query(30, ge=1, le=365),
+) -> dict[str, Any]:
+    """Newest-version adoption among users seen in the last N days."""
+    return user_app_activity.get_app_version_adoption(days=days)
 
 
 @router.get("", dependencies=[Depends(require_admin_users_access)])

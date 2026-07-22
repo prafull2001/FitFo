@@ -707,9 +707,10 @@ function BigInput({
             onFocus={() => setFocus(true)}
             onBlur={() => setFocus(false)}
             rejectResponderTermination
-            // Only auto-select when empty so Done/blur can't wipe typed digits
-            // via the selectTextOnFocus + controlled-value race on iOS/Android.
-            selectTextOnFocus={draft.length === 0}
+            // Draft buffer above absorbs the iOS select-all + controlled-value
+            // race that used to blank digits on Done. Always select on focus so
+            // editing "90" → type "100" replaces instead of becoming "10090".
+            selectTextOnFocus
           />
           <View style={styles.bigInputUnitSlot}>
             {unit ? (
@@ -823,7 +824,7 @@ function RirInput({
             {...(Platform.OS === "ios"
               ? { inputAccessoryViewID: SET_INPUT_ACCESSORY_ID }
               : {})}
-            selectTextOnFocus={draft.length === 0}
+            selectTextOnFocus
             rejectResponderTermination
             onFocus={() => {
               focusedRef.current = true;

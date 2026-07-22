@@ -36,7 +36,7 @@ const IG_HANDLE = "@jacoboestreichercoaching";
 const IG_URL = "https://instagram.com/jacoboestreichercoaching";
 const NUNO_IG_HANDLE = "@nunoliftz";
 const NUNO_IG_URL = "https://instagram.com/nunoliftz";
-const PRICE_LABEL = "$100";
+const PRICE_LABEL = "$125";
 const PRICE_SUFFIX = "/mo";
 const CTA_LABEL = `Join now ${PRICE_LABEL}`;
 const THEN_LINE = `Then ${PRICE_LABEL}${PRICE_SUFFIX}. Cancel anytime.`;
@@ -63,7 +63,7 @@ const WEEK = [
   {
     day: "Check-ins",
     title: `${COMMUNITY_NAME} stays on it`,
-    body: "Log weight, sessions, how you feel. They read it and answer.",
+    body: "Log weight, sessions, how you feel. They review it and adjust next week.",
   },
   {
     day: "Weekly",
@@ -83,7 +83,7 @@ const DOCS = [
   },
   {
     title: "Check-ins",
-    body: `Quick updates. When it matters, ${COMMUNITY_NAME} reads it and answers.`,
+    body: `Quick updates. ${COMMUNITY_NAME} reviews what you logged on your check-in.`,
   },
   {
     title: "Nutrition",
@@ -101,14 +101,14 @@ const DOCS = [
 
 const RECORD_BULLETS = [
   `${COMMUNITY_NAME} reads your intake and approves your plan.`,
-  `Rough week? ${COMMUNITY_NAME} writes back.`,
+  `Rough week? ${COMMUNITY_NAME} adjusts next week’s plan.`,
   "Weekly adjustments from what you logged.",
 ] as const;
 
 const PRICING_INCLUDES = [
   `Plan approved by ${COMMUNITY_NAME}`,
   "Weekly training + nutrition reviews",
-  `Direct support from ${COMMUNITY_NAME}`,
+  "Weekly check-ins reviewed by your coaches",
   "Form feedback and plan changes",
   "Community in FitFo",
 ] as const;
@@ -123,7 +123,7 @@ const COMMUNITY_INCLUDES = [
 const FAQS = [
   {
     q: "Who builds my plan?",
-    a: `${COMMUNITY_NAME}. They approve your plan and answer your check-ins.`,
+    a: `${COMMUNITY_NAME}. They approve your plan and review your check-ins each week.`,
   },
   {
     q: "What am I charged?",
@@ -426,7 +426,7 @@ export function TourPage() {
               This is what it looks like inside.
             </h2>
             <p className="mt-3 text-[15px] leading-relaxed text-[#a1a1aa]">
-              Train, check in, hear from {COMMUNITY_NAME}. All in FitFo.
+              Train, check in, get plan updates from {COMMUNITY_NAME}. All in FitFo.
             </p>
           </Reveal>
           <FitFoAppShowcase className="mt-10" />
@@ -489,24 +489,26 @@ export function TourPage() {
           </Reveal>
           <Reveal delay={0.08}>
             <div className="rounded-2xl border border-white/[0.1] bg-[#100e11] p-5 shadow-[0_30px_70px_-40px_rgba(0,0,0,.9)]">
-              <div className="mb-3 rounded-2xl rounded-bl-md bg-white/[0.06] px-4 py-3 text-[13.5px] leading-relaxed text-[#d4d4d8]">
+              <div className="mb-4 flex items-center justify-between">
+                <div className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#71717a]">
+                  Weekly check-in
+                </div>
+                <div className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">
+                  Reviewed by {COMMUNITY_NAME}
+                </div>
+              </div>
+              <div className="mb-3 rounded-xl bg-white/[0.06] px-4 py-3 text-[13.5px] leading-relaxed text-[#d4d4d8]">
                 <div className="mb-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[#71717a]">
-                  Member
+                  Member note
                 </div>
                 Rough week. Only got 2 sessions in and ate out a lot.
               </div>
-              <div className="mb-3 rounded-2xl rounded-br-md bg-[#ff5a14]/15 px-4 py-3 text-[13.5px] leading-relaxed text-[#f5f5f4]">
+              <div className="rounded-xl bg-[#ff5a14]/15 px-4 py-3 text-[13.5px] leading-relaxed text-[#f5f5f4]">
                 <div className="mb-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">
-                  {COMMUNITY_NAME}
+                  Plan update
                 </div>
-                That&apos;s a normal week, not a failed one. I moved Thursday&apos;s session
-                and pulled Friday volume down. Get Monday in and you&apos;re back on pace.
-              </div>
-              <div className="rounded-2xl rounded-bl-md bg-white/[0.06] px-4 py-3 text-[13.5px] leading-relaxed text-[#d4d4d8]">
-                <div className="mb-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[#71717a]">
-                  Member
-                </div>
-                Done. Monday&apos;s booked.
+                That&apos;s a normal week, not a failed one. Thursday&apos;s session moved and
+                Friday volume pulled down. Get Monday in and you&apos;re back on pace.
               </div>
             </div>
           </Reveal>
