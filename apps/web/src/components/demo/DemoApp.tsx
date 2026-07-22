@@ -327,6 +327,7 @@ export function DemoApp() {
             setSlots((prev) => prev.map((s, j) => (j === si ? { ...s, logged: v } : s)))
           }
           onAddCustom={(food) => setCustom((prev) => [...prev, food])}
+          onRemoveCustom={(id) => setCustom((prev) => prev.filter((f) => f.id !== id))}
           onBack={goHome}
         />
       </Scroll>

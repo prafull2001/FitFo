@@ -292,30 +292,45 @@ export function filterPools(dietary: {
 export const NUTRI_TARGET = { kcal: 2150, p: 185, c: 210, f: 65 };
 
 export type SlotState = { idx: number; logged: boolean };
+
+/**
+ * One entry in the food log. The app logs chronologically rather than into
+ * fixed meal slots, so every entry carries the clock time it went in and an id
+ * the log row can remove and put back.
+ */
 export type CustomFood = {
+  id: string;
   nm: string;
   kcal: number;
   p: number;
   c: number;
   f: number;
-  /**
-   * Which meal it was logged against. Set in standard nutrition, where members
-   * log their own food into breakfast / lunch / dinner / snack themselves.
-   * Undefined means logged loose against the day, as the meal-plan tier does.
-   */
-  slot?: MealSlotKey;
+  /** Clock label the entry was logged at, e.g. "8:42 AM". */
+  at: string;
+  /** Which day it belongs to, as an offset from today. 0 or unset is today. */
+  day?: number;
+  /** Second line under the name, e.g. the serving the food was logged at. */
+  detail?: string;
 };
 
-/** Consumed totals = macros of logged slots' current meal + all custom foods. */
+/**
+ * Consumed totals for one day = macros of that day's logged entries, plus the
+ * logged meal-plan slots when the day in view is today (the plan slots the
+ * member ticks off are today's).
+ */
 export function computeConsumed(
   slots: SlotState[],
   custom: CustomFood[],
   pools: Record<MealSlotKey, DemoMeal[]> = MEAL_DB,
+  day = 0,
 ) {
-  const base = custom.reduce(
-    (a, m) => ({ kcal: a.kcal + m.kcal, p: a.p + m.p, c: a.c + m.c, f: a.f + m.f }),
-    { kcal: 0, p: 0, c: 0, f: 0 },
-  );
+  const base = custom
+    .filter((m) => (m.day ?? 0) === day)
+    .reduce(
+      (a, m) => ({ kcal: a.kcal + m.kcal, p: a.p + m.p, c: a.c + m.c, f: a.f + m.f }),
+      { kcal: 0, p: 0, c: 0, f: 0 },
+    );
+  if (day !== 0) return base;
   return slots.reduce((acc, s, si) => {
     if (!s.logged) return acc;
     const pool = pools[SLOT_KEYS[si]] ?? MEAL_DB[SLOT_KEYS[si]];

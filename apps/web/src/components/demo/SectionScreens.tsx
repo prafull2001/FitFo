@@ -1,19 +1,31 @@
 "use client";
 
 import {
+  Barcode,
   Bike,
+  Bookmark,
+  Calculator,
   Camera,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
+  Copy,
   Footprints,
+  Minus,
   Mountain,
+  PencilLine,
   Plus,
   RefreshCw,
+  Search,
+  SlidersHorizontal,
   Sparkles,
+  Trash2,
   Waves,
+  X,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
   MEAL_PLAN_PRICE,
@@ -33,6 +45,7 @@ import {
   type MealIngredient,
   type SlotState,
 } from "@/lib/demoMeals";
+import { searchFoods } from "@/lib/demoFoods";
 
 import { COLORS, MACRO_COLORS } from "./demoTheme";
 import { ProgressRing, ScreenHeader } from "./demoShared";
@@ -304,7 +317,7 @@ export function CheckinScreen({
                   className="rounded-xl py-2.5 text-[12px] font-bold"
                   style={{ background: COLORS.surfaceMuted, color: COLORS.textSecondary, border: `1px solid ${COLORS.borderSoft}` }}
                 >
-                  All good — tap here if something hurts
+                  All good. Tap here if something hurts
                 </button>
               ) : (
                 <div className="flex flex-wrap gap-2">
@@ -330,7 +343,7 @@ export function CheckinScreen({
               )}
               {pain ? (
                 <span className="text-[11px] font-medium" style={{ color: COLORS.primaryBright }}>
-                  {pain} flagged. Your coaches swap what loads it, they don't pull your week
+                  {pain} flagged. Your coaches swap what loads it, they don&apos;t pull your week
                 </span>
               ) : null}
             </FieldCard>
@@ -470,12 +483,72 @@ function Scale({
   );
 }
 
-/* ─── Nutrition: the meal-swap system ────────────────────────────────────── */
+/* ─── Nutrition: the Fuel tracker ────────────────────────────────────────── */
+
+const DAY_MS = 86_400_000;
+
+function dayOf(offset: number): Date {
+  return new Date(Date.now() + offset * DAY_MS);
+}
+
+/** "Today" / "Yesterday" / "Tomorrow", then a short weekday date. */
+function dayLabel(offset: number): string {
+  if (offset === 0) return "Today";
+  if (offset === -1) return "Yesterday";
+  if (offset === 1) return "Tomorrow";
+  return dayOf(offset).toLocaleDateString(undefined, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+function fullDayLabel(offset: number): string {
+  return dayOf(offset).toLocaleDateString(undefined, {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+  });
+}
+
+function clockNow(): string {
+  return new Date().toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+}
+
+function newLogId(): string {
+  return `log-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function toNum(value: string): number {
+  const n = parseInt(value, 10);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+/** The six ways into the food log, in the order the app fans them out. */
+const LOG_ACTIONS = [
+  { key: "scan", label: "Scan meal", Icon: Camera },
+  { key: "describe", label: "Describe", Icon: PencilLine },
+  { key: "search", label: "Search", Icon: Search },
+  { key: "barcode", label: "Barcode", Icon: Barcode },
+  { key: "saved", label: "Saved", Icon: Bookmark },
+  { key: "quick", label: "Macros", Icon: Calculator },
+] as const;
+
+type LogAction = (typeof LOG_ACTIONS)[number]["key"];
+type SheetMode = "menu" | LogAction | "review";
+
+type FoodDraft = { nm: string; detail?: string; kcal: number; p: number; c: number; f: number };
+
+const EMPTY_DRAFT: FoodDraft = { nm: "", kcal: 0, p: 0, c: 0, f: 0 };
 
 /**
- * Port of the FitFo meal-swap screen: one planned meal per slot, swap cycles
- * the slot pool, "choose" lists the alternatives, ingredients are editable
- * inline, and swapping un-logs the slot so totals never count the wrong meal.
+ * Fuel: the food log every member gets.
+ *
+ * Day by day rather than fixed meal slots, because that is how people eat. The
+ * rings on top are the day's targets, the list under them is what actually went
+ * in and when, and the + opens the six ways to add something. The coach-written
+ * meal plan is the paid add-on and sits under "Suggested" once it lands, but
+ * none of the tracking is gated behind it.
  */
 export function NutritionScreen({
   targets,
@@ -488,12 +561,14 @@ export function NutritionScreen({
   onSetIdx,
   onSetLogged,
   onAddCustom,
+  onRemoveCustom,
   onBack,
 }: {
   targets: { kcal: number; p: number; c: number; f: number };
   /**
-   * Whether the member has the meal plan add-on. The tracker above it is never
-   * gated: targets, rings and food logging come with every membership.
+   * Whether the member has the meal plan add-on. The tracker is never gated:
+   * targets, rings, the log and every way of adding to it come with every
+   * membership.
    */
   mealPlanOn?: boolean;
   /**
@@ -508,16 +583,86 @@ export function NutritionScreen({
   onSetIdx: (si: number, i: number) => void;
   onSetLogged: (si: number, v: boolean) => void;
   onAddCustom: (food: CustomFood) => void;
+  onRemoveCustom: (id: string) => void;
   onBack: () => void;
 }) {
-  const consumed = computeConsumed(slots, custom, pools);
+  const [day, setDay] = useState(0);
+  const [showTargets, setShowTargets] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [sheet, setSheet] = useState<SheetMode | null>(null);
+  const [draft, setDraft] = useState<FoodDraft>(EMPTY_DRAFT);
+  const [undo, setUndo] = useState<CustomFood | null>(null);
+  const [copyNote, setCopyNote] = useState<string | null>(null);
+
+  // The undo offer expires the way it does on the phone.
+  useEffect(() => {
+    if (!undo) return;
+    const t = setTimeout(() => setUndo(null), 5000);
+    return () => clearTimeout(t);
+  }, [undo]);
+
+  const consumed = computeConsumed(slots, custom, pools, day);
   const remaining = Math.max(0, targets.kcal - consumed.kcal);
+  const entries = custom.filter((f) => (f.day ?? 0) === day);
+  const addLabel = day === 0 ? "Add to today" : "Add to this day";
+
+  /** Foods already logged this session, newest first, one row per food. */
+  const saved = custom
+    .slice()
+    .reverse()
+    .filter((f, i, all) => all.findIndex((x) => x.nm === f.nm) === i);
+
+  const openSheet = (mode: SheetMode, prefill?: FoodDraft) => {
+    setMenuOpen(false);
+    setCopyNote(null);
+    setDraft(prefill ?? EMPTY_DRAFT);
+    setSheet(mode);
+  };
+
+  const logFood = (food: FoodDraft) => {
+    onAddCustom({
+      id: newLogId(),
+      nm: food.nm.trim() || "Quick add",
+      detail: food.detail,
+      kcal: food.kcal,
+      p: food.p,
+      c: food.c,
+      f: food.f,
+      at: clockNow(),
+      day,
+    });
+    setSheet(null);
+    setDraft(EMPTY_DRAFT);
+  };
+
+  const removeEntry = (entry: CustomFood) => {
+    onRemoveCustom(entry.id);
+    setUndo(entry);
+  };
+
+  if (sheet) {
+    return (
+      <LoggingSheet
+        mode={sheet}
+        draft={draft}
+        setDraft={setDraft}
+        addLabel={addLabel}
+        saved={saved}
+        onMode={(next, prefill) => openSheet(next, prefill)}
+        onLog={logFood}
+        onClose={() => {
+          setSheet(null);
+          setDraft(EMPTY_DRAFT);
+        }}
+      />
+    );
+  }
 
   return (
-    <div className="flex flex-col gap-3 pb-6 pt-1">
+    <div className="relative flex min-h-full flex-col gap-3 pb-4 pt-1">
       <ScreenHeader
         eyebrow="Nutrition"
-        title="Today's fuel"
+        title="Fuel"
         onBack={onBack}
         action={
           mealPlanOn ? null : (
@@ -535,6 +680,89 @@ export function NutritionScreen({
       />
 
       <div className="flex flex-col gap-3 px-4">
+        {/* Date navigator: the title jumps back to today, the chevrons walk the
+            days, the slider opens the targets the rings are drawn against. */}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setDay(0)}
+            disabled={day === 0}
+            className="min-w-0 flex-1 text-left"
+          >
+            <p className="truncate text-[22px] font-black tracking-[-0.6px]" style={{ color: COLORS.textPrimary }}>
+              {dayLabel(day)}
+            </p>
+            <p className="truncate text-[12px] font-medium" style={{ color: COLORS.textMuted }}>
+              {fullDayLabel(day)}
+            </p>
+          </button>
+          <button
+            type="button"
+            aria-label="Previous day"
+            onClick={() => {
+              setDay((d) => d - 1);
+              setUndo(null);
+              setCopyNote(null);
+            }}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
+            style={{ background: COLORS.surfaceStrong }}
+          >
+            <ChevronLeft size={16} style={{ color: COLORS.textMuted }} />
+          </button>
+          <button
+            type="button"
+            aria-label="Next day"
+            onClick={() => {
+              setDay((d) => d + 1);
+              setUndo(null);
+              setCopyNote(null);
+            }}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
+            style={{ background: COLORS.surfaceStrong }}
+          >
+            <ChevronRight size={16} style={{ color: COLORS.textMuted }} />
+          </button>
+          <button
+            type="button"
+            aria-label="Nutrition targets"
+            onClick={() => setShowTargets((v) => !v)}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
+            style={{ background: showTargets ? "rgba(255,111,34,0.16)" : COLORS.surfaceStrong }}
+          >
+            <SlidersHorizontal size={15} style={{ color: COLORS.primary }} />
+          </button>
+        </div>
+
+        {showTargets ? (
+          <div
+            className="flex flex-col gap-2 rounded-2xl p-3.5"
+            style={{ background: COLORS.surface, border: `1px solid ${COLORS.borderSoft}` }}
+          >
+            <h3 className="text-[13px] font-bold" style={{ color: COLORS.textPrimary }}>
+              Your daily targets
+            </h3>
+            <div className="flex flex-wrap gap-x-4 gap-y-1">
+              {[
+                { k: "Calories", v: `${targets.kcal.toLocaleString()}` },
+                { k: "Protein", v: `${targets.p}g` },
+                { k: "Carbs", v: `${targets.c}g` },
+                { k: "Fat", v: `${targets.f}g` },
+              ].map((row) => (
+                <span key={row.k} className="text-[12px] font-medium" style={{ color: COLORS.textSecondary }}>
+                  {row.k}{" "}
+                  <span className="font-bold" style={{ color: COLORS.textPrimary }}>
+                    {row.v}
+                  </span>
+                </span>
+              ))}
+            </div>
+            <p className="text-[11.5px] font-medium leading-[16px]" style={{ color: COLORS.textMuted }}>
+              These come from your intake. Jacob and Nuno adjust them from your check-ins, so you
+              never have to guess at the numbers yourself.
+            </p>
+          </div>
+        ) : null}
+
         {/* Rings */}
         <div
           className="flex flex-col items-center gap-3 rounded-3xl p-4"
@@ -586,41 +814,117 @@ export function NutritionScreen({
           </div>
         </div>
 
-        {/* Standard nutrition: the member logs their own food into each meal.
-            Upgrading swaps these for coach-written meals with swaps and
-            recipes, but the tracking itself is the same and always included. */}
-        {!mealPlanOn ? (
-          <>
-            {SLOT_KEYS.map((slotKey) => (
-              <StandardSlot
+        {/* The log itself: what went in, in the order it went in. */}
+        {entries.length ? (
+          <div className="flex flex-col gap-2">
+            <h3 className="text-[15px] font-bold tracking-[-0.3px]" style={{ color: COLORS.textPrimary }}>
+              {day === 0 ? "Today's meals" : "Logged"}
+            </h3>
+            {entries.map((entry) => (
+              <div
+                key={entry.id}
+                className="flex items-center gap-2 rounded-xl px-3 py-2.5"
+                style={{ background: COLORS.surface, border: `1px solid ${COLORS.borderSoft}` }}
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className="min-w-0 flex-1 truncate text-[13px] font-semibold"
+                      style={{ color: COLORS.textPrimary }}
+                    >
+                      {entry.nm}
+                    </span>
+                    <span className="shrink-0 text-[10px] font-medium" style={{ color: "#6B6560" }}>
+                      {entry.at}
+                    </span>
+                  </div>
+                  {entry.detail ? (
+                    <p className="truncate text-[11px] font-normal" style={{ color: COLORS.textMuted }}>
+                      {entry.detail}
+                    </p>
+                  ) : null}
+                  <p className="text-[11px] font-medium" style={{ color: COLORS.textSecondary }}>
+                    {entry.kcal} cal · {entry.p}p · {entry.c}c · {entry.f}f
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label={`Remove ${entry.nm}`}
+                  onClick={() => removeEntry(entry)}
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
+                  style={{ background: COLORS.surfaceMuted }}
+                >
+                  <Trash2 size={13} style={{ color: COLORS.textMuted }} />
+                </button>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div
+            className="flex flex-col gap-3 rounded-2xl p-3.5"
+            style={{ background: COLORS.surface, border: `1px solid ${COLORS.borderSoft}` }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[14px] font-semibold" style={{ color: COLORS.textPrimary }}>
+                {day === 0 ? "Today's log" : "Log"}
+              </span>
+              {day === 0 ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const yesterday = custom.filter((f) => (f.day ?? 0) === -1);
+                    if (!yesterday.length) {
+                      setCopyNote("Yesterday has no logged meals.");
+                      return;
+                    }
+                    setCopyNote(null);
+                    for (const food of yesterday) {
+                      onAddCustom({ ...food, id: newLogId(), at: clockNow(), day: 0 });
+                    }
+                  }}
+                  className="flex items-center gap-1.5 rounded-full px-3 py-2 text-[12.5px] font-semibold"
+                  style={{ background: "rgba(255,111,34,0.14)", color: COLORS.primary }}
+                >
+                  <Copy size={13} /> Copy yesterday
+                </button>
+              ) : null}
+            </div>
+            <p className="py-1 text-center text-[13px] font-medium" style={{ color: COLORS.textMuted }}>
+              Nothing logged yet. Tap + to add your first meal.
+            </p>
+            {copyNote ? (
+              <p className="text-center text-[11.5px] font-medium" style={{ color: COLORS.textSecondary }}>
+                {copyNote}
+              </p>
+            ) : null}
+          </div>
+        )}
+
+        {/* Suggested: the coach-written plan. Paid add-on, so it only shows for
+            members who have it, and the tracker above works either way. The
+            plan is written for today, so past and future days are log only. */}
+        {mealPlanOn && mealsReady && day === 0 ? (
+          <div className="flex flex-col gap-2">
+            <h3 className="text-[15px] font-bold tracking-[-0.3px]" style={{ color: COLORS.textPrimary }}>
+              Suggested
+            </h3>
+            {SLOT_KEYS.map((slotKey, si) => (
+              <MealSlot
                 key={slotKey}
                 slot={slotKey}
-                foods={custom.filter((f) => f.slot === slotKey)}
-                onAdd={onAddCustom}
+                pool={pools[slotKey]}
+                idx={slots[si].idx}
+                logged={slots[si].logged}
+                onIdx={(i) => onSetIdx(si, i)}
+                onLogged={(v) => onSetLogged(si, v)}
               />
             ))}
-            <p
-              className="px-1 text-center text-[11px] font-medium leading-[16px]"
-              style={{ color: COLORS.textMuted }}
-            >
-              Log what you eat and it counts against your targets. Upgrade for {MEAL_PLAN_PRICE}{" "}
-              and Jacob and Nuno write these meals for you instead, with one-tap swaps and the
-              macros done.
+            <p className="px-1 text-center text-[11px] font-medium" style={{ color: COLORS.textMuted }}>
+              Meals come from your plan and respect the food rules you set. Swapping keeps the slot
+              and the macros follow the meal.
             </p>
-          </>
-        ) : mealsReady ? (
-          SLOT_KEYS.map((slotKey, si) => (
-            <MealSlot
-              key={slotKey}
-              slot={slotKey}
-              pool={pools[slotKey]}
-              idx={slots[si].idx}
-              logged={slots[si].logged}
-              onIdx={(i) => onSetIdx(si, i)}
-              onLogged={(v) => onSetLogged(si, v)}
-            />
-          ))
-        ) : (
+          </div>
+        ) : mealPlanOn && !mealsReady ? (
           <div
             className="flex flex-col gap-2 rounded-2xl p-4"
             style={{
@@ -637,115 +941,589 @@ export function NutritionScreen({
                 Your meal plan is being written
               </span>
             </span>
-            <p
-              className="text-[12px] font-medium leading-[17px]"
-              style={{ color: COLORS.textSecondary }}
-            >
-              Your targets above are set and you can start logging against them now. Jacob and Nuno
+            <p className="text-[12px] font-medium leading-[17px]" style={{ color: COLORS.textSecondary }}>
+              Your targets above are set and you can keep logging against them now. Jacob and Nuno
               build the meals around those numbers and the food rules you gave us, so the plan lands
               shortly.
             </p>
           </div>
-        )}
-
-        {/* Standard nutrition logs into the meals above, so the loose
-            "ate something else" form is only for the meal-plan tier. */}
-        {mealPlanOn ? <CustomFoodForm onAdd={onAddCustom} /> : null}
-
-        {mealPlanOn && custom.length ? (
-          <div
-            className="flex flex-col gap-2 rounded-2xl p-3.5"
-            style={{ background: COLORS.surface, border: `1px solid ${COLORS.borderSoft}` }}
+        ) : !mealPlanOn ? (
+          <p
+            className="px-1 text-center text-[11px] font-medium leading-[16px]"
+            style={{ color: COLORS.textMuted }}
           >
-            <h3 className="text-[13px] font-bold" style={{ color: COLORS.textPrimary }}>
-              Your own foods today
-            </h3>
-            {custom.map((food, i) => (
-              <div key={`${food.nm}-${i}`} className="flex items-center justify-between">
-                <span className="text-[13px] font-medium" style={{ color: COLORS.textSecondary }}>
-                  {food.nm}
-                </span>
-                <span className="text-[12px] font-bold" style={{ color: COLORS.textMuted }}>
-                  {food.kcal} cal · {food.p}P
-                </span>
-              </div>
-            ))}
+            Logging is part of your membership. Add the meal plan for {MEAL_PLAN_PRICE} and Jacob and
+            Nuno write the meals around these targets, with one-tap swaps and the macros done.
+          </p>
+        ) : null}
+      </div>
+
+      {/* Speed dial: dim the day behind it, fan the six ways in above the +. */}
+      {menuOpen ? (
+        <button
+          type="button"
+          aria-label="Dismiss"
+          onClick={() => setMenuOpen(false)}
+          className="absolute inset-0 z-20 cursor-default"
+          style={{ background: "rgba(0,0,0,0.55)" }}
+        />
+      ) : null}
+
+      <div className="pointer-events-none sticky bottom-3 z-30 mt-2 flex flex-col items-end gap-3 px-4">
+        {undo ? (
+          <div
+            className="pointer-events-auto flex w-full items-center justify-between rounded-xl px-3.5 py-3"
+            style={{ background: "#1F1F1F" }}
+          >
+            <span className="text-[13px] font-medium" style={{ color: "#F8FAFC" }}>
+              Meal removed
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                onAddCustom(undo);
+                setUndo(null);
+              }}
+              className="text-[13px] font-bold"
+              style={{ color: COLORS.primary }}
+            >
+              Undo
+            </button>
           </div>
         ) : null}
 
-        {mealPlanOn && mealsReady ? (
-          <p className="px-1 text-center text-[11px] font-medium" style={{ color: COLORS.textMuted }}>
-            Meals come from your plan and respect the food rules you set. Swapping keeps the slot and
-            the macros follow the meal.
-          </p>
-        ) : null}
+        {menuOpen
+          ? LOG_ACTIONS.map((action) => (
+              <button
+                key={action.key}
+                type="button"
+                onClick={() => openSheet(action.key)}
+                className="pointer-events-auto flex items-center gap-2.5"
+              >
+                <span
+                  className="rounded-xl px-3 py-2 text-[13px] font-semibold"
+                  style={{ background: "rgba(30,30,30,0.94)", color: COLORS.textPrimary }}
+                >
+                  {action.label}
+                </span>
+                <span
+                  className="flex h-11 w-11 items-center justify-center rounded-full"
+                  style={{ background: "#1E1E1E", border: "1px solid rgba(255,111,34,0.28)" }}
+                >
+                  <action.Icon size={18} style={{ color: COLORS.primaryLight }} />
+                </span>
+              </button>
+            ))
+          : null}
+
+        <button
+          type="button"
+          aria-label={menuOpen ? "Close" : "Log food"}
+          onClick={() => setMenuOpen((v) => !v)}
+          className="pointer-events-auto flex h-14 w-14 items-center justify-center rounded-full shadow-[0_10px_30px_-6px_rgba(255,111,34,0.55)] transition-transform"
+          style={{ background: COLORS.primary, transform: menuOpen ? "rotate(45deg)" : undefined }}
+        >
+          <Plus size={26} strokeWidth={2.5} style={{ color: "#080808" }} />
+        </button>
       </div>
     </div>
   );
 }
 
 /**
- * Standard nutrition: one meal, logged by the member.
+ * The add-food sheet, the same six paths the phone app opens from the +.
  *
- * Same four meals as the paid plan and the same effect on the day's totals.
- * What the upgrade buys is not the ability to track, it is Jacob and Nuno
- * filling these in for you.
+ * Scan and Barcode are the two that need a camera, so on the web they say so
+ * instead of pretending. Everything else runs here.
  */
-function StandardSlot({
-  slot,
-  foods,
-  onAdd,
+function LoggingSheet({
+  mode,
+  draft,
+  setDraft,
+  addLabel,
+  saved,
+  onMode,
+  onLog,
+  onClose,
 }: {
-  slot: MealSlotKey;
-  foods: CustomFood[];
-  onAdd: (food: CustomFood) => void;
+  mode: SheetMode;
+  draft: FoodDraft;
+  setDraft: (next: FoodDraft) => void;
+  addLabel: string;
+  saved: CustomFood[];
+  onMode: (mode: SheetMode, prefill?: FoodDraft) => void;
+  onLog: (food: FoodDraft) => void;
+  onClose: () => void;
 }) {
-  const meta = SLOT_META[slot];
-  const kcal = foods.reduce((a, f) => a + f.kcal, 0);
-  const protein = foods.reduce((a, f) => a + f.p, 0);
-  const logged = foods.length > 0;
+  const [query, setQuery] = useState("");
+  const title =
+    mode === "menu"
+      ? "Add food"
+      : mode === "scan"
+        ? "Scan meal"
+        : mode === "describe"
+          ? "Describe it"
+          : mode === "search"
+            ? "Search foods"
+            : mode === "barcode"
+              ? "Barcode"
+              : mode === "saved"
+                ? "Saved meals"
+                : "Review";
 
   return (
-    <div
-      className="flex flex-col gap-2.5 rounded-2xl p-3.5"
-      style={{
-        background: logged ? "rgba(49,196,141,0.06)" : COLORS.surface,
-        border: `1px solid ${logged ? "rgba(49,196,141,0.35)" : COLORS.borderSoft}`,
-      }}
-    >
-      <div className="flex items-center gap-2.5">
-        <span className="text-[18px]" aria-hidden>
-          {meta.ic}
-        </span>
-        <span
-          className="flex-1 text-[10px] font-bold uppercase tracking-[1.2px]"
-          style={{ color: COLORS.textMuted }}
+    <div className="flex min-h-full flex-col pt-1" style={{ background: COLORS.background }}>
+      <div className="flex items-center gap-2 px-4 pb-3 pt-1">
+        {mode === "menu" ? (
+          <span className="h-9 w-9 shrink-0" />
+        ) : (
+          <button
+            type="button"
+            aria-label="Back"
+            onClick={() => onMode("menu")}
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
+            style={{ background: COLORS.surfaceMuted }}
+          >
+            <ChevronLeft size={20} style={{ color: COLORS.textPrimary }} />
+          </button>
+        )}
+        <h1
+          className="min-w-0 flex-1 truncate text-center text-[17px] font-black tracking-[-0.4px]"
+          style={{ color: COLORS.textPrimary }}
         >
-          {meta.label}
-        </span>
-        <span
-          className="text-[12px] font-bold"
-          style={{ color: logged ? COLORS.success : COLORS.textMuted }}
+          {title}
+        </h1>
+        <button
+          type="button"
+          aria-label="Close"
+          onClick={onClose}
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
+          style={{ background: COLORS.surfaceMuted }}
         >
-          {logged ? `${kcal.toLocaleString()} cal · ${protein}P` : "Nothing logged"}
-        </span>
+          <X size={18} style={{ color: COLORS.textSecondary }} />
+        </button>
       </div>
 
-      {foods.map((food, i) => (
-        <div key={`${food.nm}-${i}`} className="flex items-center justify-between gap-3">
-          <span
-            className="min-w-0 flex-1 truncate text-[13.5px] font-semibold"
-            style={{ color: COLORS.textPrimary }}
-          >
-            {food.nm}
-          </span>
-          <span className="shrink-0 text-[12px] font-medium" style={{ color: COLORS.textMuted }}>
-            {food.kcal} cal · {food.p}P
-          </span>
-        </div>
-      ))}
+      <div className="flex flex-col gap-3 px-4 pb-6">
+        {mode === "menu" ? (
+          <>
+            <button
+              type="button"
+              onClick={() => onMode("scan")}
+              className="flex items-center gap-4 rounded-3xl p-4 text-left"
+              style={{
+                background: "rgba(255,111,34,0.10)",
+                border: "1px solid rgba(255,111,34,0.30)",
+              }}
+            >
+              <span
+                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full"
+                style={{ background: COLORS.primary }}
+              >
+                <Camera size={22} style={{ color: "#080808" }} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[16px] font-bold" style={{ color: COLORS.textPrimary }}>
+                  Scan meal
+                </span>
+                <span className="block text-[12px] font-medium" style={{ color: COLORS.textSecondary }}>
+                  Snap a photo of the plate
+                </span>
+              </span>
+              <ChevronRight size={18} style={{ color: COLORS.primaryLight }} />
+            </button>
 
-      <CustomFoodForm slot={slot} label={`Add to ${meta.label.toLowerCase()}`} onAdd={onAdd} />
+            <div className="flex gap-2">
+              {LOG_ACTIONS.filter((a) => a.key !== "scan" && a.key !== "quick").map((action) => (
+                <button
+                  key={action.key}
+                  type="button"
+                  onClick={() => onMode(action.key)}
+                  className="flex flex-1 flex-col items-center gap-2 rounded-2xl py-3.5"
+                  style={{ background: COLORS.surface, border: `1px solid ${COLORS.borderSoft}` }}
+                >
+                  <action.Icon size={18} style={{ color: COLORS.primaryLight }} />
+                  <span className="text-[11.5px] font-semibold" style={{ color: COLORS.textPrimary }}>
+                    {action.label}
+                  </span>
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => onMode("review", EMPTY_DRAFT)}
+              className="flex items-center justify-center gap-2 py-2 text-[13px] font-semibold"
+              style={{ color: COLORS.textMuted }}
+            >
+              <Calculator size={15} /> Enter macros manually
+            </button>
+          </>
+        ) : null}
+
+        {mode === "scan" || mode === "barcode" ? (
+          <div
+            className="flex flex-col items-center gap-3 rounded-2xl px-4 py-8 text-center"
+            style={{ background: COLORS.surface, border: `1px solid ${COLORS.borderSoft}` }}
+          >
+            <span
+              className="flex h-12 w-12 items-center justify-center rounded-full"
+              style={{ background: COLORS.surfaceStrong }}
+            >
+              {mode === "scan" ? (
+                <Camera size={22} style={{ color: COLORS.primary }} />
+              ) : (
+                <Barcode size={22} style={{ color: COLORS.primary }} />
+              )}
+            </span>
+            <p className="text-[14px] font-bold" style={{ color: COLORS.textPrimary }}>
+              {mode === "scan" ? "Photo logging lives on your phone" : "Barcodes live on your phone"}
+            </p>
+            <p className="text-[12.5px] font-medium leading-[18px]" style={{ color: COLORS.textSecondary }}>
+              {mode === "scan"
+                ? "This one needs the camera, so it runs in the FitFo app on your phone. Search, Describe or Macros work right here."
+                : "Scanning a barcode needs the camera, so it runs in the FitFo app on your phone. Search, Describe or Macros work right here."}
+            </p>
+            <button
+              type="button"
+              onClick={() => onMode("search")}
+              className="rounded-xl px-4 py-2.5 text-[13px] font-bold"
+              style={{ background: COLORS.primary, color: "#1A0A02" }}
+            >
+              Search foods instead
+            </button>
+          </div>
+        ) : null}
+
+        {mode === "search" ? (
+          <>
+            <div
+              className="flex items-center gap-2 rounded-xl px-3 py-2.5"
+              style={{ background: COLORS.surfaceMuted, border: `1px solid ${COLORS.borderSoft}` }}
+            >
+              <Search size={15} style={{ color: COLORS.textMuted }} />
+              <input
+                autoFocus
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search common foods"
+                className="min-w-0 flex-1 bg-transparent text-[13px] font-medium outline-none"
+                style={{ color: COLORS.textPrimary }}
+              />
+            </div>
+            {!query.trim() ? (
+              <p className="text-[11px] font-bold uppercase tracking-[1px]" style={{ color: COLORS.textMuted }}>
+                Recommended
+              </p>
+            ) : null}
+            {searchFoods(query).length === 0 ? (
+              <div
+                className="flex flex-col items-center gap-1.5 rounded-2xl px-4 py-7 text-center"
+                style={{ background: COLORS.surface, border: `1px solid ${COLORS.borderSoft}` }}
+              >
+                <p className="text-[13.5px] font-bold" style={{ color: COLORS.textPrimary }}>
+                  No matches for {query.trim()}
+                </p>
+                <p className="text-[12px] font-medium" style={{ color: COLORS.textMuted }}>
+                  Try a simpler name, or describe the whole meal.
+                </p>
+              </div>
+            ) : (
+              searchFoods(query).map((food) => (
+                <button
+                  key={food.id}
+                  type="button"
+                  onClick={() =>
+                    onMode("review", {
+                      nm: food.nm,
+                      detail: [food.brand, food.serving].filter(Boolean).join(" · "),
+                      kcal: food.kcal,
+                      p: food.p,
+                      c: food.c,
+                      f: food.f,
+                    })
+                  }
+                  className="flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left"
+                  style={{ background: COLORS.surface, border: `1px solid ${COLORS.borderSoft}` }}
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[13.5px] font-semibold" style={{ color: COLORS.textPrimary }}>
+                      {food.nm}
+                    </span>
+                    <span className="block truncate text-[11px] font-medium" style={{ color: COLORS.textMuted }}>
+                      {[food.brand, food.serving].filter(Boolean).join(" · ")}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-[12px] font-bold" style={{ color: COLORS.textSecondary }}>
+                    {food.kcal} cal
+                  </span>
+                </button>
+              ))
+            )}
+          </>
+        ) : null}
+
+        {mode === "describe" ? (
+          <>
+            <p className="text-[12.5px] font-medium leading-[18px]" style={{ color: COLORS.textSecondary }}>
+              Write what you ate and the numbers you have. Anything you leave at zero stays at zero.
+            </p>
+            <input
+              autoFocus
+              value={draft.nm}
+              onChange={(e) => setDraft({ ...draft, nm: e.target.value })}
+              placeholder="What did you eat?"
+              className="w-full rounded-xl px-3 py-3 text-[14px] font-medium outline-none"
+              style={{
+                background: COLORS.surfaceMuted,
+                color: COLORS.textPrimary,
+                border: `1px solid ${COLORS.borderSoft}`,
+              }}
+            />
+            <div className="flex flex-col gap-2">
+              {[
+                { key: "kcal" as const, label: "Calories" },
+                { key: "p" as const, label: "Protein (g)" },
+                { key: "c" as const, label: "Carbs (g)" },
+                { key: "f" as const, label: "Fat (g)" },
+              ].map((field) => (
+                <div key={field.key} className="flex items-center gap-2">
+                  <span className="flex-1 text-[13px] font-medium" style={{ color: COLORS.textSecondary }}>
+                    {field.label}
+                  </span>
+                  <input
+                    inputMode="numeric"
+                    value={draft[field.key] ? String(draft[field.key]) : ""}
+                    onChange={(e) =>
+                      setDraft({ ...draft, [field.key]: toNum(e.target.value.replace(/\D/g, "")) })
+                    }
+                    placeholder="0"
+                    className="w-24 rounded-xl px-3 py-2.5 text-right text-[13px] font-bold outline-none"
+                    style={{
+                      background: COLORS.surfaceMuted,
+                      color: COLORS.textPrimary,
+                      border: `1px solid ${COLORS.borderSoft}`,
+                    }}
+                  />
+                </div>
+              ))}
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[10px] font-bold uppercase tracking-[1px]" style={{ color: COLORS.textMuted }}>
+                Try
+              </span>
+              {[
+                { nm: "Chicken, rice and broccoli", kcal: 540, p: 50, c: 55, f: 10 },
+                { nm: "2 eggs, avocado toast, coffee", kcal: 470, p: 20, c: 34, f: 27 },
+                { nm: "Greek yogurt, banana, peanut butter", kcal: 425, p: 25, c: 45, f: 17 },
+              ].map((example) => (
+                <button
+                  key={example.nm}
+                  type="button"
+                  onClick={() => setDraft({ ...example })}
+                  className="rounded-xl px-3 py-2.5 text-left text-[12.5px] font-medium"
+                  style={{ background: COLORS.surfaceMuted, color: COLORS.textSecondary }}
+                >
+                  {example.nm}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              disabled={!draft.nm.trim() || draft.kcal <= 0}
+              onClick={() => onLog(draft)}
+              className="rounded-xl py-3 text-[14px] font-bold disabled:opacity-40"
+              style={{ background: COLORS.primary, color: "#1A0A02" }}
+            >
+              Log this meal
+            </button>
+          </>
+        ) : null}
+
+        {mode === "saved" ? (
+          saved.length ? (
+            <>
+              <p className="text-[11px] font-bold uppercase tracking-[1px]" style={{ color: COLORS.textMuted }}>
+                Recent
+              </p>
+              {saved.map((food) => (
+                <button
+                  key={food.id}
+                  type="button"
+                  onClick={() =>
+                    onMode("review", {
+                      nm: food.nm,
+                      detail: food.detail,
+                      kcal: food.kcal,
+                      p: food.p,
+                      c: food.c,
+                      f: food.f,
+                    })
+                  }
+                  className="flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left"
+                  style={{ background: COLORS.surface, border: `1px solid ${COLORS.borderSoft}` }}
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[13.5px] font-semibold" style={{ color: COLORS.textPrimary }}>
+                      {food.nm}
+                    </span>
+                    <span className="block truncate text-[11px] font-medium" style={{ color: COLORS.textMuted }}>
+                      {food.kcal} cal · {food.p}p · {food.c}c · {food.f}f
+                    </span>
+                  </span>
+                  <ChevronRight size={16} style={{ color: COLORS.textMuted }} />
+                </button>
+              ))}
+            </>
+          ) : (
+            <div
+              className="flex flex-col items-center gap-1.5 rounded-2xl px-4 py-8 text-center"
+              style={{ background: COLORS.surface, border: `1px solid ${COLORS.borderSoft}` }}
+            >
+              <Bookmark size={20} style={{ color: COLORS.textMuted }} />
+              <p className="text-[13.5px] font-bold" style={{ color: COLORS.textPrimary }}>
+                No saved meals yet
+              </p>
+              <p className="text-[12px] font-medium" style={{ color: COLORS.textMuted }}>
+                Meals you log show up here for one-tap reuse.
+              </p>
+            </div>
+          )
+        ) : null}
+
+        {mode === "review" ? (
+          <>
+            <input
+              value={draft.nm}
+              onChange={(e) => setDraft({ ...draft, nm: e.target.value })}
+              placeholder="Meal name"
+              className="w-full rounded-xl px-3 py-3 text-[16px] font-bold outline-none"
+              style={{
+                background: COLORS.surfaceMuted,
+                color: COLORS.textPrimary,
+                border: `1px solid ${COLORS.borderSoft}`,
+              }}
+            />
+            {draft.detail ? (
+              <p className="px-1 text-[11.5px] font-medium" style={{ color: COLORS.textMuted }}>
+                {draft.detail}
+              </p>
+            ) : null}
+
+            <div
+              className="flex items-center justify-between gap-3 rounded-2xl px-3 py-4"
+              style={{ background: COLORS.surface, border: `1px solid ${COLORS.borderSoft}` }}
+            >
+              <button
+                type="button"
+                aria-label="Decrease calories"
+                onClick={() => setDraft({ ...draft, kcal: Math.max(0, draft.kcal - 10) })}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
+                style={{ background: COLORS.surfaceMuted }}
+              >
+                <Minus size={16} style={{ color: COLORS.textSecondary }} />
+              </button>
+              <div className="flex min-w-0 flex-1 flex-col items-center">
+                <input
+                  inputMode="numeric"
+                  value={draft.kcal ? String(draft.kcal) : ""}
+                  onChange={(e) => setDraft({ ...draft, kcal: toNum(e.target.value.replace(/\D/g, "")) })}
+                  placeholder="0"
+                  className="w-full bg-transparent text-center text-[34px] font-black leading-9 tracking-[-1px] outline-none"
+                  style={{ color: COLORS.textPrimary }}
+                />
+                <span className="text-[12px] font-medium" style={{ color: COLORS.textMuted }}>
+                  calories
+                </span>
+              </div>
+              <button
+                type="button"
+                aria-label="Increase calories"
+                onClick={() => setDraft({ ...draft, kcal: draft.kcal + 10 })}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
+                style={{ background: COLORS.surfaceMuted }}
+              >
+                <Plus size={16} style={{ color: COLORS.textSecondary }} />
+              </button>
+            </div>
+
+            <div className="flex gap-2">
+              {(
+                [
+                  { key: "p" as const, label: "PROTEIN", color: MACRO_COLORS.protein },
+                  { key: "c" as const, label: "CARBS", color: MACRO_COLORS.carbs },
+                  { key: "f" as const, label: "FAT", color: MACRO_COLORS.fat },
+                ]
+              ).map((macro) => (
+                <div
+                  key={macro.key}
+                  className="flex flex-1 flex-col items-center gap-1.5 rounded-2xl py-3"
+                  style={{ background: COLORS.surface, border: `1px solid ${COLORS.borderSoft}` }}
+                >
+                  <span className="text-[10px] font-bold tracking-[0.8px]" style={{ color: macro.color }}>
+                    {macro.label}
+                  </span>
+                  <div className="flex items-baseline gap-0.5">
+                    <input
+                      inputMode="numeric"
+                      value={draft[macro.key] ? String(draft[macro.key]) : ""}
+                      onChange={(e) =>
+                        setDraft({ ...draft, [macro.key]: toNum(e.target.value.replace(/\D/g, "")) })
+                      }
+                      placeholder="0"
+                      className="w-8 bg-transparent text-right text-[17px] font-bold outline-none"
+                      style={{ color: COLORS.textPrimary }}
+                    />
+                    <span className="text-[13px] font-bold" style={{ color: COLORS.textPrimary }}>
+                      g
+                    </span>
+                  </div>
+                  <div className="flex gap-1.5">
+                    <button
+                      type="button"
+                      aria-label={`Decrease ${macro.label.toLowerCase()}`}
+                      onClick={() =>
+                        setDraft({ ...draft, [macro.key]: Math.max(0, draft[macro.key] - 1) })
+                      }
+                      className="flex h-6 w-6 items-center justify-center rounded-md"
+                      style={{ background: COLORS.surfaceMuted }}
+                    >
+                      <Minus size={12} style={{ color: COLORS.textSecondary }} />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Increase ${macro.label.toLowerCase()}`}
+                      onClick={() => setDraft({ ...draft, [macro.key]: draft[macro.key] + 1 })}
+                      className="flex h-6 w-6 items-center justify-center rounded-md"
+                      style={{ background: COLORS.surfaceMuted }}
+                    >
+                      <Plus size={12} style={{ color: COLORS.textSecondary }} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              disabled={draft.kcal <= 0 && draft.p <= 0 && draft.c <= 0 && draft.f <= 0}
+              onClick={() => onLog(draft)}
+              className="rounded-xl py-3 text-[14px] font-bold disabled:opacity-40"
+              style={{ background: COLORS.primary, color: "#1A0A02" }}
+            >
+              {addLabel}
+            </button>
+            <button
+              type="button"
+              onClick={() => onMode("menu")}
+              className="py-1 text-center text-[12.5px] font-semibold"
+              style={{ color: COLORS.textMuted }}
+            >
+              Start over
+            </button>
+          </>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -815,7 +1593,7 @@ function MealSlot({
               <Check size={12} strokeWidth={3} /> Logged
             </>
           ) : (
-            "Log it"
+            "Tap to log"
           )}
         </button>
       </div>
@@ -955,120 +1733,6 @@ function MealSlot({
           </button>
         </div>
       ) : null}
-    </div>
-  );
-}
-
-function CustomFoodForm({
-  onAdd,
-  slot,
-  label,
-}: {
-  onAdd: (food: CustomFood) => void;
-  /** Set in standard nutrition so the entry files under that meal. */
-  slot?: MealSlotKey;
-  label?: string;
-}) {
-  const [open, setOpen] = useState(false);
-  const [nm, setNm] = useState("");
-  const [kcal, setKcal] = useState("");
-  const [p, setP] = useState("");
-
-  const ready = nm.trim().length > 0 && kcal.trim().length > 0;
-
-  const add = () => {
-    if (!ready) return;
-    onAdd({
-      nm: nm.trim(),
-      kcal: parseInt(kcal, 10) || 0,
-      p: parseInt(p, 10) || 0,
-      c: 0,
-      f: 0,
-      ...(slot ? { slot } : {}),
-    });
-    setNm("");
-    setKcal("");
-    setP("");
-    setOpen(false);
-  };
-
-  if (!open) {
-    return (
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="flex items-center justify-center gap-2 rounded-2xl py-3 text-[13px] font-bold"
-        style={{ background: COLORS.surface, border: `1px dashed ${COLORS.border}`, color: COLORS.textSecondary }}
-      >
-        <Plus size={15} /> {label ?? "Ate something else? Add your own food"}
-      </button>
-    );
-  }
-
-  return (
-    <div
-      className="flex flex-col gap-2 rounded-2xl p-3.5"
-      style={{ background: COLORS.surface, border: `1px solid ${COLORS.borderSoft}` }}
-    >
-      <span className="text-[13px] font-bold" style={{ color: COLORS.textPrimary }}>
-        Add your own food
-      </span>
-      <input
-        value={nm}
-        onChange={(e) => setNm(e.target.value)}
-        placeholder="Chipotle bowl"
-        className="w-full rounded-xl px-3 py-2.5 text-[13px] font-medium outline-none"
-        style={{
-          background: COLORS.surfaceMuted,
-          color: COLORS.textPrimary,
-          border: `1px solid ${COLORS.borderSoft}`,
-        }}
-      />
-      <div className="flex gap-2">
-        <input
-          inputMode="numeric"
-          value={kcal}
-          onChange={(e) => setKcal(e.target.value.replace(/\D/g, ""))}
-          placeholder="Calories"
-          className="min-w-0 flex-1 rounded-xl px-3 py-2.5 text-[13px] font-bold outline-none"
-          style={{
-            background: COLORS.surfaceMuted,
-            color: COLORS.textPrimary,
-            border: `1px solid ${COLORS.borderSoft}`,
-          }}
-        />
-        <input
-          inputMode="numeric"
-          value={p}
-          onChange={(e) => setP(e.target.value.replace(/\D/g, ""))}
-          placeholder="Protein g (optional)"
-          className="min-w-0 flex-1 rounded-xl px-3 py-2.5 text-[13px] font-bold outline-none"
-          style={{
-            background: COLORS.surfaceMuted,
-            color: COLORS.textPrimary,
-            border: `1px solid ${COLORS.borderSoft}`,
-          }}
-        />
-      </div>
-      <div className="flex gap-2">
-        <button
-          type="button"
-          onClick={() => setOpen(false)}
-          className="flex-1 rounded-xl py-2.5 text-[13px] font-bold"
-          style={{ background: COLORS.surfaceMuted, color: COLORS.textMuted }}
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          disabled={!ready}
-          onClick={add}
-          className="flex-1 rounded-xl py-2.5 text-[13px] font-bold disabled:opacity-40"
-          style={{ background: COLORS.primary, color: "#1A0A02" }}
-        >
-          Log food
-        </button>
-      </div>
     </div>
   );
 }
