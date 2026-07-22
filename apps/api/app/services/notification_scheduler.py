@@ -256,7 +256,7 @@ def _vc_outreach_autopilot_tick() -> None:
 
 
 def _coaching_escrow_release_tick() -> None:
-    """Transfer coach earnings whose 5-day escrow window has passed."""
+    """Transfer coach earnings whose escrow window (default 7 days) has passed."""
     try:
         from app.services import coaching_payouts
 

@@ -66,6 +66,8 @@ const COACHING_API_ERROR_MESSAGES: Record<string, string> = {
   unauthorized: "That access code isn't right.",
   upstream_timeout:
     "This is taking longer than usual. Give it another try — large lead lists and charges can take up to a minute.",
+  earnings_temporarily_unavailable:
+    "Payout balances are temporarily unavailable. Try again in a moment.",
 };
 
 /** Turn FastAPI `detail` codes into copy buyers can act on. */

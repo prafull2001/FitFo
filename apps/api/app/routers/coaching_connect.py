@@ -1,7 +1,7 @@
 """Coach-facing Stripe Express payouts: onboarding, earnings, splits.
 
 Coaches connect an Express account (US-only for v1) so the escrow worker can
-Transfer their share of each payment 5 days after it clears. Buyers never touch
+Transfer their share of each payment 7 days after it clears. Buyers never touch
 Connect — checkout stays on FitFo's platform account.
 """
 
@@ -39,22 +39,36 @@ class SplitProposalBody(BaseModel):
 
 
 def _coach_full_row(coach_id: str) -> Dict[str, Any]:
-    rows = (
-        get_coaching_supabase()
-        .table("coaching_coaches")
-        .select(
-            "id, handle, email, stripe_account_id, stripe_account_status, "
-            "stripe_charges_enabled, stripe_payouts_enabled, payouts_frozen"
-        )
-        .eq("id", coach_id)
-        .limit(1)
-        .execute()
-        .data
-        or []
+    """Load Connect status columns; tolerate missing migration-172 fields."""
+    select_full = (
+        "id, handle, email, stripe_account_id, stripe_account_status, "
+        "stripe_charges_enabled, stripe_payouts_enabled, payouts_frozen"
     )
-    if not rows:
-        raise HTTPException(status_code=404, detail="coach_not_found")
-    return rows[0]
+    select_legacy = (
+        "id, handle, email, stripe_account_id, stripe_account_status, "
+        "stripe_charges_enabled, stripe_payouts_enabled"
+    )
+    for columns in (select_full, select_legacy):
+        try:
+            rows = (
+                get_coaching_supabase()
+                .table("coaching_coaches")
+                .select(columns)
+                .eq("id", coach_id)
+                .limit(1)
+                .execute()
+                .data
+                or []
+            )
+        except Exception as exc:  # noqa: BLE001
+            _LOG.info("coach connect select failed (%s): %s", columns, exc)
+            continue
+        if not rows:
+            raise HTTPException(status_code=404, detail="coach_not_found")
+        row = rows[0]
+        row.setdefault("payouts_frozen", False)
+        return row
+    raise HTTPException(status_code=503, detail="billing_unavailable")
 
 
 def _connect_status_payload(coach: Dict[str, Any], *, live: bool) -> Dict[str, Any]:
@@ -146,6 +160,12 @@ def my_earnings(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any
         return coaching_payouts.coach_earnings_summary(str(coach["id"]))
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001 - never blank the payouts tab
+        _LOG.exception("earnings summary failed coach=%s", coach.get("id"))
+        raise HTTPException(
+            status_code=503,
+            detail="earnings_temporarily_unavailable",
+        ) from exc
 
 
 @router.post("/me/payouts/request")
@@ -168,6 +188,9 @@ def my_partnership(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, 
         return coaching_payouts.partnership_view(str(coach["id"]))
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001 - solo coaches / missing tables
+        _LOG.info("partnership view failed coach=%s: %s", coach.get("id"), exc)
+        return {"partnership": None, "proposal": None}
 
 
 @router.post("/me/partnership/proposals")

@@ -3477,7 +3477,7 @@ def get_profile_by_google_user_id(google_user_id: str) -> Optional[Dict[str, Any
 def get_profile_by_email(email: str) -> Optional[Dict[str, Any]]:
     """Look up a profile by email — used to link a Google sign-in to an
     existing phone/Apple account that shares the same verified address."""
-    clean = (email or "").strip()
+    clean = (email or "").strip().lower()
     if not clean:
         return None
     supa = get_supabase()
@@ -3501,7 +3501,7 @@ def create_profile_with_google(
 ) -> Dict[str, Any]:
     supa = get_supabase()
     clean_name = (full_name or "").strip() or "Fitfo User"
-    clean_email = (email or "").strip() or None
+    clean_email = (email or "").strip().lower() or None
     payload: Dict[str, Any] = {
         "full_name": clean_name,
         "google_user_id": google_user_id.strip(),

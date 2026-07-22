@@ -148,7 +148,7 @@ export function CoachingEscrowSection() {
             Escrow &amp; Stripe Express payouts
           </h2>
           <p className="mt-0.5 text-[12px] text-text-muted">
-            New payments hold the coach pool for 5 days, then auto-transfer.
+            New payments hold the coach pool for 7 days, then auto-transfer.
             Pre-escrow = money FitFo holds until you approve it (legacy ledger +
             payments before the coach connected banking).
           </p>

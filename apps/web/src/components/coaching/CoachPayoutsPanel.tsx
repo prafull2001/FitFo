@@ -72,14 +72,48 @@ export function CoachPayoutsPanel() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [e, c, p] = await Promise.all([
+      // Load independently so one failing endpoint doesn't blank the whole tab.
+      const [eRes, cRes, pRes] = await Promise.allSettled([
         fetchMyEarnings(),
         fetchConnectStatus(),
         fetchMyPartnership(),
       ]);
-      setEarnings(e);
-      setConnect(c);
-      setPartnership(p);
+      const failures: string[] = [];
+      if (eRes.status === "fulfilled") {
+        setEarnings(eRes.value);
+      } else {
+        failures.push(
+          eRes.reason instanceof Error ? eRes.reason.message : "Could not load earnings.",
+        );
+      }
+      if (cRes.status === "fulfilled") {
+        setConnect(cRes.value);
+      } else {
+        failures.push(
+          cRes.reason instanceof Error
+            ? cRes.reason.message
+            : "Could not load payout account status.",
+        );
+      }
+      if (pRes.status === "fulfilled") {
+        setPartnership(pRes.value);
+      }
+      // Partnership is optional (solo coaches); don't surface its errors alone.
+      if (failures.length > 0) {
+        const first = failures[0] || "Could not load payouts.";
+        if (
+          (eRes.status === "rejected" &&
+            eRes.reason instanceof CoachingApiError &&
+            eRes.reason.status === 401) ||
+          (cRes.status === "rejected" &&
+            cRes.reason instanceof CoachingApiError &&
+            cRes.reason.status === 401)
+        ) {
+          setError("signin");
+        } else {
+          setError(first);
+        }
+      }
     } catch (err) {
       if (err instanceof CoachingApiError && err.status === 401) {
         setError("signin");
@@ -216,7 +250,7 @@ export function CoachPayoutsPanel() {
         <h1 className="text-xl font-bold text-text-primary">Payouts</h1>
         <p className="mt-1 text-sm text-text-muted">
           You keep {100 - Number(feePct)}% of every sale (FitFo fee: {feePct}%).
-          Earnings are held for {earnings?.escrow_days ?? 5} days after each
+          Earnings are held for {earnings?.escrow_days ?? 7} days after each
           payment, then deposited automatically to your Stripe account.
         </p>
       </div>

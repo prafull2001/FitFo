@@ -829,7 +829,7 @@ export function ProfilePanel({
             <div className="space-y-3">
               <p className="text-[12.5px] leading-snug" style={{ color: DASHBOARD.textMuted }}>
                 Connect your Stripe account to receive automatic deposits. Your
-                share of each sale is held for 5 days (refund window), then
+                share of each sale is held for 7 days (refund window), then
                 transferred to your bank. See the Payouts tab for balances.
               </p>
               {billing?.ready ? (
@@ -838,7 +838,7 @@ export function ProfilePanel({
                     Stripe connected
                   </p>
                   <p className="mt-1">
-                    Deposits are active — each payment lands in your account 5
+                    Deposits are active — each payment lands in your account 7
                     days after the customer is charged.{" "}
                     <a
                       href="/coaching/dashboard?view=payouts"

@@ -3805,6 +3805,17 @@ export async function cancelCoachingSubscription(
   });
 }
 
+/** Active coaching subscriptions the caller can cancel / manage. */
+export async function listCoachingSubscriptions(
+  accessToken: string,
+): Promise<CoachingSubscriptionState[]> {
+  const response = await request<{ subscriptions: CoachingSubscriptionState[] }>(
+    "/coaching/client/subscriptions",
+    { method: "GET", accessToken },
+  );
+  return response.subscriptions ?? [];
+}
+
 /** Undo a pending cancellation so the subscription keeps renewing. */
 export async function reactivateCoachingSubscription(
   accessToken: string,

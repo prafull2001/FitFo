@@ -201,6 +201,43 @@ def cancel_subscription(
         immediate,
     )
 
+    # Notify support so the team sees the reason without manual Stripe work.
+    try:
+        from app.services.email_send import send_email
+
+        coach_name = _coach_label(ent.get("coach_id")) or "Unknown coach"
+        offer_name = _offer_label(ent.get("offer_id")) or "Unknown plan"
+        profile_email = (ent.get("email") or "").strip() or "unknown"
+        reason_text = (reason or "").strip() or "(no reason given)"
+        send_email(
+            to="support@fitfo.app",
+            subject=f"Coaching cancel: {coach_name} — {profile_email}",
+            html=(
+                f"<p>A client cancelled their coaching subscription "
+                f"(cancel at period end).</p>"
+                f"<ul>"
+                f"<li><strong>Client email:</strong> {profile_email}</li>"
+                f"<li><strong>Profile id:</strong> {profile_id}</li>"
+                f"<li><strong>Coach:</strong> {coach_name}</li>"
+                f"<li><strong>Plan:</strong> {offer_name}</li>"
+                f"<li><strong>Entitlement:</strong> {ent['id']}</li>"
+                f"<li><strong>Stripe sub:</strong> {sub_id}</li>"
+                f"<li><strong>Period end:</strong> "
+                f"{ent.get('current_period_end') or 'n/a'}</li>"
+                f"<li><strong>Reason:</strong> {reason_text}</li>"
+                f"</ul>"
+                f"<p>Stripe already has cancel_at_period_end set — no manual "
+                f"action required unless you want to follow up.</p>"
+            ),
+            reply_to=profile_email if profile_email != "unknown" else None,
+        )
+    except Exception:  # noqa: BLE001 - cancel already succeeded in Stripe
+        _LOG.warning(
+            "coaching cancel support email failed entitlement=%s",
+            ent["id"],
+            exc_info=True,
+        )
+
     merged = {**ent, **patch}
     return _public_state(merged, with_labels=True)
 

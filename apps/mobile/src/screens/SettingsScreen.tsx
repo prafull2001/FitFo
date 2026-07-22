@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, type ReactNode } from "react";
+import { useState, useEffect, useRef, useCallback, type ReactNode } from "react";
 import {
   ActivityIndicator,
   Linking,
@@ -18,12 +18,18 @@ import { CalendarSettingsScreen } from "./CalendarSettingsScreen";
 import { IntegrationsScreen } from "./IntegrationsScreen";
 import { useEntitlements } from "../context/EntitlementsContext";
 import { ensureCalendarSyncReady } from "../lib/calendarSyncService";
+import { CancelCoachingSubscriptionModal } from "../components/CancelCoachingSubscriptionModal";
 import { DeleteAccountConfirmModal } from "../components/DeleteAccountConfirmModal";
 import { ManageProCreatorCodeModal } from "../components/ManageProCreatorCodeModal";
 import { SignInMethodsModal } from "../components/SignInMethodsModal";
 import { UsernameEditModal } from "../components/profile/UsernameEditModal";
 import { WorkoutImportModal } from "../components/WorkoutImportModal";
 
+import {
+  cancelCoachingSubscription,
+  listCoachingSubscriptions,
+  type CoachingSubscriptionState,
+} from "../lib/api";
 import { openFeatureSuggestion } from "../lib/featureSuggestion";
 import { openHelpEmail } from "../lib/helpEmail";
 import {
@@ -268,12 +274,40 @@ export function SettingsScreen({
   const [isCalendarSettingsOpen, setIsCalendarSettingsOpen] = useState(false);
   const [isIntegrationsOpen, setIsIntegrationsOpen] = useState(false);
   const [isRedeemProOpen, setIsRedeemProOpen] = useState(false);
+  const [isCancelCoachingOpen, setIsCancelCoachingOpen] = useState(false);
+  const [coachingSubs, setCoachingSubs] = useState<CoachingSubscriptionState[]>(
+    [],
+  );
+  const [isCancellingCoaching, setIsCancellingCoaching] = useState(false);
+  const [coachingCancelNotice, setCoachingCancelNotice] = useState<string | null>(
+    null,
+  );
   const [recoveryTipsNotificationsEnabled, setRecoveryTipsNotificationsEnabledState] =
     useState(true);
   const [languageChangeError, setLanguageChangeError] = useState<string | null>(
     null,
   );
   const calendarEnsureRanRef = useRef(false);
+
+  const refreshCoachingSubs = useCallback(async () => {
+    if (!accessToken) {
+      setCoachingSubs([]);
+      return;
+    }
+    try {
+      const rows = await listCoachingSubscriptions(accessToken);
+      setCoachingSubs(
+        rows.filter((row) => row.accessActive && !row.cancelAtPeriodEnd),
+      );
+    } catch {
+      // Keep the row hidden if we can't load — Pro cancel still works.
+      setCoachingSubs([]);
+    }
+  }, [accessToken]);
+
+  useEffect(() => {
+    void refreshCoachingSubs();
+  }, [refreshCoachingSubs]);
 
   useEffect(() => {
     let isMounted = true;
@@ -547,7 +581,7 @@ export function SettingsScreen({
 
           {accessToken ? (
             <SettingsRow
-              divider={Boolean(onManageSubscription)}
+              divider={Boolean(onManageSubscription) || coachingSubs.length > 0}
               icon="ticket-outline"
               onPress={() => setIsRedeemProOpen(true)}
               themeMode={themeMode}
@@ -558,13 +592,34 @@ export function SettingsScreen({
 
           {onManageSubscription ? (
             <SettingsRow
-              divider={false}
+              divider={coachingSubs.length > 0}
               icon="card-outline"
               onPress={() => {
                 void onManageSubscription();
               }}
               themeMode={themeMode}
               title="Manage Fitfo Pro"
+            />
+          ) : null}
+
+          {coachingSubs.length > 0 ? (
+            <SettingsRow
+              divider={false}
+              icon="people-outline"
+              onPress={() => {
+                setCoachingCancelNotice(null);
+                setIsCancelCoachingOpen(true);
+              }}
+              themeMode={themeMode}
+              title="Cancel coaching subscription"
+              value={
+                coachingCancelNotice ||
+                coachingSubs
+                  .map((s) => s.coachName || s.offerName)
+                  .filter(Boolean)
+                  .join(", ") ||
+                "Ends after this billing period"
+              }
             />
           ) : null}
         </SettingsSection>
@@ -707,6 +762,42 @@ export function SettingsScreen({
             }
           });
         }}
+      />
+
+      <CancelCoachingSubscriptionModal
+        isSubmitting={isCancellingCoaching}
+        onClose={() => {
+          if (!isCancellingCoaching) {
+            setIsCancelCoachingOpen(false);
+          }
+        }}
+        onSubmit={({ entitlementId, reason }) => {
+          if (!accessToken) return;
+          setIsCancellingCoaching(true);
+          void cancelCoachingSubscription(accessToken, {
+            entitlementId,
+            reason,
+          })
+            .then(() => {
+              setIsCancelCoachingOpen(false);
+              setCoachingCancelNotice("Cancels at period end");
+              posthog.capture("coaching_subscription_cancel_requested", {
+                entitlement_id: entitlementId,
+              });
+              return refreshCoachingSubs();
+            })
+            .catch(() => {
+              setCoachingCancelNotice(
+                "Couldn't cancel — try again or email support@fitfo.app",
+              );
+            })
+            .finally(() => {
+              setIsCancellingCoaching(false);
+            });
+        }}
+        subscriptions={coachingSubs}
+        themeMode={themeMode}
+        visible={isCancelCoachingOpen}
       />
 
       {onUpdateUsername ? (

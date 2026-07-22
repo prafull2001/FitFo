@@ -219,16 +219,17 @@ export function SignInMethodsModal({
   }, [accessToken, handleMergeSuccess, pendingMerge]);
 
   const handleLinkGoogle = useCallback(async () => {
-    setBusy("google");
     setFlowError(null);
     setNotice(null);
     setPendingMerge(null);
     let credential: Awaited<ReturnType<typeof signInWithGoogle>> = null;
     try {
+      // Open Google first; only show busy while we hit our API.
       credential = await signInWithGoogle();
       if (!credential) {
         return;
       }
+      setBusy("google");
       const response = await linkGoogleAccount(accessToken, credential.idToken);
       setNotice(response.message);
       onProfileUpdated?.(response.profile);
@@ -238,7 +239,7 @@ export function SignInMethodsModal({
         setPendingMerge({ method: "google", idToken: credential.idToken });
         setFlowError(error.message);
       } else {
-        setFlowError(errorMessage(error, GOOGLE_SIGN_IN_UNAVAILABLE_MESSAGE));
+        setFlowError(GOOGLE_SIGN_IN_UNAVAILABLE_MESSAGE);
       }
     } finally {
       setBusy(null);

@@ -1005,7 +1005,11 @@ def google_sign_in(body: GoogleSignInRequest) -> GoogleSignInResponse:
         )
 
     raw_email = payload.get("email")
-    email = raw_email.strip() if isinstance(raw_email, str) and raw_email.strip() else None
+    email = (
+        raw_email.strip().lower()
+        if isinstance(raw_email, str) and raw_email.strip()
+        else None
+    )
     # Google sends email_verified as a bool, occasionally as the string "true".
     email_verified = payload.get("email_verified") in (True, "true")
     raw_name = payload.get("name")
@@ -1022,20 +1026,53 @@ def google_sign_in(body: GoogleSignInRequest) -> GoogleSignInResponse:
             if email and email_verified:
                 existing = supabase_db.get_profile_by_email(email)
                 if existing is not None:
-                    linked = supabase_db.attach_google_user_id(
-                        str(existing["id"]), google_user_id=google_user_id
-                    )
+                    existing_google = str(existing.get("google_user_id") or "").strip()
+                    if existing_google and existing_google != google_user_id:
+                        raise HTTPException(
+                            status_code=409,
+                            detail=(
+                                "That email is already linked to a different Google "
+                                "account. Try another sign-in method."
+                            ),
+                        )
+                    if existing_google == google_user_id:
+                        linked = existing
+                    else:
+                        linked = supabase_db.attach_google_user_id(
+                            str(existing["id"]), google_user_id=google_user_id
+                        )
+                        # Rare race: update returned nothing — re-read.
+                        if linked is None:
+                            linked = (
+                                supabase_db.get_profile_by_google_user_id(google_user_id)
+                                or supabase_db.get_profile_by_email(email)
+                            )
             if linked is not None:
                 profile = linked
                 message = "Welcome back."
             else:
-                profile = supabase_db.create_profile_with_google(
-                    google_user_id=google_user_id,
-                    full_name=full_name,
-                    email=email if email_verified else None,
-                )
-                message = "Account created."
-                _maybe_send_signup_confirmation_email(profile)
+                try:
+                    profile = supabase_db.create_profile_with_google(
+                        google_user_id=google_user_id,
+                        full_name=full_name,
+                        email=email if email_verified else None,
+                    )
+                except Exception as create_exc:
+                    # Email unique race: another request linked/created first.
+                    recovered = supabase_db.get_profile_by_google_user_id(google_user_id)
+                    if recovered is None and email and email_verified:
+                        existing = supabase_db.get_profile_by_email(email)
+                        if existing is not None and not existing.get("google_user_id"):
+                            recovered = supabase_db.attach_google_user_id(
+                                str(existing["id"]), google_user_id=google_user_id
+                            )
+                    if recovered is None:
+                        raise create_exc
+                    profile = recovered
+                    message = "Welcome back."
+                else:
+                    message = "Account created."
+                    _maybe_send_signup_confirmation_email(profile)
 
         access_token = jwt_auth.create_access_token(
             subject=str(profile["id"]),
@@ -1057,8 +1094,10 @@ def google_sign_in(body: GoogleSignInRequest) -> GoogleSignInResponse:
     ) as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
+        logger.exception("Google sign-in failed")
         raise HTTPException(
-            status_code=500, detail=f"Failed to sign in with Google: {exc}"
+            status_code=500,
+            detail="Failed to sign in with Google. Please try a different method.",
         ) from exc
 
 

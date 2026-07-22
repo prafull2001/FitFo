@@ -8432,7 +8432,8 @@ export default function App() {
   }, [finalizeAuthSession]);
 
   const handleGoogleSignIn = useCallback(async () => {
-    setAuthSubmittingMode("google");
+    // Don't mark submitting until after the Google UI finishes — presenting a
+    // loading state underneath the auth sheet can cancel / break the flow.
     setAuthError(null);
     setAuthNotice(null);
 
@@ -8443,6 +8444,7 @@ export default function App() {
         return;
       }
 
+      setAuthSubmittingMode("google");
       const response = await googleSignIn({
         id_token: credential.idToken,
       });
@@ -8460,8 +8462,8 @@ export default function App() {
       });
       posthog.capture("google_sign_in_completed", { user_id: profile.id });
     } catch (error) {
-      // Whatever went wrong — native SDK, network, backend — never surface a
-      // raw error (or worse, crash): one friendly retry message, always.
+      // Whatever went wrong — browser OAuth, native SDK, network, backend —
+      // never surface a raw error (or crash): one friendly retry message.
       if (isAuthInfrastructureError(error)) {
         setAuthError(null);
         setIsServerUnavailableModalVisible(true);

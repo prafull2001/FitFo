@@ -9,7 +9,7 @@ Money model (separate charges & transfers — never destination charges):
      time (solo = 100%, registered duo = the partnership split, default 50/50).
      Jacob & Nuno are a seeded partnership, so anything sold under either of
      them lands in the shared pool and splits between the two.
-  4. After the 5-day refund window, release_due_escrow() creates a Stripe
+     4. After the 7-day refund window, release_due_escrow() creates a Stripe
      Transfer per allocation to the coach's Express account.
   5. A refund inside the window cancels the held allocations — no transfer ever
      happens, so there is nothing to claw back from coach accounts.
@@ -60,12 +60,12 @@ def _now_iso() -> str:
 
 
 def escrow_days() -> int:
-    """Refund window before coach money is transferable (default 5 days)."""
+    """Refund window before coach money is transferable (default 7 days)."""
     raw = (os.getenv("COACHING_ESCROW_DAYS") or "").strip()
     try:
-        return max(0, int(raw)) if raw else 5
+        return max(0, int(raw)) if raw else 7
     except ValueError:
-        return 5
+        return 7
 
 
 def _parse_ts(value: Any) -> Optional[datetime]:
@@ -508,16 +508,38 @@ def release_due_escrow(limit: int = 100) -> Dict[str, int]:
 
 
 def _coach_row(supa: Any, coach_id: str) -> Dict[str, Any]:
-    rows = (
-        supa.table("coaching_coaches")
-        .select(_COACH_PAYOUT_COLUMNS)
-        .eq("id", coach_id)
-        .limit(1)
-        .execute()
-        .data
-        or []
-    )
-    return rows[0] if rows else {}
+    """Load coach payout columns; fall back if migration 172 cols are missing."""
+    try:
+        rows = (
+            supa.table("coaching_coaches")
+            .select(_COACH_PAYOUT_COLUMNS)
+            .eq("id", coach_id)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        return rows[0] if rows else {}
+    except Exception:  # noqa: BLE001 - payouts_frozen etc. may not exist yet
+        try:
+            rows = (
+                supa.table("coaching_coaches")
+                .select(
+                    "id, handle, name, brand_name, email, stripe_account_id, "
+                    "stripe_account_status, stripe_charges_enabled, "
+                    "stripe_payouts_enabled, platform_fee_bps"
+                )
+                .eq("id", coach_id)
+                .limit(1)
+                .execute()
+                .data
+                or []
+            )
+            row = rows[0] if rows else {}
+            row.setdefault("payouts_frozen", False)
+            return row
+        except Exception:  # noqa: BLE001
+            return {"id": coach_id, "payouts_frozen": False, "platform_fee_bps": 3000}
 
 
 def _legacy_unpaid_cents(supa: Any, coach_id: str) -> int:

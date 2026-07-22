@@ -33,6 +33,18 @@ export default {
         CFBundleName: STORE_DISPLAY_NAME,
         CFBundleShortVersionString: "3.0.12",
         ITSAppUsesNonExemptEncryption: false,
+        // Belt-and-suspenders for Google Sign-In / browser OAuth redirect.
+        // The google-signin config plugin also appends this; keeping it here
+        // prevents other Info.plist plugins from wiping the scheme.
+        CFBundleURLTypes: [
+          {
+            CFBundleURLSchemes: [
+              "fitfo",
+              "com.fitfo.mobile",
+              "com.googleusercontent.apps.142191410615-ov4mnbuknref5ekh2pibt68810ahtl3u",
+            ],
+          },
+        ],
         NSCameraUsageDescription:
           "Fitfo uses the camera for food barcode scanning, profile photos, and coach livestreaming.",
         NSMicrophoneUsageDescription:
@@ -218,14 +230,6 @@ export default {
       "./plugins/withFitFoLiveActivity.js",
       "./plugins/withFitFoAppleWatch.js",
       "./plugins/withIosFullScreen.js",
-      [
-        "@react-native-google-signin/google-signin",
-        {
-          // Reversed iOS OAuth client ID (from the GoogleService .plist).
-          iosUrlScheme:
-            "com.googleusercontent.apps.142191410615-ov4mnbuknref5ekh2pibt68810ahtl3u",
-        },
-      ],
       "./plugins/withGoogleSignInPodfile.js",
       "./plugins/withAndroidNodeBinaryPath.js",
       "./plugins/withAndroidGradleJvmArgs.js",
@@ -233,6 +237,15 @@ export default {
       "./plugins/withAndroidReleaseSigning.js",
       "./plugins/withAndroidExcludeAgoraScreenSharing.js",
       "./plugins/withAndroidForegroundServiceTrim.js",
+      // Google URL scheme last so earlier Info.plist plugins can't wipe it
+      // (known issue with live-activity / share-extension ordering).
+      [
+        "@react-native-google-signin/google-signin",
+        {
+          iosUrlScheme:
+            "com.googleusercontent.apps.142191410615-ov4mnbuknref5ekh2pibt68810ahtl3u",
+        },
+      ],
     ],
     extra: {
       apiUrl: process.env.EXPO_PUBLIC_API_URL?.trim() || "https://api.fitfo.app",

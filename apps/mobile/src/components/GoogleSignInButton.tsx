@@ -13,8 +13,8 @@ interface GoogleSignInButtonProps {
 
 /**
  * "Continue with Google" button, styled to sit alongside the Apple button.
- * Renders nothing until {@link GOOGLE_SIGN_IN_ENABLED} is flipped on (backend
- * `/auth/google` live + a native build with the google-signin module linked).
+ * Hidden when Google sign-in isn't available in this build (Expo Go, web, or
+ * Android without the native module).
  */
 export function GoogleSignInButton({
   onPress,

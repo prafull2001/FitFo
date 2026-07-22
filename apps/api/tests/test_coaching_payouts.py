@@ -31,19 +31,20 @@ def test_split_amounts_60_40() -> None:
     assert out == [("a", 6000, 4200), ("b", 4000, 2800)]
 
 
-def test_release_at_is_paid_at_plus_escrow_days() -> None:
+def test_release_at_is_paid_at_plus_escrow_days(monkeypatch) -> None:
+    monkeypatch.delenv("COACHING_ESCROW_DAYS", raising=False)
     paid_at = "2026-07-18T12:00:00+00:00"
     release = datetime.fromisoformat(coaching_payouts.release_at_for(paid_at))
-    assert release == datetime(2026, 7, 23, 12, 0, tzinfo=timezone.utc)
+    assert release == datetime(2026, 7, 25, 12, 0, tzinfo=timezone.utc)
 
 
 def test_escrow_days_default_and_override(monkeypatch) -> None:
     monkeypatch.delenv("COACHING_ESCROW_DAYS", raising=False)
-    assert coaching_payouts.escrow_days() == 5
-    monkeypatch.setenv("COACHING_ESCROW_DAYS", "7")
     assert coaching_payouts.escrow_days() == 7
-    monkeypatch.setenv("COACHING_ESCROW_DAYS", "junk")
+    monkeypatch.setenv("COACHING_ESCROW_DAYS", "5")
     assert coaching_payouts.escrow_days() == 5
+    monkeypatch.setenv("COACHING_ESCROW_DAYS", "junk")
+    assert coaching_payouts.escrow_days() == 7
 
 
 def test_split_for_coach_solo_when_no_partnership() -> None:

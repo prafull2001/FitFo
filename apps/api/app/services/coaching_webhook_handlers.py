@@ -206,7 +206,7 @@ def _record_transaction(
 ) -> None:
     """Append a payout-ledger row with a frozen snapshot of the fee math.
 
-    Every new payment enters the 5-day escrow: the row is stamped
+    Every new payment enters the 7-day escrow: the row is stamped
     escrow_status='held' with a release date, and per-coach allocation rows
     (solo, or the duo partnership split) are written alongside it. The
     transfer worker pays coaches out of those allocations.
