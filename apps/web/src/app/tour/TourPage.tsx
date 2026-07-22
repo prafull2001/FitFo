@@ -115,7 +115,7 @@ const PRICING_INCLUDES = [
   `Your programming written for you privately by ${COACHES}`,
   "Your nutrition written for you, and rewritten as your results move",
   "Dedicated time on your file every week",
-  "The lectures and the coaching calls",
+  "The coaching calls",
 ] as const;
 
 /** The App. Specific and numerous on purpose: this is a full product. */
@@ -145,9 +145,9 @@ const COMPARISON = [
     coaching: "Dedicated time on your file every week",
   },
   {
-    row: "Calls and lectures",
+    row: "Calls",
     app: "Not included",
-    coaching: "The recorded lectures, and the live coaching calls",
+    coaching: "The live coaching calls",
   },
 ] as const;
 
