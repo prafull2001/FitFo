@@ -27,6 +27,9 @@ import { COLORS } from "./demoTheme";
  * flag rather than deleted; flip it to true when the prizes land.
  */
 const CHALLENGES_ENABLED = false;
+/* Parked with the challenges: the chats carry the tab as plain conversation
+   for now. Code stays so it can come back with real content. */
+const VIDEO_BOARD_ENABLED = false;
 
 export function CommunityScreen() {
   const [channel, setChannel] = useState<DemoChannelKey>("wins");
@@ -276,7 +279,7 @@ export function CommunityScreen() {
       </div>
       ) : null}
 
-      <VideoRequestBoard />
+      {VIDEO_BOARD_ENABLED ? <VideoRequestBoard /> : null}
     </div>
   );
 }

@@ -546,7 +546,6 @@ export function DemoApp() {
       <Scroll>
         <CheckinScreen
           weeklyDueLabel={weeklyDueLabel}
-          goal={config.goal}
           submitted={checkinDone}
           onSubmit={(input) => {
             setCheckinDone(true);
