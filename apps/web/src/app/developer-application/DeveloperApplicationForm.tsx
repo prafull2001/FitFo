@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -141,6 +142,7 @@ function deadlineLabel(): string {
 }
 
 export function DeveloperApplicationForm() {
+  const [started, setStarted] = useState(false);
   const [fields, setFields] = useState<Fields>(INITIAL_FIELDS);
   const [resume, setResume] = useState<File | null>(null);
   const [videoFile, setVideoFile] = useState<File | null>(null);
@@ -265,7 +267,7 @@ export function DeveloperApplicationForm() {
         setError(
           exception instanceof Error
             ? exception.message
-            : "The video upload failed. Your progress is saved — retry it.",
+            : "The video upload failed. Your progress is saved. Retry it.",
         );
       } finally {
         setSubmitting(false);
@@ -329,6 +331,17 @@ export function DeveloperApplicationForm() {
   };
 
   if (done) return <SuccessState email={fields.email} />;
+  if (!started) {
+    return (
+      <OverviewScreen
+        closed={closed}
+        onBegin={() => {
+          setStarted(true);
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }}
+      />
+    );
+  }
 
   return (
     <main className="relative min-h-dvh overflow-hidden bg-[#070707] text-white">
@@ -340,12 +353,23 @@ export function DeveloperApplicationForm() {
         </Link>
         <div className="flex items-center gap-2 rounded-full border border-white/[0.09] bg-black/40 px-3 py-2 text-[11px] font-bold uppercase tracking-[0.16em] text-white/55 backdrop-blur-xl">
           <span className="h-1.5 w-1.5 rounded-full bg-[#ff5a14] shadow-[0_0_12px_#ff5a14]" />
-          Developer intake
+          Application 02 / 02
         </div>
       </header>
 
       <div className="relative z-10 mx-auto grid w-full max-w-[1240px] gap-12 px-5 pb-24 pt-8 sm:px-8 lg:grid-cols-[0.82fr_1.18fr] lg:gap-16 lg:px-10 lg:pt-16">
         <aside className="lg:sticky lg:top-12 lg:self-start">
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() => {
+              setStarted(false);
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }}
+            className="mb-5 inline-flex items-center gap-2 text-xs font-bold text-white/42 transition hover:text-white/75 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <ArrowRight size={14} className="rotate-180" /> Back to role overview
+          </button>
           <div className="inline-flex items-center gap-2 rounded-full border border-[#ff6a2c]/25 bg-[#ff5a14]/10 px-3 py-2 text-xs font-bold text-[#ff9a6e]">
             <Clock3 size={14} />
             Due {deadlineLabel()}
@@ -389,7 +413,7 @@ export function DeveloperApplicationForm() {
                 </h2>
                 <p className="mt-3 max-w-xl text-sm leading-6 text-white/48">
                   Required fields are marked with an asterisk. Profile links are
-                  optional, but heavily recommended — they help us understand your work.
+                  optional, but heavily recommended. They help us understand your work.
                 </p>
               </div>
 
@@ -716,6 +740,234 @@ export function DeveloperApplicationForm() {
   );
 }
 
+const CREATOR_PARTNERS = [
+  {
+    name: "Jacob",
+    handle: "@jacoboestreichercoaching",
+    image: "/assets/team/jacob.jpg",
+  },
+  { name: "Nuno", handle: "@nunoliftz", image: "/assets/team/nuno.png" },
+  { name: "Jesse", handle: "@jesse_wilson7", image: "/assets/team/jesse.jpg" },
+];
+
+const TECH_STACK = [
+  "TypeScript",
+  "React",
+  "Next.js",
+  "React Native",
+  "Expo",
+  "Python",
+  "FastAPI",
+  "Postgres",
+  "Supabase",
+  "OpenAI",
+  "Redis",
+  "Stripe",
+];
+
+function OverviewScreen({
+  closed,
+  onBegin,
+}: {
+  closed: boolean;
+  onBegin: () => void;
+}) {
+  return (
+    <main className="relative min-h-dvh overflow-hidden bg-[#070707] text-white">
+      <Background />
+
+      <header className="relative z-10 mx-auto flex w-full max-w-[1240px] items-center justify-between px-5 py-5 sm:px-8 lg:px-10">
+        <Link href="/" aria-label="FitFo home">
+          <SiteFullLogo className="h-9 w-auto sm:h-10" priority />
+        </Link>
+        <div className="flex items-center gap-2 rounded-full border border-white/[0.09] bg-black/40 px-3 py-2 text-[11px] font-bold uppercase tracking-[0.16em] text-white/55 backdrop-blur-xl">
+          <span className="h-1.5 w-1.5 rounded-full bg-[#ff5a14] shadow-[0_0_12px_#ff5a14]" />
+          Role overview 01 / 02
+        </div>
+      </header>
+
+      <div className="relative z-10 mx-auto w-full max-w-[1240px] px-5 pb-24 pt-8 sm:px-8 lg:px-10 lg:pt-14">
+        <section className="grid items-end gap-10 lg:grid-cols-[1.15fr_0.85fr] lg:gap-16">
+          <div>
+            <div className="inline-flex items-center gap-2 rounded-full border border-[#ff6a2c]/25 bg-[#ff5a14]/10 px-3 py-2 text-xs font-bold text-[#ff9a6e]">
+              <Clock3 size={14} /> Due {deadlineLabel()}
+            </div>
+            <p className="mt-8 text-[11px] font-black uppercase tracking-[0.22em] text-white/35">
+              Join the FitFo engineering team
+            </p>
+            <h1 className="mt-4 max-w-[820px] text-[clamp(3.3rem,7.6vw,7rem)] font-black leading-[0.86] tracking-[-0.07em]">
+              Build the future of <span className="text-[#ff5a14]">coaching.</span>
+            </h1>
+            <p className="mt-7 max-w-2xl text-base leading-7 text-white/58 sm:text-xl sm:leading-8">
+              FitFo gives creators the systems to turn their audience into a scalable
+              coaching business. We are starting in fitness, then taking the model into
+              new creator led verticals.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <GrowthStat value="27K+" label="Users" />
+            <GrowthStat value="$200K+" label="ARR" />
+            <GrowthStat value="8" label="Weeks post launch" />
+            <GrowthStat value="$500K" label="Angel funded" />
+          </div>
+        </section>
+
+        <section className="mt-16 overflow-hidden rounded-[30px] border border-white/[0.09] bg-[#101010]/90 shadow-2xl shadow-black/40 lg:mt-24">
+          <div className="grid lg:grid-cols-[0.95fr_1.05fr]">
+            <div className="border-b border-white/[0.08] p-6 sm:p-9 lg:border-b-0 lg:border-r lg:p-12">
+              <p className="text-[11px] font-black uppercase tracking-[0.2em] text-[#ff7c42]">
+                What we are building
+              </p>
+              <h2 className="mt-4 text-3xl font-black leading-tight tracking-[-0.045em] sm:text-5xl">
+                Agentic systems that let great coaches scale.
+              </h2>
+              <p className="mt-6 text-sm leading-7 text-white/52 sm:text-base">
+                Our goal is to use agentic systems to help creators grow their coaching
+                businesses without losing the personal experience that makes their
+                coaching valuable. Product, automation, communication, programming, and
+                operations should work together as one intelligent system.
+              </p>
+              <p className="mt-4 text-sm leading-7 text-white/52 sm:text-base">
+                Fitness is our starting point. The larger opportunity is a platform that
+                can power expert led businesses across many verticals.
+              </p>
+            </div>
+
+            <div className="p-6 sm:p-9 lg:p-12">
+              <p className="text-[11px] font-black uppercase tracking-[0.2em] text-white/35">
+                Work with top fitness creators
+              </p>
+              <div className="mt-6 grid gap-3 sm:grid-cols-3">
+                {CREATOR_PARTNERS.map((creator) => (
+                  <div
+                    key={creator.name}
+                    className="group relative min-h-64 overflow-hidden rounded-2xl border border-white/[0.09] bg-white/[0.03]"
+                  >
+                    <Image
+                      src={creator.image}
+                      alt={`${creator.name}, FitFo fitness creator`}
+                      fill
+                      loading={creator.name === "Jacob" ? "eager" : "lazy"}
+                      sizes="(max-width: 640px) 100vw, 220px"
+                      className="object-cover object-top transition duration-500 group-hover:scale-[1.03]"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black via-black/10 to-transparent" />
+                    <div className="absolute inset-x-0 bottom-0 p-4">
+                      <p className="text-lg font-black">{creator.name}</p>
+                      <p className="mt-0.5 truncate text-[10px] text-white/48">
+                        {creator.handle}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <p className="mt-5 text-sm font-bold text-white/42">
+                Jacob, Nuno, Jesse, and more creators to come.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <section className="mt-5 grid gap-5 lg:grid-cols-[1.05fr_0.95fr]">
+          <div className="rounded-[28px] border border-white/[0.09] bg-[#101010]/90 p-6 sm:p-9 lg:p-10">
+            <p className="text-[11px] font-black uppercase tracking-[0.2em] text-[#ff7c42]">
+              What we are looking for
+            </p>
+            <h2 className="mt-4 text-3xl font-black tracking-[-0.04em]">
+              Startup energy with real ownership.
+            </h2>
+            <div className="mt-7 grid gap-3 sm:grid-cols-2">
+              {[
+                "Fast moving and startup minded",
+                "Works well with a close team",
+                "Ships, learns, and takes ownership",
+                "Communicates clearly and takes feedback",
+                "Has several focused hours to contribute every day",
+                "Can join calls and move quickly when needed",
+              ].map((trait) => (
+                <div
+                  key={trait}
+                  className="flex items-start gap-3 rounded-xl border border-white/[0.07] bg-white/[0.025] p-4 text-sm leading-5 text-white/62"
+                >
+                  <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#ff5a14]/12 text-[#ff8a57]">
+                    <Check size={12} strokeWidth={3} />
+                  </span>
+                  {trait}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="rounded-[28px] border border-white/[0.09] bg-[#101010]/90 p-6 sm:p-9 lg:p-10">
+            <p className="text-[11px] font-black uppercase tracking-[0.2em] text-[#ff7c42]">
+              Our stack
+            </p>
+            <h2 className="mt-4 text-3xl font-black tracking-[-0.04em]">
+              Modern tools. Production problems.
+            </h2>
+            <p className="mt-4 text-sm leading-6 text-white/48">
+              You do not need to know every tool on day one. You should be able to learn
+              fast, work across the stack, and use AI as a serious engineering tool.
+            </p>
+            <div className="mt-7 flex flex-wrap gap-2">
+              {TECH_STACK.map((technology) => (
+                <span
+                  key={technology}
+                  className="rounded-lg border border-white/[0.09] bg-white/[0.04] px-3 py-2 font-mono text-[11px] font-bold text-white/62"
+                >
+                  {technology}
+                </span>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section className="mt-5 flex flex-col gap-6 rounded-[28px] border border-[#ff6a2c]/25 bg-[#ff5a14]/[0.08] p-6 sm:flex-row sm:items-center sm:justify-between sm:p-9 lg:p-10">
+          <div>
+            <p className="text-[11px] font-black uppercase tracking-[0.2em] text-[#ff9a6e]">
+              Developer application
+            </p>
+            <h2 className="mt-2 text-2xl font-black tracking-[-0.035em] sm:text-3xl">
+              Ready to build with us?
+            </h2>
+            <p className="mt-2 text-sm text-white/48">
+              Resume and a one minute introduction video are required.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onBegin}
+            disabled={closed}
+            className="group inline-flex min-h-14 shrink-0 items-center justify-center gap-3 rounded-xl bg-[#ff5a14] px-7 text-sm font-black text-white shadow-[0_12px_36px_rgba(255,90,20,0.25)] transition hover:bg-[#ff6a2c] disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {closed ? "Applications closed" : "Begin application"}
+            {!closed ? (
+              <ArrowRight
+                size={17}
+                className="transition group-hover:translate-x-0.5"
+              />
+            ) : null}
+          </button>
+        </section>
+      </div>
+    </main>
+  );
+}
+
+function GrowthStat({ value, label }: { value: string; label: string }) {
+  return (
+    <div className="rounded-2xl border border-white/[0.09] bg-[#101010]/85 p-5 sm:p-6">
+      <p className="font-mono text-2xl font-black tracking-[-0.04em] text-white sm:text-3xl">
+        {value}
+      </p>
+      <p className="mt-2 text-[10px] font-bold uppercase tracking-[0.15em] text-white/32">
+        {label}
+      </p>
+    </div>
+  );
+}
+
 function FormSection({
   number,
   title,
@@ -881,7 +1133,7 @@ function ClosedState() {
       </h2>
       <p className="mx-auto mt-3 max-w-md text-sm leading-6 text-white/45">
         The developer application deadline was {deadlineLabel()}. Thanks to everyone
-        who applied — our team is reviewing submissions now.
+        who applied. Our team is reviewing submissions now.
       </p>
       <Link
         href="/"
