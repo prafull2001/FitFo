@@ -1222,17 +1222,17 @@ export function CoachMarketingLanding({
       </footer>
 
       <div
-        className={`fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-[#070608]/92 px-4 py-3 backdrop-blur-xl transition ${
+        className={`fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-[#070608]/95 px-4 py-2.5 backdrop-blur-xl transition ${
           stickyVisible
             ? "translate-y-0 opacity-100"
             : "pointer-events-none translate-y-4 opacity-0"
         }`}
-        style={{ paddingBottom: "max(12px, env(safe-area-inset-bottom))" }}
+        style={{ paddingBottom: "max(10px, env(safe-area-inset-bottom))" }}
       >
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-1.5">
-          <div className="flex w-full items-center justify-between gap-4">
-            <span className="hidden min-w-0 flex-1 text-[13px] leading-snug text-[#a1a1aa] sm:block">
-              <b className="text-[#f5f5f4]">{ctaPriceLabel} today.</b>{" "}
+        <div className="mx-auto flex w-full max-w-3xl flex-col items-stretch gap-1">
+          <div className="flex w-full items-center justify-between gap-3">
+            <span className="hidden min-w-0 flex-1 truncate text-[12.5px] leading-none text-[#a1a1aa] sm:block">
+              <b className="font-semibold text-[#f5f5f4]">{ctaPriceLabel} today.</b>{" "}
               {offerThenLine(
                 selectedOffer,
                 isIntroWeek ? fullMonthlyLabel : monthlyLabel,
@@ -1245,9 +1245,9 @@ export function CoachMarketingLanding({
           {liveRsvpEnabled ? (
             <Link
               href={`/${handle}/webinar`}
-              className="mx-auto flex h-9 w-full max-w-sm select-none items-center justify-center rounded-full border border-white/14 bg-white/[0.05] px-4 text-[12.5px] font-semibold text-[#e4e4e7] transition hover:border-white/25 hover:bg-white/[0.1] hover:text-[#fafaf9] sm:w-auto sm:min-w-[240px]"
+              className="mx-auto text-center text-[11px] font-normal tracking-wide text-[#52525b] underline-offset-2 transition hover:text-[#a1a1aa] hover:underline"
             >
-              Free live call · Save your spot
+              Free live call
             </Link>
           ) : null}
         </div>
