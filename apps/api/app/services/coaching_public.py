@@ -346,6 +346,66 @@ def _load_coach_onboarding_row(supa, coach_id: str) -> Dict[str, Any]:
         return {}
 
 
+# Pricing is community-owned for equal 2:1 storefronts. These are the only
+# onboarding fields that move between coaches; profile/landing copy remains
+# personal to the coach who edited it.
+_SHARED_PRICING_ONBOARDING_FIELDS = (
+    "offer_goal",
+    "offer_level",
+    "offer_length_weeks",
+    "offer_days_per_week",
+    "offer_is_paid",
+    "offer_price_cents",
+    "offer_type",
+    "offer_types",
+    "coach_offer",
+    "offers",
+    "publish_status",
+)
+
+
+def shared_pricing_onboarding_fields(
+    row: Optional[Mapping[str, Any]],
+) -> Dict[str, Any]:
+    """Return just the fields that define a shared storefront price catalog."""
+    if not isinstance(row, Mapping):
+        return {}
+    return {
+        key: row.get(key)
+        for key in _SHARED_PRICING_ONBOARDING_FIELDS
+        if key in row
+    }
+
+
+def merge_shared_pricing_onboarding(
+    base: Optional[Mapping[str, Any]],
+    pricing: Optional[Mapping[str, Any]],
+) -> Dict[str, Any]:
+    """Overlay community pricing without leaking another coach's profile fields."""
+    out = dict(base or {})
+    out.update(shared_pricing_onboarding_fields(pricing))
+    return out
+
+
+def _has_priced_onboarding_offer(row: Mapping[str, Any]) -> bool:
+    drafts: list[Mapping[str, Any]] = []
+    if isinstance(row.get("offers"), list):
+        drafts.extend(d for d in row["offers"] if isinstance(d, Mapping))
+    if not drafts and isinstance(row.get("coach_offer"), Mapping):
+        drafts.append(row["coach_offer"])
+    for draft in drafts:
+        raw = draft.get("price_cents") or draft.get("offer_price_cents") or 0
+        try:
+            if int(raw) > 0:
+                return True
+        except (TypeError, ValueError):
+            continue
+    try:
+        return int(row.get("offer_price_cents") or 0) > 0
+    except (TypeError, ValueError):
+        return False
+
+
 def _reorder_duo_for_coach(
     duo: Optional[Dict[str, Any]], coach_id: str
 ) -> Optional[Dict[str, Any]]:
@@ -777,7 +837,7 @@ def _duo_member_ids(
     return out
 
 
-def community_member_coach_ids(coach_id: str) -> list:
+def community_member_coach_ids(coach_id: str, *, supa=None) -> list:
     """All coach ids whose presale leads should pool together for this coach.
 
     Leads from a mirrored community page all land under the owner's id, but every
@@ -786,7 +846,7 @@ def community_member_coach_ids(coach_id: str) -> list:
     whether they own it or are a partner — always including the coach themselves.
     Solo coaches just get [coach_id] back.
     """
-    supa = get_coaching_supabase()
+    supa = supa or get_coaching_supabase()
     ids: set = {coach_id}
 
     # Owns an equal community → pool every member.
@@ -819,6 +879,87 @@ def community_member_coach_ids(coach_id: str) -> list:
                 ids.add(row["id"])
 
     return list(ids)
+
+
+def latest_community_pricing_onboarding(
+    coach_id: str,
+    *,
+    supa=None,
+    fallback: Optional[Mapping[str, Any]] = None,
+    synchronize: bool = False,
+) -> Dict[str, Any]:
+    """Newest priced onboarding draft across an equal-community's coaches.
+
+    Older Jacob/Nuno saves wrote bundles to the signed-in partner while both
+    public URLs read the community owner's catalog. Choosing the newest priced
+    draft repairs that split automatically; current writes also mirror these
+    fields to every member so the rows stay in lockstep afterwards.
+    """
+    db = supa or get_coaching_supabase()
+    try:
+        member_ids = community_member_coach_ids(coach_id, supa=db)
+    except Exception:
+        member_ids = [coach_id]
+    member_ids = list(dict.fromkeys(str(cid) for cid in member_ids if cid))
+    if not member_ids:
+        member_ids = [str(coach_id)]
+
+    rows: list[Dict[str, Any]] = []
+    try:
+        rows = (
+            db.table("coaching_coach_onboarding")
+            .select(
+                "coach_id, offer_goal, offer_level, offer_length_weeks, "
+                "offer_days_per_week, offer_is_paid, offer_price_cents, "
+                "offer_type, offer_types, coach_offer, offers, publish_status, "
+                "updated_at"
+            )
+            .in_("coach_id", member_ids)
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        rows = []
+
+    candidates = [row for row in rows if _has_priced_onboarding_offer(row)]
+    if candidates:
+        # ISO timestamps sort chronologically. coach_id is only a deterministic
+        # tie-breaker for legacy rows with the same/missing updated_at.
+        selected = max(
+            candidates,
+            key=lambda row: (
+                str(row.get("updated_at") or ""),
+                str(row.get("coach_id") or ""),
+            ),
+        )
+        if synchronize and len(member_ids) > 1:
+            shared = shared_pricing_onboarding_fields(selected)
+            by_coach = {str(row.get("coach_id") or ""): row for row in rows}
+            source_updated_at = selected.get("updated_at") or datetime.now(
+                timezone.utc
+            ).isoformat()
+            for member_id in member_ids:
+                current = by_coach.get(member_id)
+                if shared_pricing_onboarding_fields(current) == shared:
+                    continue
+                try:
+                    db.table("coaching_coach_onboarding").upsert(
+                        {
+                            "coach_id": member_id,
+                            "updated_at": source_updated_at,
+                            **shared,
+                        },
+                        on_conflict="coach_id",
+                    ).execute()
+                except Exception:
+                    _LOG.exception(
+                        "legacy shared pricing sync failed coach=%s member=%s",
+                        coach_id,
+                        member_id,
+                    )
+        return selected
+    return dict(fallback or {})
 
 
 _JACOB_NUNO_DISCOVER_HANDLES = frozenset(
@@ -1291,6 +1432,18 @@ def get_coach_storefront(handle: str) -> Optional[Dict[str, Any]]:
                 )
 
     onboarding = _load_coach_onboarding_row(supa, coach_id)
+
+    # Equal 2:1 coaches sell one shared catalog. A partner may have saved the
+    # newest bundles before shared writes were introduced, so reconcile from
+    # the newest priced member draft before comparing/publishing the catalog.
+    if _is_enabled_duo(own_duo) and (own_duo.get("layout") or "equal") == "equal":
+        pricing_onboarding = latest_community_pricing_onboarding(
+            coach_id,
+            supa=supa,
+            fallback=onboarding,
+            synchronize=True,
+        )
+        onboarding = merge_shared_pricing_onboarding(onboarding, pricing_onboarding)
 
     public_profile = _build_public_profile(coach, onboarding)
 

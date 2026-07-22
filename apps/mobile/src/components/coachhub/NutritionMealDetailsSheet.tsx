@@ -79,8 +79,14 @@ export function NutritionMealDetailsSheet({
 
   return (
     <FitFoModal animationType="slide" onRequestClose={onClose} transparent visible>
-      <Pressable accessibilityRole="button" onPress={onClose} style={styles.backdrop}>
-        <Pressable onPress={(event) => event.stopPropagation()} style={styles.sheet}>
+      <View style={styles.modalRoot}>
+        <Pressable
+          accessibilityLabel="Close meal details"
+          accessibilityRole="button"
+          onPress={onClose}
+          style={styles.backdrop}
+        />
+        <View style={styles.sheet}>
           <View style={styles.handle} />
           <View style={styles.header}>
             <View style={styles.headerCopy}>
@@ -104,8 +110,11 @@ export function NutritionMealDetailsSheet({
           </View>
 
           <ScrollView
+            alwaysBounceVertical={false}
             bounces={false}
             contentContainerStyle={styles.content}
+            nestedScrollEnabled
+            style={styles.scrollView}
             showsVerticalScrollIndicator={false}
           >
             <View style={styles.section}>
@@ -194,8 +203,8 @@ export function NutritionMealDetailsSheet({
               <Text style={styles.logButtonText}>Log this meal</Text>
             </Pressable>
           </View>
-        </Pressable>
-      </Pressable>
+        </View>
+      </View>
     </FitFoModal>
   );
 }
@@ -205,13 +214,16 @@ const createStyles = (mode: ThemeMode) => {
   const c = theme.colors;
   const isDark = mode === "dark";
   return StyleSheet.create({
-    backdrop: {
+    modalRoot: {
       flex: 1,
       justifyContent: "flex-end",
+    },
+    backdrop: {
+      ...StyleSheet.absoluteFillObject,
       backgroundColor: "rgba(0,0,0,0.68)",
     },
     sheet: {
-      maxHeight: "94%",
+      height: "94%",
       borderTopLeftRadius: 28,
       borderTopRightRadius: 28,
       borderWidth: 1,
@@ -220,6 +232,7 @@ const createStyles = (mode: ThemeMode) => {
       backgroundColor: c.surface,
       overflow: "hidden",
     },
+    scrollView: { flex: 1 },
     handle: {
       alignSelf: "center",
       width: 42,

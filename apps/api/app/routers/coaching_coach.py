@@ -675,15 +675,32 @@ def update_me(
 @router.get("/me/onboarding")
 def get_my_onboarding(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]:
     try:
+        supa = get_coaching_supabase()
         res = (
-            get_coaching_supabase()
+            supa
             .table("coaching_coach_onboarding")
             .select(_ONBOARDING_SELECT)
             .eq("coach_id", coach["id"])
             .limit(1)
             .execute()
         )
-        return {"onboarding": res.data[0] if res.data else None}
+        onboarding = res.data[0] if res.data else None
+        shared_pricing = coaching_public.latest_community_pricing_onboarding(
+            str(coach["id"]),
+            supa=supa,
+            fallback=onboarding,
+            synchronize=True,
+        )
+        if onboarding is None and not shared_pricing:
+            return {"onboarding": None}
+        merged = coaching_public.merge_shared_pricing_onboarding(
+            onboarding,
+            shared_pricing,
+        )
+        # A partner reads the shared catalog but still edits their own personal
+        # onboarding/profile row.
+        merged["coach_id"] = coach["id"]
+        return {"onboarding": merged}
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
@@ -722,6 +739,30 @@ def upsert_my_onboarding(
             )
             if coach_res.data:
                 onboarded_at = coach_res.data[0].get("onboarded_at")
+        pricing_patch = coaching_public.shared_pricing_onboarding_fields(answers)
+        if pricing_patch:
+            # Equal 2:1 coaches own one catalog. Mirror only the offer fields so
+            # either coach can change a bundle without copying profile content.
+            try:
+                member_ids = coaching_public.community_member_coach_ids(
+                    str(coach["id"]),
+                    supa=supa,
+                )
+                for member_id in member_ids:
+                    if str(member_id) == str(coach["id"]):
+                        continue
+                    supa.table("coaching_coach_onboarding").upsert(
+                        {
+                            "coach_id": str(member_id),
+                            "updated_at": now,
+                            **pricing_patch,
+                        },
+                        on_conflict="coach_id",
+                    ).execute()
+            except Exception:  # noqa: BLE001 — catalog publish below still retries
+                _LOG.exception(
+                    "shared offer draft sync failed coach=%s", coach["id"]
+                )
         published_count = _maybe_publish_offers(str(coach["id"]), body, supa)
         return {
             "onboarding": res.data[0] if res.data else payload,
@@ -798,8 +839,12 @@ def _maybe_publish_offers(
     )
     explicit_publish = publish_status == "published" or has_published_offer
     has_offer_patch = body.offers is not None or body.coach_offer is not None
-    live_coach = _coach_is_live(supa, coach_id)
-    has_catalog = _coach_has_committed_offers(supa, coach_id)
+    try:
+        catalog_coach_id = coaching_public.catalog_coach_id_for(coach_id)
+    except Exception:
+        catalog_coach_id = coach_id
+    live_coach = _coach_is_live(supa, catalog_coach_id)
+    has_catalog = _coach_has_committed_offers(supa, catalog_coach_id)
 
     # Dashboard "Save sales page" updates onboarding drafts only; the public
     # storefront reads coaching_price_cents from committed coaching_offers, so
@@ -807,7 +852,7 @@ def _maybe_publish_offers(
     if not explicit_publish and not (has_offer_patch and (live_coach or has_catalog)):
         return 0
 
-    onboarding = _onboarding_offers_snapshot(supa, coach_id) or {}
+    onboarding = _onboarding_offers_snapshot(supa, catalog_coach_id) or {}
     # Prefer the just-saved payload so new price points publish even if the
     # snapshot read is briefly stale after upsert.
     if body.offers is not None:
@@ -821,12 +866,16 @@ def _maybe_publish_offers(
         from app.services import coaching_publish
 
         published = coaching_publish.publish_coach_offers(
-            coach_id=coach_id,
+            coach_id=catalog_coach_id,
             onboarding=onboarding,
         )
         published_count = len(published)
     except Exception:  # noqa: BLE001 — never block onboarding save on publish sync
-        _LOG.exception("offer publish sync failed for coach=%s", coach_id)
+        _LOG.exception(
+            "offer publish sync failed for coach=%s catalog_owner=%s",
+            coach_id,
+            catalog_coach_id,
+        )
 
     if not explicit_publish:
         return published_count
@@ -835,9 +884,11 @@ def _maybe_publish_offers(
     try:
         from app.services import coaching_community
 
-        coaching_community.ensure_default_community(coach_id)
+        coaching_community.ensure_default_community(catalog_coach_id)
     except Exception:  # noqa: BLE001 — never block onboarding save on community setup
-        _LOG.exception("default community setup failed for coach=%s", coach_id)
+        _LOG.exception(
+            "default community setup failed for coach=%s", catalog_coach_id
+        )
     return published_count
 
 

@@ -1062,15 +1062,25 @@ def _send_access_email_payload(session_id: str) -> Dict[str, Any]:
 
 @router.post("/me/billing/publish")
 def publish_my_offers(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]:
-    """Commit the coach's onboarding draft offers into the billable catalog."""
+    """Commit the coach/community's onboarding drafts into its shared catalog."""
     try:
+        from app.services import coaching_public
+
+        supa = get_coaching_supabase()
+        catalog_coach_id = coaching_public.catalog_coach_id_for(str(coach["id"]))
         onboarding = _first(
-            get_coaching_supabase()
+            supa
             .table("coaching_coach_onboarding")
             .select("offers, coach_offer, publish_status")
-            .eq("coach_id", coach["id"])
+            .eq("coach_id", catalog_coach_id)
             .limit(1)
             .execute()
+        )
+        onboarding = coaching_public.latest_community_pricing_onboarding(
+            str(coach["id"]),
+            supa=supa,
+            fallback=onboarding,
+            synchronize=True,
         )
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -1078,7 +1088,7 @@ def publish_my_offers(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[st
         raise HTTPException(status_code=404, detail="onboarding_not_found")
 
     published = coaching_publish.publish_coach_offers(
-        coach_id=str(coach["id"]),
+        coach_id=catalog_coach_id,
         onboarding=onboarding,
     )
     return {"offers": published, "count": len(published)}
