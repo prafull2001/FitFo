@@ -1870,10 +1870,16 @@ _DEVELOPER_APPLICATION_BUCKET = (
     os.environ.get("SUPABASE_DEVELOPER_APPLICATIONS_BUCKET")
     or "developer-applications"
 ).strip()
+_DEVELOPER_APPLICATION_VIDEO_BUCKET = (
+    os.environ.get("SUPABASE_DEVELOPER_APPLICATION_VIDEOS_BUCKET")
+    or "developer-application-videos"
+).strip()
 _DEVELOPER_APPLICATION_SELECT = (
-    "id, full_name, email, age, school, github_url, portfolio_url, linkedin_url, "
-    "instagram_url, video_url, resume_path, resume_filename, resume_content_type, "
-    "agree_review, status, admin_notes, reviewed_at, reviewed_by, ai_score, "
+    "id, full_name, email, phone, age, school, github_url, portfolio_url, "
+    "linkedin_url, instagram_url, video_url, video_path, video_filename, "
+    "video_content_type, video_size_bytes, video_uploaded_at, resume_path, "
+    "resume_filename, resume_content_type, agree_review, status, admin_notes, "
+    "reviewed_at, reviewed_by, ai_score, "
     "ai_recommendation, ai_summary, ai_strengths, ai_concerns, ai_model, "
     "ai_reviewed_at, user_agent, created_at"
 )
@@ -1896,6 +1902,16 @@ def _with_developer_resume_url(row: dict[str, Any]) -> dict[str, Any]:
             expires_in_seconds=3600,
         )
         if path
+        else None
+    )
+    video_path = str(enriched.get("video_path") or "").strip()
+    enriched["video_file_url"] = (
+        create_signed_download_url_for_path(
+            bucket=_DEVELOPER_APPLICATION_VIDEO_BUCKET,
+            path=video_path,
+            expires_in_seconds=3600,
+        )
+        if video_path and enriched.get("video_uploaded_at")
         else None
     )
     return enriched

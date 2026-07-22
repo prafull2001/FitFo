@@ -39,13 +39,18 @@ type DeveloperApplication = {
   id: string;
   full_name: string;
   email: string;
+  phone: string | null;
   age: number;
   school: string;
   github_url: string | null;
   portfolio_url: string | null;
   linkedin_url: string | null;
   instagram_url: string | null;
-  video_url: string;
+  video_url: string | null;
+  video_file_url: string | null;
+  video_filename: string | null;
+  video_size_bytes: number | null;
+  video_uploaded_at: string | null;
   resume_url: string | null;
   resume_filename: string;
   status: ApplicationStatus;
@@ -81,6 +86,14 @@ function formatDate(value: string | null): string {
         hour: "numeric",
         minute: "2-digit",
       });
+}
+
+function formatBytes(value: number | null): string {
+  if (!value) return "";
+  if (value >= 1024 * 1024 * 1024) {
+    return `${(value / 1024 / 1024 / 1024).toFixed(2)} GB`;
+  }
+  return `${(value / 1024 / 1024).toFixed(1)} MB`;
 }
 
 function statusClass(status: ApplicationStatus): string {
@@ -406,6 +419,14 @@ export default function DeveloperApplicationsPage() {
                   >
                     {selected.email}
                   </a>
+                  {selected.phone ? (
+                    <a
+                      href={`tel:${selected.phone}`}
+                      className="ml-3 inline-block text-sm text-text-secondary hover:text-text-primary hover:underline"
+                    >
+                      {selected.phone}
+                    </a>
+                  ) : null}
                 </div>
                 <div className="flex gap-2">
                   <MaterialButton
@@ -415,9 +436,13 @@ export default function DeveloperApplicationsPage() {
                     disabledLabel="Resume unavailable"
                   />
                   <MaterialButton
-                    href={selected.video_url}
+                    href={selected.video_file_url || selected.video_url}
                     icon={<Video size={15} />}
-                    label="Watch video"
+                    label={
+                      selected.video_file_url || selected.video_url
+                        ? "Watch video"
+                        : "Upload pending"
+                    }
                     primary
                   />
                 </div>
@@ -458,17 +483,27 @@ export default function DeveloperApplicationsPage() {
                       One-minute introduction
                     </p>
                     <p className="mt-0.5 text-xs text-text-muted">
-                      Applicant, experience, and why FitFo
+                      {selected.video_filename
+                        ? `${selected.video_filename} · ${formatBytes(
+                            selected.video_size_bytes,
+                          )}`
+                        : "Public video link · applicant, experience, and why FitFo"}
                     </p>
                   </div>
-                  <a
-                    href={selected.video_url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary-bright hover:underline"
-                  >
-                    Open video <ExternalLink size={13} />
-                  </a>
+                  {selected.video_file_url || selected.video_url ? (
+                    <a
+                      href={selected.video_file_url || selected.video_url || undefined}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary-bright hover:underline"
+                    >
+                        Open video <ExternalLink size={13} />
+                    </a>
+                  ) : (
+                    <span className="text-sm font-semibold text-amber-300">
+                      Upload pending
+                    </span>
+                  )}
                 </div>
               </div>
 

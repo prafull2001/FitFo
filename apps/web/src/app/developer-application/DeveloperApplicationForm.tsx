@@ -20,6 +20,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
+import * as tus from "tus-js-client";
 
 import { SiteFullLogo } from "@/components/site/SiteFullLogo";
 
@@ -33,12 +34,25 @@ const DEADLINE = new Date(
     "2026-07-23T23:59:00-04:00",
 );
 const MAX_RESUME_BYTES = 10 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 50 * 1024 * 1024 * 1024;
+const VIDEO_CONTENT_TYPES: Record<string, string> = {
+  mp4: "video/mp4",
+  mov: "video/quicktime",
+  m4v: "video/x-m4v",
+  webm: "video/webm",
+  avi: "video/x-msvideo",
+  mpeg: "video/mpeg",
+  mpg: "video/mpeg",
+  "3gp": "video/3gpp",
+};
+const VIDEO_EXTENSIONS = Object.keys(VIDEO_CONTENT_TYPES);
 const inputClass =
   "mt-2 w-full rounded-xl border border-white/[0.09] bg-white/[0.045] px-4 py-3.5 text-[15px] text-white outline-none transition placeholder:text-white/28 hover:border-white/[0.16] focus:border-[#ff6a2c] focus:bg-white/[0.065] focus:ring-4 focus:ring-[#ff5a14]/10";
 
 type Fields = {
   fullName: string;
   email: string;
+  phone: string;
   age: string;
   school: string;
   githubUrl: string;
@@ -51,6 +65,7 @@ type Fields = {
 const INITIAL_FIELDS: Fields = {
   fullName: "",
   email: "",
+  phone: "",
   age: "",
   school: "",
   githubUrl: "",
@@ -59,6 +74,59 @@ const INITIAL_FIELDS: Fields = {
   instagramUrl: "",
   videoUrl: "",
 };
+
+type VideoUploadTicket = {
+  token: string;
+  endpoint: string;
+  bucket: string;
+  path: string;
+  max_bytes: number;
+};
+
+function fileSizeLabel(bytes: number): string {
+  if (bytes >= 1024 * 1024 * 1024) {
+    return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`;
+  }
+  return `${(bytes / 1024 / 1024).toFixed(2)} MB`;
+}
+
+function videoContentType(file: File): string {
+  const suffix = file.name.toLowerCase().split(".").pop() || "";
+  return file.type || VIDEO_CONTENT_TYPES[suffix] || "video/mp4";
+}
+
+function uploadVideoResumable(
+  file: File,
+  ticket: VideoUploadTicket,
+  onProgress: (percent: number) => void,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const upload = new tus.Upload(file, {
+      endpoint: ticket.endpoint,
+      retryDelays: [0, 3_000, 5_000, 10_000, 20_000],
+      headers: { "x-signature": ticket.token },
+      uploadDataDuringCreation: true,
+      removeFingerprintOnSuccess: true,
+      chunkSize: 6 * 1024 * 1024,
+      metadata: {
+        bucketName: ticket.bucket,
+        objectName: ticket.path,
+        contentType: videoContentType(file),
+        cacheControl: "3600",
+      },
+      onError: reject,
+      onProgress: (uploaded, total) => {
+        onProgress(total > 0 ? Math.round((uploaded / total) * 100) : 0);
+      },
+      onSuccess: () => resolve(),
+    });
+
+    void upload.findPreviousUploads().then((previous) => {
+      if (previous.length) upload.resumeFromPreviousUpload(previous[0]);
+      upload.start();
+    }, reject);
+  });
+}
 
 function deadlineLabel(): string {
   return new Intl.DateTimeFormat("en-US", {
@@ -75,11 +143,19 @@ function deadlineLabel(): string {
 export function DeveloperApplicationForm() {
   const [fields, setFields] = useState<Fields>(INITIAL_FIELDS);
   const [resume, setResume] = useState<File | null>(null);
+  const [videoFile, setVideoFile] = useState<File | null>(null);
+  const [pendingVideoUpload, setPendingVideoUpload] = useState<{
+    id: string;
+    ticket: VideoUploadTicket;
+  } | null>(null);
+  const [videoProgress, setVideoProgress] = useState(0);
+  const [videoTransferComplete, setVideoTransferComplete] = useState(false);
   const [agreed, setAgreed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const videoInput = useRef<HTMLInputElement>(null);
   const closed = Date.now() > DEADLINE.getTime();
 
   const update = (key: keyof Fields, value: string) => {
@@ -91,16 +167,17 @@ export function DeveloperApplicationForm() {
     return (
       fields.fullName.trim().length > 0 &&
       /\S+@\S+\.\S+/.test(fields.email.trim()) &&
+      fields.phone.replace(/\D/g, "").length >= 7 &&
       Number.isInteger(age) &&
       age >= 13 &&
       age <= 100 &&
       fields.school.trim().length > 0 &&
-      /^https?:\/\//i.test(fields.videoUrl.trim()) &&
+      (Boolean(videoFile) || /^https?:\/\//i.test(fields.videoUrl.trim())) &&
       Boolean(resume) &&
       agreed &&
       !closed
     );
-  }, [agreed, closed, fields, resume]);
+  }, [agreed, closed, fields, resume, videoFile]);
 
   const chooseResume = (file?: File) => {
     setError(null);
@@ -122,22 +199,96 @@ export function DeveloperApplicationForm() {
     setResume(file);
   };
 
+  const chooseVideo = (file?: File) => {
+    if (pendingVideoUpload) return;
+    setError(null);
+    setVideoProgress(0);
+    setVideoTransferComplete(false);
+    if (!file) {
+      setVideoFile(null);
+      return;
+    }
+    const suffix = file.name.toLowerCase().split(".").pop();
+    if (!suffix || !VIDEO_EXTENSIONS.includes(suffix)) {
+      setVideoFile(null);
+      setError("Upload an MP4, MOV, M4V, WebM, AVI, MPEG, or 3GP video.");
+      return;
+    }
+    if (file.size > MAX_VIDEO_BYTES) {
+      setVideoFile(null);
+      setError("The video exceeds the 50 GB resumable-upload limit.");
+      return;
+    }
+    setVideoFile(file);
+    update("videoUrl", "");
+  };
+
+  const finishVideoUpload = async (
+    id: string,
+    ticket: VideoUploadTicket,
+    file: File,
+    skipTransfer = false,
+  ) => {
+    if (!skipTransfer) {
+      await uploadVideoResumable(file, ticket, setVideoProgress);
+      setVideoTransferComplete(true);
+    }
+    const completion = await fetch(
+      `${API_BASE}/feedback/developer-application/${id}/video-complete`,
+      { method: "POST" },
+    );
+    if (!completion.ok) {
+      const payload = await completion.json().catch(() => null);
+      throw new Error(
+        payload?.detail || "The video uploaded, but we couldn't verify it. Retry once.",
+      );
+    }
+  };
+
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!valid || !resume || submitting) return;
 
     setSubmitting(true);
     setError(null);
+    if (pendingVideoUpload && videoFile) {
+      try {
+        await finishVideoUpload(
+          pendingVideoUpload.id,
+          pendingVideoUpload.ticket,
+          videoFile,
+          videoTransferComplete,
+        );
+        setDone(true);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      } catch (exception) {
+        setError(
+          exception instanceof Error
+            ? exception.message
+            : "The video upload failed. Your progress is saved — retry it.",
+        );
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
     const body = new FormData();
     body.set("full_name", fields.fullName.trim());
     body.set("email", fields.email.trim());
+    body.set("phone", fields.phone.trim());
     body.set("age", fields.age);
     body.set("school", fields.school.trim());
     body.set("github_url", fields.githubUrl.trim());
     body.set("portfolio_url", fields.portfolioUrl.trim());
     body.set("linkedin_url", fields.linkedinUrl.trim());
     body.set("instagram_url", fields.instagramUrl.trim());
-    body.set("video_url", fields.videoUrl.trim());
+    body.set("video_url", videoFile ? "" : fields.videoUrl.trim());
+    if (videoFile) {
+      body.set("video_filename", videoFile.name);
+      body.set("video_content_type", videoContentType(videoFile));
+      body.set("video_size_bytes", String(videoFile.size));
+    }
     body.set("agree_review", String(agreed));
     body.set("resume", resume);
 
@@ -153,6 +304,16 @@ export function DeveloperApplicationForm() {
             ? payload.detail
             : "We couldn't submit your application. Please try again.",
         );
+      }
+      const payload = await response.json();
+      if (videoFile && !payload.video_already_uploaded) {
+        const ticket = payload.video_upload as VideoUploadTicket | undefined;
+        if (!ticket) {
+          throw new Error("The application saved, but the video upload could not start.");
+        }
+        const pending = { id: String(payload.id), ticket };
+        setPendingVideoUpload(pending);
+        await finishVideoUpload(pending.id, pending.ticket, videoFile);
       }
       setDone(true);
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -259,6 +420,19 @@ export function DeveloperApplicationForm() {
                       required
                     />
                   </Field>
+                  <Field label="Phone number" htmlFor="phone" required>
+                    <input
+                      id="phone"
+                      type="tel"
+                      className={inputClass}
+                      value={fields.phone}
+                      onChange={(event) => update("phone", event.target.value)}
+                      placeholder="+1 555 123 4567"
+                      autoComplete="tel"
+                      maxLength={60}
+                      required
+                    />
+                  </Field>
                   <Field label="Age" htmlFor="age" required>
                     <input
                       id="age"
@@ -273,18 +447,20 @@ export function DeveloperApplicationForm() {
                       required
                     />
                   </Field>
-                  <Field label="School" htmlFor="school" required>
-                    <input
-                      id="school"
-                      className={inputClass}
-                      value={fields.school}
-                      onChange={(event) => update("school", event.target.value)}
-                      placeholder="School or university"
-                      autoComplete="organization"
-                      maxLength={240}
-                      required
-                    />
-                  </Field>
+                  <div className="sm:col-span-2">
+                    <Field label="School" htmlFor="school" required>
+                      <input
+                        id="school"
+                        className={inputClass}
+                        value={fields.school}
+                        onChange={(event) => update("school", event.target.value)}
+                        placeholder="School or university"
+                        autoComplete="organization"
+                        maxLength={240}
+                        required
+                      />
+                    </Field>
+                  </div>
                 </div>
               </FormSection>
 
@@ -379,31 +555,103 @@ export function DeveloperApplicationForm() {
 
                   <Field
                     label="One-minute intro video"
-                    htmlFor="video-url"
+                    htmlFor="video-file"
                     required
-                    hint="Loom, Drive, YouTube, or another public link"
+                    hint="Upload a file or paste a public link"
                   >
+                    <input
+                      ref={videoInput}
+                      id="video-file"
+                      type="file"
+                      accept="video/*,.m4v,.avi,.mpeg,.mpg,.3gp"
+                      className="sr-only"
+                      onChange={(event) => chooseVideo(event.target.files?.[0])}
+                    />
+                    <button
+                      type="button"
+                      disabled={Boolean(pendingVideoUpload)}
+                      onClick={() => videoInput.current?.click()}
+                      className={`mt-2 flex w-full items-center gap-4 rounded-2xl border border-dashed px-4 py-5 text-left transition disabled:cursor-not-allowed ${
+                        videoFile
+                          ? "border-emerald-400/35 bg-emerald-400/[0.06]"
+                          : "border-white/[0.14] bg-white/[0.025] hover:border-[#ff6a2c]/60 hover:bg-[#ff5a14]/[0.04]"
+                      }`}
+                    >
+                      <span
+                        className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${
+                          videoFile
+                            ? "bg-emerald-400/10 text-emerald-300"
+                            : "bg-white/[0.06] text-white/55"
+                        }`}
+                      >
+                        {videoFile ? <Check size={20} /> : <Video size={20} />}
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-bold text-white/85">
+                          {videoFile ? videoFile.name : "Upload your intro video"}
+                        </span>
+                        <span className="mt-1 block text-xs text-white/36">
+                          {videoFile
+                            ? `${fileSizeLabel(videoFile.size)} · ${
+                                pendingVideoUpload
+                                  ? "upload ready to retry"
+                                  : "click to replace"
+                              }`
+                            : "Large files supported · resumable upload up to 50 GB"}
+                        </span>
+                      </span>
+                    </button>
+
+                    {videoFile && (submitting || videoProgress > 0) ? (
+                      <div className="mt-3">
+                        <div className="mb-1.5 flex justify-between text-[10px] font-bold uppercase tracking-wide text-white/36">
+                          <span>
+                            {videoProgress >= 100
+                              ? "Verifying upload"
+                              : "Uploading directly to secure storage"}
+                          </span>
+                          <span>{videoProgress}%</span>
+                        </div>
+                        <div className="h-1.5 overflow-hidden rounded-full bg-white/[0.07]">
+                          <div
+                            className="h-full rounded-full bg-[#ff5a14] transition-[width] duration-300"
+                            style={{ width: `${videoProgress}%` }}
+                          />
+                        </div>
+                      </div>
+                    ) : null}
+
+                    <div className="my-4 flex items-center gap-3">
+                      <span className="h-px flex-1 bg-white/[0.07]" />
+                      <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-white/25">
+                        or use a link
+                      </span>
+                      <span className="h-px flex-1 bg-white/[0.07]" />
+                    </div>
                     <div className="relative">
                       <Video
                         size={16}
-                        className="pointer-events-none absolute left-4 top-[26px] text-white/32"
+                        className="pointer-events-none absolute left-4 top-[18px] text-white/32"
                       />
                       <input
                         id="video-url"
                         type="url"
-                        className={`${inputClass} pl-11`}
+                        className={`${inputClass} mt-0 pl-11`}
                         value={fields.videoUrl}
-                        onChange={(event) => update("videoUrl", event.target.value)}
+                        onChange={(event) => {
+                          update("videoUrl", event.target.value);
+                          if (event.target.value) setVideoFile(null);
+                        }}
                         placeholder="https://loom.com/share/..."
                         maxLength={1000}
-                        required
+                        disabled={Boolean(pendingVideoUpload)}
                       />
                     </div>
                     <div className="mt-3 rounded-xl border border-[#ff6a2c]/15 bg-[#ff5a14]/[0.055] px-4 py-3 text-xs leading-5 text-white/53">
                       Talk about <strong className="text-white/80">yourself</strong>, your{" "}
                       <strong className="text-white/80">experience</strong>, and{" "}
                       <strong className="text-white/80">why you want to join FitFo</strong>.
-                      Keep the link accessible to anyone with the link.
+                      If you use a link, keep it accessible to anyone with the link.
                     </div>
                   </Field>
                 </div>
@@ -443,7 +691,15 @@ export function DeveloperApplicationForm() {
                   disabled={!valid || submitting}
                   className="group inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#ff5a14] px-6 text-sm font-black text-white shadow-[0_12px_36px_rgba(255,90,20,0.24)] transition hover:bg-[#ff6a2c] disabled:cursor-not-allowed disabled:opacity-35"
                 >
-                  {submitting ? "Submitting…" : "Submit application"}
+                  {submitting
+                    ? videoFile
+                      ? videoProgress > 0
+                        ? `Uploading video · ${videoProgress}%`
+                        : "Saving application…"
+                      : "Submitting…"
+                    : pendingVideoUpload
+                      ? "Retry video upload"
+                      : "Submit application"}
                   {!submitting ? (
                     <ArrowRight
                       size={17}
@@ -601,7 +857,7 @@ function SuccessState({ email }: { email: string }) {
         <div className="mt-7 flex items-center justify-center gap-2 text-xs text-white/35">
           <FileText size={14} /> Resume saved
           <span className="text-white/15">·</span>
-          <Video size={14} /> Video linked
+          <Video size={14} /> Video saved
         </div>
         <Link
           href="/"

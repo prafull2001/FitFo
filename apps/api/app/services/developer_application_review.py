@@ -113,7 +113,9 @@ async def review_application(
             "portfolio_url": application.get("portfolio_url"),
             "linkedin_url": application.get("linkedin_url"),
             "instagram_url": application.get("instagram_url"),
-            "intro_video_url_provided": bool(application.get("video_url")),
+            "intro_video_provided": bool(
+                application.get("video_url") or application.get("video_path")
+            ),
             "resume_text": resume_text or "[Resume text could not be extracted]",
         },
         "review_context": (

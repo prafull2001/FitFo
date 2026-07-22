@@ -25,10 +25,22 @@ class _FakeTable:
 class _FakeSupabase:
     def __init__(self) -> None:
         self.table_client = _FakeTable()
+        self.storage = _FakeStorage()
 
     def table(self, name):
         assert name == "developer_applications"
         return self.table_client
+
+
+class _FakeBucket:
+    def create_signed_upload_url(self, path):
+        return {"token": "signed-video-token", "path": path}
+
+
+class _FakeStorage:
+    def from_(self, bucket):
+        assert bucket == "developer-application-videos"
+        return _FakeBucket()
 
 
 def _client() -> TestClient:
@@ -77,6 +89,7 @@ def test_submit_developer_application_persists_resume_and_fields() -> None:
             data={
                 "full_name": "Ada Lovelace",
                 "email": "ADA@example.com",
+                "phone": "+1 555 123 4567",
                 "age": "20",
                 "school": "FitFo University",
                 "github_url": "https://github.com/ada",
@@ -93,8 +106,59 @@ def test_submit_developer_application_persists_resume_and_fields() -> None:
     assert response.json()["ok"] is True
     assert upload.call_args.kwargs["bucket"] == "developer-applications"
     assert supabase.table_client.payload["email"] == "ada@example.com"
+    assert supabase.table_client.payload["phone"] == "+1 555 123 4567"
     assert supabase.table_client.payload["resume_filename"] == "Ada Resume.pdf"
     assert supabase.table_client.payload["video_url"].startswith("https://")
+
+
+def test_large_video_metadata_is_allowed_for_resumable_upload() -> None:
+    filename, content_type, size = feedback._validate_developer_video_metadata(
+        "intro.mov",
+        "video/quicktime",
+        20 * 1024 * 1024 * 1024,
+    )
+    assert filename == "intro.mov"
+    assert content_type == "video/quicktime"
+    assert size == 20 * 1024 * 1024 * 1024
+
+
+def test_submit_with_video_file_returns_direct_resumable_upload_ticket() -> None:
+    supabase = _FakeSupabase()
+    future = datetime(2099, 1, 1, tzinfo=timezone.utc)
+    with (
+        patch.object(feedback, "_developer_application_deadline", return_value=future),
+        patch.object(feedback, "_find_active_developer_application", return_value=None),
+        patch.object(feedback, "upload_bytes_to_storage"),
+        patch.object(feedback, "get_supabase", return_value=supabase),
+        patch.object(
+            feedback,
+            "_developer_video_tus_endpoint",
+            return_value="https://project.storage.supabase.co/storage/v1/upload/resumable",
+        ),
+    ):
+        response = _client().post(
+            "/feedback/developer-application",
+            data={
+                "full_name": "Grace Hopper",
+                "email": "grace@example.com",
+                "phone": "+1 555 987 6543",
+                "age": "21",
+                "school": "FitFo University",
+                "video_url": "",
+                "video_filename": "intro.mov",
+                "video_content_type": "video/quicktime",
+                "video_size_bytes": str(800 * 1024 * 1024),
+                "agree_review": "true",
+            },
+            files={"resume": ("resume.pdf", b"%PDF-1.7\nresume", "application/pdf")},
+        )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["video_upload"]["token"] == "signed-video-token"
+    assert payload["video_upload"]["bucket"] == "developer-application-videos"
+    assert payload["video_upload"]["path"].endswith("/intro.mov")
+    assert supabase.table_client.payload["video_size_bytes"] == 800 * 1024 * 1024
 
 
 def test_ai_review_is_normalized_and_does_not_receive_age_or_school() -> None:
