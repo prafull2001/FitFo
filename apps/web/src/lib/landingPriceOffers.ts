@@ -65,6 +65,47 @@ export function offerPriceSuffix(
   return "/mo";
 }
 
+/** Average month length, so "$125/mo" reads as a steady daily rate year-round. */
+const DAYS_PER_MONTH = 30.44;
+
+/** Days one billing period covers, or null when it can't be reduced to days. */
+function offerPeriodDays(offer: LandingPriceOffer | null | undefined): number | null {
+  if (isBundleOffer(offer)) {
+    const weeks = offer?.duration_weeks;
+    return weeks && weeks > 0 ? weeks * 7 : null;
+  }
+  const interval = String(offer?.billing_interval || "month").toLowerCase();
+  const count = offerIntervalCount(offer);
+  if (interval === "year") return 365 * count;
+  if (interval === "week") return 7 * count;
+  if (interval === "day") return count;
+  return DAYS_PER_MONTH * count;
+}
+
+/**
+ * Per-day equivalent of a recurring price — e.g. $125/mo → "$4". Rounded to the
+ * dollar once it's over $2 so the copy stays punchy; null when the cadence has
+ * no length to divide by (open-ended bundle).
+ */
+export function dailyPriceLabel(
+  cents: number,
+  currency: string = "usd",
+  offer?: LandingPriceOffer | null,
+): string | null {
+  const days = offerPeriodDays(offer);
+  if (!days || !Number.isFinite(cents) || cents <= 0) return null;
+  const perDay = cents / 100 / days;
+  if (perDay <= 0) return null;
+  const rounded = perDay >= 2 ? Math.round(perDay) : Math.round(perDay * 100) / 100;
+  const whole = Number.isInteger(rounded);
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: currency.toUpperCase(),
+    minimumFractionDigits: whole ? 0 : 2,
+    maximumFractionDigits: whole ? 0 : 2,
+  }).format(rounded);
+}
+
 export function offerPriceLabel(
   amountLabel: string,
   offer: LandingPriceOffer | null | undefined,

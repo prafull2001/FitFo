@@ -40,6 +40,7 @@ import {
   isBundleOffer,
   offerCadenceLabel,
   offerIntervalCount,
+  dailyPriceLabel,
   offerPriceSuffix,
   offerThenLine,
   sanitizeOfferDisplayName,
@@ -497,6 +498,14 @@ export function CoachMarketingLanding({
     isIntroWeek && landingDiscount?.intro_price_cents != null
       ? formatMoney(landingDiscount.intro_price_cents, currency)
       : monthlyLabel;
+  // The ongoing rate broken down per day — $125/mo reads as ~$4 a day, which is
+  // the number people actually price against (a coffee, a protein shake).
+  const recurringCents =
+    landingDiscount && !isIntroWeek && landingDiscount.discountedPriceCents > 0
+      ? landingDiscount.discountedPriceCents
+      : activePriceCents;
+  const dailyLabel = dailyPriceLabel(recurringCents, currency, selectedOffer);
+  const dailyLine = dailyLabel ? `About ${dailyLabel} a day.` : null;
   const ctaPriceLabel = todayLabel;
   const discountBadge = landingDiscount
     ? landingDiscountLabel(landingDiscount)
@@ -576,7 +585,7 @@ export function CoachMarketingLanding({
         }))
       : defaultDocs;
   const defaultFaqs = faqsCopy(coachFirstName);
-  const faqs =
+  const baseFaqs =
     landingCopy?.faq && landingCopy.faq.length > 0
       ? landingCopy.faq
           .filter((f) => (f.q || "").trim())
@@ -585,6 +594,17 @@ export function CoachMarketingLanding({
             a: fill(f.a, ""),
           }))
       : defaultFaqs;
+  // Spell the daily rate out here too — it's the first thing people convert the
+  // monthly price into, so answering it beats leaving them to do the math.
+  const faqs: readonly { q: string; a: string }[] = dailyLabel
+    ? [
+        ...baseFaqs,
+        {
+          q: "What does that work out to per day?",
+          a: `About ${dailyLabel} a day. ${offerCadenceLabel(selectedOffer)}.`,
+        },
+      ]
+    : baseFaqs;
   const weekHeading = fill(
     landingCopy?.week_heading,
     `You train. The plan keeps up. ${coachFirstName} stays on it.`,
@@ -762,6 +782,11 @@ export function CoachMarketingLanding({
                   <p className="text-center text-[12px] leading-none text-[#71717a] sm:text-left">
                     {thenLine}
                   </p>
+                  {dailyLine ? (
+                    <p className="text-center text-[12px] leading-none text-[#a1a1aa] sm:text-left">
+                      <span className="font-semibold text-[#ff8a4c]">{dailyLine}</span>
+                    </p>
+                  ) : null}
                 </div>
               </div>
 
@@ -1207,6 +1232,11 @@ export function CoachMarketingLanding({
                   )}
                 </div>
               ) : null}
+              {dailyLabel ? (
+                <p className="mt-2 text-[15px] font-semibold text-[#ff8a4c]">
+                  About {dailyLabel} a day.
+                </p>
+              ) : null}
               <div className="mt-2 inline-flex rounded-full border border-[#ff6a2c]/40 bg-[#ff5a14]/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.14em] text-[#ff8a4c]">
                 {discountBadge
                   ? `${landingDiscount?.code} ${discountBadge}`
@@ -1246,6 +1276,14 @@ export function CoachMarketingLanding({
             </h2>
             <p className="mx-auto mt-3 max-w-[420px] text-[15px] leading-relaxed text-[#a1a1aa]">
               {joinBlurb}
+              {dailyLabel ? (
+                <>
+                  {" "}
+                  <span className="font-semibold text-[#ff8a4c]">
+                    About {dailyLabel} a day.
+                  </span>
+                </>
+              ) : null}
             </p>
             <CtaButton onClick={openModal} className="mt-7 w-full max-w-[360px]">
               {ctaButtonLabel} →
@@ -1304,6 +1342,9 @@ export function CoachMarketingLanding({
                 selectedOffer,
                 isIntroWeek ? fullMonthlyLabel : monthlyLabel,
               ).replace(/\.$/, "")}
+              {dailyLabel ? (
+                <span className="text-[#ff8a4c]"> · about {dailyLabel}/day</span>
+              ) : null}
             </span>
             <CtaButton onClick={openModal} size="sm" className="w-full shrink-0 sm:w-auto">
               {ctaButtonLabel}
