@@ -1,6 +1,6 @@
 -- Developer recruiting intake from fitfo.app/developer-application.
--- Resumes are private and are only exposed to authenticated admins by a
--- short-lived signed URL.
+-- Resumes and uploaded videos are private and are only exposed to authenticated
+-- admins by short-lived signed URLs.
 
 create extension if not exists pgcrypto;
 
@@ -8,13 +8,19 @@ create table if not exists public.developer_applications (
   id uuid primary key default gen_random_uuid(),
   full_name text not null,
   email text not null,
+  phone text not null,
   age integer not null check (age between 13 and 100),
   school text not null,
   github_url text,
   portfolio_url text,
   linkedin_url text,
   instagram_url text,
-  video_url text not null,
+  video_url text,
+  video_path text,
+  video_filename text,
+  video_content_type text,
+  video_size_bytes bigint,
+  video_uploaded_at timestamptz,
   resume_path text not null,
   resume_filename text not null,
   resume_content_type text not null,
@@ -54,6 +60,13 @@ alter table if exists public.developer_applications enable row level security;
 -- Keep repeat runs forward-compatible if the base table was created before AI
 -- review fields were added to this migration.
 alter table public.developer_applications
+  add column if not exists phone text,
+  alter column video_url drop not null,
+  add column if not exists video_path text,
+  add column if not exists video_filename text,
+  add column if not exists video_content_type text,
+  add column if not exists video_size_bytes bigint,
+  add column if not exists video_uploaded_at timestamptz,
   add column if not exists ai_score integer check (ai_score between 0 and 100),
   add column if not exists ai_recommendation text check (
     ai_recommendation in (
@@ -79,6 +92,30 @@ values (
     'application/pdf',
     'application/msword',
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  ]
+)
+on conflict (id) do update set
+  public = excluded.public,
+  file_size_limit = excluded.file_size_limit,
+  allowed_mime_types = excluded.allowed_mime_types;
+
+-- Large intro videos upload directly from the browser using TUS resumable
+-- uploads. No bucket-level size limit: the project's global Storage setting is
+-- the source of truth (TUS supports files up to 50 GB).
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'developer-application-videos',
+  'developer-application-videos',
+  false,
+  null,
+  array[
+    'video/mp4',
+    'video/quicktime',
+    'video/x-m4v',
+    'video/webm',
+    'video/x-msvideo',
+    'video/mpeg',
+    'video/3gpp'
   ]
 )
 on conflict (id) do update set

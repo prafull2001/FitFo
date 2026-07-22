@@ -567,11 +567,29 @@ _DEVELOPER_APPLICATION_BUCKET = (
     os.environ.get("SUPABASE_DEVELOPER_APPLICATIONS_BUCKET")
     or "developer-applications"
 ).strip()
+_DEVELOPER_APPLICATION_VIDEO_BUCKET = (
+    os.environ.get("SUPABASE_DEVELOPER_APPLICATION_VIDEOS_BUCKET")
+    or "developer-application-videos"
+).strip()
 _DEVELOPER_RESUME_MAX_BYTES = 10 * 1024 * 1024
+_DEVELOPER_VIDEO_MAX_BYTES = int(
+    os.environ.get("DEVELOPER_APPLICATION_VIDEO_MAX_BYTES")
+    or 50 * 1024 * 1024 * 1024
+)
 _DEVELOPER_RESUME_TYPES = {
     ".pdf": "application/pdf",
     ".doc": "application/msword",
     ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+}
+_DEVELOPER_VIDEO_TYPES = {
+    ".mp4": "video/mp4",
+    ".mov": "video/quicktime",
+    ".m4v": "video/x-m4v",
+    ".webm": "video/webm",
+    ".avi": "video/x-msvideo",
+    ".mpeg": "video/mpeg",
+    ".mpg": "video/mpeg",
+    ".3gp": "video/3gpp",
 }
 
 
@@ -634,7 +652,10 @@ def _find_active_developer_application(email: str) -> Optional[dict[str, Any]]:
         rows = (
             get_supabase()
             .table("developer_applications")
-            .select("id, status, created_at")
+            .select(
+                "id, status, created_at, video_path, video_filename, "
+                "video_content_type, video_size_bytes, video_uploaded_at"
+            )
             .ilike("email", email)
             .in_("status", ["new", "reviewing", "interview"])
             .order("created_at", desc=True)
@@ -649,16 +670,78 @@ def _find_active_developer_application(email: str) -> Optional[dict[str, Any]]:
     return rows[0] if rows else None
 
 
+def _validate_developer_video_metadata(
+    filename: str,
+    content_type: Optional[str],
+    size_bytes: Optional[int],
+) -> tuple[str, str, int]:
+    clean_filename = Path(filename or "").name[:240]
+    suffix = Path(clean_filename).suffix.lower()
+    inferred_type = _DEVELOPER_VIDEO_TYPES.get(suffix)
+    clean_type = (content_type or "").lower().split(";")[0].strip()
+    if not inferred_type or (clean_type and clean_type not in _DEVELOPER_VIDEO_TYPES.values()):
+        raise HTTPException(
+            status_code=422,
+            detail="Video must be an MP4, MOV, M4V, WebM, AVI, MPEG, or 3GP file.",
+        )
+    clean_size = int(size_bytes or 0)
+    if clean_size <= 0:
+        raise HTTPException(status_code=422, detail="Video file is empty.")
+    if clean_size > _DEVELOPER_VIDEO_MAX_BYTES:
+        raise HTTPException(
+            status_code=422,
+            detail="Video exceeds the 50 GB resumable-upload limit.",
+        )
+    return clean_filename, clean_type or inferred_type, clean_size
+
+
+def _developer_video_tus_endpoint() -> str:
+    base = (os.environ.get("SUPABASE_URL") or "").strip().rstrip("/")
+    parsed = urlparse(base)
+    hostname = parsed.hostname or ""
+    if hostname.endswith(".supabase.co"):
+        project_ref = hostname.split(".", 1)[0]
+        return (
+            f"https://{project_ref}.storage.supabase.co"
+            "/storage/v1/upload/resumable"
+        )
+    if base:
+        return f"{base}/storage/v1/upload/resumable"
+    raise RuntimeError("SUPABASE_URL is not configured")
+
+
+def _create_developer_video_upload(path: str) -> dict[str, Any]:
+    signed = (
+        get_supabase()
+        .storage.from_(_DEVELOPER_APPLICATION_VIDEO_BUCKET)
+        .create_signed_upload_url(path)
+    )
+    token = signed.get("token") if isinstance(signed, dict) else None
+    if not token:
+        raise RuntimeError("Storage did not return a signed upload token")
+    return {
+        "token": token,
+        "endpoint": _developer_video_tus_endpoint(),
+        "bucket": _DEVELOPER_APPLICATION_VIDEO_BUCKET,
+        "path": path,
+        "max_bytes": _DEVELOPER_VIDEO_MAX_BYTES,
+    }
+
+
 @router.post("/developer-application")
 async def submit_developer_application(
     request: Request,
     full_name: str = Form(...),
     email: str = Form(...),
+    phone: str = Form(...),
     age: int = Form(...),
     school: str = Form(...),
-    video_url: str = Form(...),
     agree_review: bool = Form(...),
     resume: UploadFile = File(...),
+    video_url: Optional[str] = Form(None),
+    video_filename: Optional[str] = Form(None),
+    video_content_type: Optional[str] = Form(None),
+    video_size_bytes: Optional[int] = Form(None),
     github_url: Optional[str] = Form(None),
     portfolio_url: Optional[str] = Form(None),
     linkedin_url: Optional[str] = Form(None),
@@ -673,6 +756,7 @@ async def submit_developer_application(
 
     clean_name = full_name.strip()
     clean_email = email.strip().lower()
+    clean_phone = phone.strip()
     clean_school = school.strip()
     if not clean_name or len(clean_name) > 200:
         raise HTTPException(status_code=422, detail="Enter your full name.")
@@ -680,6 +764,9 @@ async def submit_developer_application(
         raise HTTPException(status_code=422, detail="Enter a valid email address.")
     if len(clean_email) > 320:
         raise HTTPException(status_code=422, detail="Email address is too long.")
+    phone_digits = re.sub(r"\D", "", clean_phone)
+    if len(phone_digits) < 7 or len(clean_phone) > 60:
+        raise HTTPException(status_code=422, detail="Enter a valid phone number.")
     if age < 13 or age > 100:
         raise HTTPException(status_code=422, detail="Age must be between 13 and 100.")
     if not clean_school or len(clean_school) > 240:
@@ -691,8 +778,26 @@ async def submit_developer_application(
         )
 
     clean_video_url = _clean_application_url(video_url, label="Intro video")
-    if not clean_video_url:
-        raise HTTPException(status_code=422, detail="Add your one-minute intro video.")
+    has_video_file = bool((video_filename or "").strip())
+    clean_video_filename: Optional[str] = None
+    clean_video_content_type: Optional[str] = None
+    clean_video_size: Optional[int] = None
+    if has_video_file:
+        (
+            clean_video_filename,
+            clean_video_content_type,
+            clean_video_size,
+        ) = _validate_developer_video_metadata(
+            video_filename or "",
+            video_content_type,
+            video_size_bytes,
+        )
+        clean_video_url = None
+    elif not clean_video_url:
+        raise HTTPException(
+            status_code=422,
+            detail="Upload your one-minute intro video or add a public link.",
+        )
     links = {
         "github_url": _clean_application_url(github_url, label="GitHub"),
         "portfolio_url": _clean_application_url(portfolio_url, label="Portfolio"),
@@ -702,6 +807,56 @@ async def submit_developer_application(
 
     duplicate = _find_active_developer_application(clean_email)
     if duplicate:
+        duplicate_video_path = str(duplicate.get("video_path") or "").strip()
+        if duplicate_video_path and not duplicate.get("video_uploaded_at") and has_video_file:
+            if (
+                int(duplicate.get("video_size_bytes") or 0) != clean_video_size
+                or str(duplicate.get("video_content_type") or "")
+                != clean_video_content_type
+            ):
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        "Your application is saved with a pending video. "
+                        "Select the same video file to resume its upload."
+                    ),
+                )
+            try:
+                info = (
+                    get_supabase()
+                    .storage.from_(_DEVELOPER_APPLICATION_VIDEO_BUCKET)
+                    .info(duplicate_video_path)
+                )
+            except Exception:
+                info = None
+            if info:
+                now = datetime.now(timezone.utc).isoformat()
+                (
+                    get_supabase()
+                    .table("developer_applications")
+                    .update({"video_uploaded_at": now})
+                    .eq("id", duplicate["id"])
+                    .execute()
+                )
+                return {
+                    "ok": True,
+                    "id": duplicate["id"],
+                    "video_already_uploaded": True,
+                }
+            try:
+                upload = _create_developer_video_upload(duplicate_video_path)
+            except Exception as exc:
+                _log.exception("developer video retry token creation failed")
+                raise HTTPException(
+                    status_code=500,
+                    detail="Could not restart the video upload. Please try again.",
+                ) from exc
+            return {
+                "ok": True,
+                "id": duplicate["id"],
+                "video_upload": upload,
+                "resumed": True,
+            }
         raise HTTPException(
             status_code=409,
             detail="We already have an active application for this email.",
@@ -714,6 +869,13 @@ async def submit_developer_application(
     safe_filename = f"{safe_stem or 'resume'}{suffix}"
     application_id = str(uuid.uuid4())
     resume_path = f"{application_id}/{safe_filename}"
+    video_path: Optional[str] = None
+    if clean_video_filename:
+        video_suffix = Path(clean_video_filename).suffix.lower()
+        video_stem = re.sub(
+            r"[^a-zA-Z0-9_-]+", "-", Path(clean_video_filename).stem
+        ).strip("-")
+        video_path = f"{application_id}/{video_stem or 'intro-video'}{video_suffix}"
 
     try:
         upload_bytes_to_storage(
@@ -730,14 +892,36 @@ async def submit_developer_application(
             detail="Could not upload your resume. Please try again.",
         ) from exc
 
+    video_upload: Optional[dict[str, Any]] = None
+    if video_path:
+        try:
+            video_upload = _create_developer_video_upload(video_path)
+        except Exception as exc:
+            _log.exception("developer video upload token creation failed")
+            try:
+                get_supabase().storage.from_(_DEVELOPER_APPLICATION_BUCKET).remove(
+                    [resume_path]
+                )
+            except Exception:
+                _log.exception("failed to clean up resume after video token failure")
+            raise HTTPException(
+                status_code=500,
+                detail="Could not prepare the video upload. Please try again.",
+            ) from exc
+
     payload = {
         "id": application_id,
         "full_name": clean_name,
         "email": clean_email,
+        "phone": clean_phone,
         "age": age,
         "school": clean_school,
         **links,
         "video_url": clean_video_url,
+        "video_path": video_path,
+        "video_filename": clean_video_filename,
+        "video_content_type": clean_video_content_type,
+        "video_size_bytes": clean_video_size,
         "resume_path": resume_path,
         "resume_filename": original_filename,
         "resume_content_type": content_type,
@@ -762,4 +946,55 @@ async def submit_developer_application(
         ) from exc
 
     row = (result.data or [{}])[0] if result.data else {}
-    return {"ok": True, "id": row.get("id") or application_id}
+    return {
+        "ok": True,
+        "id": row.get("id") or application_id,
+        "video_upload": video_upload,
+    }
+
+
+@router.post("/developer-application/{application_id}/video-complete")
+def complete_developer_application_video(application_id: str) -> dict[str, Any]:
+    """Verify a direct-to-storage video upload and mark it ready for admins."""
+    supa = get_supabase()
+    rows = (
+        supa.table("developer_applications")
+        .select("id, video_path, video_size_bytes, video_uploaded_at")
+        .eq("id", application_id.strip())
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="Application not found.")
+    row = rows[0]
+    if row.get("video_uploaded_at"):
+        return {"ok": True}
+    video_path = str(row.get("video_path") or "").strip()
+    if not video_path:
+        raise HTTPException(status_code=422, detail="Application has no video upload.")
+    try:
+        info = supa.storage.from_(_DEVELOPER_APPLICATION_VIDEO_BUCKET).info(video_path)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="Video upload is not complete yet.",
+        ) from exc
+    metadata = info.get("metadata") if isinstance(info, dict) else None
+    actual_size = (
+        info.get("size") if isinstance(info, dict) else None
+    ) or (metadata.get("size") if isinstance(metadata, dict) else None)
+    expected_size = int(row.get("video_size_bytes") or 0)
+    if not actual_size or (expected_size and int(actual_size) != expected_size):
+        raise HTTPException(
+            status_code=409,
+            detail="Video upload is still processing. Please retry.",
+        )
+    (
+        supa.table("developer_applications")
+        .update({"video_uploaded_at": datetime.now(timezone.utc).isoformat()})
+        .eq("id", application_id.strip())
+        .execute()
+    )
+    return {"ok": True}
