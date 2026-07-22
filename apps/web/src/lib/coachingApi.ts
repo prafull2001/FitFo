@@ -22,6 +22,16 @@ function coachingRequestUrl(path: string): string {
   return `${API_BASE}/coaching${normalized}`;
 }
 
+/**
+ * Large binary uploads (VSL, etc.) must hit the API host directly.
+ * The Next.js `/api/coaching/gateway` is a Vercel serverless function with a
+ * ~4.5 MB body limit (`FUNCTION_PAYLOAD_TOO_LARGE`).
+ */
+function coachingBinaryUploadUrl(path: string): string {
+  const normalized = path.startsWith("/") ? path : `/${path}`;
+  return `${API_BASE.replace(/\/+$/, "")}/coaching${normalized}`;
+}
+
 // Auth storage keys carried over from the standalone SPA so a logged-in client
 // session keeps working across the migration.
 const CLIENT_TOKEN_KEY = "fca.client_token";
@@ -63,6 +73,9 @@ export function formatCoachingApiError(message: string): string {
   const trimmed = message.trim();
   if (trimmed.toLowerCase() === "internal server error") {
     return "Something went wrong on the server — try again in a moment.";
+  }
+  if (/FUNCTION_PAYLOAD_TOO_LARGE|Request Entity Too Large|payload too large/i.test(trimmed)) {
+    return "That file is too large to upload this way. Use an MP4/MOV under 100 MB and try again.";
   }
   return COACHING_API_ERROR_MESSAGES[trimmed] ?? trimmed;
 }
@@ -3208,15 +3221,18 @@ export async function uploadCoachVsl(
   opts?: { onProgress?: (pct: number) => void },
 ): Promise<{ vsl_video_url: string; coach_public_profile: CoachPublicProfileData }> {
   const token = getCoachToken();
-  const url = coachingRequestUrl("/me/vsl");
+  if (!token) {
+    throw new CoachingApiError(401, "Sign in again to upload your sales video.");
+  }
+  // Bypass the Next.js gateway — Vercel rejects bodies over ~4.5 MB.
+  const url = coachingBinaryUploadUrl("/me/vsl");
   const form = new FormData();
   form.append("file", file);
 
   if (!opts?.onProgress) {
     const res = await fetch(url, {
       method: "POST",
-      credentials: "include",
-      headers: token ? { "X-Coach-Token": token } : {},
+      headers: { "X-Coach-Token": token },
       body: form,
     });
     if (!res.ok) {
@@ -3238,8 +3254,8 @@ export async function uploadCoachVsl(
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", url);
-    xhr.withCredentials = true;
-    if (token) xhr.setRequestHeader("X-Coach-Token", token);
+    xhr.setRequestHeader("X-Coach-Token", token);
+    xhr.timeout = 10 * 60 * 1000; // 100 MB on a slow link
     xhr.upload.onprogress = (event) => {
       if (!event.lengthComputable || event.total <= 0) return;
       opts.onProgress?.(Math.min(99, Math.round((event.loaded / event.total) * 100)));
@@ -3267,6 +3283,8 @@ export async function uploadCoachVsl(
       }
       reject(new CoachingApiError(xhr.status, message));
     };
+    xhr.ontimeout = () =>
+      reject(new CoachingApiError(0, "Upload timed out. Try a shorter clip or a faster connection."));
     xhr.onerror = () => reject(new CoachingApiError(0, "Upload failed. Check your connection."));
     xhr.send(form);
   });

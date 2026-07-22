@@ -46,7 +46,7 @@ import { SITE_LOGO_SRC } from "@/lib/siteUrls";
 
 export type { LandingPriceOffer } from "@/lib/landingPriceOffers";
 
-const DISPLAY_FONT = "var(--font-clash), var(--font-sans), sans-serif";
+const DISPLAY_FONT = "var(--font-sans), ui-sans-serif, system-ui, sans-serif";
 
 function weekCopy(name: string) {
   return [
@@ -277,7 +277,7 @@ export function CoachMarketingLanding({
   vslVideoUrl,
   vslPoster,
   testimonials = [],
-  specialties = [],
+  specialties: _specialties = [],
   landingCopy = null,
   coachingDuo = null,
   liveRsvpEnabled = false,
@@ -535,9 +535,13 @@ export function CoachMarketingLanding({
               height={26}
               className="h-[26px] w-[26px] object-contain"
             />
-            <span className="text-[15px] font-bold tracking-[-0.01em]">
-              <span className="text-[#ff6a2c]">{brandMark}</span>{" "}
-              <span className="text-[#f5f5f4]">Coaching</span>
+            <span className="text-[15px] font-bold tracking-[-0.01em] text-[#f5f5f4]">
+              {isEqualCommunity ? "Coaching" : (
+                <>
+                  <span className="text-[#ff6a2c]">{brandMark}</span>{" "}
+                  <span>Coaching</span>
+                </>
+              )}
             </span>
           </Link>
           <CtaButton onClick={openModal} size="sm">
@@ -557,16 +561,13 @@ export function CoachMarketingLanding({
         />
         <div className="relative mx-auto grid max-w-[1100px] gap-10 px-5 pb-16 pt-10 sm:px-8 lg:grid-cols-[1.05fr_0.95fr] lg:items-center lg:gap-14 lg:pt-16">
           <div>
-            <div className="flex flex-col items-start gap-2.5">
-              <Eyebrow>{coachName}</Eyebrow>
-              {discountBadge ? (
-                <span className="inline-flex rounded-full border border-[#ff6a2c]/40 bg-[#ff5a14]/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">
-                  {landingDiscount?.code} {discountBadge}
-                </span>
-              ) : null}
-            </div>
+            {discountBadge ? (
+              <span className="mb-4 inline-flex rounded-full border border-[#ff6a2c]/40 bg-[#ff5a14]/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">
+                {landingDiscount?.code} {discountBadge}
+              </span>
+            ) : null}
             <h1
-              className="mt-4 text-[clamp(2rem,4.6vw,3.4rem)] font-bold leading-[1.08] tracking-[-0.03em]"
+              className="text-[clamp(2.1rem,4.8vw,3.5rem)] font-bold leading-[1.06] tracking-[-0.035em]"
               style={{ fontFamily: DISPLAY_FONT }}
             >
               {customHeadline ? (
@@ -576,10 +577,10 @@ export function CoachMarketingLanding({
                 )
               ) : (
                 <>
-                  {coachFirstName} on your plan,{" "}
+                  On your plan,{" "}
                   <em className="not-italic text-[#ff6a2c]">
                     {multiTier
-                      ? `starting from ${fromPriceLabel}`
+                      ? `from ${fromPriceLabel}`
                       : `for ${heroPricePhrase}`}
                   </em>
                   .
@@ -587,27 +588,16 @@ export function CoachMarketingLanding({
               )}
             </h1>
             {heroLine ? (
-              <p className="mt-4 max-w-[520px] text-[15.5px] leading-relaxed text-[#a1a1aa]">
+              <p
+                className="mt-4 max-w-[420px] text-[16px] leading-relaxed text-[#a1a1aa]"
+                style={{ fontFamily: DISPLAY_FONT }}
+              >
                 {heroLine}
               </p>
             ) : null}
-            {specialties.length > 0 ? (
-              <div className="mt-4 flex flex-wrap gap-2">
-                {specialties.slice(0, 4).map((s) => (
-                  <span
-                    key={s}
-                    className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-[12px] text-[#c4c4c8]"
-                  >
-                    {s}
-                  </span>
-                ))}
-              </div>
-            ) : null}
-            <div className="mt-7 flex flex-col items-start gap-2.5">
+            <div className="mt-8 flex flex-col items-start gap-2">
               <CtaButton onClick={openModal}>{ctaButtonLabel} →</CtaButton>
-              <p className="text-[13px] text-[#71717a]">
-                {thenLine}
-              </p>
+              <p className="text-[13px] text-[#71717a]">{thenLine}</p>
             </div>
             {multiTier ? (
               <div className="mt-6 w-full max-w-[420px] space-y-2" role="list">
@@ -659,9 +649,9 @@ export function CoachMarketingLanding({
                 href={igUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="mt-6 inline-flex items-center gap-2 text-[14px] font-semibold text-[#ff8a4c] hover:underline"
+                className="mt-6 inline-flex items-center gap-2 text-[14px] font-medium text-[#a1a1aa] transition hover:text-[#ff8a4c]"
               >
-                <InstagramIcon size={16} />
+                <InstagramIcon size={15} />
                 {igHandle}
               </a>
             ) : null}
@@ -731,17 +721,12 @@ export function CoachMarketingLanding({
                 <span className="relative z-[1] flex h-16 w-16 items-center justify-center rounded-full bg-[#ff5a14] text-2xl text-white shadow-[0_12px_40px_-8px_rgba(255,90,20,.9)]">
                   ▶
                 </span>
-                <p className="relative z-[1] max-w-[220px] text-[13px] leading-relaxed text-[#a1a1aa]">
-                  VSL goes here. 2.5 to 3.5 min from {coachFirstName}.
+                <p className="relative z-[1] max-w-[200px] text-[13px] leading-relaxed text-[#a1a1aa]">
+                  Watch the video
                 </p>
               </button>
             )}
 
-            <span className="pointer-events-none absolute left-4 top-4 z-[2] rounded-full border border-[#ff8a4c]/50 bg-black/50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#ff8a4c]">
-              {communityName
-                ? communityName.split(/\s+&\s+/)[0] || brandMark
-                : coachFirstName}
-            </span>
             {duoPhotos.length >= 2 && !vslSrc ? (
               <div className="pointer-events-none absolute inset-0 z-[1] flex items-center justify-center">
                 <div className="flex -space-x-6">
@@ -760,20 +745,14 @@ export function CoachMarketingLanding({
                 </div>
               </div>
             ) : null}
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[2] bg-gradient-to-t from-black/90 via-black/50 to-transparent p-5 pt-16">
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[2] bg-gradient-to-t from-black/90 via-black/55 to-transparent p-5 pt-20">
               <p
-                className="text-[22px] font-bold text-white"
+                className="text-[15px] font-semibold text-white"
                 style={{ fontFamily: DISPLAY_FONT }}
               >
-                {coachName}
-              </p>
-              {igHandle ? (
-                <p className="mt-1 text-[13px] font-semibold text-[#ff8a4c]">{igHandle}</p>
-              ) : null}
-              <p className="mt-1 text-[13px] text-[#d4d4d8]">
                 {isIntroWeek
-                  ? `Join now ${ctaPriceLabel} first week`
-                  : `Join now ${ctaPriceLabel}${selectedPriceSuffix}`}
+                  ? `Join ${ctaPriceLabel} first week`
+                  : `Join ${ctaPriceLabel}${selectedPriceSuffix}`}
               </p>
             </div>
           </div>
