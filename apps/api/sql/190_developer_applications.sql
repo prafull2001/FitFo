@@ -99,15 +99,14 @@ on conflict (id) do update set
   file_size_limit = excluded.file_size_limit,
   allowed_mime_types = excluded.allowed_mime_types;
 
--- Large intro videos upload directly from the browser using TUS resumable
--- uploads. No bucket-level size limit: the project's global Storage setting is
--- the source of truth (TUS supports files up to 50 GB).
+-- Intro videos upload directly from the browser using TUS resumable uploads.
+-- Enforce the 1 GB limit at the private Storage bucket as well as in the API.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values (
   'developer-application-videos',
   'developer-application-videos',
   false,
-  null,
+  1073741824,
   array[
     'video/mp4',
     'video/quicktime',

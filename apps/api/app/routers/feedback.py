@@ -572,9 +572,13 @@ _DEVELOPER_APPLICATION_VIDEO_BUCKET = (
     or "developer-application-videos"
 ).strip()
 _DEVELOPER_RESUME_MAX_BYTES = 10 * 1024 * 1024
-_DEVELOPER_VIDEO_MAX_BYTES = int(
-    os.environ.get("DEVELOPER_APPLICATION_VIDEO_MAX_BYTES")
-    or 50 * 1024 * 1024 * 1024
+_DEVELOPER_VIDEO_HARD_MAX_BYTES = 1024 * 1024 * 1024
+_DEVELOPER_VIDEO_MAX_BYTES = min(
+    int(
+        os.environ.get("DEVELOPER_APPLICATION_VIDEO_MAX_BYTES")
+        or _DEVELOPER_VIDEO_HARD_MAX_BYTES
+    ),
+    _DEVELOPER_VIDEO_HARD_MAX_BYTES,
 )
 _DEVELOPER_RESUME_TYPES = {
     ".pdf": "application/pdf",
@@ -690,7 +694,7 @@ def _validate_developer_video_metadata(
     if clean_size > _DEVELOPER_VIDEO_MAX_BYTES:
         raise HTTPException(
             status_code=422,
-            detail="Video exceeds the 50 GB resumable-upload limit.",
+            detail="Video exceeds the 1 GB upload limit.",
         )
     return clean_filename, clean_type or inferred_type, clean_size
 

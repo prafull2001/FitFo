@@ -3,7 +3,8 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-from fastapi import FastAPI
+import pytest
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from app.routers import feedback
@@ -111,15 +112,27 @@ def test_submit_developer_application_persists_resume_and_fields() -> None:
     assert supabase.table_client.payload["video_url"].startswith("https://")
 
 
-def test_large_video_metadata_is_allowed_for_resumable_upload() -> None:
+def test_one_gb_video_metadata_is_allowed_for_resumable_upload() -> None:
     filename, content_type, size = feedback._validate_developer_video_metadata(
         "intro.mov",
         "video/quicktime",
-        20 * 1024 * 1024 * 1024,
+        1024 * 1024 * 1024,
     )
     assert filename == "intro.mov"
     assert content_type == "video/quicktime"
-    assert size == 20 * 1024 * 1024 * 1024
+    assert size == 1024 * 1024 * 1024
+
+
+def test_video_over_one_gb_is_rejected() -> None:
+    with pytest.raises(HTTPException) as exception:
+        feedback._validate_developer_video_metadata(
+            "intro.mp4",
+            "video/mp4",
+            1024 * 1024 * 1024 + 1,
+        )
+
+    assert exception.value.status_code == 422
+    assert exception.value.detail == "Video exceeds the 1 GB upload limit."
 
 
 def test_submit_with_video_file_returns_direct_resumable_upload_ticket() -> None:

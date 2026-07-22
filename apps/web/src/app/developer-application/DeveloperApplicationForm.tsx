@@ -35,7 +35,7 @@ const DEADLINE = new Date(
     "2026-07-23T23:59:00-04:00",
 );
 const MAX_RESUME_BYTES = 10 * 1024 * 1024;
-const MAX_VIDEO_BYTES = 50 * 1024 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 1024 * 1024 * 1024;
 const VIDEO_CONTENT_TYPES: Record<string, string> = {
   mp4: "video/mp4",
   mov: "video/quicktime",
@@ -218,7 +218,7 @@ export function DeveloperApplicationForm() {
     }
     if (file.size > MAX_VIDEO_BYTES) {
       setVideoFile(null);
-      setError("The video exceeds the 50 GB resumable-upload limit.");
+      setError("The video exceeds the 1 GB upload limit.");
       return;
     }
     setVideoFile(file);
@@ -491,7 +491,12 @@ export function DeveloperApplicationForm() {
               <FormSection
                 number="02"
                 title="Your work online"
-                note="Optional · heavily recommended"
+                note={
+                  <>
+                    Optional ·{" "}
+                    <span className="text-[#ff7c42]">Heavily recommended</span>
+                  </>
+                }
               >
                 <div className="grid gap-5 sm:grid-cols-2">
                   <UrlField
@@ -520,7 +525,7 @@ export function DeveloperApplicationForm() {
                   />
                   <UrlField
                     id="instagram"
-                    label="Instagram"
+                    label="Instagram (Go Public)"
                     icon={<Camera size={15} />}
                     value={fields.instagramUrl}
                     onChange={(value) => update("instagramUrl", value)}
@@ -621,7 +626,7 @@ export function DeveloperApplicationForm() {
                                   ? "upload ready to retry"
                                   : "click to replace"
                               }`
-                            : "Large files supported · resumable upload up to 50 GB"}
+                            : "Large files supported · resumable upload up to 1 GB"}
                         </span>
                       </span>
                     </button>
@@ -998,7 +1003,7 @@ function FormSection({
 }: {
   number: string;
   title: string;
-  note?: string;
+  note?: ReactNode;
   children: ReactNode;
 }) {
   return (
