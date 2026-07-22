@@ -2,7 +2,7 @@
 
 Powers the Buy CTAs on fitfo.app/<handle>. Creates an embedded Stripe Checkout
 Session on FitFo's OWN (platform) Stripe account, so all funds land in the
-FitFo balance — never a Connect destination charge (the 7-day escrow in
+FitFo balance — never a Connect destination charge (the 8-day escrow in
 coaching_payouts requires the coach pool on the platform balance; coaches are
 paid via Transfers after the window). Entitlements are granted by the webhook.
 """

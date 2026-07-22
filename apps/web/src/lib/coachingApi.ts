@@ -5386,7 +5386,12 @@ export interface EarningsSummary {
   platform_fee_bps: number;
   escrow_days: number;
   payouts_frozen: boolean;
-  connect: { connected: boolean; status: string; payouts_enabled: boolean };
+  connect: {
+    connected: boolean;
+    status: string;
+    payouts_enabled: boolean;
+    bank_verification?: { status: string; at: string | null };
+  };
   payout_request: {
     id: string;
     amount_cents: number;

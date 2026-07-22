@@ -278,9 +278,29 @@ def create_coach_transfer(
 
 def get_account_status(account_id: str) -> Dict[str, Any]:
     """Fetch live Connect status. Returns the normalized status fields we store."""
+    return normalize_account_status(retrieve_account(account_id))
+
+
+def retrieve_account(account_id: str) -> Dict[str, Any]:
+    """Full Stripe Account payload (incl. external_accounts) for a coach."""
     stripe = _stripe()
-    acct = stripe.Account.retrieve(account_id)
-    return normalize_account_status(acct)
+    return stripe.Account.retrieve(account_id)
+
+
+def primary_external_account_id(account: Mapping[str, Any]) -> Optional[str]:
+    """The default external (bank) account id from an Account payload, if any."""
+    ext = account.get("external_accounts") or {}
+    data = ext.get("data") if isinstance(ext, Mapping) else None
+    if not data:
+        return None
+    default = next(
+        (d for d in data if isinstance(d, Mapping) and d.get("default_for_currency")),
+        None,
+    )
+    chosen = default or data[0]
+    if not isinstance(chosen, Mapping):
+        return None
+    return str(chosen.get("id") or "") or None
 
 
 def normalize_account_status(account: Mapping[str, Any]) -> Dict[str, Any]:
@@ -390,7 +410,7 @@ def create_checkout_session(
     """Create a Checkout Session on FitFo's OWN (platform) Stripe account.
 
     ALL funds land in the FitFo balance — never a Connect destination charge.
-    That is deliberate: the 5-day escrow model (coaching_payouts) requires the
+    That is deliberate: the 8-day escrow model (coaching_payouts) requires the
     coach pool to sit on the platform balance so refunds inside the window can
     cancel pending transfers instead of clawing money back from coach accounts.
     Coaches are paid via separate stripe.Transfer calls after escrow releases.

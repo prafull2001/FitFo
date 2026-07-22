@@ -23,6 +23,8 @@ interface EscrowCoach {
   stripe_account_status: string;
   stripe_payouts_enabled: boolean;
   payouts_frozen: boolean;
+  bank_verification_status?: string;
+  bank_verification_at?: string | null;
   held_cents: number;
   on_hold_cents: number;
   released_cents: number;
@@ -148,9 +150,10 @@ export function CoachingEscrowSection() {
             Escrow &amp; Stripe Express payouts
           </h2>
           <p className="mt-0.5 text-[12px] text-text-muted">
-            New payments hold the coach pool for 7 days, then auto-transfer.
+            New payments hold the coach pool for 8 days, then auto-transfer.
             Pre-escrow = money FitFo holds until you approve it (legacy ledger +
-            payments before the coach connected banking).
+            payments before the coach connected banking). Bank goes live →
+            $0.05 test deposit is sent automatically.
           </p>
         </div>
         <button
@@ -264,6 +267,23 @@ export function CoachingEscrowSection() {
                           ? c.stripe_account_status
                           : "Not connected"}
                   </span>
+                  {c.stripe_payouts_enabled ? (
+                    <p
+                      className={`mt-1 text-[11px] ${
+                        c.bank_verification_status === "sent"
+                          ? "text-emerald-500"
+                          : c.bank_verification_status === "failed"
+                            ? "text-red-400"
+                            : "text-text-muted"
+                      }`}
+                    >
+                      {c.bank_verification_status === "sent"
+                        ? "$0.05 test sent"
+                        : c.bank_verification_status === "failed"
+                          ? "$0.05 test FAILED"
+                          : "No test deposit yet"}
+                    </p>
+                  ) : null}
                 </td>
                 <td className="px-3 py-2 text-right text-text-primary">
                   {money(c.held_cents)}
@@ -341,6 +361,24 @@ export function CoachingEscrowSection() {
                         className="rounded-md border border-border-soft px-2 py-1 text-[11px] font-medium text-text-primary hover:bg-surface-muted disabled:opacity-50"
                       >
                         Convert legacy
+                      </button>
+                    )}
+                    {c.stripe_payouts_enabled && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void act(
+                            `verify-${c.coach_id}`,
+                            `/api/admin/coaching/escrow/coaches/${c.coach_id}/verify-bank`,
+                            `$0.05 test deposit sent to ${c.name}.`,
+                          )
+                        }
+                        disabled={busy === `verify-${c.coach_id}`}
+                        className="rounded-md border border-border-soft px-2 py-1 text-[11px] font-medium text-text-primary hover:bg-surface-muted disabled:opacity-50"
+                      >
+                        {c.bank_verification_status === "sent"
+                          ? "Resend $0.05 test"
+                          : "Send $0.05 test"}
                       </button>
                     )}
                   </div>

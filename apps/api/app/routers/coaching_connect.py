@@ -1,7 +1,7 @@
 """Coach-facing Stripe Express payouts: onboarding, earnings, splits.
 
 Coaches connect an Express account (US-only for v1) so the escrow worker can
-Transfer their share of each payment 7 days after it clears. Buyers never touch
+Transfer their share of each payment 8 days after it clears. Buyers never touch
 Connect — checkout stays on FitFo's platform account.
 """
 
@@ -85,7 +85,8 @@ def _connect_status_payload(coach: Dict[str, Any], *, live: bool) -> Dict[str, A
     # Live sync so the dashboard reflects reality right after hosted onboarding
     # (the account.updated webhook also syncs, but don't depend on it).
     try:
-        status = stripe_billing.get_account_status(account_id)
+        account = stripe_billing.retrieve_account(account_id)
+        status = stripe_billing.normalize_account_status(account)
         get_coaching_supabase().table("coaching_coaches").update(status).eq(
             "id", coach["id"]
         ).execute()
@@ -96,6 +97,9 @@ def _connect_status_payload(coach: Dict[str, Any], *, live: bool) -> Dict[str, A
                 "payouts_enabled": status["stripe_payouts_enabled"],
             }
         )
+        if status["stripe_payouts_enabled"]:
+            # Bank connected: make sure the $0.05 verification deposit went out.
+            coaching_payouts.ensure_bank_verification_deposit(account)
     except Exception as exc:  # noqa: BLE001 - stale DB status is still usable
         _LOG.info("connect status live sync failed (%s): %s", coach["id"], exc)
     return out

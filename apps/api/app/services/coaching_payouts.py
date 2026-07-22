@@ -9,10 +9,16 @@ Money model (separate charges & transfers — never destination charges):
      time (solo = 100%, registered duo = the partnership split, default 50/50).
      Jacob & Nuno are a seeded partnership, so anything sold under either of
      them lands in the shared pool and splits between the two.
-     4. After the 7-day refund window, release_due_escrow() creates a Stripe
+  4. After the 8-day refund window, release_due_escrow() creates a Stripe
      Transfer per allocation to the coach's Express account.
   5. A refund inside the window cancels the held allocations — no transfer ever
      happens, so there is nothing to claw back from coach accounts.
+
+Bank verification: the first time a coach's Express account becomes
+payout-ready (and again whenever they connect a NEW bank account), we send a
+one-time $0.05 test Transfer so the deposit path is proven end-to-end before
+real earnings move. Tracked on coaching_coaches.bank_verification_* columns
+(migration 192) and resendable from the admin payouts dashboard.
 
 Pre-escrow ("on hold by FitFo"): money that comes due while the coach has no
 active Express account — or while admin froze their payouts — parks as
@@ -60,12 +66,12 @@ def _now_iso() -> str:
 
 
 def escrow_days() -> int:
-    """Refund window before coach money is transferable (default 7 days)."""
+    """Refund window before coach money is transferable (default 8 days)."""
     raw = (os.getenv("COACHING_ESCROW_DAYS") or "").strip()
     try:
-        return max(0, int(raw)) if raw else 7
+        return max(0, int(raw)) if raw else 8
     except ValueError:
-        return 7
+        return 8
 
 
 def _parse_ts(value: Any) -> Optional[datetime]:
@@ -142,6 +148,26 @@ def _split_amounts(net_cents: int, shares: List[Tuple[str, int]]) -> List[Tuple[
 # ─── Allocation creation (called from the payment webhook) ───────────────
 
 
+def _initial_allocation_status(
+    coach: Optional[Mapping[str, Any]],
+) -> Tuple[str, Optional[str]]:
+    """Escrow state a brand-new allocation starts in for this coach.
+
+    Payout-ready coach -> 'held' (auto-transfers after the window). No bank
+    connected yet, or admin-frozen -> 'on_hold' from day one: money earned
+    before banking was set up only moves after admin approval (coach files a
+    "Request payout" which emails support@fitfo.app). Unknown coach row ->
+    'held'; the transfer worker re-checks readiness at release time anyway.
+    """
+    if not coach:
+        return "held", None
+    if coach.get("payouts_frozen"):
+        return "on_hold", "payouts_frozen"
+    if not _coach_payout_destination(coach):
+        return "on_hold", "payout_account_not_ready"
+    return "held", None
+
+
 def create_allocations_for_transaction(
     txn: Mapping[str, Any],
     *,
@@ -166,10 +192,31 @@ def create_allocations_for_transaction(
     currency = str(txn.get("currency") or "usd").lower()
     shares = [(coach_id, 10000)] if solo_only else split_for_coach(coach_id)
     supa = get_coaching_supabase()
+    split = _split_amounts(net_cents, shares)
+
+    # Payments earned before the coach connected banking park as on_hold
+    # immediately (admin approval required to release them).
+    coach_rows: Dict[str, Dict[str, Any]] = {}
+    try:
+        coach_rows = {
+            str(c["id"]): c
+            for c in (
+                supa.table("coaching_coaches")
+                .select(_COACH_PAYOUT_COLUMNS)
+                .in_("id", [cid for cid, _, _ in split])
+                .execute()
+                .data
+                or []
+            )
+        }
+    except Exception:  # noqa: BLE001 - migration 172 cols may be missing
+        coach_rows = {}
+
     inserted = 0
-    for alloc_coach_id, bps, amount in _split_amounts(net_cents, shares):
+    for alloc_coach_id, bps, amount in split:
         if amount <= 0:
             continue
+        status, reason = _initial_allocation_status(coach_rows.get(alloc_coach_id))
         try:
             supa.table("coaching_payment_allocations").insert(
                 {
@@ -178,8 +225,9 @@ def create_allocations_for_transaction(
                     "share_bps": bps,
                     "amount_cents": amount,
                     "currency": currency,
-                    "escrow_status": "held",
+                    "escrow_status": status,
                     "escrow_release_at": release_at,
+                    "failure_reason": reason,
                 }
             ).execute()
             inserted += 1
@@ -430,7 +478,7 @@ def _empty_stats() -> Dict[str, int]:
 
 
 def release_due_escrow(limit: int = 100) -> Dict[str, int]:
-    """Transfer every allocation whose 5-day escrow window has passed.
+    """Transfer every allocation whose escrow window (default 8 days) has passed.
 
     Runs from the scheduler (single replica). Safe to run concurrently and to
     retry: each transfer uses the allocation id as its Stripe idempotency key.
@@ -502,6 +550,139 @@ def release_due_escrow(limit: int = 100) -> Dict[str, int]:
     if any(stats.values()):
         _LOG.info("escrow release tick: %s", stats)
     return stats
+
+
+# ─── Bank verification ($0.05 test deposit) ──────────────────────────────
+
+# Sent once per (Express account, external bank account) the moment payouts
+# become enabled — proves the deposit path works before real earnings move.
+_BANK_VERIFICATION_CENTS = 5
+
+
+def ensure_bank_verification_deposit(
+    account: Mapping[str, Any], *, force: bool = False
+) -> Optional[str]:
+    """Send the $0.05 test Transfer when a coach's bank account goes live.
+
+    Called from the account.updated webhook and the dashboard live-sync with
+    the full Stripe Account payload. Keyed by the external bank account id, so
+    connecting a NEW bank later triggers a fresh test deposit. Idempotency
+    keys make duplicate calls safe. Best-effort: never raises; returns the
+    tr_ id when a transfer was sent.
+    """
+    try:
+        account_id = str(account.get("id") or "")
+        if not account_id.startswith("acct_") or not account.get("payouts_enabled"):
+            return None
+        external_id = (
+            stripe_billing.primary_external_account_id(account) or "primary"
+        )
+        supa = get_coaching_supabase()
+        try:
+            rows = (
+                supa.table("coaching_coaches")
+                .select(
+                    "id, bank_verification_status, "
+                    "bank_verification_external_account_id"
+                )
+                .eq("stripe_account_id", account_id)
+                .limit(1)
+                .execute()
+                .data
+                or []
+            )
+        except Exception:  # noqa: BLE001 - migration 192 not applied yet
+            _LOG.info("bank verification columns unavailable acct=%s", account_id)
+            return None
+        if not rows:
+            return None
+        coach = rows[0]
+        already_sent = (
+            coach.get("bank_verification_status") == "sent"
+            and str(coach.get("bank_verification_external_account_id") or "")
+            == external_id
+        )
+        if already_sent and not force:
+            return None
+
+        # force (admin resend) needs a fresh idempotency key or Stripe would
+        # just return the original transfer.
+        suffix = f"_{int(_now().timestamp())}" if force else ""
+        try:
+            transfer_id = stripe_billing.create_coach_transfer(
+                amount_cents=_BANK_VERIFICATION_CENTS,
+                currency="usd",
+                destination_account_id=account_id,
+                idempotency_key=f"fitfo_bankverify_{account_id}_{external_id}{suffix}",
+                metadata={
+                    "kind": "bank_verification",
+                    "coach_id": str(coach["id"]),
+                    "external_account_id": external_id,
+                },
+            )
+        except Exception as exc:  # noqa: BLE001
+            _LOG.warning(
+                "bank verification transfer failed acct=%s: %s", account_id, exc
+            )
+            try:
+                supa.table("coaching_coaches").update(
+                    {
+                        "bank_verification_status": "failed",
+                        "bank_verification_external_account_id": external_id,
+                    }
+                ).eq("id", coach["id"]).execute()
+            except Exception:  # noqa: BLE001
+                pass
+            return None
+
+        supa.table("coaching_coaches").update(
+            {
+                "bank_verification_status": "sent",
+                "bank_verification_transfer_id": transfer_id,
+                "bank_verification_external_account_id": external_id,
+                "bank_verification_at": _now_iso(),
+            }
+        ).eq("id", coach["id"]).execute()
+        _LOG.info(
+            "bank verification deposit sent acct=%s transfer=%s",
+            account_id,
+            transfer_id,
+        )
+        return transfer_id
+    except Exception:  # noqa: BLE001 - never break the caller (webhook/sync)
+        _LOG.warning("bank verification check failed", exc_info=True)
+        return None
+
+
+def admin_send_bank_verification(coach_id: str) -> Dict[str, Any]:
+    """Admin: (re)send the $0.05 test deposit to a coach's connected bank."""
+    supa = get_coaching_supabase()
+    coach = _coach_row(supa, coach_id)
+    account_id = str(coach.get("stripe_account_id") or "").strip()
+    if not account_id:
+        raise ValueError("coach_not_connected")
+    account = stripe_billing.retrieve_account(account_id)
+    if not account.get("payouts_enabled"):
+        raise ValueError("payouts_not_enabled")
+    transfer_id = ensure_bank_verification_deposit(account, force=True)
+    if not transfer_id:
+        raise ValueError("verification_transfer_failed")
+    return {"coach_id": coach_id, "transfer_id": transfer_id}
+
+
+def _bank_verification_map(supa: Any) -> Dict[str, Dict[str, Any]]:
+    """coach_id -> bank verification columns; {} until migration 192 lands."""
+    try:
+        rows = (
+            supa.table("coaching_coaches")
+            .select("id, bank_verification_status, bank_verification_at")
+            .execute()
+            .data
+            or []
+        )
+    except Exception:  # noqa: BLE001
+        return {}
+    return {str(r["id"]): r for r in rows}
 
 
 # ─── Coach earnings dashboard ────────────────────────────────────────────
@@ -614,6 +795,20 @@ def coach_earnings_summary(coach_id: str) -> Dict[str, Any]:
     legacy_cents = _legacy_unpaid_cents(supa, coach_id)
     on_hold_cents += legacy_cents
 
+    try:
+        verify_rows = (
+            supa.table("coaching_coaches")
+            .select("bank_verification_status, bank_verification_at")
+            .eq("id", coach_id)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        verify = verify_rows[0] if verify_rows else {}
+    except Exception:  # noqa: BLE001 - migration 192 not applied yet
+        verify = {}
+
     pending_request = None
     try:
         req_rows = (
@@ -645,6 +840,10 @@ def coach_earnings_summary(coach_id: str) -> Dict[str, Any]:
             "connected": bool(coach.get("stripe_account_id")),
             "status": coach.get("stripe_account_status") or "none",
             "payouts_enabled": bool(coach.get("stripe_payouts_enabled")),
+            "bank_verification": {
+                "status": verify.get("bank_verification_status") or "none",
+                "at": verify.get("bank_verification_at"),
+            },
         },
         "payout_request": pending_request,
     }
@@ -764,6 +963,7 @@ def admin_escrow_overview() -> Dict[str, Any]:
     requests_by_coach: Dict[str, List[Dict[str, Any]]] = {}
     for r in requests:
         requests_by_coach.setdefault(str(r["coach_id"]), []).append(r)
+    verification = _bank_verification_map(supa)
 
     rows = []
     for c in coaches:
@@ -784,6 +984,13 @@ def admin_escrow_overview() -> Dict[str, Any]:
                 "stripe_account_status": c.get("stripe_account_status") or "none",
                 "stripe_payouts_enabled": bool(c.get("stripe_payouts_enabled")),
                 "payouts_frozen": bool(c.get("payouts_frozen")),
+                "bank_verification_status": (verification.get(cid) or {}).get(
+                    "bank_verification_status"
+                )
+                or "none",
+                "bank_verification_at": (verification.get(cid) or {}).get(
+                    "bank_verification_at"
+                ),
                 **b,
                 "legacy_unpaid_cents": legacy,
                 "pre_escrow_cents": b["on_hold_cents"] + legacy,

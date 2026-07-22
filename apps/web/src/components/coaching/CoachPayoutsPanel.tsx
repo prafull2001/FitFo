@@ -250,7 +250,7 @@ export function CoachPayoutsPanel() {
         <h1 className="text-xl font-bold text-text-primary">Payouts</h1>
         <p className="mt-1 text-sm text-text-muted">
           You keep {100 - Number(feePct)}% of every sale (FitFo fee: {feePct}%).
-          Earnings are held for {earnings?.escrow_days ?? 7} days after each
+          Earnings are held for {earnings?.escrow_days ?? 8} days after each
           payment, then deposited automatically to your Stripe account.
         </p>
       </div>
@@ -283,6 +283,13 @@ export function CoachPayoutsPanel() {
             {connect?.payouts_frozen ? (
               <p className="mt-1 text-[12px] font-medium text-amber-600">
                 Payouts are currently paused by FitFo — contact support@fitfo.app.
+              </p>
+            ) : null}
+            {connect?.payouts_enabled &&
+            earnings?.connect?.bank_verification?.status === "sent" ? (
+              <p className="mt-1 text-[12px] text-emerald-600">
+                We sent a $0.05 test deposit to verify your bank account — look
+                for it within 1–2 business days.
               </p>
             ) : null}
           </div>

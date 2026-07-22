@@ -206,7 +206,7 @@ def _record_transaction(
 ) -> None:
     """Append a payout-ledger row with a frozen snapshot of the fee math.
 
-    Every new payment enters the 7-day escrow: the row is stamped
+    Every new payment enters the 8-day escrow: the row is stamped
     escrow_status='held' with a release date, and per-coach allocation rows
     (solo, or the duo partnership split) are written alongside it. The
     transfer worker pays coaches out of those allocations.
@@ -1013,7 +1013,7 @@ def _record_renewal(invoice: Mapping[str, Any], *, event_id: str) -> None:
 def _handle_charge_refunded(charge: Mapping[str, Any]) -> None:
     """Cancel pending escrow when a coaching charge is refunded.
 
-    Inside the 5-day window this is the whole refund story: the held
+    Inside the 8-day window this is the whole refund story: the held
     allocations flip to cancelled and no Transfer ever runs — nothing to claw
     back from coach accounts.
     """
@@ -1063,6 +1063,18 @@ def _handle_account_updated(account: Mapping[str, Any]) -> None:
             supa.table("coaching_coaches").update(
                 {**status, "stripe_account_id": account_id}
             ).eq("id", coach_id).execute()
+
+    # Bank just went live (or a new bank was connected): send the $0.05
+    # verification deposit so the payout path is proven before real money.
+    if status.get("stripe_payouts_enabled"):
+        try:
+            from app.services import coaching_payouts
+
+            coaching_payouts.ensure_bank_verification_deposit(account)
+        except Exception:  # noqa: BLE001 - never fail the webhook on this
+            _LOG.warning(
+                "bank verification hook failed acct=%s", account_id, exc_info=True
+            )
 
 
 # Deposits (e.g. Jesse $1) are ledgered on checkout.session.completed. Never treat

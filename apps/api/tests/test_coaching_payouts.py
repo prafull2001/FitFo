@@ -35,16 +35,52 @@ def test_release_at_is_paid_at_plus_escrow_days(monkeypatch) -> None:
     monkeypatch.delenv("COACHING_ESCROW_DAYS", raising=False)
     paid_at = "2026-07-18T12:00:00+00:00"
     release = datetime.fromisoformat(coaching_payouts.release_at_for(paid_at))
-    assert release == datetime(2026, 7, 25, 12, 0, tzinfo=timezone.utc)
+    assert release == datetime(2026, 7, 26, 12, 0, tzinfo=timezone.utc)
 
 
 def test_escrow_days_default_and_override(monkeypatch) -> None:
     monkeypatch.delenv("COACHING_ESCROW_DAYS", raising=False)
-    assert coaching_payouts.escrow_days() == 7
+    assert coaching_payouts.escrow_days() == 8
     monkeypatch.setenv("COACHING_ESCROW_DAYS", "5")
     assert coaching_payouts.escrow_days() == 5
     monkeypatch.setenv("COACHING_ESCROW_DAYS", "junk")
-    assert coaching_payouts.escrow_days() == 7
+    assert coaching_payouts.escrow_days() == 8
+
+
+def test_initial_allocation_status_ready_coach_is_held() -> None:
+    coach = {
+        "stripe_account_id": "acct_1",
+        "stripe_payouts_enabled": True,
+        "payouts_frozen": False,
+    }
+    assert coaching_payouts._initial_allocation_status(coach) == ("held", None)
+
+
+def test_initial_allocation_status_no_bank_is_on_hold() -> None:
+    """Payments earned before banking is connected need admin approval."""
+    assert coaching_payouts._initial_allocation_status(
+        {"stripe_account_id": "", "stripe_payouts_enabled": False}
+    ) == ("on_hold", "payout_account_not_ready")
+    # Account created but payouts not yet enabled -> still pre-escrow.
+    assert coaching_payouts._initial_allocation_status(
+        {"stripe_account_id": "acct_1", "stripe_payouts_enabled": False}
+    ) == ("on_hold", "payout_account_not_ready")
+
+
+def test_initial_allocation_status_frozen_is_on_hold() -> None:
+    assert coaching_payouts._initial_allocation_status(
+        {
+            "stripe_account_id": "acct_1",
+            "stripe_payouts_enabled": True,
+            "payouts_frozen": True,
+        }
+    ) == ("on_hold", "payouts_frozen")
+
+
+def test_initial_allocation_status_unknown_coach_defaults_to_held() -> None:
+    # Missing row (e.g. coach select failed) -> normal escrow; the transfer
+    # worker re-checks payout readiness at release time anyway.
+    assert coaching_payouts._initial_allocation_status(None) == ("held", None)
 
 
 def test_split_for_coach_solo_when_no_partnership() -> None:

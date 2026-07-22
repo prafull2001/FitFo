@@ -791,6 +791,19 @@ def escrow_release_coach_now(coach_id: str) -> Dict[str, Any]:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
+@router.post("/escrow/coaches/{coach_id}/verify-bank")
+def escrow_verify_bank(coach_id: str) -> Dict[str, Any]:
+    """(Re)send the $0.05 bank verification test deposit to this coach."""
+    try:
+        return _payouts_service().admin_send_bank_verification(coach_id)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001 - Stripe unreachable/misconfigured
+        raise HTTPException(status_code=502, detail="verification_failed") from exc
+
+
 @router.post("/escrow/coaches/{coach_id}/convert-legacy")
 def escrow_convert_legacy(coach_id: str) -> Dict[str, Any]:
     """Move pre-system ledger rows into the escrow pipeline (due immediately)."""

@@ -1,9 +1,9 @@
--- Stripe Express payouts: 5-day escrow ledger, duo split partnerships, 70/30 fee.
+-- Stripe Express payouts: 8-day escrow ledger, duo split partnerships, 70/30 fee.
 --
 -- Model: separate charges & transfers (NOT destination charges). Buyers pay on
 -- FitFo's PLATFORM Stripe account (Managed Payments Checkout, unchanged). FitFo
 -- keeps its platform fee immediately; the coach pool (net_cents) is held on the
--- platform balance for 5 days, then a stripe Transfer moves each coach's share
+-- platform balance for 8 days, then a stripe Transfer moves each coach's share
 -- to their Express connected account (coaching_coaches.stripe_account_id).
 -- Refunds inside the window simply cancel the pending allocations — no clawback
 -- from coach accounts is ever needed.
@@ -32,9 +32,9 @@ alter table public.coaching_transactions
   add column if not exists escrow_release_at timestamptz;
 
 comment on column public.coaching_transactions.escrow_status is
-  'none = legacy manual-payout row (admin mark-paid). held = coach pool waiting out the 5-day refund window. released = all allocations transferred. cancelled = refunded before release.';
+  'none = legacy manual-payout row (admin mark-paid). held = coach pool waiting out the 8-day refund window. released = all allocations transferred. cancelled = refunded before release.';
 comment on column public.coaching_transactions.escrow_release_at is
-  'When the coach pool becomes transferable (= payment time + 5 days). Null on legacy rows.';
+  'When the coach pool becomes transferable (= payment time + 8 days). Null on legacy rows.';
 
 create index if not exists coaching_transactions_escrow_due_idx
   on public.coaching_transactions (escrow_release_at)
@@ -52,7 +52,7 @@ create table if not exists public.coaching_payment_allocations (
   share_bps          int  not null check (share_bps > 0 and share_bps <= 10000),
   amount_cents       int  not null check (amount_cents >= 0),
   currency           text not null default 'usd',
-  -- held      = waiting out the 5-day window; auto-transfers when due.
+  -- held      = waiting out the 8-day window; auto-transfers when due.
   -- on_hold   = pre-escrow: money FitFo is holding pending admin approval
   --             (payment landed before the coach connected banking, or admin
   --             pulled it back). Coach can "Request payout" -> support email.
@@ -82,7 +82,7 @@ create index if not exists coaching_payment_allocations_coach_idx
   on public.coaching_payment_allocations (coach_id, escrow_status, escrow_release_at);
 
 comment on table public.coaching_payment_allocations is
-  'One row per coach per coaching payment: their frozen share of the coach pool (transaction net_cents), held in 5-day escrow on FitFo''s platform balance, then transferred to their Stripe Express account. Refund before release -> cancelled, no Transfer.';
+  'One row per coach per coaching payment: their frozen share of the coach pool (transaction net_cents), held in 8-day escrow on FitFo''s platform balance, then transferred to their Stripe Express account. Refund before release -> cancelled, no Transfer.';
 comment on column public.coaching_payment_allocations.share_bps is
   'This coach''s share of the coach pool in basis points, frozen at charge time. Later partnership split changes never rewrite existing rows.';
 
@@ -170,7 +170,7 @@ alter table public.coaching_coaches
   alter column platform_fee_bps set default 3000;
 
 comment on column public.coaching_coaches.platform_fee_bps is
-  'FitFo cut on each charge, in basis points (3000 = 30%). Applied to gross at payment time; the remaining coach pool is escrowed 5 days then transferred to the coach''s Express account. FitFo absorbs Stripe processing fees out of this cut.';
+  'FitFo cut on each charge, in basis points (3000 = 30%). Applied to gross at payment time; the remaining coach pool is escrowed 8 days then transferred to the coach''s Express account. FitFo absorbs Stripe processing fees out of this cut.';
 
 -- Bring coaches on the old 15%/20% defaults up to 30%. Custom negotiated rates
 -- (anything else) are left untouched.

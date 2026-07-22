@@ -9,10 +9,10 @@ How coach payouts work after the July 2026 rebuild, and how to test/operate it.
 | 1 | Customer pays → 100% lands on FitFo's platform Stripe balance (Managed Payments Checkout, unchanged) |
 | 2 | FitFo keeps its 30% platform fee (`coaching_coaches.platform_fee_bps = 3000`, frozen per payment) |
 | 3 | The 70% coach pool is escrowed: `coaching_payment_allocations` rows, one per coach, split frozen at charge time |
-| 4 | After 7 days with no refund, the hourly worker runs `stripe.Transfer.create` to each coach's Express `acct_…` |
+| 4 | After 8 days with no refund, the hourly worker runs `stripe.Transfer.create` to each coach's Express `acct_…` |
 | 5 | Coach dashboard (Payouts tab) shows Available vs Pending (releases in X days) vs On hold |
 
-Refunds inside the 7-day window flip held allocations to `cancelled` — no
+Refunds inside the 8-day window flip held allocations to `cancelled` — no
 transfer ever runs, so there is never a clawback from coach accounts. Partial
 refunds are netted out of the transfer proportionally at release time.
 
@@ -39,6 +39,9 @@ Money that requires **admin approval** before it moves:
 
 - Legacy `coaching_transactions` rows from before this system
   (`escrow_status='none'`, not yet marked paid).
+- **Payments made before the coach connected banking** — these allocations are
+  written as `on_hold` from day one (not just at release time), so nothing
+  earned pre-connection ever auto-transfers.
 - Escrow that came due while the coach had no payout-ready Express account.
 - Anything admin froze (`payouts_frozen`) or manually pulled back.
 
@@ -48,9 +51,21 @@ approves/denies from **Admin → Coaching → Payouts**, which also offers:
 freeze/unfreeze per coach, force-release everything, convert legacy rows,
 partnership management, and a manual worker kick.
 
+## Bank verification ($0.05 test deposit)
+
+The first time a coach's Express account becomes payout-ready — and again any
+time they connect a **new** external bank account — the API sends a one-time
+$0.05 Transfer (`ensure_bank_verification_deposit`, triggered by the
+`account.updated` webhook and the dashboard live-sync) so the deposit path is
+proven before real earnings move. State lives on
+`coaching_coaches.bank_verification_*` (migration 192); the admin payouts
+dashboard shows the status per coach and can resend the test with
+`POST /admin/coaching/escrow/coaches/{id}/verify-bank`.
+
 ## One-time setup
 
-1. Apply `apps/api/sql/172_coaching_stripe_connect_payouts.sql` (Supabase).
+1. Apply `apps/api/sql/172_coaching_stripe_connect_payouts.sql` and
+   `apps/api/sql/192_coach_bank_verification.sql` (Supabase).
 2. In the Stripe dashboard: enable **Connect** (Express) on the platform
    account (test and live).
 3. Webhook endpoint `https://api.fitfo.app/coaching/webhooks/stripe` must be
@@ -60,7 +75,7 @@ partnership management, and a manual worker kick.
    **`account.updated`** (tick "listen to events on connected accounts" so
    `account.updated` arrives for Express accounts).
 4. Env (droplet): `COACHING_STRIPE_SECRET_KEY` etc. unchanged. Optional:
-   `COACHING_ESCROW_DAYS` (default **7**), `COACHING_2ON1_LEDGER_COACH_HANDLE`
+   `COACHING_ESCROW_DAYS` (default **8**), `COACHING_2ON1_LEDGER_COACH_HANDLE`
    (default jacob).
 5. The escrow worker runs hourly inside the API scheduler (same
    single-replica rule as the other jobs: `DISABLE_NOTIFICATION_SCHEDULER=1`
