@@ -766,38 +766,38 @@
 		204ADF9BACEA464B9C4C2A3A /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
 				CLANG_ENABLE_MODULES = YES;
-				CODE_SIGN_ENTITLEMENTS = FitFoWatchApp/FitFoWatchApp.entitlements;
+				CODE_SIGN_ENTITLEMENTS = "FitFoWatchApp/FitFoWatchApp.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 101;
+				CURRENT_PROJECT_VERSION = "101";
 				DEVELOPMENT_TEAM = T4SX5ADN58;
 				ENABLE_PREVIEWS = YES;
-				FITFO_COMPANION_BUNDLE_IDENTIFIER = com.fitfo.mobile;
+				FITFO_COMPANION_BUNDLE_IDENTIFIER = "com.fitfo.mobile";
 				GCC_PREPROCESSOR_DEFINITIONS = (
 					"DEBUG=1",
 					"$(inherited)",
 				);
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = FitFo;
+				INFOPLIST_KEY_CFBundleDisplayName = "FitFo";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "FitFo reads heart rate and active energy during workouts on Apple Watch.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "FitFo saves workouts and active energy recorded by Apple Watch to Apple Health.";
 				INFOPLIST_KEY_WKApplication = YES;
-				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.fitfo.mobile;
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "com.fitfo.mobile";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 3.0.12;
+				MARKETING_VERSION = "3.0.12";
 				OTHER_SWIFT_FLAGS = "$(inherited) -D EXPO_CONFIGURATION_DEBUG";
-				PRODUCT_BUNDLE_IDENTIFIER = com.fitfo.mobile.watchkitapp;
-				PRODUCT_NAME = FitFoWatchApp;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.fitfo.mobile.watchkitapp";
+				PRODUCT_NAME = "FitFoWatchApp";
 				SDKROOT = watchos;
 				SKIP_INSTALL = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = 4;
+				TARGETED_DEVICE_FAMILY = "4";
 				WATCHOS_DEPLOYMENT_TARGET = 10.0;
 			};
 			name = Debug;
@@ -805,34 +805,34 @@
 		26E96FEE6487400790999661 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
 				CLANG_ENABLE_MODULES = YES;
-				CODE_SIGN_ENTITLEMENTS = FitFoWatchApp/FitFoWatchApp.entitlements;
+				CODE_SIGN_ENTITLEMENTS = "FitFoWatchApp/FitFoWatchApp.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 101;
+				CURRENT_PROJECT_VERSION = "101";
 				DEVELOPMENT_TEAM = T4SX5ADN58;
 				ENABLE_PREVIEWS = YES;
-				FITFO_COMPANION_BUNDLE_IDENTIFIER = com.fitfo.mobile;
+				FITFO_COMPANION_BUNDLE_IDENTIFIER = "com.fitfo.mobile";
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = FitFo;
+				INFOPLIST_KEY_CFBundleDisplayName = "FitFo";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "FitFo reads heart rate and active energy during workouts on Apple Watch.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "FitFo saves workouts and active energy recorded by Apple Watch to Apple Health.";
 				INFOPLIST_KEY_WKApplication = YES;
-				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.fitfo.mobile;
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "com.fitfo.mobile";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 3.0.12;
+				MARKETING_VERSION = "3.0.12";
 				OTHER_SWIFT_FLAGS = "$(inherited) -D EXPO_CONFIGURATION_RELEASE";
-				PRODUCT_BUNDLE_IDENTIFIER = com.fitfo.mobile.watchkitapp;
-				PRODUCT_NAME = FitFoWatchApp;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.fitfo.mobile.watchkitapp";
+				PRODUCT_NAME = "FitFoWatchApp";
 				SDKROOT = watchos;
 				SKIP_INSTALL = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = 4;
+				TARGETED_DEVICE_FAMILY = "4";
 				WATCHOS_DEPLOYMENT_TARGET = 10.0;
 			};
 			name = Release;

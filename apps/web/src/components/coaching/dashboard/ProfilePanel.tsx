@@ -73,6 +73,10 @@ import {
 import { draftOfferSummary } from "@/lib/landingPriceOffers";
 import { normalizeImageFile } from "@/lib/normalizeImageFile";
 import { SITE_URL } from "@/lib/siteUrls";
+import {
+  COACHING_PAYOUTS_BETA_MESSAGE,
+  isJacobOrNunoCoach,
+} from "@/lib/coachingPayoutsBeta";
 
 import { DASHBOARD } from "./dashboardTheme";
 
@@ -367,6 +371,10 @@ export function ProfilePanel({
   onOpenLanding,
 }: ProfilePanelProps) {
   const fallbacks = applyCreatorFallbacks(coach, creator);
+  const payoutsBetaEnabled = isJacobOrNunoCoach({
+    handle: coach.handle,
+    email: coach.email,
+  });
   const [name, setName] = useState(fallbacks.name);
   const [brandName, setBrandName] = useState(fallbacks.brandName);
   const [handle, setHandle] = useState(fallbacks.handle);
@@ -407,6 +415,9 @@ export function ProfilePanel({
   }, []);
 
   const startConnect = useCallback(async (refresh = false) => {
+    if (!payoutsBetaEnabled) {
+      return;
+    }
     setBillingBusy(true);
     setBillingError(null);
     try {
@@ -421,7 +432,7 @@ export function ProfilePanel({
       );
       setBillingBusy(false);
     }
-  }, []);
+  }, [payoutsBetaEnabled]);
 
   useEffect(() => {
     void loadBilling();
@@ -434,14 +445,14 @@ export function ProfilePanel({
     if (section === "payouts" || stripe) {
       setEditSection("payouts");
     }
-    if (!stripe || stripeReturnHandled.current) return;
+    if (!stripe || stripeReturnHandled.current || !payoutsBetaEnabled) return;
     stripeReturnHandled.current = true;
     if (stripe === "refresh") {
       void startConnect(true);
       return;
     }
     void loadBilling();
-  }, [loadBilling, startConnect]);
+  }, [loadBilling, payoutsBetaEnabled, startConnect]);
 
   const resetForm = useCallback(() => {
     const next = applyCreatorFallbacks(coach, creator);
@@ -827,6 +838,22 @@ export function ProfilePanel({
             onToggle={() => openSection("payouts")}
           >
             <div className="space-y-3">
+              {!payoutsBetaEnabled ? (
+                <div
+                  className="rounded-xl border-2 px-4 py-4 text-center"
+                  style={{ borderColor: "#fbbf24", backgroundColor: "#fffbeb" }}
+                >
+                  <p
+                    className="text-base font-bold uppercase tracking-wide"
+                    style={{ color: "#78350f" }}
+                  >
+                    Do not click
+                  </p>
+                  <p className="mt-2 text-sm font-medium" style={{ color: "#78350f" }}>
+                    {COACHING_PAYOUTS_BETA_MESSAGE}
+                  </p>
+                </div>
+              ) : null}
               <p className="text-[12.5px] leading-snug" style={{ color: DASHBOARD.textMuted }}>
                 Connect your Stripe account to receive automatic deposits. Your
                 share of each sale is held for 8 days (refund window), then
@@ -852,9 +879,9 @@ export function ProfilePanel({
               ) : (
                 <button
                   type="button"
-                  disabled={billingBusy}
+                  disabled={billingBusy || !payoutsBetaEnabled}
                   onClick={() => void startConnect(Boolean(billing?.connected))}
-                  className="rounded-md bg-primary px-5 py-2.5 text-sm font-semibold text-black transition hover:bg-primary-bright disabled:opacity-50"
+                  className="rounded-md bg-primary px-5 py-2.5 text-sm font-semibold text-black transition hover:bg-primary-bright disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {billingBusy
                     ? "Opening Stripe…"

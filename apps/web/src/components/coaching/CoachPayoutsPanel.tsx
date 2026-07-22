@@ -5,6 +5,7 @@ import Link from "next/link";
 
 import {
   CoachingApiError,
+  fetchCoachProfile,
   fetchConnectStatus,
   fetchMyEarnings,
   fetchMyPartnership,
@@ -12,10 +13,15 @@ import {
   requestMyPayout,
   respondPartnershipSplit,
   startConnectOnboarding,
+  type CoachProfile,
   type ConnectStatus,
   type EarningsSummary,
   type PartnershipView,
 } from "@/lib/coachingApi";
+import {
+  COACHING_PAYOUTS_BETA_MESSAGE,
+  isJacobOrNunoCoach,
+} from "@/lib/coachingPayoutsBeta";
 
 function money(cents: number, currency = "USD"): string {
   return new Intl.NumberFormat("en-US", {
@@ -63,6 +69,7 @@ export function CoachPayoutsPanel() {
   const [earnings, setEarnings] = useState<EarningsSummary | null>(null);
   const [connect, setConnect] = useState<ConnectStatus | null>(null);
   const [partnership, setPartnership] = useState<PartnershipView | null>(null);
+  const [coach, setCoach] = useState<CoachProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -73,10 +80,11 @@ export function CoachPayoutsPanel() {
     setError(null);
     try {
       // Load independently so one failing endpoint doesn't blank the whole tab.
-      const [eRes, cRes, pRes] = await Promise.allSettled([
+      const [eRes, cRes, pRes, coachRes] = await Promise.allSettled([
         fetchMyEarnings(),
         fetchConnectStatus(),
         fetchMyPartnership(),
+        fetchCoachProfile(),
       ]);
       const failures: string[] = [];
       if (eRes.status === "fulfilled") {
@@ -97,6 +105,9 @@ export function CoachPayoutsPanel() {
       }
       if (pRes.status === "fulfilled") {
         setPartnership(pRes.value);
+      }
+      if (coachRes.status === "fulfilled") {
+        setCoach(coachRes.value.coach);
       }
       // Partnership is optional (solo coaches); don't surface its errors alone.
       if (failures.length > 0) {
@@ -146,6 +157,9 @@ export function CoachPayoutsPanel() {
   }, [load]);
 
   const onConnect = useCallback(async () => {
+    if (!isJacobOrNunoCoach(coach ?? {})) {
+      return;
+    }
     setBusy("connect");
     setError(null);
     try {
@@ -155,9 +169,12 @@ export function CoachPayoutsPanel() {
       setError(err instanceof Error ? err.message : "Could not start onboarding.");
       setBusy(null);
     }
-  }, []);
+  }, [coach]);
 
   const onRequestPayout = useCallback(async () => {
+    if (!isJacobOrNunoCoach(coach ?? {})) {
+      return;
+    }
     setBusy("request");
     setNotice(null);
     setError(null);
@@ -172,9 +189,12 @@ export function CoachPayoutsPanel() {
     } finally {
       setBusy(null);
     }
-  }, [load]);
+  }, [coach, load]);
 
   const onProposeSplit = useCallback(async () => {
+    if (!isJacobOrNunoCoach(coach ?? {})) {
+      return;
+    }
     const pct = Number(splitPct);
     if (!Number.isFinite(pct) || pct <= 0 || pct >= 100) {
       setError("Enter your share as a percentage between 1 and 99.");
@@ -192,10 +212,13 @@ export function CoachPayoutsPanel() {
     } finally {
       setBusy(null);
     }
-  }, [splitPct]);
+  }, [coach, splitPct]);
 
   const onRespond = useCallback(
     async (proposalId: string, accept: boolean) => {
+      if (!isJacobOrNunoCoach(coach ?? {})) {
+        return;
+      }
       setBusy(accept ? "accept" : "reject");
       setError(null);
       try {
@@ -208,8 +231,10 @@ export function CoachPayoutsPanel() {
         setBusy(null);
       }
     },
-    [],
+    [coach],
   );
+
+  const payoutsBetaEnabled = isJacobOrNunoCoach(coach ?? {});
 
   const feePct = useMemo(
     () => ((earnings?.platform_fee_bps ?? 3000) / 100).toFixed(0),
@@ -254,6 +279,17 @@ export function CoachPayoutsPanel() {
           payment, then deposited automatically to your Stripe account.
         </p>
       </div>
+
+      {!payoutsBetaEnabled ? (
+        <div className="rounded-xl border-2 border-amber-400 bg-amber-50 px-4 py-4 text-center">
+          <p className="text-base font-bold uppercase tracking-wide text-amber-900">
+            Do not click
+          </p>
+          <p className="mt-2 text-sm font-medium text-amber-900">
+            {COACHING_PAYOUTS_BETA_MESSAGE}
+          </p>
+        </div>
+      ) : null}
 
       {error && error !== "signin" ? (
         <div className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700">
@@ -310,8 +346,8 @@ export function CoachPayoutsPanel() {
             <button
               type="button"
               onClick={() => void onConnect()}
-              disabled={busy === "connect"}
-              className="rounded-lg bg-text-primary px-3 py-1.5 text-[13px] font-semibold text-bg disabled:opacity-50"
+              disabled={busy === "connect" || !payoutsBetaEnabled}
+              className="rounded-lg bg-text-primary px-3 py-1.5 text-[13px] font-semibold text-bg disabled:cursor-not-allowed disabled:opacity-50"
             >
               {busy === "connect"
                 ? "Opening…"
@@ -370,8 +406,8 @@ export function CoachPayoutsPanel() {
             <button
               type="button"
               onClick={() => void onRequestPayout()}
-              disabled={busy === "request"}
-              className="mt-3 rounded-lg bg-text-primary px-3 py-1.5 text-[13px] font-semibold text-bg disabled:opacity-50"
+              disabled={busy === "request" || !payoutsBetaEnabled}
+              className="mt-3 rounded-lg bg-text-primary px-3 py-1.5 text-[13px] font-semibold text-bg disabled:cursor-not-allowed disabled:opacity-50"
             >
               {busy === "request" ? "Sending…" : "Request payout"}
             </button>
@@ -437,16 +473,16 @@ export function CoachPayoutsPanel() {
                   <button
                     type="button"
                     onClick={() => void onRespond(proposal.id, true)}
-                    disabled={busy === "accept"}
-                    className="rounded-lg bg-text-primary px-3 py-1.5 text-[13px] font-semibold text-bg disabled:opacity-50"
+                    disabled={busy === "accept" || !payoutsBetaEnabled}
+                    className="rounded-lg bg-text-primary px-3 py-1.5 text-[13px] font-semibold text-bg disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     Accept
                   </button>
                   <button
                     type="button"
                     onClick={() => void onRespond(proposal.id, false)}
-                    disabled={busy === "reject"}
-                    className="rounded-lg border border-border-soft px-3 py-1.5 text-[13px] font-semibold text-text-primary disabled:opacity-50"
+                    disabled={busy === "reject" || !payoutsBetaEnabled}
+                    className="rounded-lg border border-border-soft px-3 py-1.5 text-[13px] font-semibold text-text-primary disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     Reject
                   </button>
@@ -462,13 +498,14 @@ export function CoachPayoutsPanel() {
                 value={splitPct}
                 onChange={(e) => setSplitPct(e.target.value)}
                 placeholder="Your %"
-                className="w-24 rounded-lg border border-border-soft bg-surface-muted px-2 py-1.5 text-[13px] text-text-primary"
+                disabled={!payoutsBetaEnabled}
+                className="w-24 rounded-lg border border-border-soft bg-surface-muted px-2 py-1.5 text-[13px] text-text-primary disabled:cursor-not-allowed disabled:opacity-50"
               />
               <button
                 type="button"
                 onClick={() => void onProposeSplit()}
-                disabled={busy === "propose" || !splitPct}
-                className="rounded-lg border border-border-soft px-3 py-1.5 text-[13px] font-semibold text-text-primary disabled:opacity-50"
+                disabled={busy === "propose" || !splitPct || !payoutsBetaEnabled}
+                className="rounded-lg border border-border-soft px-3 py-1.5 text-[13px] font-semibold text-text-primary disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {busy === "propose" ? "Sending…" : "Propose new split"}
               </button>

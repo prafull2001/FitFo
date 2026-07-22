@@ -181,10 +181,13 @@ update public.coaching_coaches
 -- ---------------------------------------------------------------------------
 -- 6. Seed Jacob & Nuno as the launch duo (50/50 of the coach pool)
 -- ---------------------------------------------------------------------------
+-- NOTE: the production handles are 'jacoboestreichercoaching' and 'nunoliftz'
+-- (the original 'jacob'/'nuno' guesses matched nothing, so the first run of
+-- this migration seeded no partnership — re-running is safe and fixes that).
 insert into public.coaching_partnerships (coach_a, coach_b)
 select a.id, b.id
   from public.coaching_coaches a, public.coaching_coaches b
- where a.handle = 'jacob' and b.handle = 'nuno'
+ where a.handle = 'jacoboestreichercoaching' and b.handle = 'nunoliftz'
    and not exists (
      select 1 from public.coaching_partnerships p
       where p.active
