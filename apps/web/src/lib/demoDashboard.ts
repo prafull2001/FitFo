@@ -10,7 +10,7 @@
 /** One prescribed exercise (mirrors `ProgramExercise` in coachingApi.ts). */
 export type DemoExercise = {
   name: string;
-  /** Free-text on purpose — coaches write "4", "3-4", "AMRAP". */
+  /** Free-text on purpose: coaches write "4", "3-4", "AMRAP". */
   sets?: string | null;
   reps?: string | null;
   notes?: string | null;
@@ -25,7 +25,7 @@ export type DemoWorkout = {
 };
 
 export type DemoTodayWorkout = {
-  /** "ready" | "completed" | "rest" | "unavailable" — treated as an open set. */
+  /** "ready" | "completed" | "rest" | "unavailable", treated as an open set. */
   state: string;
   reason?: string | null;
   workout: DemoWorkout | null;
@@ -152,7 +152,7 @@ export const DEMO_FIXTURE: DemoDashboard = {
   next_action: {
     key: "daily_checkin",
     label: "Morning check-in is waiting",
-    subtitle: "Weigh-in, sleep, recovery, mood — 20 seconds",
+    subtitle: "Weigh-in, sleep, recovery, mood · 20 seconds",
   },
   weekly_progress: {
     workouts: { available: true, planned: 5, completed: 0, adherence_pct: 0, week_number: 1 },
@@ -175,7 +175,7 @@ export function weekDayLabels(dashboard: DemoDashboard): string[] {
   );
 }
 
-/** "4 × 6" / "4 sets" / "6 reps" — omits the separator when a side is missing. */
+/** "4 × 6" / "4 sets" / "6 reps". Omits the separator when a side is missing. */
 export function formatSetsReps(exercise: DemoExercise): string | null {
   const sets = (exercise.sets ?? "").toString().trim();
   const reps = (exercise.reps ?? "").toString().trim();

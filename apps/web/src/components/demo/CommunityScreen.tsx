@@ -181,7 +181,7 @@ export function CommunityScreen() {
         </div>
       </div>
 
-      {/* Challenge + giveaway — neutral body so the orange accents can point. */}
+      {/* Challenge + giveaway: neutral body so the orange accents can point. */}
       <div
         className="flex flex-col gap-3 rounded-2xl p-4"
         style={{ background: COLORS.surface, border: `1px solid ${COLORS.borderSoft}` }}
@@ -248,7 +248,7 @@ export function CommunityScreen() {
         >
           {entered ? (
             <>
-              <Check size={16} strokeWidth={3} /> You&apos;re in — post your starter in Wins
+              <Check size={16} strokeWidth={3} /> You&apos;re in. Post your starter in Wins
             </>
           ) : (
             "Enter the challenge"
@@ -275,7 +275,7 @@ export function CommunityScreen() {
 }
 
 /**
- * "What should we film next?" — members post requests, everyone upvotes, and
+ * "What should we film next?" Members post requests, everyone upvotes, and
  * the list always renders highest-voted first.
  */
 function VideoRequestBoard() {

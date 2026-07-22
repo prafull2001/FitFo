@@ -3,7 +3,7 @@
  * running challenge + giveaway, content prompts, and the member history feed.
  *
  * Everything here is synthetic fixture data. The demo appends messages in
- * component state only — nothing on this surface writes anywhere.
+ * component state only. Nothing on this surface writes anywhere.
  */
 
 export type DemoChatMessage = {
@@ -75,7 +75,7 @@ export const DEMO_MESSAGES: Record<DemoChannelKey, DemoChatMessage[]> = {
       author: "Nuno",
       role: "coach",
       time: "6:30 AM",
-      text: "Live Q&A Thursday 7pm ET. Drop questions here and we'll hit every one on the call.",
+      text: "New lecture went up: cutting without wrecking your training. Post questions here and we will cover them in the next one.",
       reactions: [{ emoji: "👍", count: 18 }],
     },
     {
@@ -131,7 +131,7 @@ export const DEMO_MESSAGES: Record<DemoChannelKey, DemoChatMessage[]> = {
       author: "Nuno",
       role: "coach",
       time: "10:44 AM",
-      text: "Depth is there. Brace before you unrack, not after — you'll feel way more stable out of the hole.",
+      text: "Depth is there. Brace before you unrack, not after. You'll feel way more stable out of the hole.",
     },
   ],
 };
@@ -147,9 +147,9 @@ export type DemoChallenge = {
 export const DEMO_CHALLENGE: DemoChallenge = {
   name: "July Consistency Challenge",
   window: "Jul 1 – Jul 31 · week 3 of 4",
-  prize: "3 months free + FitFo gear box",
+  prize: "A free month + FitFo gear box",
   blurb:
-    "Hit 4+ workouts a week for the month. Everyone who finishes goes into the draw, winner announced on the last live call.",
+    "Hit 4+ workouts a week for the month. Everyone who finishes goes into the draw. Winner announced in here on the 31st.",
   steps: [
     "Post a starting photo or lift in the Wins chat",
     "Log at least 4 workouts a week in the app",
@@ -160,11 +160,11 @@ export const DEMO_CHALLENGE: DemoChallenge = {
 export const DEMO_GIVEAWAY = {
   name: "Monthly check-in giveaway",
   detail:
-    "Every weekly check-in you submit this month is one entry. Drawn live on the end-of-month community call.",
+    "Every weekly check-in you submit this month is one entry. Winner posted in here at the end of the month.",
   prize: "$100 gift card",
 };
 
-/** The team reaction set — the only reactions available anywhere in the app. */
+/** The team reaction set: the only reactions available anywhere in the app. */
 export const REACTION_SET = ["🔥", "💪", "❤️", "👏", "😂"] as const;
 
 export type DemoVideoRequest = {
@@ -176,7 +176,7 @@ export type DemoVideoRequest = {
 
 /**
  * Member-submitted "what should Jacob & Nuno film next" requests. Rendered
- * sorted by votes, highest first — the order here is just seed data.
+ * sorted by votes, highest first. The order here is just seed data.
  */
 export const DEMO_VIDEO_REQUESTS: DemoVideoRequest[] = [
   { id: "v1", text: "Full day of eating on a cut, with the actual macros", author: "Maya T.", votes: 24 },
@@ -239,7 +239,7 @@ export type DemoHistoryEntry = {
   meta: string;
 };
 
-/** Newest first — the profile renders this list as-is. */
+/** Newest first. The profile renders this list as-is. */
 export const DEMO_HISTORY: DemoHistoryEntry[] = [
   { id: "h1", date: "Mon · Jul 20", kind: "workout", title: "Push Day A", meta: "6 exercises · 52 min" },
   { id: "h2", date: "Mon · Jul 20", kind: "checkin", title: "Daily check-in", meta: "178.4 lb · slept 7h · energy 4/5" },

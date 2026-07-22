@@ -196,7 +196,7 @@ function DayEditor({
         title={swapIndex != null ? "Swap exercise" : "Add exercise"}
         onPick={(name) => {
           if (swapIndex != null) {
-            // Keep the prescription, change the movement — a swap, not a reset.
+            // Keep the prescription, change the movement: a swap, not a reset.
             setExercise(swapIndex, { name, weight: 0, last: null });
             setSwapIndex(null);
           } else {

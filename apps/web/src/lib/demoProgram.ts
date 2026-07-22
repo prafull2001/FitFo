@@ -1,6 +1,6 @@
 /**
- * Client-side port of the FitFo autopilot engine
- * (apps/api/app/services/autopilot/) for the /demo:
+ * Client-side port of the FitFo programming rules that the coaches work from
+ * (the training and nutrition services in apps/api):
  *
  *  - SPLIT_BY_DAYS + day templates (templates.py SPLITS, simplified to named
  *    exercises instead of pattern pools)
@@ -271,7 +271,7 @@ function longestRun(available: boolean[]): number {
 
 /**
  * Place `count` workouts on available days without ever stacking 3 training
- * days in a row (unless the split is built for it) — a rest day is inserted
+ * days in a row (unless the split is built for it). A rest day is inserted
  * after two consecutive sessions when there's room to spare.
  */
 function placeWorkouts(
@@ -342,7 +342,7 @@ export function rebuildSessions(source: PlannedDay[], count: number): PlannedDay
   const names = rebuiltNames(Math.max(1, count));
   const days: PlannedDay[] = names.map((name) => ({ name, exercises: [] }));
 
-  // Dedupe by exercise name — the same lift usually appears on more than one
+  // Dedupe by exercise name. The same lift usually appears on more than one
   // day of a split, and a rebuilt session shouldn't run it twice.
   const seen = new Set<string>();
   const buckets = new Map<string, PlannedExercise[]>();
@@ -358,7 +358,7 @@ export function rebuildSessions(source: PlannedDay[], count: number): PlannedDay
     }
   }
 
-  // Cap length so a rebuilt session is still finishable in an hour.
+  // Cap length so a rebuilt session is still finishable in one gym trip.
   const cap = count <= 2 ? 7 : 6;
 
   // Deal one pattern at a time across every session before moving to the next.
@@ -411,8 +411,8 @@ export type WeekChoice = {
 
 export type WeekProposal = {
   /**
-   * "settled" — the week runs as written.
-   * "structural" — running it as written would change what the week trains, so
+   * "settled": the week runs as written.
+   * "structural": running it as written would change what the week trains, so
    * the member gets the reason and two ways out instead of a silent reshuffle.
    */
   kind: "settled" | "structural";
@@ -454,7 +454,7 @@ function buildPlan(
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
-/** "Upper A, Lower A and Upper B" — session lists read to the member as prose. */
+/** "Upper A, Lower A and Upper B": session lists read to the member as prose. */
 function listOf(items: string[]): string {
   if (items.length <= 1) return items[0] ?? "";
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
@@ -494,7 +494,9 @@ export function proposeWeek(
         mode: "deload",
         changed: true,
         loadMultiplier: 0.6,
-        note: "Deload week programmed: same sessions, 60% of your working weights, every set left 3 to 4 reps short. Your check-ins earned this and you are back on full loads next week.",
+        // The week card prepends "Deload programmed:" itself, so the note
+        // must not repeat the label or the banner reads doubled.
+        note: "Same sessions, 60% of your working weights, every set left 3 to 4 reps short. Your check-ins earned this and you are back on full loads next week.",
       }),
       program,
     );
@@ -595,7 +597,7 @@ export function proposeWeek(
     );
   }
 
-  /* Fewer days than the program needs — the frequency decision. */
+  /* Fewer days than the program needs: the frequency decision. */
   const rebuilt = rebuildSessions(program, count);
   const kept = program.slice(0, count);
   const carried = program.slice(count).map((d) => d.name);
@@ -862,20 +864,29 @@ export type DemoConfig = {
   preferredDays: number;
   targets: NutritionTargets;
   goal: string;
-  /** Food rules from the quiz, applied to the meal plan. */
+  /** Intake body weight (lb); the starting point of the member's trend. */
+  weightLb: number;
+  /**
+   * Food rules, asked on the meal plan add-on rather than the intake. Empty
+   * for every member who has not taken the add-on, which leaves the food
+   * pools unfiltered.
+   */
   dietary: Dietary;
   /**
    * True while the coaches are still writing a custom program. Jacob's and
    * Nuno's standard programs are already built, so those open immediately.
-   * Every custom plan is written by hand, so the member is told it's being
-   * built and should be ready within the hour — never a live countdown.
+   * Every custom program is written by hand, so the member is told it is being
+   * built. Never a time promise, a countdown or an estimate.
    */
   pending: boolean;
 };
 
 /** The one line the app uses everywhere a custom program is still being written. */
 export const PROGRAM_BUILDING_LINE =
-  "Program is currently being built and should be ready within an hour.";
+  "Your program is being built by the team. It lands here once they have approved it.";
+
+/** Row-sized version of the same fact, for places that show one short line. */
+export const PROGRAM_BUILDING_SHORT = "Being built by the team";
 
 /**
  * The meal plan is a paid add-on: Jacob and Nuno write the meals by hand around
@@ -929,6 +940,7 @@ export function resolveQuiz(answers: QuizAnswers): DemoConfig {
     preferredDays,
     targets,
     goal: answers.goal,
+    weightLb: answers.weightLb,
     dietary: answers.dietary ?? { patterns: [], allergens: [], dislikes: [] },
     pending,
   };
@@ -941,6 +953,7 @@ export const DEFAULT_CONFIG: DemoConfig = {
   preferredDays: 4,
   targets: { kcal: 2600, p: 190, c: 280, f: 72, weeklyPct: -0.5 },
   goal: "lose_fat",
+  weightLb: 178,
   dietary: { patterns: [], allergens: [], dislikes: [] },
   pending: false,
 };
@@ -949,7 +962,7 @@ export const DEFAULT_CONFIG: DemoConfig = {
 
 /**
  * Pool the member picks from when editing a session or building a program
- * from scratch. Grouped by movement pattern so swaps stay like-for-like —
+ * from scratch. Grouped by movement pattern so swaps stay like-for-like,
  * the same guardrail the engine's EXERCISE_POOLS enforce server-side.
  */
 export const EXERCISE_LIBRARY: { group: string; items: string[] }[] = [

@@ -7,6 +7,7 @@ import { nextPrescription, type PlannedDay } from "@/lib/demoProgram";
 
 import { COLORS } from "./demoTheme";
 import { ProgressRing } from "./demoShared";
+import type { ActiveWorkout, WorkoutSummary } from "./demoSession";
 
 /**
  * Web port of the mobile in-workout tracker (ActiveWorkoutScreen +
@@ -166,21 +167,31 @@ function attribution(debrief: Debrief, ctx: { allRepsHit: boolean; nextDay: stri
 
 export function WorkoutSession({
   day,
+  initial = null,
+  onProgress,
   onFinish,
   onExit,
   loadMultiplier = 1,
 }: {
   day: PlannedDay;
-  onFinish: () => void;
+  /** A persisted mid-session state to resume, when it belongs to this day. */
+  initial?: ActiveWorkout | null;
+  /** Called with the live session state on every change, for persistence. */
+  onProgress?: (state: ActiveWorkout) => void;
+  onFinish: (summary: WorkoutSummary) => void;
   onExit: () => void;
   /** 0.6 during a programmed deload week. */
   loadMultiplier?: number;
 }) {
-  const [exercises, setExercises] = useState<SessionExercise[]>(() =>
-    buildSession(day, loadMultiplier),
-  );
+  const [exercises, setExercises] = useState<SessionExercise[]>(() => {
+    // Resume the saved session only when it is this day's session; anything
+    // else (or nothing saved) starts clean.
+    if (initial && initial.dayName === day.name && initial.exercises.length > 0) {
+      return initial.exercises.map((ex) => ({ ...ex, sets: ex.sets.map((s) => ({ ...s })) }));
+    }
+    return buildSession(day, loadMultiplier);
+  });
   const [rest, setRest] = useState<{ total: number; left: number; note: string | null } | null>(null);
-  const [finishOpen, setFinishOpen] = useState(false);
   const [debrief, setDebrief] = useState<Debrief>({
     effort: null,
     loadFeel: null,
@@ -191,24 +202,47 @@ export function WorkoutSession({
   const [sent, setSent] = useState(false);
   const [painOpen, setPainOpen] = useState(false);
   const [elapsed, setElapsed] = useState(0);
-  const startRef = useRef(Date.now());
+  // Set on mount, never during render (purity), resumed from a saved session.
+  const startRef = useRef<number | null>(null);
+  const resumedStartRef = useRef<number | null>(
+    initial && initial.dayName === day.name ? initial.startedAt : null,
+  );
 
   useEffect(() => {
-    const id = setInterval(
-      () => setElapsed(Math.floor((Date.now() - startRef.current) / 1000)),
-      1000,
-    );
+    if (startRef.current === null) {
+      const resumed = resumedStartRef.current;
+      startRef.current =
+        resumed !== null && resumed > 0 && resumed <= Date.now() ? resumed : Date.now();
+    }
+    const tick = () => {
+      if (startRef.current !== null) {
+        setElapsed(Math.max(0, Math.floor((Date.now() - startRef.current) / 1000)));
+      }
+    };
+    tick();
+    const id = setInterval(tick, 1000);
     return () => clearInterval(id);
   }, []);
 
-  // Rest countdown tick.
+  // Persist the whole session on every change: a reload mid-workout must cost
+  // nothing. Runs after the mount effect above, so the start time is real.
+  useEffect(() => {
+    if (!onProgress) return;
+    onProgress({
+      dayName: day.name,
+      startedAt: startRef.current ?? resumedStartRef.current ?? Date.now(),
+      exercises,
+    });
+  }, [exercises, day.name, onProgress]);
+
+  // Rest countdown tick. The overlay closes itself when the clock runs out,
+  // inside the tick callback rather than synchronously in the effect body.
   useEffect(() => {
     if (!rest) return;
-    if (rest.left <= 0) {
-      setRest(null);
-      return;
-    }
-    const id = setTimeout(() => setRest((r) => (r ? { ...r, left: r.left - 1 } : null)), 1000);
+    const id = setTimeout(
+      () => setRest((r) => (r && r.left > 1 ? { ...r, left: r.left - 1 } : null)),
+      1000,
+    );
     return () => clearTimeout(id);
   }, [rest]);
 
@@ -219,9 +253,10 @@ export function WorkoutSession({
     0,
   );
 
-  useEffect(() => {
-    if (!cursor && !rest) setFinishOpen(true);
-  }, [cursor, rest]);
+  // The finish screen is a derived fact, not synced state: every set handled
+  // and no rest running means the session is over. Rewinding a set from the
+  // finish screen restores the cursor, which closes it again on its own.
+  const finishOpen = !cursor && !rest;
 
   const updateSet = (patch: Partial<SetRow>) => {
     if (!cursor) return;
@@ -237,12 +272,29 @@ export function WorkoutSession({
     );
   };
 
+  /**
+   * A set only counts with real numbers in it. An explicit 0 weight is valid
+   * (bodyweight movements), an empty field never is, and 0 reps never is.
+   */
+  const setIsLoggable = (set: SetRow): boolean => {
+    const weight = parseFloat(set.loggedWeight.trim());
+    const reps = parseInt(set.loggedReps.trim(), 10);
+    return (
+      set.loggedWeight.trim() !== "" &&
+      Number.isFinite(weight) &&
+      weight >= 0 &&
+      Number.isFinite(reps) &&
+      reps >= 1
+    );
+  };
+
   const commitSet = (skipped: boolean) => {
     if (!cursor) return;
     const exercise = exercises[cursor.ei];
     const set = exercise.sets[cursor.si];
-    const finalWeight = set.loggedWeight.trim() || String(exercise.weight);
-    const finalReps = set.loggedReps.trim() || String(set.target);
+    if (!skipped && !setIsLoggable(set)) return;
+    const finalWeight = String(parseFloat(set.loggedWeight.trim()));
+    const finalReps = String(parseInt(set.loggedReps.trim(), 10));
 
     const nextExercises = exercises.map((ex, ei) =>
       ei === cursor.ei
@@ -323,7 +375,6 @@ export function WorkoutSession({
       exitIfEmpty = true;
       return prev;
     });
-    setFinishOpen(false);
     if (exitIfEmpty && exercises.every((ex) => ex.sets.every((s2) => !s2.completed && !s2.skipped))) {
       onExit();
     }
@@ -331,11 +382,40 @@ export function WorkoutSession({
 
   const clock = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, "0")}`;
 
+  /** What this workout leaves behind: exactly the sets that were entered. */
+  const buildSummary = (): WorkoutSummary => {
+    const perExercise = exercises
+      .map((ex) => {
+        const done = ex.sets.filter((s) => s.completed);
+        let topWeight = 0;
+        let topReps = 0;
+        for (const s of done) {
+          const w = parseFloat(s.loggedWeight) || 0;
+          const r = parseInt(s.loggedReps, 10) || 0;
+          if (w > topWeight || (w === topWeight && r > topReps)) {
+            topWeight = w;
+            topReps = r;
+          }
+        }
+        return { name: ex.name, setsLogged: done.length, topWeight, topReps };
+      })
+      .filter((entry) => entry.setsLogged > 0);
+    return {
+      name: day.name,
+      setsLogged: doneSets,
+      totalVolume: Math.round(computeVolume(exercises)),
+      durationSec: elapsed,
+      exercises: perExercise,
+    };
+  };
+
+  const finish = () => onFinish(buildSummary());
+
   /* Finish: the post-session debrief, then the attribution message */
   if (finishOpen) {
     const volume = Math.round(computeVolume(exercises));
     // The integrity question only earns its place when the session came up
-    // short — otherwise it's noise on a clean day.
+    // short, otherwise it's noise on a clean day.
     const cutShort = doneSets < totalSets * 0.8;
     const allRepsHit = exercises.every((ex) =>
       ex.sets.every((s) => !s.completed || parseInt(s.loggedReps || "0", 10) >= s.target),
@@ -389,7 +469,7 @@ export function WorkoutSession({
           </div>
         ) : (
           <>
-            {/* Q1 — effort, always */}
+            {/* Q1: effort, always */}
             <DebriefCard
               title="How hard was that, honestly?"
               hint="Real answers get you better programming. We're not grading you."
@@ -402,7 +482,7 @@ export function WorkoutSession({
               />
             </DebriefCard>
 
-            {/* Q2 — load calibration, always */}
+            {/* Q2: load calibration, always */}
             <DebriefCard title="The weights today felt...">
               <ChipGrid
                 options={LOAD_FEEL.map((l) => ({ key: l.key, label: l.label }))}
@@ -411,7 +491,7 @@ export function WorkoutSession({
               />
             </DebriefCard>
 
-            {/* Q3 — pain, one tap to clear */}
+            {/* Q3: pain, one tap to clear */}
             <DebriefCard
               title="Anything actually hurt? Not burn, not sore."
               hint="We'll swap it, not stop you."
@@ -465,7 +545,7 @@ export function WorkoutSession({
               )}
             </DebriefCard>
 
-            {/* Q4 — integrity, only when the session came up short */}
+            {/* Q4: integrity, only when the session came up short */}
             {cutShort ? (
               <DebriefCard title="Looks like today got cut short. What happened?">
                 <ChipGrid
@@ -482,7 +562,7 @@ export function WorkoutSession({
         {sent ? (
           <button
             type="button"
-            onClick={onFinish}
+            onClick={finish}
             className="rounded-xl py-3.5 text-[15px] font-bold transition-opacity active:opacity-90"
             style={{ background: COLORS.success, color: "#08130E" }}
           >
@@ -501,7 +581,7 @@ export function WorkoutSession({
         )}
         <button
           type="button"
-          onClick={onFinish}
+          onClick={finish}
           className="text-[13px] font-bold"
           style={{ color: COLORS.textMuted }}
         >
@@ -601,6 +681,7 @@ export function WorkoutSession({
 
   const exercise = exercises[cursor.ei];
   const set = exercise.sets[cursor.si];
+  const canLog = setIsLoggable(set);
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
@@ -643,7 +724,9 @@ export function WorkoutSession({
                 color: isCurrent ? COLORS.primaryBright : exDone ? COLORS.success : COLORS.textMuted,
               }}
             >
-              {i + 1}. {ex.name.split(" ").slice(0, 2).join(" ")}
+              <span className="block max-w-[140px] truncate">
+                {i + 1}. {ex.name}
+              </span>
             </span>
           );
         })}
@@ -760,8 +843,9 @@ export function WorkoutSession({
         </button>
         <button
           type="button"
+          disabled={!canLog}
           onClick={() => commitSet(false)}
-          className="flex flex-1 items-center justify-center gap-2 rounded-xl py-3.5 text-[15px] font-bold transition-opacity active:opacity-90"
+          className="flex flex-1 items-center justify-center gap-2 rounded-xl py-3.5 text-[15px] font-bold transition-opacity active:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
           style={{ background: COLORS.primary, color: "#1A0A02" }}
         >
           <Check size={17} strokeWidth={3} /> Log set

@@ -3,15 +3,15 @@ import type { Metadata } from "next";
 import { TourPage } from "./TourPage";
 
 /**
- * Landing for the two ways to train with Jacob & Nuno: 2:1 coaching and the
- * $30 community tier, flowing into checkout and then the member intake.
+ * Landing for the two ways to train with Jacob & Nuno: 2:1 coaching at $250 for
+ * 3 months, and The App at $30/mo. Both flow into the member intake.
  *
- * noindex on purpose: this is a walkthrough surface, not a marketing page.
+ * noindex on purpose: this is an offer surface, not the marketing site.
  */
 export const metadata: Metadata = {
-  title: "FitFo — train with Jacob & Nuno",
+  title: "FitFo · train with Jacob & Nuno",
   description:
-    "Two ways in: 2:1 coaching with Jacob and Nuno, or the $30/mo community. Coach-built programs, meal plans, and a room that keeps you accountable.",
+    "Two ways in: 2:1 coaching with Jacob and Nuno at $250 for 3 months, or The App at $30/mo. Coach-built programs that keep moving, and a room that keeps you accountable.",
   robots: { index: false, follow: false },
 };
 

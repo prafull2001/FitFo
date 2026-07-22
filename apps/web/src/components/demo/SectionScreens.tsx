@@ -20,8 +20,8 @@ import {
   RefreshCw,
   Search,
   SlidersHorizontal,
-  Sparkles,
   Trash2,
+  UtensilsCrossed,
   Waves,
   X,
 } from "lucide-react";
@@ -153,7 +153,7 @@ export function CheckinScreen({
               Check-in sent
             </p>
             <p className="text-[12px] font-medium leading-[17px]" style={{ color: COLORS.textSecondary }}>
-              Your coaches read this with the rest of your week. Any program updates land in the morning.
+              Jacob and Nuno read this with the rest of your week. Changes come with your next week.
             </p>
           </div>
 
@@ -670,16 +670,17 @@ export function NutritionScreen({
               type="button"
               onClick={onAddMealPlan}
               className="flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[12.5px] font-bold transition-opacity active:opacity-90"
-              style={{ background: COLORS.primary, color: "#fff" }}
+              style={{ background: COLORS.primary, color: "#1A0A02" }}
             >
-              <Sparkles size={14} />
+              <UtensilsCrossed size={14} />
               Upgrade
             </button>
           )
         }
       />
 
-      <div className="flex flex-col gap-3 px-4">
+      {/* pb-24 keeps the last block readable above the floating + button. */}
+      <div className="flex flex-col gap-3 px-4 pb-24">
         {/* Date navigator: the title jumps back to today, the chevrons walk the
             days, the slider opens the targets the rings are drawn against. */}
         <div className="flex items-center gap-2">
@@ -839,7 +840,10 @@ export function NutritionScreen({
                     </span>
                   </div>
                   {entry.detail ? (
-                    <p className="truncate text-[11px] font-normal" style={{ color: COLORS.textMuted }}>
+                    <p
+                      className="text-[11px] font-normal leading-[15px] line-clamp-2"
+                      style={{ color: COLORS.textMuted }}
+                    >
                       {entry.detail}
                     </p>
                   ) : null}
@@ -943,8 +947,8 @@ export function NutritionScreen({
             </span>
             <p className="text-[12px] font-medium leading-[17px]" style={{ color: COLORS.textSecondary }}>
               Your targets above are set and you can keep logging against them now. Jacob and Nuno
-              build the meals around those numbers and the food rules you gave us, so the plan lands
-              shortly.
+              build the meals around those numbers and the food rules you gave them, and it lands
+              here once they have approved it.
             </p>
           </div>
         ) : !mealPlanOn ? (
@@ -997,7 +1001,11 @@ export function NutritionScreen({
               <button
                 key={action.key}
                 type="button"
-                onClick={() => openSheet(action.key)}
+                onClick={() =>
+                  // "Macros" has no sheet of its own: it is the review form
+                  // opened empty, same as the card menu's manual entry.
+                  action.key === "quick" ? openSheet("review") : openSheet(action.key)
+                }
                 className="pointer-events-auto flex items-center gap-2.5"
               >
                 <span
@@ -1033,8 +1041,8 @@ export function NutritionScreen({
 /**
  * The add-food sheet, the same six paths the phone app opens from the +.
  *
- * Scan and Barcode are the two that need a camera, so on the web they say so
- * instead of pretending. Everything else runs here.
+ * Scan and Barcode are the two that need a camera, so where there is none they
+ * say so instead of pretending. Everything else runs here.
  */
 function LoggingSheet({
   mode,
@@ -1177,12 +1185,12 @@ function LoggingSheet({
               )}
             </span>
             <p className="text-[14px] font-bold" style={{ color: COLORS.textPrimary }}>
-              {mode === "scan" ? "Photo logging lives on your phone" : "Barcodes live on your phone"}
+              Add this one another way
             </p>
             <p className="text-[12.5px] font-medium leading-[18px]" style={{ color: COLORS.textSecondary }}>
               {mode === "scan"
-                ? "This one needs the camera, so it runs in the FitFo app on your phone. Search, Describe or Macros work right here."
-                : "Scanning a barcode needs the camera, so it runs in the FitFo app on your phone. Search, Describe or Macros work right here."}
+                ? "Photo logging needs your camera. Search, Describe or Macros all work here."
+                : "Barcode scanning needs your camera. Search, Describe or Macros all work here."}
             </p>
             <button
               type="button"
