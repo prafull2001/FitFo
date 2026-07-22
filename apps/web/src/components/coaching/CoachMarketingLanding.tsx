@@ -697,113 +697,127 @@ export function CoachMarketingLanding({
               "radial-gradient(ellipse 70% 50% at 20% 0%, rgba(255,90,20,.22), transparent 60%), radial-gradient(ellipse 50% 40% at 90% 20%, rgba(255,120,40,.1), transparent 55%)",
           }}
         />
-        <div className="relative mx-auto grid max-w-[1100px] gap-10 px-5 pb-16 pt-10 sm:px-8 lg:grid-cols-[1.05fr_0.95fr] lg:items-center lg:gap-14 lg:pt-16">
-          <div>
-            {discountBadge ? (
-              <span className="mb-4 inline-flex rounded-full border border-[#ff6a2c]/40 bg-[#ff5a14]/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">
-                {landingDiscount?.code} {discountBadge}
-              </span>
-            ) : null}
-            <h1
-              className="max-w-[22em] text-[clamp(1.55rem,3.6vw,2.35rem)] font-bold leading-[1.18] tracking-[-0.03em]"
-              style={{ fontFamily: DISPLAY_FONT }}
-            >
-              {customHeadline ? (
-                (() => {
-                  const [line1, line2] = splitEvenWordLines(customHeadline);
-                  const priceNeedle = multiTier
-                    ? `starting from ${fromPriceLabel}`
-                    : heroPricePhrase;
-                  return (
-                    <>
-                      <span className="block">{line1}</span>
-                      {line2 ? (
-                        <span className="block">
-                          {highlightPhrase(line2, priceNeedle)}
-                        </span>
-                      ) : null}
-                    </>
-                  );
-                })()
-              ) : (
-                <BalancedHeroHeadline
-                  name={coachFirstName}
-                  priceLabel={
-                    multiTier
-                      ? fromPriceLabel
-                      : isIntroWeek
-                        ? todayLabel
-                        : ctaPriceLabel
-                  }
-                  priceTail={
-                    isIntroWeek ? "this week" : multiTier ? "a month" : "to start"
-                  }
-                />
-              )}
-            </h1>
-            {heroLine ? (
-              <p
-                className="mt-3 max-w-[420px] text-[14px] leading-relaxed text-[#a1a1aa]"
-                style={{ fontFamily: DISPLAY_FONT }}
-              >
-                {heroLine}
-              </p>
-            ) : null}
-            <div className="mt-6 flex flex-col items-start gap-1.5">
-              <CtaButton onClick={openModal} size="sm">
-                {ctaButtonLabel} →
-              </CtaButton>
-              <p className="text-[12px] text-[#71717a]">{thenLine}</p>
-            </div>
-            {multiTier ? (
-              <div className="mt-5 w-full max-w-[420px] space-y-1.5" role="list">
-                {pricedOffers.map((offer) => {
-                  const selected = offer.id === selectedOfferId;
-                  return (
-                    <button
-                      key={offer.id}
-                      type="button"
-                      role="listitem"
-                      onClick={() => {
-                        setSelectedOfferId(offer.id);
-                        openModal();
-                      }}
-                      className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left transition ${
-                        selected
-                          ? "border-[#ff6a2c]/55 bg-[#ff5a14]/10"
-                          : "border-white/10 bg-white/[0.02] hover:border-white/20"
-                      }`}
-                    >
-                      <span className="min-w-0">
-                        <span className="block text-[12.5px] font-semibold text-[#f5f5f4]">
-                          {offerDisplayName(offer)}
-                        </span>
-                        <span className="mt-0.5 block text-[11px] text-[#a1a1aa]">
-                          {offerCadenceLabel(offer)}
-                        </span>
-                      </span>
-                      <OfferPriceDisplay
-                        offer={offer}
-                        currency={currency}
-                        compareAtCents={offerCompareAtCents(offer)}
-                        size="sm"
-                      />
-                    </button>
-                  );
-                })}
+        <div className="relative mx-auto grid max-w-[1100px] gap-8 px-5 pb-16 pt-10 sm:px-8 lg:grid-cols-[1.05fr_0.95fr] lg:items-center lg:gap-12 lg:pt-16">
+          <div className="w-full max-w-[460px] justify-self-center lg:max-w-none lg:justify-self-stretch">
+            <div className="overflow-hidden rounded-[28px] border border-white/12 bg-[#0c0a0b]/90 shadow-[0_28px_80px_-40px_rgba(0,0,0,0.9)] backdrop-blur-sm">
+              <div className="border-b border-white/[0.07] px-5 py-6 sm:px-6 sm:py-7">
+                {discountBadge ? (
+                  <span className="mb-3 inline-flex rounded-full border border-[#ff6a2c]/40 bg-[#ff5a14]/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">
+                    {landingDiscount?.code} {discountBadge}
+                  </span>
+                ) : null}
+                <h1
+                  className="text-[clamp(1.5rem,3.4vw,2.2rem)] font-bold leading-[1.18] tracking-[-0.03em]"
+                  style={{ fontFamily: DISPLAY_FONT }}
+                >
+                  {customHeadline ? (
+                    (() => {
+                      const [line1, line2] = splitEvenWordLines(customHeadline);
+                      const priceNeedle = multiTier
+                        ? `starting from ${fromPriceLabel}`
+                        : heroPricePhrase;
+                      return (
+                        <>
+                          <span className="block">{line1}</span>
+                          {line2 ? (
+                            <span className="block">
+                              {highlightPhrase(line2, priceNeedle)}
+                            </span>
+                          ) : null}
+                        </>
+                      );
+                    })()
+                  ) : (
+                    <BalancedHeroHeadline
+                      name={coachFirstName}
+                      priceLabel={
+                        multiTier
+                          ? fromPriceLabel
+                          : isIntroWeek
+                            ? todayLabel
+                            : ctaPriceLabel
+                      }
+                      priceTail={
+                        isIntroWeek
+                          ? "this week"
+                          : multiTier
+                            ? "a month"
+                            : "to start"
+                      }
+                    />
+                  )}
+                </h1>
+                {heroLine ? (
+                  <p
+                    className="mt-3 text-[14px] leading-relaxed text-[#a1a1aa]"
+                    style={{ fontFamily: DISPLAY_FONT }}
+                  >
+                    {heroLine}
+                  </p>
+                ) : null}
+                <div className="mt-5 flex flex-col items-stretch gap-1.5 sm:items-start">
+                  <CtaButton onClick={openModal} size="sm" className="w-full sm:w-auto">
+                    {ctaButtonLabel} →
+                  </CtaButton>
+                  <p className="text-center text-[12px] text-[#71717a] sm:text-left">
+                    {thenLine}
+                  </p>
+                </div>
               </div>
-            ) : null}
-            {igHandle && igUrl ? (
-              <a
-                href={igUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="mt-5 inline-flex items-center gap-2 text-[13px] font-medium text-[#a1a1aa] transition hover:text-[#ff8a4c]"
-              >
-                <InstagramIcon size={14} />
-                {igHandle}
-              </a>
-            ) : null}
+
+              {multiTier ? (
+                <div className="space-y-2 px-3 py-3 sm:px-4 sm:py-4" role="list">
+                  {pricedOffers.map((offer) => {
+                    const selected = offer.id === selectedOfferId;
+                    return (
+                      <button
+                        key={offer.id}
+                        type="button"
+                        role="listitem"
+                        onClick={() => {
+                          setSelectedOfferId(offer.id);
+                          openModal();
+                        }}
+                        className={`flex w-full items-center justify-between gap-3 rounded-2xl border px-3.5 py-3 text-left transition ${
+                          selected
+                            ? "border-[#ff6a2c]/55 bg-[#ff5a14]/12"
+                            : "border-white/10 bg-white/[0.03] hover:border-white/20 hover:bg-white/[0.05]"
+                        }`}
+                      >
+                        <span className="min-w-0">
+                          <span className="block text-[12.5px] font-semibold text-[#f5f5f4]">
+                            {offerDisplayName(offer)}
+                          </span>
+                          <span className="mt-0.5 block text-[11px] text-[#a1a1aa]">
+                            {offerCadenceLabel(offer)}
+                          </span>
+                        </span>
+                        <OfferPriceDisplay
+                          offer={offer}
+                          currency={currency}
+                          compareAtCents={offerCompareAtCents(offer)}
+                          size="sm"
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+
+              {igHandle && igUrl ? (
+                <div className="border-t border-white/[0.07] px-5 py-3.5 sm:px-6">
+                  <a
+                    href={igUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 text-[13px] font-medium text-[#a1a1aa] transition hover:text-[#ff8a4c]"
+                  >
+                    <InstagramIcon size={14} />
+                    {igHandle}
+                  </a>
+                </div>
+              ) : null}
+            </div>
           </div>
 
           <div
