@@ -140,7 +140,7 @@ type Debrief = {
 function attribution(debrief: Debrief, ctx: { allRepsHit: boolean; nextDay: string }): string {
   if (debrief.painExercise) {
     if (debrief.painSeverity === "stopped") {
-      return `${debrief.painExercise} is out for the next three weeks. Same pattern, different angle goes in next session.`;
+      return `${debrief.painExercise} goes straight to your coaches. They pull it and write in the same pattern from a different angle, and nothing loads that joint until it is cleared.`;
     }
     return `Flagging ${debrief.painExercise}. One more flag on it and your coaches swap it out, same volume, different angle.`;
   }

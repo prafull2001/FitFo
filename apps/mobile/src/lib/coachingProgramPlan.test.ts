@@ -2,6 +2,8 @@ import {
   coachingWorkoutNamesMatch,
   findCoachingPlanDayByName,
   parseCoachingSessionNotes,
+  resolveTrainableProgramWeek,
+  isProgramWeekLocked,
 } from "./coachingProgramPlan";
 import type { CoachingProgram } from "../types";
 
@@ -65,5 +67,32 @@ describe("findCoachingPlanDayByName", () => {
       name: "Upper A",
       program_id: "prog-1",
     });
+  });
+});
+
+describe("resolveTrainableProgramWeek", () => {
+  const weeks = [
+    { status: "generated", workouts: [{ name: "A" }] },
+    { status: "locked", workouts: [] },
+    { status: "locked", workouts: [] },
+  ];
+
+  it("keeps calendar week when it is trainable", () => {
+    expect(resolveTrainableProgramWeek(weeks, 1)).toEqual({
+      displayWeek: 1,
+      calendarWeek: 1,
+      calendarWeekLocked: false,
+      hasTrainableWeek: true,
+    });
+  });
+
+  it("falls back to the latest unlocked week when calendar week is locked", () => {
+    expect(resolveTrainableProgramWeek(weeks, 2)).toEqual({
+      displayWeek: 1,
+      calendarWeek: 2,
+      calendarWeekLocked: true,
+      hasTrainableWeek: true,
+    });
+    expect(isProgramWeekLocked(weeks[1])).toBe(true);
   });
 });

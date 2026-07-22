@@ -3731,19 +3731,28 @@ export default function App() {
   );
 
   // Heal: FitFo completed_workouts can land without a coaching_workout_sessions
-  // row (library start, failed write, stale alreadyDone skip). Reconcile today's
-  // matching titles so Training plan / Up next stay in sync.
+  // row (library start, failed write, stale alreadyDone skip). Reconcile recent
+  // matching titles so Training plan / Up next stay in sync — not just today
+  // (users often notice yesterday’s Upper/Lower B still showing incomplete).
   const coachingSessionHealAttemptedRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (!accessToken || !coachingMe?.linked || !coachingMe.program) return;
-    const todayKey = toIsoDate(new Date());
+    const now = Date.now();
+    const healWindowMs = 7 * 24 * 60 * 60 * 1000;
     const program = coachingMe.program;
     const week = coachingMe.current_week ?? 1;
     const sessions = coachingMe.recent_sessions ?? [];
 
     for (const workout of completedWorkouts) {
       if (!workout.completed_at || !workout.title?.trim()) continue;
-      if (toIsoDate(new Date(workout.completed_at)) !== todayKey) continue;
+      const completedAtMs = new Date(workout.completed_at).getTime();
+      if (
+        !Number.isFinite(completedAtMs) ||
+        now - completedAtMs > healWindowMs ||
+        completedAtMs > now + 60_000
+      ) {
+        continue;
+      }
       const matched = findCoachingPlanDayByName(program, week, workout.title);
       if (!matched) continue;
       const key = sessionKeyForCoachingWorkout(matched.week, matched.day);

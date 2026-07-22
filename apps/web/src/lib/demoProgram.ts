@@ -785,7 +785,9 @@ export type CheckinInput = {
 };
 
 /**
- * What the coaches take from this check-in, written the way they'd say it.
+ * What the plan takes from this check-in, in the standing-weekly-rules voice:
+ * what the rules do with a day like this, reviewed weekly. Nothing here
+ * promises a same-day personal move on one check-in.
  * Priority: pain first, then life stress vs training stress, then recovery,
  * then hunger, then the calorie guardrails.
  */
@@ -795,34 +797,34 @@ export function checkinReactions(input: CheckinInput, goal: string): string[] {
 
   if (input.pain) {
     notes.push(
-      `${input.pain[0].toUpperCase()}${input.pain.slice(1)} pain flagged. Your coaches will swap the exercises loading it for joint-friendly angles. A sore joint needs a different movement, not a lighter week.`,
+      `${input.pain[0].toUpperCase()}${input.pain.slice(1)} pain flagged. Exercises loading that joint get swapped for joint-friendly angles in your next weekly rewrite. A sore joint needs a different movement, not a lighter week.`,
     );
   }
   if (highStress && input.soreness < 7) {
     notes.push(
-      "Stress is high but your muscles are fine, so your coaches hold your volume and ease the intensity rather than cut your food. Stress holds water, which can hide fat loss, so the scale gets more patience this week.",
+      "Stress is high but your muscles are fine, so the plan holds your volume and eases intensity rather than cutting food. Stress holds water, which can hide fat loss, so the scale gets patience this week.",
     );
   } else if (input.soreness >= 8 && input.sleepHours < 6 && input.energy <= 3) {
     notes.push(
-      "Soreness 8+, short sleep and low energy on the same day. Your coaches will push the next session back a day so you can train it properly.",
+      "Soreness 8+, short sleep and low energy logged together. Days like this next to stalled lifts are what earn a lighter week in the weekly rewrite.",
     );
   } else if (input.soreness >= 7) {
     notes.push(
-      `Muscle soreness ${input.soreness}/10 logged. A few more days like this next to stalled lifts and your coaches will put you into a lighter week on purpose.`,
+      `Muscle soreness ${input.soreness}/10 logged. A run of days like this next to stalled lifts is what earns a lighter week in the weekly rewrite.`,
     );
   } else if (!input.pain) {
-    notes.push("Recovery looks good, so your plan carries on as written.");
+    notes.push("Recovery looks good, so the plan carries on as written.");
   }
 
   if (input.hunger === "high") {
     notes.push(
       goal === "lose_fat"
-        ? "Hunger is high while the scale is on track, so you get food that fills you up rather than a smaller target."
+        ? "Hunger is high while the scale is on track, so the plan leans on food that fills you up rather than a smaller target."
         : "Hunger is high, so expect fuller, higher-volume meals in your plan.",
     );
   } else if (input.hunger === "low" && goal === "lose_fat") {
     notes.push(
-      "Low hunger on a cut is worth watching. If the scale stalls while you are eating this little, your coaches hold or raise your calories instead of cutting again.",
+      "Low hunger on a cut is worth watching. If the scale stalls while you are eating this little, the plan holds or raises your calories instead of cutting again.",
     );
   }
 

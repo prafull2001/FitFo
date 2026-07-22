@@ -152,6 +152,14 @@ interface BusinessAppMetrics {
   total_users: number | null;
   available: boolean;
   source?: string;
+  version_adoption?: {
+    available: boolean;
+    days: number;
+    total_active_users: number;
+    newest_version: string | null;
+    newest_version_users: number;
+    newest_version_adoption: number | null;
+  };
 }
 
 interface BusinessStripeMetrics {
@@ -932,9 +940,18 @@ export default function AdminBusinessPage() {
                 sub={`${totals.active_clients} active coaching clients`}
               />
               <MetricStat
-                label="Total leads"
-                value={String(totals.total_leads)}
-                sub={`${totals.creators} creators · ${totals.in_conversation} in conversation`}
+                label="Newest app adoption"
+                value={
+                  appMetrics?.version_adoption?.available &&
+                  appMetrics.version_adoption.newest_version_adoption != null
+                    ? `${appMetrics.version_adoption.newest_version_adoption}%`
+                    : "—"
+                }
+                sub={
+                  appMetrics?.version_adoption?.newest_version
+                    ? `${appMetrics.version_adoption.newest_version} · ${appMetrics.version_adoption.newest_version_users.toLocaleString()} / ${appMetrics.version_adoption.total_active_users.toLocaleString()} active (30d)`
+                    : "Ship a build that sends X-App-Version"
+                }
               />
               <MetricStat
                 label="Projected ARR"

@@ -700,6 +700,12 @@ def _validate_developer_video_metadata(
 
 
 def _developer_video_tus_endpoint() -> str:
+    # The browser uploads with a signed upload token (create_signed_upload_url)
+    # passed in the `x-signature` header. Supabase only honors that header on the
+    # `/upload/resumable/sign` route; the plain `/upload/resumable` route instead
+    # demands an `Authorization: Bearer` token, which the public form has no way
+    # to provide. Hitting the wrong route makes every file upload fail, so the
+    # `/sign` suffix is required here.
     base = (os.environ.get("SUPABASE_URL") or "").strip().rstrip("/")
     parsed = urlparse(base)
     hostname = parsed.hostname or ""
@@ -707,10 +713,10 @@ def _developer_video_tus_endpoint() -> str:
         project_ref = hostname.split(".", 1)[0]
         return (
             f"https://{project_ref}.storage.supabase.co"
-            "/storage/v1/upload/resumable"
+            "/storage/v1/upload/resumable/sign"
         )
     if base:
-        return f"{base}/storage/v1/upload/resumable"
+        return f"{base}/storage/v1/upload/resumable/sign"
     raise RuntimeError("SUPABASE_URL is not configured")
 
 

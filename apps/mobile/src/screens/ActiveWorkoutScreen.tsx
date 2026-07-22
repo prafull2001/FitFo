@@ -703,31 +703,43 @@ export function ActiveWorkoutScreen({
   // ── Pause toggle ───────────────────────────────────────────────────────────
   // Capturing pausedAtWallMs lets us add the pause duration to
   // pausedAccumulatorMs on resume so the elapsed clock looks continuous.
-  const resumeWorkoutClock = useCallback(() => {
-    setIsPaused(false);
-    setPausedAtWallMs((wallMs) => {
-      if (wallMs != null) {
-        const delta = Math.max(0, monotonicNowMs() - wallMs);
-        setPausedAccumulatorMs((accum) => accum + delta);
-        setRestState((current) => {
-          if (!current) {
-            return current;
+  //
+  // `shiftRest` extends an in-progress rest by the pause length so remaining
+  // time is preserved. Pass `shiftRest: false` when starting a brand-new rest
+  // (e.g. after logging a set while paused) — otherwise a nested setRestState
+  // can run after the fresh rest is created and add the full pause age onto
+  // endAtMs (shows as multi-hour countdowns like 9:04:17).
+  const resumeWorkoutClock = useCallback(
+    (options?: { shiftRest?: boolean }) => {
+      const shiftRest = options?.shiftRest !== false;
+      setIsPaused(false);
+      setPausedAtWallMs((wallMs) => {
+        if (wallMs != null) {
+          const delta = Math.max(0, monotonicNowMs() - wallMs);
+          setPausedAccumulatorMs((accum) => accum + delta);
+          if (shiftRest) {
+            setRestState((current) => {
+              if (!current) {
+                return current;
+              }
+              const shifted = shiftRestTiming(
+                current.startedAt,
+                current.endAtMs,
+                delta,
+              );
+              return {
+                ...current,
+                startedAt: shifted.startedAtMs,
+                endAtMs: shifted.endAtMs,
+              };
+            });
           }
-          const shifted = shiftRestTiming(
-            current.startedAt,
-            current.endAtMs,
-            delta,
-          );
-          return {
-            ...current,
-            startedAt: shifted.startedAtMs,
-            endAtMs: shifted.endAtMs,
-          };
-        });
-      }
-      return null;
-    });
-  }, []);
+        }
+        return null;
+      });
+    },
+    [],
+  );
 
   const handleRestDone = useCallback(() => {
     void cancelRestCompleteCue();
@@ -784,8 +796,10 @@ export function ActiveWorkoutScreen({
         return;
       }
 
+      // Clear pause first without shifting — this rest starts now, not from
+      // before the pause. Shifting would inflate remaining by the pause age.
       if (pausedAtWallMs != null) {
-        resumeWorkoutClock();
+        resumeWorkoutClock({ shiftRest: false });
       }
       restPeriodIdRef.current += 1;
       const startedAt = monotonicNowMs();

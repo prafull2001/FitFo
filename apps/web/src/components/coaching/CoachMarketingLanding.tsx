@@ -66,7 +66,7 @@ function weekCopy(name: string) {
     {
       day: "Check-ins",
       title: `${name} stays on it`,
-      body: "Log weight, sessions, how you feel. They read it and answer.",
+      body: "Log weight, sessions, how you feel. They review it and adjust next week.",
     },
     {
       day: "Weekly",
@@ -88,7 +88,7 @@ function docsCopy(name: string) {
     },
     {
       title: "Check-ins",
-      body: `Quick updates. When it matters, ${name} reads it and answers.`,
+      body: `Quick updates. ${name} reviews what you logged on your check-in.`,
     },
     {
       title: "Nutrition",
@@ -109,7 +109,7 @@ function faqsCopy(name: string) {
   return [
     {
       q: "Who builds my plan?",
-      a: `${name}. They approve your plan and answer your check-ins.`,
+      a: `${name}. They approve your plan and review your check-ins each week.`,
     },
     {
       q: "What am I charged?",
@@ -622,7 +622,7 @@ export function CoachMarketingLanding({
       ? landingCopy.record_bullets.map((b) => fill(b, b))
       : [
           `${coachFirstName} reads your intake and approves your plan.`,
-          `Rough week? ${coachFirstName} writes back.`,
+          `Rough week? ${coachFirstName} adjusts next week’s plan.`,
           "Weekly adjustments from what you logged.",
         ];
   const pricingHeading = fill(
@@ -676,7 +676,7 @@ export function CoachMarketingLanding({
       : [
           `Plan approved by ${coachFirstName}`,
           "Weekly training + nutrition reviews",
-          `Direct support from ${coachFirstName}`,
+          "Weekly check-ins reviewed by your coaches",
           "Form feedback and plan changes",
           "Community in FitFo",
         ];
@@ -1022,7 +1022,7 @@ export function CoachMarketingLanding({
               This is what it looks like inside.
             </h2>
             <p className="mt-3 text-[15px] leading-relaxed text-[#a1a1aa]">
-              Train, check in, hear from {coachFirstName}. All in FitFo.
+              Train, check in, get plan updates from {coachFirstName}. All in FitFo.
             </p>
           </Reveal>
           <FitFoAppShowcase className="mt-10" />
@@ -1083,24 +1083,26 @@ export function CoachMarketingLanding({
           </Reveal>
           <Reveal delay={0.08}>
             <div className="rounded-2xl border border-white/[0.1] bg-[#100e11] p-5 shadow-[0_30px_70px_-40px_rgba(0,0,0,.9)]">
-              <div className="mb-3 rounded-2xl rounded-bl-md bg-white/[0.06] px-4 py-3 text-[13.5px] leading-relaxed text-[#d4d4d8]">
+              <div className="mb-4 flex items-center justify-between">
+                <div className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#71717a]">
+                  Weekly check-in
+                </div>
+                <div className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">
+                  Reviewed by {coachName}
+                </div>
+              </div>
+              <div className="mb-3 rounded-xl bg-white/[0.06] px-4 py-3 text-[13.5px] leading-relaxed text-[#d4d4d8]">
                 <div className="mb-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[#71717a]">
-                  Member
+                  Member note
                 </div>
                 Rough week. Only got 2 sessions in and ate out a lot.
               </div>
-              <div className="mb-3 rounded-2xl rounded-br-md bg-[#ff5a14]/15 px-4 py-3 text-[13.5px] leading-relaxed text-[#f5f5f4]">
+              <div className="rounded-xl bg-[#ff5a14]/15 px-4 py-3 text-[13.5px] leading-relaxed text-[#f5f5f4]">
                 <div className="mb-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">
-                  {coachName}
+                  Plan update
                 </div>
-                That&apos;s a normal week, not a failed one. I moved Thursday&apos;s session and
-                pulled Friday volume down. Get Monday in and you&apos;re back on pace.
-              </div>
-              <div className="rounded-2xl rounded-bl-md bg-white/[0.06] px-4 py-3 text-[13.5px] leading-relaxed text-[#d4d4d8]">
-                <div className="mb-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[#71717a]">
-                  Member
-                </div>
-                Done. Monday&apos;s booked.
+                That&apos;s a normal week, not a failed one. Thursday&apos;s session moved and
+                Friday volume pulled down. Get Monday in and you&apos;re back on pace.
               </div>
             </div>
           </Reveal>

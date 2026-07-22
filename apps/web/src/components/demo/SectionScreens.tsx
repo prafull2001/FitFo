@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Activity,
   Barcode,
   Bike,
   Bookmark,
@@ -29,7 +30,6 @@ import { useEffect, useState } from "react";
 
 import {
   MEAL_PLAN_PRICE,
-  checkinReactions,
   type CheckinInput,
   type HungerLevel,
   type StressLevel,
@@ -76,13 +76,11 @@ const PAIN_SPOTS = ["knee", "low back", "shoulder", "elbow", "hip"];
  */
 export function CheckinScreen({
   weeklyDueLabel,
-  goal,
   submitted,
   onSubmit,
   onBack,
 }: {
   weeklyDueLabel: string;
-  goal: string;
   submitted: boolean;
   onSubmit: (input: CheckinInput) => void;
   onBack: () => void;
@@ -99,16 +97,10 @@ export function CheckinScreen({
   const [note, setNote] = useState("");
   const [weeklyWeight, setWeeklyWeight] = useState("");
   const [waist, setWaist] = useState("");
-  const [reactions, setReactions] = useState<string[] | null>(null);
 
+  // No analysis after submitting. The coaches read it; the member gets a
+  // thank-you, and any change shows up in next week's program.
   const submitWeekly = () => {
-    setReactions([
-      "Weekly check-in logged with photos and measurements. Your coaches review these against your daily numbers.",
-      waist.trim()
-        ? `Waist at ${waist.trim()} in is the metric that matters on a recomp, not just the scale.`
-        : "Add a waist measurement next week. On a recomp it moves when the scale will not.",
-      "Calories change at most once a week, judged on your trend rather than any single weigh-in.",
-    ]);
     onSubmit({
       soreness,
       sleepHours: SLEEP_HOURS[sleep ?? "7h"] ?? 7,
@@ -121,7 +113,7 @@ export function CheckinScreen({
   };
 
   const submit = () => {
-    const input: CheckinInput = {
+    onSubmit({
       soreness,
       sleepHours: SLEEP_HOURS[sleep ?? "7h"] ?? 7,
       energy,
@@ -129,9 +121,7 @@ export function CheckinScreen({
       hunger,
       pain,
       weightLb: weight ? parseFloat(weight) : null,
-    };
-    setReactions(checkinReactions(input, goal));
-    onSubmit(input);
+    });
   };
 
   if (submitted) {
@@ -150,35 +140,12 @@ export function CheckinScreen({
               <Check size={24} strokeWidth={3} style={{ color: "#08130E" }} />
             </span>
             <p className="text-[16px] font-bold" style={{ color: COLORS.textPrimary }}>
-              Check-in sent
+              Thank you for completing your check-in
             </p>
             <p className="text-[12px] font-medium leading-[17px]" style={{ color: COLORS.textSecondary }}>
               Jacob and Nuno read this with the rest of your week. Changes come with your next week.
             </p>
           </div>
-
-          {reactions ? (
-            <div
-              className="flex flex-col gap-2 rounded-2xl p-3.5"
-              style={{ background: "rgba(255,111,34,0.10)", border: "1px solid rgba(255,111,34,0.35)" }}
-            >
-              <p
-                className="text-[11px] font-bold uppercase tracking-[1.1px]"
-                style={{ color: COLORS.primaryBright }}
-              >
-                What your coaches see
-              </p>
-              {reactions.map((reaction) => (
-                <p
-                  key={reaction}
-                  className="text-[12px] font-medium leading-[17px]"
-                  style={{ color: COLORS.textSecondary }}
-                >
-                  · {reaction}
-                </p>
-              ))}
-            </div>
-          ) : null}
 
           <button
             type="button"
@@ -263,8 +230,8 @@ export function CheckinScreen({
               </div>
             </FieldCard>
 
-            <Scale label="Muscle soreness" hint="7+ and your coaches ease the week" value={soreness} onChange={setSoreness} />
-            <Scale label="Energy" hint="3 or under and they pull the intensity back" value={energy} onChange={setEnergy} />
+            <Scale label="Muscle soreness" hint="7+ counts toward a lighter week" value={soreness} onChange={setSoreness} />
+            <Scale label="Energy" hint="3 or under eases intensity in the next rewrite" value={energy} onChange={setEnergy} />
 
             <FieldCard label="Stress today">
               <div className="flex gap-2">
@@ -285,7 +252,7 @@ export function CheckinScreen({
                 ))}
               </div>
               <span className="text-[11px] font-medium" style={{ color: COLORS.textMuted }}>
-                high stress means recovery work, never a smaller target
+                High stress means recovery work, never a smaller target
               </span>
             </FieldCard>
 
@@ -552,6 +519,7 @@ const EMPTY_DRAFT: FoodDraft = { nm: "", kcal: 0, p: 0, c: 0, f: 0 };
  */
 export function NutritionScreen({
   targets,
+  coaching = false,
   mealPlanOn = true,
   mealsReady = true,
   onAddMealPlan,
@@ -565,6 +533,11 @@ export function NutritionScreen({
   onBack,
 }: {
   targets: { kcal: number; p: number; c: number; f: number };
+  /**
+   * True on a 2:1 Coaching membership. The written meals are included there,
+   * so no upgrade button and no add-on price may ever render for this member.
+   */
+  coaching?: boolean;
   /**
    * Whether the member has the meal plan add-on. The tracker is never gated:
    * targets, rings, the log and every way of adding to it come with every
@@ -665,7 +638,7 @@ export function NutritionScreen({
         title="Fuel"
         onBack={onBack}
         action={
-          mealPlanOn ? null : (
+          coaching || mealPlanOn ? null : (
             <button
               type="button"
               onClick={onAddMealPlan}
@@ -951,7 +924,7 @@ export function NutritionScreen({
               here once they have approved it.
             </p>
           </div>
-        ) : !mealPlanOn ? (
+        ) : !mealPlanOn && !coaching ? (
           <p
             className="px-1 text-center text-[11px] font-medium leading-[16px]"
             style={{ color: COLORS.textMuted }}
@@ -1752,6 +1725,7 @@ const CARDIO_TYPES = [
   { key: "bike", label: "Zone 2 bike", Icon: Bike },
   { key: "run", label: "Easy run", Icon: Footprints },
   { key: "swim", label: "Swim", Icon: Waves },
+  { key: "other", label: "Other", Icon: Activity },
 ];
 
 const CARDIO_MINUTES = ["15", "30", "45", "60", "Custom"];
@@ -1771,8 +1745,12 @@ export function CardioScreen({
   const [minutes, setMinutes] = useState("30");
   const [customMinutes, setCustomMinutes] = useState("");
   const [intensity, setIntensity] = useState("Moderate");
+  // The machine's own setting (incline 12, level 8). Typing one overrides the
+  // named intensities, because the number is the honest record.
+  const [customLevel, setCustomLevel] = useState("");
 
   const resolvedMinutes = minutes === "Custom" ? customMinutes.trim() : minutes;
+  const resolvedIntensity = customLevel.trim() ? `level ${customLevel.trim()}` : intensity;
   const canLog = /^\d+$/.test(resolvedMinutes) && Number(resolvedMinutes) > 0;
 
   return (
@@ -1780,21 +1758,20 @@ export function CardioScreen({
       <ScreenHeader eyebrow="Cardio" title="Cardio" onBack={onBack} />
 
       <div className="flex flex-col gap-3 px-4">
+        {/* Only what this member has actually logged today. No invented weekly
+            counts and no coach-target counters that nothing in state backs. */}
         <div
-          className="flex items-center justify-between rounded-2xl p-3.5"
+          className="flex flex-col gap-0.5 rounded-2xl p-3.5"
           style={{ background: COLORS.surface, border: `1px solid ${COLORS.borderSoft}` }}
         >
-          <div>
-            <p className="text-[13px] font-bold" style={{ color: COLORS.textPrimary }}>
-              This week
-            </p>
-            <p className="text-[12px] font-medium" style={{ color: COLORS.textMuted }}>
-              Coach target: 3 zone-2 sessions
-            </p>
-          </div>
-          <span className="text-[15px] font-black" style={{ color: COLORS.primaryBright }}>
-            {logged ? "3" : "2"} / 3
-          </span>
+          <p className="text-[13px] font-bold" style={{ color: COLORS.textPrimary }}>
+            Today
+          </p>
+          <p className="text-[12px] font-medium leading-[17px]" style={{ color: COLORS.textMuted }}>
+            {logged
+              ? `${CARDIO_TYPES.find((t) => t.key === logged.type)?.label ?? "Cardio"} · ${logged.minutes} min · ${logged.intensity.toLowerCase()}`
+              : "Nothing logged yet. What you log is what next week gets written from."}
+          </p>
         </div>
 
         {logged ? (
@@ -1813,7 +1790,10 @@ export function CardioScreen({
             </p>
             <p className="text-[13px] font-medium" style={{ color: COLORS.textSecondary }}>
               {CARDIO_TYPES.find((t) => t.key === logged.type)?.label ?? "Cardio"} ·{" "}
-              {logged.intensity.toLowerCase()} intensity · week target hit
+              {logged.intensity.toLowerCase().startsWith("level")
+                ? logged.intensity.toLowerCase()
+                : `${logged.intensity.toLowerCase()} intensity`}{" "}
+              · in today&apos;s history
             </p>
             <div className="mt-1 flex w-full gap-2">
               <button
@@ -1923,16 +1903,19 @@ export function CardioScreen({
               style={{ background: COLORS.surface, border: `1px solid ${COLORS.borderSoft}` }}
             >
               <span className="text-[13px] font-bold" style={{ color: COLORS.textPrimary }}>
-                Intensity
+                Intensity / level
               </span>
               <div className="flex gap-2">
                 {CARDIO_INTENSITIES.map((choice) => {
-                  const active = choice === intensity;
+                  const active = choice === intensity && !customLevel.trim();
                   return (
                     <button
                       key={choice}
                       type="button"
-                      onClick={() => setIntensity(choice)}
+                      onClick={() => {
+                        setIntensity(choice);
+                        setCustomLevel("");
+                      }}
                       className="flex-1 rounded-xl py-2 text-[13px] font-bold transition-colors"
                       style={{
                         background: active ? "rgba(255,111,34,0.16)" : COLORS.surfaceMuted,
@@ -1945,12 +1928,29 @@ export function CardioScreen({
                   );
                 })}
               </div>
+              <div className="flex items-center gap-2">
+                <input
+                  inputMode="numeric"
+                  value={customLevel}
+                  onChange={(e) => setCustomLevel(e.target.value.replace(/[^0-9.]/g, ""))}
+                  placeholder="e.g. 8"
+                  className="w-24 rounded-xl px-3 py-2.5 text-[15px] font-bold outline-none"
+                  style={{
+                    background: COLORS.surfaceMuted,
+                    color: COLORS.textPrimary,
+                    border: `1px solid ${customLevel.trim() ? "rgba(255,111,34,0.5)" : COLORS.borderSoft}`,
+                  }}
+                />
+                <span className="text-[13px] font-medium" style={{ color: COLORS.textMuted }}>
+                  or type the machine setting
+                </span>
+              </div>
             </div>
 
             <button
               type="button"
               disabled={!canLog}
-              onClick={() => onLog({ type, minutes: resolvedMinutes, intensity })}
+              onClick={() => onLog({ type, minutes: resolvedMinutes, intensity: resolvedIntensity })}
               className="rounded-xl py-3.5 text-[15px] font-bold transition-opacity active:opacity-90 disabled:opacity-40"
               style={{ background: COLORS.primary, color: "#1A0A02" }}
             >

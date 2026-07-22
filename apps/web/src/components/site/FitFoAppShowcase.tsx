@@ -26,11 +26,6 @@ export const FITFO_APP_SHOTS = [
     label: "Log workouts",
   },
   {
-    src: "/assets/app/05-coach-chat.png",
-    alt: "Direct chat with your coach",
-    label: "Coach chat",
-  },
-  {
     src: "/assets/app/06-check-in.png",
     alt: "Weekly check-in",
     label: "Check-ins",

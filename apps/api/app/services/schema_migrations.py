@@ -19,6 +19,7 @@ _PENDING_MIGRATIONS: tuple[tuple[str, str], ...] = (
     ("community_chat_reports", "177_community_chat_moderation.sql"),
     ("coaching_daily_checkins_pulse", "186_daily_checkin_columns.sql"),
     ("developer_applications", "190_developer_applications.sql"),
+    ("user_app_activity", "194_user_app_activity.sql"),
 )
 
 

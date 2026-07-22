@@ -526,7 +526,7 @@ export function DeveloperApplicationForm() {
                   />
                   <UrlField
                     id="instagram"
-                    label="Instagram (Go Public)"
+                    label="Instagram"
                     icon={<Camera size={15} />}
                     value={fields.instagramUrl}
                     onChange={(value) => update("instagramUrl", value)}
@@ -751,10 +751,21 @@ const CREATOR_PARTNERS = [
   {
     name: "Jacob",
     handle: "@jacoboestreichercoaching",
+    followers: "2M+ followers",
     image: "/assets/team/jacob.jpg",
   },
-  { name: "Nuno", handle: "@nunoliftz", image: "/assets/team/nuno.png" },
-  { name: "Jesse", handle: "@jesse_wilson7", image: "/assets/team/jesse.jpg" },
+  {
+    name: "Nuno",
+    handle: "@nunoliftz",
+    followers: "600K+ followers",
+    image: "/assets/team/nuno.png",
+  },
+  {
+    name: "Jesse",
+    handle: "@jesse_wilson7",
+    followers: "600K+ followers",
+    image: "/assets/team/jesse.jpg",
+  },
 ];
 
 const TECH_STACK = [
@@ -836,6 +847,9 @@ function OverviewScreen({
             <GrowthStat value="$200K+" label="ARR" />
             <GrowthStat value="8" label="Weeks post launch" />
             <GrowthStat value="$500K" label="Angel funded" />
+            <div className="col-span-2">
+              <GrowthStat value="$500K+" label="Soft closed" />
+            </div>
           </div>
         </section>
 
@@ -880,7 +894,12 @@ function OverviewScreen({
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-black via-black/10 to-transparent" />
                     <div className="absolute inset-x-0 bottom-0 p-4">
-                      <p className="text-lg font-black">{creator.name}</p>
+                      <div className="flex items-end justify-between gap-2">
+                        <p className="text-lg font-black">{creator.name}</p>
+                        <p className="pb-0.5 text-[9px] font-black uppercase tracking-[0.08em] text-[#ff8a57]">
+                          {creator.followers}
+                        </p>
+                      </div>
                       <p className="mt-0.5 truncate text-[10px] text-white/48">
                         {creator.handle}
                       </p>

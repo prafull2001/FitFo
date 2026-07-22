@@ -12,6 +12,7 @@ import {
   parseCoachingSessionNotes,
   sessionKeyForCoachingWorkout,
   isProgramWeekLocked,
+  resolveTrainableProgramWeek,
 } from "../../lib/coachingProgramPlan";
 import {
   isFitFoProPlatformCoach,
@@ -81,6 +82,8 @@ interface HubPlanScreenProps {
   onDownloadNutrition?: () => void;
   /** Opens the logged-set detail/self-edit screen for a completed session. */
   onViewWorkoutLogs?: (sessionId: string) => void;
+  /** Opens the weekly check-in flow (used when a newer calendar week is locked). */
+  onOpenCheckIn?: () => void;
   cardioLogs?: CoachingCardioLog[];
   onScheduleCardioWeek?: (assignments: CoachingCardioWeekAssignment[]) => Promise<void>;
   onStartCardio?: (session: CoachingProgramCardioSession, weekNumber: number) => void;
@@ -115,6 +118,7 @@ export function HubPlanScreen({
   onLoadIntake,
   onDownloadNutrition,
   onViewWorkoutLogs,
+  onOpenCheckIn,
   cardioLogs = [],
   onScheduleCardioWeek,
   onStartCardio,
@@ -130,9 +134,15 @@ export function HubPlanScreen({
 
   const weeks = program?.weeks ?? [];
   const totalWeeks = weeks.length;
-  const weekNumber = totalWeeks ? Math.min(Math.max(currentWeek ?? 1, 1), totalWeeks) : 0;
+  const weekResolution = resolveTrainableProgramWeek(weeks, currentWeek);
+  const weekNumber = totalWeeks ? weekResolution.displayWeek : 0;
+  const calendarWeek = weekResolution.calendarWeek;
   const thisWeek = totalWeeks ? weeks[weekNumber - 1] : null;
   const weekLocked = isProgramWeekLocked(thisWeek);
+  const nextWeekLocked =
+    weekResolution.calendarWeekLocked &&
+    calendarWeek !== weekNumber &&
+    weekResolution.hasTrainableWeek;
   const lockedWeeks = weeks.filter((w) => isProgramWeekLocked(w));
 
   const completedSessions = (recentSessions ?? []).filter((x) =>
@@ -397,6 +407,29 @@ export function HubPlanScreen({
               variant="plan-update"
               themeMode={themeMode}
             />
+          </View>
+        ) : null}
+
+        {nextWeekLocked && !waitingForCoach && !presalePreview ? (
+          <View style={s.unlockBanner}>
+            <View style={s.unlockBannerCopy}>
+              <Text style={s.unlockBannerTitle}>Week {calendarWeek} is locked</Text>
+              <Text style={s.unlockBannerBody}>
+                Showing Week {weekNumber} so you can keep training. Finish your Monday
+                check-in to unlock Week {calendarWeek}.
+              </Text>
+            </View>
+            {onOpenCheckIn ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={onOpenCheckIn}
+                style={s.unlockBannerBtn}
+              >
+                <Text style={[s.unlockBannerBtnText, { color: onPrimary }]}>
+                  Go to check-in
+                </Text>
+              </Pressable>
+            ) : null}
           </View>
         ) : null}
 
@@ -735,13 +768,24 @@ export function HubPlanScreen({
               <Text style={s.sectionTitle}>Not generated yet</Text>
             </View>
             <Text style={s.lockedBody}>
-              Finish your check-in to unlock Week {weekNumber}. Your coach builds it around how last
-              week actually went.
+              Finish your weekly check-in to unlock Week {weekNumber}. It opens on
+              Mondays — your coach builds the week around how last week actually went.
             </Text>
             {lockedWeeks.length > 1 ? (
               <Text style={s.lockedMeta}>
                 {lockedWeeks.length} upcoming weeks will unlock after check-ins.
               </Text>
+            ) : null}
+            {onOpenCheckIn ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={onOpenCheckIn}
+                style={[s.unlockBannerBtn, { alignSelf: "flex-start", marginTop: 14 }]}
+              >
+                <Text style={[s.unlockBannerBtnText, { color: onPrimary }]}>
+                  Go to check-in
+                </Text>
+              </Pressable>
             ) : null}
           </View>
         ) : null}
@@ -1104,6 +1148,37 @@ function createStyles(mode: ThemeMode) {
       fontSize: 13,
       color: c.textMuted,
       marginTop: 4,
+    },
+    unlockBanner: {
+      ...shared.card,
+      ...shared.cardMuted,
+      gap: 12,
+      marginBottom: 4,
+    },
+    unlockBannerCopy: { gap: 4 },
+    unlockBannerTitle: {
+      fontFamily: F.bold,
+      fontSize: 15,
+      color: c.textPrimary,
+    },
+    unlockBannerBody: {
+      fontFamily: F.regular,
+      fontSize: 13,
+      lineHeight: 19,
+      color: c.textSecondary,
+    },
+    unlockBannerBtn: {
+      alignSelf: "stretch",
+      height: 44,
+      borderRadius: 12,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: c.primary,
+      ...theme.shadows.primary,
+    },
+    unlockBannerBtnText: {
+      fontFamily: F.black,
+      fontSize: 14,
     },
 
     // ── pending-update note ──

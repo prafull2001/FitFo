@@ -107,6 +107,28 @@ function firstName(name: string | null | undefined): string {
   return ((name || "").trim().split(/\s+/)[0] || "there").toLowerCase();
 }
 
+/** Latest funnel touch for a webinar user row (signup → texted → joined live). */
+function mostRecentAction(row: FunnelLeadRow): { label: string; at: string | null } {
+  const events: { label: string; at: string | null | undefined }[] = [
+    { label: "Signed up", at: row.signed_up_at },
+    { label: "Texted", at: row.notified_at },
+    { label: "Joined live", at: row.joined_at },
+  ];
+  let best: { label: string; at: string | null; ts: number } | null = null;
+  for (const event of events) {
+    const raw = (event.at || "").trim();
+    if (!raw) continue;
+    const ts = Date.parse(raw);
+    if (!Number.isFinite(ts)) continue;
+    if (!best || ts >= best.ts) {
+      best = { label: event.label, at: raw, ts };
+    }
+  }
+  if (best) return { label: best.label, at: best.at };
+  const fallback = (row.attendance_status || "").replace(/_/g, " ").trim();
+  return { label: fallback || "—", at: null };
+}
+
 function defaultReminderMessage(title: string | null): string {
   const label = (title || "the live stream").trim();
   return `{name}, reminder — ${label} is today. See you there!\n\nreply STOP to opt out.`;
@@ -386,9 +408,9 @@ export function WebinarFunnelPanel() {
             <tr>
               <th className="px-3 py-2">Name</th>
               <th className="px-3 py-2">Phone</th>
-              <th className="px-3 py-2">Status</th>
-              <th className="px-3 py-2">Signed up</th>
-              <th className="px-3 py-2">Texted</th>
+              <th className="px-3 py-2">Attendance</th>
+              <th className="px-3 py-2">Last action</th>
+              <th className="px-3 py-2">When</th>
               <th className="px-3 py-2" />
             </tr>
           </thead>
@@ -412,6 +434,7 @@ export function WebinarFunnelPanel() {
                 const smsBody = message.replace("{name}", firstName(name));
                 const href = smsHref(phone ?? null, smsBody);
                 const rowKey = row.lead_id || row.profile_id || `${bucket}-${idx}`;
+                const action = mostRecentAction(row);
                 return (
                   <tr key={rowKey} className="border-b border-border-soft/60">
                     <td className="px-3 py-2 text-text-primary">{name || "—"}</td>
@@ -421,8 +444,12 @@ export function WebinarFunnelPanel() {
                     <td className="px-3 py-2 capitalize text-text-secondary">
                       {row.attendance_status.replace(/_/g, " ")}
                     </td>
-                    <td className="px-3 py-2 text-text-muted">{fmtDate(row.signed_up_at)}</td>
-                    <td className="px-3 py-2 text-text-muted">{fmtDate(row.notified_at)}</td>
+                    <td className="px-3 py-2">
+                      <span className="inline-flex rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">
+                        {action.label}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2 text-text-muted">{fmtDate(action.at)}</td>
                     <td className="px-3 py-2">
                       {href ? (
                         <a

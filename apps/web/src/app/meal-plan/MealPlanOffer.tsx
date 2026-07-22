@@ -2,7 +2,7 @@
 
 import { Check, UtensilsCrossed } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { readDemoSession, writeDemoSession } from "@/components/demo/demoSession";
 import { COLORS, COACH_GRADIENT } from "@/components/demo/demoTheme";
@@ -58,7 +58,20 @@ export function MealPlanOffer() {
   const [dislikes, setDislikes] = useState<string[]>([]);
 
   const takeIt = useCallback(() => setAsking(true), []);
-  const notNow = useCallback(() => router.push("/demo"), [router]);
+  const notNow = useCallback(() => router.push("/join"), [router]);
+
+  /**
+   * A 2:1 Coaching member already has the written nutrition in their
+   * membership. Nothing on this page applies to them, so a direct visit
+   * bounces straight back into the app instead of offering to sell them
+   * something they own.
+   */
+  useEffect(() => {
+    const session = readDemoSession();
+    if (session?.offer === "coaching-3mo" || session?.offer === "coaching-monthly") {
+      router.replace("/join");
+    }
+  }, [router]);
 
   /**
    * The rules go onto the member's own session, so the food they get back is
@@ -73,7 +86,7 @@ export function MealPlanOffer() {
         config: { ...session.config, dietary: { patterns, allergens, dislikes } },
       });
     }
-    router.push("/demo?mealplan=on");
+    router.push("/join?mealplan=on");
   }, [allergens, dislikes, patterns, router]);
 
   /** Multi-select where an "everything is fine" option clears the rest. */

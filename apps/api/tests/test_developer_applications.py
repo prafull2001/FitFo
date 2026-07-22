@@ -135,6 +135,18 @@ def test_video_over_one_gb_is_rejected() -> None:
     assert exception.value.detail == "Video exceeds the 1 GB upload limit."
 
 
+def test_video_tus_endpoint_uses_signed_upload_route() -> None:
+    # Signed upload tokens are only accepted on the `/sign` route; the plain
+    # resumable route requires a bearer token the public form cannot send.
+    with patch.dict(
+        "os.environ", {"SUPABASE_URL": "https://abcdefgh.supabase.co"}, clear=False
+    ):
+        endpoint = feedback._developer_video_tus_endpoint()
+    assert endpoint == (
+        "https://abcdefgh.storage.supabase.co/storage/v1/upload/resumable/sign"
+    )
+
+
 def test_submit_with_video_file_returns_direct_resumable_upload_ticket() -> None:
     supabase = _FakeSupabase()
     future = datetime(2099, 1, 1, tzinfo=timezone.utc)

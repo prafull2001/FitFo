@@ -65,7 +65,7 @@ const WEEK = [
   {
     day: "Check-ins",
     title: "Your coaches stay on it",
-    body: "Log weight, sessions, and how you feel. A human on the JN desk reads what matters and answers.",
+    body: "Log weight, sessions, and how you feel. Coaches review your check-in and adjust next week.",
   },
   {
     day: "Weekly",
@@ -85,7 +85,7 @@ const DOCS = [
   },
   {
     title: "Check-ins",
-    body: "Quick updates on sleep, energy, and progress. When you write something that matters, a coach reads it and answers.",
+    body: "Quick updates on sleep, energy, and progress. Coaches review what you logged on your check-in.",
   },
   {
     title: "Nutrition",
@@ -97,14 +97,14 @@ const DOCS = [
   },
   {
     title: "Membership",
-    body: "$100 today, then $100/mo. Cancel anytime. Coaching lives in the FitFo app with your access code.",
+    body: "$125 today, then $125/mo. Cancel anytime. Coaching lives in the FitFo app with your access code.",
   },
 ] as const;
 
 const PRICE_PERKS = [
   "A plan built from your intake, approved by Jacob & Nuno",
   "Weekly reviews of training and nutrition against your logs",
-  "Direct coaching support when you need it",
+  "Weekly check-ins reviewed by your coaches",
   "Form feedback and plan adjustments",
   "Community accountability in FitFo",
 ] as const;
@@ -151,11 +151,11 @@ const CLIENT_WINS = [
 const FAQS = [
   {
     q: "Who actually builds my plan?",
-    a: "Jacob and Nuno. Your intake gets read, your plan gets approved by coaches with their names on it, and your check-ins get answered by someone who read what you wrote.",
+    a: "Jacob and Nuno. Your intake gets read, your plan gets approved by coaches with their names on it, and your check-ins get reviewed each week.",
   },
   {
     q: "What am I charged?",
-    a: "$100 today to start, then $100/mo until you cancel. Cancel anytime — no long contracts.",
+    a: "$125 today to start, then $125/mo until you cancel. Cancel anytime — no long contracts.",
   },
   {
     q: "Do I need a gym or experience?",
@@ -559,7 +559,7 @@ export function TwoOnOnePresale({
             </span>
           </Link>
           <CtaButton onClick={openModal} size="sm">
-            Join now · $100
+            Join now · $125
           </CtaButton>
         </div>
       </header>
@@ -582,15 +582,15 @@ export function TwoOnOnePresale({
               style={{ fontFamily: DISPLAY_FONT }}
             >
               Two coaches on your plan every week,{" "}
-              <em className="not-italic text-[#ff6a2c]">for $100</em> to start.
+              <em className="not-italic text-[#ff6a2c]">for $125</em> to start.
             </h1>
             <p className="mt-4 max-w-[520px] text-[15.5px] leading-relaxed text-[#a1a1aa]">
               Real coaching, a training room chasing the same thing, and a plan that adjusts to what you
               actually did. Not another PDF you follow alone.
             </p>
             <div className="mt-7 flex flex-col items-start gap-2.5">
-              <CtaButton onClick={openModal}>Join now · $100 today →</CtaButton>
-              <p className="text-[13px] text-[#71717a]">Then $100/mo. Cancel anytime.</p>
+              <CtaButton onClick={openModal}>Join now · $125 today →</CtaButton>
+              <p className="text-[13px] text-[#71717a]">Then $125/mo. Cancel anytime.</p>
             </div>
             <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-3">
               {COACHES.map((c) => (
@@ -658,7 +658,7 @@ export function TwoOnOnePresale({
               This is what it looks like inside.
             </h2>
             <p className="mt-3 text-[15px] leading-relaxed text-[#a1a1aa]">
-              Train, check in, talk to real people, watch the proof stack up, and hear from your coaches.
+              Train, check in, watch the proof stack up, and get plan updates from your coaches.
             </p>
           </Reveal>
           <FitFoAppShowcase className="mt-10" />
@@ -688,8 +688,8 @@ export function TwoOnOnePresale({
             ))}
           </div>
           <div className="mt-12 flex flex-col items-center gap-2">
-            <CtaButton onClick={openModal}>Join now · $100 today →</CtaButton>
-            <p className="text-[13px] text-[#71717a]">Then $100/mo. Cancel anytime.</p>
+            <CtaButton onClick={openModal}>Join now · $125 today →</CtaButton>
+            <p className="text-[13px] text-[#71717a]">Then $125/mo. Cancel anytime.</p>
           </div>
         </div>
       </section>
@@ -705,7 +705,7 @@ export function TwoOnOnePresale({
             <ul className="mt-6 space-y-4">
               {[
                 ["Your intake gets read by your coaches", " and your plan gets approved by people with their names on it."],
-                ["Your check-ins get answered.", " Rough week, plateau, schedule blew up — you hear back from someone who read what you wrote."],
+                ["Your check-ins get reviewed.", " Rough week, plateau, schedule blew up — next week’s plan adjusts from what you logged."],
                 ["Weekly adjustments.", " Training and nutrition reviewed against what you logged, not a generic template."],
               ].map(([bold, rest]) => (
                 <li key={bold} className="flex gap-3 text-[14.5px] leading-relaxed text-[#d4d4d8]">
@@ -722,17 +722,26 @@ export function TwoOnOnePresale({
           </Reveal>
           <Reveal delay={0.08}>
             <div className="rounded-2xl border border-white/[0.1] bg-[#100e11] p-5 shadow-[0_30px_70px_-40px_rgba(0,0,0,.9)]">
-              <div className="mb-3 rounded-2xl rounded-bl-md bg-white/[0.06] px-4 py-3 text-[13.5px] leading-relaxed text-[#d4d4d8]">
-                <div className="mb-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[#71717a]">Member</div>
+              <div className="mb-4 flex items-center justify-between">
+                <div className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#71717a]">
+                  Weekly check-in
+                </div>
+                <div className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">
+                  Reviewed by Coach JN
+                </div>
+              </div>
+              <div className="mb-3 rounded-xl bg-white/[0.06] px-4 py-3 text-[13.5px] leading-relaxed text-[#d4d4d8]">
+                <div className="mb-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[#71717a]">
+                  Member note
+                </div>
                 Rough week. Only got 2 sessions in and ate out a lot.
               </div>
-              <div className="mb-3 rounded-2xl rounded-br-md bg-[#ff5a14]/15 px-4 py-3 text-[13.5px] leading-relaxed text-[#f5f5f4]">
-                <div className="mb-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">Coach JN</div>
-                That&apos;s a normal week, not a failed one. We moved Thursday&apos;s session and pulled Friday volume down. Get Monday in and you&apos;re back on pace.
-              </div>
-              <div className="rounded-2xl rounded-bl-md bg-white/[0.06] px-4 py-3 text-[13.5px] leading-relaxed text-[#d4d4d8]">
-                <div className="mb-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[#71717a]">Member</div>
-                Done. Monday&apos;s booked.
+              <div className="rounded-xl bg-[#ff5a14]/15 px-4 py-3 text-[13.5px] leading-relaxed text-[#f5f5f4]">
+                <div className="mb-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">
+                  Plan update
+                </div>
+                That&apos;s a normal week, not a failed one. Thursday&apos;s session moved and
+                Friday volume pulled down. Get Monday in and you&apos;re back on pace.
               </div>
             </div>
           </Reveal>
@@ -784,10 +793,10 @@ export function TwoOnOnePresale({
           <Reveal delay={0.06}>
             <div className="mt-10 rounded-[28px] border border-white/12 bg-[#100e11] p-7 text-left shadow-[0_40px_80px_-48px_rgba(0,0,0,.9)] sm:p-9">
               <div className="text-[clamp(2.4rem,6vw,3.2rem)] font-bold tracking-[-0.03em]" style={{ fontFamily: DISPLAY_FONT }}>
-                $100<span className="text-[1.1rem] font-semibold text-[#a1a1aa]">/mo</span>
+                $125<span className="text-[1.1rem] font-semibold text-[#a1a1aa]">/mo</span>
               </div>
               <div className="mt-2 inline-flex rounded-full border border-[#ff6a2c]/40 bg-[#ff5a14]/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.14em] text-[#ff8a4c]">
-                First charge: $100 today
+                First charge: $125 today
               </div>
               <ul className="mt-6 space-y-3">
                 {PRICE_PERKS.map((item) => (
@@ -798,9 +807,9 @@ export function TwoOnOnePresale({
                 ))}
               </ul>
               <CtaButton onClick={openModal} className="mt-7 w-full">
-                Join now · $100 today →
+                Join now · $125 today →
               </CtaButton>
-              <p className="mt-3 text-center text-[13px] text-[#71717a]">Then $100/mo. Cancel anytime.</p>
+              <p className="mt-3 text-center text-[13px] text-[#71717a]">Then $125/mo. Cancel anytime.</p>
               <p className="mt-5 rounded-xl border border-white/[0.08] bg-white/[0.03] p-4 text-[13px] leading-relaxed text-[#a1a1aa]">
                 <b className="text-[#e7e5e4]">The 3-session promise:</b> do 3 sessions in your first 14 days, and if you don&apos;t feel the difference, your coaches personally rebuild your plan.
               </p>
@@ -815,13 +824,13 @@ export function TwoOnOnePresale({
           <div className="rounded-[28px] border border-white/12 bg-[#100e11] p-7 text-center sm:p-10">
             <Eyebrow center>Start today</Eyebrow>
             <h2 className="mt-3 text-[clamp(1.5rem,3.5vw,2.1rem)] font-bold tracking-[-0.02em]" style={{ fontFamily: DISPLAY_FONT }}>
-              Your first payment is $100.
+              Your first payment is $125.
             </h2>
             <p className="mx-auto mt-3 max-w-[420px] text-[15px] leading-relaxed text-[#a1a1aa]">
               Drop your details, pay today, and get your access code. Coaching starts as soon as payment clears.
             </p>
             <CtaButton onClick={openModal} className="mt-7 w-full max-w-[360px]">
-              Join now · $100 today →
+              Join now · $125 today →
             </CtaButton>
             <p className="mt-4 text-[12px] leading-relaxed text-[#71717a]">
               By continuing you agree to receive emails and texts from{" "}
@@ -876,10 +885,10 @@ export function TwoOnOnePresale({
       >
         <div className="mx-auto flex max-w-[640px] items-center justify-between gap-3">
           <span className="hidden text-[13px] text-[#a1a1aa] sm:block">
-            <b className="text-[#f5f5f4]">$100 today.</b> Then $100/mo, cancel anytime.
+            <b className="text-[#f5f5f4]">$125 today.</b> Then $125/mo, cancel anytime.
           </span>
           <CtaButton onClick={openModal} size="sm" className="w-full sm:w-auto">
-            Join now · $100
+            Join now · $125
           </CtaButton>
         </div>
       </div>
@@ -1012,7 +1021,7 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-[#a1a1aa]">
                 Your card is charged{" "}
-                <strong className="text-[#e7e5e4]">$100 today</strong>. Coaching starts as soon as
+                <strong className="text-[#e7e5e4]">$125 today</strong>. Coaching starts as soon as
                 payment clears.
               </p>
               <div className="mt-6">
@@ -1043,8 +1052,8 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-[#a1a1aa]">
                 You&apos;ll pay{" "}
-                <strong className="text-[#e7e5e4]">$100 today</strong>{" "}
-                to start with Jacob &amp; Nuno. Then $100/mo · cancel anytime.
+                <strong className="text-[#e7e5e4]">$125 today</strong>{" "}
+                to start with Jacob &amp; Nuno. Then $125/mo · cancel anytime.
               </p>
 
               <div className="mt-6 grid gap-2.5">
@@ -1109,7 +1118,7 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
               </button>
 
               <p className="mt-4 text-center text-xs leading-relaxed text-[#71717a]">
-                $100 charged today · then $100/mo · Cancel anytime
+                $125 charged today · then $125/mo · Cancel anytime
               </p>
             </form>
           )}
@@ -1280,12 +1289,12 @@ function Confirmation({
       <p className="mx-auto mt-[13px] max-w-[340px] text-sm leading-relaxed text-[#a1a1aa]">
         {accessCode ? (
           <>
-            You&apos;re all set. Your $100 payment went through. Your access code is{" "}
+            You&apos;re all set. Your $125 payment went through. Your access code is{" "}
             <strong className="font-bold tracking-[0.08em] text-[#f5f5f4]">{accessCode}</strong>
             . We also emailed it to you.
           </>
         ) : (
-          <>Your $100 payment is processing. We&apos;re emailing your access code now.</>
+          <>Your $125 payment is processing. We&apos;re emailing your access code now.</>
         )}
       </p>
       <a
