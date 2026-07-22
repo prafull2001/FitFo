@@ -398,27 +398,6 @@ export function DeveloperApplicationForm() {
             </p>
           </div>
 
-          <div
-            role="note"
-            className="relative mt-8 max-w-lg rounded-2xl border border-[#ff6a2c]/25 bg-[#1a100d] px-5 py-5 shadow-[0_18px_50px_rgba(0,0,0,0.3)]"
-          >
-            <span
-              aria-hidden
-              className="absolute right-[-9px] top-1/2 h-4 w-4 -translate-y-1/2 rotate-45 border-r border-t border-[#ff6a2c]/25 bg-[#1a100d]"
-            />
-            <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.18em] text-[#ff7c42]">
-              <Video size={14} /> For your intro video
-            </div>
-            <p className="mt-3 text-sm font-bold leading-6 text-white/76">
-              Don&apos;t stress it. Act like yourself. Be funny if that&apos;s you. We just
-              want to understand what kind of person you are and how you interact with
-              people.
-            </p>
-            <p className="mt-3 text-xs leading-5 text-white/42">
-              In one minute, tell us about yourself, your experience, and why you want
-              to join FitFo.
-            </p>
-          </div>
         </aside>
 
         <section className="rounded-[28px] border border-white/[0.09] bg-[#101010]/90 p-5 shadow-2xl shadow-black/50 backdrop-blur-xl sm:p-8 lg:p-10">
@@ -672,12 +651,15 @@ export function DeveloperApplicationForm() {
                       </div>
                     ) : null}
 
-                    <div className="my-4 flex items-center gap-3">
-                      <span className="h-px flex-1 bg-white/[0.07]" />
-                      <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-white/25">
-                        or use a link
-                      </span>
-                      <span className="h-px flex-1 bg-white/[0.07]" />
+                    <div className="relative my-4">
+                      <VideoPersonalityCallout className="absolute right-[calc(100%+3.5rem)] top-1/2 z-20 hidden w-[min(380px,34vw)] -translate-y-1/2 lg:block" />
+                      <div className="flex items-center gap-3">
+                        <span className="h-px flex-1 bg-white/[0.07]" />
+                        <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-white/25">
+                          or use a link
+                        </span>
+                        <span className="h-px flex-1 bg-white/[0.07]" />
+                      </div>
                     </div>
                     <div className="relative">
                       <Video
@@ -698,6 +680,10 @@ export function DeveloperApplicationForm() {
                         disabled={Boolean(pendingVideoUpload)}
                       />
                     </div>
+                    <VideoPersonalityCallout
+                      showPointer={false}
+                      className="mt-4 lg:hidden"
+                    />
                   </Field>
                 </div>
               </FormSection>
@@ -1006,6 +992,39 @@ function GrowthStat({ value, label }: { value: string; label: string }) {
       </p>
       <p className="mt-2 text-[10px] font-bold uppercase tracking-[0.15em] text-white/32">
         {label}
+      </p>
+    </div>
+  );
+}
+
+function VideoPersonalityCallout({
+  className = "",
+  showPointer = true,
+}: {
+  className?: string;
+  showPointer?: boolean;
+}) {
+  return (
+    <div
+      role="note"
+      className={`relative rounded-2xl border border-[#ff6a2c]/25 bg-[#1a100d] px-5 py-5 shadow-[0_18px_50px_rgba(0,0,0,0.3)] ${className}`}
+    >
+      {showPointer ? (
+        <span
+          aria-hidden
+          className="absolute right-[-9px] top-1/2 h-4 w-4 -translate-y-1/2 rotate-45 border-r border-t border-[#ff6a2c]/25 bg-[#1a100d]"
+        />
+      ) : null}
+      <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.18em] text-[#ff7c42]">
+        <Video size={14} /> For your intro video
+      </div>
+      <p className="mt-3 text-sm font-bold leading-6 text-white/76">
+        Don&apos;t stress it. Act like yourself. Be funny if that&apos;s you. We just want
+        to understand what kind of person you are and how you interact with people.
+      </p>
+      <p className="mt-3 text-xs leading-5 text-white/42">
+        In one minute, tell us about yourself, your experience, and why you want to
+        join FitFo.
       </p>
     </div>
   );
