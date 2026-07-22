@@ -26,10 +26,12 @@ export const DEMO_CHANNELS: {
 }[] = [
   { key: "wins", label: "Wins", hint: "PRs, drops, transformations" },
   { key: "community", label: "Community", hint: "The main room" },
-  { key: "form", label: "Form checks", hint: "Post a lift, it shapes next week" },
+  { key: "form", label: "Form checks", hint: "Ask about a lift, it shapes next week" },
 ];
 
 export const DEMO_MESSAGES: Record<DemoChannelKey, DemoChatMessage[]> = {
+  // Plain text conversations only: members talk, Jacob and Nuno answer.
+  // Nothing staged, no attachments, nothing personal.
   wins: [
     {
       id: "w1",
@@ -37,7 +39,6 @@ export const DEMO_MESSAGES: Record<DemoChannelKey, DemoChatMessage[]> = {
       role: "member",
       time: "7:42 AM",
       text: "Down 6 lbs this month. Same jeans from March finally fit again.",
-      attachment: "photo",
       reactions: [
         { emoji: "🔥", count: 14 },
         { emoji: "💪", count: 8 },
@@ -49,7 +50,7 @@ export const DEMO_MESSAGES: Record<DemoChannelKey, DemoChatMessage[]> = {
       role: "coach",
       time: "7:58 AM",
       text: "Huge, Maya. That's 4 straight weeks of green check-ins doing the work.",
-      reactions: [{ emoji: "🧡", count: 6 }],
+      reactions: [{ emoji: "❤️", count: 6 }],
     },
     {
       id: "w3",
@@ -61,12 +62,18 @@ export const DEMO_MESSAGES: Record<DemoChannelKey, DemoChatMessage[]> = {
     },
     {
       id: "w4",
+      author: "Nuno",
+      role: "coach",
+      time: "9:22 AM",
+      text: "That one never gets old. Strict reps from here on, they'll come in pairs soon.",
+    },
+    {
+      id: "w5",
       author: "Priya S.",
       role: "member",
       time: "11:03 AM",
-      text: "Squat PR 185x3 ✅",
-      attachment: "video",
-      reactions: [{ emoji: "🎉", count: 9 }],
+      text: "Squat finally moved. 185 for 3 after a month stuck at 175.",
+      reactions: [{ emoji: "👏", count: 9 }],
     },
   ],
   community: [
@@ -75,8 +82,8 @@ export const DEMO_MESSAGES: Record<DemoChannelKey, DemoChatMessage[]> = {
       author: "Nuno",
       role: "coach",
       time: "6:30 AM",
-      text: "Drop your squat videos in Form checks. What you post is what next week gets written from.",
-      reactions: [{ emoji: "👍", count: 18 }],
+      text: "Morning all. Your check-ins are what next week gets written from, keep them coming.",
+      reactions: [{ emoji: "💪", count: 18 }],
     },
     {
       id: "c2",
@@ -91,7 +98,7 @@ export const DEMO_MESSAGES: Record<DemoChannelKey, DemoChatMessage[]> = {
       role: "member",
       time: "8:31 AM",
       text: "Turkey chili and the sesame chicken bowls from the meal library. Both survive the office microwave.",
-      reactions: [{ emoji: "🙌", count: 5 }],
+      reactions: [{ emoji: "👏", count: 5 }],
     },
     {
       id: "c4",
@@ -107,31 +114,29 @@ export const DEMO_MESSAGES: Record<DemoChannelKey, DemoChatMessage[]> = {
       author: "Chris B.",
       role: "member",
       time: "Yesterday",
-      text: "RDL top set. Felt my lower back on the last two reps. Is my hinge breaking down?",
-      attachment: "video",
+      text: "RDLs felt off today. Lower back doing more than my hamstrings on the last two reps. What should I check?",
     },
     {
       id: "f2",
       author: "Jacob",
       role: "coach",
       time: "Yesterday",
-      text: "Good news: the hinge is fine. You're rushing the eccentric. Push the hips back sooner, 2-second lower, and keep the bar dragging the thighs.",
-      reactions: [{ emoji: "🙏", count: 3 }],
+      text: "Usually that's rushing the eccentric. Push the hips back sooner, take a 2-second lower, and keep the bar dragging the thighs. Tell me how the next session feels.",
+      reactions: [{ emoji: "❤️", count: 3 }],
     },
     {
       id: "f3",
       author: "Priya S.",
       role: "member",
       time: "10:20 AM",
-      text: "Squat depth check from this morning's session ⬇️",
-      attachment: "video",
+      text: "Normal to feel split squats way more in the front quad than the glute?",
     },
     {
       id: "f4",
       author: "Nuno",
       role: "coach",
       time: "10:44 AM",
-      text: "Depth is there. Brace before you unrack, not after. You'll feel way more stable out of the hole.",
+      text: "With a short stance, yes. Take a slightly longer split and drive through the mid-foot and you'll shift it back.",
     },
   ],
 };
