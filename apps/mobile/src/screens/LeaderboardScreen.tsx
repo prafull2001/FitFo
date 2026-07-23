@@ -2977,7 +2977,7 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     },
     liveBoardSubtitle: {
       color: theme.colors.textMuted,
-      fontFamily: F.sans,
+      fontFamily: F.medium,
       fontSize: 13,
       marginBottom: 14,
     },

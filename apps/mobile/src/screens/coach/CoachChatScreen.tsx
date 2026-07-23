@@ -16,6 +16,7 @@ import { VideoView, useVideoPlayer } from "expo-video";
 import { Text, TextInput } from "../../components/LocalizedText";
 import { HiddenInputAccessory, hiddenInputAccessoryProps } from "../../components/HiddenInputAccessory";
 import { prepareChatContent, stripObjectReplacementChars } from "../../lib/chatContent";
+import { formatChatTimestamp } from "../../lib/chatTime";
 import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
 import {
@@ -45,13 +46,6 @@ interface CoachChatScreenProps {
   client: CohortClient;
   onBack: () => void;
   themeMode?: ThemeMode;
-}
-
-function formatTime(value: string | null): string {
-  if (!value) return "";
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
 function CoachChatVideo({ uri, style }: { uri: string; style: object }) {
@@ -221,7 +215,7 @@ export function CoachChatScreen({ session, client, onBack, themeMode = "dark" }:
                       </Text>
                     ) : null}
                     <Text style={[styles.msgTime, mine ? styles.msgTimeMine : null]}>
-                      {formatTime(m.created_at)}
+                      {formatChatTimestamp(m.created_at)}
                     </Text>
                   </View>
                 </View>

@@ -1541,14 +1541,15 @@ export default function App() {
     pendingCommunityCoachDmId,
     unreadCoachDm,
   ]);
-  const hubMessageCoach = useMemo(() => {
-    // Workouts hub banner is for the member's coaching / community coach.
-    // Outreach-only inbound DMs (e.g. Jesse live follow-up) stay under
-    // Community → Messages — never replace Gabe with an unread from Jesse.
-    if (!isHubCommunityMember) {
-      return null;
-    }
-    const hubCoachEntitlement =
+  // The member's authoritative plan / community coach — the coach the Coach Hub
+  // shows. Prefer the hub entitlement's coach over `coachingMe.coach`: when a
+  // member has touched more than one coach (e.g. a Jesse live-outreach lead plus
+  // a real Gabe plan), `/coaching/me` can resolve to the stale/lead roster row,
+  // which mislabels the Workouts hub banner and "Assigned by" line. The hub
+  // entitlements are the same source the Coach Hub header reads, so this keeps
+  // every surface pointing at the same coach.
+  const hubPlanCoach = useMemo(() => {
+    const planEntitlement =
       resolvedCoachingHubEntitlements.find(
         (entitlement) =>
           !isOutreachOnlyHubEntitlement(entitlement) &&
@@ -1558,21 +1559,41 @@ export default function App() {
         (entitlement) => !isOutreachOnlyHubEntitlement(entitlement),
       ) ??
       null;
-    const hubCoach =
-      coachingMe?.coach ??
-      (hubCoachEntitlement?.coach
-        ? {
-            id: hubCoachEntitlement.coach.id,
-            name: hubCoachEntitlement.coach.name,
-            handle: hubCoachEntitlement.coach.handle,
-            photo_url: hubCoachEntitlement.coach.avatarUrl,
-            brand_name: null,
-          }
-        : null);
+    if (planEntitlement?.coach?.id) {
+      return {
+        id: planEntitlement.coach.id,
+        name: planEntitlement.coach.name,
+        handle: planEntitlement.coach.handle ?? null,
+        photo_url: planEntitlement.coach.avatarUrl ?? null,
+        brand_name: null as string | null,
+        isLive: planEntitlement.live?.status === "live",
+      };
+    }
+    if (coachingMe?.coach?.id) {
+      return {
+        id: coachingMe.coach.id,
+        name: coachingMe.coach.name,
+        handle: coachingMe.coach.handle ?? null,
+        photo_url: coachingMe.coach.photo_url ?? null,
+        brand_name: coachingMe.coach.brand_name ?? null,
+        isLive: false,
+      };
+    }
+    return null;
+  }, [coachingMe?.coach, resolvedCoachingHubEntitlements]);
+
+  const hubMessageCoach = useMemo(() => {
+    // Workouts hub banner is for the member's coaching / community coach.
+    // Outreach-only inbound DMs (e.g. Jesse live follow-up) stay under
+    // Community → Messages — never replace Gabe with an unread from Jesse.
+    if (!isHubCommunityMember) {
+      return null;
+    }
+    const hubCoach = hubPlanCoach;
 
     // Unread preview only when it belongs to this hub coach — not another
     // coach's outreach thread.
-    const coachIsLive = hubCoachEntitlement?.live?.status === "live";
+    const coachIsLive = Boolean(hubCoach?.isLive);
 
     if (unreadCoachDm && hubCoach?.id && unreadCoachDm.coachId === hubCoach.id) {
       return {
@@ -1608,12 +1629,7 @@ export default function App() {
       preview: null as string | null,
       isLive: coachIsLive,
     };
-  }, [
-    coachingMe?.coach,
-    isHubCommunityMember,
-    resolvedCoachingHubEntitlements,
-    unreadCoachDm,
-  ]);
+  }, [hubPlanCoach, isHubCommunityMember, unreadCoachDm]);
   const needsCoachingIntake = Boolean(
     !coachingHubLoading &&
       coachingHubPayload !== null &&
@@ -4759,6 +4775,12 @@ export default function App() {
       !hasAppAccess ||
       !currentUser?.id ||
       !completedWorkoutsLoaded ||
+      // Coaching-linked members train from their coach's plan, so the FitFo
+      // self-serve first-workout prompt never applies to them. Guarding here
+      // (not just at render time) keeps it from surfacing the moment intake
+      // completes and `needsCoachingIntake` flips false.
+      coachingMe?.linked ||
+      needsCoachingIntake ||
       pendingOnboardingReview ||
       pendingCommunityJoin ||
       pendingInstagramOnboarding ||
@@ -4786,12 +4808,14 @@ export default function App() {
     };
   }, [
     activeSession,
+    coachingMe?.linked,
     completedWorkouts.length,
     completedWorkoutsLoaded,
     currentUser?.id,
     hasAppAccess,
     isActiveWorkoutVisible,
     isFirstWorkoutPromptVisible,
+    needsCoachingIntake,
     pendingCommunityJoin,
     pendingInstagramOnboarding,
     pendingOnboardingReview,
@@ -10110,7 +10134,7 @@ export default function App() {
       const routine = workoutPreviewRoutine;
       const replayRecord = workoutPreviewReplayRecord;
       const coachingCoachName =
-        coachingMe?.coach?.brand_name || coachingMe?.coach?.name || null;
+        hubPlanCoach?.brand_name || hubPlanCoach?.name || null;
       return (
         <WorkoutPreviewScreen
           routine={routine}
@@ -10407,8 +10431,8 @@ export default function App() {
           themeMode={themeMode}
           assignedByCoachName={
             coachingMe?.linked
-              ? coachingMe.coach?.brand_name?.trim() ||
-                coachingMe.coach?.name?.trim() ||
+              ? hubPlanCoach?.brand_name?.trim() ||
+                hubPlanCoach?.name?.trim() ||
                 null
               : null
           }
@@ -12277,6 +12301,8 @@ export default function App() {
           Boolean(currentUser) &&
           hasAppAccess &&
           isFirstWorkoutPromptVisible &&
+          !needsCoachingIntake &&
+          !intakeReviewPromptVisible &&
           !pendingOnboardingReview &&
           !pendingCommunityJoin &&
           !pendingInstagramOnboarding &&

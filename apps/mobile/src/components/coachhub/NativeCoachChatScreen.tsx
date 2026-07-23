@@ -28,6 +28,7 @@ import {
   type CoachingChatMessage,
 } from "../../lib/api";
 import { logChatDebug, logChatError } from "../../lib/chatDebug";
+import { formatChatTimestamp } from "../../lib/chatTime";
 import {
   pickAskChatMediaFromLibrary,
   takeAskChatPhotoFromCamera,
@@ -62,13 +63,6 @@ interface NativeCoachChatScreenProps {
    * we don't call the sender "your coach".
    */
   presentation?: "member" | "inbound";
-}
-
-function formatTime(value: string | null): string {
-  if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
 /** Consecutive messages from the same author within this window are grouped
@@ -698,7 +692,7 @@ export function NativeCoachChatScreen({
                   {lastOfGroup ? (
                   <View style={[s.messageMetaRow, mine ? s.messageMetaRowMine : null]}>
                     <Text style={[s.timestamp, mine ? s.timestampMine : null]}>
-                      {formatTime(message.created_at)}
+                      {formatChatTimestamp(message.created_at)}
                     </Text>
                     <Pressable
                       accessibilityRole="button"

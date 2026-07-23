@@ -13,6 +13,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { Text, TextInput } from "./LocalizedText";
 import { prepareChatContent } from "../lib/chatContent";
+import { formatChatTimestamp } from "../lib/chatTime";
 import {
   deleteCommunityChatMessage,
   formatCommunityChatError,
@@ -30,13 +31,6 @@ const POLL_MS = 8_000;
 interface CommunityChatPanelProps {
   accessToken: string | null;
   themeMode?: ThemeMode;
-}
-
-function formatTime(iso: string | null): string {
-  if (!iso) return "";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
 function initials(name: string): string {
@@ -267,7 +261,7 @@ export function CommunityChatPanel({
               </Text>
             </View>
             <Text style={[styles.time, mine && styles.timeMine]} translate={false}>
-              {formatTime(item.created_at)}
+              {formatChatTimestamp(item.created_at)}
             </Text>
           </View>
         </Pressable>

@@ -1591,7 +1591,7 @@ export function OnboardingSummary({
                         {(
                           [
                             { key: "monthly", label: "Monthly" },
-                            { key: "every", label: "Every N" },
+                            { key: "every", label: "Bundle" },
                             { key: "yearly", label: "Yearly" },
                             { key: "bundle", label: "One-time" },
                           ] as const
