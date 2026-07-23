@@ -7277,7 +7277,11 @@ export default function App() {
   );
 
   const handleFinishWorkout = useCallback(
-    async (finishedSession?: ActiveSessionPreview, selfGrade?: string | null) => {
+    async (
+      finishedSession?: ActiveSessionPreview,
+      selfGrade?: string | null,
+      sessionNotes?: string | null,
+    ) => {
       const session = finishedSession ?? activeSession;
       // A watch-side finish can be applied long after it happened (the command
       // queues while the phone app is dead) — trust its timestamp over "now".
@@ -7408,10 +7412,12 @@ export default function App() {
         currentUser,
         bodyWeightEntries,
       ).weightLbs;
+      const trimmedSessionNotes = sessionNotes?.trim() || null;
       const workoutRequestOptions = {
         activeDurationSeconds,
         bodyWeightLbs,
         defaultWeightUnit: weightUnitForSystem(unitSystem),
+        notes: trimmedSessionNotes,
       };
       const energySummary = buildWorkoutEnergySummary({
         activeDurationSeconds,

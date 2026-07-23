@@ -1917,6 +1917,8 @@ export interface BuildCompletedWorkoutRequestOptions {
   bodyWeightLbs?: number | null;
   /** Stamp missing set units before persistence so kg logs are not stored as lbs. */
   defaultWeightUnit?: WeightUnit;
+  /** Free-text session note (different gym, travel, etc.). */
+  notes?: string | null;
 }
 
 function stampExerciseWeightUnitsForSave(
@@ -2028,6 +2030,7 @@ export function buildCompletedWorkoutRequest(
           : session.workoutPlan ?? null,
     calories: energy?.activeCaloriesKcal ?? null,
     difficulty: selfGrade ?? null,
+    notes: options?.notes?.trim() ? options.notes.trim() : null,
     average_rest_seconds: session.averageRestSeconds,
     started_at: new Date(session.startedAt).toISOString(),
     // A watch finish can reach the phone long after it happened — stamp the

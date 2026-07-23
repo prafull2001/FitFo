@@ -26,6 +26,15 @@ class WhoopCryptoNotConfiguredError(RuntimeError):
     pass
 
 
+def is_configured() -> bool:
+    """True when WHOOP_TOKEN_ENC_KEY is present and valid."""
+    try:
+        _secret_box()
+        return True
+    except WhoopCryptoNotConfiguredError:
+        return False
+
+
 def _load_env_if_missing() -> None:
     if (os.environ.get("WHOOP_TOKEN_ENC_KEY") or "").strip():
         return

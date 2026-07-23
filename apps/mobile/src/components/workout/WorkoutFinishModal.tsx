@@ -7,7 +7,7 @@ import {
   type GestureResponderEvent,
   type LayoutChangeEvent,
 } from "react-native";
-import { Text } from "../LocalizedText";
+import { Text, TextInput } from "../LocalizedText";
 import type { ActiveExercisePreview } from "../../types";
 import { darkColors } from "../../theme";
 import { F } from "../../lib/fonts";
@@ -26,7 +26,10 @@ const GRADE_SLIDER_ORDER = [...WORKOUT_SELF_GRADES].reverse() as WorkoutSelfGrad
 interface WorkoutFinishModalProps {
   exercises: ActiveExercisePreview[];
   elapsed: number;
-  onConfirm: (selfGrade: WorkoutSelfGrade | null) => void;
+  onConfirm: (
+    selfGrade: WorkoutSelfGrade | null,
+    notes?: string | null,
+  ) => void;
   onCancel: () => void;
   /**
    * Add another movement instead of finishing. When provided, surfaces an
@@ -51,6 +54,7 @@ export default function WorkoutFinishModal({
     0,
   );
   const [selfGrade, setSelfGrade] = React.useState<WorkoutSelfGrade | null>(null);
+  const [notes, setNotes] = React.useState("");
   const [isSubmitting, setIsSubmitting] = React.useState(false);
 
   const volumeLabel =
@@ -64,7 +68,8 @@ export default function WorkoutFinishModal({
       return;
     }
     setIsSubmitting(true);
-    onConfirm(selfGrade);
+    const trimmed = notes.trim();
+    onConfirm(selfGrade, trimmed.length > 0 ? trimmed : null);
   };
 
   return (
@@ -110,6 +115,20 @@ export default function WorkoutFinishModal({
               {skippedCount} {skippedCount === 1 ? "set" : "sets"} skipped
             </Text>
           ) : null}
+
+          <View style={styles.notesBlock}>
+            <Text style={styles.notesLabel}>Notes</Text>
+            <TextInput
+              multiline
+              value={notes}
+              onChangeText={setNotes}
+              placeholder="Different gym, equipment change…"
+              placeholderTextColor="rgba(255,255,255,0.28)"
+              style={styles.notesInput}
+              editable={!isSubmitting}
+              maxLength={5000}
+            />
+          </View>
 
           <Pressable
             disabled={isSubmitting}
@@ -358,6 +377,29 @@ const styles = StyleSheet.create({
     color: "rgba(255,255,255,0.35)",
     textAlign: "center",
     marginTop: -4,
+  },
+  notesBlock: {
+    gap: 8,
+  },
+  notesLabel: {
+    fontFamily: F.medium,
+    fontSize: 13,
+    color: C.textSecondary,
+  },
+  notesInput: {
+    minHeight: 64,
+    maxHeight: 110,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "rgba(255,255,255,0.1)",
+    backgroundColor: "rgba(255,255,255,0.04)",
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontFamily: F.medium,
+    fontSize: 14,
+    lineHeight: 20,
+    color: C.textPrimary,
+    textAlignVertical: "top",
   },
   confirmBtn: {
     paddingVertical: 15,

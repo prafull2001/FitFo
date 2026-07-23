@@ -2,11 +2,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   disconnectWhoop,
+  getWhoopAvailability,
   getWhoopStatus,
   getWhoopSummary,
   type WhoopSummary,
 } from "../lib/api";
-import { startWhoopConnect } from "../lib/whoopService";
+import { startWhoopConnect, WhoopConnectError } from "../lib/whoopService";
 
 export type UseWhoopStatus = "loading" | "connected" | "not_connected";
 
@@ -20,6 +21,7 @@ export function useWhoop(accessToken: string | null) {
   const [summary, setSummary] = useState<WhoopSummary | null>(null);
   const [isConnecting, setIsConnecting] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isAvailable, setIsAvailable] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const isMountedRef = useRef(true);
 
@@ -27,6 +29,24 @@ export function useWhoop(accessToken: string | null) {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void getWhoopAvailability()
+      .then((available) => {
+        if (!cancelled && isMountedRef.current) {
+          setIsAvailable(available);
+        }
+      })
+      .catch(() => {
+        if (!cancelled && isMountedRef.current) {
+          setIsAvailable(false);
+        }
+      });
+    return () => {
+      cancelled = true;
     };
   }, []);
 
@@ -73,6 +93,10 @@ export function useWhoop(accessToken: string | null) {
     if (!accessToken) {
       return false;
     }
+    if (!isAvailable) {
+      setError("WHOOP linking isn't available yet. Check back soon.");
+      return false;
+    }
     setIsConnecting(true);
     setError(null);
     try {
@@ -84,12 +108,14 @@ export function useWhoop(accessToken: string | null) {
         await refresh();
         return true;
       }
-      if (result === "error") {
-        setError("Could not connect WHOOP. Please try again.");
-      }
       return false;
-    } catch {
-      if (isMountedRef.current) {
+    } catch (error) {
+      if (!isMountedRef.current) {
+        return false;
+      }
+      if (error instanceof WhoopConnectError) {
+        setError(error.message);
+      } else {
         setError("Could not connect WHOOP. Please try again.");
       }
       return false;
@@ -98,7 +124,7 @@ export function useWhoop(accessToken: string | null) {
         setIsConnecting(false);
       }
     }
-  }, [accessToken, refresh]);
+  }, [accessToken, isAvailable, refresh]);
 
   const disconnect = useCallback(async () => {
     if (!accessToken) {
@@ -116,6 +142,7 @@ export function useWhoop(accessToken: string | null) {
   return {
     status,
     summary,
+    isAvailable,
     isConnecting,
     isRefreshing,
     error,

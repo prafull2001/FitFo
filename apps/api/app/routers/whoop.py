@@ -3,6 +3,7 @@
 Connect flow (authorization-code, mobile via expo-web-browser):
 
   GET  /whoop/connect     (auth)   → { authorize_url } to open in a browser
+  GET  /whoop/availability (public) → { available } — server-side config ready?
   GET  /whoop/callback    (public) → WHOOP redirect target; exchanges the code,
                                       stores encrypted tokens, kicks off backfill,
                                       then 302s to the fitfo:// deep link
@@ -105,7 +106,18 @@ class SummaryResponse(BaseModel):
     strain: Optional[StrainSummary] = None
 
 
+class AvailabilityResponse(BaseModel):
+    """Whether the server can start a WHOOP OAuth flow (env + token encryption)."""
+
+    available: bool
+
+
 # ── Connect / callback ──────────────────────────────────────────────────────
+
+@router.get("/availability", response_model=AvailabilityResponse)
+def availability() -> AvailabilityResponse:
+    return AvailabilityResponse(available=whoop_oauth.is_configured())
+
 
 @router.get("/connect", response_model=ConnectResponse)
 def connect(profile_id: str = Depends(require_profile_id)) -> ConnectResponse:
@@ -157,8 +169,14 @@ def callback(
             token_expires_at=whoop_oauth.expires_at_from_response(tokens).isoformat(),
             scopes=tokens.get("scope"),
         )
+    except whoop_crypto.WhoopCryptoNotConfiguredError:
+        _LOG.error("whoop callback: WHOOP_TOKEN_ENC_KEY not configured")
+        return _return("error", "crypto")
     except supabase_db.SupabaseNotConfiguredError:
         return _return("error", "server")
+    except whoop_oauth.WhoopOAuthError as exc:
+        _LOG.warning("whoop callback token exchange failed for %s: %s", profile_id, exc)
+        return _return("error", "exchange")
     except Exception:  # noqa: BLE001
         _LOG.exception("whoop callback failed for profile %s", profile_id)
         return _return("error", "exchange")

@@ -246,6 +246,27 @@ export function WorkoutSummaryScreen({
     }
   };
 
+  const handleSaveNotes = async (nextNotes: string) => {
+    if (!onUpdateWorkout) {
+      return;
+    }
+    const normalized = nextNotes.trim() || null;
+    if ((workout.notes ?? null) === normalized) {
+      return;
+    }
+    try {
+      await onUpdateWorkout({ notes: normalized });
+      posthog.capture("completed_workout_notes_updated", {
+        workout_id: workout.id,
+      });
+    } catch (error) {
+      Alert.alert(
+        "Could not save notes",
+        error instanceof Error ? error.message : "Try again in a moment.",
+      );
+    }
+  };
+
   const handleSaveWorkoutTiming = async (result: WorkoutTimingResult) => {
     if (!onUpdateWorkout) {
       setIsDateEditorVisible(false);
@@ -416,6 +437,37 @@ export function WorkoutSummaryScreen({
         <View style={styles.heroStatsRow}>
           <WorkoutSessionStatsCard stats={sessionStats} themeMode={themeMode} />
         </View>
+
+        {onUpdateWorkout || workout.notes?.trim() ? (
+          <View style={styles.notesCard}>
+            <Text style={styles.notesLabel}>Notes</Text>
+            {onUpdateWorkout ? (
+              <InlineEditableText
+                commitOnUnmount
+                containerStyle={styles.notesEditor}
+                disabled={isUpdating}
+                emptyFallback={
+                  <Text style={styles.notesPlaceholder}>
+                    Different gym, equipment change…
+                  </Text>
+                }
+                hideHint
+                maxLength={5000}
+                multiline
+                onSave={(next) => {
+                  void handleSaveNotes(next);
+                }}
+                placeholder="Different gym, equipment change…"
+                placeholderStyle={styles.notesPlaceholder}
+                textStyle={styles.notesBody}
+                themeMode={themeMode}
+                value={workout.notes ?? ""}
+              />
+            ) : (
+              <Text style={styles.notesBody}>{workout.notes?.trim()}</Text>
+            )}
+          </View>
+        ) : null}
       </View>
 
       <WorkoutMuscleSplitCard rows={muscleSplitRows} themeMode={themeMode} />
@@ -707,6 +759,37 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     heroStatsRow: {
       alignSelf: "stretch",
+    },
+    notesCard: {
+      gap: 8,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      borderRadius: 14,
+      backgroundColor: theme.colors.surface,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+    },
+    notesLabel: {
+      color: theme.colors.textMuted,
+      fontSize: 11,
+      fontFamily: F.bold,
+      letterSpacing: 0.8,
+      textTransform: "uppercase",
+    },
+    notesEditor: {
+      alignSelf: "stretch",
+    },
+    notesBody: {
+      color: theme.colors.textPrimary,
+      fontSize: 14,
+      lineHeight: 20,
+      fontFamily: F.medium,
+    },
+    notesPlaceholder: {
+      color: theme.colors.textMuted,
+      fontSize: 14,
+      lineHeight: 20,
+      fontFamily: F.medium,
     },
     manageCard: {
       borderRadius: 12,

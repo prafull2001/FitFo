@@ -235,7 +235,13 @@ export function CompletedWorkoutEditScreen({
         notes: notes.trim() || null,
         started_at: startedAt,
         completed_at: nextCompletedAt,
-        exercises,
+        exercises: exercises.map((exercise) => ({
+          ...exercise,
+          sets: exercise.sets.map((set) => ({
+            ...set,
+            notes: set.notes?.trim() ? set.notes.trim() : null,
+          })),
+        })),
       });
     } catch (error) {
       Alert.alert(
@@ -369,7 +375,7 @@ export function CompletedWorkoutEditScreen({
             <TextInput
               multiline
               onChangeText={setNotes}
-              placeholder="Session notes"
+              placeholder="Different gym, equipment change…"
               placeholderTextColor={theme.colors.textMuted}
               style={[styles.textInput, styles.notesInput]}
               value={notes}
@@ -392,38 +398,52 @@ export function CompletedWorkoutEditScreen({
               {exercise.sets.map((set, setIndex) => {
                 const isTimed = set.targetDurationSec != null;
                 return (
-                <View key={set.id} style={styles.setRow}>
-                  <Text style={styles.setLabel}>{set.label || `Set ${setIndex + 1}`}</Text>
-                  {!isTimed ? (
+                <View key={set.id} style={styles.setBlock}>
+                  <View style={styles.setRow}>
+                    <Text style={styles.setLabel}>{set.label || `Set ${setIndex + 1}`}</Text>
+                    {!isTimed ? (
+                      <TextInput
+                        keyboardType="decimal-pad"
+                        onChangeText={(value) =>
+                          updateSet(exerciseIndex, setIndex, { loggedWeight: value })
+                        }
+                        placeholder="Weight"
+                        placeholderTextColor={theme.colors.textMuted}
+                        style={styles.setInput}
+                        value={set.loggedWeight}
+                      />
+                    ) : null}
                     <TextInput
-                      keyboardType="decimal-pad"
+                      keyboardType="number-pad"
                       onChangeText={(value) =>
-                        updateSet(exerciseIndex, setIndex, { loggedWeight: value })
+                        updateSet(exerciseIndex, setIndex, { loggedReps: value })
                       }
-                      placeholder="Weight"
+                      placeholder={isTimed ? "Seconds" : "Reps"}
                       placeholderTextColor={theme.colors.textMuted}
                       style={styles.setInput}
-                      value={set.loggedWeight}
+                      value={set.loggedReps}
                     />
-                  ) : null}
+                    <Pressable
+                      accessibilityLabel="Remove set"
+                      hitSlop={8}
+                      onPress={() => removeSet(exerciseIndex, setIndex)}
+                      style={({ pressed }) => [styles.removeSetBtn, pressed ? styles.pressed : null]}
+                    >
+                      <Ionicons color={theme.colors.error} name="close" size={16} />
+                    </Pressable>
+                  </View>
                   <TextInput
-                    keyboardType="number-pad"
+                    multiline
                     onChangeText={(value) =>
-                      updateSet(exerciseIndex, setIndex, { loggedReps: value })
+                      updateSet(exerciseIndex, setIndex, {
+                        notes: value,
+                      })
                     }
-                    placeholder={isTimed ? "Seconds" : "Reps"}
+                    placeholder="Add a note for this set"
                     placeholderTextColor={theme.colors.textMuted}
-                    style={styles.setInput}
-                    value={set.loggedReps}
+                    style={[styles.textInput, styles.setNoteInput]}
+                    value={set.notes ?? ""}
                   />
-                  <Pressable
-                    accessibilityLabel="Remove set"
-                    hitSlop={8}
-                    onPress={() => removeSet(exerciseIndex, setIndex)}
-                    style={({ pressed }) => [styles.removeSetBtn, pressed ? styles.pressed : null]}
-                  >
-                    <Ionicons color={theme.colors.error} name="close" size={16} />
-                  </Pressable>
                 </View>
               );
               })}
@@ -611,6 +631,13 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: F.regular,
       fontSize: 12,
       marginTop: -2,
+    },
+    setBlock: {
+      gap: 8,
+    },
+    setNoteInput: {
+      minHeight: 56,
+      textAlignVertical: "top",
     },
     setRow: {
       alignItems: "center",

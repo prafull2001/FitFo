@@ -17,6 +17,7 @@ from app.services import (
     jwt_auth,
     supabase_db,
     whoop_client,
+    whoop_crypto,
     whoop_oauth,
     whoop_sync,
     whoop_webhook,
@@ -193,10 +194,22 @@ def test_state_rejects_tampered(monkeypatch):
         whoop_oauth.profile_id_from_state("not-a-jwt")
 
 
+def test_is_configured_requires_token_enc_key(monkeypatch):
+    monkeypatch.setenv("WHOOP_CLIENT_ID", "client-abc")
+    monkeypatch.setenv("WHOOP_CLIENT_SECRET", "sekret")
+    monkeypatch.setenv("WHOOP_REDIRECT_URI", "https://api.fitfo.app/whoop/callback")
+    monkeypatch.delenv("WHOOP_TOKEN_ENC_KEY", raising=False)
+    whoop_crypto._secret_box.cache_clear()
+    assert not whoop_oauth.is_configured()
+
+
 def test_build_authorize_url(monkeypatch):
     monkeypatch.setenv("WHOOP_CLIENT_ID", "client-abc")
     monkeypatch.setenv("WHOOP_CLIENT_SECRET", "sekret")
     monkeypatch.setenv("WHOOP_REDIRECT_URI", "https://api.fitfo.app/whoop/callback")
+    monkeypatch.setenv("WHOOP_TOKEN_ENC_KEY", base64.b64encode(b"k" * 32).decode())
+    whoop_crypto._secret_box.cache_clear()
+    assert whoop_oauth.is_configured()
     url = whoop_oauth.build_authorize_url(state="STATE123")
     assert url.startswith("https://api.prod.whoop.com/oauth/oauth2/auth?")
     assert "client_id=client-abc" in url
