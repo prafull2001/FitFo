@@ -1115,6 +1115,34 @@ def admin_cancel_allocation(allocation_id: str) -> Dict[str, Any]:
     return {"allocation": _fetch_allocation(supa, allocation_id)}
 
 
+def admin_set_platform_fee_bps(
+    coach_id: str, platform_fee_bps: int
+) -> Dict[str, Any]:
+    """Set the FitFo platform fee for a coach (basis points of gross).
+
+    Applies to future payments only — existing transactions keep their frozen
+    platform_fee_bps snapshot.
+    """
+    bps = int(platform_fee_bps)
+    if bps < 0 or bps > 5000:
+        raise ValueError("invalid_platform_fee_bps")
+    supa = get_coaching_supabase()
+    result = (
+        supa.table("coaching_coaches")
+        .update({"platform_fee_bps": bps})
+        .eq("id", coach_id)
+        .execute()
+    )
+    if not result.data:
+        raise ValueError("coach_not_found")
+    stored = int(result.data[0].get("platform_fee_bps") or bps)
+    return {
+        "coach_id": coach_id,
+        "platform_fee_bps": stored,
+        "coach_share_bps": 10000 - stored,
+    }
+
+
 def admin_set_payouts_frozen(coach_id: str, frozen: bool) -> Dict[str, Any]:
     """Admin kill-switch. Freezing also parks any currently-held escrow."""
     supa = get_coaching_supabase()

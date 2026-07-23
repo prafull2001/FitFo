@@ -64,6 +64,12 @@ function fmtDate(iso: string): string {
     : "—";
 }
 
+function splitLabel(platformFeeBps: number): string {
+  const fitfoPct = platformFeeBps / 100;
+  const coachPct = 100 - fitfoPct;
+  return `Coach ${coachPct.toFixed(0)}% · FitFo ${fitfoPct.toFixed(0)}%`;
+}
+
 export function CoachingEscrowSection() {
   const [overview, setOverview] = useState<EscrowOverview | null>(null);
   const [partnerships, setPartnerships] = useState<PartnershipRow[]>([]);
@@ -153,7 +159,8 @@ export function CoachingEscrowSection() {
             New payments hold the coach pool for 8 days, then auto-transfer.
             Pre-escrow = money FitFo holds until you approve it (legacy ledger +
             payments before the coach connected banking). Bank goes live →
-            $0.05 test deposit is sent automatically.
+            $0.05 test deposit is sent automatically. Default split is 70/30;
+            per-coach overrides apply to future payments only.
           </p>
         </div>
         <button
@@ -230,6 +237,7 @@ export function CoachingEscrowSection() {
           <thead>
             <tr className="border-b border-border-soft text-[11px] uppercase tracking-wide text-text-muted">
               <th className="px-3 py-2">Coach</th>
+              <th className="px-3 py-2">Platform split</th>
               <th className="px-3 py-2">Banking</th>
               <th className="px-3 py-2 text-right">In escrow</th>
               <th className="px-3 py-2 text-right">Pre-escrow (hold)</th>
@@ -243,9 +251,35 @@ export function CoachingEscrowSection() {
               <tr key={c.coach_id} className="border-b border-border-soft/60">
                 <td className="px-3 py-2">
                   <p className="font-medium text-text-primary">{c.name}</p>
-                  <p className="text-[11px] text-text-muted">
-                    @{c.handle ?? "—"} · fee {(c.platform_fee_bps / 100).toFixed(0)}%
-                  </p>
+                  <p className="text-[11px] text-text-muted">@{c.handle ?? "—"}</p>
+                </td>
+                <td className="px-3 py-2">
+                  <p className="text-text-primary">{splitLabel(c.platform_fee_bps)}</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const raw = window.prompt(
+                        `FitFo platform fee for ${c.name} (% of gross). Coach keeps the rest.\n\nApplies to future payments only.`,
+                        String(c.platform_fee_bps / 100),
+                      );
+                      if (raw === null) return;
+                      const pct = Number(raw);
+                      if (!Number.isFinite(pct) || pct < 0 || pct > 50) {
+                        setError("Platform fee must be between 0% and 50%.");
+                        return;
+                      }
+                      void act(
+                        `fee-${c.coach_id}`,
+                        `/api/admin/coaching/escrow/coaches/${c.coach_id}/platform-fee`,
+                        `Platform split updated for ${c.name}.`,
+                        { platform_fee_bps: Math.round(pct * 100) },
+                      );
+                    }}
+                    disabled={busy === `fee-${c.coach_id}`}
+                    className="mt-1 rounded-md border border-border-soft px-2 py-0.5 text-[11px] font-medium text-text-primary hover:bg-surface-muted disabled:opacity-50"
+                  >
+                    Edit split
+                  </button>
                 </td>
                 <td className="px-3 py-2">
                   <span
@@ -387,7 +421,7 @@ export function CoachingEscrowSection() {
             ))}
             {coaches.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-3 py-6 text-center text-text-muted">
+                <td colSpan={8} className="px-3 py-6 text-center text-text-muted">
                   No active coaches.
                 </td>
               </tr>
