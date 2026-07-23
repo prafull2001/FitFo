@@ -209,6 +209,20 @@ describe("replay custom workout with empty plan shell", () => {
 
     expect(request.workout_plan?.blocks[0]?.exercises).toHaveLength(2);
   });
+
+  it("persists session notes from finish options", () => {
+    const request = buildCompletedWorkoutRequest(
+      makeSession([makeLoggedExercise("Chest Press")]),
+      null,
+      null,
+      {
+        defaultWeightUnit: "lb",
+        notes: "  Different gym — lighter machine  ",
+      },
+    );
+
+    expect(request.notes).toBe("Different gym — lighter machine");
+  });
 });
 
 describe("timed exercise metric formatting", () => {

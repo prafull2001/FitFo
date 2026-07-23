@@ -185,6 +185,7 @@ interface ActiveWorkoutScreenProps {
   onFinish: (
     session: ActiveSessionPreview,
     difficulty?: string | null,
+    notes?: string | null,
   ) => void;
   /** Keeps the parent `activeSession` in sync while logging sets. */
   onSessionUpdate?: (exercises: ActiveExercisePreview[]) => void;
@@ -1271,12 +1272,12 @@ export function ActiveWorkoutScreen({
   }, []);
 
   const handleFinish = useCallback(
-    (difficulty: string | null) => {
+    (difficulty: string | null, notes?: string | null) => {
       const updatedSession: ActiveSessionPreview = {
         ...session,
         exercises,
       };
-      onFinish(updatedSession, difficulty);
+      onFinish(updatedSession, difficulty, notes);
     },
     [session, exercises, onFinish],
   );

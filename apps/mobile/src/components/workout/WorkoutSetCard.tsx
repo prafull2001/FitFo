@@ -90,7 +90,7 @@ export default function WorkoutSetCard({
   onWeightChange,
   onRepsChange,
   onRirChange,
-  onNotesChange: _onNotesChange,
+  onNotesChange,
   onAddSet,
   onRemoveSet,
   onEditExercise,
@@ -120,6 +120,9 @@ export default function WorkoutSetCard({
   const repsInputRef = useRef<TextInput | null>(null);
   /** Disable swipe-to-log while typing so weight/unit taps aren't stolen. */
   const [inputsFocused, setInputsFocused] = useState(false);
+  const [notesExpanded, setNotesExpanded] = useState(
+    () => Boolean(set.notes?.trim()),
+  );
   const formCueLines = resolveActiveSetCueLines({
     exerciseName: exercise.name,
     exerciseNotes: exercise.notes,
@@ -470,6 +473,14 @@ export default function WorkoutSetCard({
                   value={set.rir ?? ""}
                   onChangeText={(v) => onRirChange(v.replace(/\D/g, "").slice(0, 2))}
                   onFocusChange={setInputsFocused}
+                />
+                <SetNotesInput
+                  expanded={notesExpanded || Boolean(set.notes?.trim())}
+                  onExpand={() => setNotesExpanded(true)}
+                  onFocusChange={setInputsFocused}
+                  onChangeText={onNotesChange}
+                  shouldFocusOnExpand={notesExpanded}
+                  value={set.notes ?? ""}
                 />
                 <View style={styles.inputsSpacer} />
                 {!isTimed && onOpenPlateCalculator ? (
@@ -875,6 +886,110 @@ function RirInput({
         </Pressable>
       </FitFoModal>
     </>
+  );
+}
+
+function SetNotesInput({
+  expanded,
+  onExpand,
+  value,
+  onChangeText,
+  onFocusChange,
+  shouldFocusOnExpand,
+}: {
+  expanded: boolean;
+  onExpand: () => void;
+  value: string;
+  onChangeText: (v: string) => void;
+  onFocusChange?: (focused: boolean) => void;
+  /** True only after the athlete taps Add note — not when a prior note already exists. */
+  shouldFocusOnExpand: boolean;
+}) {
+  const inputRef = useRef<TextInput | null>(null);
+  const [draft, setDraft] = useState(value);
+  const focusedRef = useRef(false);
+  const draftRef = useRef(value);
+  const valueRef = useRef(value);
+  const didFocusExpandRef = useRef(false);
+  valueRef.current = value;
+
+  useEffect(() => {
+    if (!focusedRef.current) {
+      setDraft(value);
+      draftRef.current = value;
+      return;
+    }
+    if (!String(value).trim() && String(draftRef.current).trim()) {
+      return;
+    }
+    if (value !== draftRef.current) {
+      setDraft(value);
+      draftRef.current = value;
+    }
+  }, [value]);
+
+  useEffect(() => {
+    if (!shouldFocusOnExpand || didFocusExpandRef.current) {
+      return undefined;
+    }
+    didFocusExpandRef.current = true;
+    const timer = setTimeout(() => inputRef.current?.focus(), 40);
+    return () => clearTimeout(timer);
+  }, [shouldFocusOnExpand]);
+
+  const commitDraft = (next: string) => {
+    draftRef.current = next;
+    setDraft(next);
+    onChangeText(next);
+  };
+
+  if (!expanded) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Add a note for this set"
+        onPress={onExpand}
+        style={styles.notesCollapsedBtn}
+      >
+        <Ionicons color={C.textMuted} name="create-outline" size={15} />
+        <Text style={styles.notesCollapsedText}>Add note</Text>
+      </Pressable>
+    );
+  }
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Set note input"
+      onPress={() => inputRef.current?.focus()}
+      style={styles.notesCard}
+    >
+      <View style={styles.notesHeader}>
+        <Ionicons color={C.primary} name="create-outline" size={14} />
+        <Text style={styles.notesLabel}>NOTE</Text>
+      </View>
+      <TextInput
+        ref={inputRef}
+        multiline
+        value={draft}
+        onChangeText={commitDraft}
+        placeholder="Add a note for this set"
+        placeholderTextColor={C.textMuted}
+        rejectResponderTermination
+        onFocus={() => {
+          focusedRef.current = true;
+          onFocusChange?.(true);
+        }}
+        onBlur={() => {
+          focusedRef.current = false;
+          onFocusChange?.(false);
+          if (draftRef.current !== valueRef.current) {
+            onChangeText(draftRef.current);
+          }
+        }}
+        style={styles.notesInput}
+      />
+    </Pressable>
   );
 }
 
@@ -1301,6 +1416,54 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: C.primaryBright,
     letterSpacing: 0.3,
+  },
+  notesCollapsedBtn: {
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: C.borderSoft,
+    backgroundColor: "rgba(255,255,255,0.025)",
+  },
+  notesCollapsedText: {
+    fontFamily: F.medium,
+    fontSize: 13,
+    color: C.textMuted,
+  },
+  notesCard: {
+    borderRadius: 14,
+    backgroundColor: "rgba(255,255,255,0.025)",
+    borderWidth: 1,
+    borderColor: C.borderSoft,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 6,
+  },
+  notesHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  notesLabel: {
+    fontFamily: F.bold,
+    fontSize: 10,
+    letterSpacing: 0.9,
+    color: C.primary,
+    textTransform: "uppercase",
+  },
+  notesInput: {
+    minHeight: 44,
+    maxHeight: 88,
+    fontFamily: F.medium,
+    fontSize: 14,
+    lineHeight: 20,
+    color: C.textPrimary,
+    padding: 0,
+    textAlignVertical: "top",
   },
   rirCard: {
     borderRadius: 14,
