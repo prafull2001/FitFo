@@ -197,10 +197,10 @@ function createStyles(mode: ThemeMode) {
       textAlign: "center",
     },
     comingSoonBox: {
-      borderRadius: 18,
+      borderRadius: 16,
       borderWidth: 1,
-      borderColor: "rgba(255,111,34,0.38)",
-      backgroundColor: mode === "dark" ? "rgba(255,111,34,0.14)" : "rgba(255,111,34,0.10)",
+      borderColor: c.borderSoft,
+      backgroundColor: c.surface,
       paddingHorizontal: 18,
       paddingVertical: 18,
       gap: 6,

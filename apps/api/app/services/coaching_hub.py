@@ -547,11 +547,14 @@ def get_hub(profile_id: str, *, now: Optional[datetime] = None) -> Dict[str, Any
                     "handle": coach.get("handle"),
                     "avatarUrl": coach.get("photo_url"),
                 },
+                # Prefer the tier pinned on the grant itself; fall back to the
+                # resolved offer's tier so legacy grants keep their behavior.
+                "tier": ent.get("tier") or (offer.get("tier") if offer else None),
                 "offer": (
                     {
                         "id": offer["id"],
                         "title": offer.get("name"),
-                        "tier": offer.get("tier") or "high_tier",
+                        "tier": ent.get("tier") or offer.get("tier") or "high_tier",
                     }
                     if offer
                     else None

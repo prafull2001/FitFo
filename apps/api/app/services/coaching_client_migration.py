@@ -1571,6 +1571,7 @@ def invite_client_by_email(
             supa.table("coaching_clients").update(patch).eq("id", client["id"]).execute()
 
     resolved_offer_id = _resolve_offer_id(coach_id, offer_id=offer_id, tier=tier)
+    norm_tier = _normalize_tier(tier)
 
     # Reuse an existing unclaimed code for this client, else mint one.
     existing = (
@@ -1588,10 +1589,15 @@ def invite_client_by_email(
     if existing:
         code = existing[0]["claim_code"]
         # Re-inviting with a different tier/package retargets the unclaimed code.
+        retarget: Dict[str, Any] = {}
         if resolved_offer_id:
-            supa.table("coaching_entitlements").update(
-                {"offer_id": resolved_offer_id}
-            ).eq("id", existing[0]["id"]).execute()
+            retarget["offer_id"] = resolved_offer_id
+        if norm_tier:
+            retarget["tier"] = norm_tier
+        if retarget:
+            _update_entitlement_with_tier_fallback(
+                supa, existing[0]["id"], retarget
+            )
     else:
         code = _unique_claim_code()
         insert_row: Dict[str, Any] = {
@@ -1605,7 +1611,9 @@ def invite_client_by_email(
         }
         if resolved_offer_id:
             insert_row["offer_id"] = resolved_offer_id
-        supa.table("coaching_entitlements").insert(insert_row).execute()
+        if norm_tier:
+            insert_row["tier"] = norm_tier
+        _insert_entitlement_with_tier_fallback(supa, insert_row)
 
     sent = coaching_emails.send_migration_invite_email(
         to_email=clean_email,
@@ -1631,6 +1639,46 @@ def _normalize_tier(tier: Optional[str]) -> Optional[str]:
     if raw in ("high_tier", "high"):
         return "high_tier"
     return None
+
+
+def _is_missing_tier_column(exc: BaseException) -> bool:
+    text = str(exc).lower()
+    return "tier" in text and (
+        "column" in text or "schema cache" in text or "pgrst204" in text
+    )
+
+
+def _insert_entitlement_with_tier_fallback(supa, insert_row: Dict[str, Any]) -> None:
+    """Insert an entitlement, retrying without ``tier`` when the column is not
+    present yet (199_coaching_entitlement_tier.sql not applied). The offer-based
+    tier path (197) still works, so minting never hard-fails on a stale schema.
+    """
+    try:
+        supa.table("coaching_entitlements").insert(insert_row).execute()
+    except Exception as exc:
+        if "tier" in insert_row and _is_missing_tier_column(exc):
+            fallback = {k: v for k, v in insert_row.items() if k != "tier"}
+            supa.table("coaching_entitlements").insert(fallback).execute()
+        else:
+            raise
+
+
+def _update_entitlement_with_tier_fallback(
+    supa, entitlement_id: str, patch: Dict[str, Any]
+) -> None:
+    try:
+        supa.table("coaching_entitlements").update(patch).eq(
+            "id", entitlement_id
+        ).execute()
+    except Exception as exc:
+        if "tier" in patch and _is_missing_tier_column(exc):
+            fallback = {k: v for k, v in patch.items() if k != "tier"}
+            if fallback:
+                supa.table("coaching_entitlements").update(fallback).eq(
+                    "id", entitlement_id
+                ).execute()
+        else:
+            raise
 
 
 def _resolve_offer_id(
@@ -1789,6 +1837,7 @@ def issue_client_access_code(
         roster_email = override
 
     resolved_offer_id = _resolve_offer_id(coach_id, offer_id=offer_id, tier=tier)
+    norm_tier = _normalize_tier(tier)
 
     existing = (
         supa.table("coaching_entitlements")
@@ -1806,10 +1855,15 @@ def issue_client_access_code(
         code = str(existing[0]["claim_code"])
         # Re-issuing with a different tier/package should retarget the still
         # unclaimed code so the flow it opens matches the coach's latest pick.
+        retarget: Dict[str, Any] = {}
         if resolved_offer_id:
-            supa.table("coaching_entitlements").update(
-                {"offer_id": resolved_offer_id}
-            ).eq("id", existing[0]["id"]).execute()
+            retarget["offer_id"] = resolved_offer_id
+        if norm_tier:
+            retarget["tier"] = norm_tier
+        if retarget:
+            _update_entitlement_with_tier_fallback(
+                supa, existing[0]["id"], retarget
+            )
     else:
         code = _unique_claim_code()
         insert_row: Dict[str, Any] = {
@@ -1823,7 +1877,9 @@ def issue_client_access_code(
         }
         if resolved_offer_id:
             insert_row["offer_id"] = resolved_offer_id
-        supa.table("coaching_entitlements").insert(insert_row).execute()
+        if norm_tier:
+            insert_row["tier"] = norm_tier
+        _insert_entitlement_with_tier_fallback(supa, insert_row)
 
     sent = False
     if send_to:

@@ -3733,6 +3733,12 @@ export type CoachingTier = "low_tier" | "high_tier";
 export interface CoachingHubEntitlement {
   id: string;
   coach: CoachingHubCoach;
+  /**
+   * Tier pinned on the grant itself (low_tier / high_tier). Preferred over
+   * `offer.tier` so a low_tier access code opens the right flow even when the
+   * coach has no published low_tier offer to resolve to.
+   */
+  tier?: CoachingTier | null;
   offer: { id: string; title: string | null; tier?: CoachingTier | null } | null;
   subscription?: CoachingHubSubscription;
   checkIn: CoachingHubCheckIn;

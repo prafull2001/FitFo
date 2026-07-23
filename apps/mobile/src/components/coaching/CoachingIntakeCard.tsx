@@ -2734,10 +2734,7 @@ export function CoachingIntakeCard({
   // Completed (and not currently editing): the "brief received" card.
   if (completed && !isOpen) {
     return (
-      <LinearGradient
-        colors={[hexToRgba(theme.colors.primary, 0.2), hexToRgba(theme.colors.primary, 0.05)]}
-        style={styles.completeCard}
-      >
+      <View style={styles.completeCard}>
         {isPlanUpdate ? null : (
           <View style={styles.completeIcon}>
             <Ionicons color={theme.colors.background} name="checkmark" size={21} />
@@ -2768,7 +2765,7 @@ export function CoachingIntakeCard({
             <Text style={styles.editButtonText}>{isPlanUpdate ? "Edit questionnaire" : "Update my brief"}</Text>
           </Pressable>
         </View>
-      </LinearGradient>
+      </View>
     );
   }
 
@@ -3275,10 +3272,11 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     completeCard: {
       flexDirection: "row",
       gap: 13,
-      borderRadius: 18,
+      borderRadius: 16,
       padding: 18,
       borderWidth: 1,
-      borderColor: hexToRgba(theme.colors.primary, 0.32),
+      borderColor: c.borderSoft,
+      backgroundColor: c.surface,
     },
     completeIcon: { width: 42, height: 42, borderRadius: 14, backgroundColor: c.primary, alignItems: "center", justifyContent: "center", ...theme.shadows.primary },
     completeCopy: { flex: 1, gap: 6 },

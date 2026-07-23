@@ -263,12 +263,12 @@ const createStyles = (
 
   return StyleSheet.create({
     sectionCard: {
-      gap: isHero ? 16 : isCompact ? 10 : 16,
+      gap: isHero ? 12 : isCompact ? 10 : 16,
     },
     focusStrip: {
       gap: isHero ? 10 : isCompact ? 6 : 8,
       paddingRight: 8,
-      paddingVertical: isHero ? 6 : isCompact ? 0 : 2,
+      paddingVertical: isHero ? 2 : isCompact ? 0 : 2,
     },
     focusPill: {
       borderRadius: isCompact ? 10 : 999,
@@ -352,7 +352,7 @@ const createStyles = (
       opacity: 0.85,
     },
     exerciseList: {
-      gap: isHero ? 10 : 8,
+      gap: isHero ? 8 : 8,
     },
     exerciseRow: {
       flexDirection: "row",

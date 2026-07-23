@@ -161,7 +161,11 @@ export function resolveCoachingTier(
   hub: CoachingHubResponse | null | undefined,
 ): CoachingTier {
   const planEntitlement = resolvePlanEntitlement(hub);
-  return planEntitlement?.offer?.tier === "low_tier" ? "low_tier" : "high_tier";
+  // The grant's own tier wins over the resolved offer's tier - a low_tier
+  // access code should open the community flow even when the coach has no
+  // published low_tier offer for it to point at.
+  const tier = planEntitlement?.tier ?? planEntitlement?.offer?.tier;
+  return tier === "low_tier" ? "low_tier" : "high_tier";
 }
 
 /** All outreach lead coaches (Community → Messages inbox). */

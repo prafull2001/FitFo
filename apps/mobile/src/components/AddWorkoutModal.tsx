@@ -548,8 +548,9 @@ export function AddWorkoutModal({
               useCreateWorkoutSheet
                 ? {
                     // Scroll slack below Cardio (root already applies safe-area
-                    // paddingBottom on the sheet).
-                    paddingBottom: 56,
+                    // paddingBottom on the sheet). Kept small so the hero fits
+                    // on one screen instead of pushing Cardio below the fold.
+                    paddingBottom: 20,
                   }
                 : null,
             ]}
@@ -1488,9 +1489,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) => {
       // Size to content — do not flex-shrink under a tall Push card.
       flexGrow: 0,
       flexShrink: 0,
-      marginTop: 16,
+      marginTop: 10,
       paddingBottom: 4,
-      gap: 12,
+      gap: 10,
     },
     cardioAccent: {
       color: theme.mode === "dark" ? "#2DD4BF" : "#0F766E",

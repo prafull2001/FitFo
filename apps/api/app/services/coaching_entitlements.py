@@ -16,6 +16,10 @@ _ENT_COLS = (
     "stripe_subscription_id, current_period_end, cancel_at_period_end, "
     "granted_at, claimed_at, created_at"
 )
+# ``tier`` pins the low_tier/high_tier flow directly on the grant. Selected
+# separately so a stale schema (199_coaching_entitlement_tier.sql not applied)
+# falls back to the offer-derived tier instead of breaking the whole hub.
+_ENT_COLS_WITH_TIER = _ENT_COLS + ", tier"
 
 
 def _coach_public(coach_id: Optional[str]) -> Optional[Dict[str, Any]]:
@@ -54,14 +58,25 @@ def get_active_entitlements(profile_id: str) -> List[Dict[str, Any]]:
     Rows whose coach can't be resolved are dropped (defensive — a coaching
     surface with no coach is meaningless to the member).
     """
-    res = (
-        get_coaching_supabase()
-        .table("coaching_entitlements")
-        .select(_ENT_COLS)
-        .eq("profile_id", profile_id)
-        .eq("access_active", True)
-        .execute()
-    )
+    try:
+        res = (
+            get_coaching_supabase()
+            .table("coaching_entitlements")
+            .select(_ENT_COLS_WITH_TIER)
+            .eq("profile_id", profile_id)
+            .eq("access_active", True)
+            .execute()
+        )
+    except Exception:
+        # ``tier`` column not present yet — fall back to offer-derived tier.
+        res = (
+            get_coaching_supabase()
+            .table("coaching_entitlements")
+            .select(_ENT_COLS)
+            .eq("profile_id", profile_id)
+            .eq("access_active", True)
+            .execute()
+        )
     out: List[Dict[str, Any]] = []
     for ent in res.data or []:
         coach = _coach_public(ent.get("coach_id"))
