@@ -8840,7 +8840,7 @@ export default function App() {
   const handleCreateAccount = useCallback(
     async (
       fullName: string,
-      { phone, country_code }: PhoneAuthInput,
+      { phone, country_code, sms_marketing_consent }: PhoneAuthInput,
       inviteCode?: string,
     ) => {
       setAuthSubmittingMode("signup");
@@ -8871,7 +8871,7 @@ export default function App() {
           phone: response.normalized_phone,
           fullName,
           countryCode: country_code,
-          smsMarketingConsent: phone.sms_marketing_consent === true,
+          smsMarketingConsent: sms_marketing_consent === true,
         });
         posthog.capture("sign_up_initiated");
       } catch (error) {

@@ -33,55 +33,105 @@ const CLIENT_TYPES: { value: CoachingClientType; label: string; blurb: string }[
   { value: "community", label: "Coaching Community", blurb: "Group access, self-serve community flow" },
 ];
 
+// Within the community product a coach can admit someone at either tier. 1:1 is
+// always high tier, so the tier sub-choice only appears for community.
+const COMMUNITY_TIERS: { value: CoachingTier; label: string; blurb: string }[] = [
+  { value: "high_tier", label: "High tier", blurb: "Full coach-reviewed community access" },
+  { value: "low_tier", label: "Low tier", blurb: "Lighter, self-serve community access" },
+];
+
+function OptionCard({
+  selected,
+  label,
+  blurb,
+  onSelect,
+}: {
+  selected: boolean;
+  label: string;
+  blurb: string;
+  onSelect: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={selected}
+      onClick={onSelect}
+      className={`rounded-xl border px-3 py-2.5 text-left transition ${
+        selected
+          ? "border-primary bg-primary/10"
+          : "border-border-soft hover:border-border"
+      }`}
+    >
+      <span
+        className={`block text-[13.5px] font-semibold ${
+          selected ? "text-primary" : "text-text-primary"
+        }`}
+      >
+        {label}
+      </span>
+      <span className="mt-0.5 block text-[11.5px] leading-snug text-text-muted">
+        {blurb}
+      </span>
+    </button>
+  );
+}
+
 /**
  * Which product this code admits someone to, and from that which mobile flow
- * it opens. 1:1 is always the full coaching flow; the community is the
- * self-serve flow, so there is no separate tier choice to make here.
+ * it opens. 1:1 is always the full high-tier coaching flow. Community members
+ * can be admitted at either tier, so a tier sub-choice appears when community
+ * is picked.
  *
  * Only needed for codes a coach mints by hand: people who sign themselves up
  * through a community entry point are typed from their origin server-side.
  */
-function ClientTypePicker({
-  value,
-  onChange,
+function JoiningAsPicker({
+  clientType,
+  onClientTypeChange,
+  communityTier,
+  onCommunityTierChange,
 }: {
-  value: CoachingClientType;
-  onChange: (next: CoachingClientType) => void;
+  clientType: CoachingClientType;
+  onClientTypeChange: (next: CoachingClientType) => void;
+  communityTier: CoachingTier;
+  onCommunityTierChange: (next: CoachingTier) => void;
 }) {
   return (
-    <div>
-      <p className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-text-muted">
-        Joining as
-      </p>
-      <div className="grid grid-cols-2 gap-2">
-        {CLIENT_TYPES.map((option) => {
-          const selected = option.value === value;
-          return (
-            <button
+    <div className="space-y-3">
+      <div>
+        <p className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-text-muted">
+          Joining as
+        </p>
+        <div className="grid grid-cols-2 gap-2">
+          {CLIENT_TYPES.map((option) => (
+            <OptionCard
               key={option.value}
-              type="button"
-              aria-pressed={selected}
-              onClick={() => onChange(option.value)}
-              className={`rounded-xl border px-3 py-2.5 text-left transition ${
-                selected
-                  ? "border-primary bg-primary/10"
-                  : "border-border-soft hover:border-border"
-              }`}
-            >
-              <span
-                className={`block text-[13.5px] font-semibold ${
-                  selected ? "text-primary" : "text-text-primary"
-                }`}
-              >
-                {option.label}
-              </span>
-              <span className="mt-0.5 block text-[11.5px] leading-snug text-text-muted">
-                {option.blurb}
-              </span>
-            </button>
-          );
-        })}
+              selected={option.value === clientType}
+              label={option.label}
+              blurb={option.blurb}
+              onSelect={() => onClientTypeChange(option.value)}
+            />
+          ))}
+        </div>
       </div>
+      {clientType === "community" ? (
+        <div>
+          <p className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-text-muted">
+            Community tier
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            {COMMUNITY_TIERS.map((option) => (
+              <OptionCard
+                key={option.value}
+                selected={option.value === communityTier}
+                label={option.label}
+                blurb={option.blurb}
+                onSelect={() => onCommunityTierChange(option.value)}
+              />
+            ))}
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -117,10 +167,12 @@ export function AddClientModal({
   // entry point are typed server-side from their origin; codes a coach mints by
   // hand have no origin to read, so the coach picks here.
   const [clientType, setClientType] = useState<CoachingClientType>("one_on_one");
-  // The tier follows directly from the product: 1:1 is always the full
-  // high-tier flow, and the community is the self-serve low-tier flow. There is
-  // no separate high/low choice for 1:1, so we derive it rather than ask twice.
-  const tier: CoachingTier = clientType === "community" ? "low_tier" : "high_tier";
+  // 1:1 is always the full high-tier flow. Community members can be admitted at
+  // either tier, so the coach picks a community tier; we default to low tier
+  // (the lighter self-serve flow) to match the community's usual entry point.
+  const [communityTier, setCommunityTier] = useState<CoachingTier>("low_tier");
+  const tier: CoachingTier =
+    clientType === "community" ? communityTier : "high_tier";
   const [inviting, setInviting] = useState(false);
   const [invited, setInvited] = useState<{ email: string; code: string; sent: boolean } | null>(
     null,
@@ -503,7 +555,12 @@ export function AddClientModal({
                 }}
                 className="space-y-4"
               >
-                <ClientTypePicker value={clientType} onChange={setClientType} />
+                <JoiningAsPicker
+                  clientType={clientType}
+                  onClientTypeChange={setClientType}
+                  communityTier={communityTier}
+                  onCommunityTierChange={setCommunityTier}
+                />
 
                 <div className="rounded-xl border border-primary/25 bg-primary/10 px-4 py-3.5 text-center">
                   <p className="text-[13px] font-semibold text-primary">One-time use code</p>
@@ -606,7 +663,12 @@ export function AddClientModal({
                     className="w-full rounded-xl border border-border-soft bg-surface px-3.5 py-2.5 text-[14px] text-text-primary outline-none placeholder:text-text-muted focus:border-primary/50"
                   />
                 </div>
-                <ClientTypePicker value={clientType} onChange={setClientType} />
+                <JoiningAsPicker
+                  clientType={clientType}
+                  onClientTypeChange={setClientType}
+                  communityTier={communityTier}
+                  onCommunityTierChange={setCommunityTier}
+                />
 
                 <button
                   type="submit"
