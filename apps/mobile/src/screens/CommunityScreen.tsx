@@ -760,7 +760,7 @@ function PostCard({
           <View style={styles.cardHeadText}>
             <View style={styles.nameRow}>
               <Text style={styles.authorName} numberOfLines={1}>
-                {post.author.name}
+                {post.author.handle ? `@${post.author.handle}` : post.author.name}
               </Text>
               {post.author.verified ? (
                 <Ionicons
@@ -772,11 +772,6 @@ function PostCard({
               <Text style={styles.metaDot}>·</Text>
               <Text style={styles.metaTime}>{timeAgo(post.created_at)}</Text>
             </View>
-            {post.author.handle ? (
-              <Text style={styles.metaHandle} numberOfLines={1}>
-                @{post.author.handle}
-              </Text>
-            ) : null}
           </View>
         </Pressable>
       </View>
@@ -1235,12 +1230,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: F.medium,
       fontSize: 12,
       flexShrink: 0,
-    },
-    metaHandle: {
-      color: theme.colors.textMuted,
-      fontFamily: F.medium,
-      fontSize: 12,
-      marginTop: 2,
     },
     answeredBadge: {
       flexDirection: "row",

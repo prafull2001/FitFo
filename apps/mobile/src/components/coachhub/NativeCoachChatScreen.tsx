@@ -13,6 +13,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { VideoView, useVideoPlayer } from "expo-video";
+import * as Clipboard from "expo-clipboard";
 
 import { Text, TextInput } from "../LocalizedText";
 import { prepareChatContent, stripObjectReplacementChars } from "../../lib/chatContent";
@@ -68,6 +69,38 @@ function formatTime(value: string | null): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
   return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+/** Consecutive messages from the same author within this window are grouped
+ * (avatar/name shown once, bubbles stacked tight, one timestamp per group). */
+const GROUP_WINDOW_MS = 5 * 60 * 1000;
+
+function sameGroup(
+  a: CoachingChatMessage | undefined,
+  b: CoachingChatMessage | undefined,
+): boolean {
+  if (!a || !b) return false;
+  if (a.author.id !== b.author.id) return false;
+  const ta = a.created_at ? new Date(a.created_at).getTime() : NaN;
+  const tb = b.created_at ? new Date(b.created_at).getTime() : NaN;
+  if (Number.isNaN(ta) || Number.isNaN(tb)) return true;
+  return Math.abs(tb - ta) <= GROUP_WINDOW_MS;
+}
+
+/** Short one-line preview of a message for reply banners / quotes. */
+function replyPreviewText(message: CoachingChatMessage): string {
+  const raw = (message.content || "").trim().replace(/\s+/g, " ");
+  if (raw) return raw.length > 140 ? `${raw.slice(0, 139)}…` : raw;
+  if (message.attachments?.length) return "Attachment";
+  return "Message";
+}
+
+/** Prepend a quoted snippet so a reply keeps context (no server-side threading). */
+function buildQuotedContent(replyTo: CoachingChatMessage, body: string): string {
+  const who = (replyTo.author?.name || "").trim();
+  const snippet = replyPreviewText(replyTo);
+  const quote = who ? `> ${who}: ${snippet}` : `> ${snippet}`;
+  return body ? `${quote}\n${body}` : quote;
 }
 
 const CHAT_ERROR_MESSAGES: Record<string, string> = {
@@ -293,6 +326,8 @@ export function NativeCoachChatScreen({
   const [muteLoading, setMuteLoading] = useState(true);
   const [mediaPickerVisible, setMediaPickerVisible] = useState(false);
   const [fullscreenImageUrl, setFullscreenImageUrl] = useState<string | null>(null);
+  const [actionMessage, setActionMessage] = useState<CoachingChatMessage | null>(null);
+  const [replyTo, setReplyTo] = useState<CoachingChatMessage | null>(null);
 
   const normalizedKind = kind === "community" ? "general" : kind;
 
@@ -430,6 +465,8 @@ export function NativeCoachChatScreen({
     setCurrentUserId("");
     setError(null);
     setLoading(true);
+    setReplyTo(null);
+    setActionMessage(null);
   }, [coachId, normalizedKind]);
 
   useEffect(() => {
@@ -439,8 +476,9 @@ export function NativeCoachChatScreen({
   }, [load]);
 
   const send = useCallback(async () => {
-    const content = prepareChatContent(draft);
-    if ((!content && !pendingMedia) || sending) return;
+    const base = prepareChatContent(draft);
+    if ((!base && !pendingMedia) || sending) return;
+    const content = replyTo ? buildQuotedContent(replyTo, base) : base;
 
     setSending(true);
     try {
@@ -456,6 +494,7 @@ export function NativeCoachChatScreen({
       setMessages((current) => [...current, result.message]);
       setDraft("");
       setPendingMedia(null);
+      setReplyTo(null);
       setError(null);
       scrollToBottom();
     } catch (cause: unknown) {
@@ -463,7 +502,18 @@ export function NativeCoachChatScreen({
     } finally {
       setSending(false);
     }
-  }, [accessToken, coachId, draft, kind, pendingMedia, scrollToBottom, sending]);
+  }, [accessToken, coachId, draft, kind, pendingMedia, replyTo, scrollToBottom, sending]);
+
+  const copyMessage = useCallback((message: CoachingChatMessage) => {
+    const text = (message.content || "").trim() || message.attachments?.[0]?.url || "";
+    if (text) void Clipboard.setStringAsync(text);
+    setActionMessage(null);
+  }, []);
+
+  const startReply = useCallback((message: CoachingChatMessage) => {
+    setReplyTo(message);
+    setActionMessage(null);
+  }, []);
 
   const toggleLike = useCallback(
     async (message: CoachingChatMessage) => {
@@ -574,18 +624,33 @@ export function NativeCoachChatScreen({
             </Text>
           </View>
         ) : (
-          messages.map((message) => {
+          messages.map((message, index) => {
             const mine = message.author.id === currentUserId;
             const standaloneUrl = extractStandaloneUrl(message.content);
+            const groupedWithPrev = sameGroup(messages[index - 1], message);
+            const lastOfGroup = !sameGroup(message, messages[index + 1]);
+            const showAvatar = !mine && !groupedWithPrev;
+            const showAuthor = !mine && normalizedKind !== "direct" && !groupedWithPrev;
             return (
-              <View key={message.id} style={[s.messageRow, mine ? s.messageRowMine : null]}>
+              <View
+                key={message.id}
+                style={[
+                  s.messageRow,
+                  mine ? s.messageRowMine : null,
+                  index === 0 ? null : groupedWithPrev ? s.messageRowGrouped : s.messageRowNewGroup,
+                ]}
+              >
                 {!mine ? (
-                  <View style={s.avatar}>
-                    <Text style={s.avatarText}>{message.author.name.slice(0, 1).toUpperCase()}</Text>
-                  </View>
+                  showAvatar ? (
+                    <View style={s.avatar}>
+                      <Text style={s.avatarText}>{message.author.name.slice(0, 1).toUpperCase()}</Text>
+                    </View>
+                  ) : (
+                    <View style={s.avatarSpacer} />
+                  )
                 ) : null}
                 <View style={[s.messageColumn, mine ? s.messageColumnMine : null]}>
-                  {!mine && normalizedKind !== "direct" ? (
+                  {showAuthor ? (
                     <View style={s.authorRow}>
                       <Text style={[s.author, message.author.is_coach ? s.authorCoach : null]}>
                         {message.author.name}
@@ -597,7 +662,14 @@ export function NativeCoachChatScreen({
                       ) : null}
                     </View>
                   ) : null}
-                  <View style={[s.bubble, mine ? s.bubbleMine : s.bubbleOther]}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Message actions"
+                    accessibilityHint="Copy or reply to this message"
+                    onLongPress={() => setActionMessage(message)}
+                    delayLongPress={220}
+                    style={[s.bubble, mine ? s.bubbleMine : s.bubbleOther]}
+                  >
                     <MessageMedia message={message} onOpenImage={setFullscreenImageUrl} />
                     {message.content.trim() ? (
                       standaloneUrl ? (
@@ -616,13 +688,14 @@ export function NativeCoachChatScreen({
                         </LinkifiedText>
                       )
                     ) : null}
-                  </View>
+                  </Pressable>
                   <WebinarFollowupActions
                     message={message}
                     accessToken={accessToken}
                     themeMode={themeMode}
                     onResponded={() => void load(true)}
                   />
+                  {lastOfGroup ? (
                   <View style={[s.messageMetaRow, mine ? s.messageMetaRowMine : null]}>
                     <Text style={[s.timestamp, mine ? s.timestampMine : null]}>
                       {formatTime(message.created_at)}
@@ -650,6 +723,7 @@ export function NativeCoachChatScreen({
                       ) : null}
                     </Pressable>
                   </View>
+                  ) : null}
                 </View>
               </View>
             );
@@ -704,6 +778,27 @@ export function NativeCoachChatScreen({
       {error && messages.length > 0 ? <Text style={s.inlineError}>{error}</Text> : null}
       {!loading && !(error && messages.length === 0) && canPost ? (
       <View style={s.composerShell}>
+        {replyTo ? (
+          <View style={s.replyBar}>
+            <View style={s.replyAccent} />
+            <View style={s.replyTextWrap}>
+              <Text style={s.replyName} numberOfLines={1}>
+                Replying to {replyTo.author.name}
+              </Text>
+              <Text style={s.replySnippet} numberOfLines={1}>
+                {replyPreviewText(replyTo)}
+              </Text>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Cancel reply"
+              onPress={() => setReplyTo(null)}
+              style={s.pendingRemove}
+            >
+              <Ionicons name="close" size={16} color={theme.colors.textSecondary} />
+            </Pressable>
+          </View>
+        ) : null}
         {pendingMedia ? (
           <View style={s.pendingMediaRow}>
             {pendingMedia.kind === "video" ? (
@@ -786,6 +881,46 @@ export function NativeCoachChatScreen({
         url={fullscreenImageUrl}
         onClose={() => setFullscreenImageUrl(null)}
       />
+      <FitFoModal
+        visible={Boolean(actionMessage)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setActionMessage(null)}
+      >
+        <View style={s.actionRoot}>
+          <Pressable
+            accessibilityLabel="Dismiss"
+            onPress={() => setActionMessage(null)}
+            style={s.actionBackdrop}
+          />
+          <Pressable style={s.actionSheet} onPress={() => {}}>
+            {actionMessage ? (
+              <Text style={s.actionPreview} numberOfLines={2}>
+                {replyPreviewText(actionMessage)}
+              </Text>
+            ) : null}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Copy message"
+              onPress={() => actionMessage && copyMessage(actionMessage)}
+              style={({ pressed }) => [s.actionRow, pressed ? s.actionRowPressed : null]}
+            >
+              <Ionicons name="copy-outline" size={20} color={theme.colors.textPrimary} />
+              <Text style={s.actionText}>Copy</Text>
+            </Pressable>
+            <View style={s.actionDivider} />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Reply to message"
+              onPress={() => actionMessage && startReply(actionMessage)}
+              style={({ pressed }) => [s.actionRow, pressed ? s.actionRowPressed : null]}
+            >
+              <Ionicons name="arrow-undo-outline" size={20} color={theme.colors.textPrimary} />
+              <Text style={s.actionText}>Reply</Text>
+            </Pressable>
+          </Pressable>
+        </View>
+      </FitFoModal>
       <HiddenInputAccessory />
     </KeyboardAvoidingView>
   );
@@ -864,7 +999,6 @@ function createStyles(mode: ThemeMode, bottomInset: number) {
       paddingHorizontal: CHAT_GUTTER,
       paddingTop: 8,
       paddingBottom: 20,
-      gap: 14,
     },
     emptyMessages: { flexGrow: 1, alignItems: "center", justifyContent: "center", padding: 28 },
     emptyState: { alignItems: "center", maxWidth: 290 },
@@ -878,6 +1012,8 @@ function createStyles(mode: ThemeMode, bottomInset: number) {
       maxWidth: "84%",
     },
     messageRowMine: { alignSelf: "flex-end" },
+    messageRowGrouped: { marginTop: 2 },
+    messageRowNewGroup: { marginTop: 14 },
     avatar: {
       width: 30,
       height: 30,
@@ -887,6 +1023,7 @@ function createStyles(mode: ThemeMode, bottomInset: number) {
       justifyContent: "center",
       marginTop: 2,
     },
+    avatarSpacer: { width: 30 },
     avatarText: { fontFamily: F.bold, fontSize: 12, color: c.textSecondary },
     messageColumn: { alignItems: "flex-start", flexShrink: 1, minWidth: 0 },
     messageColumnMine: { alignItems: "flex-end" },
@@ -969,6 +1106,54 @@ function createStyles(mode: ThemeMode, bottomInset: number) {
       borderRadius: 14,
       backgroundColor: c.surfaceMuted,
     },
+    replyBar: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+      marginBottom: 8,
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+      borderRadius: 12,
+      backgroundColor: c.surfaceMuted,
+    },
+    replyAccent: {
+      width: 3,
+      alignSelf: "stretch",
+      borderRadius: 2,
+      backgroundColor: c.primary,
+    },
+    replyTextWrap: { flex: 1, minWidth: 0 },
+    replyName: { fontFamily: F.semiBold, fontSize: 12, color: c.primary },
+    replySnippet: { fontFamily: F.regular, fontSize: 13, color: c.textSecondary, marginTop: 1 },
+    actionRoot: { flex: 1, justifyContent: "flex-end" },
+    actionBackdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.45)" },
+    actionSheet: {
+      marginHorizontal: 12,
+      marginBottom: Math.max(bottomInset + 12, 16),
+      borderRadius: 18,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      backgroundColor: c.surface,
+      overflow: "hidden",
+    },
+    actionPreview: {
+      fontFamily: F.regular,
+      fontSize: 13,
+      color: c.textMuted,
+      paddingHorizontal: 18,
+      paddingTop: 14,
+      paddingBottom: 6,
+    },
+    actionRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      paddingHorizontal: 18,
+      paddingVertical: 16,
+    },
+    actionRowPressed: { backgroundColor: c.surfaceMuted },
+    actionText: { fontFamily: F.semiBold, fontSize: 16, color: c.textPrimary },
+    actionDivider: { height: StyleSheet.hairlineWidth, backgroundColor: c.borderSoft },
     pendingThumb: { width: 44, height: 44, borderRadius: 10 },
     pendingVideoBadge: {
       width: 44,
