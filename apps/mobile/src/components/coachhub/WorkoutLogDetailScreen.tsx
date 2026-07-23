@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import {
+  validateLiftWeightLbs,
+} from "../../lib/liftWeightLimits";
+import {
   ActivityIndicator,
   Platform,
   Pressable,
@@ -123,6 +126,11 @@ export function WorkoutLogDetailScreen({
       const parsed = Number(effectiveWeight);
       if (Number.isNaN(parsed)) {
         updateDraft(log.id, { error: "Enter a valid weight." });
+        return;
+      }
+      const weightCheck = validateLiftWeightLbs(log.exercise_name, parsed);
+      if (!weightCheck.ok) {
+        updateDraft(log.id, { error: weightCheck.message });
         return;
       }
       patch.weight_lbs = parsed;

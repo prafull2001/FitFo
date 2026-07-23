@@ -14,6 +14,7 @@ from app.services import (
     friend_challenge_engine,
     friend_notifications,
     fitfo_workout_score_ai,
+    lift_weight_limits,
     rest_day_streak,
     supabase_db,
 )
@@ -102,6 +103,7 @@ def create_completed_workout(
     profile_id: str = Depends(require_profile_id),
 ) -> CompletedWorkoutResponse:
     try:
+        lift_weight_limits.validate_completed_workout_exercises(body.exercises)
         # Persist the finished workout to the current user so summaries survive logout/login and device changes.
         row = supabase_db.create_completed_workout(
             profile_id,
@@ -136,6 +138,8 @@ def create_completed_workout(
             community_wins.maybe_post_community_wins, profile_id, row
         )
         return CompletedWorkoutResponse(**row)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except supabase_db.SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
@@ -152,6 +156,8 @@ def update_completed_workout(
     if not patch:
         raise HTTPException(status_code=400, detail="No fields to update")
     try:
+        if "exercises" in patch:
+            lift_weight_limits.validate_completed_workout_exercises(patch["exercises"])
         row = supabase_db.update_completed_workout(
             completed_workout_id,
             user_id=profile_id,

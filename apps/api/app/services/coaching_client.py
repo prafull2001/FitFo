@@ -1712,7 +1712,7 @@ def update_workout_log(
     res = (
         supa.table("coaching_workout_logs")
         .select(
-            "id, client_id, weight_lbs, reps, original_weight_lbs, "
+            "id, client_id, exercise_name, weight_lbs, reps, original_weight_lbs, "
             "original_reps, created_at"
         )
         .eq("id", log_id)
@@ -1738,6 +1738,12 @@ def update_workout_log(
     # Only stamp original_* on the FIRST edit, so re-edits don't overwrite the
     # true original value with an already-corrected one.
     if weight_lbs is not None:
+        from app.services.lift_weight_limits import validate_lift_weight_lbs
+
+        validate_lift_weight_lbs(
+            str(log_row.get("exercise_name") or ""),
+            float(weight_lbs),
+        )
         if log_row.get("original_weight_lbs") is None:
             patch["original_weight_lbs"] = log_row.get("weight_lbs")
         patch["weight_lbs"] = float(weight_lbs)

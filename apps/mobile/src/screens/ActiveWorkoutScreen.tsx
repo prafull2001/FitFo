@@ -46,6 +46,7 @@ import {
 import { getWorkoutElapsedSeconds } from "../lib/workoutTimer";
 import { LiveWorkoutActivity } from "../lib/liveWorkoutActivity";
 import { hapticSelection, hapticSetLogged } from "../lib/haptics";
+import { validateLoggedLiftWeight } from "../lib/liftWeightLimits";
 import {
   pickExerciseMachinePhotoFromCamera,
 } from "../lib/pickExerciseMachinePhoto";
@@ -1045,6 +1046,23 @@ export function ActiveWorkoutScreen({
 
   const logCurrentSet = useCallback(() => {
     if (!cursor) return;
+
+    const exercise = exercises[cursor.exerciseIndex];
+    const set = exercise?.sets[cursor.setIndex];
+    if (exercise && set && set.targetDurationSec == null) {
+      const weightText = String(set.loggedWeight).trim();
+      if (weightText) {
+        const weightCheck = validateLoggedLiftWeight(
+          exercise.name,
+          weightText,
+          set.weightUnit ?? sessionWeightUnit,
+        );
+        if (!weightCheck.ok) {
+          Alert.alert("Weight too high", weightCheck.message);
+          return;
+        }
+      }
+    }
 
     hapticSetLogged();
     setViewCursor(null);

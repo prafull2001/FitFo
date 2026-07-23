@@ -17,6 +17,7 @@ import {
 } from "../lib/fitfo";
 import { useScreenTopInset } from "../lib/appInsets";
 import { splitMinutesTo12h, minutesFrom12h } from "../lib/scheduleTime";
+import { validateLoggedLiftWeight } from "../lib/liftWeightLimits";
 import { F } from "../lib/fonts";
 import { getTheme, type ThemeMode } from "../theme";
 import type {
@@ -228,6 +229,27 @@ export function CompletedWorkoutEditScreen({
       startPeriod,
     );
     const nextCompletedAt = buildCompletedAtFromDuration(startedAt, parsedDuration);
+
+    for (const exercise of exercises) {
+      for (const set of exercise.sets) {
+        if (!set.completed || set.skipped || set.targetDurationSec != null) {
+          continue;
+        }
+        const weightText = String(set.loggedWeight).trim();
+        if (!weightText) {
+          continue;
+        }
+        const weightCheck = validateLoggedLiftWeight(
+          exercise.name,
+          weightText,
+          set.weightUnit ?? "lb",
+        );
+        if (!weightCheck.ok) {
+          Alert.alert("Weight too high", weightCheck.message);
+          return;
+        }
+      }
+    }
 
     try {
       await onSave({
