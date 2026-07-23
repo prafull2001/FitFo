@@ -11212,7 +11212,7 @@ export default function App() {
     <LocalizationProvider>
     <PostHogProvider
       autocapture={{
-        captureTouches: Platform.OS !== "android",
+        captureTouches: true,
         captureScreens: false,
       }}
       client={posthog}

@@ -26,6 +26,7 @@ function ensureInit(): boolean {
     // trigger full page loads), and pageleave for accurate bounce/time-on-page.
     capture_pageview: false,
     capture_pageleave: true,
+    autocapture: true,
     person_profiles: "identified_only",
   });
   initialized = true;

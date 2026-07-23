@@ -22,6 +22,7 @@ const RESERVED = new Set([
   "favicon.ico",
   "robots.txt",
   "sitemap.xml",
+  "llms.txt",
   "well-known",
 ]);
 

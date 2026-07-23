@@ -1,11 +1,11 @@
 import {
+  BarChart3,
   Bell,
   Briefcase,
   Code2,
   KeyRound,
   Mail,
   Network,
-  PieChart,
   Users,
   Dumbbell,
   type LucideIcon,
@@ -35,18 +35,19 @@ export const ADMIN_NAV_CATEGORIES: AdminNavCategory[] = [
 /** Single source of truth for the admin sidebar + the /admin landing grid. */
 export const ADMIN_NAV: AdminNavItem[] = [
   {
+    label: "Data",
+    href: "/admin/data",
+    icon: BarChart3,
+    description:
+      "PostHog, per-user data dumps, product pulse, revenue, and linked analytics.",
+    category: "Users & insights",
+  },
+  {
     label: "Users",
     href: "/admin/users",
     icon: Users,
     description:
       "Accounts, subscriptions, power users, churn, cancellations, and community submissions.",
-    category: "Users & insights",
-  },
-  {
-    label: "Audience",
-    href: "/admin/audience",
-    icon: PieChart,
-    description: "Demographics, engagement, and growth.",
     category: "Users & insights",
   },
   {

@@ -118,10 +118,11 @@ import WorkoutTopBar from "../components/workout/WorkoutTopBar";
 import { ExerciseMachineScanModal } from "../components/ExerciseMachineScanModal";
 import { ExerciseFormGuide } from "../components/workout/ExerciseFormGuide";
 import WorkoutRestOverlay from "../components/workout/WorkoutRestOverlay";
+import WorkoutRestInlineBar from "../components/workout/WorkoutRestInlineBar";
 import {
-  fetchRestCoachTip,
-  type RestCoachTipPayload,
-} from "../lib/restCoachTip";
+  readHideFullScreenRestOverlay,
+  setHideFullScreenRestOverlay as persistHideFullScreenRestOverlay,
+} from "../lib/restOverlayPreference";
 import {
   adjustRestEndAtMs,
   computeRestEndAtMs,
@@ -133,6 +134,10 @@ import {
   resolveRestTimerNowMs,
   shiftRestTiming,
 } from "../components/workout/workoutRestTimer";
+import {
+  fetchRestCoachTip,
+  type RestCoachTipPayload,
+} from "../lib/restCoachTip";
 import WorkoutEditSheet from "../components/workout/WorkoutEditSheet";
 import ExerciseOptionsSheet from "../components/workout/ExerciseOptionsSheet";
 import WorkoutOverviewSheet from "../components/workout/WorkoutOverviewSheet";
@@ -417,6 +422,7 @@ export function ActiveWorkoutScreen({
   }, [promptUpgrade]);
   const [restState, setRestState] = useState<RestState | null>(null);
   const [restCoachTip, setRestCoachTip] = useState<RestCoachTipPayload | null>(null);
+  const [hideFullScreenRestOverlay, setHideFullScreenRestOverlay] = useState(false);
   const [globalRestSeconds, setGlobalRestSeconds] = useState(
     DEFAULT_REST_BETWEEN_SETS_SEC,
   );
@@ -589,6 +595,23 @@ export function ActiveWorkoutScreen({
   useEffect(() => {
     onRestTimerChange?.(restState?.endAtMs ?? null);
   }, [onRestTimerChange, restState?.endAtMs]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void readHideFullScreenRestOverlay().then((hidden) => {
+      if (!cancelled) {
+        setHideFullScreenRestOverlay(hidden);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleDontShowRestOverlayAgain = useCallback(() => {
+    setHideFullScreenRestOverlay(true);
+    void persistHideFullScreenRestOverlay(true);
+  }, []);
 
   useEffect(() => {
     if (!restState || hideRestCoachPromo) {
@@ -1697,6 +1720,9 @@ export function ActiveWorkoutScreen({
           androidBottomInset > 0
             ? { paddingBottom: 16 + androidBottomInset }
             : null,
+          restState && hideFullScreenRestOverlay
+            ? { paddingBottom: 96 + androidBottomInset }
+            : null,
         ]}
       >
         {stack.length > 0 ? (
@@ -1827,8 +1853,8 @@ export function ActiveWorkoutScreen({
       </View>
       </View>
 
-      {/* Rest overlay */}
-      {restState ? (
+      {/* Rest overlay / compact bar */}
+      {restState && !hideFullScreenRestOverlay ? (
         <WorkoutRestOverlay
           key={restState.id}
           startedAtMs={restState.startedAt}
@@ -1853,6 +1879,19 @@ export function ActiveWorkoutScreen({
           }
           restCoachTip={hideRestCoachPromo ? null : restCoachTip}
           onRestTipJoin={handleRestTipJoin}
+          onDontShowAgain={handleDontShowRestOverlayAgain}
+        />
+      ) : null}
+
+      {restState && hideFullScreenRestOverlay ? (
+        <WorkoutRestInlineBar
+          key={restState.id}
+          endAtMs={restState.endAtMs}
+          exerciseName={restExerciseName}
+          isWorkoutPaused={isPaused}
+          pausedAtWallMs={pausedAtWallMs}
+          onDone={handleRestDone}
+          onSkip={handleRestDone}
         />
       ) : null}
 
