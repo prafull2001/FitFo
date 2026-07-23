@@ -100,13 +100,14 @@ on conflict (id) do update set
   allowed_mime_types = excluded.allowed_mime_types;
 
 -- Intro videos upload directly from the browser using TUS resumable uploads.
--- Enforce the 1 GB limit at the private Storage bucket as well as in the API.
+-- Keep the default compatible with Supabase Free's 50 MB global object limit.
+-- Paid projects can raise this bucket after increasing the global Storage limit.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values (
   'developer-application-videos',
   'developer-application-videos',
   false,
-  1073741824,
+  52428800,
   array[
     'video/mp4',
     'video/quicktime',

@@ -1963,7 +1963,72 @@ def _with_developer_resume_url(row: dict[str, Any]) -> dict[str, Any]:
         if video_path
         else None
     )
+    if enriched["video_file_url"]:
+        enriched["video_upload_status"] = "ready"
+    elif str(enriched.get("video_url") or "").strip():
+        enriched["video_upload_status"] = "link"
+    elif video_path:
+        created_at = _parse_dt(enriched.get("created_at"))
+        still_recent = bool(
+            created_at
+            and datetime.now(timezone.utc) - created_at < timedelta(minutes=10)
+        )
+        enriched["video_upload_status"] = (
+            "pending" if still_recent else "failed"
+        )
+    else:
+        enriched["video_upload_status"] = "not_submitted"
     return enriched
+
+
+def _dedupe_developer_applications(
+    applications: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Collapse retries made with a second email but the same applicant phone."""
+    deduped: list[dict[str, Any]] = []
+    by_identity: dict[str, dict[str, Any]] = {}
+    material_fields = (
+        "video_url",
+        "video_file_url",
+        "video_filename",
+        "video_size_bytes",
+        "video_uploaded_at",
+        "video_upload_status",
+    )
+    profile_fields = (
+        "github_url",
+        "portfolio_url",
+        "linkedin_url",
+        "instagram_url",
+    )
+    for application in applications:
+        phone_digits = re.sub(r"\D", "", str(application.get("phone") or ""))
+        if len(phone_digits) >= 7:
+            identity = f"phone:{phone_digits}"
+        else:
+            identity = (
+                f"name:{str(application.get('full_name') or '').strip().lower()}|"
+                f"school:{str(application.get('school') or '').strip().lower()}"
+            )
+        existing = by_identity.get(identity)
+        if existing is None:
+            by_identity[identity] = application
+            deduped.append(application)
+            continue
+
+        existing_has_video = bool(
+            existing.get("video_file_url") or existing.get("video_url")
+        )
+        application_has_video = bool(
+            application.get("video_file_url") or application.get("video_url")
+        )
+        if application_has_video and not existing_has_video:
+            for field in material_fields:
+                existing[field] = application.get(field)
+        for field in profile_fields:
+            if not existing.get(field) and application.get(field):
+                existing[field] = application.get(field)
+    return deduped
 
 
 def _developer_application_update_rows(
@@ -2044,7 +2109,9 @@ def list_developer_applications(
         rows = _execute_rows(
             build_query(_DEVELOPER_APPLICATION_LEGACY_SELECT), attempts=1
         )
-    applications = [_with_developer_resume_url(row) for row in rows]
+    applications = _dedupe_developer_applications(
+        [_with_developer_resume_url(row) for row in rows]
+    )
     return {
         "applications": applications,
         "total": len(applications),

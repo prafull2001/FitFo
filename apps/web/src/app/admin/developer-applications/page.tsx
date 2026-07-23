@@ -51,6 +51,12 @@ type DeveloperApplication = {
   video_filename: string | null;
   video_size_bytes: number | null;
   video_uploaded_at: string | null;
+  video_upload_status:
+    | "ready"
+    | "link"
+    | "pending"
+    | "failed"
+    | "not_submitted";
   resume_url: string | null;
   resume_filename: string;
   status: ApplicationStatus;
@@ -441,9 +447,11 @@ export default function DeveloperApplicationsPage() {
                     label={
                       selected.video_file_url || selected.video_url
                         ? "Watch video"
-                        : selected.video_filename
-                          ? "Upload pending"
-                          : "No video submitted"
+                        : selected.video_upload_status === "failed"
+                          ? "Upload failed"
+                          : selected.video_upload_status === "pending"
+                            ? "Upload pending"
+                            : "No video submitted"
                     }
                     primary
                   />
@@ -503,7 +511,18 @@ export default function DeveloperApplicationsPage() {
                     >
                         Open video <ExternalLink size={13} />
                     </a>
-                  ) : selected.video_filename ? (
+                  ) : selected.video_upload_status === "failed" ? (
+                    <a
+                      href={`mailto:${selected.email}?subject=${encodeURIComponent(
+                        "FitFo application video",
+                      )}&body=${encodeURIComponent(
+                        `Hi ${selected.full_name}, your application and resume are saved, but your video file did not reach us. Please reply with a public YouTube, Loom, Google Drive, or Dropbox link if you would like us to review it.`,
+                      )}`}
+                      className="text-sm font-semibold text-red-300 hover:underline"
+                    >
+                      Request a link
+                    </a>
+                  ) : selected.video_upload_status === "pending" ? (
                     <span className="text-sm font-semibold text-amber-300">
                       Upload pending
                     </span>

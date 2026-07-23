@@ -249,27 +249,28 @@ def test_saved_duplicate_does_not_fail_for_a_different_optional_video() -> None:
     assert response.json()["video_upload_skipped"] is True
 
 
-def test_one_gb_video_metadata_is_allowed_for_resumable_upload() -> None:
+def test_fifty_mb_video_metadata_is_allowed_for_resumable_upload() -> None:
     filename, content_type, size = feedback._validate_developer_video_metadata(
         "intro.mov",
         "video/quicktime",
-        1024 * 1024 * 1024,
+        50 * 1024 * 1024,
     )
     assert filename == "intro.mov"
     assert content_type == "video/quicktime"
-    assert size == 1024 * 1024 * 1024
+    assert size == 50 * 1024 * 1024
 
 
-def test_video_over_one_gb_is_rejected() -> None:
+def test_video_over_current_storage_limit_is_rejected() -> None:
     with pytest.raises(HTTPException) as exception:
         feedback._validate_developer_video_metadata(
             "intro.mp4",
             "video/mp4",
-            1024 * 1024 * 1024 + 1,
+            50 * 1024 * 1024 + 1,
         )
 
     assert exception.value.status_code == 422
-    assert exception.value.detail == "Video exceeds the 1 GB upload limit."
+    assert "50 MB upload limit" in exception.value.detail
+    assert "public video link" in exception.value.detail
 
 
 def test_video_tus_endpoint_uses_signed_upload_route() -> None:
@@ -309,7 +310,7 @@ def test_submit_with_video_file_returns_direct_resumable_upload_ticket() -> None
                 "video_url": "",
                 "video_filename": "intro.mov",
                 "video_content_type": "video/quicktime",
-                "video_size_bytes": str(800 * 1024 * 1024),
+                "video_size_bytes": str(40 * 1024 * 1024),
                 "agree_review": "true",
             },
             files={"resume": ("resume.pdf", b"%PDF-1.7\nresume", "application/pdf")},
@@ -320,7 +321,7 @@ def test_submit_with_video_file_returns_direct_resumable_upload_ticket() -> None
     assert payload["video_upload"]["token"] == "signed-video-token"
     assert payload["video_upload"]["bucket"] == "developer-application-videos"
     assert payload["video_upload"]["path"].endswith("/intro.mov")
-    assert supabase.table_client.payload["video_size_bytes"] == 800 * 1024 * 1024
+    assert supabase.table_client.payload["video_size_bytes"] == 40 * 1024 * 1024
 
 
 def test_ai_review_is_normalized_and_does_not_receive_age_or_school() -> None:

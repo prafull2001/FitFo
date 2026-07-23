@@ -607,10 +607,11 @@ _DEVELOPER_APPLICATION_VIDEO_BUCKET = (
 ).strip()
 _DEVELOPER_RESUME_MAX_BYTES = 10 * 1024 * 1024
 _DEVELOPER_VIDEO_HARD_MAX_BYTES = 1024 * 1024 * 1024
+_DEVELOPER_VIDEO_DEFAULT_MAX_BYTES = 50 * 1024 * 1024
 _DEVELOPER_VIDEO_MAX_BYTES = min(
     int(
         os.environ.get("DEVELOPER_APPLICATION_VIDEO_MAX_BYTES")
-        or _DEVELOPER_VIDEO_HARD_MAX_BYTES
+        or _DEVELOPER_VIDEO_DEFAULT_MAX_BYTES
     ),
     _DEVELOPER_VIDEO_HARD_MAX_BYTES,
 )
@@ -787,7 +788,10 @@ def _validate_developer_video_metadata(
     if clean_size > _DEVELOPER_VIDEO_MAX_BYTES:
         raise HTTPException(
             status_code=422,
-            detail="Video exceeds the 1 GB upload limit.",
+            detail=(
+                "Video exceeds the current 50 MB upload limit. "
+                "Paste a public video link instead."
+            ),
         )
     return clean_filename, clean_type or inferred_type, clean_size
 

@@ -35,7 +35,14 @@ const DEADLINE = new Date(
     "2026-07-24T23:59:00-04:00",
 );
 const MAX_RESUME_BYTES = 10 * 1024 * 1024;
-const MAX_VIDEO_BYTES = 1024 * 1024 * 1024;
+const CONFIGURED_MAX_VIDEO_BYTES = Number(
+  process.env.NEXT_PUBLIC_DEVELOPER_APPLICATION_VIDEO_MAX_BYTES ||
+    50 * 1024 * 1024,
+);
+const MAX_VIDEO_BYTES =
+  Number.isFinite(CONFIGURED_MAX_VIDEO_BYTES) && CONFIGURED_MAX_VIDEO_BYTES > 0
+    ? Math.min(CONFIGURED_MAX_VIDEO_BYTES, 1024 * 1024 * 1024)
+    : 50 * 1024 * 1024;
 const VIDEO_CONTENT_TYPES: Record<string, string> = {
   mp4: "video/mp4",
   mov: "video/quicktime",
@@ -221,7 +228,9 @@ export function DeveloperApplicationForm() {
     }
     if (file.size > MAX_VIDEO_BYTES) {
       setVideoFile(null);
-      setError("The video exceeds the 1 GB upload limit.");
+      setError(
+        "This video is over the current 50 MB upload limit. Upload it to YouTube, Loom, Google Drive, or Dropbox and paste a public link below.",
+      );
       return;
     }
     setVideoFile(file);
@@ -656,7 +665,7 @@ export function DeveloperApplicationForm() {
                                   ? "upload ready to retry"
                                   : "click to replace"
                               }`
-                            : "Large files supported · resumable upload up to 1 GB"}
+                            : "Up to 50 MB · use a public link for larger videos"}
                         </span>
                       </span>
                     </button>

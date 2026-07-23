@@ -624,3 +624,42 @@ def test_apply_filters_helpers() -> None:
         has_onboarding=True,
     )
     assert [user["profile"]["id"] for user in filtered] == ["1"]
+
+
+def test_developer_application_retries_merge_into_viewable_record() -> None:
+    applications = [
+        {
+            "id": "newer-link",
+            "full_name": "Applicant",
+            "school": "University",
+            "phone": "+1 555 555 0100",
+            "video_url": "https://youtu.be/example",
+            "video_file_url": None,
+            "video_upload_status": "link",
+            "github_url": None,
+            "portfolio_url": None,
+            "linkedin_url": None,
+            "instagram_url": None,
+        },
+        {
+            "id": "older-failed-file",
+            "full_name": "Applicant",
+            "school": "University",
+            "phone": "15555550100",
+            "video_url": None,
+            "video_file_url": None,
+            "video_filename": "intro.mp4",
+            "video_upload_status": "failed",
+            "github_url": "https://github.com/applicant",
+            "portfolio_url": None,
+            "linkedin_url": None,
+            "instagram_url": None,
+        },
+    ]
+
+    deduped = admin_users._dedupe_developer_applications(applications)
+
+    assert len(deduped) == 1
+    assert deduped[0]["id"] == "newer-link"
+    assert deduped[0]["video_upload_status"] == "link"
+    assert deduped[0]["github_url"] == "https://github.com/applicant"
