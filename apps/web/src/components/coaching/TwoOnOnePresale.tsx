@@ -1233,10 +1233,6 @@ function PresaleModal({
           ) : (
             <form onSubmit={onContactSubmit} className="text-left">
               <div className="flex flex-wrap items-center gap-2.5">
-                <div className="inline-flex items-center gap-2 rounded-full border border-[#ff6a2c]/40 bg-[#ff5a14]/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">
-                  {tierCfg.name} · {tierCfg.price}
-                  {tierCfg.cadence}
-                </div>
                 <button
                   type="button"
                   onClick={() => setStep("plan")}
@@ -1244,6 +1240,10 @@ function PresaleModal({
                 >
                   ← Change plan
                 </button>
+                <div className="inline-flex items-center gap-2 rounded-full border border-[#ff6a2c]/40 bg-[#ff5a14]/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">
+                  {tierCfg.name} · {tierCfg.price}
+                  {tierCfg.cadence}
+                </div>
               </div>
               <h2
                 className="mt-3 pr-8 text-[clamp(22px,5vw,26px)] font-bold leading-tight tracking-[-0.02em] text-[#f5f5f4]"
