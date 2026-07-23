@@ -288,6 +288,7 @@ class TelnyxAuthEndpointTests(unittest.TestCase):
                     country_code="US",
                     intent="signup",
                     full_name="Test User",
+                    sms_marketing_consent=True,
                 ),
                 _request(),
             )
@@ -525,6 +526,7 @@ class TelnyxAuthEndpointTests(unittest.TestCase):
                 phone="+15551230001",
                 intent="signup",
                 full_name="Test",
+                sms_marketing_consent=True,
             )
             auth_router.send_otp(body, _request())
             auth_router.send_otp(body, _request())

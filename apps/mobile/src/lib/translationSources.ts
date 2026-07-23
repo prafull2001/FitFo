@@ -1044,6 +1044,8 @@ export const APP_TRANSLATION_SOURCES = [
   "Sex",
   "Share to Instagram",
   "Share workout to Instagram Stories",
+  "I agree to receive SMS authentication codes, account notifications, and promotional updates from FitFo. Message and data rates may apply. Reply STOP to opt out.",
+  "Check the SMS consent box before we can text you a code.",
   "She / her",
   "Should I add or drop weight on this set? Be direct.",
   "Shoulder Day",

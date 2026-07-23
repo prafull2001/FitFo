@@ -1095,12 +1095,14 @@ export async function linkPhoneSend(
   accessToken: string,
   phone: string,
   countryCode?: string,
+  smsMarketingConsent = true,
 ): Promise<LinkPhoneSendResponse> {
   return request<LinkPhoneSendResponse>("/auth/link/phone/send", {
     method: "POST",
     accessToken,
     body: JSON.stringify({
       phone,
+      sms_marketing_consent: smsMarketingConsent,
       ...(countryCode ? { country_code: countryCode } : {}),
     }),
   });
@@ -1111,6 +1113,7 @@ export async function linkPhoneVerify(
   phone: string,
   code: string,
   countryCode?: string,
+  smsMarketingConsent = true,
 ): Promise<LinkMethodResponse> {
   return request<LinkMethodResponse>("/auth/link/phone/verify", {
     method: "POST",
@@ -1118,6 +1121,7 @@ export async function linkPhoneVerify(
     body: JSON.stringify({
       phone,
       code,
+      sms_marketing_consent: smsMarketingConsent,
       ...(countryCode ? { country_code: countryCode } : {}),
     }),
   });

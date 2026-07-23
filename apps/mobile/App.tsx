@@ -8368,11 +8368,13 @@ export default function App() {
       phone,
       fullName,
       countryCode,
+      smsMarketingConsent,
     }: {
       intent: OtpIntent;
       phone: string;
       fullName: string | null;
       countryCode?: string | null;
+      smsMarketingConsent?: boolean;
     }) => {
       const body: SendOtpRequest = {
         phone,
@@ -8381,6 +8383,7 @@ export default function App() {
       };
       if (intent === "signup") {
         body.full_name = (fullName ?? "").trim();
+        body.sms_marketing_consent = smsMarketingConsent === true;
       }
       const response = await sendOtp(body);
 
@@ -8390,6 +8393,9 @@ export default function App() {
         countryCode: countryCode ?? null,
         fullName: intent === "signup" ? (fullName ?? "").trim() || null : null,
         sentAt: Date.now(),
+        ...(intent === "signup"
+          ? { smsMarketingConsent: smsMarketingConsent === true }
+          : {}),
       });
       setAuthMode("otp");
       setAuthNotice(response.message);
@@ -8834,6 +8840,7 @@ export default function App() {
           phone: response.normalized_phone,
           fullName,
           countryCode: country_code,
+          smsMarketingConsent: phone.sms_marketing_consent === true,
         });
         posthog.capture("sign_up_initiated");
       } catch (error) {
@@ -8883,6 +8890,12 @@ export default function App() {
                 : {}),
               ...(pendingOtpChallenge.fullName
                 ? { full_name: pendingOtpChallenge.fullName }
+                : {}),
+              ...(pendingOtpChallenge.intent === "signup"
+                ? {
+                    sms_marketing_consent:
+                      pendingOtpChallenge.smsMarketingConsent === true,
+                  }
                 : {}),
             });
 
@@ -8976,6 +8989,7 @@ export default function App() {
           phone: pendingOtpChallenge.phone,
           fullName: pendingOtpChallenge.fullName,
           countryCode: pendingOtpChallenge.countryCode,
+          smsMarketingConsent: pendingOtpChallenge.smsMarketingConsent,
         });
       }
     } catch (error) {

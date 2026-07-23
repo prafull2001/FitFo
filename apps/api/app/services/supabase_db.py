@@ -357,6 +357,7 @@ PROFILE_SELECT_FIELDS = (
     "creator_pass_redeemed_at, creator_code_trial_code, "
     "creator_code_trial_expires_at, referral_code, pro_bonus_expires_at, "
     "pro_bonus_source, password_set_at, show_on_live_leaderboard, "
+    "sms_opt_in_at, sms_opt_in_source, "
     "created_at, updated_at"
 )
 PROFILE_ONBOARDING_SELECT_FIELDS = (

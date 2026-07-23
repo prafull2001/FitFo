@@ -77,6 +77,7 @@ from app.services import (
     jwt_auth,
     otp_provider,
     otp_rate_limit,
+    sms_consent,
     supabase_db,
     telnyx_verify,
     twilio_verify,
@@ -553,6 +554,10 @@ def send_otp(body: SendOtpRequest, request: Request) -> SendOtpResponse:
                 )
         else:
             _clean_signup_name(body.full_name)
+            sms_consent.require_sms_marketing_consent(
+                consent=body.sms_marketing_consent,
+                action="send_otp_signup",
+            )
             if existing is not None:
                 raise HTTPException(
                     status_code=400,
@@ -662,6 +667,10 @@ def verify_otp(body: VerifyOtpRequest, request: Request) -> VerifyOtpResponse:
                 profile = existing
                 message = "Welcome back."
         else:
+            sms_consent.require_sms_marketing_consent(
+                consent=body.sms_marketing_consent,
+                action="verify_otp_signup",
+            )
             if existing is not None:
                 if is_reviewer:
                     # Reviewer tried to sign up again — just log them in.
@@ -677,6 +686,12 @@ def verify_otp(body: VerifyOtpRequest, request: Request) -> VerifyOtpResponse:
                     full_name=_clean_signup_name(body.full_name),
                     phone=normalized_phone,
                 )
+                sms_consent.record_profile_sms_opt_in(
+                    str(profile["id"]),
+                    phone=normalized_phone,
+                    source="signup",
+                )
+                profile = supabase_db.get_profile_by_id(str(profile["id"])) or profile
                 message = "Account created."
                 _maybe_send_signup_confirmation_email(profile)
 
@@ -1765,6 +1780,10 @@ def link_phone_send(
                 "phone",
                 "That phone number is already linked to another FitFo account.",
             )
+        sms_consent.require_sms_marketing_consent(
+            consent=body.sms_marketing_consent,
+            action="link_phone_send",
+        )
         otp_rate_limit.enforce_link_phone_send_rate_limit(
             profile_id=profile_id,
             normalized_phone=normalized_phone,
@@ -1827,6 +1846,10 @@ def link_phone_verify(
                 "phone",
                 "That phone number is already linked to another FitFo account.",
             )
+        sms_consent.require_sms_marketing_consent(
+            consent=body.sms_marketing_consent,
+            action="link_phone_verify",
+        )
 
         otp_rate_limit.enforce_verify_otp_rate_limit(
             normalized_phone=normalized_phone,
@@ -1846,6 +1869,12 @@ def link_phone_verify(
             if updated is None:
                 raise HTTPException(status_code=404, detail="Profile not found.")
             profile = updated
+            sms_consent.record_profile_sms_opt_in(
+                profile_id,
+                phone=normalized_phone,
+                source="link_phone",
+            )
+            profile = supabase_db.get_profile_by_id(profile_id) or profile
             message = "Phone number linked."
         return LinkMethodResponse(
             ok=True, profile=embed_fitfo_pro_bypass(profile), message=message

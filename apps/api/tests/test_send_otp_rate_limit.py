@@ -71,6 +71,7 @@ class SendOtpRateLimitTests(unittest.TestCase):
             phone="+15551234567",
             intent="signup",
             full_name="Test User",
+            sms_marketing_consent=True,
         )
         with (
             self._mock_signup_lookup(),
@@ -104,6 +105,7 @@ class SendOtpRateLimitTests(unittest.TestCase):
             phone="+15559876543",
             intent="signup",
             full_name="Test User",
+            sms_marketing_consent=True,
         )
         with (
             patch(
