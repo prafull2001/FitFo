@@ -32,8 +32,12 @@ export const FREE_PROGRAM_PREVIEW_WEEKS = 1;
 /** How many exercises a free user can add to a single workout. Pro is unlimited. */
 export const FREE_WORKOUT_EXERCISES = 15;
 
-/** How many workouts a free user can keep in the saved library. Pro is unlimited. */
-export const FREE_SAVED_WORKOUTS = 5;
+/**
+ * How many workouts a free user can keep in the saved library. Saving is a
+ * Fitfo Pro feature — free users get `0`, so any save attempt triggers the
+ * upgrade prompt. Pro is unlimited.
+ */
+export const FREE_SAVED_WORKOUTS = 0;
 
 /** How many friends a free user can have. Pro is unlimited. */
 export const FREE_FRIENDS = 20;

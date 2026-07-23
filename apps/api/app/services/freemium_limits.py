@@ -6,7 +6,9 @@ from fastapi import HTTPException, status
 
 from app.services import fitfo_pro_access, supabase_db
 
-FREE_SAVED_WORKOUTS = 5
+# Saving workouts to the library is a Fitfo Pro feature: free users get 0, so
+# any new save is blocked with HTTP 402. Pro users bypass the cap entirely.
+FREE_SAVED_WORKOUTS = 0
 FREE_FRIENDS = 20
 FREE_FRIEND_CHALLENGES_SENT = 3
 # Social challenges: free users can create (host) 3 and join 5, lifetime. All
@@ -37,7 +39,7 @@ def assert_can_save_new_workout(profile_id: str, *, workout_id: str | None) -> N
     if count >= FREE_SAVED_WORKOUTS:
         raise HTTPException(
             status_code=status.HTTP_402_PAYMENT_REQUIRED,
-            detail=f"Free tier allows up to {FREE_SAVED_WORKOUTS} saved workouts.",
+            detail="Saving workouts is a Fitfo Pro feature.",
         )
 
 
