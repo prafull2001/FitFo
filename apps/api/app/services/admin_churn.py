@@ -15,7 +15,12 @@ import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
-from app.services.cancellation_feedback import dedupe_cancellation_rows
+from app.services.cancellation_feedback import (
+    REASON_LABELS,
+    dedupe_cancellation_rows,
+    normalize_reason_code,
+    reason_label,
+)
 from app.services.supabase_db import get_supabase
 
 logger = logging.getLogger(__name__)
@@ -58,6 +63,16 @@ def _days_between(start: Optional[datetime], end: Optional[datetime]) -> Optiona
 
 def _iso(value: Optional[datetime]) -> Optional[str]:
     return value.isoformat() if value else None
+
+
+def _week_start(value: Optional[datetime]) -> Optional[datetime]:
+    """Monday 00:00 UTC of the week containing ``value`` — the trend bucket key."""
+    if value is None:
+        return None
+    dt = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    dt = dt.astimezone(timezone.utc)
+    monday = dt - timedelta(days=dt.weekday())
+    return monday.replace(hour=0, minute=0, second=0, microsecond=0)
 
 
 def _display_name(profile: dict[str, Any], *, fallback: str = "Unknown") -> str:
@@ -498,6 +513,17 @@ def list_churn_board(
 
     enriched: list[dict[str, Any]] = []
     reason_counts: dict[str, int] = {}
+    # Normalized rollup: reason_code -> per-product counts.
+    reason_breakdown: dict[str, dict[str, int]] = {}
+    # Weekly trend: monday-iso -> per-product churn counts.
+    trend_buckets: dict[str, dict[str, Any]] = {}
+
+    def _product_bucket(product: str) -> str:
+        if product == "pro":
+            return "pro"
+        if product == "coaching":
+            return "coaching"
+        return "feedback"
 
     for item in raw_items:
         uid = item.get("user_id")
@@ -552,6 +578,24 @@ def list_churn_board(
         reason_key = (reason or "Not given").strip() or "Not given"
         reason_counts[reason_key] = reason_counts.get(reason_key, 0) + 1
 
+        bucket = _product_bucket(item["product"])
+        code = normalize_reason_code(reason)
+        code_counts = reason_breakdown.setdefault(
+            code, {"total": 0, "pro": 0, "coaching": 0, "feedback": 0}
+        )
+        code_counts["total"] += 1
+        code_counts[bucket] += 1
+
+        week = _week_start(item.get("churned_at"))
+        if week is not None:
+            wk_key = week.date().isoformat()
+            wk = trend_buckets.setdefault(
+                wk_key,
+                {"period": wk_key, "pro": 0, "coaching": 0, "feedback": 0, "total": 0},
+            )
+            wk[bucket] += 1
+            wk["total"] += 1
+
         enriched.append(
             {
                 "id": item["source_id"],
@@ -559,6 +603,8 @@ def list_churn_board(
                 "churn_stage": item["churn_stage"],
                 "churned_at": _iso(item.get("churned_at")),
                 "reason": reason,
+                "reason_code": code,
+                "reason_label": reason_label(code),
                 "reason_source": reason_source,
                 "canceled_by": item.get("canceled_by"),
                 "user_id": uid,
@@ -610,6 +656,33 @@ def list_churn_board(
         key=lambda r: (-r["count"], r["reason"]),
     )
 
+    # Normalized breakdown: canonical code + label, sorted by frequency,
+    # "not_given" always sinks to the bottom so real reasons lead.
+    reason_order = list(REASON_LABELS.keys())
+    reason_summary = sorted(
+        [
+            {
+                "code": code,
+                "label": reason_label(code),
+                "count": counts["total"],
+                "pro": counts["pro"],
+                "coaching": counts["coaching"],
+                "feedback": counts["feedback"],
+            }
+            for code, counts in reason_breakdown.items()
+        ],
+        key=lambda r: (
+            r["code"] == "not_given",
+            -r["count"],
+            reason_order.index(r["code"]) if r["code"] in reason_order else 999,
+        ),
+    )
+
+    with_reason = sum(1 for i in enriched if i.get("reason"))
+    coverage_pct = round(with_reason / total * 100) if total else 0
+
+    trend = sorted(trend_buckets.values(), key=lambda b: b["period"])
+
     return {
         "summary": {
             "days": days,
@@ -617,8 +690,11 @@ def list_churn_board(
             "coaching_churned": coaching_churned,
             "pending_cancel": pending,
             "feedback_submissions": feedback_count,
-            "with_reason": sum(1 for i in enriched if i.get("reason")),
+            "with_reason": with_reason,
+            "reason_coverage_pct": coverage_pct,
             "reason_tally": reason_tally[:20],
+            "reason_breakdown": reason_summary,
+            "trend": trend,
         },
         "items": page,
         "total": total,

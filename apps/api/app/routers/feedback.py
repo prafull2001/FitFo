@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 from app.services.cancellation_feedback import (
     find_recent_duplicate,
     merge_submission_payload,
+    normalize_reason_code,
 )
 from app.services.supabase_db import get_supabase, upload_bytes_to_storage
 
@@ -33,13 +34,23 @@ router = APIRouter(prefix="/feedback", tags=["feedback"])
 
 
 class CancellationFeedbackRequest(BaseModel):
-    name: str = Field(..., min_length=1, max_length=200)
+    # `name` is optional so in-app surfaces (which identify by user_id/email)
+    # can submit without collecting a full name like the public web forms do.
+    name: Optional[str] = Field(None, max_length=200)
     phone: Optional[str] = Field(None, max_length=60)
     email: Optional[str] = Field(None, max_length=320)
     wants_cancellation: bool = Field(True)
     cancel_reason: Optional[str] = Field(None, max_length=200)
     # Free-form Q1-Q10 responses keyed by question id.
     answers: dict[str, Any] = Field(default_factory=dict)
+    # In-app cancel context (all optional; web forms omit these).
+    user_id: Optional[str] = Field(None, max_length=64)
+    product: Optional[str] = Field(None, max_length=40)
+    source: Optional[str] = Field(None, max_length=60)
+    platform: Optional[str] = Field(None, max_length=20)
+    app_version: Optional[str] = Field(None, max_length=40)
+    # Caller-supplied canonical reason code; server re-derives if absent/unknown.
+    reason_code: Optional[str] = Field(None, max_length=40)
 
 
 @router.post("/cancellation")
@@ -47,14 +58,28 @@ async def submit_cancellation_feedback(
     body: CancellationFeedbackRequest, request: Request
 ) -> dict[str, Any]:
     """Store one cancellation + pricing-interview submission."""
+    email = (body.email or "").strip().lower() or None
+    # Every row needs a display name (column is NOT NULL); fall back to the
+    # best identifier we have for in-app submissions.
+    name = (body.name or "").strip() or email or "FitFo user"
+    cancel_reason = (body.cancel_reason or "").strip() or None
+    reason_code = (body.reason_code or "").strip() or None
+    if not reason_code or reason_code == "other":
+        reason_code = normalize_reason_code(cancel_reason)
     payload = {
-        "name": body.name.strip(),
+        "name": name,
         "phone": (body.phone or "").strip() or None,
-        "email": (body.email or "").strip().lower() or None,
+        "email": email,
         "wants_cancellation": body.wants_cancellation,
-        "cancel_reason": (body.cancel_reason or "").strip() or None,
+        "cancel_reason": cancel_reason,
+        "reason_code": reason_code,
         "answers": body.answers or {},
         "user_agent": (request.headers.get("user-agent") or "")[:500] or None,
+        "user_id": (body.user_id or "").strip() or None,
+        "product": (body.product or "").strip().lower() or None,
+        "source": (body.source or "").strip() or None,
+        "platform": (body.platform or "").strip().lower() or None,
+        "app_version": (body.app_version or "").strip() or None,
     }
     try:
         supa = get_supabase()

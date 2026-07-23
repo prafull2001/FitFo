@@ -167,6 +167,7 @@ import {
   isCommunityOnlyHubEntitlement,
   isNonPlanHubEntitlement,
   isOutreachOnlyHubEntitlement,
+  resolveCoachingTier,
   resolveHubEntitlements,
   resolveOutreachCoaches,
   shouldOpenDmInCommunityInbox,
@@ -271,7 +272,11 @@ import type { CoachingChatKind } from "./src/lib/api";
 import type { VoiceWorkoutDraft } from "./src/lib/voiceWorkout";
 import * as Application from "expo-application";
 
-import { submitCancelFeedback, type CancelReasonId } from "./src/lib/cancelFeedback";
+import {
+  submitCancelFeedback,
+  submitCancelFeedbackToApi,
+  type CancelReasonId,
+} from "./src/lib/cancelFeedback";
 import {
   shouldAskWorkoutDiscardFeedback,
   type WorkoutDiscardFeedbackContext,
@@ -516,6 +521,7 @@ import {
 import { mergeProfilePreservingIdentity } from "./src/lib/profileMerge";
 import { ReferralScreen } from "./src/screens/ReferralScreen";
 import { CoachingTabScreen } from "./src/screens/CoachingTabScreen";
+import { LowTierCoachingScreen } from "./src/screens/LowTierCoachingScreen";
 import { PublicLiveBanner } from "./src/components/coachhub/PublicLiveBanner";
 import { PublicLivesScreen } from "./src/components/coachhub/PublicLivesScreen";
 import { loadAgoraNative } from "./src/lib/agoraNative";
@@ -5640,7 +5646,7 @@ export default function App() {
         has_free_text: freeText.length > 0,
       });
 
-      const sent = await submitCancelFeedback({
+      const feedbackOptions = {
         reason,
         freeText,
         user: {
@@ -5649,11 +5655,18 @@ export default function App() {
           username: currentUser?.username ?? null,
         },
         appVersion: Application.nativeApplicationVersion ?? null,
-      });
+      };
 
-      if (!sent) {
+      // Dual-write: Postgres (admin churn board) + the legacy Google Sheet.
+      // Both are best-effort so a slow/failed write never blocks the cancel.
+      const [storedInApi, sentToSheet] = await Promise.all([
+        submitCancelFeedbackToApi(feedbackOptions),
+        submitCancelFeedback(feedbackOptions),
+      ]);
+
+      if (!storedInApi && !sentToSheet) {
         console.warn(
-          "[Fitfo] cancel feedback webhook did not confirm delivery",
+          "[Fitfo] cancel feedback was not confirmed by the API or the sheet",
         );
       }
 
@@ -10524,6 +10537,51 @@ export default function App() {
                   }
                 : null),
           };
+
+      // low_tier packages get the lighter self-serve (demo) shell; everything
+      // else — including legacy/missing offer tiers — stays on the full flow.
+      const coachingTier = resolveCoachingTier(coachingHubPayload);
+      if (coachingTier === "low_tier") {
+        return (
+          <LowTierCoachingScreen
+            section={coachingSection}
+            onSectionChange={setCoachingSection}
+            me={coachingTabMe}
+            accessToken={accessToken ?? ""}
+            coachingLoading={coachingLoading}
+            onRefresh={refreshCoachingMe}
+            onCompleteWorkout={handleCompleteCoachingWorkout}
+            onViewWorkoutLogs={setViewingWorkoutLogsSessionId}
+            onStartCoachingWorkout={handleStartCoachingWorkout}
+            onPreviewCoachingWorkout={handlePreviewCoachingWorkout}
+            onScheduleCoachingProgramWeek={handleScheduleCoachingProgramWeek}
+            weekScheduleAssignments={coachingWeekScheduleAssignments}
+            onSubmitIntake={handleSubmitCoachingIntake}
+            onIntakeUiFinished={handleCoachingIntakeUiFinished}
+            onOpenCoachProfile={(coach) => setSelectedCreator(coach)}
+            onCoachingImmersiveChange={setCoachingHubImmersive}
+            themeMode={themeMode}
+            userId={currentUser.id}
+            userEmail={currentUser.email ?? null}
+            onProfileEmailSaved={handleProfileEmailSaved}
+            userDisplayName={currentUser.full_name ?? null}
+            onboarding={currentUser.onboarding ?? null}
+            pendingCoachingChat={pendingCoachingChat}
+            onPendingCoachingChatHandled={() => setPendingCoachingChat(null)}
+            pendingOpenLive={pendingOpenLive}
+            onPendingOpenLiveHandled={() => setPendingOpenLive(false)}
+            onOpenPublicLives={openPublicLives}
+            onSaveUsername={handleUpdateUsername}
+            username={currentUser.username ?? null}
+            usernameChangedAt={usernameChangedAt}
+            hub={coachingHubPayload}
+            hubLoading={coachingHubLoading}
+            onRefetchHub={refetchCoachingHub}
+            tabActive={tab === "coaching" && !isPagerSidePage}
+            onBackToWorkouts={() => handleSelectMainTab("saved")}
+          />
+        );
+      }
 
       return (
         <CoachingTabScreen

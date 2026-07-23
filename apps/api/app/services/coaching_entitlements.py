@@ -39,7 +39,7 @@ def _offer_public(offer_id: Optional[str]) -> Optional[Dict[str, Any]]:
     res = (
         get_coaching_supabase()
         .table("coaching_offers")
-        .select("id, name")
+        .select("id, name, tier")
         .eq("id", offer_id)
         .limit(1)
         .execute()

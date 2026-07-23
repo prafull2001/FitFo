@@ -59,8 +59,10 @@ import {
 import {
   canLaunchSms,
   launchSmsHref,
+  leadDisplayName,
   leadHasCardOnFile,
   leadPaymentOnHold,
+  realLeadPhone,
 } from "@/lib/coaching2on1Launch";
 import { CoachOnboarding } from "./CoachOnboarding";
 import { LaunchCalendarPanel } from "./LaunchCalendarPanel";
@@ -77,12 +79,12 @@ import { CheckInsPanel } from "./dashboard/CheckInsPanel";
 import { PlansPanel } from "./dashboard/PlansPanel";
 import { InboxPanel } from "./dashboard/InboxPanel";
 import { CallsPanel } from "./dashboard/CallsPanel";
-import { WebinarFollowupsPanel } from "./dashboard/WebinarFollowupsPanel";
 import { ClientDrawer } from "./dashboard/ClientDrawer";
 import { clientHealth } from "./dashboard/health";
 import { nextAction } from "./dashboard/clientCells";
 import type { AttentionItem } from "./dashboard/attention";
 import { buildNavSections } from "./dashboard/navConfig";
+import { ClientsSectionTabs } from "./dashboard/ClientsSectionTabs";
 import {
   readDashboardLocation,
   writeDashboardLocation,
@@ -120,7 +122,7 @@ function formatLeadSource(raw: string | null | undefined): string | null {
 
 function formatLeadPhone(raw: string | null | undefined): string | null {
   const v = (raw || "").trim();
-  if (!v) return null;
+  if (!v || v.toLowerCase().startsWith("no-phone:")) return null;
   const digits = v.replace(/\D/g, "");
   if (digits.length === 10) {
     return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`;
@@ -172,10 +174,6 @@ function mapClientMessageUnreadCleared<T extends CohortClient>(
   return clients.map((client) =>
     client.id === clientId ? clearClientMessageUnread(client) : client,
   );
-}
-
-function leadLabel(l: CohortLead): string {
-  return l.name?.trim() || l.phone?.trim() || "Unknown";
 }
 
 type AuthPhase = "checking" | "signed_in" | "signed_out" | "restore_failed";
@@ -1210,7 +1208,16 @@ export function CoachDashboard() {
               onGoCalls={() => navigateDashboard("calls")}
             />
           </div>
-        ) : view === "clients" ? (
+        ) : view === "clients" || view === "checkins" || view === "plans" ? (
+          <div>
+            <ClientsSectionTabs
+              view={view}
+              clientsAtRisk={clientsAtRisk}
+              missingDailyLogs={missingDailyLogs}
+              plansNeedingReview={plansNeedingReview}
+              onNavigate={navigateDashboard}
+            />
+            {view === "clients" ? (
           <div className="space-y-4">
             <ClientNurturePanel onSent={() => void load("refresh")} />
             <ClientOutreachPanel
@@ -1278,7 +1285,7 @@ export function CoachDashboard() {
             search={search}
             onSearchChange={setSearch}
           />
-        ) : view === "plans" ? (
+            ) : (
           <PlansPanel
             clients={rosterForPrograms}
             initialClientId={programClientId}
@@ -1321,6 +1328,8 @@ export function CoachDashboard() {
               void load("refresh");
             }}
           />
+            )}
+          </div>
         ) : view === "inbox" ? (
           <InboxPanel
             clients={rosterForPrograms}
@@ -1351,22 +1360,15 @@ export function CoachDashboard() {
           />
         ) : view === "calls" ? (
           <CallsPanel coachId={overview.coach.id} />
-        ) : view === "webinars" ? (
-          <WebinarFollowupsPanel
-            coachName={
-              (overview.coach.name as string) ||
-              (overview.coach.brand_name as string) ||
-              ""
-            }
-            coachHandle={(overview.coach.handle as string) || ""}
-          />
         ) : view === "brain" ? (
           <BrainPanel enabled={creatorBrainEnabled} />
-        ) : view === "growth" ? (
+        ) : view === "growth" || view === "webinars" ? (
           <GrowthPanel
+            key={view === "webinars" ? "growth-outreach" : "growth"}
             overview={overview}
             onOpenLead={(lead) => setSelectedLead(lead)}
             onRefresh={() => load("refresh")}
+            initialTab={view === "webinars" ? "outreach" : "leads"}
           />
         ) : view === "payouts" ? (
           <CoachPayoutsPanel />
@@ -1588,7 +1590,7 @@ function LeadProfileScreen({
   onDeleted?: (leadId: string) => void;
   onRefreshLead?: () => void | Promise<void>;
 }) {
-  const name = leadLabel(lead);
+  const name = leadDisplayName(lead);
   const pipeline = (lead.pipeline_status || "").trim();
   const pipelineMeta = pipeline ? LAUNCH_PIPELINE_META[pipeline] : null;
   const kindLabel =
@@ -1600,7 +1602,8 @@ function LeadProfileScreen({
           ? "Webinar signup"
           : "Presale waitlist";
   const canDelete = lead.kind !== "2on1_presale" && lead.kind !== "pipeline";
-  const phone = lead.phone?.trim();
+  // Never surface the `no-phone:<email>` placeholder as a real number.
+  const phone = realLeadPhone(lead);
   const email = lead.email?.trim();
   const sourceLabel = formatLeadSource(lead.source);
   const signedUp = formatWhen(lead.created_at);
@@ -1922,7 +1925,7 @@ function LeadProfileScreen({
             <LeadContactRow
               icon={Phone}
               label="Phone"
-              value={formatLeadPhone(lead.phone)}
+              value={formatLeadPhone(phone)}
               copyValue={phone}
               copyable
             />

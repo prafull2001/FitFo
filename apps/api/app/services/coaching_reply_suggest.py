@@ -239,6 +239,7 @@ Rules:
 - NEVER invent app features, links, or offers.
 - Do not mention AI.
 - When client_context has injuries or pain, acknowledge carefully without diagnosing; offer modifications, don't push through pain.
+- No emojis. Do not use em dashes; use periods or commas instead.
 
 Return JSON only: {"message": string, "focus": string[]}  // focus = up to 2 short labels.
 """
@@ -257,6 +258,7 @@ Rules:
 - No medical advice/diagnosis. If pain/injuries exist, suggest working around them.
 - NEVER invent app features, links, prices, or offers.
 - Do not mention AI.
+- No emojis. Do not use em dashes; use periods or commas instead.
 
 Return JSON only:
 {"options": [{"label": string, "body": string}]}
@@ -326,15 +328,15 @@ def _fallback_outreach_message(
     if reason == "no_check_in":
         return f"Yo {name}, haven't seen your check-in yet. You good? Let's get you back on track."
     if reason == "might_churn":
-        return f"Yo {name}, haven't heard from you in a bit — want to make sure you're alright. You good? Let's get you back on track."
+        return f"Yo {name}, haven't heard from you in a bit and want to make sure you're alright. You good? Let's get you back on track."
     if reason == "onboarding":
         return (
-            f"Yo {name}, just making sure you're set — finish intake when you can and reply with "
+            f"Yo {name}, just making sure you're set. Finish intake when you can and reply with "
             "the days you can train this week."
         )
     if reason == "waiting_on_reply":
-        return f"Hey {name}, bumping this — whenever you're free, reply so I can lock your next steps."
-    return f"Yo {name}, just checking in — haven't seen much activity lately. You good? Let's get you back on track."
+        return f"Hey {name}, bumping this. Whenever you're free, reply so I can lock your next steps."
+    return f"Yo {name}, just checking in. Haven't seen much activity lately. You good? Let's get you back on track."
 
 
 def _fallback_nudge_options(
@@ -374,8 +376,8 @@ def _fallback_nudge_options(
             {
                 "label": "Work around pain",
                 "body": (
-                    f"Hey {name}, saw the notes on {injuries[:80]}. We can train around that — "
-                    "reply with what flares up most and I'll adjust this week."
+                    f"Hey {name}, saw the notes on {injuries[:80]}. We can train around that. "
+                    "Reply with what flares up most and I'll adjust this week."
                 ),
             }
         )
@@ -384,7 +386,7 @@ def _fallback_nudge_options(
             {
                 "label": "Goal push",
                 "body": (
-                    f"Yo {name}, locked on {goal} — let's get one solid session in this week so we "
+                    f"Yo {name}, locked on {goal}. Let's get one solid session in this week so we "
                     "don't lose momentum. When can you train?"
                 ),
             }
@@ -394,7 +396,7 @@ def _fallback_nudge_options(
             {
                 "label": "Finish intake",
                 "body": (
-                    f"Hey {name}, fill out the intake when you can — once that's in I can build "
+                    f"Hey {name}, fill out the intake when you can. Once that's in I can build "
                     "your first week properly."
                 ),
             }
@@ -405,7 +407,7 @@ def _fallback_nudge_options(
                 "label": "Schedule check",
                 "body": (
                     f"Yo {name}, drop the days/times you can train this week and what gear you've "
-                    "got — I'll set the plan around that."
+                    "got. I'll set the plan around that."
                 ),
             }
         )

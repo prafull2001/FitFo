@@ -8,6 +8,110 @@ from typing import Any, Mapping, Optional
 
 _MERGE_WINDOW = timedelta(days=7)
 
+# --- Normalized churn-reason taxonomy -------------------------------------
+#
+# Cancel reasons arrive from four surfaces with four different vocabularies:
+#   - web /cancelation radio labels        ("Too expensive", "Found something else")
+#   - web /coaching/cancel interview (Q8)  ("Price", "Confusion", "Trust", "Not ready")
+#   - mobile Pro cancel enum ids/labels    ("too_expensive", "didnt_need_it", …)
+#   - RevenueCat / Apple store codes        ("PRICE_INCREASE", "UNSUBSCRIBE", …)
+#
+# To answer "why are people churning" we fold all of them into one small set
+# of canonical codes so tallies are comparable across products/sources.
+
+REASON_NOT_GIVEN = "not_given"
+
+# Ordered so the breakdown reads sensibly when counts tie.
+REASON_LABELS: dict[str, str] = {
+    "too_expensive": "Too expensive",
+    "not_needed": "Not using it / didn't need it",
+    "missing_features": "Missing features",
+    "bugs_or_issues": "Bugs or issues",
+    "didnt_understand": "Confusing / didn't understand",
+    "found_alternative": "Found an alternative",
+    "accidental": "Didn't mean to sign up",
+    "trust": "Trust concerns",
+    "not_ready": "Not ready yet",
+    "just_testing": "Just testing",
+    "billing_issue": "Billing problem",
+    "other": "Other / something else",
+    REASON_NOT_GIVEN: "No reason given",
+}
+
+# Exact-match lookup for known enum ids / option labels / store codes.
+# Keys are lower-cased + whitespace-trimmed.
+_REASON_EXACT: dict[str, str] = {
+    # mobile Pro enum ids (apps/mobile/src/lib/cancelFeedback.ts)
+    "too_expensive": "too_expensive",
+    "didnt_understand_app": "didnt_understand",
+    "bugs_or_issues": "bugs_or_issues",
+    "didnt_need_it": "not_needed",
+    "missing_features": "missing_features",
+    "just_testing": "just_testing",
+    "other": "other",
+    # web /cancelation radio labels
+    "not using it enough": "not_needed",
+    "didn't mean to sign up": "accidental",
+    "missing a feature i need": "missing_features",
+    "found something else": "found_alternative",
+    "something else": "other",
+    # web coaching interview Q8
+    "price": "too_expensive",
+    "confusion": "didnt_understand",
+    "trust": "trust",
+    "not ready": "not_ready",
+    # RevenueCat / Apple store cancel codes
+    "price_increase": "too_expensive",
+    "billing_error": "billing_issue",
+    "customer_support": "other",
+    "developer_initiated": "other",
+    "unsubscribe": "not_needed",
+    "subscription_paused": "not_ready",
+    "unknown": REASON_NOT_GIVEN,
+}
+
+# Substring fallback for free text. Checked in order; first hit wins.
+_REASON_KEYWORDS: list[tuple[tuple[str, ...], str]] = [
+    (("expens", "too much", "afford", "cost too", "pricey", "price"), "too_expensive"),
+    (("bug", "crash", "glitch", "broke", "not work", "doesn't work", "error"), "bugs_or_issues"),
+    (("confus", "understand", "how to", "figure out", "complicated"), "didnt_understand"),
+    (("missing", "feature", "wish it", "needs a", "no option"), "missing_features"),
+    (("accident", "didn't mean", "did not mean", "mistake", "by mistake"), "accidental"),
+    (("competitor", "another app", "found", "switch", "instead", "alternative"), "found_alternative"),
+    (("trust", "scam", "sketch", "legit"), "trust"),
+    (("test", "trying it", "just checking", "curious"), "just_testing"),
+    (("not ready", "later", "not the right time", "come back"), "not_ready"),
+    (("don't use", "dont use", "not using", "no time", "didn't need", "dont need", "don't need", "stopped"), "not_needed"),
+]
+
+
+def normalize_reason_code(raw: Any) -> str:
+    """Fold any raw cancel reason (enum id, option label, store code, or free
+    text) into a canonical reason code. Returns ``not_given`` for empties."""
+    text = str(raw or "").strip()
+    if not text:
+        return REASON_NOT_GIVEN
+    lowered = text.lower()
+
+    # Coaching modal stores "<Reason label>: <free text>" — the label is the
+    # authoritative signal, so try the segment before the first colon first.
+    head = lowered.split(":", 1)[0].strip()
+    for candidate in (lowered, head):
+        if candidate in _REASON_EXACT:
+            return _REASON_EXACT[candidate]
+
+    for needles, code in _REASON_KEYWORDS:
+        if any(needle in lowered for needle in needles):
+            return code
+
+    return "other"
+
+
+def reason_label(code: Optional[str]) -> str:
+    if not code:
+        return REASON_LABELS[REASON_NOT_GIVEN]
+    return REASON_LABELS.get(code, code)
+
 
 def normalize_phone(phone: str | None) -> str:
     return re.sub(r"\D", "", (phone or "").strip())
@@ -97,6 +201,14 @@ def merge_submission_payload(
     email = (incoming.get("email") or "").strip().lower() or (
         existing.get("email") or ""
     ).strip().lower() or None
+
+    def _prefer(key: str) -> Any:
+        return (
+            (str(incoming.get(key) or "").strip() or None)
+            or (str(existing.get(key) or "").strip() or None)
+        )
+
+    reason_code = _prefer("reason_code") or normalize_reason_code(cancel_reason)
     return {
         "name": name,
         "phone": phone,
@@ -105,8 +217,14 @@ def merge_submission_payload(
             incoming.get("wants_cancellation", existing.get("wants_cancellation", True))
         ),
         "cancel_reason": cancel_reason,
+        "reason_code": reason_code,
         "answers": merged_answers,
         "user_agent": (incoming.get("user_agent") or existing.get("user_agent") or None),
+        "user_id": _prefer("user_id"),
+        "product": _prefer("product"),
+        "source": _prefer("source"),
+        "platform": _prefer("platform"),
+        "app_version": _prefer("app_version"),
     }
 
 

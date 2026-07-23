@@ -9,12 +9,14 @@ import {
   LAUNCH_ROSTER_FILTER_LABELS,
   canLaunchSms,
   launchLeadPriority,
+  leadDisplayName,
   leadHasCardOnFile,
   leadOutreachCount,
   leadPaymentOnHold,
   matchesLaunchLeadSearch,
   matchesLaunchRosterFilter,
   openLaunchLeadSms,
+  realLeadPhone,
   type LaunchRosterFilter,
 } from "@/lib/coaching2on1Launch";
 
@@ -42,7 +44,7 @@ function clientLabel(c: { preferred_name?: string | null; name?: string | null }
 }
 
 function leadLabel(l: CohortLead): string {
-  return l.name?.trim() || l.phone?.trim() || "Unknown";
+  return leadDisplayName(l);
 }
 
 function clientInitials(name: string): string {
@@ -708,9 +710,9 @@ export function CoachOverviewPanel({
                             </div>
                             <div>
                               <span className="font-medium text-text-primary">{name}</span>
-                              {lead.phone ? (
+                              {realLeadPhone(lead) ? (
                                 <span className="mt-0.5 block text-xs text-text-muted">
-                                  {lead.phone}
+                                  {realLeadPhone(lead)}
                                 </span>
                               ) : null}
                             </div>
@@ -920,7 +922,7 @@ function LaunchLeadRow({
   const outreach = leadOutreachCount(lead);
   const inbound = Number(lead.inbound_count ?? 0);
   const preview = (lead.last_inbound_text || "").trim();
-  const canText = canLaunchSms(lead.phone);
+  const canText = canLaunchSms(realLeadPhone(lead));
   const [textBusy, setTextBusy] = useState(false);
 
   return (
@@ -939,8 +941,8 @@ function LaunchLeadRow({
           </div>
           <div className="min-w-0">
             <span className="font-medium text-text-primary">{name}</span>
-            {lead.phone ? (
-              <span className="mt-0.5 block text-xs text-text-muted">{lead.phone}</span>
+            {realLeadPhone(lead) ? (
+              <span className="mt-0.5 block text-xs text-text-muted">{realLeadPhone(lead)}</span>
             ) : null}
           </div>
         </div>
@@ -1015,7 +1017,7 @@ function LaunchLeadRow({
               e.stopPropagation();
               setTextBusy(true);
               void openLaunchLeadSms({
-                phone: lead.phone,
+                phone: realLeadPhone(lead),
                 name: lead.name,
                 leadId: lead.id,
                 hasCardOnFile: leadHasCardOnFile(lead),

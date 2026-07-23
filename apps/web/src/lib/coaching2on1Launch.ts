@@ -23,6 +23,28 @@ export interface LaunchLeadFields {
   email_notified_at?: string | null;
 }
 
+/**
+ * A real phone number, or null. Failed-payment recovery and the roster importer
+ * fill the NOT NULL `phone` column with a `no-phone:<email>` placeholder when
+ * only an email is known — that string must never surface as a name, contact,
+ * or tel/sms link.
+ */
+export function realLeadPhone(lead: LaunchLeadFields): string | null {
+  const phone = lead.phone?.trim();
+  if (!phone || phone.toLowerCase().startsWith("no-phone:")) return null;
+  return phone;
+}
+
+/** Best contact detail for a lead: a real phone, else the email. */
+export function leadContact(lead: LaunchLeadFields): string | null {
+  return realLeadPhone(lead) || lead.email?.trim() || null;
+}
+
+/** Display name for a lead: real name, else a contact detail, else "Unknown". */
+export function leadDisplayName(lead: LaunchLeadFields): string {
+  return lead.name?.trim() || leadContact(lead) || "Unknown";
+}
+
 export function leadHasCardOnFile(lead: LaunchLeadFields): boolean {
   return Boolean(lead.card_saved_at || lead.launch_paid_at);
 }

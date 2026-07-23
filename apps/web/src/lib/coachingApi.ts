@@ -700,12 +700,13 @@ export async function fetchCheckoutStatus(sessionId: string): Promise<{
   return request(`/checkout/status?session_id=${encodeURIComponent(sessionId)}`);
 }
 
-/** Start the $100/mo 2:1 coaching subscription — charged immediately. */
+/** Start a 2:1 coaching subscription for the chosen tier, charged immediately. */
 export async function start2on1PresaleCheckout(input: {
   name?: string;
   phone: string;
   email: string;
   source?: string;
+  tier?: "starter" | "coaching" | "bundle";
   audience_quiz?: PresaleAudienceQuizAnswers;
 }): Promise<{
   session_id: string;
@@ -2315,7 +2316,16 @@ export interface CoachOfferData {
   sample_workout_enabled?: boolean;
   cta_text?: string;
   publish_status?: string;
+  /**
+   * Which coaching experience redeeming this package unlocks:
+   * `high_tier` = the full 1:1 coaching flow (default), `low_tier` = the
+   * lighter self-serve community flow. Published to `coaching_offers.tier`.
+   */
+  tier?: CoachingTier;
 }
+
+/** Which coaching flow a package/entitlement maps to on mobile. */
+export type CoachingTier = "low_tier" | "high_tier";
 
 export interface FitCheckConfigData {
   enable_fit_check?: boolean;
@@ -4910,6 +4920,10 @@ export function inviteClientByEmail(input: {
   email: string;
   name?: string;
   clientType?: CoachingClientType;
+  /** Which coaching flow the code opens once redeemed. */
+  tier?: CoachingTier;
+  /** Explicit package to attach; wins over `tier`. */
+  offerId?: string;
 }): Promise<{
   client_id: string;
   email: string;
@@ -4930,6 +4944,8 @@ export function inviteClientByEmail(input: {
       email: input.email,
       name: input.name || undefined,
       client_type: input.clientType || undefined,
+      tier: input.tier || undefined,
+      offer_id: input.offerId || undefined,
     },
   });
 }
@@ -4955,6 +4971,10 @@ export function createClientAccessCode(input?: {
   clientType?: CoachingClientType;
   /** Where they came from — a community entry point marks them community. */
   origin?: string;
+  /** Which coaching flow the code opens once redeemed. */
+  tier?: CoachingTier;
+  /** Explicit package to attach; wins over `tier`. */
+  offerId?: string;
 }): Promise<ClientAccessCodeResult> {
   return request<ClientAccessCodeResult>("/clients/access-code", {
     auth: "coach",
@@ -4964,6 +4984,8 @@ export function createClientAccessCode(input?: {
       email: input?.email?.trim() || undefined,
       client_type: input?.clientType || undefined,
       origin: input?.origin?.trim() || undefined,
+      tier: input?.tier || undefined,
+      offer_id: input?.offerId?.trim() || undefined,
     },
   });
 }
@@ -4972,14 +4994,18 @@ export function createClientAccessCode(input?: {
  * email it (and save the address when the roster still has a placeholder). */
 export function issueClientAccessCode(
   clientId: string,
-  opts?: { email?: string },
+  opts?: { email?: string; tier?: CoachingTier; offerId?: string },
 ): Promise<ClientAccessCodeResult> {
   return request<ClientAccessCodeResult>(
     `/clients/${encodeURIComponent(clientId)}/access-code`,
     {
       auth: "coach",
       method: "POST",
-      body: { email: opts?.email?.trim() || undefined },
+      body: {
+        email: opts?.email?.trim() || undefined,
+        tier: opts?.tier || undefined,
+        offer_id: opts?.offerId?.trim() || undefined,
+      },
     },
   );
 }

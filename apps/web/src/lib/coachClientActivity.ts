@@ -18,8 +18,7 @@ export type InactiveClientSnapshot = {
 };
 
 export const INACTIVE_HEADLINE = "Clients slipping on workouts";
-export const INACTIVE_NOTE =
-  "Personal nudges drafted for you — review, edit, and send.";
+export const INACTIVE_NOTE = "Personal nudges drafted for you. Review, edit, and send.";
 
 const MS_DAY = 86400000;
 const NEW_CLIENT_GRACE_DAYS = 5;
@@ -184,13 +183,13 @@ export function buildReengagementMessage(
     case "might_churn":
       return `Yo ${name}, haven't heard from you in a bit and want to make sure you're alright. You good? Let's get you back on track.`;
     case "gone_quiet":
-      return `Yo ${name}, just checking in — haven't seen much activity lately. You good? Let's get you back on track.`;
+      return `Yo ${name}, just checking in. Haven't seen much activity lately. You good? Let's get you back on track.`;
     case "waiting_on_you":
-      return `Hey ${name}, saw your message — getting back to you now. How can I help this week?`;
+      return `Hey ${name}, saw your message and getting back to you now. How can I help this week?`;
     case "waiting_on_reply":
-      return `Hey ${name}, bumping this — whenever you're free, reply so I can lock your next steps.`;
+      return `Hey ${name}, bumping this. Whenever you're free, reply so I can lock your next steps.`;
     case "onboarding":
-      return `Yo ${name}, just making sure you're set — finish intake when you can and reply with the days you can train this week.`;
+      return `Yo ${name}, just making sure you're set. Finish intake when you can and reply with the days you can train this week.`;
     default:
       return `Yo ${name}, you good? Let's get you back on track.`;
   }
@@ -213,7 +212,7 @@ export function buildLocalNudgeOptions(
     },
     {
       label: "Schedule check",
-      body: `Yo ${name}, drop the days/times you can train this week and what gear you've got — I'll set the plan around that.`,
+      body: `Yo ${name}, drop the days/times you can train this week and what gear you've got. I'll set the plan around that.`,
     },
   ];
 }

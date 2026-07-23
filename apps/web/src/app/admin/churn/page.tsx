@@ -40,6 +40,8 @@ interface ChurnItem {
   churn_stage: "cancelled" | "expired" | "pending" | "feedback";
   churned_at: string | null;
   reason: string | null;
+  reason_code: string | null;
+  reason_label: string | null;
   reason_source: string | null;
   canceled_by: string | null;
   user_id: string | null;
@@ -54,6 +56,23 @@ interface ChurnItem {
   feedback: ChurnFeedback | null;
 }
 
+interface ReasonBreakdown {
+  code: string;
+  label: string;
+  count: number;
+  pro: number;
+  coaching: number;
+  feedback: number;
+}
+
+interface TrendBucket {
+  period: string;
+  pro: number;
+  coaching: number;
+  feedback: number;
+  total: number;
+}
+
 interface ChurnSummary {
   days: number;
   pro_churned: number;
@@ -61,7 +80,10 @@ interface ChurnSummary {
   pending_cancel: number;
   feedback_submissions: number;
   with_reason: number;
+  reason_coverage_pct: number;
   reason_tally: { reason: string; count: number }[];
+  reason_breakdown: ReasonBreakdown[];
+  trend: TrendBucket[];
 }
 
 function fmtDate(iso: string | null | undefined): string {
@@ -73,6 +95,18 @@ function fmtDate(iso: string | null | undefined): string {
 function fmtDays(n: number | null | undefined): string {
   if (n == null) return "—";
   return `${n}d`;
+}
+
+function fmtWeek(iso: string): string {
+  const d = new Date(`${iso}T00:00:00Z`);
+  return Number.isNaN(d.getTime())
+    ? iso
+    : d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+function pctOf(part: number, total: number): number {
+  if (!total) return 0;
+  return (part / total) * 100;
 }
 
 function stageLabel(stage: ChurnItem["churn_stage"]): string {
@@ -179,9 +213,18 @@ export default function AdminChurnPage() {
 
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
 
-  const topReasons = useMemo(
-    () => summary?.reason_tally?.slice(0, 8) ?? [],
+  const reasonBreakdown = useMemo(
+    () => summary?.reason_breakdown ?? [],
     [summary],
+  );
+  const maxReasonCount = useMemo(
+    () => Math.max(1, ...reasonBreakdown.map((r) => r.count)),
+    [reasonBreakdown],
+  );
+  const trend = useMemo(() => summary?.trend ?? [], [summary]);
+  const maxTrend = useMemo(
+    () => Math.max(1, ...trend.map((t) => t.total)),
+    [trend],
   );
 
   if (needsLogin) return <AdminLoginGate />;
@@ -270,7 +313,7 @@ export default function AdminChurnPage() {
             ["Coaching churned", summary.coaching_churned],
             ["Pending cancel", summary.pending_cancel],
             ["Form submissions", summary.feedback_submissions],
-            ["With a reason", summary.with_reason],
+            ["Gave a reason", `${summary.reason_coverage_pct}%`],
           ].map(([label, value]) => (
             <div
               key={String(label)}
@@ -287,20 +330,90 @@ export default function AdminChurnPage() {
         </div>
       ) : null}
 
-      {topReasons.length > 0 ? (
+      {reasonBreakdown.length > 0 ? (
+        <section className="mb-6 rounded-xl border border-border-soft bg-surface p-4">
+          <div className="mb-3 flex items-baseline justify-between">
+            <h2 className="text-sm font-semibold text-text-primary">
+              Why they left (last {days}d)
+            </h2>
+            <div className="flex items-center gap-3 text-[11px] text-text-muted">
+              <span className="flex items-center gap-1">
+                <span className="inline-block h-2 w-2 rounded-sm bg-rose-500/70" />
+                Pro
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="inline-block h-2 w-2 rounded-sm bg-violet-500/70" />
+                Coaching
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="inline-block h-2 w-2 rounded-sm bg-sky-500/70" />
+                Form
+              </span>
+            </div>
+          </div>
+          <ul className="space-y-2">
+            {reasonBreakdown.map((r) => (
+              <li key={r.code} className="flex items-center gap-3">
+                <span className="w-44 shrink-0 truncate text-xs text-text-secondary">
+                  {r.label}
+                </span>
+                <div className="flex h-4 flex-1 overflow-hidden rounded bg-surface-muted">
+                  <div
+                    className="h-full bg-rose-500/70"
+                    style={{ width: `${(r.pro / maxReasonCount) * 100}%` }}
+                    title={`Pro: ${r.pro}`}
+                  />
+                  <div
+                    className="h-full bg-violet-500/70"
+                    style={{ width: `${(r.coaching / maxReasonCount) * 100}%` }}
+                    title={`Coaching: ${r.coaching}`}
+                  />
+                  <div
+                    className="h-full bg-sky-500/70"
+                    style={{ width: `${(r.feedback / maxReasonCount) * 100}%` }}
+                    title={`Form: ${r.feedback}`}
+                  />
+                </div>
+                <span className="w-8 shrink-0 text-right text-xs font-semibold tabular-nums text-text-primary">
+                  {r.count}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {trend.length > 1 ? (
         <section className="mb-6 rounded-xl border border-border-soft bg-surface p-4">
           <h2 className="mb-3 text-sm font-semibold text-text-primary">
-            Why they left (last {days}d)
+            Churn over time (weekly)
           </h2>
-          <div className="flex flex-wrap gap-2">
-            {topReasons.map((r) => (
-              <span
-                key={r.reason}
-                className="rounded-lg border border-border-soft bg-surface-muted px-2.5 py-1 text-xs text-text-secondary"
+          <div className="flex items-end gap-1.5" style={{ height: 120 }}>
+            {trend.map((t) => (
+              <div
+                key={t.period}
+                className="flex flex-1 flex-col items-center justify-end gap-1"
+                title={`Week of ${fmtWeek(t.period)} — Pro ${t.pro}, Coaching ${t.coaching}, Form ${t.feedback}`}
               >
-                <span className="font-semibold text-text-primary">{r.count}</span>{" "}
-                {r.reason}
-              </span>
+                <div
+                  className="flex w-full max-w-7 flex-col-reverse overflow-hidden rounded-t"
+                  style={{ height: `${(t.total / maxTrend) * 90}%` }}
+                >
+                  <div
+                    className="w-full bg-rose-500/70"
+                    style={{ height: `${pctOf(t.pro, t.total)}%` }}
+                  />
+                  <div
+                    className="w-full bg-violet-500/70"
+                    style={{ height: `${pctOf(t.coaching, t.total)}%` }}
+                  />
+                  <div
+                    className="w-full bg-sky-500/70"
+                    style={{ height: `${pctOf(t.feedback, t.total)}%` }}
+                  />
+                </div>
+                <span className="text-[9px] text-text-muted">{fmtWeek(t.period)}</span>
+              </div>
             ))}
           </div>
         </section>

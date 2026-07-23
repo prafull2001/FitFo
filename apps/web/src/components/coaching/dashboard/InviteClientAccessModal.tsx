@@ -6,9 +6,11 @@ import { Check, Copy, KeyRound, Loader2, X } from "lucide-react";
 import {
   issueClientAccessCode,
   type ClientAccessCodeResult,
+  type CoachingTier,
   type CohortClient,
 } from "@/lib/coachingApi";
 import { clientLabel } from "./profileFormat";
+import { CoachingTierPicker } from "../CoachingTierPicker";
 
 function isPlaceholderEmail(email: string | null | undefined): boolean {
   const e = (email || "").trim().toLowerCase();
@@ -32,6 +34,8 @@ export function InviteClientAccessModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  // Which coaching flow the code opens once redeemed. Defaults to high tier.
+  const [tier, setTier] = useState<CoachingTier>("high_tier");
 
   // Auto-mint when they already have a real email on file.
   useEffect(() => {
@@ -39,7 +43,7 @@ export function InviteClientAccessModal({
     let cancelled = false;
     setLoading(true);
     setError(null);
-    void issueClientAccessCode(client.id)
+    void issueClientAccessCode(client.id, { tier })
       .then((res) => {
         if (!cancelled) setResult(res);
       })
@@ -54,7 +58,8 @@ export function InviteClientAccessModal({
     return () => {
       cancelled = true;
     };
-  }, [client.id, needsEmail]);
+    // Re-mint (retargeting the unclaimed code) when the coach flips the tier.
+  }, [client.id, needsEmail, tier]);
 
   const generate = async () => {
     if (loading) return;
@@ -64,6 +69,7 @@ export function InviteClientAccessModal({
     try {
       const res = await issueClientAccessCode(client.id, {
         email: trimmed || undefined,
+        tier,
       });
       setResult(res);
       if (trimmed && onEmailSaved) onEmailSaved(trimmed);
@@ -120,6 +126,8 @@ export function InviteClientAccessModal({
 
         <div className="space-y-4 px-5 py-5">
           {error ? <p className="text-sm text-red-400">{error}</p> : null}
+
+          <CoachingTierPicker value={tier} onChange={setTier} />
 
           {displayCode ? (
             <div className="rounded-xl border border-border-soft bg-surface px-4 py-4 text-center">

@@ -49,7 +49,7 @@ import type {
   UserOnboarding,
 } from "../types";
 
-interface CoachingTabScreenProps {
+export interface CoachingTabScreenProps {
   section: CoachingSection;
   onSectionChange: (section: CoachingSection) => void;
   me: CoachingClientMe;

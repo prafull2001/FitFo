@@ -22,6 +22,8 @@ import {
 import {
   canLaunchSms,
   launchSmsHref,
+  leadContact,
+  leadDisplayName,
   leadHasCardOnFile,
   leadPaymentOnHold,
 } from "@/lib/coaching2on1Launch";
@@ -32,7 +34,15 @@ import {
 import { SITE_URL } from "@/lib/siteUrls";
 
 import { DiscountLinksPanel } from "./DiscountLinksPanel";
+import { WebinarFollowupsPanel } from "./WebinarFollowupsPanel";
 import { DASHBOARD } from "./dashboardTheme";
+
+export type GrowthTab = "leads" | "outreach";
+
+const GROWTH_TABS: { key: GrowthTab; label: string }[] = [
+  { key: "leads", label: "Leads" },
+  { key: "outreach", label: "Outreach" },
+];
 
 function firstName(name: string | null | undefined): string {
   return (name || "").trim().split(/\s+/)[0] || "";
@@ -103,12 +113,8 @@ function buyNowSmsBody(
   );
 }
 
-function leadLabel(l: CohortLead): string {
-  return l.name?.trim() || l.phone?.trim() || "Unknown";
-}
-
 function leadInitials(l: CohortLead): string {
-  const name = leadLabel(l);
+  const name = leadDisplayName(l);
   const parts = name.split(/\s+/).filter(Boolean);
   if (parts.length >= 2) return `${parts[0]![0]}${parts[1]![0]}`.toUpperCase();
   return (name.slice(0, 2) || "?").toUpperCase();
@@ -367,10 +373,12 @@ export interface GrowthPanelProps {
   overview: CohortOverview;
   onOpenLead: (lead: CohortLead) => void;
   onRefresh?: () => void | Promise<void>;
+  initialTab?: GrowthTab;
 }
 
-/** Growth: launch metrics plus a leads table. */
-export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProps) {
+/** Growth: launch metrics + leads table, with an Outreach tab for campaigns. */
+export function GrowthPanel({ overview, onOpenLead, onRefresh, initialTab = "leads" }: GrowthPanelProps) {
+  const [activeTab, setActiveTab] = useState<GrowthTab>(initialTab);
   const cards = buildStatCards(overview);
   const leads = useMemo(
     () => [...(overview.leads ?? [])].sort(compareLeadsForGrowth),
@@ -422,7 +430,7 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
   const handleChargeOne = useCallback(
     async (lead: CohortLead) => {
       if (anyChargeBusy || !leadUnpaidWithCard(lead)) return;
-      const label = leadLabel(lead);
+      const label = leadDisplayName(lead);
       if (
         !window.confirm(
           `Charge ${label} at ${priceLabel}/mo now? This cannot be undone.`,
@@ -598,7 +606,7 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
 
   return (
     <div className="mx-auto w-full max-w-[1180px] pb-16">
-      <div className="mb-[22px] flex flex-wrap items-start justify-between gap-3">
+      <div className="mb-4.5 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="mb-1 text-[20px] font-extrabold tracking-[-0.01em]" style={{ color: DASHBOARD.text }}>
             Growth
@@ -613,21 +621,53 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
             ) : null}
           </p>
         </div>
-        <button
-          type="button"
-          disabled={anyChargeBusy || unpaidCount === 0}
-          onClick={() => void handleChargeAll()}
-          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[9px] px-3.5 text-[13px] font-bold disabled:opacity-40"
-          style={{
-            background: unpaidCount > 0 ? DASHBOARD.accent : DASHBOARD.elevated,
-            color: unpaidCount > 0 ? "#000" : DASHBOARD.textMuted,
-          }}
-        >
-          <CreditCard size={14} />
-          {chargeBusy ? "Charging…" : `Charge unpaid${unpaidCount > 0 ? ` (${unpaidCount})` : ""}`}
-        </button>
+        {activeTab === "leads" ? (
+          <button
+            type="button"
+            disabled={anyChargeBusy || unpaidCount === 0}
+            onClick={() => void handleChargeAll()}
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[9px] px-3.5 text-[13px] font-bold disabled:opacity-40"
+            style={{
+              background: unpaidCount > 0 ? DASHBOARD.accent : DASHBOARD.elevated,
+              color: unpaidCount > 0 ? "#000" : DASHBOARD.textMuted,
+            }}
+          >
+            <CreditCard size={14} />
+            {chargeBusy ? "Charging…" : `Charge unpaid${unpaidCount > 0 ? ` (${unpaidCount})` : ""}`}
+          </button>
+        ) : null}
       </div>
 
+      <div
+        className="mb-5 flex items-center gap-1 border-b"
+        style={{ borderColor: DASHBOARD.border }}
+      >
+        {GROWTH_TABS.map((tab) => {
+          const active = activeTab === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setActiveTab(tab.key)}
+              className="relative px-3 pb-2.5 pt-1 text-[13.5px] font-semibold transition"
+              style={{ color: active ? DASHBOARD.text : DASHBOARD.textMuted }}
+            >
+              {tab.label}
+              {active ? (
+                <span
+                  className="absolute inset-x-0 -bottom-px h-0.5 rounded-full"
+                  style={{ background: DASHBOARD.accent }}
+                />
+              ) : null}
+            </button>
+          );
+        })}
+      </div>
+
+      {activeTab === "outreach" ? (
+        <WebinarFollowupsPanel coachName={coachName} coachHandle={coachHandle ?? ""} />
+      ) : (
+        <>
       {chargeError ? (
         <p className="mb-3 text-[13px]" style={{ color: DASHBOARD.red }}>
           {chargeError}
@@ -806,6 +846,14 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
             const dateLine = billingDateLine(lead, launchAt);
             const joinedLine = joinedDateLine(lead);
             const phone = lead.phone?.trim();
+            const title = leadDisplayName(lead);
+            // Don't repeat the contact in the subtitle when it's already the title
+            // (nameless leads fall back to their contact for the title).
+            const contact = leadContact(lead);
+            const subtitle =
+              [contact && contact !== title ? contact : null, joinedLine]
+                .filter(Boolean)
+                .join(" · ") || "-";
             const canCharge = leadUnpaidWithCard(lead);
             const rowCharging = chargingLeadId === lead.id;
             const repairUrl =
@@ -847,11 +895,10 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
                   </span>
                   <div className="min-w-0">
                     <p className="truncate text-[13px] font-semibold" style={{ color: DASHBOARD.text }}>
-                      {leadLabel(lead)}
+                      {title}
                     </p>
                     <p className="truncate text-[11.5px]" style={{ color: DASHBOARD.textFaint }}>
-                      {phone || "-"}
-                      {joinedLine ? ` · ${joinedLine}` : ""}
+                      {subtitle}
                     </p>
                     {quizSummary ? (
                       <p className="mt-0.5 truncate text-[11px]" style={{ color: DASHBOARD.textMuted }}>
@@ -947,7 +994,8 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh }: GrowthPanelProp
           ) : null}
         </div>
       </div>
-
+        </>
+      )}
     </div>
   );
 }

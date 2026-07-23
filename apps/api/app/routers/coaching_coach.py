@@ -209,12 +209,19 @@ class InviteClientRequest(BaseModel):
     # See CreateAccessCodeRequest: explicit pick, else inferred from origin.
     client_type: Optional[str] = Field(default=None, max_length=32)
     origin: Optional[str] = Field(default=None, max_length=200)
+    # Which coaching flow the code opens: 'low_tier' (community) | 'high_tier'
+    # (full 1:1). Resolved to one of the coach's published offers of that tier.
+    tier: Optional[str] = Field(default=None, max_length=16)
+    # Explicit package to attach; wins over `tier` when both are given.
+    offer_id: Optional[str] = Field(default=None, max_length=64)
 
 
 class ClientAccessCodeRequest(BaseModel):
     """Optional real email to send the access code to (imported clients often lack one)."""
 
     email: Optional[str] = Field(default=None, max_length=320)
+    tier: Optional[str] = Field(default=None, max_length=16)
+    offer_id: Optional[str] = Field(default=None, max_length=64)
 
 
 class CreateAccessCodeRequest(BaseModel):
@@ -226,6 +233,11 @@ class CreateAccessCodeRequest(BaseModel):
     # entry point they arrived through (a community page marks them community).
     client_type: Optional[str] = Field(default=None, max_length=32)
     origin: Optional[str] = Field(default=None, max_length=200)
+    # Which coaching flow the code opens: 'low_tier' (community) | 'high_tier'
+    # (full 1:1). Resolved to one of the coach's published offers of that tier.
+    tier: Optional[str] = Field(default=None, max_length=16)
+    # Explicit package to attach; wins over `tier` when both are given.
+    offer_id: Optional[str] = Field(default=None, max_length=64)
 
 
 class ClientSettingsPatch(BaseModel):
@@ -3364,6 +3376,8 @@ def invite_client(
             name=body.name,
             client_type=body.client_type,
             origin=body.origin,
+            tier=body.tier,
+            offer_id=body.offer_id,
         )
     except coaching_client_migration.MigrationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -3386,6 +3400,8 @@ def create_access_code(
             email=body.email,
             client_type=body.client_type,
             origin=body.origin,
+            tier=body.tier,
+            offer_id=body.offer_id,
         )
     except coaching_client_migration.MigrationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -3407,6 +3423,8 @@ def issue_client_access_code(
             str(coach["id"]),
             client_id,
             email=body.email,
+            tier=body.tier,
+            offer_id=body.offer_id,
         )
     except coaching_client_migration.MigrationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

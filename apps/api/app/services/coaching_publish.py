@@ -183,6 +183,13 @@ def _description(draft: Mapping[str, Any]) -> Optional[str]:
     return str(desc).strip()[:2000] if desc else None
 
 
+def _offer_tier(draft: Mapping[str, Any]) -> str:
+    """Package tier from the draft. Anything not explicitly low_tier is
+    high_tier, so existing offers keep the full coaching experience."""
+    raw = str(draft.get("tier") or "").strip().lower()
+    return "low_tier" if raw == "low_tier" else "high_tier"
+
+
 def _offer_row(
     coach_id: str,
     draft: Mapping[str, Any],
@@ -220,6 +227,7 @@ def _offer_row(
             draft.get("application_required") or offer_type == "application"
         ),
         "capacity": draft.get("capacity"),
+        "tier": _offer_tier(draft),
         "metadata": meta,
         "active": True,
         "sort_order": sort_order,

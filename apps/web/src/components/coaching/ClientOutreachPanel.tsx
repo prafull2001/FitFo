@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Loader2, RefreshCw, Send, Sparkles, X } from "lucide-react";
+import { Loader2, RefreshCw, Send, X } from "lucide-react";
 
 import {
   sendClientDirectMessage,
@@ -101,7 +101,7 @@ export function ClientOutreachPanel({
         const res = await suggestClientOutreach(row.client.id, row.primaryReason);
         setDraft(row.client.id, row.primaryReason, res.suggestion);
       } catch {
-        setError("Couldn't refresh that draft — try again.");
+        setError("Couldn't refresh that draft. Try again.");
       }
     } finally {
       setRegeneratingId(null);
@@ -144,7 +144,6 @@ export function ClientOutreachPanel({
           </div>
           <p className="mt-1 text-xs text-text-muted">{INACTIVE_NOTE}</p>
         </div>
-        <Sparkles size={16} className="mt-0.5 shrink-0 text-text-muted" aria-hidden />
       </div>
 
       {error ? (

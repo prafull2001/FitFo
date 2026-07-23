@@ -22,8 +22,10 @@ import {
   searchFitfoProfiles,
   type ClientAccessCodeResult,
   type CoachingClientType,
+  type CoachingTier,
   type ProfileSearchResult,
 } from "@/lib/coachingApi";
+import { CoachingTierPicker } from "./CoachingTierPicker";
 
 type Method = "hub" | "code" | "search" | "email";
 
@@ -114,6 +116,9 @@ export function AddClientModal({
   // entry point are typed server-side from their origin; codes a coach mints by
   // hand have no origin to read, so the coach picks here.
   const [clientType, setClientType] = useState<CoachingClientType>("one_on_one");
+  // Which coaching flow the minted code opens once redeemed. Resolved to a
+  // published package of this tier server-side; defaults to high tier.
+  const [tier, setTier] = useState<CoachingTier>("high_tier");
   const [inviting, setInviting] = useState(false);
   const [invited, setInvited] = useState<{ email: string; code: string; sent: boolean } | null>(
     null,
@@ -195,6 +200,7 @@ export function AddClientModal({
         email,
         name: inviteName.trim() || undefined,
         clientType,
+        tier,
       });
       const code = res.claim_code_display || res.claim_code;
       setInvited({ email: res.email, code, sent: res.email_sent });
@@ -211,7 +217,7 @@ export function AddClientModal({
     setInviting(true);
     setError(null);
     try {
-      const res = await createClientAccessCode({ clientType });
+      const res = await createClientAccessCode({ clientType, tier });
       setGenerated(res);
       onAdded();
     } catch (e) {
@@ -497,6 +503,8 @@ export function AddClientModal({
               >
                 <ClientTypePicker value={clientType} onChange={setClientType} />
 
+                <CoachingTierPicker value={tier} onChange={setTier} />
+
                 <div className="rounded-xl border border-primary/25 bg-primary/10 px-4 py-3.5 text-center">
                   <p className="text-[13px] font-semibold text-primary">One-time use code</p>
                   <p className="mt-1 text-[12.5px] leading-snug text-text-secondary">
@@ -598,6 +606,8 @@ export function AddClientModal({
                     className="w-full rounded-xl border border-border-soft bg-surface px-3.5 py-2.5 text-[14px] text-text-primary outline-none placeholder:text-text-muted focus:border-primary/50"
                   />
                 </div>
+                <CoachingTierPicker value={tier} onChange={setTier} />
+
                 <button
                   type="submit"
                   disabled={inviting || !inviteEmail.trim()}

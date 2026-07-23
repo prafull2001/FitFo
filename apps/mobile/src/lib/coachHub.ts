@@ -4,7 +4,12 @@
  */
 
 import type { CoachingHubLive } from "./api";
-import type { CoachingHubCommunity, CoachingHubEntitlement, CoachingHubResponse } from "./api";
+import type {
+  CoachingHubCommunity,
+  CoachingHubEntitlement,
+  CoachingHubResponse,
+  CoachingTier,
+} from "./api";
 import type { CoachingPlanDelivery, CoachingProgram } from "../types";
 import { hasTrainableCoachingProgram } from "./coachingProgramPlan";
 
@@ -131,6 +136,32 @@ export function hasCoachingPlanEntitlement(
   return resolveHubEntitlements(hub).some(
     (entitlement) => !isNonPlanHubEntitlement(entitlement),
   );
+}
+
+/**
+ * The plan entitlement that drives the member shell — the first real
+ * (non-community, non-outreach) coaching entitlement.
+ */
+export function resolvePlanEntitlement(
+  hub: CoachingHubResponse | null | undefined,
+): CoachingHubEntitlement | null {
+  return (
+    resolveHubEntitlements(hub).find(
+      (entitlement) => !isNonPlanHubEntitlement(entitlement),
+    ) ?? null
+  );
+}
+
+/**
+ * Which coaching experience to render. Driven by the plan entitlement's
+ * package tier: `low_tier` gets the lighter self-serve (demo) flow; everything
+ * else — including missing/legacy offers — stays on the full `high_tier` flow.
+ */
+export function resolveCoachingTier(
+  hub: CoachingHubResponse | null | undefined,
+): CoachingTier {
+  const planEntitlement = resolvePlanEntitlement(hub);
+  return planEntitlement?.offer?.tier === "low_tier" ? "low_tier" : "high_tier";
 }
 
 /** All outreach lead coaches (Community → Messages inbox). */

@@ -53,7 +53,8 @@ export function DashboardSidebar({
           <div key={section.id} className="flex flex-col gap-0.5">
             {section.label ? <p className={`mb-1 ${dash.sectionLabel}`}>{section.label}</p> : null}
             {section.items.map((item) => {
-              const active = view === item.key;
+              const active =
+                view === item.key || (item.matchViews?.includes(view) ?? false);
               const Icon = item.icon;
               const count = item.count != null && item.count > 0 ? item.count : null;
               const badgeStyle =

@@ -176,6 +176,9 @@ export function FoodLoggingModal({
   const [portionFood, setPortionFood] = useState<NutritionFoodDetails | null>(null);
   const [portionBusyId, setPortionBusyId] = useState<string | null>(null);
   const [photoAsset, setPhotoAsset] = useState<PhotoAsset | null>(null);
+  // Optional free-text hint the user adds to steer the photo macro estimate
+  // (e.g. "grilled chicken, brown rice, ~8oz"). Passed to the vision model.
+  const [photoHint, setPhotoHint] = useState("");
   const [barcodeScanVisible, setBarcodeScanVisible] = useState(false);
   const [BarcodeScanModal, setBarcodeScanModal] =
     useState<FoodBarcodeScanModalComponent | null>(null);
@@ -316,6 +319,7 @@ export function FoodLoggingModal({
     setPortionFood(null);
     setPortionBusyId(null);
     setPhotoAsset(null);
+    setPhotoHint("");
     setBarcodeScanVisible(false);
     setBarcodeBusy(false);
   };
@@ -330,6 +334,7 @@ export function FoodLoggingModal({
     setMeal(null);
     setMealText("");
     setPhotoAsset(null);
+    setPhotoHint("");
     setParseError(null);
     setSavedNotice(null);
     setAnalyzing(false);
@@ -430,6 +435,7 @@ export function FoodLoggingModal({
       const res = await parseNutritionPhoto(accessToken, photoAsset.uri, {
         mimeType: photoAsset.mimeType ?? "image/jpeg",
         fileName: photoAsset.fileName,
+        note: photoHint.trim() || undefined,
       });
       const parsedMeal = buildParsedMealFromAiResult(res.result, "Meal photo");
       if (!parsedMeal.items.length) {
@@ -693,6 +699,11 @@ export function FoodLoggingModal({
                 photoUri={photoAsset?.uri ?? null}
                 onPickPhoto={choosePhotoSource}
                 onAnalyze={() => void analyzePhoto()}
+                hint={photoHint}
+                onChangeHint={(v) => {
+                  setPhotoHint(v);
+                  setParseError(null);
+                }}
                 error={parseError}
                 styles={s}
                 themeMode={themeMode}
@@ -854,6 +865,8 @@ function ScanScreen({
   photoUri,
   onPickPhoto,
   onAnalyze,
+  hint,
+  onChangeHint,
   error,
   styles,
   themeMode,
@@ -861,6 +874,8 @@ function ScanScreen({
   photoUri: string | null;
   onPickPhoto: () => void;
   onAnalyze: () => void;
+  hint: string;
+  onChangeHint: (value: string) => void;
   error?: string | null;
   styles: ReturnType<typeof createStyles>;
   themeMode: ThemeMode;
@@ -881,7 +896,19 @@ function ScanScreen({
             </View>
           )}
         </Pressable>
-        <Text style={styles.scanHint}>We'll estimate calories and macros from the photo.</Text>
+        <TextInput
+          multiline
+          maxLength={500}
+          onChangeText={onChangeHint}
+          placeholder="Add a note to help the AI (e.g. grilled chicken, ~8oz, cooked in olive oil)"
+          placeholderTextColor={c.textMuted}
+          style={styles.scanNoteInput}
+          textAlignVertical="top"
+          value={hint}
+        />
+        <Text style={styles.scanHint}>
+          We'll estimate calories and macros from the photo — your note helps us get it right.
+        </Text>
         {error ? <Notice error={error} styles={styles} themeMode={themeMode} /> : null}
       </View>
       <View style={styles.screenFooter}>
@@ -1796,6 +1823,20 @@ const createStyles = (mode: ThemeMode) => {
       backgroundColor: primaryTint,
     },
     scanPlaceholderText: { fontFamily: F.medium, fontSize: 13.5, color: c.textMuted, textAlign: "center" },
+    scanNoteInput: {
+      marginTop: 14,
+      borderRadius: 14,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      minHeight: 46,
+      maxHeight: 96,
+      backgroundColor: c.surfaceMuted,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      fontFamily: F.medium,
+      fontSize: 14,
+      color: c.textPrimary,
+    },
     scanHint: { fontFamily: F.medium, fontSize: 12.5, color: c.textMuted, textAlign: "center", paddingVertical: 14 },
 
     // Describe

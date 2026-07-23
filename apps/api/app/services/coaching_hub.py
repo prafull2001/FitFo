@@ -548,7 +548,13 @@ def get_hub(profile_id: str, *, now: Optional[datetime] = None) -> Dict[str, Any
                     "avatarUrl": coach.get("photo_url"),
                 },
                 "offer": (
-                    {"id": offer["id"], "title": offer.get("name")} if offer else None
+                    {
+                        "id": offer["id"],
+                        "title": offer.get("name"),
+                        "tier": offer.get("tier") or "high_tier",
+                    }
+                    if offer
+                    else None
                 ),
                 "subscription": _subscription_block(profile_id, ent),
                 "checkIn": _checkin_block(client_id, today),

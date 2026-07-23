@@ -7,6 +7,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -37,6 +38,7 @@ import {
   setActiveCoachingChat,
 } from "../../lib/coachingChatNotifications";
 import { isCoachingChatMuted, setCoachingChatMuted } from "../../lib/coachingChatMute";
+import { FitFoModal } from "../../lib/appInsets";
 import { HubScreenHeader } from "./HubScreenHeader";
 import { WebinarFollowupActions } from "./WebinarFollowupActions";
 import { ChatMediaPickerModal, type ChatMediaSource } from "./ChatMediaPickerModal";
@@ -105,29 +107,133 @@ function ChatVideoAttachment({ uri, style }: { uri: string; style: object }) {
   );
 }
 
-function MessageMedia({ message }: { message: CoachingChatMessage }) {
+const THUMB_MAX_W = 240;
+const THUMB_MAX_H = 300;
+
+/** Resolve a remote image's aspect ratio (w/h) so the thumbnail matches the
+ * photo instead of being force-cropped into a square. */
+function useImageAspect(url: string | null): number | null {
+  const [aspect, setAspect] = useState<number | null>(null);
+  useEffect(() => {
+    if (!url) {
+      setAspect(null);
+      return;
+    }
+    let active = true;
+    Image.getSize(
+      url,
+      (w, h) => {
+        if (active && w > 0 && h > 0) setAspect(w / h);
+      },
+      () => {
+        if (active) setAspect(null);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [url]);
+  return aspect;
+}
+
+/** Fit the image inside the bubble's max box while keeping its real ratio. */
+function thumbSize(aspect: number | null): { width: number; height: number } {
+  if (!aspect || !Number.isFinite(aspect) || aspect <= 0) {
+    return { width: THUMB_MAX_W, height: THUMB_MAX_W };
+  }
+  let width = THUMB_MAX_W;
+  let height = width / aspect;
+  if (height > THUMB_MAX_H) {
+    height = THUMB_MAX_H;
+    width = height * aspect;
+  }
+  return { width: Math.round(width), height: Math.round(height) };
+}
+
+function MessageMedia({
+  message,
+  onOpenImage,
+}: {
+  message: CoachingChatMessage;
+  onOpenImage: (url: string) => void;
+}) {
   const attachment = message.attachments?.[0];
-  const url = attachment?.url;
+  const url = attachment?.url ?? null;
+  const isVideo = Boolean(
+    url &&
+      (message.message_type === "video" ||
+        attachment?.content_type?.startsWith("video/") ||
+        /\.(mp4|mov|m4v)(\?|$)/i.test(url)),
+  );
+  // Only fetch dimensions for still images (hook must run every render).
+  const aspect = useImageAspect(isVideo ? null : url);
+
   if (!url) return null;
-
-  const isVideo =
-    message.message_type === "video" ||
-    attachment.content_type?.startsWith("video/") ||
-    /\.(mp4|mov|m4v)(\?|$)/i.test(url);
-
   if (isVideo) {
     return <ChatVideoAttachment uri={url} style={messageMediaStyles.video} />;
   }
 
-  return <Image source={{ uri: url }} style={messageMediaStyles.image} resizeMode="cover" />;
+  const { width, height } = thumbSize(aspect);
+  return (
+    <Pressable
+      accessibilityRole="imagebutton"
+      accessibilityLabel="Open photo"
+      onPress={() => onOpenImage(url)}
+    >
+      {/* contain (not cover) so the full photo shows uncropped, and the box
+          matches the photo's ratio so there's no letterboxing. */}
+      <Image
+        source={{ uri: url }}
+        style={[messageMediaStyles.image, { width, height }]}
+        resizeMode="contain"
+      />
+    </Pressable>
+  );
+}
+
+/** Full-screen tap-to-view for a chat photo. */
+function ChatImageLightbox({ url, onClose }: { url: string | null; onClose: () => void }) {
+  const { width, height } = useWindowDimensions();
+  return (
+    <FitFoModal
+      visible={Boolean(url)}
+      transparent
+      animationType="fade"
+      onRequestClose={onClose}
+    >
+      <View style={lightboxStyles.backdrop}>
+        <Pressable
+          accessibilityLabel="Close photo"
+          accessibilityRole="button"
+          onPress={onClose}
+          style={StyleSheet.absoluteFillObject}
+        />
+        {url ? (
+          <Image
+            source={{ uri: url }}
+            style={{ width, height: height * 0.82 }}
+            resizeMode="contain"
+          />
+        ) : null}
+        <Pressable
+          accessibilityLabel="Close photo"
+          accessibilityRole="button"
+          hitSlop={10}
+          onPress={onClose}
+          style={lightboxStyles.closeBtn}
+        >
+          <Ionicons color="#fff" name="close" size={26} />
+        </Pressable>
+      </View>
+    </FitFoModal>
+  );
 }
 
 const messageMediaStyles = StyleSheet.create({
   image: {
-    width: 220,
-    height: 220,
     borderRadius: 14,
     marginBottom: 6,
+    backgroundColor: "rgba(0,0,0,0.06)",
   },
   video: {
     width: 220,
@@ -135,6 +241,26 @@ const messageMediaStyles = StyleSheet.create({
     borderRadius: 14,
     marginBottom: 6,
     backgroundColor: "#111",
+  },
+});
+
+const lightboxStyles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.94)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  closeBtn: {
+    position: "absolute",
+    top: 52,
+    right: 20,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(255,255,255,0.16)",
   },
 });
 
@@ -166,6 +292,7 @@ export function NativeCoachChatScreen({
   const [notificationsMuted, setNotificationsMuted] = useState(false);
   const [muteLoading, setMuteLoading] = useState(true);
   const [mediaPickerVisible, setMediaPickerVisible] = useState(false);
+  const [fullscreenImageUrl, setFullscreenImageUrl] = useState<string | null>(null);
 
   const normalizedKind = kind === "community" ? "general" : kind;
 
@@ -471,7 +598,7 @@ export function NativeCoachChatScreen({
                     </View>
                   ) : null}
                   <View style={[s.bubble, mine ? s.bubbleMine : s.bubbleOther]}>
-                    <MessageMedia message={message} />
+                    <MessageMedia message={message} onOpenImage={setFullscreenImageUrl} />
                     {message.content.trim() ? (
                       standaloneUrl ? (
                         <ChatMeetingButton
@@ -654,6 +781,10 @@ export function NativeCoachChatScreen({
         onClose={() => setMediaPickerVisible(false)}
         onSelect={handleMediaSource}
         themeMode={themeMode}
+      />
+      <ChatImageLightbox
+        url={fullscreenImageUrl}
+        onClose={() => setFullscreenImageUrl(null)}
       />
       <HiddenInputAccessory />
     </KeyboardAvoidingView>

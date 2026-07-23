@@ -1,12 +1,9 @@
 import type { LucideIcon } from "lucide-react";
 import {
   Brain,
-  CalendarCheck,
-  ClipboardList,
   ImagePlus,
   Inbox,
   LineChart,
-  Megaphone,
   Sun,
   Users,
   Video,
@@ -21,6 +18,8 @@ export type NavItem = {
   icon: LucideIcon;
   count?: number;
   badgeTone?: "accent" | "danger";
+  /** Extra views that should keep this item highlighted (e.g. merged sub-tabs). */
+  matchViews?: DashboardView[];
 };
 
 export type NavSection = {
@@ -50,23 +49,10 @@ export function buildNavSections(opts: {
       icon: Users,
       count: opts.clientsAtRisk,
       badgeTone: "danger",
-    },
-    {
-      key: "checkins",
-      label: "Check-ins",
-      icon: CalendarCheck,
-      count: opts.missingDailyLogs,
-      badgeTone: "accent",
-    },
-    {
-      key: "plans",
-      label: "Plans",
-      icon: ClipboardList,
-      count: opts.plansNeedingReview,
-      badgeTone: "accent",
+      // Check-ins and Plans are now sub-tabs inside the Clients view.
+      matchViews: ["checkins", "plans"],
     },
     { key: "calls", label: "Calls", icon: Video },
-    { key: "webinars", label: "Outreach", icon: Megaphone },
   ];
 
   const tools: NavItem[] = [
@@ -104,7 +90,7 @@ export const VIEW_TITLES: Record<DashboardView, string> = {
   checkins: "Check-ins",
   plans: "Plans",
   calls: "Calls",
-  webinars: "Outreach",
+  webinars: "Growth",
   brain: "Brain",
   growth: "Growth",
   materials: "Materials",

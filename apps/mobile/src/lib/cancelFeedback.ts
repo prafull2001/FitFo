@@ -42,6 +42,19 @@ export const CANCEL_REASONS = [
 
 export type CancelReasonId = (typeof CANCEL_REASONS)[number]["id"];
 
+// Maps the mobile enum onto the API's canonical reason codes (see
+// normalize_reason_code in apps/api). Keeps churn tallies comparable across
+// web, mobile, and store-cancel sources.
+const REASON_CODE_BY_ID: Record<CancelReasonId, string> = {
+  too_expensive: "too_expensive",
+  didnt_understand_app: "didnt_understand",
+  bugs_or_issues: "bugs_or_issues",
+  didnt_need_it: "not_needed",
+  missing_features: "missing_features",
+  just_testing: "just_testing",
+  other: "other",
+};
+
 export interface CancelFeedbackPayload {
   reason: CancelReasonId;
   reason_label: string;
@@ -110,6 +123,59 @@ export async function submitCancelFeedback(
       body: JSON.stringify({
         secret: FEEDBACK_SHARED_SECRET,
         ...buildCancelFeedbackPayload(options),
+      }),
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      return false;
+    }
+    const json = (await response.json().catch(() => null)) as
+      | { ok?: boolean }
+      | null;
+    return Boolean(json?.ok);
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const API_BASE = process.env.EXPO_PUBLIC_API_URL || "http://localhost:8000";
+
+/**
+ * Persist the FitFo Pro cancel reason to Postgres via the Fitfo API so it
+ * shows up on the admin churn board next to web/coaching cancels. This is a
+ * best-effort, non-blocking write (Apple forbids gating cancellation on it) —
+ * it never throws and resolves to whether the row was stored.
+ */
+export async function submitCancelFeedbackToApi(
+  options: SubmitCancelFeedbackOptions,
+): Promise<boolean> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FEEDBACK_TIMEOUT_MS);
+  try {
+    const label = reasonLabel(options.reason);
+    const freeText = options.freeText.trim();
+    const response = await fetch(`${API_BASE}/feedback/cancellation`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: options.user.username || options.user.email || "FitFo user",
+        email: options.user.email ?? null,
+        wants_cancellation: true,
+        cancel_reason: label,
+        reason_code: REASON_CODE_BY_ID[options.reason] ?? "other",
+        user_id: options.user.id,
+        product: "pro",
+        source: "mobile_pro_cancel",
+        platform: Platform.OS,
+        app_version: options.appVersion ?? null,
+        answers: {
+          cancel_reason: { question: "Why are you canceling?", value: label },
+          ...(freeText
+            ? { details: { question: "Anything else?", value: freeText } }
+            : {}),
+        },
       }),
       signal: controller.signal,
     });

@@ -89,7 +89,7 @@ const DOCS = [
   },
   {
     title: "Nutrition",
-    body: "Targets reviewed weekly against what you logged — not what you meant to do. Every change is coach-approved.",
+    body: "Targets reviewed weekly against what you logged, not what you meant to do. Every change is coach-approved.",
   },
   {
     title: "The Room",
@@ -97,17 +97,90 @@ const DOCS = [
   },
   {
     title: "Membership",
-    body: "$125 today, then $125/mo. Cancel anytime. Coaching lives in the FitFo app with your access code.",
+    body: "Plans start at $30/mo, or $100/mo for full 2:1 coaching. Cancel anytime. Coaching lives in the FitFo app with your access code.",
   },
 ] as const;
 
-const PRICE_PERKS = [
-  "A plan built from your intake, approved by Jacob & Nuno",
-  "Weekly reviews of training and nutrition against your logs",
-  "Weekly check-ins reviewed by your coaches",
-  "Form feedback and plan adjustments",
-  "Community accountability in FitFo",
-] as const;
+type TierId = "starter" | "coaching" | "bundle";
+
+type Tier = {
+  id: TierId;
+  name: string;
+  price: string;
+  cadence: string;
+  perDay: string;
+  description: string;
+  perks: string[];
+  addOn?: string;
+  recurring: string;
+  cta: string;
+  featured?: boolean;
+};
+
+const TIERS: Tier[] = [
+  {
+    id: "starter",
+    name: "The Community",
+    price: "$30",
+    cadence: "/mo",
+    perDay: "About $0.99 a day.",
+    description:
+      "A program that keeps up with your week. You answer the intake, Jacob and Nuno build your program from it, and it updates every week off your daily check-ins.",
+    perks: [
+      "A program built from your intake by Jacob and Nuno",
+      "Rewritten every week off your daily check-ins",
+      "Calorie and macro targets set for you",
+      "Set by set training tracking: weight, reps and your last numbers",
+      "Food and cardio logged in the same place",
+      "The members room, where Jacob and Nuno post and reply",
+    ],
+    addOn: "Written meal plans are a $15/mo add-on",
+    recurring: "$30/mo",
+    cta: "Start · $30/mo",
+  },
+  {
+    id: "coaching",
+    name: "2:1 Coaching",
+    price: "$100",
+    cadence: "/mo",
+    perDay: "About $3 a day.",
+    description:
+      "Two coaches on your goal, month to month. Your programming and your nutrition are both written for you by Jacob and Nuno, and both are rewritten around your results.",
+    perks: [
+      "Everything in The Community: your program, your targets, full tracking and the members room",
+      "Your programming written for you privately by Jacob and Nuno",
+      "Your nutrition written for you, and rewritten as your results move",
+      "Time set aside for you every week",
+      "The group coaching calls",
+    ],
+    recurring: "$100/mo",
+    cta: "Join now · $100/mo",
+    featured: true,
+  },
+  {
+    id: "bundle",
+    name: "2:1 Bundle",
+    price: "$250",
+    cadence: "/3 mo",
+    perDay: "Works out to about $83 a month.",
+    description:
+      "The full 2:1 coaching, committed for a training block. Same private programming and nutrition from Jacob and Nuno, billed once every 3 months.",
+    perks: [
+      "Everything in 2:1 Coaching",
+      "Your programming and nutrition written for you privately",
+      "Time set aside for you every week, plus the coaching calls",
+      "One payment covers a full 3-month block",
+    ],
+    recurring: "$250 every 3 months",
+    cta: "Join now · $250 / 3 mo",
+  },
+];
+
+const DEFAULT_TIER: TierId = "coaching";
+
+function tierById(id: TierId): Tier {
+  return TIERS.find((t) => t.id === id) ?? TIERS[1]!;
+}
 
 const CLIENT_WINS = [
   {
@@ -132,7 +205,7 @@ const CLIENT_WINS = [
     name: "Chris P.",
     metric: "−9.2 lb · kept strength",
     quote:
-      "Cut without losing my bench. Weekly reviews against what I logged — not what I wished I ate.",
+      "Cut without losing my bench. Weekly reviews against what I logged, not what I wished I ate.",
   },
   {
     name: "Jordan M.",
@@ -155,7 +228,7 @@ const FAQS = [
   },
   {
     q: "What am I charged?",
-    a: "$125 today to start, then $125/mo until you cancel. Cancel anytime — no long contracts.",
+    a: "It depends on the plan: $30/mo for The Community, $100/mo for 2:1 Coaching, or $250 every 3 months for the 2:1 Bundle. You're charged your first payment today, then on that cadence until you cancel. Cancel anytime, no long contracts.",
   },
   {
     q: "Do I need a gym or experience?",
@@ -475,6 +548,7 @@ export function TwoOnOnePresale({
 } = {}) {
   const searchParams = useSearchParams();
   const [modalOpen, setModalOpen] = useState(false);
+  const [selectedTier, setSelectedTier] = useState<TierId>(DEFAULT_TIER);
   const [paidSuccess, setPaidSuccess] = useState(false);
   const [accessCode, setAccessCode] = useState<string | null>(null);
   const [stickyVisible, setStickyVisible] = useState(false);
@@ -529,7 +603,10 @@ export function TwoOnOnePresale({
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  const openModal = useCallback(() => setModalOpen(true), []);
+  const openModal = useCallback((tier: TierId = DEFAULT_TIER) => {
+    setSelectedTier(tier);
+    setModalOpen(true);
+  }, []);
   const closeModal = useCallback(() => setModalOpen(false), []);
 
   useEffect(() => {
@@ -558,8 +635,8 @@ export function TwoOnOnePresale({
               <span className="text-[#f5f5f4]">Coaching</span>
             </span>
           </Link>
-          <CtaButton onClick={openModal} size="sm">
-            Join now · $125
+          <CtaButton onClick={() => openModal("coaching")} size="sm">
+            Join now · $100
           </CtaButton>
         </div>
       </header>
@@ -582,15 +659,15 @@ export function TwoOnOnePresale({
               style={{ fontFamily: DISPLAY_FONT }}
             >
               Two coaches on your plan every week,{" "}
-              <em className="not-italic text-[#ff6a2c]">for $125</em> to start.
+              <em className="not-italic text-[#ff6a2c]">for $100</em> to start.
             </h1>
             <p className="mt-4 max-w-[520px] text-[15.5px] leading-relaxed text-[#a1a1aa]">
               Real coaching, a training room chasing the same thing, and a plan that adjusts to what you
               actually did. Not another PDF you follow alone.
             </p>
             <div className="mt-7 flex flex-col items-start gap-2.5">
-              <CtaButton onClick={openModal}>Join now · $125 today →</CtaButton>
-              <p className="text-[13px] text-[#71717a]">Then $125/mo. Cancel anytime.</p>
+              <CtaButton onClick={() => openModal("coaching")}>Join now · $100 today →</CtaButton>
+              <p className="text-[13px] text-[#71717a]">Then $100/mo. Cancel anytime.</p>
             </div>
             <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-3">
               {COACHES.map((c) => (
@@ -688,8 +765,8 @@ export function TwoOnOnePresale({
             ))}
           </div>
           <div className="mt-12 flex flex-col items-center gap-2">
-            <CtaButton onClick={openModal}>Join now · $125 today →</CtaButton>
-            <p className="text-[13px] text-[#71717a]">Then $125/mo. Cancel anytime.</p>
+            <CtaButton onClick={() => openModal("coaching")}>Join now · $100 today →</CtaButton>
+            <p className="text-[13px] text-[#71717a]">Then $100/mo. Cancel anytime.</p>
           </div>
         </div>
       </section>
@@ -705,7 +782,7 @@ export function TwoOnOnePresale({
             <ul className="mt-6 space-y-4">
               {[
                 ["Your intake gets read by your coaches", " and your plan gets approved by people with their names on it."],
-                ["Your check-ins get reviewed.", " Rough week, plateau, schedule blew up — next week’s plan adjusts from what you logged."],
+                ["Your check-ins get reviewed.", " Rough week, plateau, schedule blew up, and next week’s plan adjusts from what you logged."],
                 ["Weekly adjustments.", " Training and nutrition reviewed against what you logged, not a generic template."],
               ].map(([bold, rest]) => (
                 <li key={bold} className="flex gap-3 text-[14.5px] leading-relaxed text-[#d4d4d8]">
@@ -783,38 +860,78 @@ export function TwoOnOnePresale({
 
       {/* PRICING */}
       <section id="pricing" className="border-y border-white/[0.06] bg-[#0c0a0d] px-5 py-20 sm:px-8">
-        <div className="mx-auto max-w-[520px] text-center">
-          <Reveal>
-            <Eyebrow center>One membership</Eyebrow>
+        <div className="mx-auto max-w-[1100px]">
+          <Reveal className="mx-auto max-w-[560px] text-center">
+            <Eyebrow center>Membership</Eyebrow>
             <h2 className="mt-3 text-[clamp(1.6rem,3.5vw,2.4rem)] font-bold tracking-[-0.02em]" style={{ fontFamily: DISPLAY_FONT }}>
-              Everything included. One price.
+              Pick the plan that fits.
             </h2>
+            <p className="mt-3 text-[15px] leading-relaxed text-[#a1a1aa]">
+              Join The Community, or get Jacob and Nuno writing your programming and nutrition every week. Cancel anytime.
+            </p>
           </Reveal>
-          <Reveal delay={0.06}>
-            <div className="mt-10 rounded-[28px] border border-white/12 bg-[#100e11] p-7 text-left shadow-[0_40px_80px_-48px_rgba(0,0,0,.9)] sm:p-9">
-              <div className="text-[clamp(2.4rem,6vw,3.2rem)] font-bold tracking-[-0.03em]" style={{ fontFamily: DISPLAY_FONT }}>
-                $125<span className="text-[1.1rem] font-semibold text-[#a1a1aa]">/mo</span>
-              </div>
-              <div className="mt-2 inline-flex rounded-full border border-[#ff6a2c]/40 bg-[#ff5a14]/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.14em] text-[#ff8a4c]">
-                First charge: $125 today
-              </div>
-              <ul className="mt-6 space-y-3">
-                {PRICE_PERKS.map((item) => (
-                  <li key={item} className="flex gap-3 text-[14px] leading-snug text-[#d4d4d8]">
-                    <span className="mt-0.5 text-[#ff6a2c]">✓</span>
-                    {item}
-                  </li>
-                ))}
-              </ul>
-              <CtaButton onClick={openModal} className="mt-7 w-full">
-                Join now · $125 today →
-              </CtaButton>
-              <p className="mt-3 text-center text-[13px] text-[#71717a]">Then $125/mo. Cancel anytime.</p>
-              <p className="mt-5 rounded-xl border border-white/[0.08] bg-white/[0.03] p-4 text-[13px] leading-relaxed text-[#a1a1aa]">
-                <b className="text-[#e7e5e4]">The 3-session promise:</b> do 3 sessions in your first 14 days, and if you don&apos;t feel the difference, your coaches personally rebuild your plan.
-              </p>
-            </div>
-          </Reveal>
+          <div className="mt-12 grid gap-4 lg:grid-cols-3 lg:items-stretch">
+            {TIERS.map((tier, i) => (
+              <Reveal key={tier.id} delay={i * 0.06} className="h-full">
+                <div
+                  className={`relative flex h-full flex-col rounded-[24px] border p-6 text-left sm:p-7 ${
+                    tier.featured
+                      ? "border-[#ff6a2c]/55 bg-[#140f0c]"
+                      : "border-white/[0.1] bg-[#100e11]"
+                  }`}
+                  style={
+                    tier.featured
+                      ? { boxShadow: "0 40px 80px -48px rgba(255,90,20,.55)" }
+                      : undefined
+                  }
+                >
+                  {tier.featured ? (
+                    <span className="absolute -top-3 left-6 inline-flex rounded-full bg-[#ff5a14] px-3 py-1 text-[10.5px] font-bold uppercase tracking-[0.14em] text-white">
+                      Most popular
+                    </span>
+                  ) : null}
+                  <div className="text-[13px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">
+                    {tier.name}
+                  </div>
+                  <div className="mt-3 flex items-baseline gap-1">
+                    <span
+                      className="text-[clamp(2rem,5vw,2.6rem)] font-bold tracking-[-0.03em]"
+                      style={{ fontFamily: DISPLAY_FONT }}
+                    >
+                      {tier.price}
+                    </span>
+                    <span className="text-[15px] font-semibold text-[#a1a1aa]">{tier.cadence}</span>
+                  </div>
+                  <p className="mt-2 text-[13.5px] font-bold text-[#ff8a4c]">{tier.perDay}</p>
+                  <div className="mt-3 inline-flex w-fit rounded-full border border-[#ff6a2c]/40 bg-[#ff5a14]/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.14em] text-[#ff8a4c]">
+                    Charged today
+                  </div>
+                  <p className="mt-4 text-[13.5px] leading-relaxed text-[#a1a1aa]">{tier.description}</p>
+                  <ul className="mt-5 space-y-2.5">
+                    {tier.perks.map((perk) => (
+                      <li key={perk} className="flex gap-2.5 text-[13.5px] leading-snug text-[#d4d4d8]">
+                        <span className="mt-0.5 shrink-0 text-[#ff6a2c]">✓</span>
+                        {perk}
+                      </li>
+                    ))}
+                  </ul>
+                  {tier.addOn ? (
+                    <p className="mt-3 flex gap-2 text-[12.5px] leading-snug text-[#71717a]">
+                      <span className="shrink-0 text-[#71717a]">+</span>
+                      {tier.addOn}
+                    </p>
+                  ) : null}
+                  <div className="flex-1" aria-hidden />
+                  <CtaButton onClick={() => openModal(tier.id)} className="mt-6 w-full">
+                    {tier.cta}
+                  </CtaButton>
+                </div>
+              </Reveal>
+            ))}
+          </div>
+          <p className="mx-auto mt-8 max-w-[560px] text-center text-[13px] leading-relaxed text-[#71717a]">
+            The 3-session promise: do 3 sessions in your first 14 days on 2:1 Coaching, and if you don&apos;t feel the difference, your coaches personally rebuild your plan.
+          </p>
         </div>
       </section>
 
@@ -824,13 +941,13 @@ export function TwoOnOnePresale({
           <div className="rounded-[28px] border border-white/12 bg-[#100e11] p-7 text-center sm:p-10">
             <Eyebrow center>Start today</Eyebrow>
             <h2 className="mt-3 text-[clamp(1.5rem,3.5vw,2.1rem)] font-bold tracking-[-0.02em]" style={{ fontFamily: DISPLAY_FONT }}>
-              Your first payment is $125.
+              Your first payment is $100.
             </h2>
             <p className="mx-auto mt-3 max-w-[420px] text-[15px] leading-relaxed text-[#a1a1aa]">
               Drop your details, pay today, and get your access code. Coaching starts as soon as payment clears.
             </p>
-            <CtaButton onClick={openModal} className="mt-7 w-full max-w-[360px]">
-              Join now · $125 today →
+            <CtaButton onClick={() => openModal("coaching")} className="mt-7 w-full max-w-[360px]">
+              Join now · $100 today →
             </CtaButton>
             <p className="mt-4 text-[12px] leading-relaxed text-[#71717a]">
               By continuing you agree to receive emails and texts from{" "}
@@ -885,10 +1002,10 @@ export function TwoOnOnePresale({
       >
         <div className="mx-auto flex max-w-[640px] items-center justify-between gap-3">
           <span className="hidden text-[13px] text-[#a1a1aa] sm:block">
-            <b className="text-[#f5f5f4]">$125 today.</b> Then $125/mo, cancel anytime.
+            <b className="text-[#f5f5f4]">$100 today.</b> Then $100/mo, cancel anytime.
           </span>
-          <CtaButton onClick={openModal} size="sm" className="w-full sm:w-auto">
-            Join now · $125
+          <CtaButton onClick={() => openModal("coaching")} size="sm" className="w-full sm:w-auto">
+            Join now · $100
           </CtaButton>
         </div>
       </div>
@@ -919,13 +1036,22 @@ export function TwoOnOnePresale({
         </div>
       ) : null}
 
-      {modalOpen ? <PresaleModal onClose={closeModal} source={source} /> : null}
+      {modalOpen ? <PresaleModal onClose={closeModal} source={source} tier={selectedTier} /> : null}
     </div>
   );
 }
 
 
-function PresaleModal({ onClose, source }: { onClose: () => void; source: string }) {
+function PresaleModal({
+  onClose,
+  source,
+  tier,
+}: {
+  onClose: () => void;
+  source: string;
+  tier: TierId;
+}) {
+  const tierCfg = tierById(tier);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [countryCode, setCountryCode] = useState("US");
@@ -963,6 +1089,7 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
         phone: e164,
         email: trimmedEmail,
         source,
+        tier,
       });
       setSession({
         clientSecret: checkout.client_secret,
@@ -1021,8 +1148,8 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-[#a1a1aa]">
                 Your card is charged{" "}
-                <strong className="text-[#e7e5e4]">$125 today</strong>. Coaching starts as soon as
-                payment clears.
+                <strong className="text-[#e7e5e4]">{tierCfg.price} today</strong>. Coaching starts as
+                soon as payment clears.
               </p>
               <div className="mt-6">
                 <CoachingCheckoutForm
@@ -1044,16 +1171,20 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
             </div>
           ) : (
             <form onSubmit={onContactSubmit} className="text-left">
+              <div className="inline-flex items-center gap-2 rounded-full border border-[#ff6a2c]/40 bg-[#ff5a14]/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">
+                {tierCfg.name} · {tierCfg.price}
+                {tierCfg.cadence}
+              </div>
               <h2
-                className="pr-8 text-[clamp(22px,5vw,26px)] font-bold leading-tight tracking-[-0.02em] text-[#f5f5f4]"
+                className="mt-3 pr-8 text-[clamp(22px,5vw,26px)] font-bold leading-tight tracking-[-0.02em] text-[#f5f5f4]"
                 style={{ fontFamily: DISPLAY_FONT }}
               >
-                Start 2:1 Coaching
+                Start with Jacob &amp; Nuno
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-[#a1a1aa]">
                 You&apos;ll pay{" "}
-                <strong className="text-[#e7e5e4]">$125 today</strong>{" "}
-                to start with Jacob &amp; Nuno. Then $125/mo · cancel anytime.
+                <strong className="text-[#e7e5e4]">{tierCfg.price} today</strong>{" "}
+                to start. Then {tierCfg.recurring}, cancel anytime.
               </p>
 
               <div className="mt-6 grid gap-2.5">
@@ -1118,7 +1249,7 @@ function PresaleModal({ onClose, source }: { onClose: () => void; source: string
               </button>
 
               <p className="mt-4 text-center text-xs leading-relaxed text-[#71717a]">
-                $125 charged today · then $125/mo · Cancel anytime
+                {tierCfg.price} charged today · then {tierCfg.recurring} · Cancel anytime
               </p>
             </form>
           )}
@@ -1289,12 +1420,12 @@ function Confirmation({
       <p className="mx-auto mt-[13px] max-w-[340px] text-sm leading-relaxed text-[#a1a1aa]">
         {accessCode ? (
           <>
-            You&apos;re all set. Your $125 payment went through. Your access code is{" "}
+            You&apos;re all set. Your payment went through. Your access code is{" "}
             <strong className="font-bold tracking-[0.08em] text-[#f5f5f4]">{accessCode}</strong>
             . We also emailed it to you.
           </>
         ) : (
-          <>Your $125 payment is processing. We&apos;re emailing your access code now.</>
+          <>Your payment is processing. We&apos;re emailing your access code now.</>
         )}
       </p>
       <a

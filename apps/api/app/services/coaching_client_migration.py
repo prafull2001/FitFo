@@ -1526,6 +1526,8 @@ def invite_client_by_email(
     name: Optional[str] = None,
     client_type: Optional[str] = None,
     origin: Optional[str] = None,
+    tier: Optional[str] = None,
+    offer_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Add one client by email: create a ghost roster row (if new), mint a
     claim code, and email the invite. Idempotent — re-inviting the same email
@@ -1568,6 +1570,8 @@ def invite_client_by_email(
         if patch:
             supa.table("coaching_clients").update(patch).eq("id", client["id"]).execute()
 
+    resolved_offer_id = _resolve_offer_id(coach_id, offer_id=offer_id, tier=tier)
+
     # Reuse an existing unclaimed code for this client, else mint one.
     existing = (
         supa.table("coaching_entitlements")
@@ -1583,19 +1587,25 @@ def invite_client_by_email(
     )
     if existing:
         code = existing[0]["claim_code"]
+        # Re-inviting with a different tier/package retargets the unclaimed code.
+        if resolved_offer_id:
+            supa.table("coaching_entitlements").update(
+                {"offer_id": resolved_offer_id}
+            ).eq("id", existing[0]["id"]).execute()
     else:
         code = _unique_claim_code()
-        supa.table("coaching_entitlements").insert(
-            {
-                "coach_id": coach_id,
-                "client_id": client["id"],
-                "email": clean_email,
-                "access_active": True,
-                "status": "active",
-                "claim_code": code,
-                "granted_at": "now()",
-            }
-        ).execute()
+        insert_row: Dict[str, Any] = {
+            "coach_id": coach_id,
+            "client_id": client["id"],
+            "email": clean_email,
+            "access_active": True,
+            "status": "active",
+            "claim_code": code,
+            "granted_at": "now()",
+        }
+        if resolved_offer_id:
+            insert_row["offer_id"] = resolved_offer_id
+        supa.table("coaching_entitlements").insert(insert_row).execute()
 
     sent = coaching_emails.send_migration_invite_email(
         to_email=clean_email,
@@ -1614,6 +1624,57 @@ def invite_client_by_email(
     }
 
 
+def _normalize_tier(tier: Optional[str]) -> Optional[str]:
+    raw = str(tier or "").strip().lower()
+    if raw in ("low_tier", "low"):
+        return "low_tier"
+    if raw in ("high_tier", "high"):
+        return "high_tier"
+    return None
+
+
+def _resolve_offer_id(
+    coach_id: str,
+    *,
+    offer_id: Optional[str] = None,
+    tier: Optional[str] = None,
+) -> Optional[str]:
+    """Pick which coaching_offer a coach-minted access code maps to.
+
+    An explicit ``offer_id`` wins. Otherwise, when a ``tier`` is chosen, resolve
+    it to the coach's active published offer of that tier (lowest sort_order).
+    The entitlement's ``offer_id`` is what the mobile hub reads to branch a
+    client into the high_tier (1:1) vs low_tier (community) flow, so this is how
+    a coach's "mark this package low/high tier" choice actually reaches the app.
+    Returns ``None`` when there's nothing to attach (unchanged legacy behavior:
+    a null offer_id defaults to the high_tier flow).
+    """
+    explicit = str(offer_id or "").strip()
+    if explicit:
+        return explicit
+    norm = _normalize_tier(tier)
+    if not norm:
+        return None
+    try:
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_offers")
+            .select("id, sort_order")
+            .eq("coach_id", coach_id)
+            .eq("tier", norm)
+            .eq("active", True)
+            .order("sort_order")
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+    except Exception:  # pragma: no cover - resolution is best-effort
+        _LOG.warning("offer tier resolution failed for coach %s", coach_id, exc_info=True)
+        return None
+    return str(rows[0]["id"]) if rows else None
+
+
 def create_client_access_code(
     coach_id: str,
     *,
@@ -1621,6 +1682,8 @@ def create_client_access_code(
     email: Optional[str] = None,
     client_type: Optional[str] = None,
     origin: Optional[str] = None,
+    tier: Optional[str] = None,
+    offer_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """One-shot access code for coaches to text/DM clients.
 
@@ -1643,6 +1706,8 @@ def create_client_access_code(
             name=clean_name or None,
             client_type=client_type,
             origin=origin,
+            tier=tier,
+            offer_id=offer_id,
         )
 
     digest = hashlib.sha256(
@@ -1663,7 +1728,9 @@ def create_client_access_code(
     )
     if not created:
         raise MigrationError("Could not create the access code. Try again.")
-    return issue_client_access_code(coach_id, str(created[0]["id"]))
+    return issue_client_access_code(
+        coach_id, str(created[0]["id"]), tier=tier, offer_id=offer_id
+    )
 
 
 def _is_placeholder_import_email(email: str) -> bool:
@@ -1675,6 +1742,8 @@ def issue_client_access_code(
     client_id: str,
     *,
     email: Optional[str] = None,
+    tier: Optional[str] = None,
+    offer_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Mint (or reuse) a claim code for an existing unlinked roster client.
 
@@ -1719,6 +1788,8 @@ def issue_client_access_code(
         ).execute()
         roster_email = override
 
+    resolved_offer_id = _resolve_offer_id(coach_id, offer_id=offer_id, tier=tier)
+
     existing = (
         supa.table("coaching_entitlements")
         .select("id, claim_code, claimed_at")
@@ -1733,19 +1804,26 @@ def issue_client_access_code(
     )
     if existing:
         code = str(existing[0]["claim_code"])
+        # Re-issuing with a different tier/package should retarget the still
+        # unclaimed code so the flow it opens matches the coach's latest pick.
+        if resolved_offer_id:
+            supa.table("coaching_entitlements").update(
+                {"offer_id": resolved_offer_id}
+            ).eq("id", existing[0]["id"]).execute()
     else:
         code = _unique_claim_code()
-        supa.table("coaching_entitlements").insert(
-            {
-                "coach_id": coach_id,
-                "client_id": client_id,
-                "email": entitlement_email,
-                "access_active": True,
-                "status": "active",
-                "claim_code": code,
-                "granted_at": "now()",
-            }
-        ).execute()
+        insert_row: Dict[str, Any] = {
+            "coach_id": coach_id,
+            "client_id": client_id,
+            "email": entitlement_email,
+            "access_active": True,
+            "status": "active",
+            "claim_code": code,
+            "granted_at": "now()",
+        }
+        if resolved_offer_id:
+            insert_row["offer_id"] = resolved_offer_id
+        supa.table("coaching_entitlements").insert(insert_row).execute()
 
     sent = False
     if send_to:

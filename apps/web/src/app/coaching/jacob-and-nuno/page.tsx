@@ -7,7 +7,7 @@ import { SITE_URL } from "@/lib/siteUrls";
 const OG_PATH = "/og/coaching-jacob-and-nuno.png";
 const TITLE = "2:1 Coaching with Jacob & Nuno";
 const DESCRIPTION =
-  "Two elite coaches. One mission: you. Custom training, weekly accountability. $125 charged today, then $125/mo.";
+  "Two elite coaches. One mission: you. Custom training, weekly accountability. $100 charged today, then $100/mo.";
 
 export const metadata: Metadata = {
   title: "Coaching with Jacob & Nuno",

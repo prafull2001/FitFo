@@ -1,4 +1,5 @@
 import type { CohortClient, CohortLead, CohortOverview } from "@/lib/coachingApi";
+import { leadDisplayName } from "@/lib/coaching2on1Launch";
 import { getInactiveClients } from "@/lib/coachClientActivity";
 
 /**
@@ -101,7 +102,7 @@ function needsHelpLeadItem(lead: CohortLead): AttentionItem | null {
     id: `needs-help-${lead.id}`,
     tag: "BILLING",
     tagTone: "red",
-    name: lead.name?.trim() || lead.phone?.trim() || "Lead",
+    name: lead.name?.trim() || leadDisplayName(lead) || "Lead",
     reason: "needs help joining",
     context: truncate(lead.last_inbound_text) || "Flagged in the launch pipeline.",
     time: relativeTime(lead.last_inbound_at),

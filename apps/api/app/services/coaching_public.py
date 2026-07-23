@@ -2160,22 +2160,60 @@ def capture_2on1_presale_lead(
     return {"ok": True, "is_new": is_new}
 
 
+# Public 2:1 presale pricing tiers. amount/interval must match what the
+# landing page displays: the Checkout Session below charges exactly this and
+# creates the subscription at this price.
+TWOON1_TIERS: Dict[str, Dict[str, Any]] = {
+    "starter": {
+        "amount_cents": 3000,
+        "billing_interval": "month",
+        "billing_interval_count": 1,
+        "name": "The Community — Jacob & Nuno",
+    },
+    "coaching": {
+        "amount_cents": 10000,
+        "billing_interval": "month",
+        "billing_interval_count": 1,
+        "name": "2:1 Coaching — Jacob & Nuno",
+    },
+    "bundle": {
+        "amount_cents": 25000,
+        "billing_interval": "month",
+        "billing_interval_count": 3,
+        "name": "2:1 Coaching Bundle — Jacob & Nuno",
+    },
+}
+DEFAULT_TWOON1_TIER = "coaching"
+
+
+def resolve_2on1_tier(tier: Optional[str]) -> tuple[str, Dict[str, Any]]:
+    """Map a requested tier id to its offer config, defaulting to $100/mo 2:1."""
+    key = (tier or "").strip().lower()
+    if key not in TWOON1_TIERS:
+        key = DEFAULT_TWOON1_TIER
+    return key, TWOON1_TIERS[key]
+
+
 def start_2on1_presale_checkout(
     *,
     email: str,
     phone: str,
     name: Optional[str] = None,
     source: Optional[str] = None,
+    tier: Optional[str] = None,
     audience_quiz: Optional[Mapping[str, str]] = None,
 ) -> Dict[str, str]:
-    """Stripe checkout — $100/mo 2:1 coaching, charged immediately on confirm.
+    """Stripe checkout for a 2:1 coaching tier, charged immediately on confirm.
 
-    Contact + quiz ride in Checkout metadata only. We do **not** insert a lead
-    until payment succeeds (webhook ``fulfill_2on1_launch_paid``), so abandoned
-    checkouts never appear on Growth as "No card".
+    The chosen ``tier`` (starter $30/mo, coaching $100/mo, bundle $250/3mo) sets
+    the amount and cadence on the Checkout Session, which creates the matching
+    subscription. Contact + quiz ride in Checkout metadata only. We do **not**
+    insert a lead until payment succeeds (webhook ``fulfill_2on1_launch_paid``),
+    so abandoned checkouts never appear on Growth as "No card".
     """
-    from app.services import coaching_2on1_launch as launch
     from app.services import stripe_billing
+
+    tier_key, tier_cfg = resolve_2on1_tier(tier)
 
     cleaned_email = (email or "").strip().lower()
     if not cleaned_email or "@" not in cleaned_email:
@@ -2200,6 +2238,7 @@ def start_2on1_presale_checkout(
         "phone": cleaned_phone,
         "source": slug,
         "name": (name or "").strip(),
+        "tier": tier_key,
         # Email is set client-side via Checkout.updateEmail — do NOT pass
         # customer_email on the Session or Stripe rejects a second update.
         "buyer_email": cleaned_email,
@@ -2217,10 +2256,11 @@ def start_2on1_presale_checkout(
     session = stripe_billing.create_checkout_session(
         offer={
             "offer_type": "subscription",
-            "billing_interval": launch.LAUNCH_INTERVAL,
-            "amount_cents": launch.LAUNCH_PRICE_CENTS,
+            "billing_interval": tier_cfg["billing_interval"],
+            "billing_interval_count": tier_cfg["billing_interval_count"],
+            "amount_cents": tier_cfg["amount_cents"],
             "currency": "usd",
-            "name": launch.LAUNCH_OFFER_NAME,
+            "name": tier_cfg["name"],
         },
         customer_email=None,
         success_url=return_url,

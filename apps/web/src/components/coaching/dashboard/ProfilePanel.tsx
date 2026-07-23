@@ -53,6 +53,7 @@ import {
   updateCoachProfile,
   uploadCoachAvatar,
   type CoachBillingStatus,
+  type CoachingTier,
   type CoachOfferData,
   type CoachOnboarding as CoachOnboardingData,
   type CoachOnboardingUpdate,
@@ -1017,7 +1018,19 @@ type PriceTierDraft = {
   intervalMonths: string;
   /** Weeks for one-time bundles (display + offer_duration). */
   durationWeeks: string;
+  /**
+   * Which coaching flow redeeming this package unlocks. `high_tier` is the
+   * full 1:1 experience (default, unchanged for everything today); `low_tier`
+   * routes members into the lighter community flow on mobile.
+   */
+  tier: CoachingTier;
 };
+
+function offerTier(offer: CoachOfferData): CoachingTier {
+  return String(offer.tier || "").toLowerCase() === "low_tier"
+    ? "low_tier"
+    : "high_tier";
+}
 
 function offerSlug(offer: CoachOfferData, index: number): string {
   const fromId = (offer.id || offer.type || "")
@@ -1088,6 +1101,7 @@ function tiersFromOffers(offers: CoachOfferData[]): PriceTierDraft[] {
         billing: "monthly",
         intervalMonths: "3",
         durationWeeks: "",
+        tier: "high_tier",
       },
     ];
   }
@@ -1098,6 +1112,7 @@ function tiersFromOffers(offers: CoachOfferData[]): PriceTierDraft[] {
     billing: offerBilling(o),
     intervalMonths: intervalMonthsFromOffer(o),
     durationWeeks: durationWeeksFromOffer(o),
+    tier: offerTier(o),
   }));
 }
 
@@ -1446,6 +1461,7 @@ export function OnboardingSummary({
                 : "",
             price_cents: Math.round(dollars * 100),
             publish_status: "published",
+            tier: tier.tier,
           });
         }
         if (!nextOffers.length) {
@@ -1619,6 +1635,53 @@ export function OnboardingSummary({
                       ) : null}
                     </div>
 
+                    <div className="mt-3">
+                      <div
+                        className="flex rounded-lg bg-black/30 p-0.5"
+                        role="group"
+                        aria-label="Coaching tier"
+                      >
+                        {(
+                          [
+                            {
+                              key: "high_tier",
+                              label: "High tier",
+                              hint: "Full 1:1 coaching",
+                            },
+                            {
+                              key: "low_tier",
+                              label: "Low tier",
+                              hint: "Self-serve community",
+                            },
+                          ] as const
+                        ).map((opt) => {
+                          const active = tier.tier === opt.key;
+                          return (
+                            <button
+                              key={opt.key}
+                              type="button"
+                              onClick={() => updateTier(index, { tier: opt.key })}
+                              title={opt.hint}
+                              className="flex-1 rounded-md px-2 py-1.5 text-[11.5px] font-semibold transition"
+                              style={{
+                                background: active
+                                  ? "rgba(255,90,20,0.16)"
+                                  : "transparent",
+                                color: active ? "#ff8a4c" : "var(--text-muted)",
+                              }}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <p className="mt-1.5 text-[11px] leading-snug text-text-muted">
+                        {tier.tier === "low_tier"
+                          ? "Access codes for this plan open the lighter community flow."
+                          : "Access codes for this plan open the full 1:1 coaching flow."}
+                      </p>
+                    </div>
+
                     <input
                       value={tier.name}
                       onChange={(e) => updateTier(index, { name: e.target.value })}
@@ -1707,6 +1770,7 @@ export function OnboardingSummary({
                         billing: "monthly",
                         intervalMonths: "3",
                         durationWeeks: "",
+                        tier: "high_tier",
                       },
                     ])
                   }
