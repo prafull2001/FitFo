@@ -183,6 +183,18 @@ function tierById(id: TierId): Tier {
   return TIERS.find((t) => t.id === id) ?? TIERS[1]!;
 }
 
+function priceToNumber(price: string): number {
+  const n = Number.parseFloat(price.replace(/[^0-9.]/g, ""));
+  return Number.isFinite(n) ? n : Number.POSITIVE_INFINITY;
+}
+
+// Cheapest way in - drives the "starts at" hero copy so it always reflects the
+// lowest available plan instead of a hard-coded price.
+const LOWEST_TIER: Tier = TIERS.reduce(
+  (lowest, tier) => (priceToNumber(tier.price) < priceToNumber(lowest.price) ? tier : lowest),
+  TIERS[0]!,
+);
+
 const CLIENT_WINS = [
   {
     name: "Marcus D.",
@@ -665,11 +677,11 @@ export function TwoOnOnePresale({
               style={{ fontFamily: DISPLAY_FONT }}
             >
               Two coaches on your plan every week,{" "}
-              <em className="not-italic text-[#ff6a2c]">for $125</em> to start.
+              <em className="not-italic text-[#ff6a2c]">for {LOWEST_TIER.price}</em> to start.
             </h1>
             <div className="mt-8 flex flex-col items-start gap-2.5">
               <CtaButton onClick={openJoin}>Join now →</CtaButton>
-              <p className="text-[13px] text-[#71717a]">Then $125/mo. Cancel anytime.</p>
+              <p className="text-[13px] text-[#71717a]">Then {LOWEST_TIER.recurring}. Cancel anytime.</p>
             </div>
             <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-3">
               {COACHES.map((c) => (
@@ -768,7 +780,7 @@ export function TwoOnOnePresale({
           </div>
           <div className="mt-12 flex flex-col items-center gap-2">
             <CtaButton onClick={openJoin}>Join now →</CtaButton>
-            <p className="text-[13px] text-[#71717a]">Then $125/mo. Cancel anytime.</p>
+            <p className="text-[13px] text-[#71717a]">Then {LOWEST_TIER.recurring}. Cancel anytime.</p>
           </div>
         </div>
       </section>
