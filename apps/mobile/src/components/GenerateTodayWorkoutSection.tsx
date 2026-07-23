@@ -309,9 +309,9 @@ const createStyles = (
           ? "rgba(255, 255, 255, 0.08)"
           : theme.colors.borderSoft
         : theme.colors.borderSoft,
-      gap: isHero ? 14 : isCompact ? 10 : 12,
+      gap: isHero ? 12 : isCompact ? 10 : 12,
       overflow: "hidden",
-      padding: isHero ? 16 : isCompact ? 12 : 14,
+      padding: isHero ? 14 : isCompact ? 12 : 14,
     },
     previewHeader: {
       flexDirection: "row",

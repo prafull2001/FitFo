@@ -139,9 +139,9 @@ const PRO_PITCHES: Record<UpgradePromptKey, ProPitch> = {
     spotlightIds: ["imports", "structure"],
   },
   save_limit: {
-    title: "Grow your workout library",
+    title: "Build your workout library",
     subtitle:
-      "Your free save limit is full. Pro gives you unlimited stored workouts.",
+      "Saving workouts is a Pro feature. Upgrade to keep unlimited stored workouts.",
     highlightTitle: "Unlimited library",
     highlightBody:
       "Save imports, custom workouts, and coach plans without deleting old favorites.",

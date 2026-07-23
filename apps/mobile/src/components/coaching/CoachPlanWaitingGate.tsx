@@ -215,7 +215,7 @@ function createStyles(mode: ThemeMode) {
       fontFamily: F.bold,
       fontSize: 11,
       letterSpacing: 1.1,
-      color: c.primary,
+      color: c.textMuted,
     },
     comingSoonTitle: {
       fontFamily: F.bold,

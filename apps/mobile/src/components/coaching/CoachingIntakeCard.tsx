@@ -3288,7 +3288,7 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       fontFamily: F.bold,
       fontSize: 11,
       letterSpacing: 1.1,
-      color: c.primary,
+      color: c.textMuted,
     },
     completeTitle: {
       fontFamily: F.bold,

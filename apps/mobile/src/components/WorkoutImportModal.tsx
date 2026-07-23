@@ -125,7 +125,7 @@ export function WorkoutImportModal({
     } catch (err) {
       if (err instanceof ApiError && err.status === 402) {
         promptUpgrade("save_limit");
-        setError("Your free save limit is full. Upgrade to Pro for unlimited workouts.");
+        setError("Saving workouts is a Pro feature. Upgrade to Pro to save and import workouts.");
         posthog.capture("workout_csv_import_failed", {
           message: "save_limit",
         });
