@@ -9,9 +9,8 @@ const path = require("path");
 const xcode = require("xcode");
 const pbxFile = require("xcode/lib/pbxFile");
 
-const IOS_DIR = path.resolve(__dirname, "..", "ios");
-const TEMPLATE_DIR = path.resolve(__dirname, "..", "native", "apple-watch");
-const MAIN_TARGET_NAME = "FitFo";
+const MOBILE_DIR = path.resolve(__dirname, "..");
+const TEMPLATE_DIR = path.resolve(MOBILE_DIR, "native", "apple-watch");
 const WATCH_TARGET_NAME = "FitFoWatchApp";
 const WATCH_DIR_NAME = "FitFoWatchApp";
 const WATCH_DEPLOYMENT_TARGET = "10.0";
@@ -29,6 +28,51 @@ const WATCH_SOURCES = [
   "WorkoutView.swift",
 ];
 
+/** Prefer the ios tree that matches where Expo was invoked from. */
+function resolveIosDir() {
+  const mobileIos = path.join(MOBILE_DIR, "ios");
+  const rootIos = path.resolve(MOBILE_DIR, "..", "..", "ios");
+  const cwd = process.cwd();
+  const candidates =
+    cwd === MOBILE_DIR || cwd.startsWith(`${MOBILE_DIR}${path.sep}`)
+      ? [mobileIos, rootIos]
+      : [rootIos, mobileIos];
+  for (const candidate of candidates) {
+    if (
+      fs.existsSync(path.join(candidate, "FitFo.xcodeproj", "project.pbxproj")) ||
+      fs.existsSync(path.join(candidate, "Fitfo.xcodeproj", "project.pbxproj"))
+    ) {
+      return candidate;
+    }
+  }
+  return mobileIos;
+}
+
+function resolveMainTargetName(iosDir) {
+  const projectPath = resolveProjectPath(iosDir);
+  if (!projectPath) return "FitFo";
+  const project = xcode.project(projectPath);
+  project.parseSync();
+  for (const [, target] of Object.entries(project.pbxNativeTargetSection())) {
+    if (!target || typeof target !== "object" || !target.productType) continue;
+    const productType = unquote(target.productType);
+    if (productType !== "com.apple.product-type.application") continue;
+    const name = unquote(target.name);
+    if (/^fitfo$/i.test(name)) return name;
+  }
+  return "FitFo";
+}
+
+function resolveMainAppDirName(iosDir, mainTargetName) {
+  return (
+    resolveExistingPath(
+      path.join(iosDir, mainTargetName),
+      path.join(iosDir, "FitFo"),
+      path.join(iosDir, "Fitfo"),
+    )?.split(path.sep).pop() ?? mainTargetName
+  );
+}
+
 function log(message) {
   console.log(`[setup-apple-watch] ${message}`);
 }
@@ -41,21 +85,22 @@ function resolveExistingPath(...candidates) {
   return null;
 }
 
-function resolveProjectPath() {
+function resolveProjectPath(iosDir = resolveIosDir()) {
   const resolved = resolveExistingPath(
-    path.join(IOS_DIR, "FitFo.xcodeproj", "project.pbxproj"),
-    path.join(IOS_DIR, "Fitfo.xcodeproj", "project.pbxproj"),
+    path.join(iosDir, "FitFo.xcodeproj", "project.pbxproj"),
+    path.join(iosDir, "Fitfo.xcodeproj", "project.pbxproj"),
   );
   if (!resolved) {
-    throw new Error(`Could not find active Expo iOS project under ${IOS_DIR}`);
+    throw new Error(`Could not find active Expo iOS project under ${iosDir}`);
   }
   return resolved;
 }
 
-function resolveAppDelegatePath() {
+function resolveAppDelegatePath(iosDir = resolveIosDir(), mainAppDirName = "FitFo") {
   return resolveExistingPath(
-    path.join(IOS_DIR, MAIN_TARGET_NAME, "AppDelegate.swift"),
-    path.join(IOS_DIR, "Fitfo", "AppDelegate.swift"),
+    path.join(iosDir, mainAppDirName, "AppDelegate.swift"),
+    path.join(iosDir, "FitFo", "AppDelegate.swift"),
+    path.join(iosDir, "Fitfo", "AppDelegate.swift"),
   );
 }
 
@@ -73,16 +118,16 @@ function copyDirRecursive(source, destination) {
   }
 }
 
-function syncTemplates() {
+function syncTemplates(iosDir) {
   if (!fs.existsSync(TEMPLATE_DIR)) {
     throw new Error(`Missing Watch templates at ${TEMPLATE_DIR}`);
   }
-  copyDirRecursive(TEMPLATE_DIR, IOS_DIR);
-  log("Synced Watch templates into the generated iOS project.");
+  copyDirRecursive(TEMPLATE_DIR, iosDir);
+  log(`Synced Watch templates into ${path.relative(MOBILE_DIR, iosDir)}.`);
 }
 
-function ensureAppDelegateStartup() {
-  const appDelegatePath = resolveAppDelegatePath();
+function ensureAppDelegateStartup(iosDir, mainAppDirName) {
+  const appDelegatePath = resolveAppDelegatePath(iosDir, mainAppDirName);
   if (!appDelegatePath) {
     throw new Error("Could not find AppDelegate.swift for WatchConnectivity startup.");
   }
@@ -98,7 +143,7 @@ function ensureAppDelegateStartup() {
     appDelegatePath,
     source.replace(launchReturn, `    ${marker}\n\n${launchReturn}`),
   );
-  log(`Configured WatchConnectivity startup in ${path.relative(IOS_DIR, appDelegatePath)}.`);
+  log(`Configured WatchConnectivity startup in ${path.relative(iosDir, appDelegatePath)}.`);
 }
 
 function findTargetByName(project, name) {
@@ -118,7 +163,7 @@ function findGroupByName(project, name) {
   return null;
 }
 
-function findMainAppGroup(project) {
+function findMainAppGroup(project, mainTargetName) {
   const groups = project.hash.project.objects.PBXGroup || {};
   const refs = project.hash.project.objects.PBXFileReference || {};
   for (const [uuid, group] of Object.entries(groups)) {
@@ -128,7 +173,11 @@ function findMainAppGroup(project) {
       return ref && unquote(ref.path || ref.name || "").endsWith("AppDelegate.swift");
     })) return { uuid, group };
   }
-  return findGroupByName(project, MAIN_TARGET_NAME);
+  return (
+    findGroupByName(project, mainTargetName) ||
+    findGroupByName(project, "FitFo") ||
+    findGroupByName(project, "Fitfo")
+  );
 }
 
 function findChildGroup(project, parentUuid, name) {
@@ -162,10 +211,16 @@ function fileAlreadyInGroup(project, groupUuid, fileName) {
   });
 }
 
-function mainBundleIdentifier(project) {
+function mainBundleIdentifier(project, mainTargetName) {
   for (const entry of Object.values(project.pbxXCBuildConfigurationSection())) {
     if (!entry || typeof entry !== "object" || !entry.buildSettings) continue;
-    if (unquote(entry.buildSettings.PRODUCT_NAME) !== MAIN_TARGET_NAME) continue;
+    const productName = unquote(entry.buildSettings.PRODUCT_NAME);
+    if (
+      productName !== mainTargetName &&
+      !/^fitfo$/i.test(productName)
+    ) {
+      continue;
+    }
     if (entry.buildSettings.PRODUCT_BUNDLE_IDENTIFIER) {
       return unquote(entry.buildSettings.PRODUCT_BUNDLE_IDENTIFIER);
     }
@@ -173,33 +228,77 @@ function mainBundleIdentifier(project) {
   return "com.fitfo.mobile";
 }
 
-function developmentTeam(project) {
+function developmentTeam(project, mainTargetName) {
   for (const entry of Object.values(project.pbxXCBuildConfigurationSection())) {
     if (!entry || typeof entry !== "object" || !entry.buildSettings) continue;
-    if (unquote(entry.buildSettings.PRODUCT_NAME) !== MAIN_TARGET_NAME) continue;
+    const productName = unquote(entry.buildSettings.PRODUCT_NAME);
+    if (
+      productName !== mainTargetName &&
+      !/^fitfo$/i.test(productName)
+    ) {
+      continue;
+    }
     if (entry.buildSettings.DEVELOPMENT_TEAM) return unquote(entry.buildSettings.DEVELOPMENT_TEAM);
   }
   return null;
 }
 
-function mainBuildSetting(project, key, fallback) {
+function mainBuildSetting(project, key, fallback, mainTargetName) {
   for (const entry of Object.values(project.pbxXCBuildConfigurationSection())) {
     if (!entry || typeof entry !== "object" || !entry.buildSettings) continue;
-    if (unquote(entry.buildSettings.PRODUCT_NAME) !== MAIN_TARGET_NAME) continue;
+    const productName = unquote(entry.buildSettings.PRODUCT_NAME);
+    if (
+      productName !== mainTargetName &&
+      !/^fitfo$/i.test(productName)
+    ) {
+      continue;
+    }
     const value = unquote(entry.buildSettings[key]);
     if (value && !value.includes(`$(${key})`)) return value;
   }
   return fallback;
 }
 
-function addHostSources(project, mainTarget) {
-  const appGroup = findMainAppGroup(project);
+function ensurePbxDependencySections(project) {
+  const objects = project.hash.project.objects;
+  if (!objects.PBXContainerItemProxy) {
+    objects.PBXContainerItemProxy = {};
+  }
+  if (!objects.PBXTargetDependency) {
+    objects.PBXTargetDependency = {};
+  }
+}
+
+function mainTargetDependsOnWatch(project, mainTargetUuid, watchTargetUuid) {
+  const nativeTargets = project.pbxNativeTargetSection();
+  const mainTarget = nativeTargets[mainTargetUuid];
+  if (!mainTarget?.dependencies?.length) return false;
+
+  const dependencies = project.hash.project.objects.PBXTargetDependency || {};
+  for (const entry of mainTarget.dependencies) {
+    const dependency = dependencies[entry.value];
+    if (dependency && unquote(dependency.target) === watchTargetUuid) return true;
+  }
+  return false;
+}
+
+function ensureMainTargetDependsOnWatch(project, mainTargetName, watchTargetUuid) {
+  ensurePbxDependencySections(project);
+  const hostTargetUuid = mainTargetUuid(project, mainTargetName);
+  if (mainTargetDependsOnWatch(project, hostTargetUuid, watchTargetUuid)) return;
+
+  project.addTargetDependency(hostTargetUuid, [watchTargetUuid]);
+  log(`Linked ${mainTargetName} build to ${WATCH_TARGET_NAME}.`);
+}
+
+function addHostSources(project, mainTarget, mainTargetName, mainAppDirName) {
+  const appGroup = findMainAppGroup(project, mainTargetName);
   if (!appGroup) throw new Error("Could not find the FitFo app group.");
   const group = ensureChildGroup(
     project,
     appGroup.uuid,
     HOST_MODULE_DIR,
-    `${MAIN_TARGET_NAME}/${HOST_MODULE_DIR}`,
+    `${mainAppDirName}/${HOST_MODULE_DIR}`,
   );
   for (const fileName of HOST_SOURCES) {
     if (fileAlreadyInGroup(project, group.uuid, fileName)) continue;
@@ -256,7 +355,7 @@ function applyWatchBuildSettings(project, watchTarget, bundleId, team, versions)
   }
 }
 
-function ensureWatchTarget(project, bundleId, team, versions) {
+function ensureWatchTarget(project, bundleId, team, versions, mainTargetName) {
   let watchTarget = findTargetByName(project, WATCH_TARGET_NAME);
   const rootGroup = project.getFirstProject().firstProject.mainGroup;
   const watchGroup = ensureChildGroup(project, rootGroup, WATCH_DIR_NAME, WATCH_DIR_NAME);
@@ -279,7 +378,7 @@ function ensureWatchTarget(project, bundleId, team, versions) {
       [`${WATCH_TARGET_NAME}.app`],
       "PBXCopyFilesBuildPhase",
       "Embed Watch Content",
-      mainTargetUuid(project),
+      mainTargetUuid(project, mainTargetName),
       "watch2_app",
       '"$(CONTENTS_FOLDER_PATH)/Watch"',
     );
@@ -303,6 +402,8 @@ function ensureWatchTarget(project, bundleId, team, versions) {
 
   applyWatchBuildSettings(project, watchTarget, bundleId, team, versions);
 
+  ensureMainTargetDependsOnWatch(project, mainTargetName, watchTarget.uuid);
+
   const projectObject = project.getFirstProject().firstProject;
   projectObject.attributes ||= {};
   projectObject.attributes.TargetAttributes ||= {};
@@ -315,9 +416,15 @@ function ensureWatchTarget(project, bundleId, team, versions) {
   };
 }
 
-function mainTargetUuid(project) {
-  const mainTarget = findTargetByName(project, MAIN_TARGET_NAME);
-  if (!mainTarget) throw new Error(`Could not find ${MAIN_TARGET_NAME} target.`);
+function mainTargetUuid(project, mainTargetName) {
+  const mainTarget = findTargetByName(project, mainTargetName);
+  if (!mainTarget) {
+    const alt =
+      findTargetByName(project, "FitFo") ||
+      findTargetByName(project, "Fitfo");
+    if (!alt) throw new Error(`Could not find ${mainTargetName} target.`);
+    return alt.uuid;
+  }
   return mainTarget.uuid;
 }
 
@@ -328,19 +435,23 @@ function mainTargetUuid(project) {
  * and wrote itself would be silently clobbered — producing builds with no
  * watch target after `expo prebuild --clean`.
  */
-function main(existingProject) {
-  if (!fs.existsSync(IOS_DIR)) {
-    throw new Error(`Missing generated iOS project at ${IOS_DIR}. Run Expo prebuild first.`);
+function main(existingProject, iosDirOverride) {
+  const iosDir = iosDirOverride || resolveIosDir();
+  if (!fs.existsSync(iosDir)) {
+    throw new Error(`Missing generated iOS project at ${iosDir}. Run Expo prebuild first.`);
   }
-  const projectPath = resolveProjectPath();
-  syncTemplates();
-  ensureAppDelegateStartup();
+  const projectPath = resolveProjectPath(iosDir);
+  const mainTargetName = resolveMainTargetName(iosDir);
+  const mainAppDirName = resolveMainAppDirName(iosDir, mainTargetName);
+  syncTemplates(iosDir);
+  ensureAppDelegateStartup(iosDir, mainAppDirName);
 
   const hostDir = resolveExistingPath(
-    path.join(IOS_DIR, MAIN_TARGET_NAME, HOST_MODULE_DIR),
-    path.join(IOS_DIR, "Fitfo", HOST_MODULE_DIR),
+    path.join(iosDir, mainAppDirName, HOST_MODULE_DIR),
+    path.join(iosDir, "FitFo", HOST_MODULE_DIR),
+    path.join(iosDir, "Fitfo", HOST_MODULE_DIR),
   );
-  const watchDir = path.join(IOS_DIR, WATCH_DIR_NAME);
+  const watchDir = path.join(iosDir, WATCH_DIR_NAME);
   if (!hostDir || !fs.existsSync(watchDir)) {
     throw new Error(
       `Watch templates failed to sync (host=${hostDir || "missing"}, watch=${watchDir}).`,
@@ -352,22 +463,30 @@ function main(existingProject) {
     project = xcode.project(projectPath);
     project.parseSync();
   }
-  const mainTarget = findTargetByName(project, MAIN_TARGET_NAME);
-  if (!mainTarget) throw new Error(`Could not find ${MAIN_TARGET_NAME} target.`);
+  const mainTarget = findTargetByName(project, mainTargetName);
+  if (!mainTarget) {
+    throw new Error(`Could not find ${mainTargetName} target.`);
+  }
 
-  const bundleId = mainBundleIdentifier(project);
+  const bundleId = mainBundleIdentifier(project, mainTargetName);
   const versions = {
-    marketingVersion: mainBuildSetting(project, "MARKETING_VERSION", "1.0"),
-    buildNumber: mainBuildSetting(project, "CURRENT_PROJECT_VERSION", "1"),
+    marketingVersion: mainBuildSetting(project, "MARKETING_VERSION", "1.0", mainTargetName),
+    buildNumber: mainBuildSetting(project, "CURRENT_PROJECT_VERSION", "1", mainTargetName),
   };
-  addHostSources(project, mainTarget);
-  ensureWatchTarget(project, bundleId, developmentTeam(project), versions);
+  addHostSources(project, mainTarget, mainTargetName, mainAppDirName);
+  ensureWatchTarget(
+    project,
+    bundleId,
+    developmentTeam(project, mainTargetName),
+    versions,
+    mainTargetName,
+  );
   if (!existingProject) {
     // CLI invocation owns the write; under Expo the xcodeproj base mod
     // persists the shared instance itself after all plugins finish.
     fs.writeFileSync(projectPath, project.writeSync());
   }
-  log(`Done. ${WATCH_TARGET_NAME} is embedded in the existing ${MAIN_TARGET_NAME} archive.`);
+  log(`Done. ${WATCH_TARGET_NAME} is embedded in the existing ${mainTargetName} archive.`);
 }
 
 if (require.main === module) main();

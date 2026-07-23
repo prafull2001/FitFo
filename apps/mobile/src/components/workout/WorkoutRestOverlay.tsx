@@ -4,6 +4,7 @@ import {
   Pressable,
   StyleSheet,
   Image,
+  ScrollView,
 } from "react-native";
 import { Text } from "../LocalizedText";
 import { useDeviceInsets } from "../../lib/appInsets";
@@ -20,6 +21,7 @@ import {
   resolveRestTimerNowMs,
 } from "./workoutRestTimer";
 import { RestCoachTipCard } from "./RestCoachTipCard";
+import { RestCreatorScrollFeed } from "./RestCreatorScrollFeed";
 import type { RestCoachTipPayload } from "../../lib/restCoachTip";
 
 const C = darkColors;
@@ -54,6 +56,8 @@ interface WorkoutRestOverlayProps {
   /** Internal ad — daily coach tip + join CTA (hidden for community members). */
   restCoachTip?: RestCoachTipPayload | null;
   onRestTipJoin?: () => void;
+  /** Hides the full-screen overlay for future rests (compact bar instead). */
+  onDontShowAgain?: () => void;
 }
 
 export default function WorkoutRestOverlay({
@@ -73,6 +77,7 @@ export default function WorkoutRestOverlay({
   onAdjustRest,
   restCoachTip = null,
   onRestTipJoin,
+  onDontShowAgain,
 }: WorkoutRestOverlayProps) {
   const insets = useDeviceInsets();
   const onDoneRef = useRef(onDone);
@@ -183,97 +188,118 @@ export default function WorkoutRestOverlay({
         </View>
       </View>
 
-      {/* Center content */}
-      <View style={styles.center}>
-        {/* SVG ring */}
-        <View style={styles.ringContainer}>
-          <Svg width={RING * 2} height={RING * 2} style={styles.ring}>
-            {/* Track */}
-            <Circle
-              cx={RING}
-              cy={RING}
-              r={R}
-              fill="none"
-              stroke={C.surfaceMuted}
-              strokeWidth={STROKE}
-            />
-            {/* Progress arc */}
-            <Circle
-              cx={RING}
-              cy={RING}
-              r={R}
-              fill="none"
-              stroke={C.primary}
-              strokeWidth={STROKE}
-              strokeLinecap="round"
-              strokeDasharray={CIRCUMFERENCE}
-              strokeDashoffset={dashOffset}
-            />
-          </Svg>
-          <View style={styles.ringCenter}>
-            <Text style={styles.remainingText}>{formatClock(remaining)}</Text>
-            <Text style={styles.restingLabel}>
-              {isRestTimerPaused ? "PAUSED" : isReady ? "READY" : "RESTING"}
-            </Text>
-          </View>
-        </View>
-
-        {/* ±15s buttons */}
-        <View style={styles.adjustRow}>
-          <Pressable onPress={() => adjustTimer(-15)} style={styles.adjustBtn}>
-            <Text style={styles.adjustBtnText}>− 15s</Text>
-          </Pressable>
-          <Pressable onPress={() => adjustTimer(15)} style={styles.adjustBtn}>
-            <Text style={styles.adjustBtnText}>+ 15s</Text>
-          </Pressable>
-        </View>
-
-        {/* Up next card */}
-        <Pressable
-          accessibilityRole={onSwitchExercise ? "button" : undefined}
-          accessibilityLabel={
-            onSwitchExercise
-              ? `Up next: ${exerciseName}. ${
-                  showRecommendedWeight
-                    ? `Recommended ${nextSetLabel}`
-                    : nextSetLabel
-                }. Tap to swap exercise.`
-              : undefined
-          }
-          disabled={!onSwitchExercise}
-          onPress={onSwitchExercise}
-          style={({ pressed }) => [
-            styles.upNextCard,
-            onSwitchExercise ? styles.upNextCardInteractive : null,
-            pressed && onSwitchExercise ? styles.upNextCardPressed : null,
-          ]}
-        >
-          <Text style={styles.upNextLabel}>UP NEXT</Text>
-          <Text style={styles.upNextExercise}>{exerciseName}</Text>
-          {showRecommendedWeight ? (
-            <Text style={styles.upNextRecommended}>{nextSetLabel}</Text>
-          ) : (
-            <Text style={styles.upNextSet}>{nextSetLabel}</Text>
-          )}
-          {onSwitchExercise ? (
-            <View style={styles.swapRow}>
-              <Ionicons color={C.primaryBright} name="swap-horizontal" size={15} />
-              <Text style={styles.swapRowText}>Swap exercise</Text>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        style={styles.scroll}
+      >
+        {/* Center content */}
+        <View style={styles.center}>
+          {/* SVG ring */}
+          <View style={styles.ringContainer}>
+            <Svg width={RING * 2} height={RING * 2} style={styles.ring}>
+              {/* Track */}
+              <Circle
+                cx={RING}
+                cy={RING}
+                r={R}
+                fill="none"
+                stroke={C.surfaceMuted}
+                strokeWidth={STROKE}
+              />
+              {/* Progress arc */}
+              <Circle
+                cx={RING}
+                cy={RING}
+                r={R}
+                fill="none"
+                stroke={C.primary}
+                strokeWidth={STROKE}
+                strokeLinecap="round"
+                strokeDasharray={CIRCUMFERENCE}
+                strokeDashoffset={dashOffset}
+              />
+            </Svg>
+            <View style={styles.ringCenter}>
+              <Text style={styles.remainingText}>{formatClock(remaining)}</Text>
+              <Text style={styles.restingLabel}>
+                {isRestTimerPaused ? "PAUSED" : isReady ? "READY" : "RESTING"}
+              </Text>
             </View>
-          ) : null}
-        </Pressable>
-      </View>
+          </View>
 
-      {restCoachTip ? (
-        <View style={styles.tipWrap}>
-          <RestCoachTipCard tip={restCoachTip} onJoin={onRestTipJoin} />
+          {/* ±15s buttons */}
+          <View style={styles.adjustRow}>
+            <Pressable onPress={() => adjustTimer(-15)} style={styles.adjustBtn}>
+              <Text style={styles.adjustBtnText}>− 15s</Text>
+            </Pressable>
+            <Pressable onPress={() => adjustTimer(15)} style={styles.adjustBtn}>
+              <Text style={styles.adjustBtnText}>+ 15s</Text>
+            </Pressable>
+          </View>
+
+          {/* Up next card */}
+          <Pressable
+            accessibilityRole={onSwitchExercise ? "button" : undefined}
+            accessibilityLabel={
+              onSwitchExercise
+                ? `Up next: ${exerciseName}. ${
+                    showRecommendedWeight
+                      ? `Recommended ${nextSetLabel}`
+                      : nextSetLabel
+                  }. Tap to swap exercise.`
+                : undefined
+            }
+            disabled={!onSwitchExercise}
+            onPress={onSwitchExercise}
+            style={({ pressed }) => [
+              styles.upNextCard,
+              onSwitchExercise ? styles.upNextCardInteractive : null,
+              pressed && onSwitchExercise ? styles.upNextCardPressed : null,
+            ]}
+          >
+            <Text style={styles.upNextLabel}>UP NEXT</Text>
+            <Text style={styles.upNextExercise}>{exerciseName}</Text>
+            {showRecommendedWeight ? (
+              <Text style={styles.upNextRecommended}>{nextSetLabel}</Text>
+            ) : (
+              <Text style={styles.upNextSet}>{nextSetLabel}</Text>
+            )}
+            {onSwitchExercise ? (
+              <View style={styles.swapRow}>
+                <Ionicons color={C.primaryBright} name="swap-horizontal" size={15} />
+                <Text style={styles.swapRowText}>Swap exercise</Text>
+              </View>
+            ) : null}
+          </Pressable>
         </View>
-      ) : null}
+
+        <RestCreatorScrollFeed />
+
+        {restCoachTip ? (
+          <View style={styles.tipWrap}>
+            <RestCoachTipCard tip={restCoachTip} onJoin={onRestTipJoin} />
+          </View>
+        ) : null}
+      </ScrollView>
 
       {/* Continue button */}
       <Pressable onPress={onDone} style={styles.continueBtn}>
         <Text style={styles.continueBtnText}>I'm ready to continue</Text>
       </Pressable>
+
+      {onDontShowAgain ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Don't show this rest screen again"
+          hitSlop={8}
+          onPress={onDontShowAgain}
+          style={styles.dontShowAgainBtn}
+        >
+          <Text style={styles.dontShowAgainText}>Don't show this again</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -284,6 +310,13 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(8,8,8,0.96)",
     zIndex: 90,
     paddingHorizontal: 24,
+  },
+  scroll: {
+    flex: 1,
+  },
+  scrollContent: {
+    gap: 20,
+    paddingBottom: 12,
   },
   headerRow: {
     flexDirection: "row",
@@ -339,10 +372,9 @@ const styles = StyleSheet.create({
     color: C.textMuted,
   },
   center: {
-    flex: 1,
     alignItems: "center",
-    justifyContent: "center",
-    gap: 24,
+    gap: 20,
+    paddingTop: 4,
   },
   tipWrap: {
     width: "100%",
@@ -465,5 +497,16 @@ const styles = StyleSheet.create({
     fontSize: 15,
     letterSpacing: 0.2,
     color: C.background,
+  },
+  dontShowAgainBtn: {
+    alignItems: "center",
+    paddingVertical: 10,
+    marginTop: 4,
+  },
+  dontShowAgainText: {
+    fontFamily: F.medium,
+    fontSize: 13,
+    color: C.textMuted,
+    textDecorationLine: "underline",
   },
 });

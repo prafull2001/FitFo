@@ -41,6 +41,7 @@ import { AppleSignInButton } from "../components/AppleSignInButton";
 import { GoogleSignInButton } from "../components/GoogleSignInButton";
 import { FindAccountPanel } from "../components/FindAccountPanel";
 import { PhoneNumberField } from "../components/PhoneNumberField";
+import { SmsMarketingConsentCheckbox } from "../components/SmsMarketingConsentCheckbox";
 import { isGoogleSignInAvailable } from "../lib/googleAuth";
 import { checkUsernameAvailability, fetchAppCommunityStats } from "../lib/api";
 import { isAppleSignInAvailable } from "../lib/appleAuth";
@@ -418,6 +419,7 @@ export function AuthLandingScreen({
   const [fullName, setFullName] = useState(initialFullName ?? "");
   const [phoneCountryCode, setPhoneCountryCode] = useState(initialPhone.countryCode);
   const [phoneNumber, setPhoneNumber] = useState(initialPhone.localNumber);
+  const [smsMarketingConsent, setSmsMarketingConsent] = useState(false);
   const [credentialMethod, setCredentialMethod] = useState<AuthCredentialMethod>(() =>
     onEmailLogin || onEmailSignup ? "email" : "phone",
   );
@@ -820,7 +822,8 @@ export function AuthLandingScreen({
         ? Boolean(
             fullName.trim() &&
               phoneNumber.trim() &&
-              isValidPhoneNumber(phoneNumber, phoneCountryCode),
+              isValidPhoneNumber(phoneNumber, phoneCountryCode) &&
+              smsMarketingConsent,
           ) && !isSubmitting
         : Boolean(
             phoneNumber.trim() &&
@@ -1221,7 +1224,10 @@ export function AuthLandingScreen({
       return;
     }
     if (authMode === "signup") {
-      onCreateAccount(name, phoneInput);
+      onCreateAccount(name, {
+        ...phoneInput,
+        sms_marketing_consent: smsMarketingConsent,
+      });
       return;
     }
     onLogin(phoneInput);
@@ -2003,6 +2009,14 @@ export function AuthLandingScreen({
                       value={phoneNumber}
                       variant="auth"
                     />
+                    {authMode === "signup" ? (
+                      <SmsMarketingConsentCheckbox
+                        checked={smsMarketingConsent}
+                        disabled={isSubmitting}
+                        onToggle={setSmsMarketingConsent}
+                        themeMode={themeMode}
+                      />
+                    ) : null}
                     {authMode === "login" ? (
                       <Pressable
                         accessibilityRole="button"

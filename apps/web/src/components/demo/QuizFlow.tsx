@@ -85,11 +85,11 @@ const PROGRAM_OPTIONS = [
   },
 ];
 
-/** One line naming what the member is joining, shown through the intake. */
+/** A welcome, not a receipt. The price was on the button they tapped. */
 const OFFER_LINES: Record<DemoOffer, string> = {
-  "coaching-3mo": "2:1 Coaching · $250 for three months",
-  "coaching-monthly": "2:1 Coaching · $125 a month",
-  community: "The Community · $30 a month",
+  "coaching-3mo": "Welcome to VIP Community",
+  "coaching-monthly": "Welcome to VIP Community",
+  community: "Welcome to The Community",
 };
 
 export function QuizFlow({
@@ -161,20 +161,17 @@ export function QuizFlow({
 
   return (
     <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 pb-6 pt-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-      {/* Which membership this intake was started for, named once and kept
-          small. Wraps to a second line on narrow phones; the price is never
-          clipped. */}
+      {/* A small welcome naming the membership this intake was started for. */}
       {offer ? (
         <p
           className="rounded-xl px-3 py-2 text-[12px] font-bold leading-[17px]"
           style={{
             background: "rgba(255,111,34,0.10)",
             border: "1px solid rgba(255,111,34,0.35)",
-            color: COLORS.textSecondary,
+            color: COLORS.primaryBright,
           }}
         >
-          You&apos;re joining{" "}
-          <span style={{ color: COLORS.primaryBright }}>{OFFER_LINES[offer]}</span>
+          {OFFER_LINES[offer]}
         </p>
       ) : null}
 

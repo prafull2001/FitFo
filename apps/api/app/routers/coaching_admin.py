@@ -704,6 +704,10 @@ class FreezeRequest(BaseModel):
     frozen: bool
 
 
+class PlatformFeeRequest(BaseModel):
+    platform_fee_bps: int = Field(..., ge=0, le=5000)
+
+
 class PartnershipUpsertRequest(BaseModel):
     coach_a: str = Field(..., min_length=1)
     coach_b: str = Field(..., min_length=1)
@@ -778,6 +782,24 @@ def escrow_freeze_coach(coach_id: str, body: FreezeRequest) -> Dict[str, Any]:
         return _payouts_service().admin_set_payouts_frozen(coach_id, body.frozen)
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.post("/escrow/coaches/{coach_id}/platform-fee")
+def escrow_set_platform_fee(
+    coach_id: str, body: PlatformFeeRequest
+) -> Dict[str, Any]:
+    """Set this coach's FitFo platform fee (future payments only)."""
+    try:
+        return _payouts_service().admin_set_platform_fee_bps(
+            coach_id, body.platform_fee_bps
+        )
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        detail = str(exc)
+        if detail == "coach_not_found":
+            raise HTTPException(status_code=404, detail="Coach not found.") from exc
+        raise HTTPException(status_code=400, detail=detail) from exc
 
 
 @router.post("/escrow/coaches/{coach_id}/release-now")

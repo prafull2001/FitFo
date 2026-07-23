@@ -86,6 +86,7 @@ class SendOtpRequest(BaseModel):
     country_code: Optional[str] = Field(default=None, min_length=2, max_length=2)
     intent: AuthIntent
     full_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    sms_marketing_consent: Optional[bool] = None
 
 
 class SendOtpResponse(BaseModel):
@@ -102,6 +103,7 @@ class VerifyOtpRequest(BaseModel):
     code: str = Field(..., min_length=5, max_length=6, pattern=r"^\d{5,6}$")
     intent: AuthIntent
     full_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    sms_marketing_consent: Optional[bool] = None
 
 
 class VerifyOtpResponse(BaseModel):
@@ -404,6 +406,7 @@ class LinkAppleRequest(BaseModel):
 class LinkPhoneSendRequest(BaseModel):
     phone: str = Field(..., min_length=4, max_length=32)
     country_code: Optional[str] = Field(default=None, min_length=2, max_length=2)
+    sms_marketing_consent: Optional[bool] = None
 
 
 class LinkPhoneSendResponse(BaseModel):
@@ -417,6 +420,7 @@ class LinkPhoneVerifyRequest(BaseModel):
     phone: str = Field(..., min_length=4, max_length=32)
     country_code: Optional[str] = Field(default=None, min_length=2, max_length=2)
     code: str = Field(..., min_length=4, max_length=10)
+    sms_marketing_consent: Optional[bool] = None
 
 
 class LinkEmailRequest(BaseModel):

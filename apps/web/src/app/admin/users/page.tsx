@@ -9,7 +9,6 @@ import {
   KeyRound,
   LayoutGrid,
   MessageCircle,
-  Database,
   type LucideIcon,
 } from "lucide-react";
 
@@ -29,7 +28,6 @@ import { SignInMethodsPanel } from "@/components/admin/SignInMethodsPanel";
 import { MergeAccountsPanel } from "@/components/admin/MergeAccountsPanel";
 import { SubscriptionAccessPanel } from "@/components/admin/SubscriptionAccessPanel";
 import { StreakRestorePanel } from "@/components/admin/StreakRestorePanel";
-import { UserDataOverloadPanel } from "@/components/admin/UserDataOverloadPanel";
 import { AdminConfirmModal } from "@/components/admin/AdminConfirmModal";
 import {
   GiveProByUsernamePanel,
@@ -853,6 +851,7 @@ function AdminUsersPageInner() {
         title="Users"
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <UsersSubNavLink href="/admin/data">Data</UsersSubNavLink>
             <UsersSubNavLink href="/admin/power-users">Power users</UsersSubNavLink>
             <UsersSubNavLink href="/admin/churn">Churn</UsersSubNavLink>
             <UsersSubNavLink href="/admin/cancellations">Cancellations</UsersSubNavLink>
@@ -1479,11 +1478,10 @@ function UserRow({
 
 // ── Detail panel ─────────────────────────────────────────────────────────
 
-type DetailTab = "overview" | "coaching" | "account" | "billing" | "streak" | "data";
+type DetailTab = "overview" | "coaching" | "account" | "billing" | "streak";
 
 const DETAIL_TABS: { id: DetailTab; label: string; icon: LucideIcon }[] = [
   { id: "overview", label: "Overview", icon: LayoutGrid },
-  { id: "data", label: "Data overload", icon: Database },
   { id: "coaching", label: "Coaching", icon: MessageCircle },
   { id: "account", label: "Login & merge", icon: KeyRound },
   { id: "billing", label: "Pro & billing", icon: CreditCard },
@@ -1564,6 +1562,12 @@ function UserDetail({
               label="RevenueCat"
             />
           ) : null}
+          <Link
+            href={`/admin/data?user=${encodeURIComponent(p.id)}`}
+            className="inline-flex items-center rounded-full border border-border-soft bg-surface-raised px-3 py-1 text-xs font-semibold text-text-primary transition hover:border-primary/40 hover:text-primary"
+          >
+            Data dump
+          </Link>
         </div>
       </div>
 
@@ -1590,10 +1594,6 @@ function UserDetail({
       </div>
 
       {tab === "overview" ? <UserOverviewTab detail={detail} /> : null}
-
-      {tab === "data" ? (
-        <UserDataOverloadPanel userId={p.id} username={p.username} />
-      ) : null}
 
       {tab === "coaching" ? (
         <section className="rounded-lg border border-border bg-surface p-5">

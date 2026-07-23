@@ -186,7 +186,7 @@ def _paid_user_ids() -> Set[str]:
 
 
 def _all_profiles() -> List[Dict[str, Any]]:
-    return _page_rows("profiles", "id, phone")
+    return _page_rows("profiles", "id, phone, sms_opt_in_at")
 
 
 def _lead_phones() -> List[str]:
@@ -217,6 +217,8 @@ def resolve_audience(audience: str) -> List[Dict[str, Optional[str]]]:
             uid = str(row.get("id") or "").strip()
             phone = _clean_phone(row.get("phone"))
             if not uid or not phone:
+                continue
+            if not row.get("sms_opt_in_at"):
                 continue
             if audience == "paid" and uid not in paid_ids:
                 continue

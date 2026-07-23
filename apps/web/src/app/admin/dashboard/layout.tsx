@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "App health",
+  title: "Data",
   robots: { index: false, follow: false },
 };
 

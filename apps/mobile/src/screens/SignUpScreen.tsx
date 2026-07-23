@@ -18,6 +18,7 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { AppleSignInButton } from "../components/AppleSignInButton";
 import { PhoneNumberField } from "../components/PhoneNumberField";
+import { SmsMarketingConsentCheckbox } from "../components/SmsMarketingConsentCheckbox";
 import {
   isValidPhoneNumber,
   parseInitialPhone,
@@ -67,6 +68,7 @@ export function SignUpScreen({
   // Auto-expand the invite field when a code arrived via deep link.
   const [inviteOpen, setInviteOpen] = useState(Boolean(initialInviteCode));
   const [agreed, setAgreed] = useState(false);
+  const [smsMarketingConsent, setSmsMarketingConsent] = useState(false);
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const insets = useSafeAreaInsets();
@@ -93,7 +95,8 @@ export function SignUpScreen({
       fullName.trim() &&
         phoneAuthInput &&
         isValidPhoneNumber(phoneNumber, phoneCountryCode) &&
-        agreed,
+        agreed &&
+        smsMarketingConsent,
     ) && !isSubmitting;
 
   useEffect(() => {
@@ -184,6 +187,13 @@ export function SignUpScreen({
             value={phoneNumber}
           />
 
+          <SmsMarketingConsentCheckbox
+            checked={smsMarketingConsent}
+            disabled={isSubmitting}
+            onToggle={setSmsMarketingConsent}
+            themeMode={themeMode}
+          />
+
           {inviteOpen ? (
             <View style={styles.fieldGroup}>
               <Text style={styles.label}>Invite code</Text>
@@ -245,7 +255,10 @@ export function SignUpScreen({
               }
               onCreateAccount(
                 fullName.trim(),
-                phoneAuthInput,
+                {
+                  ...phoneAuthInput,
+                  sms_marketing_consent: smsMarketingConsent,
+                },
                 inviteCode.trim() || undefined,
               );
             }}

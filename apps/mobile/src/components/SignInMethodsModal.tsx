@@ -32,6 +32,7 @@ import {
   signInWithGoogle,
 } from "../lib/googleAuth";
 import { PhoneNumberField } from "./PhoneNumberField";
+import { SmsMarketingConsentCheckbox } from "./SmsMarketingConsentCheckbox";
 import {
   getDefaultPhoneCountryCode,
   phoneValidationMessage,
@@ -118,6 +119,7 @@ export function SignInMethodsModal({
   const [phoneInput, setPhoneInput] = useState("");
   const [codeInput, setCodeInput] = useState("");
   const [otpPhone, setOtpPhone] = useState<string | null>(null);
+  const [smsMarketingConsent, setSmsMarketingConsent] = useState(false);
 
   const [isEmailFormOpen, setIsEmailFormOpen] = useState(false);
   const [linkEmailInput, setLinkEmailInput] = useState("");
@@ -288,6 +290,10 @@ export function SignInMethodsModal({
       setFlowError("Enter your phone number first.");
       return;
     }
+    if (!smsMarketingConsent) {
+      setFlowError("Check the SMS consent box before we can text you a code.");
+      return;
+    }
     const validationError = phoneValidationMessage(phoneInput, phoneCountryCode);
     if (validationError) {
       setFlowError(validationError);
@@ -299,7 +305,12 @@ export function SignInMethodsModal({
     setNotice(null);
     setPendingMerge(null);
     try {
-      const response = await linkPhoneSend(accessToken, phone, phoneCountryCode);
+      const response = await linkPhoneSend(
+        accessToken,
+        phone,
+        phoneCountryCode,
+        smsMarketingConsent,
+      );
       setOtpPhone(response.normalized_phone);
       setNotice(response.message);
     } catch (error) {
@@ -314,7 +325,7 @@ export function SignInMethodsModal({
     } finally {
       setBusy(null);
     }
-  }, [accessToken, phoneCountryCode, phoneInput]);
+  }, [accessToken, phoneCountryCode, phoneInput, smsMarketingConsent]);
 
   const handleVerifyPhoneCode = useCallback(async () => {
     const code = codeInput.trim();
@@ -330,6 +341,7 @@ export function SignInMethodsModal({
         otpPhone,
         code,
         phoneCountryCode,
+        smsMarketingConsent,
       );
       setNotice(response.message);
       onProfileUpdated?.(response.profile);
@@ -349,7 +361,7 @@ export function SignInMethodsModal({
     } finally {
       setBusy(null);
     }
-  }, [accessToken, codeInput, loadMethods, onProfileUpdated, otpPhone, phoneCountryCode]);
+  }, [accessToken, codeInput, loadMethods, onProfileUpdated, otpPhone, phoneCountryCode, smsMarketingConsent]);
 
   const handleLinkEmail = useCallback(async () => {
     const email = linkEmailInput.trim().toLowerCase();
@@ -525,6 +537,7 @@ export function SignInMethodsModal({
                           setFlowError(null);
                           setNotice(null);
                           setPendingMerge(null);
+                          setSmsMarketingConsent(false);
                         }}
                         style={styles.linkButton}
                       >
@@ -544,6 +557,12 @@ export function SignInMethodsModal({
                             onChangeText={setPhoneInput}
                             themeMode={themeMode}
                             value={phoneInput}
+                          />
+                          <SmsMarketingConsentCheckbox
+                            checked={smsMarketingConsent}
+                            disabled={busy !== null}
+                            onToggle={setSmsMarketingConsent}
+                            themeMode={themeMode}
                           />
                           <Pressable
                             disabled={busy !== null}

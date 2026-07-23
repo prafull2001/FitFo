@@ -20,6 +20,11 @@ from pydantic import BaseModel, Field
 from app.routers.admin_auth import require_admin_users_access
 from app.services import admin_user_search
 from app.services.cancellation_feedback import dedupe_cancellation_rows
+from app.services.developer_application_compat import (
+    is_missing_developer_application_column,
+    join_legacy_metadata,
+    split_legacy_metadata,
+)
 from app.services import developer_application_review, jwt_auth, revenuecat_api
 from app.services import supabase_db, user_app_activity
 from app.services.supabase_db import (
@@ -1901,6 +1906,13 @@ _DEVELOPER_APPLICATION_SELECT = (
     "ai_recommendation, ai_summary, ai_strengths, ai_concerns, ai_model, "
     "ai_reviewed_at, user_agent, created_at"
 )
+_DEVELOPER_APPLICATION_LEGACY_SELECT = (
+    "id, full_name, email, age, school, github_url, portfolio_url, "
+    "linkedin_url, instagram_url, video_url, resume_path, resume_filename, "
+    "resume_content_type, agree_review, status, admin_notes, reviewed_at, "
+    "reviewed_by, ai_score, ai_recommendation, ai_summary, ai_strengths, "
+    "ai_concerns, ai_model, ai_reviewed_at, user_agent, created_at"
+)
 _DEVELOPER_APPLICATION_STATUSES = ("new", "reviewing", "interview", "rejected")
 
 
@@ -1912,6 +1924,20 @@ class DeveloperApplicationReviewRequest(BaseModel):
 
 def _with_developer_resume_url(row: dict[str, Any]) -> dict[str, Any]:
     enriched = dict(row)
+    legacy_metadata, visible_notes = split_legacy_metadata(
+        enriched.get("admin_notes")
+    )
+    for key in (
+        "phone",
+        "video_path",
+        "video_filename",
+        "video_content_type",
+        "video_size_bytes",
+        "video_uploaded_at",
+    ):
+        if enriched.get(key) in (None, ""):
+            enriched[key] = legacy_metadata.get(key)
+    enriched["admin_notes"] = visible_notes
     path = str(enriched.get("resume_path") or "").strip()
     enriched["resume_url"] = (
         create_signed_download_url_for_path(
@@ -1935,6 +1961,56 @@ def _with_developer_resume_url(row: dict[str, Any]) -> dict[str, Any]:
     return enriched
 
 
+def _developer_application_update_rows(
+    supa: Any,
+    application_id: str,
+    patch: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Update against either the current or pre-SQL-190 table shape."""
+    try:
+        return _execute_rows(
+            supa.table("developer_applications")
+            .update(patch)
+            .eq("id", application_id)
+            .select(_DEVELOPER_APPLICATION_SELECT),
+            attempts=1,
+        )
+    except Exception as exc:
+        if not is_missing_developer_application_column(exc):
+            raise
+        return _execute_rows(
+            supa.table("developer_applications")
+            .update(patch)
+            .eq("id", application_id)
+            .select(_DEVELOPER_APPLICATION_LEGACY_SELECT),
+            attempts=1,
+        )
+
+
+def _developer_application_by_id(
+    supa: Any,
+    application_id: str,
+) -> list[dict[str, Any]]:
+    try:
+        return _execute_rows(
+            supa.table("developer_applications")
+            .select(_DEVELOPER_APPLICATION_SELECT)
+            .eq("id", application_id)
+            .limit(1),
+            attempts=1,
+        )
+    except Exception as exc:
+        if not is_missing_developer_application_column(exc):
+            raise
+        return _execute_rows(
+            supa.table("developer_applications")
+            .select(_DEVELOPER_APPLICATION_LEGACY_SELECT)
+            .eq("id", application_id)
+            .limit(1),
+            attempts=1,
+        )
+
+
 @router.get(
     "/developer-applications",
     dependencies=[Depends(require_admin_users_access)],
@@ -1947,14 +2023,28 @@ def list_developer_applications(
     ] = Query(None),
 ) -> dict[str, Any]:
     """Developer applications with private, one-hour resume download links."""
-    base = get_supabase().table("developer_applications").select(
-        _DEVELOPER_APPLICATION_SELECT
-    )
-    if status:
-        base = base.eq("status", status)
-    rows = _safe_rows(
-        base.order("created_at", desc=True).range(offset, offset + limit - 1)
-    )
+    supa = get_supabase()
+
+    def build_query(columns: str) -> Any:
+        query = supa.table("developer_applications").select(columns)
+        if status:
+            query = query.eq("status", status)
+        return query.order("created_at", desc=True).range(
+            offset, offset + limit - 1
+        )
+
+    try:
+        rows = _execute_rows(build_query(_DEVELOPER_APPLICATION_SELECT), attempts=1)
+    except Exception as exc:
+        if not is_missing_developer_application_column(exc):
+            logger.exception("developer application list failed")
+            raise HTTPException(
+                status_code=502,
+                detail="Could not load applications.",
+            ) from exc
+        rows = _execute_rows(
+            build_query(_DEVELOPER_APPLICATION_LEGACY_SELECT), attempts=1
+        )
     applications = [_with_developer_resume_url(row) for row in rows]
     return {
         "applications": applications,
@@ -1976,19 +2066,37 @@ def review_developer_application(
     if body.status not in _DEVELOPER_APPLICATION_STATUSES:
         raise HTTPException(status_code=422, detail="Invalid status")
 
+    supa = get_supabase()
+    clean_id = application_id.strip()
+    existing = _safe_rows(
+        supa.table("developer_applications")
+        .select("admin_notes")
+        .eq("id", clean_id)
+        .limit(1)
+    )
+    if not existing:
+        raise HTTPException(status_code=404, detail="Application not found")
+    legacy_metadata, _ = split_legacy_metadata(existing[0].get("admin_notes"))
+    clean_notes = (body.admin_notes or "").strip() or None
+    stored_notes = (
+        join_legacy_metadata(legacy_metadata, clean_notes)
+        if legacy_metadata
+        else clean_notes
+    )
     patch: dict[str, Any] = {
         "status": body.status,
-        "admin_notes": (body.admin_notes or "").strip() or None,
+        "admin_notes": stored_notes,
         "reviewed_at": datetime.now(timezone.utc).isoformat(),
         "reviewed_by": (body.reviewed_by or "").strip() or None,
     }
-    rows = _safe_rows(
-        get_supabase()
-        .table("developer_applications")
-        .update(patch)
-        .eq("id", application_id.strip())
-        .select(_DEVELOPER_APPLICATION_SELECT)
-    )
+    try:
+        rows = _developer_application_update_rows(supa, clean_id, patch)
+    except Exception as exc:
+        logger.exception("developer application review update failed")
+        raise HTTPException(
+            status_code=502,
+            detail="Could not save the application review.",
+        ) from exc
     if not rows:
         raise HTTPException(status_code=404, detail="Application not found")
     return {"application": _with_developer_resume_url(rows[0])}
@@ -2003,18 +2111,18 @@ async def ai_review_developer_application(
 ) -> dict[str, Any]:
     """Generate and persist an evidence-based reviewer aid for one applicant."""
     supa = get_supabase()
-    rows = (
-        supa.table("developer_applications")
-        .select(_DEVELOPER_APPLICATION_SELECT)
-        .eq("id", application_id.strip())
-        .limit(1)
-        .execute()
-        .data
-        or []
-    )
+    clean_id = application_id.strip()
+    try:
+        rows = _developer_application_by_id(supa, clean_id)
+    except Exception as exc:
+        logger.exception("developer application read failed")
+        raise HTTPException(
+            status_code=502,
+            detail="Could not load the application.",
+        ) from exc
     if not rows:
         raise HTTPException(status_code=404, detail="Application not found")
-    application = rows[0]
+    application = _with_developer_resume_url(rows[0])
     resume_path = str(application.get("resume_path") or "").strip()
     if not resume_path:
         raise HTTPException(status_code=422, detail="This application has no resume.")
@@ -2046,12 +2154,14 @@ async def ai_review_developer_application(
         ) from exc
 
     review["ai_reviewed_at"] = datetime.now(timezone.utc).isoformat()
-    updated = _safe_rows(
-        supa.table("developer_applications")
-        .update(review)
-        .eq("id", application_id.strip())
-        .select(_DEVELOPER_APPLICATION_SELECT)
-    )
+    try:
+        updated = _developer_application_update_rows(supa, clean_id, review)
+    except Exception as exc:
+        logger.exception("developer application AI review save failed")
+        raise HTTPException(
+            status_code=502,
+            detail="Could not save the AI review.",
+        ) from exc
     if not updated:
         raise HTTPException(status_code=500, detail="Could not save the AI review.")
     return {"application": _with_developer_resume_url(updated[0])}

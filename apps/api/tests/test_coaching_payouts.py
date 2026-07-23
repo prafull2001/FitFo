@@ -267,3 +267,41 @@ def test_release_failure_retries_then_parks_as_failed() -> None:
         )
         assert stats["failed"] == 1
         assert supa.updates[-1]["escrow_status"] == "failed"
+
+
+def test_admin_set_platform_fee_bps_updates_coach() -> None:
+    class _Result:
+        data = [{"id": "c1", "platform_fee_bps": 800}]
+
+    class _Query:
+        def update(self, patch):
+            assert patch == {"platform_fee_bps": 800}
+            return self
+
+        def eq(self, *_a, **_k):
+            return self
+
+        def execute(self):
+            return _Result()
+
+    class _Supa:
+        def table(self, name):
+            assert name == "coaching_coaches"
+            return _Query()
+
+    with patch.object(coaching_payouts, "get_coaching_supabase", return_value=_Supa()):
+        out = coaching_payouts.admin_set_platform_fee_bps("c1", 800)
+    assert out == {
+        "coach_id": "c1",
+        "platform_fee_bps": 800,
+        "coach_share_bps": 9200,
+    }
+
+
+def test_admin_set_platform_fee_bps_rejects_out_of_range() -> None:
+    try:
+        coaching_payouts.admin_set_platform_fee_bps("c1", 6000)
+    except ValueError as exc:
+        assert str(exc) == "invalid_platform_fee_bps"
+    else:
+        raise AssertionError("expected ValueError")

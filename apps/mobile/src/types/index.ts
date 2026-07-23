@@ -162,6 +162,7 @@ export interface AccountStatusResponse {
 export interface PhoneAuthInput {
   phone: string;
   country_code: string;
+  sms_marketing_consent?: boolean;
 }
 
 export interface CreatorCodeValidateRequest {
@@ -202,6 +203,7 @@ export interface SendOtpRequest {
   country_code?: string;
   intent: OtpIntent;
   full_name?: string;
+  sms_marketing_consent?: boolean;
 }
 
 export interface SendOtpResponse {
@@ -565,6 +567,7 @@ export interface VerifyOtpRequest {
   code: string;
   intent: OtpIntent;
   full_name?: string;
+  sms_marketing_consent?: boolean;
 }
 
 export interface VerifyOtpResponse {
@@ -917,6 +920,8 @@ export interface PendingOtpChallenge {
   channel?: "sms" | "email";
   /** Email signup only: password collected on the form, applied at verify. */
   password?: string | null;
+  /** Phone signup: TCPA consent captured before OTP send. */
+  smsMarketingConsent?: boolean;
 }
 
 export interface StoredAuthSession {

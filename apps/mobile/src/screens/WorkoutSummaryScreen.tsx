@@ -1,7 +1,7 @@
-import { useMemo, useState } from "react";
+import { type RefObject, useMemo, useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
-  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -25,6 +25,11 @@ import {
 } from "../components/LogDateEditModal";
 import { WorkoutExercisesModal } from "../components/workout/WorkoutExercisesModal";
 import {
+  ShareCustomizerModal,
+  type ShareCustomizerSelection,
+  shareSelectedWorkoutCard,
+} from "../components/workout/ShareCustomizerModal";
+import {
   formatCompletedWorkoutDate,
   getCompletedWorkoutDurationSeconds,
   getCreatorDisplayLabel,
@@ -40,6 +45,7 @@ import { resolveFitFoWorkoutScoreFromRecord } from "../lib/fitfoWorkoutScore";
 import { buildPostWorkoutRecoveryPlan, buildPersonalizedRecoveryPlan } from "../lib/workoutRecoveryTips";
 import { energySummaryFromStoredCalories } from "../lib/workoutEnergyEstimate";
 import { formatStoredWorkoutGrade } from "../lib/workoutGrades";
+import { isInstagramStoriesShareAvailable } from "../lib/shareToInstagramStories";
 import { useEntitlements } from "../context/EntitlementsContext";
 import {
   getImportSourceIconColor,
@@ -139,8 +145,11 @@ export function WorkoutSummaryScreen({
   const [isExercisesVisible, setIsExercisesVisible] = useState(
     () => initiallyShowExercises && workout.exercises.length > 0,
   );
+  const [isSharing, setIsSharing] = useState(false);
+  const [isShareCustomizerVisible, setIsShareCustomizerVisible] = useState(false);
   const { isPro, promptUpgrade } = useEntitlements();
   const posthog = usePostHog();
+  const instagramShareAvailable = isInstagramStoriesShareAvailable();
   const topInset = useScreenTopInset(12);
   const tabBarScrollPad = useTabBarScrollPadding();
   const theme = getTheme(themeMode);
@@ -280,6 +289,52 @@ export function WorkoutSummaryScreen({
     }
   };
 
+  const handleShare = async (
+    captureRef: RefObject<View | null>,
+    selection: ShareCustomizerSelection,
+  ) => {
+    if (isSharing || !instagramShareAvailable) {
+      return;
+    }
+
+    setIsSharing(true);
+
+    posthog.capture("workout_share_started", {
+      workout_id: workout.id,
+      source: "workout_summary",
+      has_top_lift: Boolean(sessionStats.topLift),
+      has_pr: sessionStats.hasPersonalRecord,
+      template_id: selection.templateId,
+      selected_metrics: selection.visibleFields,
+      has_highlighted_set: Boolean(selection.highlightedSetId),
+      is_pro: isPro,
+    });
+
+    const result = await shareSelectedWorkoutCard(captureRef);
+    setIsSharing(false);
+
+    if (result.ok) {
+      setIsShareCustomizerVisible(false);
+      posthog.capture("workout_share_completed", {
+        workout_id: workout.id,
+        source: "workout_summary",
+        destination: "instagram_stories",
+        template_id: selection.templateId,
+        selected_metrics: selection.visibleFields,
+        has_highlighted_set: Boolean(selection.highlightedSetId),
+      });
+      return;
+    }
+
+    posthog.capture("workout_share_failed", {
+      workout_id: workout.id,
+      source: "workout_summary",
+      reason: "share_failed",
+    });
+
+    Alert.alert("Could not share", result.message);
+  };
+
   return (
     <>
     <ScrollView
@@ -392,6 +447,43 @@ export function WorkoutSummaryScreen({
           </Pressable>
       ) : null}
 
+      {!viewOnly ? (
+        <Pressable
+          accessibilityLabel="Share to Instagram"
+          accessibilityRole="button"
+          disabled={isSharing || !instagramShareAvailable}
+          onPress={() => setIsShareCustomizerVisible(true)}
+          style={({ pressed }) => [
+            styles.shareButton,
+            pressed ? styles.shareButtonPressed : null,
+            isSharing || !instagramShareAvailable ? styles.shareButtonDisabled : null,
+          ]}
+        >
+          {isSharing ? (
+            <ActivityIndicator color={theme.colors.primary} size="small" />
+          ) : (
+            <>
+              <Ionicons
+                color={theme.colors.primary}
+                name="logo-instagram"
+                size={18}
+              />
+              <Text style={styles.shareButtonText}>
+                {instagramShareAvailable
+                  ? "Share to Instagram"
+                  : "Share (dev build only)"}
+              </Text>
+            </>
+          )}
+        </Pressable>
+      ) : null}
+
+      {!viewOnly && !instagramShareAvailable ? (
+        <Text style={styles.shareUnavailableHint}>
+          Instagram Stories sharing requires a native Fitfo build, not Expo Go.
+        </Text>
+      ) : null}
+
       {onDeleteWorkout || onEditWorkout ? (
         <View style={styles.manageCard}>
           {onEditWorkout ? (
@@ -491,6 +583,24 @@ export function WorkoutSummaryScreen({
       visible={isExercisesVisible}
       workoutTitle={displayTitle}
     />
+
+    {!viewOnly ? (
+      <ShareCustomizerModal
+        exercises={workout.exercises}
+        isPro={isPro}
+        isSharing={isSharing}
+        onClose={() => {
+          if (!isSharing) {
+            setIsShareCustomizerVisible(false);
+          }
+        }}
+        onPromptUpgrade={() => promptUpgrade("workout_share")}
+        onShare={handleShare}
+        stats={sessionStats}
+        username={profile?.username ?? null}
+        visible={isShareCustomizerVisible}
+      />
+    ) : null}
     </>
   );
 }
@@ -651,6 +761,37 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 15,
       fontFamily: "Satoshi-Medium",
       letterSpacing: 0.1,
+    },
+    shareButton: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 10,
+      minHeight: 52,
+      borderRadius: 12,
+      backgroundColor: theme.colors.surface,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+      paddingHorizontal: 20,
+    },
+    shareButtonPressed: {
+      opacity: 0.88,
+    },
+    shareButtonDisabled: {
+      opacity: 0.5,
+    },
+    shareButtonText: {
+      color: theme.colors.textPrimary,
+      fontSize: 15,
+      fontFamily: "Satoshi-Medium",
+      letterSpacing: 0.1,
+    },
+    shareUnavailableHint: {
+      color: theme.colors.textMuted,
+      fontSize: 12,
+      lineHeight: 17,
+      fontFamily: "Satoshi-Medium",
+      textAlign: "center",
     },
     helperMuted: {
       color: theme.colors.textMuted,
