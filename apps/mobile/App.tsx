@@ -1467,6 +1467,11 @@ export default function App() {
     () => resolveHubEntitlements(coachingHubPayload),
     [coachingHubPayload],
   );
+  // Low-tier (self-serve community) members don't get 1:1 DMs with the coach.
+  const isLowTierCoaching = useMemo(
+    () => resolveCoachingTier(coachingHubPayload) === "low_tier",
+    [coachingHubPayload],
+  );
   const hasMemberCommunity = (coachingHubPayload?.communities?.length ?? 0) > 0;
   const hasCommunityEntitlement = resolvedCoachingHubEntitlements.some(
     isCommunityOnlyHubEntitlement,
@@ -1589,6 +1594,10 @@ export default function App() {
     if (!isHubCommunityMember) {
       return null;
     }
+    // Low-tier members can't message the coach directly - no DM banner.
+    if (isLowTierCoaching) {
+      return null;
+    }
     const hubCoach = hubPlanCoach;
 
     // Unread preview only when it belongs to this hub coach — not another
@@ -1629,7 +1638,7 @@ export default function App() {
       preview: null as string | null,
       isLive: coachIsLive,
     };
-  }, [hubPlanCoach, isHubCommunityMember, unreadCoachDm]);
+  }, [hubPlanCoach, isHubCommunityMember, isLowTierCoaching, unreadCoachDm]);
   const needsCoachingIntake = Boolean(
     !coachingHubLoading &&
       coachingHubPayload !== null &&

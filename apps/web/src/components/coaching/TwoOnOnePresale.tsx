@@ -149,6 +149,7 @@ const TIERS: Tier[] = [
     perks: [
       "Everything in The Community",
       "Programming written privately by Jacob and Nuno",
+      "Rewritten weekly from your check-ins",
       "Nutrition written for you, adjusted to your results",
       "Time set aside for you every week",
       "Group coaching calls",

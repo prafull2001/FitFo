@@ -361,6 +361,9 @@ export function CoachHub({
     Boolean(coach?.id),
   );
   const hasDuoDirect = directCoaches.length > 1;
+  // Low-tier (self-serve community) members don't get 1:1 DMs with the coach.
+  // Community channels (General / News / Ask) stay available.
+  const canDirectMessage = active.offer?.tier !== "low_tier";
 
   const openChat = (
     kind: CoachingChatKind,
@@ -563,7 +566,7 @@ export function CoachHub({
           onPress={
             onViewCoachProfile ? () => onViewCoachProfile(active.coach) : undefined
           }
-          onMessagePress={() => openDirectChat()}
+          onMessagePress={canDirectMessage ? () => openDirectChat() : undefined}
         />
 
         {multiple ? (
@@ -708,7 +711,7 @@ export function CoachHub({
               </Pressable>
             ) : null}
 
-            {hasDuoDirect ? (
+            {hasDuoDirect && canDirectMessage ? (
               <View style={s.linkList}>
                 {directCoaches.map((coach, index) => {
                   const personName =
@@ -737,7 +740,7 @@ export function CoachHub({
               <View style={s.chatTileRow}>
                 {(
                   [
-                    ...(hasDuoDirect
+                    ...(hasDuoDirect || !canDirectMessage
                       ? []
                       : [
                           {
@@ -785,7 +788,7 @@ export function CoachHub({
             ) : (
               <View style={s.linkList}>
                 {[
-                  ...(hasDuoDirect
+                  ...(hasDuoDirect || !canDirectMessage
                     ? []
                     : [
                         {
