@@ -603,8 +603,14 @@ export function TwoOnOnePresale({
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
+  const [modalStep, setModalStep] = useState<"plan" | "contact">("plan");
   const openModal = useCallback((tier: TierId = DEFAULT_TIER) => {
     setSelectedTier(tier);
+    setModalStep("contact");
+    setModalOpen(true);
+  }, []);
+  const openJoin = useCallback(() => {
+    setModalStep("plan");
     setModalOpen(true);
   }, []);
   const closeModal = useCallback(() => setModalOpen(false), []);
@@ -635,8 +641,8 @@ export function TwoOnOnePresale({
               <span className="text-[#f5f5f4]">Coaching</span>
             </span>
           </Link>
-          <CtaButton onClick={() => openModal("coaching")} size="sm">
-            Join now · $100
+          <CtaButton onClick={openJoin} size="sm">
+            Join now
           </CtaButton>
         </div>
       </header>
@@ -666,7 +672,7 @@ export function TwoOnOnePresale({
               actually did. Not another PDF you follow alone.
             </p>
             <div className="mt-7 flex flex-col items-start gap-2.5">
-              <CtaButton onClick={() => openModal("coaching")}>Join now · $100 today →</CtaButton>
+              <CtaButton onClick={openJoin}>Join now →</CtaButton>
               <p className="text-[13px] text-[#71717a]">Then $100/mo. Cancel anytime.</p>
             </div>
             <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-3">
@@ -765,7 +771,7 @@ export function TwoOnOnePresale({
             ))}
           </div>
           <div className="mt-12 flex flex-col items-center gap-2">
-            <CtaButton onClick={() => openModal("coaching")}>Join now · $100 today →</CtaButton>
+            <CtaButton onClick={openJoin}>Join now →</CtaButton>
             <p className="text-[13px] text-[#71717a]">Then $100/mo. Cancel anytime.</p>
           </div>
         </div>
@@ -941,13 +947,13 @@ export function TwoOnOnePresale({
           <div className="rounded-[28px] border border-white/12 bg-[#100e11] p-7 text-center sm:p-10">
             <Eyebrow center>Start today</Eyebrow>
             <h2 className="mt-3 text-[clamp(1.5rem,3.5vw,2.1rem)] font-bold tracking-[-0.02em]" style={{ fontFamily: DISPLAY_FONT }}>
-              Your first payment is $100.
+              Pick your plan and start today.
             </h2>
             <p className="mx-auto mt-3 max-w-[420px] text-[15px] leading-relaxed text-[#a1a1aa]">
-              Drop your details, pay today, and get your access code. Coaching starts as soon as payment clears.
+              Choose $30, $100, or $250 for 3 months, drop your details, and get your access code. Coaching starts as soon as payment clears.
             </p>
-            <CtaButton onClick={() => openModal("coaching")} className="mt-7 w-full max-w-[360px]">
-              Join now · $100 today →
+            <CtaButton onClick={openJoin} className="mt-7 w-full max-w-[360px]">
+              Join now →
             </CtaButton>
             <p className="mt-4 text-[12px] leading-relaxed text-[#71717a]">
               By continuing you agree to receive emails and texts from{" "}
@@ -1002,10 +1008,10 @@ export function TwoOnOnePresale({
       >
         <div className="mx-auto flex max-w-[640px] items-center justify-between gap-3">
           <span className="hidden text-[13px] text-[#a1a1aa] sm:block">
-            <b className="text-[#f5f5f4]">$100 today.</b> Then $100/mo, cancel anytime.
+            <b className="text-[#f5f5f4]">Plans from $30/mo.</b> Cancel anytime.
           </span>
-          <CtaButton onClick={() => openModal("coaching")} size="sm" className="w-full sm:w-auto">
-            Join now · $100
+          <CtaButton onClick={openJoin} size="sm" className="w-full sm:w-auto">
+            Join now
           </CtaButton>
         </div>
       </div>
@@ -1036,7 +1042,14 @@ export function TwoOnOnePresale({
         </div>
       ) : null}
 
-      {modalOpen ? <PresaleModal onClose={closeModal} source={source} tier={selectedTier} /> : null}
+      {modalOpen ? (
+        <PresaleModal
+          onClose={closeModal}
+          source={source}
+          initialTier={selectedTier}
+          initialStep={modalStep}
+        />
+      ) : null}
     </div>
   );
 }
@@ -1045,19 +1058,22 @@ export function TwoOnOnePresale({
 function PresaleModal({
   onClose,
   source,
-  tier,
+  initialTier,
+  initialStep,
 }: {
   onClose: () => void;
   source: string;
-  tier: TierId;
+  initialTier: TierId;
+  initialStep: "plan" | "contact";
 }) {
+  const [tier, setTier] = useState<TierId>(initialTier);
   const tierCfg = tierById(tier);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [countryCode, setCountryCode] = useState("US");
   const [countryOpen, setCountryOpen] = useState(false);
   const [phone, setPhone] = useState("");
-  const [step, setStep] = useState<"contact" | "checkout">("contact");
+  const [step, setStep] = useState<"plan" | "contact" | "checkout">(initialStep);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [session, setSession] = useState<{
@@ -1138,7 +1154,46 @@ function PresaleModal({
             ✕
           </button>
 
-          {step === "checkout" && session ? (
+          {step === "plan" ? (
+            <div className="text-left">
+              <h2
+                className="pr-8 text-[clamp(22px,5vw,26px)] font-bold leading-tight tracking-[-0.02em] text-[#f5f5f4]"
+                style={{ fontFamily: DISPLAY_FONT }}
+              >
+                Choose your plan
+              </h2>
+              <p className="mt-2 text-sm leading-relaxed text-[#a1a1aa]">
+                Pick how you want to work with Jacob and Nuno. Cancel anytime.
+              </p>
+              <div className="mt-5 grid gap-2.5">
+                {TIERS.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => {
+                      setTier(t.id);
+                      setStep("contact");
+                    }}
+                    className="group flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4 text-left transition hover:border-[#ff6a2c]/55 hover:bg-white/[0.06]"
+                  >
+                    <span className="min-w-0">
+                      <span className="block text-[15px] font-bold text-[#f5f5f4]">{t.name}</span>
+                      <span className="mt-0.5 block text-[12.5px] text-[#a1a1aa]">{t.perDay}</span>
+                    </span>
+                    <span className="shrink-0 text-right">
+                      <span className="block text-[18px] font-bold text-[#f5f5f4]">
+                        {t.price}
+                        <span className="text-[13px] font-semibold text-[#a1a1aa]">{t.cadence}</span>
+                      </span>
+                      <span className="mt-0.5 block text-[11px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">
+                        Select →
+                      </span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : step === "checkout" && session ? (
             <div className="text-left">
               <h2
                 className="pr-8 text-[clamp(22px,5vw,26px)] font-bold leading-tight tracking-[-0.02em] text-[#f5f5f4]"
@@ -1171,9 +1226,18 @@ function PresaleModal({
             </div>
           ) : (
             <form onSubmit={onContactSubmit} className="text-left">
-              <div className="inline-flex items-center gap-2 rounded-full border border-[#ff6a2c]/40 bg-[#ff5a14]/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">
-                {tierCfg.name} · {tierCfg.price}
-                {tierCfg.cadence}
+              <div className="flex items-center gap-3">
+                <div className="inline-flex items-center gap-2 rounded-full border border-[#ff6a2c]/40 bg-[#ff5a14]/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">
+                  {tierCfg.name} · {tierCfg.price}
+                  {tierCfg.cadence}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setStep("plan")}
+                  className="text-[12px] font-semibold text-[#71717a] underline-offset-2 hover:text-[#a1a1aa] hover:underline"
+                >
+                  Change plan
+                </button>
               </div>
               <h2
                 className="mt-3 pr-8 text-[clamp(22px,5vw,26px)] font-bold leading-tight tracking-[-0.02em] text-[#f5f5f4]"
