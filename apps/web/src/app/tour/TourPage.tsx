@@ -18,17 +18,18 @@ import { MEAL_PLAN_PRICE } from "@/lib/demoProgram";
 import { SITE_LOGO_SRC } from "@/lib/siteUrls";
 
 /**
- * The Jacob & Nuno landing: the live storefront's structure and offer names,
- * carrying the deeper product sections this page has built since.
+ * The Jacob & Nuno landing: this page's own naming, pricing and copy, in the
+ * live storefront's structure.
  *
- * From the live storefront (fitfo.app/jacoboestreichercoaching), which is the
- * source of truth for every name and every number on this page: the three-way
- * plan selector with its struck bundle price, the per-day line, the week
- * walkthrough, the on-record check-in card, and the plain feature list.
+ * Structure borrowed from the live storefront
+ * (fitfo.app/jacoboestreichercoaching): the three-way plan selector with its
+ * struck price, the per-day line, the week walkthrough, the on-record check-in
+ * card, and the plain feature list.
  *
- * From this page: the driveable app carousel built on real screenshots, the
- * side-by-side comparison, the fuller include lists, and both ways in on a bar
- * that never scrolls away.
+ * Everything said in them is this page's: The Community and VIP Community,
+ * $30/mo and $125/mo, and the $250 quarter. Also this page's: the driveable
+ * app carousel built on real screenshots, the side-by-side comparison, the
+ * fuller include lists, and both ways in on a bar that never scrolls away.
  *
  * Deliberately a COPY of the storefront rather than a shared component: the
  * live storefront keeps its real checkout, analytics and API calls untouched.
@@ -52,27 +53,27 @@ const DUO_PHOTOS = [
 ] as const;
 
 /* ─── Offers ───────────────────────────────────────────────────────────────
- * Names, prices and cadences are the live storefront's, exactly: Community at
- * $30/mo, 2:1 Coaching at $100/mo, and Bundled 2:1 Coaching at $250 every 3
- * months against a $300 regular price. The struck $300 is real (three months
- * of the $100 plan), which is the only kind of strike price worth showing.
+ * The Community at $30/mo, and VIP Community at $125/mo or $250 for three
+ * months. The struck $375 on the quarter is three months of the $125 plan, a
+ * price actually charged, which is the only kind of strike worth showing.
  *
- * Per-day figures use the storefront's own rounding: a 30.44 day month, and
- * anything over $2 rounded to the dollar.
+ * Per-day figures use the storefront's rounding: a 30.44 day month, and
+ * anything over $2 rounded to the dollar. The quarter lands a dollar a day
+ * under the month, which is the whole argument for taking it.
  */
 
 type OfferId = "community" | "coaching-monthly" | "coaching-3mo";
 
-/** 2:1 Coaching, either cadence. Private is the word for it, every time. */
+/** VIP Community, either cadence. Private is the word for it, every time. */
 const COACHING_INCLUDES = [
-  "Everything in Community: your program, your targets, full tracking and the members room",
+  "Everything in The Community: your program, your targets, full tracking and the members room",
   `Your programming written for you privately by ${COACHES}`,
   "Your nutrition written for you, and rewritten as your results move",
   "Time set aside for you every week",
   "The group coaching calls",
 ] as const;
 
-/** Community. Specific and numerous on purpose: this is a full product. */
+/** The Community. Specific and numerous on purpose: this is a full product. */
 const COMMUNITY_INCLUDES = [
   `A program built from your intake by ${COACHES}`,
   "Rewritten every week off your daily check-ins",
@@ -113,7 +114,7 @@ type Offer = {
 const OFFERS: readonly Offer[] = [
   {
     id: "community",
-    name: "Community",
+    name: "The Community",
     cadence: "Billed monthly • cancel anytime",
     price: "$30",
     suffix: "/mo",
@@ -122,33 +123,33 @@ const OFFERS: readonly Offer[] = [
     blurb: `A program that keeps up with your week. You answer the intake, ${COACHES} build your program from it, and it updates every week off your daily check-ins.`,
     includes: COMMUNITY_INCLUDES,
     addOnNote: COMMUNITY_ADDON_NOTE,
-    ctaLabel: "Join now $30",
+    ctaLabel: "Join The Community $30",
     thenLine: "Then $30/mo. Cancel anytime.",
   },
   {
     id: "coaching-monthly",
-    name: "2:1 Coaching",
+    name: "VIP Community",
     cadence: "Billed monthly • cancel anytime",
-    price: "$100",
+    price: "$125",
     suffix: "/mo",
     tileSuffix: "/mo",
-    dailyLabel: "$3",
+    dailyLabel: "$4",
     blurb: `Two coaches on your goal, month to month. Your programming and your nutrition are both written for you by ${COACHES}, and both are rewritten around your results.`,
     includes: COACHING_INCLUDES,
-    ctaLabel: "Start monthly $100",
-    thenLine: "Then $100/mo. Cancel anytime.",
+    ctaLabel: "Start monthly $125",
+    thenLine: "Then $125/mo. Cancel anytime.",
   },
   {
     id: "coaching-3mo",
-    name: "Bundled 2:1 Coaching",
+    name: "VIP Community, 3 months",
     cadence: "Billed every 3 months",
     price: "$250",
     suffix: " every 3 months",
     tileSuffix: "",
-    compareAt: "$300",
-    saveLabel: "Save $50",
+    compareAt: "$375",
+    saveLabel: "Save $125",
     dailyLabel: "$3",
-    blurb: `The same 2:1 Coaching, taken as the full arc: your program built, then pushed, then rewritten off what actually moved. One payment instead of three.`,
+    blurb: `The same VIP Community, taken as the full arc: your program built, then pushed, then rewritten off what actually moved. One payment instead of three, and a dollar a day less than the month.`,
     includes: COACHING_INCLUDES,
     ctaLabel: "Start 3 months $250",
     thenLine: "$250 today, for three months. Nothing renews on its own.",
@@ -216,7 +217,7 @@ const DOCS = [
   },
   {
     title: "Membership",
-    body: "Community and 2:1 Coaching both live in FitFo. Monthly plans cancel anytime.",
+    body: "The Community and VIP Community both live in FitFo. Monthly plans cancel anytime.",
   },
 ] as const;
 
@@ -252,27 +253,27 @@ const COMPARISON = [
 const FAQS = [
   {
     q: "Which one should I be on?",
-    a: "Community keeps your plan moving with your week. 2:1 Coaching puts both coaches on your goal: your nutrition written for you, time set aside for you every week, and the group coaching calls. If you want the plan to keep up, take Community. If you want to be coached to your goal, take 2:1.",
+    a: "The Community keeps your plan moving with your week. VIP Community puts both coaches on your goal: your nutrition written for you, time set aside for you every week, and the group coaching calls. If you want the plan to keep up, take The Community. If you want to be coached to your goal, take VIP.",
   },
   {
     q: "Who builds my plan?",
-    a: `${COACHES}, on both. On 2:1 Coaching it is yours privately, and your nutrition is written for you too.`,
+    a: `${COACHES}, on both. In VIP Community it is yours privately, and your nutrition is written for you too.`,
   },
   {
     q: "What am I charged?",
-    a: "Community is $30/mo. 2:1 Coaching is $100/mo, or $250 for a bundled three months instead of $300. Monthly plans cancel anytime.",
+    a: "The Community is $30/mo. VIP Community is $125/mo, or $250 for three months instead of $375. Monthly plans cancel anytime.",
   },
   {
     q: "What does that work out to per day?",
-    a: "Community is about $0.99 a day. 2:1 Coaching is about $3 a day, either way you take it.",
+    a: "The Community is about $0.99 a day. VIP Community is about $4 a day by the month, and about $3 a day if you take the three months.",
   },
   {
-    q: "Why take the bundle?",
-    a: "Three months is the full arc: your program built, then pushed, then rewritten off what actually moved. It is $250 instead of $300, and one payment instead of three.",
+    q: "Why three months?",
+    a: "Three months is the full arc: your program built, then pushed, then rewritten off what actually moved. It is $250 instead of $375, and one payment instead of three.",
   },
   {
     q: "What happens after the three months?",
-    a: "It ends. Nothing renews on its own. If you want to carry on we will ask you first, and you can go month to month at $100 or take another three.",
+    a: "It ends. Nothing renews on its own. If you want to carry on we will ask you first, and you can go month to month at $125 or take another three.",
   },
   {
     q: "Do I need a gym?",
@@ -592,7 +593,7 @@ export function TourPage() {
             {/* Outline on purpose: the hero and the sticky bar carry the solid
                 orange primaries, so the header never adds a third. */}
             <CtaButton onClick={joinLed} size="sm" variant="outline">
-              <span className="whitespace-nowrap">2:1 Coaching · {LED_BAR_LABEL}</span>
+              <span className="whitespace-nowrap">VIP Community · {LED_BAR_LABEL}</span>
             </CtaButton>
           </div>
         </div>
@@ -620,7 +621,7 @@ export function TourPage() {
               <em className="not-italic text-[#ff6a2c]">get you to your goal</em>.
             </h1>
             <p className="mt-4 max-w-[520px] text-[15.5px] leading-relaxed text-[#a1a1aa]">
-              {MOTTO} 2:1 Coaching with {COACHES}: your programming and your nutrition
+              {MOTTO} VIP Community with {COACHES}: your programming and your nutrition
               written for you privately, and rewritten around your results.
             </p>
             <div className="mt-7 flex flex-col items-start gap-2.5">
@@ -683,7 +684,7 @@ export function TourPage() {
               type="button"
               onClick={joinLed}
               className="absolute inset-0 z-[3]"
-              aria-label="Join 2:1 Coaching"
+              aria-label="Join VIP Community"
             />
 
             <span className="pointer-events-none absolute left-4 top-4 z-[2] rounded-full border border-[#ff8a4c]/50 bg-black/50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#ff8a4c]">
@@ -701,14 +702,14 @@ export function TourPage() {
               {/* pr clears the Join pill so the price never sits under it on
                   narrow cards. */}
               <p className="mt-1 pr-24 text-[13px] text-[#d4d4d8]">
-                2:1 Coaching · {LED_BAR_LABEL}
+                VIP Community · {LED_BAR_LABEL}
               </p>
               {/* The whole card is the button; this pill is the visible handle. */}
               <span
                 className="absolute bottom-5 right-4 inline-flex items-center rounded-full bg-[#ff5a14] px-3.5 py-1.5 text-[12px] font-bold text-[#1a0a02]"
                 style={{ boxShadow: "0 10px 26px -10px rgba(255,90,20,.85)" }}
               >
-                Join →
+                Join VIP →
               </span>
             </div>
           </div>
@@ -979,7 +980,7 @@ export function TourPage() {
                   </div>
                   <div className="mt-3 border-t border-white/[0.06] pt-3">
                     <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#ff8a4c]">
-                      2:1 Coaching · {LED_BAR_LABEL}
+                      VIP Community · {LED_BAR_LABEL}
                     </div>
                     <p className="mt-1 text-[13.5px] leading-relaxed text-[#d4d4d8]">
                       {r.coaching}
@@ -1008,11 +1009,11 @@ export function TourPage() {
                     </th>
                     <th className="w-[39%] px-5 py-4 align-bottom">
                       <div className="text-[15px] font-bold text-[#ff8a4c]">
-                        2:1 Coaching
+                        VIP Community
                       </div>
                       <div className="mt-1 text-[13px] font-semibold text-[#a1a1aa]">
                         {MONTHLY_OFFER.price}
-                        {MONTHLY_OFFER.suffix}, or {LED_OFFER.price} bundled for 3 months
+                        {MONTHLY_OFFER.suffix}, or {LED_OFFER.price} for 3 months
                       </div>
                     </th>
                   </tr>
@@ -1189,7 +1190,7 @@ export function TourPage() {
               size="sm"
               className="h-11 flex-1 flex-col px-3 leading-[15px] sm:h-9 sm:flex-none sm:flex-row sm:gap-1 sm:px-4"
             >
-              <span className="whitespace-nowrap">2:1 Coaching</span>
+              <span className="whitespace-nowrap">VIP Community</span>
               <span aria-hidden className="hidden sm:inline">
                 ·
               </span>
