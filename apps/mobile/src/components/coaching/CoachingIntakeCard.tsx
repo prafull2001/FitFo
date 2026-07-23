@@ -736,6 +736,25 @@ function buildScreens(coachFirst: string): Screen[] {
   ];
 }
 
+// Low-tier (self-serve community) intake: the 8 questions that still let us
+// build a program and set nutrition targets. Order is preserved from the full
+// intake; branching follow-ups (current split, pain details) and the deeper
+// nutrition/notes/photos sections are intentionally left out so it never runs
+// past 8 questions.
+const SHORT_INTAKE_SCREEN_IDS = new Set<string>([
+  "welcome",
+  "goal",
+  "experienceLevel",
+  "trainingDays",
+  "sessionLength",
+  "equipment",
+  "pain",
+  "stats",
+  "dietaryRestrictions",
+  "review",
+  "done",
+]);
+
 function labelFor(choices: Choice[], value: string): string {
   return choices.find((choice) => choice.value === value)?.label ?? value;
 }
@@ -1075,6 +1094,11 @@ interface CoachingIntakeCardProps {
   themeMode?: ThemeMode;
   /** When set, copy targets clients updating an existing plan rather than first-time intake. */
   variant?: "default" | "plan-update";
+  /**
+   * Low-tier (self-serve community) intake: a trimmed ~8-question version.
+   * Keeps only what's needed to generate a program and nutrition targets.
+   */
+  shortIntake?: boolean;
   /** Welcome screen only - leave intake and open the Workouts hub. */
   onGoToHub?: () => void;
 }
@@ -1098,6 +1122,7 @@ export function CoachingIntakeCard({
   onboardingPrefill = null,
   themeMode = "dark",
   variant = "default",
+  shortIntake = false,
   onGoToHub,
 }: CoachingIntakeCardProps) {
   const theme = getTheme(themeMode);
@@ -1106,7 +1131,10 @@ export function CoachingIntakeCard({
   const { height: windowHeight } = useWindowDimensions();
   const coachCopy = formatCoachCopyLabel({ coachName });
   const coachFirst = coachCopy.label;
-  const allScreens = useMemo(() => buildScreens(coachFirst), [coachFirst]);
+  const allScreens = useMemo(() => {
+    const full = buildScreens(coachFirst);
+    return shortIntake ? full.filter((s) => SHORT_INTAKE_SCREEN_IDS.has(s.id)) : full;
+  }, [coachFirst, shortIntake]);
 
   const [isOpen, setIsOpen] = useState(false);
   const [idx, setIdx] = useState(0);
@@ -2549,7 +2577,7 @@ export function CoachingIntakeCard({
           <View style={styles.welcomeBullets}>
             {[
               "Training + nutrition. Most answers are one tap",
-              "About 5 minutes, honest answers",
+              shortIntake ? "About 2 minutes, honest answers" : "About 5 minutes, honest answers",
               coachCopy.isDuo
                 ? "Only your coaches see this"
                 : "Only your coach sees this",

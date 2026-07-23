@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import re
+import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Mapping, Optional
 
@@ -2171,7 +2172,7 @@ TWOON1_TIERS: Dict[str, Dict[str, Any]] = {
         "name": "The Community — Jacob & Nuno",
     },
     "coaching": {
-        "amount_cents": 10000,
+        "amount_cents": 12500,
         "billing_interval": "month",
         "billing_interval_count": 1,
         "name": "2:1 Coaching — Jacob & Nuno",
@@ -2211,7 +2212,7 @@ def start_2on1_presale_checkout(
     insert a lead until payment succeeds (webhook ``fulfill_2on1_launch_paid``),
     so abandoned checkouts never appear on Growth as "No card".
     """
-    from app.services import stripe_billing
+    from app.services import payment_provider, stripe_billing
 
     tier_key, tier_cfg = resolve_2on1_tier(tier)
 
@@ -2221,17 +2222,6 @@ def start_2on1_presale_checkout(
 
     cleaned_phone = _normalize_presale_phone(phone)
     slug = (source or "").strip() or "jacob-and-nuno"
-
-    if not stripe_billing.is_configured():
-        raise ValueError("billing_unavailable")
-
-    pk = stripe_billing.publishable_key()
-    if not pk:
-        raise ValueError("billing_unavailable")
-
-    mismatch = stripe_billing.key_mode_mismatch()
-    if mismatch:
-        raise ValueError(mismatch)
 
     metadata: Dict[str, str] = {
         "2on1_launch": "true",
@@ -2248,20 +2238,59 @@ def start_2on1_presale_checkout(
         # Stripe metadata values must be strings (≤500 chars).
         metadata["audience_quiz"] = json.dumps(quiz, separators=(",", ":"))[:500]
     base = stripe_billing.public_web_url()
+
+    offer = {
+        "offer_type": "subscription",
+        "billing_interval": tier_cfg["billing_interval"],
+        "billing_interval_count": tier_cfg["billing_interval_count"],
+        "amount_cents": tier_cfg["amount_cents"],
+        "currency": "usd",
+        "name": tier_cfg["name"],
+    }
+
+    # ── Commas (Fanbasis) provider ─────────────────────────────────────────
+    # Commas hosts its own checkout page, so we hand back a redirect link
+    # instead of a Stripe client_secret. A correlation ref (stamped in
+    # metadata and echoed by the webhook) lets the success page reconcile the
+    # minted access code without a Stripe session id.
+    if payment_provider.is_commas():
+        from app.services import commas_billing
+
+        if not commas_billing.is_configured():
+            raise ValueError("billing_unavailable")
+        ref = f"cmref_{secrets.token_hex(12)}"
+        metadata["checkout_ref"] = ref
+        success_url = f"{base}/coaching/{slug}?paid=1&provider=commas&session_id={ref}"
+        session = commas_billing.create_checkout_session(
+            offer=offer,
+            metadata=metadata,
+            success_url=success_url,
+        )
+        return {
+            "provider": "commas",
+            "session_id": ref,
+            "checkout_url": session["payment_link"],
+        }
+
+    # ── Stripe provider (default) ──────────────────────────────────────────
+    if not stripe_billing.is_configured():
+        raise ValueError("billing_unavailable")
+
+    pk = stripe_billing.publishable_key()
+    if not pk:
+        raise ValueError("billing_unavailable")
+
+    mismatch = stripe_billing.key_mode_mismatch()
+    if mismatch:
+        raise ValueError(mismatch)
+
     return_url = (
         f"{base}/coaching/{slug}?paid=1&session_id={{CHECKOUT_SESSION_ID}}"
     )
     cancel_url = f"{base}/coaching/{slug}?checkout=cancelled"
 
     session = stripe_billing.create_checkout_session(
-        offer={
-            "offer_type": "subscription",
-            "billing_interval": tier_cfg["billing_interval"],
-            "billing_interval_count": tier_cfg["billing_interval_count"],
-            "amount_cents": tier_cfg["amount_cents"],
-            "currency": "usd",
-            "name": tier_cfg["name"],
-        },
+        offer=offer,
         customer_email=None,
         success_url=return_url,
         cancel_url=cancel_url,
@@ -2270,6 +2299,7 @@ def start_2on1_presale_checkout(
         embedded=True,
     )
     return {
+        "provider": "stripe",
         "session_id": session["id"],
         "client_secret": session["client_secret"],
         "publishable_key": pk,

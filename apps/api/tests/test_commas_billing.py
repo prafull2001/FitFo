@@ -1,0 +1,180 @@
+"""Commas (Fanbasis) provider: flag defaults, offer mapping, webhook verify."""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from app.services import commas_billing, payment_provider
+
+
+# ── Provider flag ──────────────────────────────────────────────────────────
+def test_provider_defaults_to_stripe(monkeypatch):
+    monkeypatch.delenv("PAYMENT_PROVIDER", raising=False)
+    monkeypatch.delenv("COACHING_PAYMENT_PROVIDER", raising=False)
+    assert payment_provider.active_provider() == "stripe"
+    assert payment_provider.is_stripe() is True
+    assert payment_provider.is_commas() is False
+
+
+def test_provider_unknown_value_falls_back_to_stripe(monkeypatch):
+    monkeypatch.setenv("PAYMENT_PROVIDER", "paypal")
+    assert payment_provider.active_provider() == "stripe"
+
+
+def test_provider_switches_to_commas(monkeypatch):
+    monkeypatch.setenv("PAYMENT_PROVIDER", "commas")
+    assert payment_provider.is_commas() is True
+
+
+# ── Offer -> Commas body mapping ─────────────────────────────────────────────
+def test_subscription_offer_maps_frequency_days():
+    body = commas_billing._offer_body(
+        {
+            "offer_type": "subscription",
+            "amount_cents": 10000,
+            "billing_interval": "month",
+            "billing_interval_count": 3,
+            "name": "2:1 Bundle",
+        },
+        {"phone": "+15551234567"},
+    )
+    assert body["type"] == "subscription"
+    assert body["amount_cents"] == 10000
+    assert body["subscription"]["frequency_days"] == 90
+    assert body["product"]["title"]
+    assert body["metadata"]["phone"] == "+15551234567"
+
+
+def test_one_time_offer_maps_reusable():
+    body = commas_billing._offer_body(
+        {"offer_type": "one_time", "amount_cents": 19900, "name": "Session"},
+        {},
+    )
+    assert body["type"] == "onetime_reusable"
+    assert "subscription" not in body
+
+
+def test_offer_rejects_zero_amount():
+    with pytest.raises(ValueError):
+        commas_billing._offer_body({"offer_type": "subscription", "amount_cents": 0}, {})
+
+
+def test_create_checkout_session_returns_payment_link(monkeypatch):
+    monkeypatch.setenv("COMMAS_API_KEY", "test_key")
+    fake_resp = MagicMock()
+    fake_resp.status_code = 200
+    fake_resp.json.return_value = {
+        "data": {
+            "id": "NLxj6",
+            "checkout_session_id": 345424,
+            "payment_link": "https://www.fanbasis.com/agency-checkout/fitfo/NLxj6",
+        }
+    }
+    with patch.object(commas_billing.httpx, "post", return_value=fake_resp) as post:
+        out = commas_billing.create_checkout_session(
+            offer={
+                "offer_type": "subscription",
+                "amount_cents": 3000,
+                "billing_interval": "month",
+                "name": "Community",
+            },
+            metadata={"2on1_launch": "true", "checkout_ref": "cmref_abc"},
+            success_url="https://fitfo.app/coaching/jacob-and-nuno?paid=1",
+        )
+    assert out["payment_link"].endswith("/NLxj6")
+    assert out["checkout_session_id"] == "345424"
+    sent = post.call_args.kwargs["json"]
+    assert sent["success_url"].startswith("https://fitfo.app")
+    assert sent["metadata"]["checkout_ref"] == "cmref_abc"
+
+
+# ── Webhook signature verification ───────────────────────────────────────────
+def test_verify_signature_valid(monkeypatch):
+    monkeypatch.setenv("COMMAS_WEBHOOK_SECRET", "whsec")
+    body = json.dumps({"event": "payment.succeeded"}).encode()
+    sig = hmac.new(b"whsec", body, hashlib.sha256).hexdigest()
+    assert commas_billing.verify_signature(body, sig) is True
+    assert commas_billing.verify_signature(body, f"sha256={sig}") is True
+
+
+def test_verify_signature_rejects_bad(monkeypatch):
+    monkeypatch.setenv("COMMAS_WEBHOOK_SECRET", "whsec")
+    body = b"{}"
+    assert commas_billing.verify_signature(body, "deadbeef") is False
+
+
+def test_verify_signature_rejects_when_secret_missing(monkeypatch):
+    monkeypatch.delenv("COMMAS_WEBHOOK_SECRET", raising=False)
+    monkeypatch.delenv("COMMAS_WEBHOOK_ALLOW_UNSIGNED", raising=False)
+    assert commas_billing.verify_signature(b"{}", "x") is False
+
+
+def test_construct_event_parses_when_valid(monkeypatch):
+    monkeypatch.setenv("COMMAS_WEBHOOK_SECRET", "whsec")
+    body = json.dumps({"event": "payment.succeeded", "data": {}}).encode()
+    sig = hmac.new(b"whsec", body, hashlib.sha256).hexdigest()
+    event = commas_billing.construct_event(body, sig)
+    assert event["event"] == "payment.succeeded"
+
+
+# ── Webhook fulfillment reshaping ────────────────────────────────────────────
+def test_handle_commas_event_fulfills_2on1_launch():
+    from app.services import commas_webhook_handlers as h
+
+    event = {
+        "id": "evt_1",
+        "event": "payment.succeeded",
+        "data": {
+            "checkout_session_id": 345424,
+            "amount": 100.0,
+            "fan": {"email": "buyer@example.com"},
+            "subscriber_id": "sub_commas_9",
+            "metadata": {
+                "2on1_launch": "true",
+                "phone": "+15551234567",
+                "tier": "coaching",
+                "checkout_ref": "cmref_abc",
+                "buyer_email": "buyer@example.com",
+            },
+        },
+    }
+
+    fake_supa = MagicMock()
+    with (
+        patch.object(h, "_event_seen", return_value=False),
+        patch.object(h, "_mark_event") as mark,
+        patch.object(h, "_record_transaction") as record_tx,
+        patch.object(h, "_2on1_ledger_coach_id", return_value="coach_jacob"),
+        patch.object(h, "get_coaching_supabase", return_value=fake_supa),
+        patch("app.services.coaching_public.fulfill_2on1_launch_paid") as fulfill,
+    ):
+        h.handle_commas_event(event)
+
+    assert fulfill.called
+    session = fulfill.call_args.args[0]
+    assert session["id"] == "cmref_abc"
+    assert session["metadata"]["2on1_launch"] == "true"
+    assert session["customer_details"]["email"] == "buyer@example.com"
+    assert session["amount_total"] == 10000  # dollars -> cents
+    assert record_tx.called
+    assert record_tx.call_args.kwargs["gross_cents"] == 10000
+    assert mark.called
+
+
+def test_handle_commas_event_ignores_non_2on1():
+    from app.services import commas_webhook_handlers as h
+
+    event = {"id": "evt_2", "event": "payment.succeeded", "data": {"metadata": {}}}
+    with (
+        patch.object(h, "_event_seen", return_value=False),
+        patch.object(h, "_mark_event") as mark,
+        patch("app.services.coaching_public.fulfill_2on1_launch_paid") as fulfill,
+    ):
+        h.handle_commas_event(event)
+    assert not fulfill.called
+    assert mark.called  # still marked seen so it isn't reprocessed

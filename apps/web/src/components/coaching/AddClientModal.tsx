@@ -25,17 +25,18 @@ import {
   type CoachingTier,
   type ProfileSearchResult,
 } from "@/lib/coachingApi";
-import { CoachingTierPicker } from "./CoachingTierPicker";
 
 type Method = "hub" | "code" | "search" | "email";
 
 const CLIENT_TYPES: { value: CoachingClientType; label: string; blurb: string }[] = [
-  { value: "one_on_one", label: "1:1 Coaching", blurb: "Private plans & check-ins" },
-  { value: "community", label: "Coaching Community", blurb: "Group access, no 1:1 slot" },
+  { value: "one_on_one", label: "1:1 Coaching", blurb: "Private plans, check-ins, full coaching flow" },
+  { value: "community", label: "Coaching Community", blurb: "Group access, self-serve community flow" },
 ];
 
 /**
- * Which product this code admits someone to.
+ * Which product this code admits someone to, and from that which mobile flow
+ * it opens. 1:1 is always the full coaching flow; the community is the
+ * self-serve flow, so there is no separate tier choice to make here.
  *
  * Only needed for codes a coach mints by hand: people who sign themselves up
  * through a community entry point are typed from their origin server-side.
@@ -116,9 +117,10 @@ export function AddClientModal({
   // entry point are typed server-side from their origin; codes a coach mints by
   // hand have no origin to read, so the coach picks here.
   const [clientType, setClientType] = useState<CoachingClientType>("one_on_one");
-  // Which coaching flow the minted code opens once redeemed. Resolved to a
-  // published package of this tier server-side; defaults to high tier.
-  const [tier, setTier] = useState<CoachingTier>("high_tier");
+  // The tier follows directly from the product: 1:1 is always the full
+  // high-tier flow, and the community is the self-serve low-tier flow. There is
+  // no separate high/low choice for 1:1, so we derive it rather than ask twice.
+  const tier: CoachingTier = clientType === "community" ? "low_tier" : "high_tier";
   const [inviting, setInviting] = useState(false);
   const [invited, setInvited] = useState<{ email: string; code: string; sent: boolean } | null>(
     null,
@@ -251,7 +253,7 @@ export function AddClientModal({
       : method === "email"
         ? "We email them a personal access code they redeem in the FitFo app."
         : method === "code"
-          ? "One-time use. Text or DM it — they redeem once in the FitFo app under Community."
+          ? "One-time use. Text or DM it. They redeem once in the FitFo app under Community."
           : "Generate a code to send, or add someone who already has FitFo.";
 
   return (
@@ -332,7 +334,7 @@ export function AddClientModal({
                   Or share your link
                 </p>
                 <p className="mt-1.5 text-[13px] leading-snug text-text-secondary">
-                  Bio link — buyers land on your roster automatically.
+                  Bio link. Buyers land on your roster automatically.
                 </p>
                 <div className="mt-3.5 flex items-center gap-2">
                   <span className="min-w-0 flex-1 truncate text-[14px] font-medium text-text-primary">
@@ -458,7 +460,7 @@ export function AddClientModal({
                 <div>
                   <p className="text-[15px] font-semibold text-text-primary">One-time code ready</p>
                   <p className="mt-1 text-[13px] text-text-secondary">
-                    Works once. Send it to your client — in the app: Community → Join with access
+                    Works once. Send it to your client. In the app: Community → Join with access
                     code.
                   </p>
                 </div>
@@ -503,8 +505,6 @@ export function AddClientModal({
               >
                 <ClientTypePicker value={clientType} onChange={setClientType} />
 
-                <CoachingTierPicker value={tier} onChange={setTier} />
-
                 <div className="rounded-xl border border-primary/25 bg-primary/10 px-4 py-3.5 text-center">
                   <p className="text-[13px] font-semibold text-primary">One-time use code</p>
                   <p className="mt-1 text-[12.5px] leading-snug text-text-secondary">
@@ -546,7 +546,7 @@ export function AddClientModal({
                   <p className="mt-1 text-[13px] text-text-secondary">
                     {invited.sent
                       ? `${invited.email} got an email with their access code.`
-                      : `We couldn't email ${invited.email} — share their code directly.`}
+                      : `We couldn't email ${invited.email}. Share their code directly.`}
                   </p>
                 </div>
                 <button
@@ -606,7 +606,7 @@ export function AddClientModal({
                     className="w-full rounded-xl border border-border-soft bg-surface px-3.5 py-2.5 text-[14px] text-text-primary outline-none placeholder:text-text-muted focus:border-primary/50"
                   />
                 </div>
-                <CoachingTierPicker value={tier} onChange={setTier} />
+                <ClientTypePicker value={clientType} onChange={setClientType} />
 
                 <button
                   type="submit"

@@ -97,7 +97,7 @@ const DOCS = [
   },
   {
     title: "Membership",
-    body: "From $30/mo, or $100/mo for full 2:1 coaching. Cancel anytime, all in the FitFo app.",
+    body: "From $30/mo, or $125/mo for full 2:1 coaching. Cancel anytime, all in the FitFo app.",
   },
 ] as const;
 
@@ -141,9 +141,9 @@ const TIERS: Tier[] = [
   {
     id: "coaching",
     name: "2:1 Coaching",
-    price: "$100",
+    price: "$125",
     cadence: "/mo",
-    perDay: "About $3 a day.",
+    perDay: "About $4 a day.",
     description:
       "Two coaches on your goal, month to month. Jacob and Nuno write your programming and nutrition, and rewrite both around your results.",
     perks: [
@@ -153,8 +153,8 @@ const TIERS: Tier[] = [
       "Time set aside for you every week",
       "Group coaching calls",
     ],
-    recurring: "$100/mo",
-    cta: "Join now · $100/mo",
+    recurring: "$125/mo",
+    cta: "Join now · $125/mo",
     featured: true,
   },
   {
@@ -228,7 +228,7 @@ const FAQS = [
   },
   {
     q: "What am I charged?",
-    a: "$30/mo for The Community, $100/mo for 2:1 Coaching, or $250 every 3 months for the Bundle. First payment today, then on that cadence. Cancel anytime.",
+    a: "$30/mo for The Community, $125/mo for 2:1 Coaching, or $250 every 3 months for the Bundle. First payment today, then on that cadence. Cancel anytime.",
   },
   {
     q: "Do I need a gym or experience?",
@@ -659,21 +659,16 @@ export function TwoOnOnePresale({
         />
         <div className="relative mx-auto max-w-[1100px] px-5 pb-16 pt-10 sm:px-8 lg:pt-16">
           <div className="max-w-[640px]">
-            <Eyebrow>Coached by Jacob &amp; Nuno, not by an app</Eyebrow>
             <h1
-              className="mt-4 text-[clamp(2rem,4.6vw,3.4rem)] font-bold leading-[1.08] tracking-[-0.03em]"
+              className="text-[clamp(2rem,4.6vw,3.4rem)] font-bold leading-[1.08] tracking-[-0.03em]"
               style={{ fontFamily: DISPLAY_FONT }}
             >
               Two coaches on your plan every week,{" "}
-              <em className="not-italic text-[#ff6a2c]">for $100</em> to start.
+              <em className="not-italic text-[#ff6a2c]">for $125</em> to start.
             </h1>
-            <p className="mt-4 max-w-[520px] text-[15.5px] leading-relaxed text-[#a1a1aa]">
-              Real coaching, a room chasing the same goal, and a plan that adjusts to what you
-              actually did. Not a PDF you follow alone.
-            </p>
-            <div className="mt-7 flex flex-col items-start gap-2.5">
+            <div className="mt-8 flex flex-col items-start gap-2.5">
               <CtaButton onClick={openJoin}>Join now →</CtaButton>
-              <p className="text-[13px] text-[#71717a]">Then $100/mo. Cancel anytime.</p>
+              <p className="text-[13px] text-[#71717a]">Then $125/mo. Cancel anytime.</p>
             </div>
             <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-3">
               {COACHES.map((c) => (
@@ -772,7 +767,7 @@ export function TwoOnOnePresale({
           </div>
           <div className="mt-12 flex flex-col items-center gap-2">
             <CtaButton onClick={openJoin}>Join now →</CtaButton>
-            <p className="text-[13px] text-[#71717a]">Then $100/mo. Cancel anytime.</p>
+            <p className="text-[13px] text-[#71717a]">Then $125/mo. Cancel anytime.</p>
           </div>
         </div>
       </section>
@@ -1107,10 +1102,6 @@ function PresaleModal({
         source,
         tier,
       });
-      setSession({
-        clientSecret: checkout.client_secret,
-        publishableKey: checkout.publishable_key,
-      });
       trackCheckoutStarted({ handle: source, source, offer: "2on1" });
       trackEmailPhoneCaptured({
         handle: source,
@@ -1119,6 +1110,21 @@ function PresaleModal({
         page: "2on1_presale",
         has_email: true,
         has_phone: true,
+      });
+      // Commas (Fanbasis) hosts its own checkout page — send the buyer there.
+      // They return to `?paid=1&session_id=<ref>`, where the success poll
+      // resolves the minted access code (see checkout status handler).
+      if (checkout.checkout_url) {
+        window.location.href = checkout.checkout_url;
+        return;
+      }
+      if (!checkout.client_secret || !checkout.publishable_key) {
+        setError("Checkout is unavailable right now. Try again.");
+        return;
+      }
+      setSession({
+        clientSecret: checkout.client_secret,
+        publishableKey: checkout.publishable_key,
       });
       setStep("checkout");
     } catch (err) {

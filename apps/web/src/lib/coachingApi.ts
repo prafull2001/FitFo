@@ -710,8 +710,12 @@ export async function start2on1PresaleCheckout(input: {
   audience_quiz?: PresaleAudienceQuizAnswers;
 }): Promise<{
   session_id: string;
-  client_secret: string;
-  publishable_key: string;
+  // Stripe embedded checkout (default provider).
+  client_secret?: string;
+  publishable_key?: string;
+  // Commas (Fanbasis) hosted checkout: redirect the buyer here instead.
+  provider?: "stripe" | "commas";
+  checkout_url?: string;
 }> {
   return request("/2on1-presale/checkout", {
     method: "POST",

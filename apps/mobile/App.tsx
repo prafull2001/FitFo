@@ -669,6 +669,18 @@ function buildHubSchedulePlaceholderTarget(): ScheduleWorkoutTarget {
   };
 }
 
+/**
+ * A scheduled preview that belongs to a coach-assigned plan (vs. a self-built
+ * custom program or an ad-hoc saved workout). Coaching plan days carry a
+ * "Week N of M" marker in their meta; custom programs are explicitly excluded
+ * so a member's own program is never hidden by the intake gate. Mirrors the
+ * `isCoachingProgramWorkout` check in SavedWorkoutsScreen.
+ */
+function isCoachingProgramPreview(routine: SavedRoutinePreview): boolean {
+  if (routine.badgeLabel === CUSTOM_PROGRAM_BADGE_LABEL) return false;
+  return /week\s+\d+/i.test(`${routine.metaLeft ?? ""} ${routine.metaRight ?? ""}`);
+}
+
 function buildScheduleTargetFromSavedRoutine(
   routine: SavedRoutinePreview,
 ): ScheduleWorkoutTarget {
@@ -1700,10 +1712,16 @@ export default function App() {
         .map(createScheduledRoutinePreview),
     [upcomingScheduledRows],
   );
-  const hubScheduledRoutinePreviews = useMemo(
-    () => upcomingScheduledRows.map(createScheduledRoutinePreview),
-    [upcomingScheduledRows],
-  );
+  const hubScheduledRoutinePreviews = useMemo(() => {
+    const previews = upcomingScheduledRows.map(createScheduledRoutinePreview);
+    // Invariant: a coaching plan workout must never surface before the member
+    // finishes intake — the plan is built from those answers. While intake is
+    // still pending we hide coaching-program rows so the hub can't show an
+    // "assigned by <coach>" workout that directly contradicts the intake gate
+    // shown in the coaching tab. Self-built custom programs are unaffected.
+    if (!needsCoachingIntake) return previews;
+    return previews.filter((preview) => !isCoachingProgramPreview(preview));
+  }, [needsCoachingIntake, upcomingScheduledRows]);
 
   const handledImportedWorkoutId = useRef<string | null>(null);
   const handledNativeShareUrls = useRef(new Set<string>());

@@ -259,6 +259,7 @@ export function LowTierCoachingScreen({
           forceOpen
           onboardingPrefill={onboarding}
           themeMode={themeMode}
+          shortIntake
         />
       </View>
     );

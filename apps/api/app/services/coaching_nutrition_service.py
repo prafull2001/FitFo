@@ -1278,7 +1278,6 @@ def _finish_nutrition_enrichment_claim(
         .update(payload)
         .eq("client_id", client_id)
         .eq("source", "llm_generating")
-        .select("client_id")
         .execute()
     )
     return bool(result.data)

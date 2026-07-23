@@ -1808,7 +1808,6 @@ def review_moderator_application(
         .table("community_moderator_applications")
         .update(patch)
         .eq("id", application_id.strip())
-        .select(_MODERATOR_APPLICATION_SELECT)
     )
     if not rows:
         raise HTTPException(status_code=404, detail="Application not found")
@@ -1882,7 +1881,6 @@ def review_coach_partner_application(
         .table("coach_partner_applications")
         .update(patch)
         .eq("id", application_id.strip())
-        .select(_COACH_PARTNER_APPLICATION_SELECT)
     )
     if not rows:
         raise HTTPException(status_code=404, detail="Application not found")
@@ -1973,25 +1971,19 @@ def _developer_application_update_rows(
     application_id: str,
     patch: dict[str, Any],
 ) -> list[dict[str, Any]]:
-    """Update against either the current or pre-SQL-190 table shape."""
-    try:
-        return _execute_rows(
-            supa.table("developer_applications")
-            .update(patch)
-            .eq("id", application_id)
-            .select(_DEVELOPER_APPLICATION_SELECT),
-            attempts=1,
-        )
-    except Exception as exc:
-        if not is_missing_developer_application_column(exc):
-            raise
-        return _execute_rows(
-            supa.table("developer_applications")
-            .update(patch)
-            .eq("id", application_id)
-            .select(_DEVELOPER_APPLICATION_LEGACY_SELECT),
-            attempts=1,
-        )
+    """Update one applicant and return the full updated row.
+
+    PostgREST already returns the updated representation for a PATCH
+    (`Prefer: return=representation`), so we must not chain `.select(...)`: the
+    postgrest filter builder returned by `.update().eq()` has no `select`
+    method, and calling it raised on every save (surfacing as a 502). The
+    representation includes every column regardless of table shape, so no
+    legacy-select fallback is needed here.
+    """
+    return _execute_rows(
+        supa.table("developer_applications").update(patch).eq("id", application_id),
+        attempts=1,
+    )
 
 
 def _developer_application_by_id(

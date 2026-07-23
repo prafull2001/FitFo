@@ -892,8 +892,46 @@ def _lookup_2on1_access_code_by_phone(phone: str) -> Optional[str]:
     return code or None
 
 
+def _lookup_2on1_access_code_by_ref(ref: str) -> Optional[str]:
+    """Access code for a Commas checkout, keyed by the correlation ref we stamp.
+
+    The Commas webhook fulfillment stores the ref in the provider-neutral
+    stripe_checkout_session_id column, so the success page can resolve the
+    minted community access code without a Stripe session id.
+    """
+    cleaned = (ref or "").strip()
+    if not cleaned:
+        return None
+    try:
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_2on1_presale_leads")
+            .select("community_access_code")
+            .eq("stripe_checkout_session_id", cleaned)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+    except Exception:  # noqa: BLE001 - never fail the poll on lookup errors
+        return None
+    if not rows:
+        return None
+    code = (rows[0].get("community_access_code") or "").strip()
+    return code or None
+
+
 def _checkout_status_payload(session_id: str) -> Dict[str, Any]:
     """Resolve success-page state. Never raises — callers map errors to HTTP."""
+    # Commas (Fanbasis) checkouts carry a `cmref_...` correlation ref instead of
+    # a Stripe `cs_...` session id. Fulfillment is webhook-driven; here we just
+    # report whether the minted access code has landed yet.
+    if session_id.startswith("cmref_"):
+        code = _lookup_2on1_access_code_by_ref(session_id)
+        if code:
+            return {"ready": True, "paid": True, "access_code": code}
+        return {"ready": False}
+
     ent = _lookup_entitlement_by_session(session_id)
     session = stripe_billing.retrieve_checkout_session(session_id)
     meta = stripe_billing.checkout_session_metadata(session)
@@ -1252,6 +1290,39 @@ async def stripe_webhook(request: Request) -> Dict[str, bool]:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         _LOG.exception("stripe webhook handler failed: %s", exc)
+        raise HTTPException(status_code=500, detail="webhook_failed") from exc
+
+    return {"ok": True}
+
+
+@router.post("/webhooks/commas")
+async def commas_webhook(request: Request) -> Dict[str, bool]:
+    """Commas (Fanbasis) webhook — idempotent 2:1 fulfillment when live."""
+    from app.services import commas_billing
+    from app.services.commas_webhook_handlers import handle_commas_event
+
+    if not commas_billing.is_configured():
+        raise HTTPException(status_code=503, detail="billing_unavailable")
+
+    payload = await request.body()
+    signature = (
+        request.headers.get("x-fanbasis-signature")
+        or request.headers.get("x-commas-signature")
+        or request.headers.get("commas-signature")
+        or ""
+    )
+    try:
+        event = commas_billing.construct_event(payload, signature)
+    except commas_billing.CommasError as exc:
+        _LOG.warning("commas webhook rejected: %s", exc)
+        raise HTTPException(status_code=400, detail="invalid_signature") from exc
+
+    try:
+        handle_commas_event(event)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        _LOG.exception("commas webhook handler failed: %s", exc)
         raise HTTPException(status_code=500, detail="webhook_failed") from exc
 
     return {"ok": True}

@@ -31,7 +31,6 @@ import type {
   FriendWorkoutSummary,
 } from "../types";
 
-const FLAME_COLOR = "#FF6F22";
 const CONTRIBUTION_WEEKS = 16;
 
 interface UserProfileSheetProps {
@@ -299,61 +298,6 @@ export function UserProfileSheet({
                 />
               ) : null}
 
-              {typeof profile.fitfo_score === "number" ? (
-                <View style={styles.scoreCard}>
-                  <View style={styles.scoreBadge}>
-                    <Ionicons color={theme.colors.primary} name="sparkles" size={16} />
-                  </View>
-                  <View style={styles.scoreInfo}>
-                    <Text style={styles.scoreLabel}>FitFo Score</Text>
-                    <Text style={styles.scoreSub}>All-time plan adherence</Text>
-                  </View>
-                  <Text style={styles.scoreValue} translate={false}>
-                    {profile.fitfo_score.toLocaleString()}
-                  </Text>
-                </View>
-              ) : null}
-
-              <View style={styles.statsRow}>
-                <View style={styles.stat}>
-                  <View style={styles.statFlameRow}>
-                    <Ionicons
-                      color={
-                        profile.current_streak_days > 0
-                          ? FLAME_COLOR
-                          : theme.colors.textMuted
-                      }
-                      name="flame"
-                      size={18}
-                    />
-                    <Text
-                      style={[
-                        styles.statValue,
-                        profile.current_streak_days > 0
-                          ? { color: FLAME_COLOR }
-                          : null,
-                      ]}
-                      translate={false}
-                    >
-                      {profile.current_streak_days}
-                    </Text>
-                  </View>
-                  <Text style={styles.statLabel}>Active streak</Text>
-                </View>
-                <View style={styles.stat}>
-                  <Text style={styles.statValue} translate={false}>
-                    {profile.longest_streak_days}
-                  </Text>
-                  <Text style={styles.statLabel}>Best streak</Text>
-                </View>
-                <View style={styles.stat}>
-                  <Text style={styles.statValue} translate={false}>
-                    {profile.total_workouts}
-                  </Text>
-                  <Text style={styles.statLabel}>Workouts</Text>
-                </View>
-              </View>
-
               {profile.total_workouts > 0 ? (
                 <>
                   {contributionGraph ? (
@@ -577,81 +521,6 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: theme.colors.surfaceMuted,
-    },
-    scoreCard: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 12,
-      paddingVertical: 14,
-      paddingHorizontal: 16,
-      borderRadius: 16,
-      borderWidth: 1,
-      borderColor: `${theme.colors.primary}33`,
-      backgroundColor: `${theme.colors.primary}12`,
-    },
-    scoreBadge: {
-      width: 34,
-      height: 34,
-      borderRadius: 10,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: `${theme.colors.primary}1F`,
-    },
-    scoreInfo: {
-      flex: 1,
-      minWidth: 0,
-      gap: 1,
-    },
-    scoreLabel: {
-      color: theme.colors.textPrimary,
-      fontSize: 15,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: -0.2,
-    },
-    scoreSub: {
-      color: theme.colors.textMuted,
-      fontSize: 12,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
-    },
-    scoreValue: {
-      color: theme.colors.primary,
-      fontSize: 26,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-      letterSpacing: -0.5,
-    },
-    statsRow: {
-      flexDirection: "row",
-      gap: 10,
-    },
-    stat: {
-      flex: 1,
-      alignItems: "center",
-      gap: 6,
-      paddingVertical: 12,
-      borderRadius: 16,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-      backgroundColor: theme.colors.surface,
-    },
-    statFlameRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 4,
-    },
-    statValue: {
-      color: theme.colors.textPrimary,
-      fontSize: 18,
-      fontFamily: "Satoshi-Bold",
-      fontWeight: "800",
-    },
-    statLabel: {
-      color: theme.colors.textMuted,
-      fontSize: 11,
-      fontFamily: "Satoshi-Medium",
-      fontWeight: "500",
     },
     section: {
       gap: 10,
