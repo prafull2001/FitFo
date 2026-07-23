@@ -83,7 +83,7 @@ export default function RedeemAppLanding() {
       <div className="relative z-10 mx-auto flex min-h-dvh w-full max-w-[1180px] flex-col px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(1.25rem,env(safe-area-inset-top))] sm:px-8 lg:px-10">
         <div className="grid flex-1 items-center gap-10 py-6 lg:grid-cols-[minmax(0,1fr)_minmax(280px,420px)] lg:gap-14 lg:py-10">
           {/* Left — claim copy + actions */}
-          <section className="mx-auto flex w-full max-w-lg flex-col items-center text-center lg:mx-0 lg:max-w-xl lg:items-start lg:text-left">
+          <section className="mx-auto flex w-full max-w-lg flex-col items-center text-center lg:max-w-xl">
             <Image
               src={SITE_LOGO_SRC}
               alt="Fitfo"
@@ -99,14 +99,14 @@ export default function RedeemAppLanding() {
             <h1 className="mt-3 text-[clamp(2.1rem,4.5vw,3.35rem)] font-bold leading-[1.05] tracking-[-0.03em] text-[#fafaf9]">
               Claim your access
             </h1>
-            <p className="mt-4 max-w-md text-pretty text-[15px] leading-relaxed text-[#a1a1aa] lg:max-w-lg lg:text-[16px]">
+            <p className="mt-4 max-w-md text-pretty text-[15px] leading-relaxed text-[#a1a1aa] lg:max-w-lg lg:text-[16px] mx-auto">
               {code
                 ? "We're opening the Fitfo app to claim your coaching access. Sign in or create an account and you're in. No need to type the code."
                 : "This link is missing an access code. Open the link from your payment confirmation email, or enter the code manually in the Fitfo app under Coaching."}
             </p>
 
             {code ? (
-              <div className="mt-6 inline-flex flex-col items-center gap-2 lg:items-start">
+              <div className="mt-6 inline-flex flex-col items-center gap-2">
                 <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#71717a]">
                   Your code
                 </span>
@@ -140,7 +140,7 @@ export default function RedeemAppLanding() {
               </a>
               <a
                 href={SITE_URL}
-                className="py-1.5 text-center text-[13px] text-[#71717a] underline-offset-4 transition hover:text-[#ff8a4c] hover:underline lg:text-left"
+                className="py-1.5 text-center text-[13px] text-[#71717a] underline-offset-4 transition hover:text-[#ff8a4c] hover:underline"
               >
                 Go to fitfo.app
               </a>
