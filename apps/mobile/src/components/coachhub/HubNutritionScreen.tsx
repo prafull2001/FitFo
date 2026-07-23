@@ -790,7 +790,7 @@ export function HubNutritionScreen({
                 <Text style={s.copyBtnText}>{copyBusy ? "Copying…" : "Copy yesterday"}</Text>
               </Pressable>
             </View>
-            <Text style={s.emptyText}>Nothing logged yet — tap + to add your first meal.</Text>
+            <Text style={s.emptyText}>Nothing logged yet. Tap + to add your first meal.</Text>
           </View>
         ) : null}
 

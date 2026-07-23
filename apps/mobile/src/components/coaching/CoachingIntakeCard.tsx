@@ -24,6 +24,7 @@ import { resolveCommunityAvatarSource } from "../../lib/communityFacepile";
 import { resolveCreatorAvatarOrNull, resolveDuoAvatarUrls } from "../../lib/creatorWorkouts";
 import { F } from "../../lib/fonts";
 import {
+  DEFAULT_INTAKE_PREFILL,
   EMPTY_INTAKE_PREFILL,
   dedupeExerciseList,
   intakeText,
@@ -1254,6 +1255,10 @@ export function CoachingIntakeCard({
         setIsLoadingIntake(false);
       }
     }
+    // Lowest-priority layer: every selectable question lands on a sensible
+    // default so the client can tap straight through and only change what
+    // doesn't fit. Onboarding + saved answers above already won any overlap.
+    next = mergeIntakeFormPrefill(next, DEFAULT_INTAKE_PREFILL);
     // Saved/onboarding body stats are inches + lb; show metric if that's the app preference.
     const preferred = (await getStoredMeasurementUnit()) ?? "imperial";
     if (preferred === "metric") {
@@ -2471,23 +2476,10 @@ export function CoachingIntakeCard({
   const questionNumber = questionIndexes.filter((n) => n <= idx).length;
   const progress =
     screen.kind === "review" ? 100 : Math.round((questionNumber / Math.max(1, questionTotal)) * 100);
-  const showFooter =
-    screen.multiSelect ||
-    (screen.id === "currentSplit" && form.currentSplits.includes("custom")) ||
-    [
-      "multi",
-      "days",
-      "text",
-      "stats",
-      "pain",
-      "painDetails",
-      "scheduleConstraints",
-      "chips",
-      "recentSets",
-      "duo",
-      "photos",
-      "review",
-    ].includes(screen.kind);
+  // Every question page gets an explicit Continue button (single-select choice
+  // screens still auto-advance on tap, but the button lets you accept the
+  // pre-filled default without re-tapping it).
+  const showFooter = true;
   const nextLabel = screen.kind === "review" ? `Send to ${coachFirst}` : "Continue";
 
   const renderFlow = () => {
@@ -2650,8 +2642,8 @@ export function CoachingIntakeCard({
               <Text style={styles.sectionTitle}>{screen.secTitle}</Text>
               <Text style={styles.sectionSub}>{screen.secSub}</Text>
               <View style={styles.sectionTap}>
-                <Text style={styles.sectionTapText}>Tap to continue</Text>
-                <Ionicons color={theme.colors.primary} name="chevron-forward" size={15} />
+                <Text style={styles.sectionTapText}>Continue</Text>
+                <Ionicons color={theme.colors.background} name="arrow-forward" size={17} />
               </View>
             </View>
           </RiseIn>
@@ -2703,21 +2695,34 @@ export function CoachingIntakeCard({
         {error ? <Text style={styles.errorText}>{error}</Text> : null}
         {showFooter ? (
           <View style={[styles.footer, { paddingBottom: insets.bottom + 20 }]}>
+            <View style={styles.footerRow}>
+              {idx > 0 ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Go back"
+                  onPress={() => go(-1)}
+                  style={styles.footerBackBtn}
+                >
+                  <Ionicons color={theme.colors.textSecondary} name="arrow-back" size={16} />
+                  <Text style={styles.footerBackText}>Back</Text>
+                </Pressable>
+              ) : null}
+              <Pressable
+                accessibilityRole="button"
+                disabled={isSubmitting}
+                onPress={() => void advanceFromFooter()}
+                style={[styles.cta, styles.footerCta, isSubmitting ? styles.ctaDisabled : null]}
+              >
+                {isSubmitting ? <ActivityIndicator color={theme.colors.background} size="small" /> : null}
+                <Text style={styles.ctaText}>{isSubmitting ? "Sending…" : nextLabel}</Text>
+                {!isSubmitting ? <Ionicons color={theme.colors.background} name="arrow-forward" size={16} /> : null}
+              </Pressable>
+            </View>
             {screen.optional ? (
               <Pressable accessibilityRole="button" onPress={() => go(1)} style={styles.skipBtn}>
                 <Text style={styles.skipText}>Skip</Text>
               </Pressable>
             ) : null}
-            <Pressable
-              accessibilityRole="button"
-              disabled={isSubmitting}
-              onPress={() => void advanceFromFooter()}
-              style={[styles.cta, styles.footerCta, isSubmitting ? styles.ctaDisabled : null]}
-            >
-              {isSubmitting ? <ActivityIndicator color={theme.colors.background} size="small" /> : null}
-              <Text style={styles.ctaText}>{isSubmitting ? "Sending…" : nextLabel}</Text>
-              {!isSubmitting ? <Ionicons color={theme.colors.background} name="arrow-forward" size={16} /> : null}
-            </Pressable>
           </View>
         ) : null}
       </View>
@@ -3065,8 +3070,20 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     sectionCopy: { gap: 0 },
     sectionTitle: { fontFamily: F.display, fontSize: 32, lineHeight: 37, color: c.textPrimary, marginTop: 10 },
     sectionSub: { fontFamily: F.medium, fontSize: 14.5, lineHeight: 21, color: c.textMuted, marginTop: 12 },
-    sectionTap: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 26 },
-    sectionTapText: { fontFamily: F.black, fontSize: 14, color: c.primary },
+    sectionTap: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 8,
+      marginTop: 30,
+      alignSelf: "flex-start",
+      height: 54,
+      paddingHorizontal: 30,
+      borderRadius: 17,
+      backgroundColor: c.primary,
+      ...theme.shadows.primary,
+    },
+    sectionTapText: { fontFamily: F.black, fontSize: 16, color: c.background },
 
     // ── welcome ──
     welcomeWrap: {
@@ -3227,9 +3244,21 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     ctaDisabled: { opacity: 0.7 },
 
     // ── footer ──
-    footer: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 24, paddingTop: 14 },
+    footer: { gap: 10, paddingHorizontal: 24, paddingTop: 14 },
+    footerRow: { flexDirection: "row", alignItems: "center", gap: 12 },
     footerCta: { flex: 1, height: 52, marginTop: 0, borderRadius: 17 },
-    skipBtn: { paddingHorizontal: 10, minHeight: 52, justifyContent: "center" },
+    footerBackBtn: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 6,
+      height: 52,
+      paddingHorizontal: 16,
+      borderRadius: 17,
+      backgroundColor: c.surfaceMuted,
+    },
+    footerBackText: { fontFamily: F.bold, fontSize: 14, color: c.textSecondary },
+    skipBtn: { paddingHorizontal: 10, minHeight: 40, alignItems: "center", justifyContent: "center" },
     skipText: { fontFamily: F.bold, fontSize: 14, color: c.textMuted },
     errorText: { fontFamily: F.medium, fontSize: 13, color: c.error, paddingHorizontal: 24, paddingTop: 6 },
 

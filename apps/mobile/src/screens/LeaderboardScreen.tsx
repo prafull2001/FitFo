@@ -2356,11 +2356,6 @@ export function LeaderboardScreen({
                 />
               </Pressable>
             </View>
-            <Text style={styles.liveBoardSubtitle} translate={false}>
-              {liveEntries.length > 0
-                ? `${liveEntries.length.toLocaleString()} training right now`
-                : "Athletes mid-workout"}
-            </Text>
             {liveLoading && liveBoard == null ? (
               <View style={styles.stateWrap}>
                 <ActivityIndicator color={accent} />

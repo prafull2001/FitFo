@@ -164,6 +164,35 @@ export const EMPTY_INTAKE_PREFILL: IntakeFormPrefill = {
   recentWorkingSets: [],
 };
 
+// Every selectable question gets a sensible default so the intake can be tapped
+// straight through - the client only changes what doesn't fit. These are the
+// lowest-priority layer: real onboarding data and any saved answers override
+// them (see mergeIntakeFormPrefill usage in CoachingIntakeCard). Free-text,
+// number, chip, and photo questions stay empty since there's nothing to select.
+export const DEFAULT_INTAKE_PREFILL: Partial<IntakeFormPrefill> = {
+  primaryGoal: "build_muscle",
+  goalDetail: "I want to build muscle and get stronger.",
+  goalTimeframe: "3_6_months",
+  experienceLevel: "one_to_three_years",
+  recentConsistency: "three_to_four_per_week",
+  intensityComfort: "can_push_with_guidance",
+  trainingDays: ["mon", "wed", "fri"],
+  sessionLength: "fortyfive_to_60",
+  splitChangePreference: "no_current_split",
+  keepCurrentSplit: "no",
+  equipment: ["full_commercial_gym"],
+  exercisesToAvoid: ["none"],
+  painFlags: ["none"],
+  sleep: "seven_to_8",
+  stress: "medium",
+  weakPoints: ["overall_physique"],
+  cardioPreference: "ten_k_steps_only",
+  allergies: ["none"],
+  dietaryRestrictions: ["none"],
+  medicalConditions: ["none"],
+  supplements: ["none"],
+};
+
 // "Limited time" is a schedule constraint, not a goal - session length covers
 // it, so stay_active prefill lands on build_muscle instead.
 const ONBOARDING_GOAL_TO_INTAKE: Record<OnboardingGoal, string> = {
