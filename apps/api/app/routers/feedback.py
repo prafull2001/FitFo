@@ -702,8 +702,8 @@ def _find_active_developer_application(email: str) -> Optional[dict[str, Any]]:
             supa
             .table("developer_applications")
             .select(
-                "id, status, created_at, video_path, video_filename, "
-                "video_content_type, video_size_bytes, video_uploaded_at"
+                "id, status, created_at, video_url, video_path, video_filename, "
+                "video_content_type, video_size_bytes, video_uploaded_at, admin_notes"
             )
             .ilike("email", email)
             .in_("status", ["new", "reviewing", "interview"])
@@ -720,7 +720,7 @@ def _find_active_developer_application(email: str) -> Optional[dict[str, Any]]:
         try:
             rows = (
                 supa.table("developer_applications")
-                .select("id, status, created_at, admin_notes")
+                .select("id, status, created_at, video_url, admin_notes")
                 .ilike("email", email)
                 .in_("status", ["new", "reviewing", "interview"])
                 .order("created_at", desc=True)
@@ -802,6 +802,35 @@ def _create_developer_video_upload(path: str) -> dict[str, Any]:
     }
 
 
+def _mark_developer_video_uploaded(
+    application: dict[str, Any],
+    uploaded_at: str,
+) -> None:
+    """Mark a video ready on either the current or compatibility schema."""
+    supa = get_supabase()
+    application_id = str(application.get("id") or "").strip()
+    try:
+        (
+            supa.table("developer_applications")
+            .update({"video_uploaded_at": uploaded_at})
+            .eq("id", application_id)
+            .execute()
+        )
+        return
+    except Exception as exc:
+        if not is_missing_developer_application_column(exc):
+            raise
+
+    metadata, visible_notes = split_legacy_metadata(application.get("admin_notes"))
+    metadata["video_uploaded_at"] = uploaded_at
+    (
+        supa.table("developer_applications")
+        .update({"admin_notes": join_legacy_metadata(metadata, visible_notes)})
+        .eq("id", application_id)
+        .execute()
+    )
+
+
 @router.post("/developer-application")
 async def submit_developer_application(
     request: Request,
@@ -876,6 +905,25 @@ async def submit_developer_application(
 
     duplicate = _find_active_developer_application(clean_email)
     if duplicate:
+        if clean_video_url:
+            try:
+                (
+                    get_supabase()
+                    .table("developer_applications")
+                    .update({"video_url": clean_video_url})
+                    .eq("id", duplicate["id"])
+                    .execute()
+                )
+            except Exception:
+                _log.exception("failed to attach video link to saved application")
+            else:
+                return {
+                    "ok": True,
+                    "id": duplicate["id"],
+                    "application_already_saved": True,
+                    "video_link_saved": True,
+                }
+
         duplicate_video_path = str(duplicate.get("video_path") or "").strip()
         if duplicate_video_path and not duplicate.get("video_uploaded_at") and has_video_file:
             if (
@@ -883,13 +931,12 @@ async def submit_developer_application(
                 or str(duplicate.get("video_content_type") or "")
                 != clean_video_content_type
             ):
-                raise HTTPException(
-                    status_code=409,
-                    detail=(
-                        "Your application is saved with a pending video. "
-                        "Select the same video file to resume its upload."
-                    ),
-                )
+                return {
+                    "ok": True,
+                    "id": duplicate["id"],
+                    "application_already_saved": True,
+                    "video_upload_skipped": True,
+                }
             try:
                 info = (
                     get_supabase()
@@ -900,16 +947,11 @@ async def submit_developer_application(
                 info = None
             if info:
                 now = datetime.now(timezone.utc).isoformat()
-                (
-                    get_supabase()
-                    .table("developer_applications")
-                    .update({"video_uploaded_at": now})
-                    .eq("id", duplicate["id"])
-                    .execute()
-                )
+                _mark_developer_video_uploaded(duplicate, now)
                 return {
                     "ok": True,
                     "id": duplicate["id"],
+                    "application_already_saved": True,
                     "video_already_uploaded": True,
                 }
             try:
@@ -923,13 +965,17 @@ async def submit_developer_application(
             return {
                 "ok": True,
                 "id": duplicate["id"],
+                "application_already_saved": True,
                 "video_upload": upload,
                 "resumed": True,
             }
-        raise HTTPException(
-            status_code=409,
-            detail="We already have an active application for this email.",
-        )
+        return {
+            "ok": True,
+            "id": duplicate["id"],
+            "application_already_saved": True,
+            "video_already_uploaded": bool(duplicate.get("video_uploaded_at")),
+            "video_link_saved": bool(duplicate.get("video_url")),
+        }
 
     original_filename = Path(resume.filename or "resume.pdf").name[:240]
     content = await resume.read(_DEVELOPER_RESUME_MAX_BYTES + 1)

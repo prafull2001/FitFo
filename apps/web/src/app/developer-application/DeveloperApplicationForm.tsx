@@ -47,6 +47,8 @@ const VIDEO_CONTENT_TYPES: Record<string, string> = {
   "3gp": "video/3gpp",
 };
 const VIDEO_EXTENSIONS = Object.keys(VIDEO_CONTENT_TYPES);
+const VIDEO_UPLOAD_OPTIONAL_WARNING =
+  "Your application and resume are saved. The optional video did not finish uploading, so you do not need to submit again. You can send the team a public video link separately if you want.";
 const inputClass =
   "mt-2 w-full rounded-xl border border-white/[0.09] bg-white/[0.045] px-4 py-3.5 text-[15px] text-white outline-none transition placeholder:text-white/28 hover:border-white/[0.16] focus:border-[#ff6a2c] focus:bg-white/[0.065] focus:ring-4 focus:ring-[#ff5a14]/10";
 
@@ -156,6 +158,8 @@ export function DeveloperApplicationForm() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  const [videoSaved, setVideoSaved] = useState(false);
+  const [videoWarning, setVideoWarning] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const videoInput = useRef<HTMLInputElement>(null);
   const closed = Date.now() > DEADLINE.getTime();
@@ -260,14 +264,13 @@ export function DeveloperApplicationForm() {
           videoFile,
           videoTransferComplete,
         );
+        setVideoSaved(true);
         setDone(true);
         window.scrollTo({ top: 0, behavior: "smooth" });
-      } catch (exception) {
-        setError(
-          exception instanceof Error
-            ? exception.message
-            : "The video upload failed. Your progress is saved. Retry it.",
-        );
+      } catch {
+        setVideoWarning(VIDEO_UPLOAD_OPTIONAL_WARNING);
+        setDone(true);
+        window.scrollTo({ top: 0, behavior: "smooth" });
       } finally {
         setSubmitting(false);
       }
@@ -307,14 +310,29 @@ export function DeveloperApplicationForm() {
         );
       }
       const payload = await response.json();
+      setVideoSaved(
+        Boolean(
+          fields.videoUrl.trim() ||
+            payload.video_link_saved ||
+            payload.video_already_uploaded,
+        ),
+      );
       if (videoFile && !payload.video_already_uploaded) {
         const ticket = payload.video_upload as VideoUploadTicket | undefined;
         if (!ticket) {
-          throw new Error("The application saved, but the video upload could not start.");
+          if (!payload.video_link_saved) {
+            setVideoWarning(VIDEO_UPLOAD_OPTIONAL_WARNING);
+          }
+        } else {
+          const pending = { id: String(payload.id), ticket };
+          setPendingVideoUpload(pending);
+          try {
+            await finishVideoUpload(pending.id, pending.ticket, videoFile);
+            setVideoSaved(true);
+          } catch {
+            setVideoWarning(VIDEO_UPLOAD_OPTIONAL_WARNING);
+          }
         }
-        const pending = { id: String(payload.id), ticket };
-        setPendingVideoUpload(pending);
-        await finishVideoUpload(pending.id, pending.ticket, videoFile);
       }
       setDone(true);
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -333,7 +351,8 @@ export function DeveloperApplicationForm() {
     return (
       <SuccessState
         email={fields.email}
-        hasVideo={Boolean(videoFile || fields.videoUrl.trim())}
+        videoSaved={videoSaved}
+        videoWarning={videoWarning}
       />
     );
   }
@@ -1178,7 +1197,15 @@ function Background() {
   );
 }
 
-function SuccessState({ email, hasVideo }: { email: string; hasVideo: boolean }) {
+function SuccessState({
+  email,
+  videoSaved,
+  videoWarning,
+}: {
+  email: string;
+  videoSaved: boolean;
+  videoWarning: string | null;
+}) {
   return (
     <main className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-[#070707] px-5 text-white">
       <Background />
@@ -1197,9 +1224,14 @@ function SuccessState({ email, hasVideo }: { email: string; hasVideo: boolean })
           move forward, we&apos;ll contact you at{" "}
           <span className="font-bold text-white/75">{email}</span>.
         </p>
+        {videoWarning ? (
+          <p className="mt-5 rounded-xl border border-[#ff6a2c]/25 bg-[#ff5a14]/[0.08] px-4 py-3 text-left text-xs leading-5 text-[#ffb08d]">
+            {videoWarning}
+          </p>
+        ) : null}
         <div className="mt-7 flex items-center justify-center gap-2 text-xs text-white/35">
           <FileText size={14} /> Resume saved
-          {hasVideo ? (
+          {videoSaved ? (
             <>
               <span className="text-white/15">·</span>
               <Video size={14} /> Video saved

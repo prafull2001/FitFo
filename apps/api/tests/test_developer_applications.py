@@ -171,6 +171,84 @@ def test_submit_falls_back_when_production_schema_is_behind() -> None:
     assert visible_notes is None
 
 
+def test_saved_duplicate_returns_success_instead_of_blocking_resubmission() -> None:
+    future = datetime(2099, 1, 1, tzinfo=timezone.utc)
+    duplicate = {
+        "id": "saved-application",
+        "status": "new",
+        "video_url": "",
+        "video_uploaded_at": None,
+    }
+    with (
+        patch.object(feedback, "_developer_application_deadline", return_value=future),
+        patch.object(
+            feedback,
+            "_find_active_developer_application",
+            return_value=duplicate,
+        ),
+    ):
+        response = _client().post(
+            "/feedback/developer-application",
+            data={
+                "full_name": "Alec Dron",
+                "email": "alec@example.com",
+                "phone": "+1 555 123 4567",
+                "age": "20",
+                "school": "FitFo University",
+                "agree_review": "true",
+            },
+            files={"resume": ("resume.pdf", b"%PDF-1.7\nresume", "application/pdf")},
+        )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "ok": True,
+        "id": "saved-application",
+        "application_already_saved": True,
+        "video_already_uploaded": False,
+        "video_link_saved": False,
+    }
+
+
+def test_saved_duplicate_does_not_fail_for_a_different_optional_video() -> None:
+    future = datetime(2099, 1, 1, tzinfo=timezone.utc)
+    duplicate = {
+        "id": "saved-application",
+        "status": "new",
+        "video_path": "saved-application/original.mp4",
+        "video_size_bytes": 100,
+        "video_content_type": "video/mp4",
+        "video_uploaded_at": None,
+    }
+    with (
+        patch.object(feedback, "_developer_application_deadline", return_value=future),
+        patch.object(
+            feedback,
+            "_find_active_developer_application",
+            return_value=duplicate,
+        ),
+    ):
+        response = _client().post(
+            "/feedback/developer-application",
+            data={
+                "full_name": "Alec Dron",
+                "email": "alec@example.com",
+                "phone": "+1 555 123 4567",
+                "age": "20",
+                "school": "FitFo University",
+                "video_filename": "retry.mp4",
+                "video_content_type": "video/mp4",
+                "video_size_bytes": "200",
+                "agree_review": "true",
+            },
+            files={"resume": ("resume.pdf", b"%PDF-1.7\nresume", "application/pdf")},
+        )
+
+    assert response.status_code == 200
+    assert response.json()["application_already_saved"] is True
+    assert response.json()["video_upload_skipped"] is True
+
+
 def test_one_gb_video_metadata_is_allowed_for_resumable_upload() -> None:
     filename, content_type, size = feedback._validate_developer_video_metadata(
         "intro.mov",
