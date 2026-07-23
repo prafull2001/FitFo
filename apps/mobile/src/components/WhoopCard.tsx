@@ -47,11 +47,12 @@ export function WhoopCard({
 }: WhoopCardProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme, embedded);
-  const { status, summary, isConnecting, error, connect, disconnect } =
+  const { status, summary, isAvailable, isConnecting, error, connect, disconnect } =
     useWhoop(accessToken);
 
   const isConnected = status === "connected";
   const isLoading = status === "loading";
+  const showUnavailable = !isAvailable && !isConnected;
 
   const handleManage = () => {
     Alert.alert(
@@ -74,6 +75,9 @@ export function WhoopCard({
     if (isConnecting || isLoading) {
       return;
     }
+    if (showUnavailable) {
+      return;
+    }
     if (isConnected) {
       handleManage();
       return;
@@ -82,15 +86,23 @@ export function WhoopCard({
   };
 
   const dataSubtitle = isConnected ? formatSummary(summary) : null;
-  const subtitle = isConnected ? dataSubtitle ?? "Connected" : null;
+  const subtitle = isConnected
+    ? dataSubtitle ?? "Connected"
+    : showUnavailable
+      ? "Coming soon"
+      : null;
 
   return (
     <Pressable
       accessibilityHint={
-        isConnected ? "Manage the WHOOP connection" : "Connect Fitfo to WHOOP"
+        showUnavailable
+          ? "WHOOP linking is not available yet"
+          : isConnected
+            ? "Manage the WHOOP connection"
+            : "Connect Fitfo to WHOOP"
       }
       accessibilityRole="button"
-      disabled={isLoading}
+      disabled={isLoading || showUnavailable}
       onPress={handlePress}
       style={({ pressed }) => [
         styles.row,
@@ -117,7 +129,7 @@ export function WhoopCard({
         <ActivityIndicator color={theme.colors.primary} size="small" />
       ) : isConnected ? (
         <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={16} />
-      ) : (
+      ) : showUnavailable ? null : (
         <View style={styles.connectCta}>
           <Text style={styles.connectCtaText}>Connect</Text>
         </View>

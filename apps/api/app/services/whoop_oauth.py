@@ -99,8 +99,9 @@ def is_configured() -> bool:
         _client_id()
         _client_secret()
         redirect_uri()
+        whoop_crypto.is_configured()
         return True
-    except WhoopNotConfiguredError:
+    except (WhoopNotConfiguredError, whoop_crypto.WhoopCryptoNotConfiguredError):
         return False
 
 

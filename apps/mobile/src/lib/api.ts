@@ -4782,6 +4782,17 @@ interface WhoopConnectResponse {
   authorize_url: string;
 }
 
+interface WhoopAvailabilityResponse {
+  available: boolean;
+}
+
+export async function getWhoopAvailability(): Promise<boolean> {
+  const response = await request<WhoopAvailabilityResponse>("/whoop/availability", {
+    method: "GET",
+  });
+  return response.available;
+}
+
 export async function getWhoopStatus(accessToken: string): Promise<WhoopStatus> {
   return request<WhoopStatus>("/whoop/status", { method: "GET", accessToken });
 }
