@@ -31,7 +31,11 @@ from app.services.developer_application_compat import (
     join_legacy_metadata,
     split_legacy_metadata,
 )
-from app.services.supabase_db import get_supabase, upload_bytes_to_storage
+from app.services.supabase_db import (
+    create_signed_download_url_for_path,
+    get_supabase,
+    upload_bytes_to_storage,
+)
 
 _log = logging.getLogger(__name__)
 
@@ -1151,26 +1155,33 @@ def complete_developer_application_video(application_id: str) -> dict[str, Any]:
     ).strip()
     if not video_path:
         raise HTTPException(status_code=422, detail="Application has no video upload.")
+    # Confirm the object actually landed in storage before marking it ready.
+    # `.info()` is the preferred probe, but its availability and response shape
+    # vary across storage client versions, so treat any successful `.info()` as
+    # proof of existence and fall back to a signed-URL probe (which only
+    # succeeds for existing objects) when `.info()` is missing or raises. A
+    # strict byte-for-byte size match is intentionally not required: resumable
+    # (tus) uploads only finalize the object once every chunk has landed, so a
+    # readable object is a complete one, and an over-strict check was leaving
+    # fully uploaded videos stranded as "Upload pending".
+    exists = False
     try:
         info = supa.storage.from_(_DEVELOPER_APPLICATION_VIDEO_BUCKET).info(video_path)
-    except Exception as exc:
+        exists = bool(info)
+    except Exception:  # noqa: BLE001 - probe fallback below decides the outcome
+        exists = False
+    if not exists:
+        exists = bool(
+            create_signed_download_url_for_path(
+                bucket=_DEVELOPER_APPLICATION_VIDEO_BUCKET,
+                path=video_path,
+                expires_in_seconds=60,
+            )
+        )
+    if not exists:
         raise HTTPException(
             status_code=409,
             detail="Video upload is not complete yet.",
-        ) from exc
-    metadata = info.get("metadata") if isinstance(info, dict) else None
-    actual_size = (
-        info.get("size") if isinstance(info, dict) else None
-    ) or (metadata.get("size") if isinstance(metadata, dict) else None)
-    expected_size = int(
-        row.get("video_size_bytes")
-        or legacy_metadata.get("video_size_bytes")
-        or 0
-    )
-    if not actual_size or (expected_size and int(actual_size) != expected_size):
-        raise HTTPException(
-            status_code=409,
-            detail="Video upload is still processing. Please retry.",
         )
     uploaded_at = datetime.now(timezone.utc).isoformat()
     update = {"video_uploaded_at": uploaded_at}

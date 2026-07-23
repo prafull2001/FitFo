@@ -1142,9 +1142,9 @@ function PresaleModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-[440px]"
+        className="relative w-full max-w-[540px]"
       >
-        <div className="relative max-h-[min(92vh,720px)] overflow-y-auto rounded-t-[24px] border border-white/10 bg-[#0e0c0d] p-6 shadow-[0_24px_80px_-20px_rgba(0,0,0,.85)] sm:rounded-[24px] sm:p-8">
+        <div className="relative max-h-[min(94vh,820px)] overflow-y-auto rounded-t-[24px] border border-white/10 bg-[#0e0c0d] p-7 shadow-[0_24px_80px_-20px_rgba(0,0,0,.85)] sm:rounded-[24px] sm:p-10">
           <button
             type="button"
             onClick={onClose}
@@ -1226,7 +1226,7 @@ function PresaleModal({
             </div>
           ) : (
             <form onSubmit={onContactSubmit} className="text-left">
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <div className="inline-flex items-center gap-2 rounded-full border border-[#ff6a2c]/40 bg-[#ff5a14]/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">
                   {tierCfg.name} · {tierCfg.price}
                   {tierCfg.cadence}
@@ -1234,9 +1234,9 @@ function PresaleModal({
                 <button
                   type="button"
                   onClick={() => setStep("plan")}
-                  className="text-[12px] font-semibold text-[#71717a] underline-offset-2 hover:text-[#a1a1aa] hover:underline"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/[0.06] px-3.5 py-1.5 text-[12.5px] font-bold text-[#f5f5f4] transition hover:border-[#ff6a2c]/70 hover:bg-[#ff5a14]/15 hover:text-white"
                 >
-                  Change plan
+                  ← Change plan
                 </button>
               </div>
               <h2

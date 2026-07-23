@@ -1949,13 +1949,20 @@ def _with_developer_resume_url(row: dict[str, Any]) -> dict[str, Any]:
         else None
     )
     video_path = str(enriched.get("video_path") or "").strip()
+    # Sign whenever the object actually exists in storage rather than gating on
+    # the `video_uploaded_at` flag. The client stamps that flag from a
+    # post-upload callback that can fail (closed tab, flaky network) even after
+    # the file finished uploading, which otherwise strands a watchable video as
+    # "Upload pending" forever. Supabase only signs objects that exist, so a
+    # returned URL is proof the upload landed; a genuinely incomplete upload
+    # signs to None and correctly stays pending.
     enriched["video_file_url"] = (
         create_signed_download_url_for_path(
             bucket=_DEVELOPER_APPLICATION_VIDEO_BUCKET,
             path=video_path,
             expires_in_seconds=3600,
         )
-        if video_path and enriched.get("video_uploaded_at")
+        if video_path
         else None
     )
     return enriched
