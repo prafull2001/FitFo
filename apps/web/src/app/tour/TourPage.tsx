@@ -67,12 +67,18 @@ const COMMUNITY_INCLUDES = [
 /** Not included; a disclosure. Rendered muted, with a plus, never a checkmark. */
 const COMMUNITY_ADDON_NOTE = `Add written meal plans for ${MEAL_PLAN_PRICE}`;
 
-/** VIP Community: the coaches build and run everything, plus the weekly calls. */
+/**
+ * VIP Community. This list stands entirely on its own and is never written as
+ * "the lower tier plus extras": the two memberships are two styles of coaching,
+ * not two rungs of one ladder. Everything Community-level that VIP also gets is
+ * restated here in VIP's own words rather than referenced as a cheaper plan.
+ */
 const COACHING_INCLUDES = [
-  "Everything in The Community",
-  `Your workouts built for you by ${COACHES}, updated as your results move`,
-  `Your nutrition built for you by ${COACHES}, updated as your results move`,
+  `Your training program built for you by ${COACHES}. Nothing off the shelf.`,
+  `Your nutrition built for you by ${COACHES}, down to your calories and macros`,
+  "Both coaches managing your plan and rewriting it as your results move",
   `Weekly live calls with both ${COACHES}`,
+  "Every set and every meal tracked in the app, with both coaches in the members room",
 ] as const;
 
 type Offer = {
@@ -111,7 +117,7 @@ const OFFERS: readonly Offer[] = [
     price: "$125",
     suffix: "/mo",
     dailyLabel: "$4",
-    blurb: `Your workouts and your nutrition, built for you by ${COACHES} and rebuilt as your results move. Plus a live call with both of them every week.`,
+    blurb: `Coaching built around you. ${COACHES} write your training and your nutrition themselves, revise both as your results move, and coach you live every week.`,
     ctaLabel: "Go VIP monthly",
     thenLine: "$125 a month. About $4 a day. Cancel anytime.",
   },
@@ -125,7 +131,7 @@ const OFFERS: readonly Offer[] = [
     saveLabel: "Save $125",
     dailyLabel: "$3",
     blurb:
-      "Lock in three months for $250 (reg $375). You save $125, about $3 a day. Your plan built by both coaches, updated around your results, live calls every week.",
+      "The full arc, coached end to end. Three months for $250 (reg $375), about $3 a day. Your training and your nutrition authored by both coaches, then rebuilt around what your results actually do.",
     ctaLabel: "Start 3 months",
     thenLine: "$250 today, for three months. Nothing renews on its own.",
   },
@@ -168,14 +174,19 @@ const RECORD_BULLETS = [
 
 const COMPARISON = [
   {
+    row: "Who builds it",
+    community: "The app builds it from your intake, or you start from Jacob's or Nuno's own program",
+    coaching: `${COACHES} build it for you by hand`,
+  },
+  {
     row: "Your workouts",
-    community: "A plan that adapts to your week and your check-ins",
-    coaching: `Built for you by ${COACHES}, updated as your results move`,
+    community: "Adapt to your week and your daily check-ins",
+    coaching: "Rewritten by both coaches as your results move",
   },
   {
     row: "Your nutrition",
-    community: "Calorie and macro targets set for you",
-    coaching: `Built for you by ${COACHES}, updated as your results move`,
+    community: "Calorie and macro targets set for you, you run your own food",
+    coaching: "Built and managed for you by both coaches",
   },
   {
     row: "Live calls",
@@ -738,7 +749,7 @@ export function TourPage() {
               className="mt-3 text-[clamp(1.6rem,3.5vw,2.4rem)] font-bold tracking-[-0.02em]"
               style={{ fontFamily: DISPLAY_FONT }}
             >
-              Start on The Community, or go VIP and have both coaches build it for you.
+              Two ways to be coached by {COACHES_NAME}.
             </h2>
           </Reveal>
 
@@ -971,8 +982,9 @@ export function TourPage() {
           </Reveal>
           <Reveal delay={0.08}>
             <p className="mx-auto mt-6 max-w-[560px] text-center text-[13.5px] leading-relaxed text-[#71717a]">
-              Same app. Same coaches in the members room. The difference is who builds
-              your plan and whether you are on the weekly call.
+              Two different ways to be coached. One gives you a plan that adapts to you
+              on its own. The other puts {COACHES} on your training and your nutrition
+              every week, with a live call to match.
             </p>
           </Reveal>
         </div>
