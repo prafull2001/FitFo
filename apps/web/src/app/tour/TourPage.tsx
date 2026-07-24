@@ -64,8 +64,12 @@ const COMMUNITY_INCLUDES = [
   `The members room, where ${COACHES} post and reply`,
 ] as const;
 
-/** Not included; a disclosure. Rendered muted, with a plus, never a checkmark. */
-const COMMUNITY_ADDON_NOTE = `Add written meal plans for ${MEAL_PLAN_PRICE}`;
+/**
+ * Not included; a disclosure. Rendered muted, with a plus, never a checkmark.
+ * A one-time upgrade that covers the rest of the current month, not a recurring
+ * charge, so the copy says so plainly.
+ */
+const COMMUNITY_ADDON_NOTE = `Add written meal plans for ${MEAL_PLAN_PRICE}, included for the rest of the month`;
 
 /**
  * VIP Community. This list stands entirely on its own and is never written as

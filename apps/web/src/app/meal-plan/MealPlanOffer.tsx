@@ -199,7 +199,7 @@ export function MealPlanOffer() {
                   {MEAL_PLAN_PRICE}
                 </span>
                 <span className="text-[13px] font-semibold" style={{ color: COLORS.textMuted }}>
-                  on top of your membership
+                  on top of your membership, included for the rest of the month
                 </span>
               </div>
 

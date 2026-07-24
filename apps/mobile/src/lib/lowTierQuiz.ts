@@ -167,6 +167,13 @@ const GOAL_TO_INTAKE: Record<string, string> = {
   get_fit: "athletic_performance",
 };
 
+const GOAL_DETAIL: Record<string, string> = {
+  lose_fat: "Lose fat while keeping muscle",
+  build_muscle: "Build muscle",
+  recomp: "Lose fat and build muscle",
+  get_fit: "Improve overall fitness and athletic performance",
+};
+
 const EXPERIENCE_TO_INTAKE: Record<QuizExperience, string> = {
   new: "three_to_twelve_months",
   intermediate: "one_to_three_years",
@@ -223,7 +230,9 @@ export function quizAnswersToSubmission(answers: QuizAnswers): CoachingIntakeSub
 
   return {
     primary_goal: GOAL_TO_INTAKE[answers.goal] ?? "build_muscle",
-    goal_detail: "",
+    // The short community quiz has no free-text goal step, but the coaching
+    // intake contract requires a useful goal detail for planning.
+    goal_detail: GOAL_DETAIL[answers.goal] ?? "Build muscle",
     goal_timeframe: "no_deadline",
     experience_level: experience,
     training_days: trainingDays,
