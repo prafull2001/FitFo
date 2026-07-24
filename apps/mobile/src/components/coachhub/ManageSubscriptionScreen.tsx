@@ -24,6 +24,7 @@ import {
   type CommunityInviteSummary,
 } from "../../lib/api";
 import { COACHING_PAGE, createCoachingPageStyles } from "../coaching/coachingTabStyles";
+import { CANCEL_REASONS, type CancelReasonId } from "../../lib/cancelFeedback";
 import { HubScreenHeader } from "./HubScreenHeader";
 import { openCoachingCancelEmail } from "../../lib/helpEmail";
 import {
@@ -97,6 +98,7 @@ export function ManageSubscriptionScreen({
   };
 
   const [step, setStep] = useState<"idle" | "retention" | "confirm">("idle");
+  const [reasonId, setReasonId] = useState<CancelReasonId | null>(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -149,14 +151,21 @@ export function ManageSubscriptionScreen({
     inviteCopiedTimeout.current = setTimeout(() => setInviteCopied(false), 1600);
   }, [invite]);
 
+  const MIN_REASON_TEXT = 8;
+  const trimmedReason = reason.trim();
+  const canConfirmCancel =
+    Boolean(reasonId) && trimmedReason.length >= MIN_REASON_TEXT && !busy;
+
   const doCancel = async () => {
-    if (busy) return;
+    if (busy || !reasonId || trimmedReason.length < MIN_REASON_TEXT) return;
     setBusy(true);
     setError(null);
     try {
+      const reasonLabel =
+        CANCEL_REASONS.find((entry) => entry.id === reasonId)?.label ?? reasonId;
       await cancelCoachingSubscription(accessToken, {
         entitlementId: entitlement.id,
-        reason: reason.trim() || undefined,
+        reason: `${reasonLabel}: ${trimmedReason}`.slice(0, 1000),
       });
       setDone("cancelled");
       setStep("idle");
@@ -418,7 +427,26 @@ export function ManageSubscriptionScreen({
               You&apos;ll keep access{periodEnd ? ` until ${periodEnd}` : " until your period ends"},
               then it won&apos;t renew. You can resume anytime before then.
             </Text>
-            <Text style={s.reasonLabel}>Reason (optional)</Text>
+            <Text style={s.reasonLabel}>Why are you cancelling?</Text>
+            <View style={s.reasonChips}>
+              {CANCEL_REASONS.map((entry) => {
+                const selected = entry.id === reasonId;
+                return (
+                  <Pressable
+                    key={entry.id}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    onPress={() => setReasonId(entry.id)}
+                    style={[s.chip, selected ? s.chipSelected : null]}
+                  >
+                    <Text style={[s.chipText, selected ? s.chipTextSelected : null]}>
+                      {entry.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <Text style={s.reasonLabel}>Tell us more (required)</Text>
             <TextInput
               value={reason}
               onChangeText={setReason}
@@ -429,9 +457,9 @@ export function ManageSubscriptionScreen({
               maxLength={1000}
             />
             <Pressable
-              style={[s.dangerBtn, busy ? s.btnDisabled : null]}
+              style={[s.dangerBtn, !canConfirmCancel ? s.btnDisabled : null]}
               onPress={() => void doCancel()}
-              disabled={busy}
+              disabled={!canConfirmCancel}
               accessibilityRole="button"
             >
               {busy ? (
@@ -588,6 +616,31 @@ function createStyles(mode: ThemeMode) {
       fontSize: 14,
       color: c.textPrimary,
       textAlignVertical: "top",
+    },
+    reasonChips: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 8,
+    },
+    chip: {
+      backgroundColor: c.surfaceMuted,
+      borderColor: c.borderSoft,
+      borderRadius: 999,
+      borderWidth: 1,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+    },
+    chipSelected: {
+      backgroundColor: c.primary,
+      borderColor: c.primary,
+    },
+    chipText: {
+      color: c.textPrimary,
+      fontFamily: F.semiBold,
+      fontSize: 13,
+    },
+    chipTextSelected: {
+      color: "#151515",
     },
     dangerBtn: {
       borderRadius: 14,

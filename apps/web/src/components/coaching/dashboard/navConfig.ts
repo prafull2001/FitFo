@@ -8,7 +8,6 @@ import {
   Users,
   Video,
   UserRound,
-  Wallet,
 } from "lucide-react";
 import type { DashboardView } from "./viewKeys";
 
@@ -74,7 +73,7 @@ export function buildNavSections(opts: {
       id: "account",
       label: "Account",
       items: [
-        { key: "payouts", label: "Payouts", icon: Wallet } satisfies NavItem,
+        // Payouts tab hidden for now (Stripe payouts still in beta).
         { key: "profile", label: "Profile", icon: UserRound } satisfies NavItem,
       ],
     },

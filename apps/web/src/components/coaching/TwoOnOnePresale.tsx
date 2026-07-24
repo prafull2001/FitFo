@@ -123,15 +123,15 @@ const TIERS: Tier[] = [
   {
     id: "starter",
     name: "The Community",
-    tagline: "Self-guided in the app — a coach-built program you run yourself, plus the members room.",
+    tagline: "Self-guided in the app. A coach-built program you run yourself, plus the members room.",
     price: "$30",
     cadence: "/mo",
     perDay: "About $0.99 a day.",
     description:
-      "A program that keeps up with your week. Built by Jacob and Nuno from your intake, updated weekly from your check-ins.",
+      "A program that keeps up with your week. Built by Jacob and Nuno from your intake, and it adapts to your daily check-ins.",
     perks: [
       "Program built from your intake",
-      "Rewritten weekly from your check-ins",
+      "Adapts to your week and your daily check-ins",
       "Calorie and macro targets set for you",
       "Set-by-set tracking with your last numbers",
       "Food and cardio in one place",
@@ -144,7 +144,7 @@ const TIERS: Tier[] = [
   {
     id: "coaching",
     name: "2:1 Coaching",
-    tagline: "Fully coached — Jacob and Nuno personally write and adjust your training and nutrition each week.",
+    tagline: "Fully coached. Jacob and Nuno personally write your training and nutrition, and rewrite both as your results move.",
     price: "$125",
     cadence: "/mo",
     perDay: "About $4 a day.",
@@ -153,7 +153,7 @@ const TIERS: Tier[] = [
     perks: [
       "Everything in The Community",
       "Programming written privately by Jacob and Nuno",
-      "Rewritten weekly from your check-ins",
+      "Rewritten by both coaches as your results move",
       "Nutrition written for you, adjusted to your results",
       "Time set aside for you every week",
       "Group coaching calls",

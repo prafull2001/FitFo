@@ -21,6 +21,7 @@ import {
   Dumbbell,
   ListChecks,
   Search,
+  ArrowLeft,
 } from "lucide-react";
 import {
   ChatElement,
@@ -863,6 +864,7 @@ export function CoachMessagesPanel({
             onHighlightHandled={onInitialMessageHandled}
             hasReminder={hasReminder(activeDirectClientId)}
             onToggleReminder={() => toggleReminder(activeDirectClientId)}
+            onBack={() => setActiveRoomId(null)}
           />
         ) : activeRoom && activeRoomIsSharedNative ? (
           <NativeRoomChat key={activeRoom.id} room={activeRoom} />
@@ -996,6 +998,7 @@ function DirectClientChat({
   onHighlightHandled,
   hasReminder,
   onToggleReminder,
+  onBack,
 }: {
   clientId: string;
   clientName: string;
@@ -1009,6 +1012,7 @@ function DirectClientChat({
   onHighlightHandled?: () => void;
   hasReminder: boolean;
   onToggleReminder: () => void;
+  onBack?: () => void;
 }) {
   const [messages, setMessages] = useState<CoachRoomChatMessage[]>([]);
   const [meId, setMeId] = useState("");
@@ -1234,6 +1238,18 @@ function DirectClientChat({
       <div
         className="flex shrink-0 items-center gap-3 border-b border-white/[0.08] px-[22px] py-3.5"
       >
+        {onBack ? (
+          <button
+            type="button"
+            onClick={onBack}
+            title="Back to inbox"
+            aria-label="Back to inbox"
+            className="-ml-1.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition hover:bg-white/[0.06] hover:text-white"
+            style={{ color: DASHBOARD.textMuted }}
+          >
+            <ArrowLeft size={18} />
+          </button>
+        ) : null}
         <span
           className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-full text-[13px] font-bold text-white"
           style={{ background: "#2a2a30" }}

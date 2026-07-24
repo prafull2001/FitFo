@@ -528,6 +528,22 @@ export function DirectMessageClientContext({
           <div className="mb-[18px] flex flex-col gap-2">
             <Row label="Goal" value={profile.summary.goal || "—"} />
             <Row label="Phase · week" value={phaseWeek} />
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="text-[12.5px]" style={{ color: DASHBOARD.textMuted }}>
+                Program sent
+              </span>
+              <span
+                className="rounded-md px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide"
+                title={planStatus.detail}
+                style={{
+                  color: planStatus.tone === "ok" ? DASHBOARD.green : DASHBOARD.yellow,
+                  background:
+                    planStatus.tone === "ok" ? DASHBOARD.greenBg : DASHBOARD.yellowBg,
+                }}
+              >
+                {planStatus.tone === "ok" ? "Sent" : "Not sent"}
+              </span>
+            </div>
             <div className="pt-1">
               <NutritionCard
                 targets={targets}
