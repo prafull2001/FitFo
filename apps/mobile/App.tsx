@@ -11448,6 +11448,45 @@ export default function App() {
   const bottomNavActiveTab: AppTab =
     activeTab === "profile" ? "saved" : activeTab;
 
+  const analyticsScreenName = !currentUser
+    ? "authentication"
+    : !hasAppAccess
+      ? "access"
+      : isSettingsVisible
+        ? "settings"
+        : isNotificationsVisible
+          ? "notifications"
+          : isReferralsVisible
+            ? "referrals"
+            : isFitnessProfileVisible
+              ? "fitness_profile"
+              : isProfileVisible
+                ? "profile"
+                : activeSession && isActiveWorkoutVisible
+                  ? "active_workout"
+                  : workoutPreviewRoutine
+                    ? "workout_preview"
+                    : selectedSavedRoutine
+                      ? "saved_workout"
+                      : selectedCompletedWorkout
+                        ? "completed_workout"
+                        : isCoachHubVisible
+                          ? "coach_hub"
+                          : showPublicLives
+                            ? "public_lives"
+                            : activeTab;
+
+  useEffect(() => {
+    posthog.register({
+      active_tab: activeTab,
+      screen_name: analyticsScreenName,
+    });
+    posthog.screen(analyticsScreenName, {
+      active_tab: activeTab,
+      authenticated: Boolean(currentUser?.id),
+    });
+  }, [activeTab, analyticsScreenName, currentUser?.id]);
+
   const mainTabScreen = mainTabPagerMounted ? (
     <MainTabPager
       activeTab={pagerActiveTab}
@@ -11470,6 +11509,15 @@ export default function App() {
       autocapture={{
         captureTouches: true,
         captureScreens: false,
+        customLabelProp: "ph-label",
+        maxElementsCaptured: 20,
+        propsToCapture: [
+          "testID",
+          "accessibilityLabel",
+          "accessibilityRole",
+          "ph-label",
+          "children",
+        ],
       }}
       client={posthog}
       debug={false}

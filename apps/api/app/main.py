@@ -20,6 +20,7 @@ from app.routers import (
     admin_library,
     admin_notifications,
     admin_pipeline,
+    admin_posthog,
     admin_power_users,
     admin_program_agent_v2,
     admin_referrals,
@@ -237,6 +238,7 @@ app.include_router(admin_user_subscription.router)
 app.include_router(admin_users.router)
 app.include_router(admin_program_agent_v2.router)
 app.include_router(admin_audience.router)
+app.include_router(admin_posthog.router)
 app.include_router(admin_power_users.router)
 app.include_router(admin_codes.router)
 app.include_router(admin_business.router)

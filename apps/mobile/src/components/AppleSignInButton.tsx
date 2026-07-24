@@ -48,6 +48,7 @@ export function AppleSignInButton({
       <Pressable
         accessibilityLabel="Sign in with Apple"
         accessibilityRole="button"
+        testID="sign-in-apple"
         onPress={onPress}
         style={({ pressed }) => [
           styles.button,

@@ -38,6 +38,7 @@ export function GoogleSignInButton({
       <Pressable
         accessibilityLabel="Continue with Google"
         accessibilityRole="button"
+        testID="sign-in-google"
         onPress={onPress}
         style={({ pressed }) => [
           styles.button,

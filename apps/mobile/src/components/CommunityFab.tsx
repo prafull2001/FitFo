@@ -48,6 +48,7 @@ export function CommunityFab({
           : "Open the FitFo community"
       }
       accessibilityHint="Talk training, share wins, and see what's happening"
+      testID="open-community"
       hitSlop={8}
       onPress={onPress}
       style={({ pressed }) => [

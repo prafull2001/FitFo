@@ -30,6 +30,7 @@ export function NotificationBellButton({
       }
       accessibilityLabel="Notifications"
       accessibilityRole="button"
+      testID="open-notifications"
       hitSlop={10}
       onPress={onPress}
       style={({ pressed }) => [styles.button, pressed ? styles.pressed : null]}

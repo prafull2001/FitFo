@@ -16,6 +16,12 @@ export const posthog = new PostHog(apiKey || "placeholder_key", {
   host: host || undefined,
   disabled: !isPostHogConfigured,
   captureAppLifecycleEvents: true,
+  errorTracking: {
+    autocapture: {
+      uncaughtExceptions: true,
+      unhandledRejections: true,
+    },
+  },
   flushAt: 20,
   flushInterval: 10000,
   maxBatchSize: 100,

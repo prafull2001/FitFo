@@ -4,7 +4,17 @@ import re
 import time
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+    status,
+)
 from twilio.base.exceptions import TwilioRestException
 
 from app.routers.deps import require_access_payload, require_profile_id
@@ -77,6 +87,7 @@ from app.services import (
     jwt_auth,
     otp_provider,
     otp_rate_limit,
+    posthog_server,
     sms_consent,
     supabase_db,
     telnyx_verify,
@@ -90,6 +101,33 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 USERNAME_RE = re.compile(r"^[a-z0-9](?:[a-z0-9_]{1,18}[a-z0-9])$")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 INSTAGRAM_HANDLE_RE = re.compile(r"^[a-z0-9_](?:[a-z0-9._]{0,28}[a-z0-9_])?$")
+
+
+def _capture_account_created(
+    profile: Dict[str, Any],
+    *,
+    auth_method: str,
+    background_tasks: BackgroundTasks | None,
+) -> None:
+    profile_id = str(profile.get("id") or "").strip()
+    if not profile_id:
+        return
+    capture_kwargs = {
+        "distinct_id": profile_id,
+        "properties": {"auth_method": auth_method},
+        "insert_id": f"account_created:{profile_id}",
+    }
+    if background_tasks is not None:
+        background_tasks.add_task(
+            posthog_server.capture,
+            "account_created_server",
+            **capture_kwargs,
+        )
+    else:
+        posthog_server.capture(
+            "account_created_server",
+            **capture_kwargs,
+        )
 
 
 def _phone_log_hint(canonical_e164: str) -> str:
@@ -625,7 +663,11 @@ def send_otp(body: SendOtpRequest, request: Request) -> SendOtpResponse:
 
 
 @router.post("/verify-otp", response_model=VerifyOtpResponse)
-def verify_otp(body: VerifyOtpRequest, request: Request) -> VerifyOtpResponse:
+def verify_otp(
+    body: VerifyOtpRequest,
+    request: Request,
+    background_tasks: BackgroundTasks = None,
+) -> VerifyOtpResponse:
     normalized_phone: Optional[str] = None
     try:
         normalized_phone, existing = _normalize_and_lookup(
@@ -656,6 +698,11 @@ def verify_otp(body: VerifyOtpRequest, request: Request) -> VerifyOtpResponse:
                     profile = supabase_db.create_profile(
                         full_name="App Review",
                         phone=normalized_phone,
+                    )
+                    _capture_account_created(
+                        profile,
+                        auth_method="phone_otp",
+                        background_tasks=background_tasks,
                     )
                     message = "Reviewer demo account created."
                 else:
@@ -694,6 +741,11 @@ def verify_otp(body: VerifyOtpRequest, request: Request) -> VerifyOtpResponse:
                 profile = supabase_db.get_profile_by_id(str(profile["id"])) or profile
                 message = "Account created."
                 _maybe_send_signup_confirmation_email(profile)
+                _capture_account_created(
+                    profile,
+                    auth_method="phone_otp",
+                    background_tasks=background_tasks,
+                )
 
         access_token = jwt_auth.create_access_token(
             subject=str(profile["id"]),
@@ -830,7 +882,10 @@ def send_email_otp(body: SendEmailOtpRequest, request: Request) -> SendEmailOtpR
 
 
 @router.post("/verify-email-otp", response_model=VerifyEmailOtpResponse)
-def verify_email_otp(body: VerifyEmailOtpRequest) -> VerifyEmailOtpResponse:
+def verify_email_otp(
+    body: VerifyEmailOtpRequest,
+    background_tasks: BackgroundTasks = None,
+) -> VerifyEmailOtpResponse:
     """Email counterpart to ``verify-otp``: check the code, then upsert the
     profile by email and mint our own access token (same JWT as the phone flow)."""
     if not email_verify.email_otp_enabled():
@@ -875,6 +930,11 @@ def verify_email_otp(body: VerifyEmailOtpRequest) -> VerifyEmailOtpResponse:
                 )
             message = "Account created."
             _maybe_send_signup_confirmation_email(profile)
+            _capture_account_created(
+                profile,
+                auth_method="email_otp",
+                background_tasks=background_tasks,
+            )
 
         access_token = jwt_auth.create_access_token(
             subject=str(profile["id"]),
@@ -922,7 +982,10 @@ def verify_email_otp(body: VerifyEmailOtpRequest) -> VerifyEmailOtpResponse:
 
 
 @router.post("/apple", response_model=AppleSignInResponse)
-def apple_sign_in(body: AppleSignInRequest) -> AppleSignInResponse:
+def apple_sign_in(
+    body: AppleSignInRequest,
+    background_tasks: BackgroundTasks = None,
+) -> AppleSignInResponse:
     """
     Verify an Apple identity token, upsert the profile keyed by Apple's stable
     `sub` claim, and return our own access token just like phone verify-otp does.
@@ -973,6 +1036,11 @@ def apple_sign_in(body: AppleSignInRequest) -> AppleSignInResponse:
             )
             message = "Account created."
             _maybe_send_signup_confirmation_email(profile)
+            _capture_account_created(
+                profile,
+                auth_method="apple",
+                background_tasks=background_tasks,
+            )
 
         access_token = jwt_auth.create_access_token(
             subject=str(profile["id"]),
@@ -1000,7 +1068,10 @@ def apple_sign_in(body: AppleSignInRequest) -> AppleSignInResponse:
 
 
 @router.post("/google", response_model=GoogleSignInResponse)
-def google_sign_in(body: GoogleSignInRequest) -> GoogleSignInResponse:
+def google_sign_in(
+    body: GoogleSignInRequest,
+    background_tasks: BackgroundTasks = None,
+) -> GoogleSignInResponse:
     """
     Verify a Google ID token, upsert the profile keyed by Google's stable `sub`
     claim, and return our own access token — exactly like /auth/apple. Links to
@@ -1092,6 +1163,11 @@ def google_sign_in(body: GoogleSignInRequest) -> GoogleSignInResponse:
                 else:
                     message = "Account created."
                     _maybe_send_signup_confirmation_email(profile)
+                    _capture_account_created(
+                        profile,
+                        auth_method="google",
+                        background_tasks=background_tasks,
+                    )
 
         access_token = jwt_auth.create_access_token(
             subject=str(profile["id"]),
@@ -1121,7 +1197,10 @@ def google_sign_in(body: GoogleSignInRequest) -> GoogleSignInResponse:
 
 
 @router.post("/email/signup", response_model=PasswordAuthResponse)
-def email_signup(body: EmailSignupRequest) -> PasswordAuthResponse:
+def email_signup(
+    body: EmailSignupRequest,
+    background_tasks: BackgroundTasks = None,
+) -> PasswordAuthResponse:
     """Create an athlete account with email and password."""
     clean_email = _clean_email(body.email)
     clean_password = _clean_password(body.password)
@@ -1133,6 +1212,11 @@ def email_signup(body: EmailSignupRequest) -> PasswordAuthResponse:
             password=clean_password,
         )
         _maybe_send_signup_confirmation_email(profile)
+        _capture_account_created(
+            profile,
+            auth_method="email_password",
+            background_tasks=background_tasks,
+        )
         return _password_auth_response(profile, message="Account created.")
     except supabase_db.EmailInUseError as exc:
         raise HTTPException(
@@ -1368,7 +1452,10 @@ def email_reset_password(body: ResetPasswordRequest) -> PasswordAuthResponse:
 
 
 @router.post("/password/signup", response_model=PasswordAuthResponse)
-def password_signup(body: PasswordSignupRequest) -> PasswordAuthResponse:
+def password_signup(
+    body: PasswordSignupRequest,
+    background_tasks: BackgroundTasks = None,
+) -> PasswordAuthResponse:
     """Create an athlete account with a self-chosen username and password."""
     clean_username = _clean_username(body.username)
     clean_password = _clean_password(body.password)
@@ -1378,6 +1465,11 @@ def password_signup(body: PasswordSignupRequest) -> PasswordAuthResponse:
             full_name=clean_name,
             username=clean_username,
             password=clean_password,
+        )
+        _capture_account_created(
+            profile,
+            auth_method="username_password",
+            background_tasks=background_tasks,
         )
         return _password_auth_response(profile, message="Account created.")
     except supabase_db.UsernameTakenError as exc:

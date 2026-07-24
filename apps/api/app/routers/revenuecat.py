@@ -24,12 +24,12 @@ import logging
 import os
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
 
 from app.routers.deps import require_profile_id
-from app.services import revenuecat_users, supabase_db
+from app.services import posthog_server, revenuecat_users, supabase_db
 
 _LOG = logging.getLogger(__name__)
 
@@ -160,6 +160,7 @@ def sync_user(
 @router.post("/webhook")
 async def webhook(
     request: Request,
+    background_tasks: BackgroundTasks,
     authorization: Optional[str] = Header(default=None),
 ) -> Response:
     """Receive a RevenueCat webhook and apply it to the mapping row.
@@ -195,13 +196,33 @@ async def webhook(
         _LOG.warning("/revenuecat/webhook: payload.event missing — ignoring")
         return Response(status_code=204)
 
+    processed = True
     try:
         revenuecat_users.handle_event(event)
     except Exception:
+        processed = False
         _LOG.exception(
             "/revenuecat/webhook handler crashed event_type=%s app_user_id=%s",
             (event.get("type") or "?") if isinstance(event, dict) else "?",
             (event.get("app_user_id") or "?") if isinstance(event, dict) else "?",
         )
 
+    app_user_id = str(
+        event.get("app_user_id") or event.get("original_app_user_id") or "unknown"
+    )
+    event_id = str(event.get("id") or "")
+    background_tasks.add_task(
+        posthog_server.capture,
+        "subscription_lifecycle_processed",
+        distinct_id=app_user_id,
+        properties={
+            "event_type": str(event.get("type") or "unknown"),
+            "product_id": str(event.get("product_id") or ""),
+            "period_type": str(event.get("period_type") or ""),
+            "store": str(event.get("store") or ""),
+            "environment": str(event.get("environment") or ""),
+            "processed": processed,
+        },
+        insert_id=f"revenuecat:{event_id}" if event_id else None,
+    )
     return Response(status_code=204)

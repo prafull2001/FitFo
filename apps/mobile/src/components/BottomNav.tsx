@@ -70,6 +70,7 @@ export function BottomNav({
             accessibilityLabel={tab.label}
             accessibilityRole="button"
             accessibilityState={{ selected: isActive }}
+            testID={`bottom-nav-${tab.key}`}
             onPress={() => onChangeTab(tab.key)}
             style={({ pressed }) => [
               styles.item,

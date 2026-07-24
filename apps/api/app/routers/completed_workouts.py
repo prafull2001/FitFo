@@ -15,6 +15,7 @@ from app.services import (
     friend_notifications,
     fitfo_workout_score_ai,
     lift_weight_limits,
+    posthog_server,
     rest_day_streak,
     supabase_db,
 )
@@ -136,6 +137,19 @@ def create_completed_workout(
         # for every account that saves a workout (not only current mobile builds).
         background_tasks.add_task(
             community_wins.maybe_post_community_wins, profile_id, row
+        )
+        background_tasks.add_task(
+            posthog_server.capture,
+            "workout_saved_server",
+            distinct_id=profile_id,
+            properties={
+                "workout_id": str(row.get("id") or body.workout_id or ""),
+                "exercise_count": len(body.exercises),
+                "difficulty": body.difficulty,
+                "has_job_source": bool(body.job_id),
+                "has_url_source": bool(body.source_url),
+            },
+            insert_id=f"workout_saved:{row.get('id') or body.workout_id or profile_id}",
         )
         return CompletedWorkoutResponse(**row)
     except ValueError as exc:

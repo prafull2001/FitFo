@@ -1,7 +1,7 @@
 "use client";
 
 const SECTIONS = [
-  { id: "data-posthog", label: "PostHog" },
+  { id: "data-posthog", label: "Button taps" },
   { id: "data-user-dump", label: "User data" },
   { id: "data-product", label: "Product" },
   { id: "data-revenue", label: "Revenue" },
