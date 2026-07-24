@@ -408,6 +408,11 @@ class CoachPasswordRequest(BaseModel):
     password: str = Field(..., min_length=6, max_length=128)
 
 
+class GrowthLeadTextedRequest(BaseModel):
+    kind: str = Field(..., min_length=1, max_length=32)
+    texted: bool
+
+
 _COACH_PROFILE_SELECT = (
     "id, name, email, handle, brand_name, bio, pitch, photo_url, timezone, "
     "instagram_url, tiktok_url, youtube_url, website_url, legal_name, proof_line, "
@@ -1489,6 +1494,33 @@ def get_my_presale(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, 
         "notified": sum(1 for r in leads if r.get("notified_at")),
         "leads": leads,
     }
+
+
+@router.patch("/me/growth/leads/{lead_id}/texted")
+def update_my_growth_lead_texted(
+    lead_id: str,
+    body: GrowthLeadTextedRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Save or clear the coach's manual Texted checkbox for a Growth lead."""
+    try:
+        result = coaching_public.set_growth_lead_texted(
+            str(coach["id"]),
+            lead_id,
+            kind=body.kind,
+            texted=body.texted,
+        )
+        if result is None:
+            raise HTTPException(status_code=404, detail="Lead not found.")
+        return {"ok": True, **result}
+    except HTTPException:
+        raise
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=400, detail=f"Could not save texted status: {exc}"
+        ) from exc
 
 
 @router.delete("/me/presale/leads/{lead_id}")

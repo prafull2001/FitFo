@@ -18,6 +18,7 @@ import {
   chargePresaleLaunch,
   CoachingApiError,
   listDiscountLinks,
+  updateGrowthLeadTexted,
 } from "@/lib/coachingApi";
 import {
   canLaunchSms,
@@ -52,6 +53,23 @@ function storefrontBuyUrl(handle: string | null | undefined): string {
   const clean = (handle || "").trim().replace(/^@/, "").toLowerCase();
   const origin = SITE_URL.replace(/\/$/, "");
   return clean ? `${origin}/${clean}` : origin;
+}
+
+function isJesseHandle(handle: string | null | undefined): boolean {
+  const clean = (handle || "").trim().replace(/^@/, "").toLowerCase();
+  return clean === "jesse" || clean === "jesse_wilson7";
+}
+
+/** Rohan's personal $1 trial outreach for Jesse's Growth list. */
+function jesseGrowthSmsBody(name: string | null | undefined): string {
+  const first = firstName(name).toLowerCase() || "there";
+  return (
+    `hey ${first}, this is rohan from fitfo, the platform jesse uses for his coaching. ` +
+    `you signed up for jesse’s coaching presale or webinar, so i wanted to personally reach out.\n\n` +
+    `for the next 48 hours, you can try jesse’s coaching for $1 for 7 days. ` +
+    `you can cancel anytime, and after the trial it renews at $100/month unless canceled.\n\n` +
+    `want me to send you the invite link? happy to answer any questions too.`
+  );
 }
 
 /**
@@ -354,7 +372,7 @@ function buildStatCards(overview: CohortOverview): StatCard[] {
   ];
 }
 
-const GRID = "2fr 1fr 1.4fr 0.9fr 1.5fr";
+const GRID = "2fr 1fr 1.4fr 0.9fr 2.3fr";
 
 /** Newest signup first — latest joined at the top. */
 function compareLeadsForGrowth(a: CohortLead, b: CohortLead): number {
@@ -400,6 +418,7 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh, initialTab = "lea
   const coachName = (coach.brand_name as string) || (coach.name as string) || "your page";
   const coachHandle =
     typeof coach.handle === "string" ? coach.handle : null;
+  const isJesseGrowth = isJesseHandle(coachHandle);
   const launchAt =
     typeof coach.launch_at === "string" ? coach.launch_at : null;
   const unpaidCount = leads.filter(leadUnpaidWithCard).length;
@@ -413,6 +432,11 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh, initialTab = "lea
   const [chargeNote, setChargeNote] = useState<string | null>(null);
   const [cardLinks, setCardLinks] = useState<PresaleCardRepairLink[]>([]);
   const [discountLinks, setDiscountLinks] = useState<CoachDiscountLink[]>([]);
+  const [textedOverrides, setTextedOverrides] = useState<Record<string, boolean>>({});
+  const [savingTextedIds, setSavingTextedIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [textedError, setTextedError] = useState<string | null>(null);
 
   const coachId = typeof coach.id === "string" ? coach.id : null;
   const anyChargeBusy = chargeBusy || chargingLeadId != null;
@@ -434,6 +458,44 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh, initialTab = "lea
       cancelled = true;
     };
   }, [coachId]);
+
+  const handleTextedChange = useCallback(
+    async (lead: CohortLead, texted: boolean, previous: boolean) => {
+      setTextedError(null);
+      setTextedOverrides((current) => ({ ...current, [lead.id]: texted }));
+      setSavingTextedIds((current) => {
+        const next = new Set(current);
+        next.add(lead.id);
+        return next;
+      });
+      try {
+        const saved = await updateGrowthLeadTexted(
+          lead.id,
+          lead.kind || "presale",
+          texted,
+        );
+        setTextedOverrides((current) => ({
+          ...current,
+          [lead.id]: Boolean(saved.notified_at),
+        }));
+        void Promise.resolve(onRefresh?.()).catch(() => undefined);
+      } catch (err) {
+        setTextedOverrides((current) => ({ ...current, [lead.id]: previous }));
+        setTextedError(
+          err instanceof Error
+            ? `Couldn’t save Texted: ${err.message}`
+            : "Couldn’t save Texted. Try again.",
+        );
+      } finally {
+        setSavingTextedIds((current) => {
+          const next = new Set(current);
+          next.delete(lead.id);
+          return next;
+        });
+      }
+    },
+    [onRefresh],
+  );
 
   const handleChargeOne = useCallback(
     async (lead: CohortLead) => {
@@ -681,6 +743,11 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh, initialTab = "lea
           {chargeError}
         </p>
       ) : null}
+      {textedError ? (
+        <p className="mb-3 text-[13px]" style={{ color: DASHBOARD.red }}>
+          {textedError}
+        </p>
+      ) : null}
       {chargeNote ? (
         <p className="mb-3 text-[13px]" style={{ color: DASHBOARD.textMuted }}>
           {chargeNote}
@@ -847,7 +914,19 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh, initialTab = "lea
           </div>
 
           {leads.map((lead) => {
-            const status = leadStatus(lead);
+            const textedOverride = textedOverrides[lead.id];
+            const manuallyTexted =
+              textedOverride ?? Boolean(lead.notified_at);
+            const status = leadStatus(
+              textedOverride === undefined
+                ? lead
+                : {
+                    ...lead,
+                    notified_at: manuallyTexted
+                      ? lead.notified_at || new Date().toISOString()
+                      : null,
+                  },
+            );
             const billing = billingMeta(lead);
             const dateLine = billingDateLine(lead, launchAt);
             const joinedLine = joinedDateLine(lead);
@@ -870,12 +949,21 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh, initialTab = "lea
                   l.phone &&
                   l.phone.replace(/\D/g, "").endsWith(phone.replace(/\D/g, "").slice(-10)),
               )?.url ?? null;
-            const smsBody = buyNowSmsBody(lead.name, coachName, coachHandle, {
-              repairUrl: lead.kind === "live_rsvp" ? null : repairUrl,
-              discountUrl,
-              webinarSignup: lead.kind === "live_rsvp",
-            });
+            const smsBody = isJesseGrowth
+              ? jesseGrowthSmsBody(lead.name)
+              : buyNowSmsBody(lead.name, coachName, coachHandle, {
+                  repairUrl: lead.kind === "live_rsvp" ? null : repairUrl,
+                  discountUrl,
+                  webinarSignup: lead.kind === "live_rsvp",
+                });
             const sms = canLaunchSms(phone) ? launchSmsHref(phone, lead.name, smsBody) : null;
+            const canSaveTexted =
+              isJesseGrowth &&
+              (!lead.kind ||
+                lead.kind === "presale" ||
+                lead.kind === "live_rsvp" ||
+                lead.kind === "pipeline");
+            const savingTexted = savingTextedIds.has(lead.id);
             const quizSummary = formatPresaleAudienceQuizSummary(lead.audience_quiz);
             const quizGoal = lead.audience_quiz?.goal
               ? formatPresaleAudienceQuizSummary({ goal: lead.audience_quiz.goal })
@@ -959,6 +1047,38 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh, initialTab = "lea
                   onClick={(e) => e.stopPropagation()}
                   onKeyDown={(e) => e.stopPropagation()}
                 >
+                  {canSaveTexted ? (
+                    <label
+                      className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[11.5px] font-semibold"
+                      style={{
+                        background: manuallyTexted
+                          ? "rgba(34,197,94,0.12)"
+                          : DASHBOARD.elevated,
+                        color: manuallyTexted
+                          ? DASHBOARD.green
+                          : DASHBOARD.textMuted,
+                        opacity: savingTexted ? 0.55 : 1,
+                      }}
+                      title="Save whether you have personally texted this lead"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={manuallyTexted}
+                        disabled={savingTexted}
+                        aria-label={`Mark ${title} as texted`}
+                        onChange={(event) => {
+                          void handleTextedChange(
+                            lead,
+                            event.currentTarget.checked,
+                            manuallyTexted,
+                          );
+                        }}
+                        className="h-3.5 w-3.5"
+                        style={{ accentColor: DASHBOARD.accent }}
+                      />
+                      Texted
+                    </label>
+                  ) : null}
                   {canCharge ? (
                     <button
                       type="button"
@@ -974,9 +1094,6 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh, initialTab = "lea
                   {sms ? (
                     <a
                       href={sms}
-                      onClick={() => {
-                        void navigator.clipboard.writeText(smsBody).catch(() => undefined);
-                      }}
                       className="inline-flex h-7 items-center gap-1.5 rounded-lg px-3 text-[12px] font-bold"
                       style={{ background: DASHBOARD.accentMutedBg, color: DASHBOARD.accentSoft }}
                     >

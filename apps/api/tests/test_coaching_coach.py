@@ -142,6 +142,45 @@ class CoachingCohortTests(unittest.TestCase):
             )
         self.assertEqual(resp.status_code, 401)
 
+    def test_saves_growth_lead_texted_checkbox(self):
+        saved = {
+            "id": "lead-1",
+            "kind": "live_rsvp",
+            "notified_at": "2026-07-24T12:00:00+00:00",
+        }
+        with _patch({"coaching_coaches": [COACH]}), patch(
+            "app.services.coaching_public.set_growth_lead_texted",
+            return_value=saved,
+        ) as save:
+            resp = self.client.patch(
+                "/coaching/me/growth/leads/lead-1/texted",
+                headers={"X-Coach-Passcode": "secret"},
+                json={"kind": "live_rsvp", "texted": True},
+            )
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json(), {"ok": True, **saved})
+        save.assert_called_once_with(
+            "coach-1",
+            "lead-1",
+            kind="live_rsvp",
+            texted=True,
+        )
+
+    def test_growth_lead_texted_checkbox_returns_not_found_for_unowned_lead(self):
+        with _patch({"coaching_coaches": [COACH]}), patch(
+            "app.services.coaching_public.set_growth_lead_texted",
+            return_value=None,
+        ):
+            resp = self.client.patch(
+                "/coaching/me/growth/leads/other-lead/texted",
+                headers={"X-Coach-Passcode": "secret"},
+                json={"kind": "presale", "texted": True},
+            )
+
+        self.assertEqual(resp.status_code, 404)
+        self.assertEqual(resp.json()["detail"], "Lead not found.")
+
     def test_overview_returns_coach_and_enriched_clients(self):
         store = {
             "coaching_coaches": [COACH],

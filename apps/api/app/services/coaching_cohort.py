@@ -1366,14 +1366,22 @@ def _collect_overview_leads(
     # Legacy pipeline leads assigned to this coach (if any).
     for row in _safe_rows(
         lambda: supa.table("coaching_leads")
-        .select("id, name, email, phone, status, source, created_at")
+        .select(
+            "id, name, email, phone, status, source, created_at, last_contacted_at"
+        )
         .eq("assigned_coach_id", coach_full["id"])
         .order("created_at", desc=True)
         .limit(100)
         .execute()
     ):
         if row.get("id") not in {l.get("id") for l in leads}:
-            leads.append({**row, "kind": "pipeline"})
+            leads.append(
+                {
+                    **row,
+                    "kind": "pipeline",
+                    "notified_at": row.get("last_contacted_at"),
+                }
+            )
 
     if with_leads or not paginated:
         leads = _merge_jacob_nuno_2on1_leads(coach_full, leads)

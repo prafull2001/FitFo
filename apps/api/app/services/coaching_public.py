@@ -1307,6 +1307,73 @@ def fetch_community_presale_leads(coach_id: str) -> list:
     return deduped
 
 
+def set_growth_lead_texted(
+    coach_id: str,
+    lead_id: str,
+    *,
+    kind: str,
+    texted: bool,
+) -> Optional[Dict[str, Any]]:
+    """Persist the manual "Texted" checkbox for a coach-owned Growth lead.
+
+    Storefront presale and webinar rows already use ``notified_at`` for SMS
+    outreach. Legacy pipeline rows use their equivalent ``last_contacted_at``
+    field and are normalized back to ``notified_at`` by the cohort response.
+    """
+    supa = get_coaching_supabase()
+    marked_at = datetime.now(timezone.utc).isoformat() if texted else None
+
+    if kind == "pipeline":
+        rows = (
+            supa.table("coaching_leads")
+            .select("id, assigned_coach_id")
+            .eq("id", lead_id)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        if not rows or rows[0].get("assigned_coach_id") != coach_id:
+            return None
+        (
+            supa.table("coaching_leads")
+            .update({"last_contacted_at": marked_at})
+            .eq("id", lead_id)
+            .eq("assigned_coach_id", coach_id)
+            .execute()
+        )
+        return {"id": lead_id, "kind": kind, "notified_at": marked_at}
+
+    if kind not in ("presale", "live_rsvp"):
+        return None
+
+    allowed = community_member_coach_ids(coach_id, supa=supa)
+    rows = (
+        supa.table("coaching_presale_leads")
+        .select("id, phone, coach_id")
+        .eq("id", lead_id)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    if not rows or rows[0].get("coach_id") not in allowed:
+        return None
+
+    phone = str(rows[0].get("phone") or "").strip()
+    query = (
+        supa.table("coaching_presale_leads")
+        .update({"notified_at": marked_at})
+        .in_("coach_id", allowed)
+    )
+    if phone:
+        query = query.eq("phone", phone)
+    else:
+        query = query.eq("id", lead_id)
+    query.execute()
+    return {"id": lead_id, "kind": kind, "notified_at": marked_at}
+
+
 def delete_community_presale_lead(coach_id: str, lead_id: str) -> bool:
     """Remove a presale lead from the coach's community pool.
 

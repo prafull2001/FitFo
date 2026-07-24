@@ -1790,6 +1790,29 @@ export function deletePresaleLead(leadId: string): Promise<{ ok: boolean }> {
   });
 }
 
+export interface GrowthLeadTextedResult {
+  ok: boolean;
+  id: string;
+  kind: string;
+  notified_at: string | null;
+}
+
+/** Persist the manual Texted checkbox shown on a Growth lead row. */
+export function updateGrowthLeadTexted(
+  leadId: string,
+  kind: string,
+  texted: boolean,
+): Promise<GrowthLeadTextedResult> {
+  return request<GrowthLeadTextedResult>(
+    `/me/growth/leads/${encodeURIComponent(leadId)}/texted`,
+    {
+      auth: "coach",
+      method: "PATCH",
+      body: { kind, texted },
+    },
+  );
+}
+
 export interface PresaleCardRepairLink {
   entitlement_id?: string;
   email?: string | null;
