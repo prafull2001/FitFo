@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Image from "next/image";
-import { ArrowRight, Calendar, Check, Copy, MapPin } from "lucide-react";
+import { ArrowRight, Calendar, Check, MapPin } from "lucide-react";
 
 import { joinPresale } from "@/lib/coachingApi";
 import {
@@ -37,46 +37,6 @@ import {
   isValidE164,
   toE164,
 } from "@/components/coaching/phoneInput";
-
-/**
- * Explicit Pro-trial redeem code overrides, keyed by storefront handle
- * (lowercased). Only needed when a creator's real redeemable code differs from
- * their handle. By default the code is derived from the handle (see
- * resolveLiveProTrialCode), so brand-new creators get their own code with no
- * edit here — add an entry ONLY to override that default.
- */
-const PRO_TRIAL_CODE_OVERRIDES: Record<string, string> = {
-  // Example override (handle already matches, kept for clarity):
-  // jesse: "JESSE",
-};
-
-/**
- * Default code convention: the handle, uppercased and stripped to A–Z/0–9.
- * Matches every current creator (jesse → JESSE, gabeoreki → GABEOREKI), so a
- * new creator's live page shows their own code automatically.
- */
-function deriveProTrialCodeFromHandle(handle: string): string {
-  return handle.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
-}
-
-/** Shown after RSVP — redeem in app under Manage Pro / creator code. */
-function resolveLiveProTrialCode(handle: string): string {
-  const key = handle.trim().toLowerCase();
-  const override = PRO_TRIAL_CODE_OVERRIDES[key];
-  if (override) return override;
-  const derived = deriveProTrialCodeFromHandle(key);
-  if (derived) return derived;
-  // Last resort only if the handle is somehow empty/unusable.
-  const fromEnv = (
-    process.env.NEXT_PUBLIC_LIVE_PRO_TRIAL_CODE ||
-    process.env.NEXT_PUBLIC_WEBINAR_PRO_TRIAL_CODE ||
-    ""
-  )
-    .trim()
-    .toUpperCase();
-  if (fromEnv && fromEnv !== "WEBINAR") return fromEnv;
-  return "JESSE";
-}
 
 export type WebinarLandingProps = {
   handle: string;
@@ -163,7 +123,6 @@ export function WebinarLanding({
   const [countryCode, setCountryCode] = useState("US");
   const [status, setStatus] = useState<"idle" | "loading" | "done">("idle");
   const [error, setError] = useState<string | null>(null);
-  const [codeCopied, setCodeCopied] = useState(false);
   const [calendarPromptOpen, setCalendarPromptOpen] = useState(false);
   const submittingRef = useRef(false);
 
@@ -175,7 +134,6 @@ export function WebinarLanding({
     ? "Join waitlist"
     : (ctaLabel || "").trim() || "Save my spot";
   const firstName = (displayName || brandName).split(/\s+/)[0] || brandName;
-  const proTrialCode = resolveLiveProTrialCode(handle);
   const country = countryByCode(countryCode);
   const isDuo = Boolean(coachingDuo && coachingDuo.coaches.length >= 1);
   const duoLayout = coachingDuo?.layout ?? "equal";
@@ -357,55 +315,12 @@ export function WebinarLanding({
                 </div>
               ) : null}
 
-              <div className="rounded-2xl border border-primary/30 bg-black/40 p-5">
-                <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary">
-                  FitFo Pro
-                </p>
-                <h3
-                  className="mt-1.5 text-[20px] font-bold tracking-tight text-text-primary"
-                  style={{ fontFamily: "var(--font-display)" }}
-                >
-                  One month free
-                </h3>
-                <p className="mt-2 text-[13.5px] leading-relaxed text-text-secondary">
-                  Download FitFo now, then redeem this code for a free month of
-                  FitFo Pro.
-                </p>
-                <div className="mt-4 flex items-center gap-2">
-                  <p className="min-w-0 flex-1 select-all rounded-xl border border-primary/25 bg-primary/10 px-3.5 py-3 font-mono text-[22px] font-bold tracking-[0.18em] text-text-primary">
-                    {proTrialCode}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void navigator.clipboard
-                        .writeText(proTrialCode)
-                        .then(() => {
-                          setCodeCopied(true);
-                          window.setTimeout(() => setCodeCopied(false), 1600);
-                        })
-                        .catch(() => {
-                          window.prompt("Copy this code:", proTrialCode);
-                        });
-                    }}
-                    className="inline-flex h-12 shrink-0 items-center gap-1.5 rounded-xl border border-border-soft bg-surface-muted px-3.5 text-[13px] font-bold text-text-primary"
-                  >
-                    <Copy size={15} />
-                    {codeCopied ? "Copied" : "Copy"}
-                  </button>
-                </div>
-                <p className="mt-3 text-[12px] text-text-muted">
-                  In FitFo: Profile → Manage Pro → Redeem code.
-                </p>
-              </div>
-
               <div className="space-y-2 text-center">
                 <p className="text-[15px] font-bold text-text-primary">
-                  Download FitFo to redeem your free month
+                  Download FitFo to get started
                 </p>
                 <p className="text-[13px] leading-relaxed text-text-secondary">
-                  Get the FitFo app on your phone, open it, and redeem the code
-                  above.
+                  Get the FitFo app on your phone and open it to join.
                 </p>
               </div>
 

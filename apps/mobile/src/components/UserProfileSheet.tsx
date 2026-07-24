@@ -12,10 +12,7 @@ import { Text } from "./LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
 
 import { ProfileAvatarCircle } from "./ProfileAvatarCircle";
-import { FriendActionButtons } from "./friends/FriendActionButtons";
 import { WorkoutContributionGraph } from "./profile/WorkoutContributionGraph";
-import { useFriendRequests } from "../hooks/useFriendRequests";
-import { useFriends } from "../hooks/useFriends";
 import {
   ApiError,
   fetchFriendProfile,
@@ -105,8 +102,6 @@ export function UserProfileSheet({
   viewerUserId = null,
   themeMode = "dark",
   onClose,
-  onChallengePress,
-  hideFriendActions = false,
 }: UserProfileSheetProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
@@ -117,9 +112,6 @@ export function UserProfileSheet({
   const [viewBusyId, setViewBusyId] = useState<string | null>(null);
   const [viewingCompletedWorkout, setViewingCompletedWorkout] =
     useState<CompletedWorkoutRecord | null>(null);
-  const { refresh: refreshFriends } = useFriends(accessToken);
-  const { refresh: refreshRequests } = useFriendRequests(accessToken);
-
   const visible = userId != null;
   const isSelf = Boolean(userId && viewerUserId && userId === viewerUserId);
 
@@ -156,12 +148,6 @@ export function UserProfileSheet({
       cancelled = true;
     };
   }, [accessToken, reloadTick, userId]);
-
-  const handleFriendMutated = useCallback(() => {
-    setReloadTick((value) => value + 1);
-    refreshFriends();
-    refreshRequests();
-  }, [refreshFriends, refreshRequests]);
 
   const handleViewCompleted = useCallback(
     async (workout: FriendWorkoutSummary) => {
@@ -284,19 +270,6 @@ export function UserProfileSheet({
                   />
                 </Pressable>
               </View>
-
-              {!hideFriendActions && !isSelf && accessToken && profile ? (
-                <FriendActionButtons
-                  accessToken={accessToken}
-                  accentColor={theme.colors.primary}
-                  friendStatus={profile.friend_status}
-                  onChallengePress={onChallengePress}
-                  onMutated={handleFriendMutated}
-                  theme={theme}
-                  userId={profile.user_id}
-                  viewerUserId={viewerUserId}
-                />
-              ) : null}
 
               {profile.total_workouts > 0 ? (
                 <>
