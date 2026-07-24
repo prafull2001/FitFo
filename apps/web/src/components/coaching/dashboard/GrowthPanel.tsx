@@ -437,6 +437,13 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh, initialTab = "lea
     () => new Set(),
   );
   const [textedError, setTextedError] = useState<string | null>(null);
+  const textedCount = useMemo(
+    () =>
+      leads.filter(
+        (lead) => textedOverrides[lead.id] ?? Boolean(lead.notified_at),
+      ).length,
+    [leads, textedOverrides],
+  );
 
   const coachId = typeof coach.id === "string" ? coach.id : null;
   const anyChargeBusy = chargeBusy || chargingLeadId != null;
@@ -678,9 +685,22 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh, initialTab = "lea
     <div className="mx-auto w-full max-w-[1180px] pb-16">
       <div className="mb-4.5 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="mb-1 text-[20px] font-extrabold tracking-[-0.01em]" style={{ color: DASHBOARD.text }}>
-            Growth
-          </h2>
+          <div className="mb-1 flex flex-wrap items-center gap-2">
+            <h2 className="text-[20px] font-extrabold tracking-[-0.01em]" style={{ color: DASHBOARD.text }}>
+              Growth
+            </h2>
+            {isJesseGrowth ? (
+              <span
+                className="inline-flex h-6 items-center rounded-full px-2.5 text-[11.5px] font-bold"
+                style={{
+                  background: DASHBOARD.greenBg,
+                  color: DASHBOARD.green,
+                }}
+              >
+                Texted {textedCount} of {leads.length}
+              </span>
+            ) : null}
+          </div>
           <p className="text-[13.5px]" style={{ color: DASHBOARD.textMuted }}>
             Leads and referrals for {coachName}
             {chargeDateLabel ? (
@@ -913,7 +933,7 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh, initialTab = "lea
             <HeaderCell label="Action" alignRight />
           </div>
 
-          {leads.map((lead) => {
+          {leads.map((lead, index) => {
             const textedOverride = textedOverrides[lead.id];
             const manuallyTexted =
               textedOverride ?? Boolean(lead.notified_at);
@@ -988,8 +1008,19 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh, initialTab = "lea
                     {leadInitials(lead)}
                   </span>
                   <div className="min-w-0">
-                    <p className="truncate text-[13px] font-semibold" style={{ color: DASHBOARD.text }}>
-                      {title}
+                    <p
+                      className="flex min-w-0 items-baseline gap-1.5 text-[13px] font-semibold"
+                      style={{ color: DASHBOARD.text }}
+                    >
+                      {isJesseGrowth ? (
+                        <span
+                          className="shrink-0 tabular-nums"
+                          style={{ color: DASHBOARD.accentSoft }}
+                        >
+                          {index + 1}.
+                        </span>
+                      ) : null}
+                      <span className="truncate">{title}</span>
                     </p>
                     <p className="truncate text-[11.5px]" style={{ color: DASHBOARD.textFaint }}>
                       {subtitle}
