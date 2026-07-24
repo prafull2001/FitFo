@@ -2153,6 +2153,13 @@ export async function logCoachingCardio(
     source_cardio_id?: string;
     program_week?: number;
     date?: string;
+    distance?: number;
+    distance_unit?: "mi" | "km";
+    intensity?: "easy" | "moderate" | "hard";
+    calories?: number;
+    avg_hr?: number;
+    metrics?: Record<string, unknown>;
+    route?: Array<[number, number]>;
   },
 ): Promise<{ log: Record<string, unknown> }> {
   return request<{ log: Record<string, unknown> }>("/coaching/client/cardio-logs", {
@@ -3306,6 +3313,11 @@ export interface CardioLogRecord {
   calories?: number | null;
   avg_hr?: number | null;
   notes?: string | null;
+  /** Session detail blob: splits, avg pace, elevation, stroke rate, etc. */
+  metrics?: Record<string, unknown> | null;
+  /** Downsampled GPS trace as [lat, lng] pairs. */
+  route?: Array<[number, number]> | null;
+  source?: string | null;
   created_at?: string | null;
 }
 
@@ -3333,6 +3345,9 @@ export async function createCardioLog(
     avgHr?: number;
     notes?: string;
     bodyWeightLbs?: number;
+    metrics?: Record<string, unknown>;
+    route?: Array<[number, number]>;
+    source?: "manual" | "timer" | "gps" | "healthkit";
   },
 ): Promise<CardioLogRecord> {
   const res = await request<{ log: CardioLogRecord }>("/cardio-logs", {
@@ -3349,6 +3364,9 @@ export async function createCardioLog(
       avg_hr: body.avgHr,
       notes: body.notes,
       body_weight_lbs: body.bodyWeightLbs,
+      metrics: body.metrics,
+      route: body.route,
+      source: body.source,
     }),
   });
   return res.log;

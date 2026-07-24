@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -78,8 +80,13 @@ import {
 } from "./src/lib/bodyMeasurementPrompt";
 import { applyDefaultFont, SATOSHI_FONT_ASSETS } from "./src/lib/fonts";
 import { useHardwareBackHandler } from "./src/hooks/useHardwareBackHandler";
+
+const LogCardioModal = lazy(() =>
+  import("./src/components/LogCardioModal").then((mod) => ({
+    default: mod.LogCardioModal,
+  })),
+);
 import { AddWorkoutModal } from "./src/components/AddWorkoutModal";
-import { LogCardioModal } from "./src/components/LogCardioModal";
 import { CustomProgramBuilderModal } from "./src/components/CustomProgramBuilderModal";
 import {
   CancellationFeedbackModal,
@@ -150,7 +157,10 @@ import {
 import {
   buildActiveWorkoutPresencePayload,
 } from "./src/lib/activeWorkoutPresence";
-import { syncCompletedWorkoutToAppleHealth } from "./src/lib/appleHealthService";
+import {
+  syncCompletedWorkoutToAppleHealth,
+  syncCardioWorkoutToAppleHealth,
+} from "./src/lib/appleHealthService";
 import type { AppleHealthWorkoutSyncResult } from "./src/lib/appleHealthService";
 import {
   clearActiveWorkoutPresence,
@@ -218,6 +228,7 @@ import {
   completeCoachingWorkout,
   createBodyWeightEntry,
   createBodyWaistEntry,
+  createCardioLog,
   createCompletedWorkout,
   createRestDayWorkout,
   createIngestionJob,
@@ -363,6 +374,14 @@ import {
   buildAthleteScoreContextFromProfile,
   computeFitFoWorkoutScore,
 } from "./src/lib/fitfoWorkoutScore";
+import {
+  buildCardioCompletedWorkoutRequest,
+  buildCardioExercises,
+  createOptimisticCardioCompletedWorkout,
+} from "./src/lib/cardio/cardioCompletedWorkout";
+import { normalizeModalityKey } from "./src/lib/cardio/cardioMetrics";
+import type { CardioSessionResult } from "./src/components/cardio/CardioSessionScreen";
+import { energySummaryFromStoredCalories } from "./src/lib/workoutEnergyEstimate";
 import {
   resolveAthleteHeightInches,
   resolveAthleteWeightLbs,
@@ -1297,6 +1316,9 @@ export default function App() {
   const [selectedCompletedWorkout, setSelectedCompletedWorkout] =
     useState<CompletedWorkoutRecord | null>(null);
   const [isEditingCompletedWorkout, setIsEditingCompletedWorkout] = useState(false);
+  const [workoutHistoryDetail, setWorkoutHistoryDetail] =
+    useState<CompletedWorkoutRecord | null>(null);
+  const [workoutHistoryEditing, setWorkoutHistoryEditing] = useState(false);
   const [workoutCelebration, setWorkoutCelebration] = useState<{
     workout: CompletedWorkoutRecord;
     durationSec: number;
@@ -4399,6 +4421,10 @@ export default function App() {
         setSelectedCompletedWorkout((curr) =>
           curr?.id === record.id ? null : curr,
         );
+        setWorkoutHistoryDetail((curr) =>
+          curr?.id === record.id ? null : curr,
+        );
+        setWorkoutHistoryEditing(false);
         setCompletedWorkoutsError(null);
         await loadLatestLiftSnapshots(accessToken);
       } finally {
@@ -4422,6 +4448,9 @@ export default function App() {
           ),
         );
         setSelectedCompletedWorkout((curr) =>
+          curr?.id === recordId ? updated : curr,
+        );
+        setWorkoutHistoryDetail((curr) =>
           curr?.id === recordId ? updated : curr,
         );
         setCompletedWorkoutsError(null);
@@ -7403,6 +7432,194 @@ export default function App() {
     ],
   );
 
+  const handleCardioSessionComplete = useCallback(
+    async (result: CardioSessionResult) => {
+      if (!accessToken || !currentUser?.id) {
+        throw new Error("Sign in to log cardio.");
+      }
+
+      setIsLogCardioVisible(false);
+
+      const bodyWeightLbs = resolveAthleteWeightLbs(
+        currentUser,
+        bodyWeightEntries,
+      ).weightLbs;
+
+      const log = await createCardioLog(accessToken, {
+        modality: result.modality,
+        durationMin: result.durationMin,
+        distance: result.distance,
+        distanceUnit: result.distanceUnit,
+        intensity: result.intensity,
+        calories: result.calories,
+        avgHr: result.avgHr,
+        notes: result.notes,
+        bodyWeightLbs: bodyWeightLbs ?? undefined,
+        metrics: result.metrics,
+        route: result.route,
+        source: result.source,
+      });
+
+      if (result.source === "gps" || result.source === "timer") {
+        const distanceMeters =
+          result.distance != null && result.distanceUnit != null
+            ? result.distance * (result.distanceUnit === "mi" ? 1609.344 : 1000)
+            : null;
+        void syncCardioWorkoutToAppleHealth({
+          modality: normalizeModalityKey(result.modality),
+          startedAtMs: result.startedAtMs,
+          endedAtMs: result.endedAtMs,
+          activeCaloriesKcal: result.calories ?? null,
+          distanceMeters,
+          indoor: result.source !== "gps",
+        });
+      }
+
+      const durationSec = Math.max(5, result.activeSeconds);
+      const exercises = buildCardioExercises(result);
+      const workoutPlan = {
+        title: exercises[0]?.name ?? "Cardio",
+        workout_type: "cardio",
+        equipment: [] as string[],
+        blocks: [],
+        notes: null as string | null,
+      };
+      const fitfoScoreResult = computeFitFoWorkoutScore({
+        exercises,
+        durationSec,
+        priorWorkouts: completedWorkouts,
+        liftSnapshots: latestLiftSnapshots,
+        title: workoutPlan.title,
+        workoutPlan,
+        athlete: buildAthleteScoreContextFromProfile(currentUser),
+      });
+
+      const request = buildCardioCompletedWorkoutRequest(result, log, fitfoScoreResult);
+      const optimisticId = `optimistic-cardio-${result.startedAtMs}`;
+      const optimistic = createOptimisticCardioCompletedWorkout(
+        currentUser.id,
+        request,
+        optimisticId,
+      );
+
+      setCompletedWorkouts((current) =>
+        dedupeCompletedWorkouts([
+          optimistic,
+          ...current.filter((record) => record.id !== optimisticId),
+        ]),
+      );
+      refreshLeaderboardAfterWorkout(accessToken);
+
+      const allCompletedOptimistic = dedupeCompletedWorkouts([
+        optimistic,
+        ...completedWorkouts,
+      ]);
+      const { streakDays } = resolveCurrentUserStreakDays({
+        accessToken,
+        completedWorkouts: allCompletedOptimistic,
+        leaderboardData:
+          (getCachedLeaderboard("score") as LeaderboardResponse | null) ??
+          (getCachedLeaderboard("streak") as LeaderboardResponse | null),
+        userId: currentUser.id,
+      });
+      const shouldPromptForReview =
+        Boolean(currentUser.id) &&
+        durationSec >= 600 &&
+        qualifiesForStoreReviewPrompt(1);
+
+      setActiveTab("saved");
+      setIsSavedLibraryVisible(false);
+      setHubSubpage(null);
+
+      setWorkoutCelebration({
+        workout: optimistic,
+        durationSec,
+        streakDays,
+        nextSession: getNextUpcomingScheduledWorkout(scheduledWorkoutsRef.current),
+        nextWorkoutOffer: resolveNextWorkoutOffer({
+          completedWorkout: optimistic,
+          allCompletedWorkouts: allCompletedOptimistic,
+          savedWorkouts,
+        }),
+        promptStoreReview: shouldPromptForReview,
+        promptExerciseSuggestion: false,
+        customExercisePrefill: [],
+        energySummary: energySummaryFromStoredCalories(result.calories),
+        appleHealthSync: null,
+      });
+
+      const completed = await createCompletedWorkout(accessToken, request);
+      setCompletedWorkouts((current) =>
+        dedupeCompletedWorkouts([
+          completed,
+          ...current.filter(
+            (record) => record.id !== optimisticId && record.id !== completed.id,
+          ),
+        ]),
+      );
+      setCompletedWorkoutsLoaded(true);
+      setCompletedWorkoutsError(null);
+
+      trackWorkoutCompleted(
+        {
+          source: "manual",
+          workoutId: completed.id,
+          title: completed.title ?? null,
+          exerciseCount: completed.exercises?.length ?? null,
+          durationSeconds: durationSec,
+          difficulty: result.intensity ?? null,
+          fitfoScore: fitfoScoreResult?.score ?? null,
+          scheduledWorkoutId: null,
+        },
+        activationAnalyticsContext,
+      );
+
+      const allCompleted = dedupeCompletedWorkouts([completed, ...completedWorkouts]);
+      const streak = resolveCurrentUserStreakDays({
+        accessToken,
+        completedWorkouts: allCompleted,
+        leaderboardData:
+          (getCachedLeaderboard("score") as LeaderboardResponse | null) ??
+          (getCachedLeaderboard("streak") as LeaderboardResponse | null),
+        userId: currentUser.id,
+      });
+
+      setWorkoutCelebration((prev) =>
+        prev
+          ? {
+              ...prev,
+              workout: completed,
+              durationSec,
+              streakDays: streak.streakDays,
+              nextSession: getNextUpcomingScheduledWorkout(scheduledWorkoutsRef.current),
+              nextWorkoutOffer: resolveNextWorkoutOffer({
+                completedWorkout: completed,
+                allCompletedWorkouts: allCompleted,
+                savedWorkouts,
+              }),
+            }
+          : prev,
+      );
+
+      void scheduleNextWorkoutNudgeIfNeeded({
+        rows: scheduledWorkoutsRef.current,
+        reason: "completed_workout",
+        workoutTitle: completed.title,
+        streakDays: streak.streakDays,
+        requestPermission: true,
+      });
+    },
+    [
+      accessToken,
+      activationAnalyticsContext,
+      bodyWeightEntries,
+      completedWorkouts,
+      currentUser,
+      latestLiftSnapshots,
+      savedWorkouts,
+    ],
+  );
+
   const handleFinishWorkout = useCallback(
     async (
       finishedSession?: ActiveSessionPreview,
@@ -10161,12 +10378,47 @@ export default function App() {
   );
 
   const handleOpenWorkoutFromHistory = useCallback(
-    (record: CompletedWorkoutRecord) => {
-      setHubSubpage(null);
-      void handleOpenCompletedWorkout(record);
+    async (record: CompletedWorkoutRecord) => {
+      setWorkoutHistoryEditing(false);
+      setWorkoutHistoryDetail(record);
+
+      if (!accessToken) {
+        return;
+      }
+
+      try {
+        const freshRecord = await getCompletedWorkout(accessToken, record.id);
+        setWorkoutHistoryDetail(freshRecord);
+        setCompletedWorkouts((current) =>
+          current.map((item) => (item.id === freshRecord.id ? freshRecord : item)),
+        );
+      } catch {
+        // The list already contains enough data to render the summary screen.
+      }
     },
-    [handleOpenCompletedWorkout],
+    [accessToken],
   );
+
+  const handleWorkoutHistoryBack = useCallback(() => {
+    if (workoutHistoryDetail) {
+      if (workoutHistoryEditing) {
+        setWorkoutHistoryEditing(false);
+        return;
+      }
+      setWorkoutHistoryDetail(null);
+      return;
+    }
+    setWorkoutHistoryDetail(null);
+    setWorkoutHistoryEditing(false);
+    setHubSubpage("progress");
+  }, [workoutHistoryDetail, workoutHistoryEditing]);
+
+  useEffect(() => {
+    if (hubSubpage !== "workout-history") {
+      setWorkoutHistoryDetail(null);
+      setWorkoutHistoryEditing(false);
+    }
+  }, [hubSubpage]);
 
   const handleOpenSuggestFeaturesFromCoach = useCallback(() => {
     openFeatureSuggestion((event) => posthog.capture(event));
@@ -11048,6 +11300,8 @@ export default function App() {
     setIsCustomProgramBuilderVisible(false);
     setIsSavedLibraryVisible(false);
     setHubSubpage(null);
+    setWorkoutHistoryDetail(null);
+    setWorkoutHistoryEditing(false);
     setIsCoachingConnectionVisible(false);
     setIsCoachHubVisible(false);
     setSelectedCreator(null);
@@ -11160,6 +11414,14 @@ export default function App() {
       return true;
     }
     if (hubSubpage === "workout-history") {
+      if (workoutHistoryDetail) {
+        if (workoutHistoryEditing) {
+          setWorkoutHistoryEditing(false);
+          return true;
+        }
+        setWorkoutHistoryDetail(null);
+        return true;
+      }
       setHubSubpage("progress");
       return true;
     }
@@ -11371,6 +11633,8 @@ export default function App() {
     viewingWorkoutLogsSessionId,
     voiceWorkoutCreatedWarnings,
     workoutCelebration,
+    workoutHistoryDetail,
+    workoutHistoryEditing,
     workoutPreviewRoutine,
   ]);
 
@@ -12365,16 +12629,52 @@ export default function App() {
       </HubFullScreenPage>
 
       <HubFullScreenPage
-        onSwipeBack={() => setHubSubpage("progress")}
+        onSwipeBack={handleWorkoutHistoryBack}
         themeMode={themeMode}
         visible={hubQuickAccessBaseVisible && hubSubpage === "workout-history"}
       >
-        <WorkoutHistoryTimelineScreen
-          onBack={() => setHubSubpage("progress")}
-          onOpenWorkout={handleOpenWorkoutFromHistory}
-          themeMode={themeMode}
-          workouts={completedWorkouts}
-        />
+        {workoutHistoryDetail && workoutHistoryEditing ? (
+          <CompletedWorkoutEditScreen
+            isSaving={updatingCompletedWorkoutId === workoutHistoryDetail.id}
+            onBack={() => setWorkoutHistoryEditing(false)}
+            onSave={async (patch) => {
+              await handleUpdateCompletedWorkoutRecord(workoutHistoryDetail.id, patch);
+              setWorkoutHistoryEditing(false);
+            }}
+            themeMode={themeMode}
+            workout={workoutHistoryDetail}
+          />
+        ) : workoutHistoryDetail ? (
+          <WorkoutSummaryScreen
+            workout={workoutHistoryDetail}
+            priorWorkouts={completedWorkouts.filter(
+              (record) => record.id !== workoutHistoryDetail.id,
+            )}
+            liftSnapshots={latestLiftSnapshots}
+            profile={currentUser}
+            onBack={() => setWorkoutHistoryDetail(null)}
+            onEditWorkout={() => setWorkoutHistoryEditing(true)}
+            onScheduleAgain={() =>
+              handleRequestScheduleAgainForCompleted(workoutHistoryDetail)
+            }
+            onDeleteWorkout={() =>
+              handleDeleteCompletedWorkoutRecord(workoutHistoryDetail)
+            }
+            onUpdateWorkout={(patch) =>
+              handleUpdateCompletedWorkoutRecord(workoutHistoryDetail.id, patch)
+            }
+            isDeleting={deletingCompletedWorkoutId === workoutHistoryDetail.id}
+            isUpdating={updatingCompletedWorkoutId === workoutHistoryDetail.id}
+            themeMode={themeMode}
+          />
+        ) : (
+          <WorkoutHistoryTimelineScreen
+            onBack={handleWorkoutHistoryBack}
+            onOpenWorkout={handleOpenWorkoutFromHistory}
+            themeMode={themeMode}
+            workouts={completedWorkouts}
+          />
+        )}
       </HubFullScreenPage>
 
       {currentUser ? (
@@ -12694,13 +12994,16 @@ export default function App() {
         visible={hasAppAccess && isAddWorkoutVisible}
       />
 
-      {accessToken ? (
-        <LogCardioModal
-          accessToken={accessToken}
-          themeMode={themeMode}
-          visible={hasAppAccess && isLogCardioVisible}
-          onClose={() => setIsLogCardioVisible(false)}
-        />
+      {accessToken && isLogCardioVisible ? (
+        <Suspense fallback={null}>
+          <LogCardioModal
+            themeMode={themeMode}
+            bodyWeightLbs={resolveAthleteWeightLbs(currentUser, bodyWeightEntries).weightLbs}
+            visible={hasAppAccess && isLogCardioVisible}
+            onClose={() => setIsLogCardioVisible(false)}
+            onComplete={handleCardioSessionComplete}
+          />
+        </Suspense>
       ) : null}
 
       <ScheduleWorkoutModal

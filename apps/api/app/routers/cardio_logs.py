@@ -25,6 +25,10 @@ class CardioLogCreateRequest(BaseModel):
     avg_hr: Optional[int] = Field(default=None, ge=40, le=240)
     notes: Optional[str] = Field(default=None, max_length=1000)
     body_weight_lbs: Optional[float] = Field(default=None, ge=50, le=700)
+    # Rich tracker details (splits, pace, stroke rate, …) + GPS trace.
+    metrics: Optional[Dict[str, Any]] = None
+    route: Optional[List[List[float]]] = Field(default=None, max_length=2500)
+    source: Optional[str] = Field(default=None, max_length=10)
 
 
 @router.get("")
@@ -59,6 +63,9 @@ def create_cardio_log(
             avg_hr=body.avg_hr,
             notes=body.notes,
             body_weight_lbs=body.body_weight_lbs,
+            metrics=body.metrics,
+            route=body.route,
+            source=body.source,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc) or "invalid_request") from exc

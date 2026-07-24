@@ -409,3 +409,145 @@ export async function syncCompletedWorkoutToAppleHealth(
     return "failed";
   }
 }
+
+/**
+ * Average heart rate (bpm) across a time window. Reads whatever HR sources
+ * write into Apple Health — Apple Watch, WHOOP, chest straps — so cardio
+ * session summaries can prefill a real avg HR. Null when unavailable.
+ */
+export async function fetchAverageHeartRateBetween(
+  startMs: number,
+  endMs: number,
+): Promise<number | null> {
+  const healthKit = getHealthKit();
+  if (!healthKit || !isAppleHealthSupported() || endMs <= startMs) {
+    return null;
+  }
+  try {
+    const stats = await healthKit.queryStatisticsForQuantity(
+      "HKQuantityTypeIdentifierHeartRate",
+      ["discreteAverage"],
+      {
+        filter: {
+          date: { startDate: new Date(startMs), endDate: new Date(endMs) },
+        },
+        unit: "count/min",
+      },
+    );
+    const avg = stats.averageQuantity?.quantity;
+    return avg != null && avg >= 40 && avg <= 240 ? Math.round(avg) : null;
+  } catch (error) {
+    console.warn("[appleHealth] fetchAverageHeartRateBetween failed:", error);
+    return null;
+  }
+}
+
+export interface CardioWorkoutHealthInput {
+  /** Canonical cardio modality key (run, walk, bike, row, …). */
+  modality: string;
+  startedAtMs: number;
+  endedAtMs: number;
+  activeCaloriesKcal?: number | null;
+  distanceMeters?: number | null;
+  indoor: boolean;
+}
+
+function cardioWorkoutActivityType(
+  healthKit: NonNullable<HealthKitModule>,
+  modality: string,
+) {
+  const t = healthKit.WorkoutActivityType;
+  switch (modality) {
+    case "run":
+      return t.running;
+    case "walk":
+      return t.walking;
+    case "bike":
+      return t.cycling;
+    case "row":
+      return t.rowing;
+    case "swim":
+      return t.swimming;
+    case "hike":
+      return t.hiking;
+    case "elliptical":
+      return t.elliptical;
+    case "stair_climber":
+      return t.stairClimbing;
+    case "jump_rope":
+      return t.jumpRope;
+    case "hiit":
+      return t.highIntensityIntervalTraining;
+    default:
+      return t.crossTraining;
+  }
+}
+
+/**
+ * Fire-and-forget sync of an in-app tracked cardio session into Apple Health
+ * (counts toward Move ring / shows in Fitness alongside Watch workouts).
+ * Only call for sessions tracked live in Fitfo — quick manual logs are often
+ * already recorded by the athlete's watch, and writing them again would
+ * double-count.
+ */
+export async function syncCardioWorkoutToAppleHealth(
+  input: CardioWorkoutHealthInput,
+): Promise<AppleHealthWorkoutSyncResult> {
+  try {
+    if ((await getAppleHealthStatus()) !== "connected") {
+      return "skipped";
+    }
+    if (!canWriteWorkoutsToAppleHealth()) {
+      return "skipped";
+    }
+    const healthKit = getHealthKit();
+    if (!healthKit) {
+      return "skipped";
+    }
+
+    const startDate = new Date(input.startedAtMs);
+    const endDate = new Date(clampWorkoutEndMs(input.startedAtMs, input.endedAtMs));
+    const caloriesKcal =
+      input.activeCaloriesKcal != null && input.activeCaloriesKcal > 0
+        ? Math.round(input.activeCaloriesKcal)
+        : null;
+
+    const canWriteEnergy =
+      healthKit.authorizationStatusFor("HKQuantityTypeIdentifierActiveEnergyBurned") ===
+      healthKit.AuthorizationStatus.sharingAuthorized;
+    const quantities =
+      caloriesKcal != null && canWriteEnergy
+        ? [
+            {
+              quantityType: "HKQuantityTypeIdentifierActiveEnergyBurned" as const,
+              unit: "kcal",
+              quantity: caloriesKcal,
+              startDate,
+              endDate,
+            },
+          ]
+        : [];
+
+    const totals: { energyBurned?: number; distance?: number } = {};
+    if (caloriesKcal != null) totals.energyBurned = caloriesKcal;
+    if (input.distanceMeters != null && input.distanceMeters > 0) {
+      totals.distance = Math.round(input.distanceMeters);
+    }
+
+    await healthKit.saveWorkoutSample(
+      cardioWorkoutActivityType(healthKit, input.modality),
+      quantities,
+      startDate,
+      endDate,
+      Object.keys(totals).length ? totals : undefined,
+      {
+        HKMetadataKeyWorkoutBrandName: "Fitfo",
+        HKMetadataKeyIndoorWorkout: input.indoor,
+      },
+    );
+    return "saved";
+  } catch (error) {
+    console.warn("[appleHealth] cardio workout sync failed:", error);
+    return "failed";
+  }
+}

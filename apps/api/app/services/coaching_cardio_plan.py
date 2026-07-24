@@ -7,7 +7,7 @@ import logging
 from datetime import date, timedelta
 from typing import Any, Dict, List, Mapping, Optional
 
-from app.services import coaching_programs
+from app.services import cardio_logs, coaching_programs
 from app.services.coaching_db import get_coaching_supabase
 from app.services.coaching_program_schedule import _monday_of_week
 
@@ -123,6 +123,13 @@ def log_prescribed_cardio(
     source_cardio_id: Optional[str] = None,
     program_week: Optional[int] = None,
     log_date: Optional[str] = None,
+    distance: Optional[float] = None,
+    distance_unit: Optional[str] = None,
+    intensity: Optional[str] = None,
+    calories: Optional[int] = None,
+    avg_hr: Optional[int] = None,
+    metrics: Optional[Dict[str, Any]] = None,
+    route: Optional[List[List[float]]] = None,
 ) -> Dict[str, Any]:
     """Insert a coaching_cardio_logs row from the Plan timer."""
     client, program = _active_program_for_profile(profile_id)
@@ -152,6 +159,23 @@ def log_prescribed_cardio(
         "duration_min": mins,
         "notes": (str(notes).strip()[:2000] if notes else None),
     }
+    if distance is not None and 0 < float(distance) <= 500:
+        row["distance"] = round(float(distance), 2)
+        unit = (distance_unit or "").strip().lower()
+        if unit in ("mi", "km"):
+            row["distance_unit"] = unit
+    if intensity and str(intensity).strip().lower() in ("easy", "moderate", "hard"):
+        row["intensity"] = str(intensity).strip().lower()
+    if calories is not None:
+        row["calories"] = max(0, min(5000, int(calories)))
+    if avg_hr is not None and 40 <= int(avg_hr) <= 240:
+        row["avg_hr"] = int(avg_hr)
+    clean_metrics = cardio_logs.sanitize_metrics(metrics)
+    if clean_metrics is not None:
+        row["metrics"] = clean_metrics
+    clean_route = cardio_logs.sanitize_route(route)
+    if clean_route is not None:
+        row["route"] = clean_route
     if source_cardio_id:
         row["source_cardio_id"] = str(source_cardio_id).strip()[:80]
     if program_week is not None:
@@ -179,30 +203,33 @@ def log_prescribed_cardio(
         except Exception:  # noqa: BLE001
             _LOG.debug("cardio log: could not resolve session date", exc_info=True)
 
-    try:
-        created = (
-            get_coaching_supabase()
-            .table("coaching_cardio_logs")
-            .insert(row)
-            .execute()
-            .data
-            or []
-        )
-    except Exception:
-        # Columns may not be migrated yet — retry without source fields.
-        fallback = {
+    # Newer columns may not be migrated yet — retry with progressively
+    # slimmer rows (metrics/route from 201, then source fields from 185).
+    attempts: List[Dict[str, Any]] = [row]
+    if "metrics" in row or "route" in row:
+        attempts.append({k: v for k, v in row.items() if k not in ("metrics", "route")})
+    attempts.append(
+        {
             k: v
             for k, v in row.items()
-            if k not in ("source_cardio_id", "program_week")
+            if k not in ("metrics", "route", "source_cardio_id", "program_week")
         }
-        created = (
-            get_coaching_supabase()
-            .table("coaching_cardio_logs")
-            .insert(fallback)
-            .execute()
-            .data
-            or []
-        )
+    )
+    created: List[Dict[str, Any]] = []
+    for index, candidate in enumerate(attempts):
+        try:
+            created = (
+                get_coaching_supabase()
+                .table("coaching_cardio_logs")
+                .insert(candidate)
+                .execute()
+                .data
+                or []
+            )
+            break
+        except Exception:
+            if index == len(attempts) - 1:
+                raise
     if not created:
         raise RuntimeError("cardio_log_create_failed")
     return created[0]

@@ -265,11 +265,14 @@ def schedule_program_week(
 
     anchor = start_date or date.today()
     program_start = program.get("start_date")
-    if program_start and week_number == 1:
+    if program_start:
         try:
-            anchor = date.fromisoformat(str(program_start)[:10])
+            anchor = date.fromisoformat(str(program_start)[:10]) + timedelta(
+                days=7 * (week_number - 1)
+            )
         except ValueError:
-            pass
+            if week_number > 1:
+                anchor = anchor + timedelta(days=7 * (week_number - 1))
     elif week_number > 1:
         anchor = anchor + timedelta(days=7 * (week_number - 1))
 

@@ -7,7 +7,10 @@ import { CoachHub } from "../components/coachhub/CoachHub";
 import { TodayScreen } from "../components/coachhub/TodayScreen";
 import { HubPlanScreen } from "../components/coachhub/HubPlanScreen";
 import { HubNutritionScreen } from "../components/coachhub/HubNutritionScreen";
-import { CardioTimerScreen } from "../components/coachhub/CardioTimerScreen";
+import {
+  CardioTimerScreen,
+  type CoachingCardioFinishArgs,
+} from "../components/coachhub/CardioTimerScreen";
 import { PublicLiveBanner } from "../components/coachhub/PublicLiveBanner";
 import {
   CoachingBottomNav,
@@ -169,13 +172,7 @@ export function CoachingTabScreen({
   );
 
   const handleFinishCardio = useCallback(
-    async (args: {
-      duration_min: number;
-      modality: string;
-      notes?: string;
-      source_cardio_id: string;
-      program_week: number;
-    }) => {
+    async (args: CoachingCardioFinishArgs) => {
       setCardioSaving(true);
       try {
         await logCoachingCardio(accessToken, args);

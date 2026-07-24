@@ -6,7 +6,10 @@ import { Text } from "../components/LocalizedText";
 import { CoachHub } from "../components/coachhub/CoachHub";
 import { TodayScreen } from "../components/coachhub/TodayScreen";
 import { HubNutritionScreen } from "../components/coachhub/HubNutritionScreen";
-import { CardioTimerScreen } from "../components/coachhub/CardioTimerScreen";
+import {
+  CardioTimerScreen,
+  type CoachingCardioFinishArgs,
+} from "../components/coachhub/CardioTimerScreen";
 import { WeeklyCheckInScreen } from "../components/coachhub/WeeklyCheckInScreen";
 import { ManageSubscriptionScreen } from "../components/coachhub/ManageSubscriptionScreen";
 import { LowTierQuiz } from "../components/coaching/LowTierQuiz";
@@ -183,13 +186,7 @@ export function LowTierCoachingScreen({
   }, [section, tabActive]);
 
   const handleFinishCardio = useCallback(
-    async (args: {
-      duration_min: number;
-      modality: string;
-      notes?: string;
-      source_cardio_id: string;
-      program_week: number;
-    }) => {
+    async (args: CoachingCardioFinishArgs) => {
       setCardioSaving(true);
       try {
         const { source_cardio_id, ...rest } = args;

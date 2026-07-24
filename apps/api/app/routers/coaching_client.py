@@ -137,6 +137,14 @@ class CoachingCardioLogRequest(BaseModel):
     source_cardio_id: Optional[str] = Field(default=None, max_length=80)
     program_week: Optional[int] = Field(default=None, ge=1, le=52)
     date: Optional[str] = None
+    # Rich session details from the mobile cardio tracker.
+    distance: Optional[float] = Field(default=None, ge=0, le=500)
+    distance_unit: Optional[str] = Field(default=None, max_length=4)
+    intensity: Optional[str] = Field(default=None, max_length=20)
+    calories: Optional[int] = Field(default=None, ge=0, le=5000)
+    avg_hr: Optional[int] = Field(default=None, ge=40, le=240)
+    metrics: Optional[Dict[str, Any]] = None
+    route: Optional[List[List[float]]] = Field(default=None, max_length=2500)
 
 
 class ClaimRequest(BaseModel):
@@ -513,6 +521,13 @@ def create_cardio_log(
             source_cardio_id=body.source_cardio_id,
             program_week=body.program_week,
             log_date=body.date,
+            distance=body.distance,
+            distance_unit=body.distance_unit,
+            intensity=body.intensity,
+            calories=body.calories,
+            avg_hr=body.avg_hr,
+            metrics=body.metrics,
+            route=body.route,
         )
         return {"log": row}
     except PermissionError:
