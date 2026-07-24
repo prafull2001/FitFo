@@ -14,6 +14,10 @@ import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
 import { COACHING_PAGE, createCoachingPageStyles } from "../coaching/coachingTabStyles";
 import { getPublicLiveSessions, type CoachingLiveSession } from "../../lib/api";
+import {
+  liveSessionCalendarInputFromCoachingSession,
+  syncUpcomingLiveSessionsToCalendar,
+} from "../../lib/liveSessionCalendarSync";
 import { HubScreenHeader } from "./HubScreenHeader";
 import { LiveStreamViewerScreen } from "./LiveStreamViewerScreen";
 import { PublicLiveSessionCard } from "./PublicLiveSessionCard";
@@ -99,6 +103,16 @@ export function PublicLivesScreen({
     setViewerSession((current) => current ?? stubPublicLiveSession(sessionId));
     onInitialSessionConsumed?.();
   }, [initialSessionId, onInitialSessionConsumed]);
+
+  useEffect(() => {
+    if (loading) return;
+    const inputs = sessions
+      .filter((session) => session.status === "scheduled")
+      .map((session) => liveSessionCalendarInputFromCoachingSession(session))
+      .filter((row): row is NonNullable<typeof row> => row != null);
+    if (inputs.length === 0) return;
+    void syncUpcomingLiveSessionsToCalendar(inputs, { requestPermission: true });
+  }, [loading, sessions]);
 
   useEffect(() => {
     if (!viewerSession) return;

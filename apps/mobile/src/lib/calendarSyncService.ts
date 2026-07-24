@@ -52,6 +52,7 @@ export type DayCalendarEventPreview = {
 };
 
 const CONNECTED_STORAGE_KEY = "@fitfo/calendar-sync-connected";
+const LIVE_CONNECTED_STORAGE_KEY = "@fitfo/live-calendar-sync-connected";
 const ENABLED_STORAGE_KEY = "@fitfo/calendar-sync-enabled";
 const CALENDAR_ID_STORAGE_KEY = "@fitfo/calendar-sync-calendar-id";
 const SECONDARY_CALENDAR_ID_STORAGE_KEY = "@fitfo/calendar-sync-secondary-calendar-id";
@@ -536,6 +537,7 @@ export async function connectCalendarSync(options?: {
     await AsyncStorage.setItem(CALENDAR_ID_STORAGE_KEY, calendarId);
     await AsyncStorage.setItem(CONNECTED_STORAGE_KEY, "1");
     await AsyncStorage.setItem(ENABLED_STORAGE_KEY, "1");
+    await setLiveSessionCalendarConnectedFlag(true);
     return { connected: true };
   } catch (error) {
     console.warn("[calendarSync] connect failed:", error);
@@ -579,6 +581,139 @@ export async function disconnectCalendarSync(): Promise<void> {
   } catch (error) {
     console.warn("[calendarSync] failed to clear connection flags:", error);
   }
+}
+
+async function getLiveSessionCalendarConnectedFlag(): Promise<boolean> {
+  try {
+    return (await AsyncStorage.getItem(LIVE_CONNECTED_STORAGE_KEY)) === "1";
+  } catch {
+    return false;
+  }
+}
+
+async function setLiveSessionCalendarConnectedFlag(connected: boolean): Promise<void> {
+  try {
+    if (connected) {
+      await AsyncStorage.setItem(LIVE_CONNECTED_STORAGE_KEY, "1");
+    } else {
+      await AsyncStorage.removeItem(LIVE_CONNECTED_STORAGE_KEY);
+    }
+  } catch (error) {
+    console.warn("[calendarSync] failed to persist live calendar flag:", error);
+  }
+}
+
+/** Pro workout sync or free live-call / webinar calendar opt-in. */
+export async function isLiveSessionCalendarSyncActive(): Promise<boolean> {
+  if ((await getCalendarSyncStatus()) === "connected") {
+    return true;
+  }
+  return getLiveSessionCalendarConnectedFlag();
+}
+
+export type EnsureLiveSessionCalendarResult =
+  | { ready: true }
+  | {
+      ready: false;
+      reason: "unsupported" | "permission_denied" | "no_calendar" | "failed";
+    };
+
+/**
+ * Opt in to mirroring live calls on the device calendar without Fitfo Pro.
+ * Does not set workout sync "connected" — safe for free members.
+ */
+export async function connectLiveSessionCalendarSync(options?: {
+  calendarId?: string | null;
+}): Promise<CalendarSyncConnectResult> {
+  if (!isCalendarSyncSupported()) {
+    return { connected: false, reason: "request_failed" };
+  }
+  try {
+    const { status } = await Calendar.requestCalendarPermissionsAsync();
+    if (status !== "granted") {
+      return { connected: false, reason: "permission_denied" };
+    }
+
+    const writable = await listWritableCalendars();
+    const preferredId = options?.calendarId?.trim() || null;
+    const calendarId =
+      (preferredId && writable.some((calendar) => calendar.id === preferredId)
+        ? preferredId
+        : null) ??
+      (await getStoredCalendarId()) ??
+      (await resolveDefaultCalendarId());
+
+    if (!calendarId || !writable.some((calendar) => calendar.id === calendarId)) {
+      return { connected: false, reason: "no_calendar_found" };
+    }
+
+    await AsyncStorage.setItem(CALENDAR_ID_STORAGE_KEY, calendarId);
+    await setLiveSessionCalendarConnectedFlag(true);
+    return { connected: true };
+  } catch (error) {
+    console.warn("[calendarSync] live connect failed:", error);
+    return { connected: false, reason: "request_failed" };
+  }
+}
+
+/** Writable calendar used for live sessions (workout sync or live-only opt-in). */
+export async function resolveLiveSessionCalendarId(): Promise<string | null> {
+  if (!(await isLiveSessionCalendarSyncActive())) {
+    return null;
+  }
+  const stored = await getStoredCalendarId();
+  if (stored) {
+    return stored;
+  }
+  return resolveDefaultCalendarId();
+}
+
+/**
+ * Prepare live-session calendar mirroring. Reuses Pro workout calendar when
+ * connected; otherwise uses live-only opt-in (including prior Pro calendar id
+ * after downgrade when OS permission is still granted).
+ */
+export async function ensureLiveSessionCalendarReady(options?: {
+  requestPermission?: boolean;
+}): Promise<EnsureLiveSessionCalendarResult> {
+  if (!isCalendarSyncSupported()) {
+    return { ready: false, reason: "unsupported" };
+  }
+
+  const existingId = await resolveLiveSessionCalendarId();
+  if (existingId) {
+    const writable = await listWritableCalendars();
+    if (writable.some((calendar) => calendar.id === existingId)) {
+      return { ready: true };
+    }
+  }
+
+  if ((await getCalendarAccessState()) === "granted") {
+    const storedId = await getStoredCalendarId();
+    if (storedId) {
+      const writable = await listWritableCalendars();
+      if (writable.some((calendar) => calendar.id === storedId)) {
+        await setLiveSessionCalendarConnectedFlag(true);
+        return { ready: true };
+      }
+    }
+  }
+
+  if (!options?.requestPermission) {
+    return { ready: false, reason: "permission_denied" };
+  }
+
+  const result = await connectLiveSessionCalendarSync();
+  if (result.connected) {
+    return { ready: true };
+  }
+  if (result.reason === "permission_denied") {
+    return { ready: false, reason: "permission_denied" };
+  }
+  if (result.reason === "no_calendar_found") {
+    return { ready: false, reason: "no_calendar" };
+  }
+  return { ready: false, reason: "failed" };
 }
 
 export async function getSelectedCalendarId(): Promise<string | null> {

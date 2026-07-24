@@ -38,6 +38,7 @@ import {
   liveSessionCalendarInputFromCoachingSession,
   syncLiveSessionToCalendar,
 } from "../../lib/liveSessionCalendarSync";
+import { ensureLiveSessionCalendarReady } from "../../lib/calendarSyncService";
 import { FitFoModal } from "../../lib/appInsets";
 import { PresaleLaunchCountdown } from "../coaching/PresaleLaunchCountdown";
 import { HubPlanScreen } from "./HubPlanScreen";
@@ -360,7 +361,11 @@ export function CoachHub({
       scheduledStartAt: live.scheduledStartAt,
     });
     if (!input) return;
-    void syncLiveSessionToCalendar(input);
+    void (async () => {
+      const ready = await ensureLiveSessionCalendarReady({ requestPermission: true });
+      if (!ready.ready) return;
+      await syncLiveSessionToCalendar(input);
+    })();
   }, [
     active?.live?.id,
     active?.live?.scheduledStartAt,

@@ -8,10 +8,9 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Calendar from "expo-calendar";
 
 import {
-  getCalendarSyncStatus,
-  getSelectedCalendarId,
+  ensureLiveSessionCalendarReady,
   isCalendarSyncSupported,
-  listWritableCalendars,
+  resolveLiveSessionCalendarId,
   syncScheduledWorkoutToCalendar,
   type CalendarSyncEventResult,
 } from "./calendarSyncService";
@@ -66,19 +65,13 @@ function buildWindow(start: Date): { startDate: Date; endDate: Date } {
 }
 
 async function getWritableCalendarId(): Promise<string | null> {
-  const stored = await getSelectedCalendarId();
-  if (stored) return stored;
-  const writable = await listWritableCalendars();
-  return writable[0]?.id ?? null;
+  return resolveLiveSessionCalendarId();
 }
 
 export async function syncLiveSessionToCalendar(
   session: LiveSessionCalendarInput,
 ): Promise<CalendarSyncEventResult> {
   if (!isCalendarSyncSupported()) {
-    return { result: "skipped" };
-  }
-  if ((await getCalendarSyncStatus()) !== "connected") {
     return { result: "skipped" };
   }
 
@@ -131,8 +124,12 @@ export async function syncLiveSessionToCalendar(
 /** Auto-add all upcoming scheduled calls when calendar sync is connected. */
 export async function syncUpcomingLiveSessionsToCalendar(
   sessions: LiveSessionCalendarInput[],
+  options?: { requestPermission?: boolean },
 ): Promise<void> {
-  if ((await getCalendarSyncStatus()) !== "connected") {
+  const ready = await ensureLiveSessionCalendarReady({
+    requestPermission: options?.requestPermission ?? false,
+  });
+  if (!ready.ready) {
     return;
   }
   for (const session of sessions) {

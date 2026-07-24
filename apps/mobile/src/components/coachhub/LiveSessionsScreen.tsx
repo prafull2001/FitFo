@@ -120,7 +120,7 @@ export function LiveSessionsScreen({
       .map((session) => liveSessionCalendarInputFromCoachingSession(session))
       .filter((row): row is NonNullable<typeof row> => row != null);
     if (inputs.length === 0) return;
-    void syncUpcomingLiveSessionsToCalendar(inputs);
+    void syncUpcomingLiveSessionsToCalendar(inputs, { requestPermission: true });
   }, [loading, upcoming]);
 
   useEffect(() => {
