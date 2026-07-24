@@ -1,5 +1,6 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -7,6 +8,8 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
+import { CompletedWorkoutHistoryOptionsSheet } from "../components/CompletedWorkoutHistoryOptionsSheet";
+import { DeleteHistoryWorkoutConfirmModal } from "../components/DeleteHistoryWorkoutConfirmModal";
 import { Text } from "../components/LocalizedText";
 import { ProLock } from "../components/ProLock";
 import { useEntitlements } from "../context/EntitlementsContext";
@@ -25,7 +28,10 @@ import { getTheme, type ThemeMode } from "../theme";
 import type { CompletedWorkoutRecord } from "../types";
 
 interface WorkoutHistoryTimelineScreenProps {
+  deletingCompletedWorkoutId?: string | null;
   onBack: () => void;
+  onDeleteCompletedSession?: (workout: CompletedWorkoutRecord) => Promise<void>;
+  onEditWorkout?: (workout: CompletedWorkoutRecord) => void;
   onOpenWorkout: (workout: CompletedWorkoutRecord) => void;
   themeMode?: ThemeMode;
   workouts: CompletedWorkoutRecord[];
@@ -78,7 +84,10 @@ function groupWorkoutsByMonth(workouts: CompletedWorkoutRecord[]): TimelineGroup
 }
 
 export function WorkoutHistoryTimelineScreen({
+  deletingCompletedWorkoutId = null,
   onBack,
+  onDeleteCompletedSession,
+  onEditWorkout,
   onOpenWorkout,
   themeMode = "dark",
   workouts,
@@ -88,13 +97,51 @@ export function WorkoutHistoryTimelineScreen({
   const tabBarScrollPad = useTabBarScrollPadding();
   const topInset = useScreenTopInset(8);
   const { isPro, promptUpgrade } = useEntitlements();
+  const [optionsWorkout, setOptionsWorkout] =
+    useState<CompletedWorkoutRecord | null>(null);
+  const [pendingDeleteWorkout, setPendingDeleteWorkout] =
+    useState<CompletedWorkoutRecord | null>(null);
 
   const groups = useMemo(() => groupWorkoutsByMonth(workouts), [workouts]);
   const visibleWorkouts = isPro ? workouts : workouts.slice(0, FREE_HISTORY_SESSIONS);
   const visibleIds = new Set(visibleWorkouts.map((workout) => workout.id));
   const lockedCount = isPro ? 0 : Math.max(0, workouts.length - FREE_HISTORY_SESSIONS);
 
+  const optionsWorkoutTitle = optionsWorkout
+    ? getRoutineDisplayTitle({
+        sourceUrl: optionsWorkout.source_url,
+        title: optionsWorkout.title,
+        workoutPlan: optionsWorkout.workout_plan,
+      })
+    : "";
+
+  const pendingDeleteTitle = pendingDeleteWorkout
+    ? getRoutineDisplayTitle({
+        sourceUrl: pendingDeleteWorkout.source_url,
+        title: pendingDeleteWorkout.title,
+        workoutPlan: pendingDeleteWorkout.workout_plan,
+      })
+    : "";
+
+  const showSessionActions =
+    onEditWorkout != null || onDeleteCompletedSession != null;
+
+  const handleConfirmDelete = async () => {
+    if (!pendingDeleteWorkout || !onDeleteCompletedSession) {
+      return;
+    }
+    const workout = pendingDeleteWorkout;
+    try {
+      await onDeleteCompletedSession(workout);
+      setPendingDeleteWorkout(null);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Try again.";
+      Alert.alert("Couldn't delete", msg);
+    }
+  };
+
   return (
+    <>
     <ScrollView
       contentContainerStyle={[
         styles.content,
@@ -160,35 +207,70 @@ export function WorkoutHistoryTimelineScreen({
                         <View style={styles.timelineDot} />
                         {!isLastInGroup ? <View style={styles.timelineLine} /> : null}
                       </View>
-                      <Pressable
-                        accessibilityRole="button"
-                        disabled={locked}
-                        onPress={() => onOpenWorkout(workout)}
-                        style={({ pressed }) => [
+                      <View
+                        style={[
                           styles.sessionCard,
                           locked ? styles.sessionCardLocked : null,
-                          pressed && !locked ? styles.pressed : null,
                         ]}
                       >
                         <View style={styles.sessionTopRow}>
-                          <Text numberOfLines={1} style={styles.sessionTitle}>
-                            {title}
-                          </Text>
-                          <Ionicons
-                            color={theme.colors.textMuted}
-                            name="chevron-forward"
-                            size={16}
-                          />
+                          <Pressable
+                            accessibilityRole="button"
+                            disabled={locked}
+                            onPress={() => onOpenWorkout(workout)}
+                            style={({ pressed }) => [
+                              styles.sessionTitlePressable,
+                              pressed && !locked ? styles.pressed : null,
+                            ]}
+                          >
+                            <Text numberOfLines={1} style={styles.sessionTitle}>
+                              {title}
+                            </Text>
+                          </Pressable>
+                          <View style={styles.sessionActions}>
+                            {showSessionActions && !locked ? (
+                              <Pressable
+                                accessibilityLabel={`Workout options: ${title}`}
+                                accessibilityRole="button"
+                                hitSlop={8}
+                                onPress={() => setOptionsWorkout(workout)}
+                                style={({ pressed }) => [
+                                  styles.sessionMenuButton,
+                                  pressed ? styles.pressed : null,
+                                ]}
+                              >
+                                <Ionicons
+                                  color={theme.colors.textMuted}
+                                  name="ellipsis-horizontal"
+                                  size={18}
+                                />
+                              </Pressable>
+                            ) : null}
+                            <Ionicons
+                              color={theme.colors.textMuted}
+                              name="chevron-forward"
+                              size={16}
+                            />
+                          </View>
                         </View>
-                        <Text style={styles.sessionDate}>
-                          {formatCompletedWorkoutDate(workout.completed_at)}
-                        </Text>
-                        <Text numberOfLines={1} style={styles.sessionMeta}>
-                          {[duration, `${setCount} sets`, meta.metaLeft]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </Text>
-                      </Pressable>
+                        <Pressable
+                          accessibilityRole="button"
+                          disabled={locked}
+                          onPress={() => onOpenWorkout(workout)}
+                          style={({ pressed }) => [
+                            pressed && !locked ? styles.pressed : null,
+                          ]}
+                        >
+                          <Text style={styles.sessionDate}>
+                            {formatCompletedWorkoutDate(workout.completed_at)}
+                          </Text>
+                          <Text numberOfLines={1} style={styles.sessionMeta}>
+                            {[duration, `${setCount} sets`, meta.metaLeft]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </Text>
+                        </Pressable>
+                      </View>
                     </View>
                   );
                 })}
@@ -198,6 +280,38 @@ export function WorkoutHistoryTimelineScreen({
         </ProLock>
       )}
     </ScrollView>
+
+      <CompletedWorkoutHistoryOptionsSheet
+        onClose={() => setOptionsWorkout(null)}
+        onDelete={
+          onDeleteCompletedSession && optionsWorkout
+            ? () => setPendingDeleteWorkout(optionsWorkout)
+            : undefined
+        }
+        onEdit={
+          onEditWorkout && optionsWorkout
+            ? () => onEditWorkout(optionsWorkout)
+            : undefined
+        }
+        themeMode={themeMode}
+        visible={optionsWorkout != null}
+        workoutTitle={optionsWorkoutTitle}
+      />
+
+      <DeleteHistoryWorkoutConfirmModal
+        isDeleting={
+          pendingDeleteWorkout != null &&
+          deletingCompletedWorkoutId === pendingDeleteWorkout.id
+        }
+        onCancel={() => setPendingDeleteWorkout(null)}
+        onConfirm={() => {
+          void handleConfirmDelete();
+        }}
+        themeMode={themeMode}
+        visible={pendingDeleteWorkout != null}
+        workoutTitle={pendingDeleteTitle}
+      />
+    </>
   );
 }
 
@@ -320,10 +434,24 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     sessionTitle: {
       color: theme.colors.textPrimary,
-      flex: 1,
       fontFamily: F.bold,
       fontSize: 15,
       letterSpacing: -0.2,
+    },
+    sessionTitlePressable: {
+      flex: 1,
+      minWidth: 0,
+    },
+    sessionActions: {
+      alignItems: "center",
+      flexDirection: "row",
+      flexShrink: 0,
+      gap: 2,
+    },
+    sessionMenuButton: {
+      alignItems: "center",
+      justifyContent: "center",
+      padding: 2,
     },
     sessionDate: {
       color: theme.colors.primary,

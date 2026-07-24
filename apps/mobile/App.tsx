@@ -10399,6 +10399,28 @@ export default function App() {
     [accessToken],
   );
 
+  const handleEditWorkoutFromHistory = useCallback(
+    async (record: CompletedWorkoutRecord) => {
+      setWorkoutHistoryDetail(record);
+      setWorkoutHistoryEditing(true);
+
+      if (!accessToken) {
+        return;
+      }
+
+      try {
+        const freshRecord = await getCompletedWorkout(accessToken, record.id);
+        setWorkoutHistoryDetail(freshRecord);
+        setCompletedWorkouts((current) =>
+          current.map((item) => (item.id === freshRecord.id ? freshRecord : item)),
+        );
+      } catch {
+        // The list already contains enough data to render the edit screen.
+      }
+    },
+    [accessToken],
+  );
+
   const handleWorkoutHistoryBack = useCallback(() => {
     if (workoutHistoryDetail) {
       if (workoutHistoryEditing) {
@@ -12669,7 +12691,10 @@ export default function App() {
           />
         ) : (
           <WorkoutHistoryTimelineScreen
+            deletingCompletedWorkoutId={deletingCompletedWorkoutId}
             onBack={handleWorkoutHistoryBack}
+            onDeleteCompletedSession={handleDeleteCompletedWorkoutRecord}
+            onEditWorkout={handleEditWorkoutFromHistory}
             onOpenWorkout={handleOpenWorkoutFromHistory}
             themeMode={themeMode}
             workouts={completedWorkouts}
