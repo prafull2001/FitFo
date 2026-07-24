@@ -23,6 +23,7 @@ const HOST_SOURCES = [
 const WATCH_SOURCES = [
   "FitFoWatchApp.swift",
   "WatchModels.swift",
+  "WatchSnapshotOptimistic.swift",
   "WatchConnectivityManager.swift",
   "WorkoutManager.swift",
   "WorkoutView.swift",

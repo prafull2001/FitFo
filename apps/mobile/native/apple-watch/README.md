@@ -8,6 +8,11 @@ sets and see live heart rate away from the phone.
 - Phone `ActiveSessionPreview` is the durable source of truth (AsyncStorage).
 - Watch receives compact snapshots over WatchConnectivity and sends commands
   (`set_logged`, pause/resume, finish, etc.).
+- When both apps are reachable (Bluetooth or Wi‑Fi), snapshots and commands use
+  `sendMessage` for immediate delivery; `updateApplicationContext` /
+  `transferUserInfo` keep the latest state when the link drops.
+- The watch applies optimistic local updates when you log a set so the UI
+  advances instantly, then reconciles with the phone snapshot echo.
 - When the Watch starts its `HKWorkoutSession`, ownership flips to `"watch"` and
   the phone skips writing a duplicate HealthKit workout on finish.
 - Live HR/calories stream to the phone for UI; the final HealthKit workout + HR

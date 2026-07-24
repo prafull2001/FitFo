@@ -122,6 +122,17 @@ export function useAppleWatchWorkoutSync({
       callbacksRef.current.onDiscard();
     } else {
       callbacksRef.current.onSessionChange(result.session);
+      // Push immediately so the watch advances without waiting for React to
+      // re-render and fire the session effect (Bluetooth / Wi-Fi path).
+      void AppleWatchBridge.updateSnapshot(
+        buildAppleWatchSnapshot({
+          session: result.session,
+          sessionId: currentSessionId,
+          revision: revisionRef.current,
+          ownership: result.session.appleHealthWorkoutOwner ?? "iphone",
+          restEndAtMs: result.restEndAtMs ?? result.session.restEndAtMs ?? null,
+        }),
+      );
     }
     return true;
   }, []);

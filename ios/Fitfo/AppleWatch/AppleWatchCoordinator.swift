@@ -10,8 +10,8 @@ final class AppleWatchCoordinator: NSObject {
 
   private let session = WCSession.default
   private(set) var isActivated = false
-  /// Last snapshot the phone tried to push before WCSession was ready.
-  private var pendingSnapshot: [String: Any]?
+  /// Latest workout snapshot from JS — kept until the workout clears.
+  private var latestSnapshot: [String: Any]?
 
   /// Commands received before React Native attaches its listener. WCSession
   /// marks queued userInfo transfers as delivered the moment the delegate runs,
@@ -82,28 +82,38 @@ final class AppleWatchCoordinator: NSObject {
 
   func updateSnapshot(_ snapshot: [String: Any]) throws -> Bool {
     start()
-    pendingSnapshot = snapshot
-    return try flushPendingSnapshot()
+    latestSnapshot = snapshot
+    return try pushLatestSnapshot()
   }
 
   @discardableResult
-  private func flushPendingSnapshot() throws -> Bool {
-    guard let snapshot = pendingSnapshot else { return true }
+  private func pushLatestSnapshot() throws -> Bool {
+    guard let snapshot = latestSnapshot else { return true }
     guard session.activationState == .activated,
           session.isPaired,
           session.isWatchAppInstalled
     else { return false }
-    try session.updateApplicationContext([
+
+    let envelope: [String: Any] = [
       "kind": "snapshot",
       "snapshot": snapshot,
-    ])
-    pendingSnapshot = nil
+    ]
+    // Durable latest state for when the watch app launches or reconnects.
+    try session.updateApplicationContext(envelope)
+    // Immediate delivery over Bluetooth / Wi-Fi when both apps are active.
+    if session.isReachable {
+      session.sendMessage(
+        envelope,
+        replyHandler: nil,
+        errorHandler: { _ in }
+      )
+    }
     return true
   }
 
   func clearWorkout(sessionId: String, reason: String?) throws {
     start()
-    pendingSnapshot = nil
+    latestSnapshot = nil
     guard session.activationState == .activated else { return }
     var context: [String: Any] = [
       "kind": "clear",
@@ -111,11 +121,16 @@ final class AppleWatchCoordinator: NSObject {
     ]
     if let reason { context["reason"] = reason }
     try session.updateApplicationContext(context)
+    if session.isReachable {
+      session.sendMessage(
+        context,
+        replyHandler: nil,
+        errorHandler: { _ in }
+      )
+    }
   }
 
   func acknowledge(messageId: String, revision: Int) {
-    // Best-effort only — the watch treats acks as informational, so a durable
-    // retry would just queue junk userInfo transfers it never consumes.
     guard session.isReachable else { return }
     session.sendMessage(
       [
@@ -126,6 +141,8 @@ final class AppleWatchCoordinator: NSObject {
       replyHandler: nil,
       errorHandler: { _ in }
     )
+    // Nudge the watch with the authoritative snapshot right after applying.
+    try? pushLatestSnapshot()
   }
 
   private func receive(_ message: [String: Any]) {
@@ -150,7 +167,7 @@ final class AppleWatchCoordinator: NSObject {
       "installed": session.activationState == .activated ? session.isWatchAppInstalled : false,
     ])
     if session.activationState == .activated {
-      try? flushPendingSnapshot()
+      try? pushLatestSnapshot()
     }
   }
 }
@@ -186,7 +203,7 @@ extension AppleWatchCoordinator: WCSessionDelegate {
   func sessionReachabilityDidChange(_ session: WCSession) {
     emit(["kind": "reachability", "reachable": session.isReachable])
     if session.isReachable {
-      try? flushPendingSnapshot()
+      try? pushLatestSnapshot()
     }
   }
 

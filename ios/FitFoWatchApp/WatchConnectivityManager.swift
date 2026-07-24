@@ -27,47 +27,56 @@ final class WatchConnectivityManager: NSObject, ObservableObject {
   }
 
   func send(_ type: WatchCommandType, payload: [String: Any]) {
-    guard let snapshot else { return }
+    guard var snapshot else { return }
+    let sentAtMs = Date().timeIntervalSince1970 * 1_000
+    snapshot = WatchSnapshotOptimistic.apply(
+      type: type,
+      payload: payload,
+      to: snapshot,
+      sentAtMs: sentAtMs
+    )
+    self.snapshot = snapshot
+    persistSnapshot(snapshot)
+
     let command = WatchDictionaryCodec.command(
       type: type,
       snapshot: snapshot,
       payload: payload
     )
     let message: [String: Any] = ["kind": "command", "command": command]
-
-    if session.isReachable {
-      session.sendMessage(message, replyHandler: nil) { [weak self] error in
-        self?.queueDurable(message, after: error)
-      }
-    } else {
-      session.transferUserInfo(message)
-    }
+    deliver(message, durable: true)
   }
 
   /// Live HR/calories for the phone UI. Best-effort only — never queued durably.
   func sendMetrics(_ payload: [String: Any], force: Bool = false) {
     guard let snapshot, session.isReachable else { return }
     let now = Date()
-    if !force, now.timeIntervalSince(lastMetricsSentAt) < 2 { return }
+    if !force, now.timeIntervalSince(lastMetricsSentAt) < 1 { return }
     lastMetricsSentAt = now
     var body = payload
     body["sessionId"] = snapshot.sessionId
-    session.sendMessage(
-      ["kind": "metrics", "metrics": body],
-      replyHandler: nil,
-      errorHandler: { _ in }
-    )
+    deliver(["kind": "metrics", "metrics": body], durable: false)
   }
 
-  private func queueDurable(_ message: [String: Any], after error: Error) {
-    session.transferUserInfo(message)
-    Task { @MainActor in
-      lastError = error.localizedDescription
+  private func deliver(_ message: [String: Any], durable: Bool) {
+    if session.isReachable {
+      session.sendMessage(message, replyHandler: nil) { [weak self] error in
+        guard durable else { return }
+        self?.session.transferUserInfo(message)
+        Task { @MainActor in
+          self?.lastError = error.localizedDescription
+        }
+      }
+    } else if durable {
+      session.transferUserInfo(message)
     }
   }
 
   private func accept(_ message: [String: Any]) {
     guard let kind = message["kind"] as? String else { return }
+    if kind == "acknowledgement" {
+      return
+    }
     if kind == "clear" {
       let clearedSessionId = message["sessionId"] as? String
       if clearedSessionId == nil || clearedSessionId == snapshot?.sessionId {
@@ -125,9 +134,7 @@ extension WatchConnectivityManager: WCSessionDelegate {
     Task { @MainActor in
       phoneReachable = session.isReachable
       // Catch up on any snapshot the phone pushed while the watch was offline.
-      if session.isReachable {
-        accept(session.receivedApplicationContext)
-      }
+      accept(session.receivedApplicationContext)
     }
   }
 

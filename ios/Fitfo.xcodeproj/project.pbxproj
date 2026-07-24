@@ -24,6 +24,7 @@
 		CEFD520A7DE243F6AFA13E0C /* WorkoutManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAF301FBBEE842419728C627 /* WorkoutManager.swift */; };
 		D09D5071E3434C848FE8BE94 /* WorkoutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75DAC5D8F22D4F34A9AE7ABC /* WorkoutView.swift */; };
 		846B304952284260968FA3A9 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 18CC86EFE98D4E04992B5F4E /* Assets.xcassets */; };
+		919FDEC81D3143E78EDE3688 /* WatchSnapshotOptimistic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 045CC4471A094F5798A6FB75 /* WatchSnapshotOptimistic.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -52,6 +53,7 @@
 		3C55725CF1414860B8A958F3 /* Info.plist */ = {isa = PBXFileReference; name = "Info.plist"; path = "Info.plist"; sourceTree = "<group>"; fileEncoding = 4; lastKnownFileType = text.plist.xml; explicitFileType = undefined; includeInIndex = 0; };
 		7C9EDE0CE26C4BE498A9DD8D /* FitFoWatchApp.entitlements */ = {isa = PBXFileReference; name = "FitFoWatchApp.entitlements"; path = "FitFoWatchApp.entitlements"; sourceTree = "<group>"; fileEncoding = 4; lastKnownFileType = text.plist.xml; explicitFileType = undefined; includeInIndex = 0; };
 		18CC86EFE98D4E04992B5F4E /* Assets.xcassets */ = {isa = PBXFileReference; name = "Assets.xcassets"; path = "Assets.xcassets"; sourceTree = "<group>"; fileEncoding = undefined; lastKnownFileType = folder.assetcatalog; explicitFileType = undefined; includeInIndex = 0; };
+		045CC4471A094F5798A6FB75 /* WatchSnapshotOptimistic.swift */ = {isa = PBXFileReference; name = "WatchSnapshotOptimistic.swift"; path = "WatchSnapshotOptimistic.swift"; sourceTree = "<group>"; fileEncoding = 4; lastKnownFileType = sourcecode.swift; explicitFileType = undefined; includeInIndex = 0; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -185,6 +187,7 @@
 				3C55725CF1414860B8A958F3 /* Info.plist */,
 				7C9EDE0CE26C4BE498A9DD8D /* FitFoWatchApp.entitlements */,
 				18CC86EFE98D4E04992B5F4E /* Assets.xcassets */,
+				045CC4471A094F5798A6FB75 /* WatchSnapshotOptimistic.swift */,
 			);
 			name = FitFoWatchApp;
 			sourceTree = "<group>";
@@ -515,6 +518,7 @@
 				4FDBC70786284E6FB15D7E9A /* WatchConnectivityManager.swift in Sources */,
 				CEFD520A7DE243F6AFA13E0C /* WorkoutManager.swift in Sources */,
 				D09D5071E3434C848FE8BE94 /* WorkoutView.swift in Sources */,
+				919FDEC81D3143E78EDE3688 /* WatchSnapshotOptimistic.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
