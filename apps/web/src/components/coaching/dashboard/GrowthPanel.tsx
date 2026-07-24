@@ -1094,6 +1094,11 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh, initialTab = "lea
                   {sms ? (
                     <a
                       href={sms}
+                      onClick={() => {
+                        if (canSaveTexted && !manuallyTexted && !savingTexted) {
+                          void handleTextedChange(lead, true, manuallyTexted);
+                        }
+                      }}
                       className="inline-flex h-7 items-center gap-1.5 rounded-lg px-3 text-[12px] font-bold"
                       style={{ background: DASHBOARD.accentMutedBg, color: DASHBOARD.accentSoft }}
                     >
