@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -78,8 +80,13 @@ import {
 } from "./src/lib/bodyMeasurementPrompt";
 import { applyDefaultFont, SATOSHI_FONT_ASSETS } from "./src/lib/fonts";
 import { useHardwareBackHandler } from "./src/hooks/useHardwareBackHandler";
+
+const LogCardioModal = lazy(() =>
+  import("./src/components/LogCardioModal").then((mod) => ({
+    default: mod.LogCardioModal,
+  })),
+);
 import { AddWorkoutModal } from "./src/components/AddWorkoutModal";
-import { LogCardioModal } from "./src/components/LogCardioModal";
 import { CustomProgramBuilderModal } from "./src/components/CustomProgramBuilderModal";
 import {
   CancellationFeedbackModal,
@@ -12694,14 +12701,16 @@ export default function App() {
         visible={hasAppAccess && isAddWorkoutVisible}
       />
 
-      {accessToken ? (
-        <LogCardioModal
-          accessToken={accessToken}
-          themeMode={themeMode}
-          bodyWeightLbs={resolveAthleteWeightLbs(currentUser, bodyWeightEntries).weightLbs}
-          visible={hasAppAccess && isLogCardioVisible}
-          onClose={() => setIsLogCardioVisible(false)}
-        />
+      {accessToken && isLogCardioVisible ? (
+        <Suspense fallback={null}>
+          <LogCardioModal
+            accessToken={accessToken}
+            themeMode={themeMode}
+            bodyWeightLbs={resolveAthleteWeightLbs(currentUser, bodyWeightEntries).weightLbs}
+            visible={hasAppAccess && isLogCardioVisible}
+            onClose={() => setIsLogCardioVisible(false)}
+          />
+        </Suspense>
       ) : null}
 
       <ScheduleWorkoutModal

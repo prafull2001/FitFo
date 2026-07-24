@@ -25,6 +25,7 @@
 		6854ED7DD79849F2A1A38B95 /* AppleWatchModule.m in Sources */ = {isa = PBXBuildFile; fileRef = 6303E1F3ACCC410186C9C157 /* AppleWatchModule.m */; };
 		7172538025AF4E49BF74D119 /* FitFoWatchApp.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = A43FB34021B94AB39279DA18 /* FitFoWatchApp.app */; };
 		7D295886D87A45DBB5FDB680 /* WorkoutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25947687338541A58F337869 /* WorkoutView.swift */; };
+		7D4E0E6F0A8149D39148DD86 /* WatchSnapshotOptimistic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 653E17C186F9415899E61C2F /* WatchSnapshotOptimistic.swift */; };
 		8868419BC79F4077B2438376 /* WatchModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00AF4C7F78A4470096F048D0 /* WatchModels.swift */; };
 		AB2DF02C2C994454BB410064 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A6216F3A5FCA4B8E944F67AF /* PrivacyInfo.xcprivacy */; };
 		B1CCFE547BC844A595C96830 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 0B24B300175E475EAE6A1034 /* Assets.xcassets */; };
@@ -37,7 +38,6 @@
 		F11748422D0307B40044C1D9 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11748412D0307B40044C1D9 /* AppDelegate.swift */; };
 		F300B8C0B395CEDEC96684D7 /* ExpoModulesProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E0F95B230F735DDB01BCFF3 /* ExpoModulesProvider.swift */; };
 		FA4C3DA5035F45319871E702 /* Satoshi-Black.ttf in Resources */ = {isa = PBXBuildFile; fileRef = D2C7CA7F7AE04428963A43B9 /* Satoshi-Black.ttf */; };
-		7D4E0E6F0A8149D39148DD86 /* WatchSnapshotOptimistic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 653E17C186F9415899E61C2F /* WatchSnapshotOptimistic.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -99,6 +99,7 @@
 		528C4C2BDF5F69B4C9242B3D /* Pods-FitFo.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-FitFo.release.xcconfig"; path = "Target Support Files/Pods-FitFo/Pods-FitFo.release.xcconfig"; sourceTree = "<group>"; };
 		58150A84CFAC4C34B922EE45 /* FitFoWatchApp.entitlements */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = text.plist.xml; name = FitFoWatchApp.entitlements; path = FitFoWatchApp.entitlements; sourceTree = "<group>"; };
 		6303E1F3ACCC410186C9C157 /* AppleWatchModule.m */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.c.objc; name = AppleWatchModule.m; path = AppleWatchModule.m; sourceTree = "<group>"; };
+		653E17C186F9415899E61C2F /* WatchSnapshotOptimistic.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; name = WatchSnapshotOptimistic.swift; path = WatchSnapshotOptimistic.swift; sourceTree = "<group>"; };
 		663DAC68FDE24FB28ACD7515 /* Satoshi-Bold.ttf */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = undefined; includeInIndex = 0; lastKnownFileType = unknown; name = "Satoshi-Bold.ttf"; path = "../assets/fonts/Satoshi-Bold.ttf"; sourceTree = "<group>"; };
 		70BF80D9213545E2BD109A1E /* ClashDisplay-Medium.ttf */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = undefined; includeInIndex = 0; lastKnownFileType = unknown; name = "ClashDisplay-Medium.ttf"; path = "../assets/fonts/ClashDisplay-Medium.ttf"; sourceTree = "<group>"; };
 		82EEC93783484556B1C501AA /* ShareViewController.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
@@ -121,7 +122,6 @@
 		F11748412D0307B40044C1D9 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppDelegate.swift; path = FitFo/AppDelegate.swift; sourceTree = "<group>"; };
 		F11748442D0722820044C1D9 /* FitFo-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = "FitFo-Bridging-Header.h"; path = "FitFo/FitFo-Bridging-Header.h"; sourceTree = "<group>"; };
 		FC0C7A45AB824D42A7231420 /* Satoshi-Regular.ttf */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = undefined; includeInIndex = 0; lastKnownFileType = unknown; name = "Satoshi-Regular.ttf"; path = "../assets/fonts/Satoshi-Regular.ttf"; sourceTree = "<group>"; };
-		653E17C186F9415899E61C2F /* WatchSnapshotOptimistic.swift */ = {isa = PBXFileReference; name = "WatchSnapshotOptimistic.swift"; path = "WatchSnapshotOptimistic.swift"; sourceTree = "<group>"; fileEncoding = 4; lastKnownFileType = sourcecode.swift; explicitFileType = undefined; includeInIndex = 0; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -591,6 +591,7 @@
 				"${PODS_CONFIGURATION_BUILD_DIR}/EXConstants/EXConstants.bundle",
 				"${PODS_CONFIGURATION_BUILD_DIR}/EXConstants/ExpoConstants_privacy.bundle",
 				"${PODS_CONFIGURATION_BUILD_DIR}/EXNotifications/ExpoNotifications_privacy.bundle",
+				"${PODS_CONFIGURATION_BUILD_DIR}/EXTaskManager/ExpoTaskManager_privacy.bundle",
 				"${PODS_CONFIGURATION_BUILD_DIR}/ExpoDevice/ExpoDevice_privacy.bundle",
 				"${PODS_CONFIGURATION_BUILD_DIR}/ExpoFileSystem/ExpoFileSystem_privacy.bundle",
 				"${PODS_CONFIGURATION_BUILD_DIR}/ExpoLocalization/ExpoLocalization_privacy.bundle",
@@ -618,6 +619,7 @@
 				"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/EXConstants.bundle",
 				"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/ExpoConstants_privacy.bundle",
 				"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/ExpoNotifications_privacy.bundle",
+				"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/ExpoTaskManager_privacy.bundle",
 				"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/ExpoDevice_privacy.bundle",
 				"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/ExpoFileSystem_privacy.bundle",
 				"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/ExpoLocalization_privacy.bundle",
@@ -770,38 +772,38 @@
 		204ADF9BACEA464B9C4C2A3A /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
-				CODE_SIGN_ENTITLEMENTS = "FitFoWatchApp/FitFoWatchApp.entitlements";
+				CODE_SIGN_ENTITLEMENTS = FitFoWatchApp/FitFoWatchApp.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = "102";
+				CURRENT_PROJECT_VERSION = 102;
 				DEVELOPMENT_TEAM = T4SX5ADN58;
 				ENABLE_PREVIEWS = YES;
-				FITFO_COMPANION_BUNDLE_IDENTIFIER = "com.fitfo.mobile";
+				FITFO_COMPANION_BUNDLE_IDENTIFIER = com.fitfo.mobile;
 				GCC_PREPROCESSOR_DEFINITIONS = (
 					"DEBUG=1",
 					"$(inherited)",
 				);
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = "FitFo";
+				INFOPLIST_KEY_CFBundleDisplayName = FitFo;
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "FitFo reads heart rate and active energy during workouts on Apple Watch.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "FitFo saves workouts and active energy recorded by Apple Watch to Apple Health.";
 				INFOPLIST_KEY_WKApplication = YES;
-				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "com.fitfo.mobile";
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.fitfo.mobile;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = "3.0.13";
+				MARKETING_VERSION = 3.0.13;
 				OTHER_SWIFT_FLAGS = "$(inherited) -D EXPO_CONFIGURATION_DEBUG";
-				PRODUCT_BUNDLE_IDENTIFIER = "com.fitfo.mobile.watchkitapp";
-				PRODUCT_NAME = "FitFoWatchApp";
+				PRODUCT_BUNDLE_IDENTIFIER = com.fitfo.mobile.watchkitapp;
+				PRODUCT_NAME = FitFoWatchApp;
 				SDKROOT = watchos;
 				SKIP_INSTALL = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "4";
+				TARGETED_DEVICE_FAMILY = 4;
 				WATCHOS_DEPLOYMENT_TARGET = 10.0;
 			};
 			name = Debug;
@@ -809,34 +811,34 @@
 		26E96FEE6487400790999661 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
-				CODE_SIGN_ENTITLEMENTS = "FitFoWatchApp/FitFoWatchApp.entitlements";
+				CODE_SIGN_ENTITLEMENTS = FitFoWatchApp/FitFoWatchApp.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = "102";
+				CURRENT_PROJECT_VERSION = 102;
 				DEVELOPMENT_TEAM = T4SX5ADN58;
 				ENABLE_PREVIEWS = YES;
-				FITFO_COMPANION_BUNDLE_IDENTIFIER = "com.fitfo.mobile";
+				FITFO_COMPANION_BUNDLE_IDENTIFIER = com.fitfo.mobile;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = "FitFo";
+				INFOPLIST_KEY_CFBundleDisplayName = FitFo;
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "FitFo reads heart rate and active energy during workouts on Apple Watch.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "FitFo saves workouts and active energy recorded by Apple Watch to Apple Health.";
 				INFOPLIST_KEY_WKApplication = YES;
-				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "com.fitfo.mobile";
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.fitfo.mobile;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = "3.0.13";
+				MARKETING_VERSION = 3.0.13;
 				OTHER_SWIFT_FLAGS = "$(inherited) -D EXPO_CONFIGURATION_RELEASE";
-				PRODUCT_BUNDLE_IDENTIFIER = "com.fitfo.mobile.watchkitapp";
-				PRODUCT_NAME = "FitFoWatchApp";
+				PRODUCT_BUNDLE_IDENTIFIER = com.fitfo.mobile.watchkitapp;
+				PRODUCT_NAME = FitFoWatchApp;
 				SDKROOT = watchos;
 				SKIP_INSTALL = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "4";
+				TARGETED_DEVICE_FAMILY = 4;
 				WATCHOS_DEPLOYMENT_TARGET = 10.0;
 			};
 			name = Release;
