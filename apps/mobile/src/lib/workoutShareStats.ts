@@ -5,6 +5,7 @@ import {
   formatExerciseDurationSeconds,
   isTimedWorkoutSet,
 } from "./fitfo";
+import { cardioShareDistanceLabel } from "./cardio/cardioCompletedWorkout";
 import type {
   ActiveExercisePreview,
   CompletedWorkoutRecord,
@@ -340,12 +341,15 @@ export function buildWorkoutShareStats(
   const topLift = getSessionTopLift(workout.exercises);
   const highlightSets = getSessionHighlightSets(workout.exercises, snapshots);
   const prCount = sessionPersonalRecordCount(workout.exercises, snapshots);
+  const cardioDistance = cardioShareDistanceLabel(workout);
 
   return {
     title: workout.title?.trim() || "Workout complete",
     durationLabel: formatCompactDuration(durationSec),
     volumeLabel:
-      volume > 0 ? `${volume.toLocaleString(undefined, { maximumFractionDigits: 1 })} lbs` : null,
+      volume > 0
+        ? `${volume.toLocaleString(undefined, { maximumFractionDigits: 1 })} lbs`
+        : cardioDistance,
     setsLabel: `${setCount} ${setCount === 1 ? "set" : "sets"}`,
     topLift,
     highlightSets,

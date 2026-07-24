@@ -3,7 +3,8 @@
  *
  * Hosts the shared CardioSessionScreen engine: live GPS distance/pace/route
  * for outdoor sessions, stroke rate for rowing, live calorie estimates, and
- * an editable summary — then persists the full detail set to /cardio-logs.
+ * an editable summary — then persists via onComplete (cardio log + strength-style
+ * celebration in App.tsx).
  */
 
 import { useCallback, useState } from "react";
@@ -14,27 +15,22 @@ import {
   CardioSessionScreen,
   type CardioSessionResult,
 } from "./cardio/CardioSessionScreen";
-import { createCardioLog, type CardioLogRecord } from "../lib/api";
-import { syncCardioWorkoutToAppleHealth } from "../lib/appleHealthService";
-import { normalizeModalityKey } from "../lib/cardio/cardioMetrics";
 import type { ThemeMode } from "../theme";
 
 interface LogCardioModalProps {
   visible: boolean;
-  accessToken: string;
   themeMode?: ThemeMode;
   bodyWeightLbs?: number | null;
   onClose: () => void;
-  onSaved?: (log: CardioLogRecord) => void;
+  onComplete: (result: CardioSessionResult) => Promise<void>;
 }
 
 export function LogCardioModal({
   visible,
-  accessToken,
   themeMode = "dark",
   bodyWeightLbs = null,
   onClose,
-  onSaved,
+  onComplete,
 }: LogCardioModalProps) {
   const [isSaving, setIsSaving] = useState(false);
 
@@ -42,39 +38,7 @@ export function LogCardioModal({
     async (result: CardioSessionResult) => {
       setIsSaving(true);
       try {
-        const log = await createCardioLog(accessToken, {
-          modality: result.modality,
-          durationMin: result.durationMin,
-          distance: result.distance,
-          distanceUnit: result.distanceUnit,
-          intensity: result.intensity,
-          calories: result.calories,
-          avgHr: result.avgHr,
-          notes: result.notes,
-          bodyWeightLbs: bodyWeightLbs ?? undefined,
-          metrics: result.metrics,
-          route: result.route,
-          source: result.source,
-        });
-        // Sessions tracked live in Fitfo count toward Apple Watch rings /
-        // Fitness. Quick logs skip this — they're usually already recorded by
-        // the athlete's watch or WHOOP, and writing again would double-count.
-        if (result.source === "gps" || result.source === "timer") {
-          const distanceMeters =
-            result.distance != null && result.distanceUnit != null
-              ? result.distance * (result.distanceUnit === "mi" ? 1609.344 : 1000)
-              : null;
-          void syncCardioWorkoutToAppleHealth({
-            modality: normalizeModalityKey(result.modality),
-            startedAtMs: result.startedAtMs,
-            endedAtMs: result.endedAtMs,
-            activeCaloriesKcal: result.calories ?? null,
-            distanceMeters,
-            indoor: result.source !== "gps",
-          });
-        }
-        onSaved?.(log);
-        onClose();
+        await onComplete(result);
       } catch (e: unknown) {
         Alert.alert(
           "Couldn't save cardio",
@@ -84,7 +48,7 @@ export function LogCardioModal({
         setIsSaving(false);
       }
     },
-    [accessToken, bodyWeightLbs, onClose, onSaved],
+    [onComplete],
   );
 
   return (
