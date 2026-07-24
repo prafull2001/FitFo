@@ -28,6 +28,7 @@ import {
   StyleSheet,
   View,
 } from "react-native";
+import * as Location from "expo-location";
 import { Ionicons } from "@expo/vector-icons";
 import { useKeepAwake } from "expo-keep-awake";
 import Svg, { Circle, Polyline } from "react-native-svg";
@@ -234,6 +235,56 @@ export function CardioSessionScreen({
     setPhase("live");
   }, []);
 
+  const activateGpsAndBeginLive = useCallback(async (): Promise<boolean> => {
+    const result = await cardioLocationTracker.start({
+      splitUnit: unit,
+      maxSpeedMps: modalityKey === "bike" ? BIKE_MAX_SPEED_MPS : FOOT_MAX_SPEED_MPS,
+    });
+    if (!result.granted) {
+      return false;
+    }
+    gpsActiveRef.current = true;
+    trackerRef.current = cardioLocationTracker.getSnapshot();
+    setTracker(trackerRef.current);
+    beginLive();
+    return true;
+  }, [beginLive, modalityKey, unit]);
+
+  const promptLocationAccess = useCallback(() => {
+    Alert.alert(
+      "Location is off",
+      "Fitfo needs location to track distance and your route. You'll land on Fitfo in Settings — tap Location, then While Using the App.",
+      [
+        {
+          text: "Allow location",
+          onPress: () => {
+            void (async () => {
+              const current = await Location.getForegroundPermissionsAsync();
+              if (current.status !== "granted" && current.canAskAgain) {
+                const requested = await Location.requestForegroundPermissionsAsync();
+                if (requested.granted && (await activateGpsAndBeginLive())) {
+                  return;
+                }
+              }
+              if (await activateGpsAndBeginLive()) {
+                return;
+              }
+              await openAppPermissionSettings();
+            })();
+          },
+        },
+        {
+          text: "Track time only",
+          onPress: () => {
+            setGpsDeclined(true);
+            beginLive();
+          },
+        },
+        { text: "Cancel", style: "cancel" },
+      ],
+    );
+  }, [activateGpsAndBeginLive, beginLive]);
+
   const startSession = useCallback(async () => {
     if (!modalityText.trim()) {
       Alert.alert("Pick an activity", "Choose what kind of cardio you're doing.");
@@ -243,36 +294,11 @@ export function CardioSessionScreen({
       beginLive();
       return;
     }
-    const result = await cardioLocationTracker.start({
-      splitUnit: unit,
-      maxSpeedMps: modalityKey === "bike" ? BIKE_MAX_SPEED_MPS : FOOT_MAX_SPEED_MPS,
-    });
-    if (!result.granted) {
-      Alert.alert(
-        "Location is off",
-        "To track distance and your route, open Fitfo in Settings, tap Location, and choose While Using the App. You can still record time and calories without GPS.",
-        [
-          {
-            text: "Open Fitfo settings",
-            onPress: () => void openAppPermissionSettings(),
-          },
-          {
-            text: "Track time only",
-            onPress: () => {
-              setGpsDeclined(true);
-              beginLive();
-            },
-          },
-          { text: "Cancel", style: "cancel" },
-        ],
-      );
+    if (await activateGpsAndBeginLive()) {
       return;
     }
-    gpsActiveRef.current = true;
-    trackerRef.current = cardioLocationTracker.getSnapshot();
-    setTracker(trackerRef.current);
-    beginLive();
-  }, [beginLive, modalityKey, modalityText, unit, wantsGps]);
+    promptLocationAccess();
+  }, [activateGpsAndBeginLive, beginLive, modalityText, promptLocationAccess, wantsGps]);
 
   const pauseResume = useCallback(() => {
     if (running) {

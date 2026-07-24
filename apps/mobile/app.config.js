@@ -57,6 +57,10 @@ export default {
           "Fitfo needs calendar access on your device to add scheduled workouts to your calendar.",
         NSRemindersUsageDescription:
           "Fitfo needs calendar access on your device to add scheduled workouts to your calendar.",
+        NSLocationWhenInUseUsageDescription:
+          "Fitfo uses your location to track distance, pace, and route during outdoor runs, walks, and rides.",
+        NSLocationAlwaysAndWhenInUseUsageDescription:
+          "Fitfo uses your location to track distance, pace, and route during outdoor runs, walks, and rides.",
         LSApplicationQueriesSchemes: [
           "instagram",
           "instagram-stories",
@@ -65,6 +69,7 @@ export default {
           "App-Prefs",
           "prefs",
           "calshow",
+          "app-settings",
         ],
         // Keep live audio + Picture-in-Picture going when the app backgrounds.
         // "location" keeps GPS cardio tracking alive when the screen locks.

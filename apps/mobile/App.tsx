@@ -1316,6 +1316,9 @@ export default function App() {
   const [selectedCompletedWorkout, setSelectedCompletedWorkout] =
     useState<CompletedWorkoutRecord | null>(null);
   const [isEditingCompletedWorkout, setIsEditingCompletedWorkout] = useState(false);
+  const [workoutHistoryDetail, setWorkoutHistoryDetail] =
+    useState<CompletedWorkoutRecord | null>(null);
+  const [workoutHistoryEditing, setWorkoutHistoryEditing] = useState(false);
   const [workoutCelebration, setWorkoutCelebration] = useState<{
     workout: CompletedWorkoutRecord;
     durationSec: number;
@@ -4418,6 +4421,10 @@ export default function App() {
         setSelectedCompletedWorkout((curr) =>
           curr?.id === record.id ? null : curr,
         );
+        setWorkoutHistoryDetail((curr) =>
+          curr?.id === record.id ? null : curr,
+        );
+        setWorkoutHistoryEditing(false);
         setCompletedWorkoutsError(null);
         await loadLatestLiftSnapshots(accessToken);
       } finally {
@@ -4441,6 +4448,9 @@ export default function App() {
           ),
         );
         setSelectedCompletedWorkout((curr) =>
+          curr?.id === recordId ? updated : curr,
+        );
+        setWorkoutHistoryDetail((curr) =>
           curr?.id === recordId ? updated : curr,
         );
         setCompletedWorkoutsError(null);
@@ -10368,12 +10378,47 @@ export default function App() {
   );
 
   const handleOpenWorkoutFromHistory = useCallback(
-    (record: CompletedWorkoutRecord) => {
-      setHubSubpage(null);
-      void handleOpenCompletedWorkout(record);
+    async (record: CompletedWorkoutRecord) => {
+      setWorkoutHistoryEditing(false);
+      setWorkoutHistoryDetail(record);
+
+      if (!accessToken) {
+        return;
+      }
+
+      try {
+        const freshRecord = await getCompletedWorkout(accessToken, record.id);
+        setWorkoutHistoryDetail(freshRecord);
+        setCompletedWorkouts((current) =>
+          current.map((item) => (item.id === freshRecord.id ? freshRecord : item)),
+        );
+      } catch {
+        // The list already contains enough data to render the summary screen.
+      }
     },
-    [handleOpenCompletedWorkout],
+    [accessToken],
   );
+
+  const handleWorkoutHistoryBack = useCallback(() => {
+    if (workoutHistoryDetail) {
+      if (workoutHistoryEditing) {
+        setWorkoutHistoryEditing(false);
+        return;
+      }
+      setWorkoutHistoryDetail(null);
+      return;
+    }
+    setWorkoutHistoryDetail(null);
+    setWorkoutHistoryEditing(false);
+    setHubSubpage("progress");
+  }, [workoutHistoryDetail, workoutHistoryEditing]);
+
+  useEffect(() => {
+    if (hubSubpage !== "workout-history") {
+      setWorkoutHistoryDetail(null);
+      setWorkoutHistoryEditing(false);
+    }
+  }, [hubSubpage]);
 
   const handleOpenSuggestFeaturesFromCoach = useCallback(() => {
     openFeatureSuggestion((event) => posthog.capture(event));
@@ -11255,6 +11300,8 @@ export default function App() {
     setIsCustomProgramBuilderVisible(false);
     setIsSavedLibraryVisible(false);
     setHubSubpage(null);
+    setWorkoutHistoryDetail(null);
+    setWorkoutHistoryEditing(false);
     setIsCoachingConnectionVisible(false);
     setIsCoachHubVisible(false);
     setSelectedCreator(null);
@@ -11367,6 +11414,14 @@ export default function App() {
       return true;
     }
     if (hubSubpage === "workout-history") {
+      if (workoutHistoryDetail) {
+        if (workoutHistoryEditing) {
+          setWorkoutHistoryEditing(false);
+          return true;
+        }
+        setWorkoutHistoryDetail(null);
+        return true;
+      }
       setHubSubpage("progress");
       return true;
     }
@@ -11578,6 +11633,8 @@ export default function App() {
     viewingWorkoutLogsSessionId,
     voiceWorkoutCreatedWarnings,
     workoutCelebration,
+    workoutHistoryDetail,
+    workoutHistoryEditing,
     workoutPreviewRoutine,
   ]);
 
@@ -12572,16 +12629,52 @@ export default function App() {
       </HubFullScreenPage>
 
       <HubFullScreenPage
-        onSwipeBack={() => setHubSubpage("progress")}
+        onSwipeBack={handleWorkoutHistoryBack}
         themeMode={themeMode}
         visible={hubQuickAccessBaseVisible && hubSubpage === "workout-history"}
       >
-        <WorkoutHistoryTimelineScreen
-          onBack={() => setHubSubpage("progress")}
-          onOpenWorkout={handleOpenWorkoutFromHistory}
-          themeMode={themeMode}
-          workouts={completedWorkouts}
-        />
+        {workoutHistoryDetail && workoutHistoryEditing ? (
+          <CompletedWorkoutEditScreen
+            isSaving={updatingCompletedWorkoutId === workoutHistoryDetail.id}
+            onBack={() => setWorkoutHistoryEditing(false)}
+            onSave={async (patch) => {
+              await handleUpdateCompletedWorkoutRecord(workoutHistoryDetail.id, patch);
+              setWorkoutHistoryEditing(false);
+            }}
+            themeMode={themeMode}
+            workout={workoutHistoryDetail}
+          />
+        ) : workoutHistoryDetail ? (
+          <WorkoutSummaryScreen
+            workout={workoutHistoryDetail}
+            priorWorkouts={completedWorkouts.filter(
+              (record) => record.id !== workoutHistoryDetail.id,
+            )}
+            liftSnapshots={latestLiftSnapshots}
+            profile={currentUser}
+            onBack={() => setWorkoutHistoryDetail(null)}
+            onEditWorkout={() => setWorkoutHistoryEditing(true)}
+            onScheduleAgain={() =>
+              handleRequestScheduleAgainForCompleted(workoutHistoryDetail)
+            }
+            onDeleteWorkout={() =>
+              handleDeleteCompletedWorkoutRecord(workoutHistoryDetail)
+            }
+            onUpdateWorkout={(patch) =>
+              handleUpdateCompletedWorkoutRecord(workoutHistoryDetail.id, patch)
+            }
+            isDeleting={deletingCompletedWorkoutId === workoutHistoryDetail.id}
+            isUpdating={updatingCompletedWorkoutId === workoutHistoryDetail.id}
+            themeMode={themeMode}
+          />
+        ) : (
+          <WorkoutHistoryTimelineScreen
+            onBack={handleWorkoutHistoryBack}
+            onOpenWorkout={handleOpenWorkoutFromHistory}
+            themeMode={themeMode}
+            workouts={completedWorkouts}
+          />
+        )}
       </HubFullScreenPage>
 
       {currentUser ? (

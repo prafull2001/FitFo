@@ -17,6 +17,7 @@ import * as Calendar from "expo-calendar";
 import { Linking, Platform } from "react-native";
 
 import { normalizeScheduleTimeMinutes } from "./scheduleTime";
+import { openAppPermissionSettings } from "./openAppPermissionSettings";
 import type { ScheduledWorkoutRecord } from "../types";
 
 export type CalendarSyncStatus = "unavailable" | "not_connected" | "connected";
@@ -418,11 +419,7 @@ async function tryOpenSystemUrl(url: string): Promise<boolean> {
 }
 
 export async function openCalendarPermissionSettings(): Promise<void> {
-  try {
-    await Linking.openSettings();
-  } catch (error) {
-    console.warn("[calendarSync] failed to open app permission settings:", error);
-  }
+  await openAppPermissionSettings();
 }
 
 export async function openCalendarAccountSettings(): Promise<void> {

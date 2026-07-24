@@ -1,36 +1,38 @@
 import { Linking, Platform } from "react-native";
 import * as Application from "expo-application";
 
-async function tryOpenUrl(url: string): Promise<boolean> {
-  try {
-    const can = await Linking.canOpenURL(url);
-    if (!can) return false;
-    await Linking.openURL(url);
-    return true;
-  } catch {
-    return false;
-  }
-}
+const IOS_APP_SETTINGS_URL = "app-settings:";
 
 /**
  * Opens the OS screen where the user can flip Fitfo permissions (Location,
- * Camera, etc.). iOS lands on the Fitfo section in Settings; Android opens
- * App info for this package.
+ * Camera, etc.).
+ *
+ * On iOS, must use `app-settings:` / Linking.openSettings() without a prior
+ * canOpenURL check — canOpenURL returns false unless `app-settings` is in
+ * LSApplicationQueriesSchemes, which previously caused a fallback that only
+ * opened the Settings home screen.
  */
 export async function openAppPermissionSettings(): Promise<void> {
   try {
     if (Platform.OS === "android") {
       const appId = Application.applicationId;
-      if (appId && (await tryOpenUrl(`package:${appId}`))) {
-        return;
+      if (appId) {
+        try {
+          await Linking.openURL(`package:${appId}`);
+          return;
+        } catch {
+          // Fall through to openSettings.
+        }
       }
       await Linking.openSettings();
       return;
     }
 
-    // iOS: app-settings: opens this app's Settings page (Location is on that screen).
-    if (await tryOpenUrl("app-settings:")) {
+    try {
+      await Linking.openURL(IOS_APP_SETTINGS_URL);
       return;
+    } catch {
+      // Fall through.
     }
     await Linking.openSettings();
   } catch (error) {
