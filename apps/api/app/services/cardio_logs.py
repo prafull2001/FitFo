@@ -24,6 +24,8 @@ _MODALITIES = frozenset(
 )
 _INTENSITIES = frozenset({"easy", "moderate", "hard"})
 _DISTANCE_UNITS = frozenset({"mi", "km"})
+_SOURCES = frozenset({"manual", "timer", "gps", "healthkit", "whoop"})
+_MAX_ROUTE_POINTS = 2500
 
 # Rough MET values for calorie estimate when the user doesn't enter kcal.
 _MET: Dict[str, Dict[str, float]] = {
@@ -79,6 +81,45 @@ def estimate_calories(
     return max(1, min(5000, int(round(kcal))))
 
 
+def sanitize_route(raw: Any, *, max_points: int = _MAX_ROUTE_POINTS) -> Optional[List[List[float]]]:
+    """Keep only well-formed [lat, lng] pairs; drop the trace if empty."""
+    if not isinstance(raw, (list, tuple)):
+        return None
+    out: List[List[float]] = []
+    for item in raw:
+        if len(out) >= max_points:
+            break
+        if not isinstance(item, (list, tuple)) or len(item) < 2:
+            continue
+        try:
+            lat = float(item[0])
+            lng = float(item[1])
+        except (TypeError, ValueError):
+            continue
+        if not (-90.0 <= lat <= 90.0 and -180.0 <= lng <= 180.0):
+            continue
+        out.append([round(lat, 5), round(lng, 5)])
+    return out or None
+
+
+def sanitize_metrics(raw: Any) -> Optional[Dict[str, Any]]:
+    """Best-effort scrub of the tracker's metrics blob (bounded, jsonable)."""
+    if not isinstance(raw, dict):
+        return None
+    out: Dict[str, Any] = {}
+    for key, value in raw.items():
+        if len(out) >= 24:
+            break
+        clean_key = str(key)[:40]
+        if isinstance(value, (int, float, bool)) or value is None:
+            out[clean_key] = value
+        elif isinstance(value, str):
+            out[clean_key] = value[:120]
+        elif isinstance(value, list):
+            out[clean_key] = value[:120]
+    return out or None
+
+
 def _parse_date(raw: Optional[str]) -> str:
     if not raw:
         return date.today().isoformat()
@@ -116,6 +157,9 @@ def create_log(
     avg_hr: Optional[int] = None,
     notes: Optional[str] = None,
     body_weight_lbs: Optional[float] = None,
+    metrics: Optional[Dict[str, Any]] = None,
+    route: Optional[List[List[float]]] = None,
+    source: Optional[str] = None,
 ) -> Dict[str, Any]:
     mod = normalize_modality(modality)
     mins = int(duration_min)
@@ -143,6 +187,10 @@ def create_log(
     else:
         kcal = max(0, min(5000, int(kcal)))
 
+    clean_source = (source or "").strip().lower()
+    if clean_source not in _SOURCES:
+        clean_source = "manual"
+
     row = {
         "user_id": user_id,
         "logged_on": _parse_date(logged_on),
@@ -154,10 +202,26 @@ def create_log(
         "calories": kcal,
         "avg_hr": avg_hr,
         "notes": (notes or "").strip()[:1000] or None,
-        "source": "manual",
+        "source": clean_source,
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
-    created = get_supabase().table("user_cardio_logs").insert(row).execute().data or []
+    clean_metrics = sanitize_metrics(metrics)
+    clean_route = sanitize_route(route)
+    if clean_metrics is not None:
+        row["metrics"] = clean_metrics
+    if clean_route is not None:
+        row["route"] = clean_route
+
+    try:
+        created = get_supabase().table("user_cardio_logs").insert(row).execute().data or []
+    except Exception:
+        if "metrics" not in row and "route" not in row:
+            raise
+        # metrics/route columns may not be migrated yet (201) — save the rest.
+        fallback = {k: v for k, v in row.items() if k not in ("metrics", "route")}
+        created = (
+            get_supabase().table("user_cardio_logs").insert(fallback).execute().data or []
+        )
     if not created:
         raise RuntimeError("cardio_log_create_failed")
     return created[0]

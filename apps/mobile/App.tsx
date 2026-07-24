@@ -12698,6 +12698,7 @@ export default function App() {
         <LogCardioModal
           accessToken={accessToken}
           themeMode={themeMode}
+          bodyWeightLbs={resolveAthleteWeightLbs(currentUser, bodyWeightEntries).weightLbs}
           visible={hasAppAccess && isLogCardioVisible}
           onClose={() => setIsLogCardioVisible(false)}
         />

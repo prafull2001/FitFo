@@ -67,7 +67,8 @@ export default {
           "calshow",
         ],
         // Keep live audio + Picture-in-Picture going when the app backgrounds.
-        UIBackgroundModes: ["audio"],
+        // "location" keeps GPS cardio tracking alive when the screen locks.
+        UIBackgroundModes: ["audio", "location"],
       },
     },
     android: {
@@ -84,6 +85,13 @@ export default {
         "BLUETOOTH",
         "BLUETOOTH_CONNECT",
         "READ_PHONE_STATE",
+        // GPS cardio tracking (runs/walks/rides). The foreground service pair
+        // keeps tracking alive with the screen off, without needing the
+        // Play-restricted ACCESS_BACKGROUND_LOCATION.
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION",
       ],
       adaptiveIcon: {
         foregroundImage: "./assets/icon.png",
@@ -191,6 +199,19 @@ export default {
             "Fitfo uses the camera to scan food barcodes and pull nutrition from our database.",
           microphonePermission: false,
           recordAudioAndroid: false,
+        },
+      ],
+      [
+        // Live GPS tracking for outdoor cardio (runs, walks, rides, hikes).
+        // The foreground service keeps Android tracking with the screen off;
+        // iOS keeps tracking via the "location" background mode below.
+        "expo-location",
+        {
+          locationWhenInUsePermission:
+            "Fitfo uses your location to track distance, pace, and route during outdoor runs, walks, and rides.",
+          locationAlwaysAndWhenInUsePermission:
+            "Fitfo uses your location to track distance, pace, and route during outdoor runs, walks, and rides.",
+          isAndroidForegroundServiceEnabled: true,
         },
       ],
       [
