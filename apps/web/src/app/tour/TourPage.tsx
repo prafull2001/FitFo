@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import {
   useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -64,19 +63,18 @@ const DUO_PHOTOS = [
 
 type OfferId = "community" | "coaching-monthly" | "coaching-3mo";
 
-/** VIP Community, either cadence. Private is the word for it, every time. */
+/** VIP Community, either cadence: the coaches build and run everything, and the weekly calls. */
 const COACHING_INCLUDES = [
-  "Everything in The Community: your program, your targets, full tracking and the members room",
-  `Your programming written for you privately by ${COACHES}`,
-  "Your nutrition written for you, and rewritten as your results move",
-  "Time set aside for you every week",
-  "The group coaching calls",
+  "Everything in The Community: the members room, your targets and full tracking",
+  `Your workouts built for you by ${COACHES}, and updated as your results move`,
+  `Your nutrition built for you by ${COACHES}, and updated as your results move`,
+  `Weekly live calls with both ${COACHES}`,
 ] as const;
 
 /** The Community. Specific and numerous on purpose: this is a full product. */
 const COMMUNITY_INCLUDES = [
-  `A program built from your intake by ${COACHES}`,
-  "Rewritten every week off your daily check-ins",
+  "Programming that adapts to your week, your daily check-ins and your progress",
+  "Or start from Jacob's or Nuno's own proven program instead of a custom build",
   "Calorie and macro targets set for you",
   "Set by set training tracking: weight, reps and your last numbers",
   "Food and cardio logged in the same place",
@@ -120,7 +118,7 @@ const OFFERS: readonly Offer[] = [
     suffix: "/mo",
     tileSuffix: "/mo",
     dailyLabel: "$0.99",
-    blurb: `A program that keeps up with your week. You answer the intake, ${COACHES} build your program from it, and it updates every week off your daily check-ins.`,
+    blurb: `A program that keeps up with your week. Answer the intake and ${COACHES} build your program — or start from one of their own proven programs — then it updates every week off your daily check-ins.`,
     includes: COMMUNITY_INCLUDES,
     addOnNote: COMMUNITY_ADDON_NOTE,
     ctaLabel: "Join The Community $30",
@@ -134,7 +132,7 @@ const OFFERS: readonly Offer[] = [
     suffix: "/mo",
     tileSuffix: "/mo",
     dailyLabel: "$4",
-    blurb: `Two coaches on your goal, month to month. Your programming and your nutrition are both written for you by ${COACHES}, and both are rewritten around your results.`,
+    blurb: `Both coaches on your goal, month to month. ${COACHES} build your workouts and your nutrition for you, update both around your results, and you are on a live call with them every week.`,
     includes: COACHING_INCLUDES,
     ctaLabel: "Start monthly $125",
     thenLine: "Then $125/mo. Cancel anytime.",
@@ -149,7 +147,7 @@ const OFFERS: readonly Offer[] = [
     compareAt: "$375",
     saveLabel: "Save $125",
     dailyLabel: "$3",
-    blurb: `The same VIP Community, taken as the full arc: your program built, then pushed, then rewritten off what actually moved. One payment instead of three, and a dollar a day less than the month.`,
+    blurb: `The same VIP Community, taken as the full arc: your workouts and nutrition built, then updated week after week off what actually moves. One payment instead of three, and a dollar a day less than the month.`,
     includes: COACHING_INCLUDES,
     ctaLabel: "Start 3 months $250",
     thenLine: "$250 today, for three months. Nothing renews on its own.",
@@ -190,37 +188,6 @@ const WEEK = [
   },
 ] as const;
 
-/* ─── What the app does ────────────────────────────────────────────────────
- * The storefront's plain feature-by-feature answers, extended to what this
- * app actually ships.
- */
-const DOCS = [
-  {
-    title: "Onboarding",
-    body: `${COACHES} read your schedule, your equipment and your goal. Your program comes from that, not a template.`,
-  },
-  {
-    title: "Training",
-    body: "Sessions match your days and your gear. Set by set logging with your last numbers in front of you.",
-  },
-  {
-    title: "Progression",
-    body: "Hit the top of the rep range on both sets and the weight goes up, back down to the bottom of the range.",
-  },
-  {
-    title: "Check-ins",
-    body: "Quick daily updates: weight, sleep, sessions, how the week is actually going.",
-  },
-  {
-    title: "Nutrition",
-    body: "Calorie and macro targets set for you. Food and cardio logged in the same place as your training.",
-  },
-  {
-    title: "Membership",
-    body: "The Community and VIP Community both live in FitFo. Monthly plans cancel anytime.",
-  },
-] as const;
-
 const RECORD_BULLETS = [
   `${COACHES} read your intake and build your program from it.`,
   "Rough week? The plan bends, and the next one is written around it.",
@@ -229,35 +196,31 @@ const RECORD_BULLETS = [
 
 const COMPARISON = [
   {
-    row: "Your program",
-    community: "Updates weekly off your daily check-ins",
-    coaching: "Written privately for you, and rewritten off your results",
+    row: "Your workouts",
+    community:
+      "Adapt every week to your check-ins and progress — or start from Jacob's or Nuno's own program",
+    coaching: `Built for you by ${COACHES}, and updated as your results move`,
   },
   {
-    row: "Nutrition",
-    community: "Targets set for you, you run your own food",
-    coaching: "Your food written for you, and rewritten as your results move",
+    row: "Your nutrition",
+    community: "Calorie and macro targets set for you, you run your own food",
+    coaching: `Built for you by ${COACHES}, and updated as your results move`,
   },
   {
-    row: "Coach time",
-    community: "Your check-ins drive the weekly rewrite",
-    coaching: "Time set aside for you every week",
-  },
-  {
-    row: "Calls",
+    row: "Live calls",
     community: "Not included",
-    coaching: "The group coaching calls",
+    coaching: `Every week with both ${COACHES}`,
   },
 ] as const;
 
 const FAQS = [
   {
     q: "Which one should I be on?",
-    a: "The Community keeps your plan moving with your week. VIP Community puts both coaches on your goal: your nutrition written for you, time set aside for you every week, and the group coaching calls. If you want the plan to keep up, take The Community. If you want to be coached to your goal, take VIP.",
+    a: "The Community keeps your program moving with your week, and you can start from Jacob's or Nuno's own proven program. VIP Community puts both coaches on your goal: your workouts and your nutrition built for you and updated as you go, plus a live call with them every week. If you want the plan to keep up, take The Community. If you want the coaches building and running everything, take VIP.",
   },
   {
     q: "Who builds my plan?",
-    a: `${COACHES}, on both. In VIP Community it is yours privately, and your nutrition is written for you too.`,
+    a: `${COACHES}, on both. In The Community your program is built from your intake, or you start from one of their own proven programs. In VIP Community your workouts and your nutrition are both built for you and updated as your results move.`,
   },
   {
     q: "What am I charged?",
@@ -552,13 +515,12 @@ export function TourPage() {
   const joinLed = useCallback(() => join(LED_OFFER.id), [join]);
   const joinCommunity = useCallback(() => join(COMMUNITY_OFFER.id), [join]);
 
-  /* The plan selector. The bundle is preselected because it is the offer this
-     page leads with, and Community is one tap away in the same control. */
-  const [selectedId, setSelectedId] = useState<OfferId>(LED_OFFER.id);
-  const selected = useMemo(
-    () => OFFERS.find((o) => o.id === selectedId) ?? LED_OFFER,
-    [selectedId],
-  );
+  /* VIP has two cadences: month to month, and the discounted quarter. The
+     quarter is the default because it is the offer the page leads with; the
+     toggle inside the VIP card flips between them. The Community is its own
+     card, so nothing reads as a confusing third plan. */
+  const [vipCadence, setVipCadence] = useState<"monthly" | "3mo">("3mo");
+  const vip = vipCadence === "3mo" ? LED_OFFER : MONTHLY_OFFER;
 
   return (
     <div className="relative min-h-screen w-full bg-[#070608] text-[#f5f5f4]">
@@ -621,22 +583,20 @@ export function TourPage() {
               <em className="not-italic text-[#ff6a2c]">get you to your goal</em>.
             </h1>
             <p className="mt-4 max-w-[520px] text-[15.5px] leading-relaxed text-[#a1a1aa]">
-              {MOTTO} VIP Community with {COACHES}: your programming and your nutrition
-              written for you privately, and rewritten around your results.
+              {MOTTO} In VIP Community, {COACHES} build your workouts and your nutrition
+              for you, update both around your results, and put you on a live call every week.
             </p>
             <div className="mt-7 flex flex-col items-start gap-2.5">
               <CtaButton onClick={joinLed}>{LED_OFFER.ctaLabel} →</CtaButton>
-              {/* The struck $300 is three months of the $100 plan, a price
-                  actually charged, which is the only kind worth striking. */}
-              <p className="max-w-[440px] text-[14px] leading-relaxed text-[#a1a1aa]">
-                <span className="mr-1.5 font-semibold text-[#71717a] line-through">
-                  {LED_OFFER.compareAt}
+              {/* One price line in the hero; the full breakdown lives in the
+                  two-card pricing section below. */}
+              <p className="max-w-[460px] text-[14px] leading-relaxed text-[#a1a1aa]">
+                <b className="text-[#f5f5f4]">{LED_OFFER.price} for three months</b>{" "}
+                <span className="text-[#71717a] line-through">{LED_OFFER.compareAt}</span>, or{" "}
+                {MONTHLY_OFFER.price} a month.{" "}
+                <span className="font-semibold text-[#ff8a4c]">
+                  About {LED_OFFER.dailyLabel} a day.
                 </span>
-                <b className="text-[#f5f5f4]">{LED_OFFER.price} for three months</b>, or{" "}
-                {MONTHLY_OFFER.price} a month.
-              </p>
-              <p className="text-[14px] font-semibold text-[#ff8a4c]">
-                About {LED_OFFER.dailyLabel} a day.
               </p>
             </div>
             <div className="mt-6 flex flex-wrap items-center gap-5">
@@ -827,123 +787,154 @@ export function TourPage() {
       </section>
 
       {/*
-        One place where all three plans live, so no price is ever quoted under
-        a heading it does not belong to. The bundle is preselected; Community
-        is one tap away inside the same control.
+        Two memberships, two cards. VIP carries its own cadence toggle so the
+        monthly and the discounted quarter share one card instead of reading as
+        a separate third plan; The Community stands on its own beside it.
       */}
       <section id="pricing" className="px-5 py-20 sm:px-8">
-        <div className="mx-auto max-w-[560px] text-center">
-          <Reveal>
-            <Eyebrow center>Choose a plan</Eyebrow>
+        <div className="mx-auto max-w-[900px]">
+          <Reveal className="mx-auto max-w-[560px] text-center">
+            <Eyebrow center>Two ways in</Eyebrow>
             <h2
               className="mt-3 text-[clamp(1.6rem,3.5vw,2.4rem)] font-bold tracking-[-0.02em]"
               style={{ fontFamily: DISPLAY_FONT }}
             >
-              Pick the plan that fits.
+              Pick the membership that fits.
             </h2>
           </Reveal>
-          <Reveal delay={0.06}>
-            <div className="mt-10 rounded-[28px] border border-white/12 bg-[#100e11] p-7 text-left shadow-[0_40px_80px_-48px_rgba(0,0,0,.9)] sm:p-9">
-              <div className="space-y-2" role="radiogroup" aria-label="Plans">
-                {OFFERS.map((o) => {
-                  const active = o.id === selectedId;
-                  return (
-                    <button
-                      key={o.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      onClick={() => setSelectedId(o.id)}
-                      className={`flex w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3.5 text-left transition ${
-                        active
-                          ? "border-[#ff6a2c]/55 bg-[#ff5a14]/10"
-                          : "border-white/10 bg-white/[0.02] hover:border-white/20"
-                      }`}
-                    >
-                      <span className="min-w-0">
-                        <span className="block text-[14px] font-semibold text-[#f5f5f4]">
-                          {o.name}
-                        </span>
-                        <span className="mt-0.5 block text-[12px] text-[#a1a1aa]">
-                          {o.cadence}
-                        </span>
-                      </span>
-                      <span className="shrink-0 whitespace-nowrap text-right">
-                        {o.compareAt ? (
-                          <span className="mr-1.5 text-[12.5px] font-semibold text-[#71717a] line-through">
-                            {o.compareAt}
-                          </span>
-                        ) : null}
-                        <span className="text-[14.5px] font-bold text-[#f5f5f4]">
-                          {o.price}
-                        </span>
-                        <span className="text-[12px] font-semibold text-[#a1a1aa]">
-                          {o.tileSuffix}
-                        </span>
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
 
-              {/* Everything below belongs to whichever plan is selected. The
-                  struck price sits on its own line above the number rather
-                  than inline, so nothing breaks mid-phrase on a phone. */}
-              <div className="mt-6">
-                {selected.compareAt ? (
-                  <div className="mb-1 flex items-baseline gap-2 text-[13.5px] font-semibold">
-                    <span className="text-[#71717a] line-through">
-                      {selected.compareAt}
-                    </span>
-                    <span className="text-[#ff8a4c]">{selected.saveLabel}</span>
-                  </div>
-                ) : null}
-                <div
-                  className="text-[clamp(2.2rem,5.5vw,3rem)] font-bold tracking-[-0.03em]"
-                  style={{ fontFamily: DISPLAY_FONT }}
-                >
-                  {selected.price}
-                  {/* nowrap so a long cadence moves to the next line whole. */}
-                  <span className="whitespace-nowrap text-[1.05rem] font-semibold tracking-normal text-[#a1a1aa]">
-                    {selected.suffix}
+          <div className="mt-10 grid items-start gap-4 lg:grid-cols-2">
+            {/* The Community */}
+            <Reveal>
+              <div className="flex h-full flex-col rounded-[24px] border border-white/12 bg-[#100e11] p-7 text-left">
+                <div className="text-[15px] font-bold text-[#f5f5f4]">
+                  {COMMUNITY_OFFER.name}
+                </div>
+                <div className="mt-3 flex items-baseline gap-1">
+                  <span
+                    className="text-[clamp(2rem,5vw,2.6rem)] font-bold tracking-[-0.03em]"
+                    style={{ fontFamily: DISPLAY_FONT }}
+                  >
+                    {COMMUNITY_OFFER.price}
+                  </span>
+                  <span className="text-[1rem] font-semibold text-[#a1a1aa]">
+                    {COMMUNITY_OFFER.suffix}
                   </span>
                 </div>
+                <p className="mt-1 text-[13px] text-[#71717a]">{COMMUNITY_OFFER.cadence}</p>
+                <p className="mt-4 text-[13.5px] leading-relaxed text-[#a1a1aa]">
+                  {COMMUNITY_OFFER.blurb}
+                </p>
+                <ul className="mt-5 space-y-3">
+                  {COMMUNITY_OFFER.includes.map((item) => (
+                    <li
+                      key={item}
+                      className="flex gap-3 text-[14px] leading-snug text-[#d4d4d8]"
+                    >
+                      <span className="mt-0.5 text-[#ff6a2c]">✓</span>
+                      {item}
+                    </li>
+                  ))}
+                  {COMMUNITY_OFFER.addOnNote ? (
+                    <li className="flex gap-3 text-[14px] leading-snug text-[#71717a]">
+                      <span className="mt-0.5 text-[#71717a]">+</span>
+                      {COMMUNITY_OFFER.addOnNote}
+                    </li>
+                  ) : null}
+                </ul>
+                <div className="mt-auto pt-7">
+                  <CtaButton onClick={joinCommunity} variant="outline" className="w-full">
+                    {COMMUNITY_OFFER.ctaLabel} →
+                  </CtaButton>
+                  <p className="mt-3 text-center text-[13px] text-[#71717a]">
+                    {COMMUNITY_OFFER.thenLine}
+                  </p>
+                </div>
               </div>
-              <p className="mt-2 text-[15px] font-semibold text-[#ff8a4c]">
-                About {selected.dailyLabel} a day.
-              </p>
-              <div className="mt-2 inline-flex rounded-full border border-[#ff6a2c]/40 bg-[#ff5a14]/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.14em] text-[#ff8a4c]">
-                Charged today
-              </div>
-              <p className="mt-3 text-[13.5px] leading-relaxed text-[#a1a1aa]">
-                {selected.blurb}
-              </p>
-              <ul className="mt-6 space-y-3">
-                {selected.includes.map((item) => (
-                  <li
-                    key={item}
-                    className="flex gap-3 text-[14px] leading-snug text-[#d4d4d8]"
+            </Reveal>
+
+            {/* VIP Community — one card, monthly or the discounted quarter. */}
+            <Reveal delay={0.06}>
+              <div className="relative flex h-full flex-col rounded-[24px] border border-[#ff6a2c]/55 bg-[#140f10] p-7 text-left shadow-[0_40px_80px_-48px_rgba(255,90,20,.5)]">
+                <span className="absolute -top-3 left-7 rounded-full bg-[#ff5a14] px-3 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#1a0a02]">
+                  Coached to your goal
+                </span>
+                <div className="text-[15px] font-bold text-[#ff8a4c]">VIP Community</div>
+
+                {/* Cadence toggle: one card, two prices. */}
+                <div
+                  className="mt-4 inline-flex self-start rounded-full border border-white/12 bg-white/[0.03] p-1"
+                  role="radiogroup"
+                  aria-label="VIP billing"
+                >
+                  {[
+                    { key: "monthly" as const, label: "Monthly" },
+                    { key: "3mo" as const, label: "3 months · save $125" },
+                  ].map((opt) => {
+                    const active = vipCadence === opt.key;
+                    return (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => setVipCadence(opt.key)}
+                        className={`whitespace-nowrap rounded-full px-3.5 py-1.5 text-[12.5px] font-semibold transition ${
+                          active
+                            ? "bg-[#ff5a14] text-[#1a0a02]"
+                            : "text-[#a1a1aa] hover:text-[#f5f5f4]"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="mt-4 flex items-baseline gap-2">
+                  {vip.compareAt ? (
+                    <span className="text-[15px] font-semibold text-[#71717a] line-through">
+                      {vip.compareAt}
+                    </span>
+                  ) : null}
+                  <span
+                    className="text-[clamp(2rem,5vw,2.6rem)] font-bold tracking-[-0.03em]"
+                    style={{ fontFamily: DISPLAY_FONT }}
                   >
-                    <span className="mt-0.5 text-[#ff6a2c]">✓</span>
-                    {item}
-                  </li>
-                ))}
-                {/* The one line that is not included: muted, a plus, no checkmark. */}
-                {selected.addOnNote ? (
-                  <li className="flex gap-3 text-[14px] leading-snug text-[#71717a]">
-                    <span className="mt-0.5 text-[#71717a]">+</span>
-                    {selected.addOnNote}
-                  </li>
-                ) : null}
-              </ul>
-              <CtaButton onClick={() => join(selected.id)} className="mt-7 w-full">
-                {selected.ctaLabel} →
-              </CtaButton>
-              <p className="mt-3 text-center text-[13px] text-[#71717a]">
-                {selected.thenLine}
-              </p>
-            </div>
-          </Reveal>
+                    {vip.price}
+                  </span>
+                  <span className="text-[1rem] font-semibold text-[#a1a1aa]">
+                    {vip.suffix}
+                  </span>
+                </div>
+                <p className="mt-1 text-[13px] font-semibold text-[#ff8a4c]">
+                  About {vip.dailyLabel} a day.
+                </p>
+                <p className="mt-4 text-[13.5px] leading-relaxed text-[#a1a1aa]">
+                  {vip.blurb}
+                </p>
+                <ul className="mt-5 space-y-3">
+                  {COACHING_INCLUDES.map((item) => (
+                    <li
+                      key={item}
+                      className="flex gap-3 text-[14px] leading-snug text-[#d4d4d8]"
+                    >
+                      <span className="mt-0.5 text-[#ff6a2c]">✓</span>
+                      {item}
+                    </li>
+                  ))}
+                </ul>
+                <div className="mt-auto pt-7">
+                  <CtaButton onClick={() => join(vip.id)} className="w-full">
+                    {vip.ctaLabel} →
+                  </CtaButton>
+                  <p className="mt-3 text-center text-[13px] text-[#71717a]">
+                    {vip.thenLine}
+                  </p>
+                </div>
+              </div>
+            </Reveal>
+          </div>
         </div>
       </section>
 
@@ -1048,70 +1039,6 @@ export function TourPage() {
         </div>
       </section>
 
-      {/* Plain answers, feature by feature. Lifted from the storefront because
-          it is the section that stops people guessing what they are buying. */}
-      <section id="does" className="px-5 py-20 sm:px-8">
-        <div className="mx-auto max-w-[1100px]">
-          <Reveal className="mx-auto max-w-[560px] text-center">
-            <Eyebrow center>What the app actually does</Eyebrow>
-            <h2
-              className="mt-3 text-[clamp(1.6rem,3.5vw,2.4rem)] font-bold tracking-[-0.02em]"
-              style={{ fontFamily: DISPLAY_FONT }}
-            >
-              Plain answers, feature by feature.
-            </h2>
-          </Reveal>
-          <div className="mt-10 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {DOCS.map((d, i) => (
-              <Reveal key={d.title} delay={0.04 * i}>
-                <div className="h-full rounded-2xl border border-white/[0.1] bg-[#100e11] p-5">
-                  <div className="text-[15px] font-bold text-[#f5f5f4]">{d.title}</div>
-                  <p className="mt-2 text-[13.5px] leading-relaxed text-[#a1a1aa]">
-                    {d.body}
-                  </p>
-                </div>
-              </Reveal>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      <section
-        id="join"
-        className="border-y border-white/[0.06] bg-[#0c0a0d] px-5 py-20 sm:px-8"
-      >
-        <div className="mx-auto max-w-[640px]">
-          <div className="rounded-[28px] border border-white/12 bg-[#100e11] p-7 text-center sm:p-10">
-            <Eyebrow center>Start today</Eyebrow>
-            <h2
-              className="mt-3 text-[clamp(1.5rem,3.5vw,2.1rem)] font-bold tracking-[-0.02em]"
-              style={{ fontFamily: DISPLAY_FONT }}
-            >
-              Join {COACHES_NAME}.
-            </h2>
-            <p className="mx-auto mt-3 max-w-[440px] text-[15px] leading-relaxed text-[#a1a1aa]">
-              Answer the intake, {COACHES} build your program, and you start training on
-              it in FitFo.{" "}
-              <span className="font-semibold text-[#ff8a4c]">
-                About {LED_OFFER.dailyLabel} a day.
-              </span>
-            </p>
-            <CtaButton onClick={joinLed} className="mt-7 w-full max-w-[360px]">
-              {LED_OFFER.ctaLabel} →
-            </CtaButton>
-            <p className="mt-3 text-[13px] text-[#71717a]">{LED_OFFER.thenLine}</p>
-            <button
-              type="button"
-              onClick={joinCommunity}
-              className="mt-4 text-[13px] font-semibold text-[#ff8a4c] underline-offset-4 hover:underline"
-            >
-              Or join {COMMUNITY_OFFER.name} at {COMMUNITY_OFFER.price}
-              {COMMUNITY_OFFER.suffix} →
-            </button>
-          </div>
-        </div>
-      </section>
-
       <section id="faq" className="px-5 py-20 sm:px-8">
         <div className="mx-auto max-w-[640px]">
           <div>
@@ -1156,8 +1083,8 @@ export function TourPage() {
 
       {/*
         Both ways in, on screen from the top of the page and never scrolled
-        away. Whichever section you happen to be reading, Community and 2:1
-        Coaching are one tap apart.
+        away. Whichever section you happen to be reading, The Community and VIP
+        Community are one tap apart.
       */}
       <div
         className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-[#070608]/95 px-4 py-3 backdrop-blur-xl"

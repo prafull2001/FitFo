@@ -1,6 +1,11 @@
+import path from "path";
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // This app lives in a pnpm monorepo; pin Turbopack's root to the repo root so
+  // the hoisted `next` package (in the root .pnpm store) is inside the root and
+  // resolvable in dev.
+  turbopack: { root: path.join(__dirname, "..", "..") },
   async redirects() {
     return [
       // The 2:1 presale page moved to a Jacob-and-Nuno URL. Keep the old link alive.
