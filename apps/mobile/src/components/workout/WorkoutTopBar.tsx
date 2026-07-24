@@ -1,9 +1,8 @@
-import React, { type RefObject } from "react";
+import React from "react";
 import {
   View,
   Pressable,
   StyleSheet,
-  Image,
 } from "react-native";
 import { Text } from "../LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
@@ -17,7 +16,6 @@ import { F } from "../../lib/fonts";
 import { formatClock } from "./workoutUtils";
 
 const C = darkColors;
-const COACH_LOGO = require("../../../assets/coach.png");
 
 interface WorkoutTopBarProps {
   title: string;
@@ -33,13 +31,8 @@ interface WorkoutTopBarProps {
   /** When set, renders a "view source video" button that opens the URL. */
   sourceUrl?: string | null;
   onOpenSource?: () => void;
-  onCoach: () => void;
-  onOverview: () => void;
-  /** Opens the Pro workout-together invite flow. */
-  onTrainWithFriends?: () => void;
   /** Opens the finish-workout flow. */
   onFinish?: () => void;
-  coachButtonRef?: RefObject<View | null>;
 }
 
 export default function WorkoutTopBar({
@@ -53,11 +46,7 @@ export default function WorkoutTopBar({
   onExit,
   sourceUrl,
   onOpenSource,
-  onCoach,
-  onOverview,
-  onTrainWithFriends,
   onFinish,
-  coachButtonRef,
 }: WorkoutTopBarProps) {
   const progress = total > 0 ? done / total : 0;
   const showSourceButton = Boolean(sourceUrl) && Boolean(onOpenSource);
@@ -105,16 +94,6 @@ export default function WorkoutTopBar({
         </View>
 
         <View style={styles.toolbarRightGroup}>
-          <Pressable
-            onPress={onOverview}
-            style={styles.iconBtn}
-            hitSlop={6}
-            accessibilityRole="button"
-            accessibilityLabel="Edit workout"
-          >
-            <Ionicons color={C.textPrimary} name="create-outline" size={17} />
-          </Pressable>
-
           {showSourceButton ? (
             <Pressable
               onPress={onOpenSource}
@@ -126,25 +105,6 @@ export default function WorkoutTopBar({
               <Ionicons color={sourceIconColor} name={sourceIconName} size={16} />
             </Pressable>
           ) : null}
-
-          <Pressable
-            ref={coachButtonRef as RefObject<View>}
-            onPress={onCoach}
-            style={({ pressed }) => [
-              styles.iconBtn,
-              styles.coachBtn,
-              pressed ? styles.btnPressed : null,
-            ]}
-            accessibilityRole="button"
-            accessibilityLabel="Open coach"
-          >
-            <Image
-              accessibilityIgnoresInvertColors
-              resizeMode="contain"
-              source={COACH_LOGO}
-              style={styles.coachLogo}
-            />
-          </Pressable>
 
           {onFinish ? (
             <Pressable
@@ -230,11 +190,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     flexShrink: 0,
   },
-  coachBtn: {
-    borderWidth: 2,
-    borderColor: C.primary,
-    backgroundColor: "rgba(255, 111, 34, 0.1)",
-  },
   finishBtn: {
     height: ICON_SIZE,
     borderRadius: ICON_SIZE / 2,
@@ -253,10 +208,6 @@ const styles = StyleSheet.create({
   btnPressed: {
     opacity: 0.88,
     transform: [{ scale: 0.97 }],
-  },
-  coachLogo: {
-    width: 18,
-    height: 18,
   },
   pauseIcon: {
     flexDirection: "row",

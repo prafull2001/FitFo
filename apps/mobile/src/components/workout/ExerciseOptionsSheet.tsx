@@ -17,9 +17,17 @@ export interface ExerciseOptionsSheetProps {
   visible: boolean;
   onClose: () => void;
   onEdit: () => void;
+  /** Opens the form guide / exercise info for this movement. */
+  onInfo?: () => void;
+  /** Flips the logging weight unit (lb ↔ kg). */
+  onToggleWeightUnit?: () => void;
+  /** Current logging unit, used to label the toggle. */
+  weightUnit?: "lb" | "kg";
   onSnapWeight?: () => void;
   onSubstitute?: () => void;
   onDislike?: () => void;
+  /** Opens the whole-workout editor (reorder, rename, discard, add). */
+  onEditWorkout?: () => void;
   onRemove: () => void;
 }
 
@@ -71,9 +79,13 @@ export default function ExerciseOptionsSheet({
   visible,
   onClose,
   onEdit,
+  onInfo,
+  onToggleWeightUnit,
+  weightUnit,
   onSnapWeight,
   onSubstitute,
   onDislike,
+  onEditWorkout,
   onRemove,
 }: ExerciseOptionsSheetProps) {
   const slideAnim = useRef(new Animated.Value(280)).current;
@@ -110,10 +122,26 @@ export default function ExerciseOptionsSheet({
     {
       key: "edit",
       icon: "create-outline",
-      label: "Edit",
+      label: "Edit exercise",
       onPress: () => runAndClose(onEdit),
     },
   ];
+  if (onInfo) {
+    options.push({
+      key: "info",
+      icon: "information-circle-outline",
+      label: "Exercise info",
+      onPress: () => runAndClose(onInfo),
+    });
+  }
+  if (onToggleWeightUnit) {
+    options.push({
+      key: "toggle-unit",
+      icon: "swap-vertical-outline",
+      label: weightUnit === "kg" ? "Switch to lb" : "Switch to kg",
+      onPress: () => runAndClose(onToggleWeightUnit),
+    });
+  }
   if (onSnapWeight) {
     options.push({
       key: "snap-weight",
@@ -136,6 +164,14 @@ export default function ExerciseOptionsSheet({
       icon: "hand-left-outline",
       label: "Don't use again",
       onPress: () => runAndClose(onDislike),
+    });
+  }
+  if (onEditWorkout) {
+    options.push({
+      key: "edit-workout",
+      icon: "options-outline",
+      label: "Edit workout",
+      onPress: () => runAndClose(onEditWorkout),
     });
   }
   options.push({

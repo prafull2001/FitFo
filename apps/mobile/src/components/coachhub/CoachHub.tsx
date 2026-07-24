@@ -115,6 +115,11 @@ interface CoachHubProps {
    * lives on the separate Today tab, chats become a 3-across tile row.
    */
   variant?: "full" | "coachTab";
+  /**
+   * Whether to surface the standalone "Daily check-in" row. Hidden on the
+   * low-tier (self-serve) flow, which doesn't include daily check-ins.
+   */
+  showDailyCheckin?: boolean;
 }
 
 type SubView =
@@ -166,6 +171,7 @@ export function CoachHub({
   onSaveUsername,
   usernameChangedAt = null,
   variant = "full",
+  showDailyCheckin = true,
 }: CoachHubProps) {
   const isCoachTab = variant === "coachTab";
   const theme = getTheme(themeMode);
@@ -678,47 +684,49 @@ export function CoachHub({
               />
             </View>
 
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={
-                dailyCheckinDone
-                  ? "Open today’s daily check-in"
-                  : "Log today’s daily check-in"
-              }
-              onPress={() => setView({ name: "dailyCheckin" })}
-              style={({ pressed }) => [
-                s.fuelRow,
-                dailyCheckinDone ? s.fuelRowDone : null,
-                pressed ? s.pressed : null,
-              ]}
-            >
-              <View style={[s.fuelIcon, dailyCheckinDone ? s.fuelIconDone : null]}>
+            {showDailyCheckin ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={
+                  dailyCheckinDone
+                    ? "Open today’s daily check-in"
+                    : "Log today’s daily check-in"
+                }
+                onPress={() => setView({ name: "dailyCheckin" })}
+                style={({ pressed }) => [
+                  s.fuelRow,
+                  dailyCheckinDone ? s.fuelRowDone : null,
+                  pressed ? s.pressed : null,
+                ]}
+              >
+                <View style={[s.fuelIcon, dailyCheckinDone ? s.fuelIconDone : null]}>
+                  <Ionicons
+                    name={dailyCheckinDone ? "checkmark" : "pulse-outline"}
+                    size={24}
+                    color={dailyCheckinDone ? "#fff" : theme.colors.primary}
+                  />
+                </View>
+                <View style={s.fuelCopy}>
+                  <Text
+                    style={[s.fuelTitle, dailyCheckinDone ? s.fuelTitleDone : null]}
+                  >
+                    Daily check-in
+                  </Text>
+                  <Text
+                    style={[s.fuelSubtitle, dailyCheckinDone ? s.fuelSubtitleDone : null]}
+                  >
+                    {dailyCheckinDone
+                      ? "Logged today. Tap to view or edit"
+                      : "One per day. View or edit anytime"}
+                  </Text>
+                </View>
                 <Ionicons
-                  name={dailyCheckinDone ? "checkmark" : "pulse-outline"}
-                  size={24}
-                  color={dailyCheckinDone ? "#fff" : theme.colors.primary}
+                  name="chevron-forward"
+                  size={20}
+                  color={dailyCheckinDone ? "rgba(255,255,255,0.85)" : theme.colors.textMuted}
                 />
-              </View>
-              <View style={s.fuelCopy}>
-                <Text
-                  style={[s.fuelTitle, dailyCheckinDone ? s.fuelTitleDone : null]}
-                >
-                  Daily check-in
-                </Text>
-                <Text
-                  style={[s.fuelSubtitle, dailyCheckinDone ? s.fuelSubtitleDone : null]}
-                >
-                  {dailyCheckinDone
-                    ? "Logged today. Tap to view or edit"
-                    : "One per day. View or edit anytime"}
-                </Text>
-              </View>
-              <Ionicons
-                name="chevron-forward"
-                size={20}
-                color={dailyCheckinDone ? "rgba(255,255,255,0.85)" : theme.colors.textMuted}
-              />
-            </Pressable>
+              </Pressable>
+            ) : null}
 
             {hasDuoDirect && canDirectMessage ? (
               <View style={s.linkList}>

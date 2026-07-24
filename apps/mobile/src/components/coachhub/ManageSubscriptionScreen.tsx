@@ -27,10 +27,6 @@ import { COACHING_PAGE, createCoachingPageStyles } from "../coaching/coachingTab
 import { CANCEL_REASONS, type CancelReasonId } from "../../lib/cancelFeedback";
 import { HubScreenHeader } from "./HubScreenHeader";
 import { openCoachingCancelEmail } from "../../lib/helpEmail";
-import {
-  COACHING_PAYMENTS_BETA_MESSAGE,
-  isJacobOrNunoUser,
-} from "../../lib/coachingPaymentsBeta";
 
 interface ManageSubscriptionScreenProps {
   accessToken: string;
@@ -89,7 +85,7 @@ export function ManageSubscriptionScreen({
   const planLabel = entitlement.offer?.title ?? "Coaching membership";
 
   const openCheckout = async () => {
-    if (!paymentsBetaEnabled || !checkoutUrl) return;
+    if (!checkoutUrl) return;
     try {
       await Linking.openURL(checkoutUrl);
     } catch (e: unknown) {
@@ -213,10 +209,6 @@ export function ManageSubscriptionScreen({
   const endingSoon = cancelPending || done === "cancelled";
   const needsBillingSetup = billingRequired || (isSubscription && !billingActive && !!checkoutUrl);
   const showEmailCancel = isSubscription && !needsBillingSetup && !canManageBilling;
-  const paymentsBetaEnabled = isJacobOrNunoUser({
-    email: userEmail,
-    username,
-  });
 
   const openCancelEmail = () => {
     openCoachingCancelEmail({
@@ -309,12 +301,6 @@ export function ManageSubscriptionScreen({
           </View>
         ) : needsBillingSetup ? (
           <>
-            {!paymentsBetaEnabled ? (
-              <View style={s.betaBanner}>
-                <Text style={s.betaBannerTitle}>Do not tap</Text>
-                <Text style={s.betaBannerText}>{COACHING_PAYMENTS_BETA_MESSAGE}</Text>
-              </View>
-            ) : null}
             <View style={s.note}>
               <Ionicons name="card-outline" size={18} color={c.textSecondary} />
               <Text style={s.noteText}>
@@ -326,10 +312,10 @@ export function ManageSubscriptionScreen({
               style={[
                 shared.primaryBtn,
                 s.fullWidthBtn,
-                !checkoutUrl || !paymentsBetaEnabled ? s.btnDisabled : null,
+                !checkoutUrl ? s.btnDisabled : null,
               ]}
               onPress={() => void openCheckout()}
-              disabled={!checkoutUrl || !paymentsBetaEnabled}
+              disabled={!checkoutUrl}
               accessibilityRole="button"
             >
               <Text style={[shared.primaryBtnText, s.fullWidthBtnText]}>
@@ -536,30 +522,6 @@ function createStyles(mode: ThemeMode) {
       fontFamily: F.medium,
       fontSize: 13,
       lineHeight: 18,
-      color: c.textSecondary,
-    },
-    betaBanner: {
-      alignSelf: "stretch",
-      borderRadius: COACHING_PAGE.cardRadius,
-      borderWidth: 2,
-      borderColor: c.primary,
-      backgroundColor: c.warningSoft,
-      padding: COACHING_PAGE.cardPad,
-      gap: 8,
-    },
-    betaBannerTitle: {
-      fontFamily: F.bold,
-      fontSize: 16,
-      letterSpacing: 0.5,
-      textAlign: "center",
-      textTransform: "uppercase",
-      color: c.textPrimary,
-    },
-    betaBannerText: {
-      fontFamily: F.medium,
-      fontSize: 13,
-      lineHeight: 18,
-      textAlign: "center",
       color: c.textSecondary,
     },
     fullWidthBtn: {
