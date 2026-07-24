@@ -573,17 +573,19 @@ export function LowTierCoachingScreen({
         onRequestClose={() => setNutritionOpen(false)}
       >
         {nutritionOpen ? (
-          <HubNutritionScreen
-            accessToken={accessToken}
-            themeMode={themeMode}
-            active={nutritionOpen}
-            clientId={me.client?.id ?? null}
-            planDelivery={planDelivery}
-            presalePreview={presalePreview.active}
-            presaleLaunchAt={presalePreview.launchAt}
-            coachName={coachName}
-            onBack={() => setNutritionOpen(false)}
-          />
+          <View style={styles.container}>
+            <HubNutritionScreen
+              accessToken={accessToken}
+              themeMode={themeMode}
+              active={nutritionOpen}
+              clientId={me.client?.id ?? null}
+              planDelivery={planDelivery}
+              presalePreview={presalePreview.active}
+              presaleLaunchAt={presalePreview.launchAt}
+              coachName={coachName}
+              onBack={() => setNutritionOpen(false)}
+            />
+          </View>
         ) : null}
       </FitFoModal>
 
