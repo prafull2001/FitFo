@@ -898,7 +898,11 @@ export const PROGRAM_BUILDING_SHORT = "Being built by the team";
  * every membership, because a member who cannot log is a member the coaches
  * cannot coach, and what they log is what drives the whole plan.
  */
-export const MEAL_PLAN_PRICE = "$15/mo";
+/**
+ * A one-time upgrade, not a subscription: paying it includes written meal plans
+ * for the rest of the current month, which is why this string carries no "/mo".
+ */
+export const MEAL_PLAN_PRICE = "$30";
 
 /** Jacob's and Nuno's tracks are fixed; custom routes through the engine table. */
 export function resolveQuiz(answers: QuizAnswers): DemoConfig {
