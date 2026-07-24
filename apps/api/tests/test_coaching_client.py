@@ -201,6 +201,32 @@ class ClientApiTests(unittest.TestCase):
         self.assertTrue(resp.json()["intake_completed"])
         self.assertEqual(len(submit.call_args.args[1].get("retained_photos") or []), 0)
 
+    def test_submit_intake_derives_detail_for_short_community_quiz(self):
+        payload = {
+            "primary_goal": "lose_fat_keep_muscle",
+            "goal_detail": "",
+            "goal_timeframe": "no_deadline",
+            "experience_level": "one_to_three_years",
+            "training_days": ["mon", "wed", "fri"],
+            "time_per_session": 60,
+            "equipment": ["full_commercial_gym"],
+            "nutrition_support": "nutrition_plan",
+        }
+        with patch(
+            "app.routers.coaching_client.coaching_client.submit_intake",
+            return_value={"intake_completed": True},
+        ) as submit, patch(
+            "app.routers.coaching_client.coaching_plan_delivery.process_due_plan_jobs",
+        ):
+            resp = self.client.post("/coaching/client/intake", json=payload)
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.json()["intake_completed"])
+        self.assertEqual(
+            submit.call_args.args[1]["goal_detail"],
+            "lose fat keep muscle",
+        )
+
     def test_dislike_exercise_endpoint(self):
         with patch(
             "app.routers.coaching_client.coaching_client.add_disliked_exercise",

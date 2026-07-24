@@ -602,6 +602,16 @@ async def submit_intake(
             for key in IntakeSubmissionRequest.model_fields
             if key in body
         }
+        # Community quiz versions released before the short-flow mapper was
+        # fixed send an empty goal_detail because that quiz has no free-text
+        # goal step. Keep those installed clients working by deriving a useful
+        # detail from the selected primary goal before Pydantic validation.
+        if not str(core.get("goal_detail") or "").strip():
+            primary_goal = str(core.get("primary_goal") or "").strip()
+            if primary_goal:
+                core["goal_detail"] = " ".join(
+                    primary_goal.replace("_", " ").replace("-", " ").split()
+                )
         validated = IntakeSubmissionRequest.model_validate(core)
         submit_body = validated.model_dump(exclude_none=True)
         if isinstance(body.get("retained_photos"), list):
