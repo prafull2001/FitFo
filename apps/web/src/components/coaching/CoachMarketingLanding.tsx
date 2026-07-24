@@ -779,6 +779,14 @@ export function CoachMarketingLanding({
                   <CtaButton onClick={openModal} size="sm" className="w-full sm:w-auto">
                     {ctaButtonLabel} →
                   </CtaButton>
+                  {liveRsvpEnabled ? (
+                    <Link
+                      href={`/${handle}/webinar`}
+                      className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-full border border-[#ff6a2c]/45 bg-[#ff5a14]/10 px-4 text-[13px] font-semibold text-[#ff8a4c] no-underline transition hover:bg-[#ff5a14]/20 sm:w-auto"
+                    >
+                      Free live call →
+                    </Link>
+                  ) : null}
                   <p className="text-center text-[12px] leading-none text-[#71717a] sm:text-left">
                     {thenLine}
                   </p>
