@@ -489,6 +489,39 @@ def _linked_client_for_direct_chat(
     return rows[0] if rows else None
 
 
+def _resolve_entitlement_tier(ent: Dict[str, Any]) -> Optional[str]:
+    """Grant tier wins over offer tier (mirrors the hub / mobile resolvers)."""
+    tier = ent.get("tier")
+    if tier:
+        return str(tier)
+    offer = ent.get("offer") or {}
+    offer_tier = offer.get("tier")
+    return str(offer_tier) if offer_tier else None
+
+
+def _has_low_tier_grant_for_coach(profile_id: str, coach_id: str) -> bool:
+    """True when the caller's active paid grant for this coach group is low_tier.
+
+    Community-only members and outreach/waitlist leads (no paid entitlement) are
+    intentionally not matched here — they keep Direct chat per the fixes noted in
+    ``require_chat_access``. This only locks 1:1 DMs for low_tier package holders
+    (e.g. Jacob & Nuno self-serve community members).
+    """
+    cid = str(coach_id or "").strip()
+    if not cid:
+        return False
+    group = {cid, *(_duo_partner_coach_ids(cid))}
+    try:
+        entitlements = get_active_entitlements(profile_id)
+    except Exception:
+        return False
+    for ent in entitlements:
+        if str(ent.get("coach_id") or "").strip() in group:
+            if _resolve_entitlement_tier(ent) == "low_tier":
+                return True
+    return False
+
+
 def require_chat_access(profile_id: str, coach_id: str, *, kind: str) -> Dict[str, Any]:
     """Gate native chat: paid entitlement, community membership, or waitlist DM lead.
 
@@ -512,6 +545,10 @@ def require_chat_access(profile_id: str, coach_id: str, *, kind: str) -> Dict[st
                 break
     if presale_preview and normalized not in {"presale"}:
         raise PermissionError("presale_chat_only")
+
+    # Low-tier package holders get community channels but never a 1:1 DM.
+    if normalized == "direct" and _has_low_tier_grant_for_coach(profile_id, coach_id):
+        raise PermissionError("low_tier_no_direct")
 
     if normalized == "presale":
         try:

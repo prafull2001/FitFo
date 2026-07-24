@@ -25,6 +25,7 @@ interface LowTierHomeScreenProps {
   coachAvatarUrl?: string | null;
   items: LowTierChecklistItem[];
   themeMode?: ThemeMode;
+  onOpenProfile?: () => void;
 }
 
 function greetingForNow(name?: string | null): string {
@@ -55,6 +56,7 @@ export function LowTierHomeScreen({
   coachAvatarUrl,
   items,
   themeMode = "dark",
+  onOpenProfile,
 }: LowTierHomeScreenProps) {
   const theme = getTheme(themeMode);
   const scrollPad = useTabBarScrollPadding();
@@ -69,14 +71,27 @@ export function LowTierHomeScreen({
       contentContainerStyle={[styles.content, { paddingBottom: scrollPad }]}
       showsVerticalScrollIndicator={false}
     >
-      <View style={styles.greetingWrap}>
-        <Text style={styles.greeting} numberOfLines={1}>
-          {greetingForNow(greetingName)}
-        </Text>
-        {subtitle ? (
-          <Text style={styles.greetingSub} numberOfLines={1}>
-            {subtitle}
+      <View style={styles.topRow}>
+        <View style={styles.greetingWrap}>
+          <Text style={styles.greeting} numberOfLines={1}>
+            {greetingForNow(greetingName)}
           </Text>
+          {subtitle ? (
+            <Text style={styles.greetingSub} numberOfLines={1}>
+              {subtitle}
+            </Text>
+          ) : null}
+        </View>
+        {onOpenProfile ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Profile"
+            onPress={onOpenProfile}
+            hitSlop={8}
+            style={({ pressed }) => [styles.profileBtn, pressed ? styles.profileBtnPressed : null]}
+          >
+            <Ionicons name="person-outline" size={20} color={theme.colors.textSecondary} />
+          </Pressable>
         ) : null}
       </View>
 
@@ -167,7 +182,24 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingTop: 4,
       gap: 12,
     },
-    greetingWrap: { paddingTop: 2 },
+    topRow: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      justifyContent: "space-between",
+      gap: 12,
+    },
+    greetingWrap: { flex: 1, minWidth: 0, paddingTop: 2 },
+    profileBtn: {
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: theme.colors.surface,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: theme.colors.borderSoft,
+    },
+    profileBtnPressed: { opacity: 0.7 },
     greeting: {
       fontFamily: F.bold,
       fontSize: 24,

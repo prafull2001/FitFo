@@ -19,6 +19,7 @@ import {
   type InactiveClientSnapshot,
   type InactivityReason,
 } from "@/lib/coachClientActivity";
+import { dismissOutreachIds, loadDismissedOutreachIds } from "./outreachDismiss";
 
 function clientLabel(c: { preferred_name?: string | null; name?: string | null }): string {
   return (c.preferred_name || c.name || "Client").trim() || "Client";
@@ -43,9 +44,11 @@ const INITIAL_VISIBLE = 5;
 
 export function ClientOutreachPanel({
   clients,
+  coachId,
   onSent,
 }: {
   clients: CohortClient[];
+  coachId?: string | null;
   onSent?: (clientId: string) => void;
 }) {
   const outreachClients = useMemo(() => getWorkoutOutreachClients(clients), [clients]);
@@ -77,6 +80,26 @@ export function ClientOutreachPanel({
       return next;
     });
   }, [outreachClients]);
+
+  // Hydrate persisted dismissals so tapping the X survives reload / nav.
+  useEffect(() => {
+    if (!coachId) return;
+    setDismissed((prev) => {
+      const stored = loadDismissedOutreachIds(coachId);
+      if (!stored.size) return prev;
+      const next = new Set(prev);
+      for (const id of stored) next.add(id);
+      return next;
+    });
+  }, [coachId]);
+
+  const dismissClient = useCallback(
+    (clientId: string) => {
+      setDismissed((prev) => new Set(prev).add(clientId));
+      if (coachId) dismissOutreachIds(coachId, [clientId]);
+    },
+    [coachId],
+  );
 
   const setDraft = useCallback((clientId: string, reason: InactivityReason, value: string) => {
     const key = outreachDraftKey(clientId, reason);
@@ -120,13 +143,14 @@ export function ClientOutreachPanel({
     try {
       await sendClientDirectMessage(row.client.id, message);
       setSentIds((prev) => new Set(prev).add(row.client.id));
+      if (coachId) dismissOutreachIds(coachId, [row.client.id]);
       onSent?.(row.client.id);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't send the message.");
     } finally {
       setSendingId(null);
     }
-  }, [drafts, onSent]);
+  }, [coachId, drafts, onSent]);
 
   if (!visible.length) {
     return null;
@@ -179,7 +203,7 @@ export function ClientOutreachPanel({
                     <button
                       type="button"
                       title="Dismiss for now"
-                      onClick={() => setDismissed((prev) => new Set(prev).add(row.client.id))}
+                      onClick={() => dismissClient(row.client.id)}
                       className="-mr-1 shrink-0 rounded-md p-1 text-text-muted transition hover:bg-surface-muted hover:text-text-primary"
                     >
                       <X size={14} />

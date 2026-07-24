@@ -1222,6 +1222,7 @@ export function CoachDashboard() {
             <ClientNurturePanel onSent={() => void load("refresh")} />
             <ClientOutreachPanel
               clients={rosterForPrograms}
+              coachId={overview.coach?.id ? String(overview.coach.id) : null}
               onSent={() => void load("refresh")}
             />
             <ClientsPanel

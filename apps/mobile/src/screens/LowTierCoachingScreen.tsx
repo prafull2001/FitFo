@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../components/LocalizedText";
 import { CoachHub } from "../components/coachhub/CoachHub";
 import { TodayScreen } from "../components/coachhub/TodayScreen";
 import { HubNutritionScreen } from "../components/coachhub/HubNutritionScreen";
 import { CardioTimerScreen } from "../components/coachhub/CardioTimerScreen";
+import { WeeklyCheckInScreen } from "../components/coachhub/WeeklyCheckInScreen";
 import { CoachingIntakeCard } from "../components/coaching/CoachingIntakeCard";
 import { LowTierBottomNav, type LowTierSection } from "../components/coaching/LowTierBottomNav";
 import {
@@ -13,6 +15,7 @@ import {
   type LowTierChecklistItem,
 } from "../components/coaching/LowTierHomeScreen";
 import { CoachingPageHeader } from "../components/coaching/CoachingPageHeader";
+import { BackToWorkoutsChip } from "../components/coaching/BackToWorkoutsChip";
 import { F } from "../lib/fonts";
 import { getCoachingIntake, logCoachingCardio } from "../lib/api";
 import {
@@ -31,6 +34,14 @@ import { FitFoModal } from "../lib/appInsets";
 import { getTheme } from "../theme";
 import type { CoachingProgramCardioSession } from "../types";
 import type { CoachingTabScreenProps } from "./CoachingTabScreen";
+
+/**
+ * Sentinel id for an ad-hoc cardio log started straight from the Home
+ * checklist (no program-assigned session behind it). handleFinishCardio drops
+ * the source_cardio_id when it sees this so the backend logs a free cardio
+ * entry instead of trying to resolve a non-existent program session.
+ */
+const ADHOC_CARDIO_ID = "adhoc";
 
 /**
  * The low-tier (self-serve / community) coaching experience — a real,
@@ -76,6 +87,7 @@ export function LowTierCoachingScreen({
   hubError = null,
   onRefetchHub,
   tabActive = true,
+  onBackToWorkouts,
 }: CoachingTabScreenProps) {
   const theme = getTheme(themeMode);
   const styles = useMemo(() => createStyles(theme), [theme]);
@@ -85,12 +97,14 @@ export function LowTierCoachingScreen({
 
   const [section, setSection] = useState<LowTierSection>("home");
   const [homeView, setHomeView] = useState<"home" | "workout">("home");
+  const [checkInOpen, setCheckInOpen] = useState(false);
   const [hubImmersive, setHubImmersive] = useState(false);
   const [cardioTimer, setCardioTimer] = useState<{
     session: CoachingProgramCardioSession;
     weekNumber: number;
   } | null>(null);
   const [cardioSaving, setCardioSaving] = useState(false);
+  const [programSoonOpen, setProgramSoonOpen] = useState(false);
 
   const hubEntitlements = useMemo(() => resolveHubEntitlements(hub), [hub]);
   const planEntitlement = useMemo(() => resolvePlanEntitlement(hub), [hub]);
@@ -157,7 +171,12 @@ export function LowTierCoachingScreen({
     }) => {
       setCardioSaving(true);
       try {
-        await logCoachingCardio(accessToken, args);
+        const { source_cardio_id, ...rest } = args;
+        const body =
+          source_cardio_id && source_cardio_id !== ADHOC_CARDIO_ID
+            ? { ...rest, source_cardio_id }
+            : rest;
+        await logCoachingCardio(accessToken, body);
         setCardioTimer(null);
         onRefresh();
       } catch (error) {
@@ -190,8 +209,50 @@ export function LowTierCoachingScreen({
   const checkIn = planEntitlement?.checkIn ?? null;
   const checkInDone = Boolean(checkIn?.submittedThisWeek);
 
+  // The weekly check-in needs a coach to submit against. Prefer the hub's
+  // primary coach, then the linked coach on `me`.
+  const checkInCoachId = primaryCoachId;
+  const checkInWorkouts = useMemo(() => {
+    const weeks = me.program?.weeks ?? [];
+    const week =
+      weeks.find((w) => w.week === (me.current_week ?? 1)) ?? weeks[0] ?? null;
+    return (week?.workouts ?? [])
+      .filter((w) => (w.exercises?.length ?? 0) > 0)
+      .map((w) => ({
+        name: w.name,
+        lifts: (w.exercises ?? []).map((e) => e.name),
+      }));
+  }, [me.program, me.current_week]);
+
+  const openAdhocCardio = useCallback(() => {
+    setCardioTimer({
+      session: {
+        id: ADHOC_CARDIO_ID,
+        weekday: (new Date().getDay() + 6) % 7,
+        modality: "Walk",
+        duration_min: 20,
+        allow_client_modality: true,
+      },
+      weekNumber: me.current_week ?? 1,
+    });
+  }, [me.current_week]);
+
+  // A workout is only "assigned" when the current program week actually has a
+  // session with exercises. An empty/absent program means the coach hasn't
+  // built it yet — tapping Workout should say so instead of opening a blank plan.
+  const hasAssignedWorkout = useMemo(() => {
+    const weeks = me.program?.weeks ?? [];
+    if (!weeks.length) return false;
+    const week = weeks.find((w) => w.week === (me.current_week ?? 1)) ?? weeks[0] ?? null;
+    return (week?.workouts ?? []).some((w) => (w.exercises?.length ?? 0) > 0);
+  }, [me.program, me.current_week]);
+
+  const showProgramComingSoon = useCallback(() => {
+    setProgramSoonOpen(true);
+  }, []);
+
   const checklistItems: LowTierChecklistItem[] = useMemo(() => {
-    const workoutSubtitle = me.program ? "Your session for today" : "Start your training";
+    const workoutSubtitle = hasAssignedWorkout ? "Your session for today" : "Program coming soon";
     const checkInSubtitle = checkInDone
       ? checkInSubmittedSubtitle(checkIn?.intervalDays)
       : checkIn
@@ -208,7 +269,10 @@ export function LowTierCoachingScreen({
         subtitle: workoutSubtitle,
         icon: "barbell-outline",
         accent: "#FF6F22",
-        onPress: () => setHomeView("workout"),
+        onPress: () => {
+          if (hasAssignedWorkout) setHomeView("workout");
+          else showProgramComingSoon();
+        },
       },
       {
         key: "checkin",
@@ -217,7 +281,10 @@ export function LowTierCoachingScreen({
         icon: "clipboard-outline",
         accent: "#5B8CFF",
         done: checkInDone,
-        onPress: () => setSection("community"),
+        onPress: () => {
+          if (checkInCoachId) setCheckInOpen(true);
+          else setSection("community");
+        },
       },
       {
         key: "nutrition",
@@ -233,10 +300,17 @@ export function LowTierCoachingScreen({
         subtitle: "Log type, minutes and intensity",
         icon: "walk-outline",
         accent: "#3DDC97",
-        onPress: () => setHomeView("workout"),
+        onPress: openAdhocCardio,
       },
     ];
-  }, [checkIn, checkInDone, me.program]);
+  }, [
+    checkIn,
+    checkInDone,
+    checkInCoachId,
+    hasAssignedWorkout,
+    openAdhocCardio,
+    showProgramComingSoon,
+  ]);
 
   const showBottomBar = !hubImmersive && !(section === "home" && homeView === "workout");
 
@@ -308,6 +382,7 @@ export function LowTierCoachingScreen({
         coachAvatarUrl={coachAvatarUrl}
         items={checklistItems}
         themeMode={themeMode}
+        onOpenProfile={() => setSection("profile")}
       />
     );
   };
@@ -441,6 +516,12 @@ export function LowTierCoachingScreen({
         { paddingTop: Math.max(hubHeaderLayout.headerPaddingTop - 6, 0) },
       ]}
     >
+      {onBackToWorkouts && !hubImmersive && section !== "profile" ? (
+        <View style={styles.backToHubWrap}>
+          <BackToWorkoutsChip onPress={onBackToWorkouts} themeMode={themeMode} />
+        </View>
+      ) : null}
+
       <View style={styles.body}>{renderSection()}</View>
 
       {showBottomBar ? (
@@ -473,6 +554,54 @@ export function LowTierCoachingScreen({
           />
         ) : null}
       </FitFoModal>
+
+      <FitFoModal
+        visible={programSoonOpen}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setProgramSoonOpen(false)}
+      >
+        <Pressable style={styles.modalBackdrop} onPress={() => setProgramSoonOpen(false)}>
+          <Pressable style={styles.modalCard} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.modalIconWrap}>
+              <Ionicons name="barbell-outline" size={26} color={theme.colors.primary} />
+            </View>
+            <Text style={styles.modalTitle}>Program coming soon</Text>
+            <Text style={styles.modalBody}>
+              Your coach is still putting your training plan together. Check back soon.
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setProgramSoonOpen(false)}
+              style={({ pressed }) => [styles.modalButton, pressed ? styles.modalButtonPressed : null]}
+            >
+              <Text style={styles.modalButtonText}>Got it</Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </FitFoModal>
+
+      <FitFoModal
+        visible={checkInOpen}
+        animationType="slide"
+        presentationStyle="fullScreen"
+        onRequestClose={() => setCheckInOpen(false)}
+      >
+        {checkInOpen && checkInCoachId ? (
+          <WeeklyCheckInScreen
+            accessToken={accessToken}
+            coachId={checkInCoachId}
+            coachName={coachName}
+            themeMode={themeMode}
+            workouts={checkInWorkouts}
+            onBack={() => setCheckInOpen(false)}
+            onSubmitted={() => {
+              setCheckInOpen(false);
+              refreshAll();
+            }}
+          />
+        ) : null}
+      </FitFoModal>
     </View>
   );
 }
@@ -480,6 +609,10 @@ export function LowTierCoachingScreen({
 const createStyles = (theme: ReturnType<typeof getTheme>) =>
   StyleSheet.create({
     container: { flex: 1, backgroundColor: theme.colors.background },
+    backToHubWrap: {
+      paddingHorizontal: 16,
+      paddingBottom: 8,
+    },
     body: { flex: 1 },
     workoutView: { flex: 1 },
     workoutBackRow: { paddingHorizontal: 16, paddingBottom: 6 },
@@ -530,6 +663,62 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       paddingHorizontal: 16,
       paddingTop: 4,
       gap: 12,
+    },
+    modalBackdrop: {
+      flex: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingHorizontal: 28,
+      backgroundColor: "rgba(0,0,0,0.6)",
+    },
+    modalCard: {
+      width: "100%",
+      maxWidth: 360,
+      alignItems: "center",
+      borderRadius: 22,
+      paddingTop: 24,
+      paddingBottom: 16,
+      paddingHorizontal: 22,
+      backgroundColor: theme.colors.surface,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: theme.colors.borderSoft,
+    },
+    modalIconWrap: {
+      width: 52,
+      height: 52,
+      borderRadius: 26,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: `${theme.colors.primary}1F`,
+    },
+    modalTitle: {
+      marginTop: 14,
+      fontFamily: F.bold,
+      fontSize: 19,
+      textAlign: "center",
+      color: theme.colors.textPrimary,
+    },
+    modalBody: {
+      marginTop: 8,
+      fontFamily: F.medium,
+      fontSize: 14,
+      lineHeight: 20,
+      textAlign: "center",
+      color: theme.colors.textMuted,
+    },
+    modalButton: {
+      marginTop: 20,
+      alignSelf: "stretch",
+      alignItems: "center",
+      borderRadius: 999,
+      paddingVertical: 13,
+      backgroundColor: theme.colors.primary,
+    },
+    modalButtonPressed: { opacity: 0.9 },
+    modalButtonText: {
+      fontFamily: F.bold,
+      fontSize: 15,
+      color: theme.mode === "dark" ? "#1A0A02" : "#FFFFFF",
     },
     statsRow: { flexDirection: "row", gap: 12 },
     statCard: {

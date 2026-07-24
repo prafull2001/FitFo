@@ -300,6 +300,17 @@ export function CoachHub({
     if (index >= 0) {
       setSelected(index);
     }
+    // Never open a 1:1 DM for a low-tier grant, even from a deep link / push —
+    // the entitlement's own tier wins over its offer tier.
+    if (pendingChat.kind === "direct") {
+      const targetEntitlement = index >= 0 ? entitlements[index] : entitlements[0];
+      const targetTier =
+        targetEntitlement?.tier ?? targetEntitlement?.offer?.tier ?? null;
+      if (targetTier === "low_tier") {
+        onPendingChatHandled?.();
+        return;
+      }
+    }
     if (chatEnabled === false) {
       onPendingChatHandled?.();
       return;
@@ -361,9 +372,13 @@ export function CoachHub({
     Boolean(coach?.id),
   );
   const hasDuoDirect = directCoaches.length > 1;
-  // Low-tier (self-serve community) members don't get 1:1 DMs with the coach.
-  // Community channels (General / News / Ask) stay available.
-  const canDirectMessage = active.offer?.tier !== "low_tier";
+  // Low-tier (self-serve community) members don't get 1:1 DMs with the coach
+  // (e.g. Jacob & Nuno) — community channels (General / News / Ask) stay open.
+  // The grant's own tier wins over the offer's tier, mirroring
+  // resolveCoachingTier: a low_tier access code must lock DMs even when the
+  // coach has no published low_tier offer (or the offer reads high_tier).
+  const resolvedTier = active.tier ?? active.offer?.tier ?? null;
+  const canDirectMessage = resolvedTier !== "low_tier";
 
   const openChat = (
     kind: CoachingChatKind,
@@ -402,6 +417,10 @@ export function CoachHub({
     coachId: string;
     coachName?: string | null;
   }) => {
+    // Low-tier members never open a 1:1 DM, even via a deep link / pending chat.
+    if (!canDirectMessage) {
+      return;
+    }
     if (target?.coachId) {
       openChat("direct", target);
       return;

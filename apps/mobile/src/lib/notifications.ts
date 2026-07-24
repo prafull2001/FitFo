@@ -1283,6 +1283,8 @@ export const V2_LAUNCH_BROADCAST_NOTIFICATION_KIND = "v2-launch-broadcast";
 export const COACHING_FIRST_STREAM_NOTIFICATION_KIND = "coaching-first-stream-coaching20";
 /** Follow-up ~2 days after COACHING20 tap with no purchase — $1 week with COACHING1W. */
 export const COACHING_ONE_WEEK_NOTIFICATION_KIND = "coaching-stream-1week-offer";
+/** Daily server push nudging an active coaching client toward their next task. */
+export const COACHING_NEXT_TASK_NOTIFICATION_KIND = "coaching-next-task";
 /** Server-driven onboarding drip + idle re-engagement pushes. */
 export const ENGAGEMENT_NOTIFICATION_KIND = "engagement";
 /** One-time local nudge after first app unlock — coaching plans from creators. */

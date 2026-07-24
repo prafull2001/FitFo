@@ -224,6 +224,7 @@ import {
   claimCoaching,
   createScheduledWorkout,
   fetchCoachingClientMe,
+  getDailyCheckinToday,
   redeemLaunchCommunityCode,
   scheduleCoachingProgramWeek,
   deleteBodyProgressGoal,
@@ -464,6 +465,7 @@ import {
   COACHING_ONE_WEEK_NOTIFICATION_KIND,
   ENGAGEMENT_NOTIFICATION_KIND,
   COACHING_PLANS_WELCOME_NOTIFICATION_KIND,
+  COACHING_NEXT_TASK_NOTIFICATION_KIND,
   FRIEND_LIVE_NOTIFICATION_KIND,
   FRIEND_PASSED_NOTIFICATION_KIND,
   POST_WORKOUT_RECOVERY_NOTIFICATION_KIND,
@@ -590,6 +592,7 @@ import { CompletedWorkoutEditScreen } from "./src/screens/CompletedWorkoutEditSc
 import { WorkoutCelebrationScreen } from "./src/screens/WorkoutCelebrationScreen";
 import { WorkoutLogDetailScreen } from "./src/components/coachhub/WorkoutLogDetailScreen";
 import { HubNutritionScreen } from "./src/components/coachhub/HubNutritionScreen";
+import { DailyCheckInScreen } from "./src/components/coachhub/DailyCheckInScreen";
 import { CoachScreen } from "./src/screens/CoachScreen";
 import { getTheme, type ThemeMode } from "./src/theme";
 import { LocalizationProvider } from "./src/lib/localization";
@@ -2084,6 +2087,12 @@ export default function App() {
   // returning users.
   const [hasSeenCoachingIntro, setHasSeenCoachingIntro] = useState(true);
 
+  // First open of each calendar day, a coaching member who hasn't logged their
+  // daily check-in yet gets the check-in auto-opened as a reminder. They can
+  // back out; we stamp the day either way so it only fires once per day.
+  const [showDailyCheckin, setShowDailyCheckin] = useState(false);
+  const dailyCheckinAutoAttempted = useRef(false);
+
   // Restore the post-onboarding community join and review steps if relaunched mid-flow.
   useEffect(() => {
     if (
@@ -2250,6 +2259,70 @@ export default function App() {
     handleFinishCoachingIntro();
     setActiveTab("coaching");
   }, [handleFinishCoachingIntro]);
+
+  // If the user is already a coaching/community member (e.g. they redeemed a
+  // coaching code during onboarding), never pitch the coaching intro — mark it
+  // seen so it stays skipped on this and future launches.
+  const alreadyCoachingMember = isCoachingMember || isHubCommunityMember;
+  useEffect(() => {
+    if (!hasSeenCoachingIntro && alreadyCoachingMember) {
+      handleFinishCoachingIntro();
+    }
+  }, [alreadyCoachingMember, hasSeenCoachingIntro, handleFinishCoachingIntro]);
+
+  // Per-user, per-day key: stores the last calendar day (YYYY-MM-DD) the daily
+  // check-in was auto-surfaced so it only pops once a day.
+  const dailyCheckinAutoKey = currentUser?.id
+    ? `@fitfo:daily-checkin-autoopen:v1:${currentUser.id}`
+    : null;
+
+  // Reset the once-per-session guard when the signed-in user changes.
+  useEffect(() => {
+    dailyCheckinAutoAttempted.current = false;
+  }, [dailyCheckinAutoKey]);
+
+  // On the first open of the day, auto-open the daily check-in for coaching
+  // members who haven't submitted it yet. Best-effort and non-blocking: any
+  // failure (offline, not a client) just skips the reminder.
+  useEffect(() => {
+    if (dailyCheckinAutoAttempted.current) return;
+    if (!isAuthReady || !accessToken || !dailyCheckinAutoKey) return;
+    if (needsUsername || coachingHubLoading || !isCoachingMember) return;
+    // Don't interrupt an in-progress workout or the coaching intro screen.
+    if (activeSession || (!hasSeenCoachingIntro && !alreadyCoachingMember)) return;
+
+    dailyCheckinAutoAttempted.current = true;
+    const today = new Date().toISOString().slice(0, 10);
+    let cancelled = false;
+    void (async () => {
+      try {
+        const last = await AsyncStorage.getItem(dailyCheckinAutoKey);
+        if (cancelled || last === today) return;
+        const status = await getDailyCheckinToday(accessToken);
+        if (cancelled) return;
+        // Stamp the day up front so backing out doesn't re-trigger it today.
+        await AsyncStorage.setItem(dailyCheckinAutoKey, today).catch(() => undefined);
+        if (!status.completed && !status.checkin) {
+          setShowDailyCheckin(true);
+        }
+      } catch {
+        // Never block the app on a reminder.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    isAuthReady,
+    accessToken,
+    dailyCheckinAutoKey,
+    needsUsername,
+    coachingHubLoading,
+    isCoachingMember,
+    activeSession,
+    hasSeenCoachingIntro,
+    alreadyCoachingMember,
+  ]);
 
   // Lead with the 3-day trial: the explainer + trial-first paywall show whenever
   // the store offering carries a free intro offer OR we're forcing trial framing
@@ -3418,7 +3491,10 @@ export default function App() {
         handleEngagementFromNotification(screen);
         return;
       }
-      if (raw?.kind === COACHING_PLANS_WELCOME_NOTIFICATION_KIND) {
+      if (
+        raw?.kind === COACHING_PLANS_WELCOME_NOTIFICATION_KIND ||
+        raw?.kind === COACHING_NEXT_TASK_NOTIFICATION_KIND
+      ) {
         handledImportLaunchNotificationRef.current = true;
         setActiveTab("coaching");
         return;
@@ -3532,7 +3608,10 @@ export default function App() {
           handleEngagementFromNotification(screen);
           return;
         }
-        if (data?.kind === COACHING_PLANS_WELCOME_NOTIFICATION_KIND) {
+        if (
+          data?.kind === COACHING_PLANS_WELCOME_NOTIFICATION_KIND ||
+          data?.kind === COACHING_NEXT_TASK_NOTIFICATION_KIND
+        ) {
           setActiveTab("coaching");
           return;
         }
@@ -11631,7 +11710,7 @@ export default function App() {
                 themeMode={themeMode}
               />
             )
-          ) : !hasSeenCoachingIntro ? (
+          ) : !hasSeenCoachingIntro && !alreadyCoachingMember ? (
             <CoachingIntroScreen
               onContinue={handleFinishCoachingIntro}
               onExploreCoaching={handleExploreCoachingFromIntro}
@@ -12608,6 +12687,22 @@ export default function App() {
             themeMode={themeMode}
           />
         </View>
+      </FitFoModal>
+
+      <FitFoModal
+        animationType="slide"
+        onRequestClose={() => setShowDailyCheckin(false)}
+        presentationStyle="fullScreen"
+        visible={showDailyCheckin}
+      >
+        {showDailyCheckin && accessToken ? (
+          <DailyCheckInScreen
+            accessToken={accessToken}
+            themeMode={themeMode}
+            onBack={() => setShowDailyCheckin(false)}
+            onSubmitted={() => setShowDailyCheckin(false)}
+          />
+        ) : null}
       </FitFoModal>
     </AppShellInsetsProvider>
     </SafeAreaView>

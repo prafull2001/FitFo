@@ -305,6 +305,10 @@ export function NativeCoachChatScreen({
   const insets = useSafeAreaInsets();
   const s = createStyles(themeMode, insets.bottom);
   const scrollRef = useRef<ScrollView>(null);
+  // Tracks whether we've already landed on the newest message for the current
+  // thread — the first scroll is an instant jump (no visible scroll through
+  // history), later ones animate.
+  const didInitialScrollRef = useRef(false);
   const [messages, setMessages] = useState<CoachingChatMessage[]>([]);
   const [currentUserId, setCurrentUserId] = useState("");
   const [draft, setDraft] = useState("");
@@ -409,9 +413,21 @@ export function NativeCoachChatScreen({
                   : "Private with your coach"
                 : "Coaching members";
 
-  const scrollToBottom = useCallback(() => {
-    requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
+  const scrollToBottom = useCallback((animated = true) => {
+    requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated }));
   }, []);
+
+  // Called whenever the scroll content grows. On the first paint of a freshly
+  // opened thread, jump straight to the newest message with no animation so we
+  // never visibly scroll through the entire history.
+  const handleContentSizeChange = useCallback(() => {
+    if (!didInitialScrollRef.current) {
+      didInitialScrollRef.current = true;
+      scrollRef.current?.scrollToEnd({ animated: false });
+      return;
+    }
+    scrollToBottom();
+  }, [scrollToBottom]);
 
   const load = useCallback(
     async (background = false) => {
@@ -439,7 +455,7 @@ export function NativeCoachChatScreen({
         setMutedByCoach(result.muted ?? false);
         setError(null);
         markLatestSeen(result.messages);
-        if (!background) scrollToBottom();
+        if (!background) scrollToBottom(false);
       } catch (cause: unknown) {
         const formatted = formatCoachingChatError(cause);
         logChatError("load.failed", cause, { kind, coachId, formatted });
@@ -461,6 +477,8 @@ export function NativeCoachChatScreen({
     setLoading(true);
     setReplyTo(null);
     setActionMessage(null);
+    // New thread → land instantly on its newest message on first paint.
+    didInitialScrollRef.current = false;
   }, [coachId, normalizedKind]);
 
   useEffect(() => {
@@ -585,7 +603,7 @@ export function NativeCoachChatScreen({
       <ScrollView
         ref={scrollRef}
         contentContainerStyle={messages.length ? s.messages : s.emptyMessages}
-        onContentSizeChange={scrollToBottom}
+        onContentSizeChange={handleContentSizeChange}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
@@ -729,12 +747,12 @@ export function NativeCoachChatScreen({
     coachName,
     currentUserId,
     error,
+    handleContentSizeChange,
     load,
     loading,
     messages,
     normalizedKind,
     s,
-    scrollToBottom,
     theme.colors,
     themeMode,
     toggleLike,

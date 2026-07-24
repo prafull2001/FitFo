@@ -54,13 +54,21 @@ function storefrontBuyUrl(handle: string | null | undefined): string {
   return clean ? `${origin}/${clean}` : origin;
 }
 
-/** Prefer $ first-week / WEEK1, else any active discount URL. */
+/**
+ * Which discount link the Text button attaches. Prefer the WEEK1 first-week
+ * dollar link (the conventional "$1 first week" offer), then any $ first-week
+ * intro link, then a WEEK1 code of any kind, then any active discount URL.
+ */
 function preferredDiscountUrl(links: readonly CoachDiscountLink[]): string | null {
   const active = links.filter((l) => l.active && (l.url || "").trim());
   if (active.length === 0) return null;
-  const intro = active.find((l) => (l.intro_price_cents ?? 0) >= 100);
+  const isIntro = (l: CoachDiscountLink) => (l.intro_price_cents ?? 0) >= 100;
+  const isWeek1 = (l: CoachDiscountLink) => l.code.toUpperCase() === "WEEK1";
+  const week1Intro = active.find((l) => isWeek1(l) && isIntro(l));
+  if (week1Intro?.url?.trim()) return week1Intro.url.trim();
+  const intro = active.find(isIntro);
   if (intro?.url?.trim()) return intro.url.trim();
-  const week1 = active.find((l) => l.code.toUpperCase() === "WEEK1");
+  const week1 = active.find(isWeek1);
   if (week1?.url?.trim()) return week1.url.trim();
   return active[0]?.url?.trim() || null;
 }
@@ -823,9 +831,7 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh, initialTab = "lea
         ) : null}
       </div>
 
-      <DiscountLinksPanel
-        onLinksChange={(items) => setDiscountLinks(items)}
-      />
+      <DiscountLinksPanel onLinksChange={setDiscountLinks} />
 
       <div className="overflow-hidden rounded-xl border" style={{ borderColor: DASHBOARD.border, background: DASHBOARD.cardAlt }}>
         <div className="min-w-[720px] overflow-x-auto">

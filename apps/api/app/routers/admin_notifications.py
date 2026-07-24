@@ -132,6 +132,34 @@ def send_v2_active(body: V2ActiveRequest) -> dict[str, Any]:
     return v2_active_result_to_dict(result)
 
 
+class CoachingNextTaskRequest(BaseModel):
+    dry_run: bool = Field(
+        default=True,
+        description="When true, resolves the eligible audience without sending pushes.",
+    )
+    limit: Optional[int] = Field(
+        default=None,
+        ge=1,
+        le=50_000,
+        description="Optional cap on clients evaluated this run.",
+    )
+
+
+@router.post(
+    "/coaching-next-task", dependencies=[Depends(require_admin_users_access)]
+)
+def send_coaching_next_task(body: CoachingNextTaskRequest) -> dict[str, Any]:
+    """Send (or preview) the daily 'do your next task' push to active clients.
+
+    Mirrors the scheduled tick. Idempotent per client per local day — re-running
+    never double-sends. Defaults to dry_run=True; set dry_run=false to send now.
+    """
+    from app.services.coaching_next_task_nudge import fire_next_task_reminders
+
+    result = fire_next_task_reminders(dry_run=body.dry_run, limit=body.limit)
+    return {**result, "dry_run": body.dry_run}
+
+
 @router.get("/segments", dependencies=[Depends(require_admin_users_access)])
 def get_segments() -> dict[str, Any]:
     """Available user segments for custom broadcasts (for the admin dropdown)."""

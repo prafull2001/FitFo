@@ -6,8 +6,9 @@ import { getTheme, type ThemeMode } from "../../theme";
 
 /**
  * Bottom nav for the low-tier (self-serve / community) coaching experience.
- * Mirrors the fitfo.app/demo shell — Home is a daily checklist, plus Fuel,
- * Community and Profile. Distinct from the full high-tier CoachingBottomNav
+ * Mirrors the fitfo.app/demo shell — Home is a daily checklist, plus Fuel and
+ * Community. Profile lives behind a top-right button on the Home header (not a
+ * tab). Distinct from the full high-tier CoachingBottomNav
  * (Today / Plan / Fuel / Coach).
  */
 export type LowTierSection = "home" | "fuel" | "community" | "profile";
@@ -33,13 +34,6 @@ const TABS: {
     icon: "chatbubbles-outline",
     iconActive: "chatbubbles",
     accent: "#3DDC97",
-  },
-  {
-    key: "profile",
-    label: "Profile",
-    icon: "person-outline",
-    iconActive: "person",
-    accent: "#5B8CFF",
   },
 ];
 

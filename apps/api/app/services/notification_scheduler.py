@@ -26,6 +26,7 @@ from app.services.coaching_launch_calendar import fire_launch_calendar_reminders
 from app.services.engagement_scheduler import fire_engagement_notifications
 from app.services.push_send_window import is_local_daytime
 from app.services.coaching_stream_funnel import fire_coaching_stream_followups
+from app.services.coaching_next_task_nudge import fire_next_task_reminders
 from app.services.sms_missed_day_nudge import fire_sms_engagement_notifications
 from app.services.supabase_db import get_profile_timezone, list_expo_push_tokens_for_user_delivery
 
@@ -265,6 +266,14 @@ def _coaching_escrow_release_tick() -> None:
         _LOG.exception("coaching escrow release tick failed")
 
 
+def _coaching_next_task_tick() -> None:
+    """Daily 'do your next task' push for active coaching clients."""
+    try:
+        fire_next_task_reminders()
+    except Exception:
+        _LOG.exception("coaching next-task reminder tick failed")
+
+
 def _creator_brain_sync_tick() -> None:
     try:
         from app.services import coaching_creator_brain
@@ -358,6 +367,15 @@ def start_scheduler() -> None:
         misfire_grace_time=300,
     )
     sched.add_job(
+        _coaching_next_task_tick,
+        trigger="interval",
+        minutes=30,
+        id="coaching_next_task",
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=600,
+    )
+    sched.add_job(
         _vc_outreach_autopilot_tick,
         trigger="interval",
         minutes=30,
@@ -390,7 +408,8 @@ def start_scheduler() -> None:
         "notification scheduler started "
         "(pre_charge=15m, converted=5m, plans=5m, engagement=30m, "
         "coaching_stream_followup=30m, sms_nudge=30m, launch_calendar=15m, "
-        "vc_outreach_autopilot=30m, creator_brain_sync=6h, escrow_release=1h)"
+        "coaching_next_task=30m, vc_outreach_autopilot=30m, "
+        "creator_brain_sync=6h, escrow_release=1h)"
     )
 
 

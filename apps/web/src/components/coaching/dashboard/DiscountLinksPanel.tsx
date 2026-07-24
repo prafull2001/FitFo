@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Copy, Link2, MessageSquare, Plus, Trash2 } from "lucide-react";
 
 import {
@@ -65,23 +65,28 @@ export function DiscountLinksPanel({
   const [maxUses, setMaxUses] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const replaceItems = useCallback(
-    (next: CoachDiscountLink[]) => {
-      setItems(next);
-      onLinksChange?.(next);
-    },
-    [onLinksChange],
-  );
+  // Keep the latest callback in a ref so a new inline `onLinksChange` from the
+  // parent doesn't change `reload`'s identity and retrigger the load effect
+  // (which would cause an infinite fetch loop / stuck "Loading…").
+  const onLinksChangeRef = useRef(onLinksChange);
+  useEffect(() => {
+    onLinksChangeRef.current = onLinksChange;
+  }, [onLinksChange]);
+
+  const replaceItems = useCallback((next: CoachDiscountLink[]) => {
+    setItems(next);
+    onLinksChangeRef.current?.(next);
+  }, []);
 
   const updateItems = useCallback(
     (updater: (prev: CoachDiscountLink[]) => CoachDiscountLink[]) => {
       setItems((prev) => {
         const next = updater(prev);
-        onLinksChange?.(next);
+        onLinksChangeRef.current?.(next);
         return next;
       });
     },
-    [onLinksChange],
+    [],
   );
 
   const reload = useCallback(async () => {
