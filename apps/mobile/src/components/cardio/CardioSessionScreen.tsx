@@ -1,8 +1,8 @@
 /**
  * Full cardio session engine — replaces the bare stopwatch cardio timers.
  *
- * Two ways in, picked on the setup screen (quick log is the default — most
- * athletes log a session they already did):
+ * Two ways in, picked on the setup screen (track live is the default — outdoor
+ * runs and rides get GPS distance, pace, and route):
  *
  *   quick log — pick the activity, minutes (presets or custom), intensity /
  *               machine level, optional details (distance, calories, avg HR,
@@ -23,7 +23,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
-  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -64,6 +63,7 @@ import {
 } from "../../lib/cardio/cardioMetrics";
 import { F } from "../../lib/fonts";
 import { monotonicNowMs } from "../../lib/monotonicClock";
+import { openAppPermissionSettings } from "../../lib/openAppPermissionSettings";
 import { getTheme, type ThemeMode } from "../../theme";
 
 export interface CardioSessionResult {
@@ -130,11 +130,7 @@ export function CardioSessionScreen({
   useKeepAwake();
 
   const [phase, setPhase] = useState<Phase>("setup");
-  // Quick log is the default for ad-hoc sessions; prescribed cardio keeps the
-  // live timer front-and-center since that's the coach-assigned flow.
-  const [sessionMode, setSessionMode] = useState<SessionMode>(
-    prescribed ? "live" : "quick",
-  );
+  const [sessionMode, setSessionMode] = useState<SessionMode>("live");
   const [modalityText, setModalityText] = useState(prescribed?.modality ?? "run");
   const modalityKey = normalizeModalityKey(modalityText);
   const profile = profileForModality(modalityText);
@@ -254,9 +250,12 @@ export function CardioSessionScreen({
     if (!result.granted) {
       Alert.alert(
         "Location is off",
-        "Fitfo needs location access to track distance, pace, and your route. You can still record time and calories without it.",
+        "To track distance and your route, open Fitfo in Settings, tap Location, and choose While Using the App. You can still record time and calories without GPS.",
         [
-          { text: "Open Settings", onPress: () => void Linking.openSettings() },
+          {
+            text: "Open Fitfo settings",
+            onPress: () => void openAppPermissionSettings(),
+          },
           {
             text: "Track time only",
             onPress: () => {
@@ -967,8 +966,8 @@ export function CardioSessionScreen({
           <View style={s.modeToggle}>
             {(
               [
-                { id: "quick", label: "Quick log", icon: "create-outline" },
                 { id: "live", label: "Track live", icon: "navigate-outline" },
+                { id: "quick", label: "Quick log", icon: "create-outline" },
               ] as const
             ).map((m) => {
               const on = sessionMode === m.id;
@@ -993,27 +992,44 @@ export function CardioSessionScreen({
           {sessionMode === "quick" ? renderQuickSetup() : renderLiveSetup()}
         </ScrollView>
 
-        <View style={s.footer}>
+        <View style={s.footerStack}>
           {sessionMode === "quick" ? (
-            <Pressable
-              style={[s.primary, isSaving ? s.btnDisabled : null]}
-              onPress={submitQuickLog}
-              disabled={isSaving}
-            >
-              {isSaving ? (
-                <ActivityIndicator color={inkOnPrimary} />
-              ) : (
-                <>
-                  <Ionicons name="checkmark" size={20} color={inkOnPrimary} />
-                  <Text style={s.primaryText}>Log cardio</Text>
-                </>
-              )}
-            </Pressable>
+            <>
+              <Text style={s.footerHint}>
+                Log a session you already finished — minutes, intensity, and optional
+                distance or calories.
+              </Text>
+              <Pressable
+                style={[s.primaryFull, isSaving ? s.btnDisabled : null]}
+                onPress={submitQuickLog}
+                disabled={isSaving}
+              >
+                {isSaving ? (
+                  <ActivityIndicator color={inkOnPrimary} />
+                ) : (
+                  <>
+                    <Ionicons name="checkmark" size={20} color={inkOnPrimary} />
+                    <Text style={s.primaryText} translate={false}>
+                      Log {profile.label.toLowerCase()}
+                    </Text>
+                  </>
+                )}
+              </Pressable>
+            </>
           ) : (
-            <Pressable style={s.primary} onPress={() => void startSession()}>
-              <Ionicons name="play" size={20} color={inkOnPrimary} />
-              <Text style={s.primaryText}>Start {profile.label}</Text>
-            </Pressable>
+            <>
+              <Text style={s.footerHint}>
+                {wantsGps
+                  ? "Starts your timer and tracks live distance, pace, and route with GPS."
+                  : "Starts your timer — you can add distance and details when you finish."}
+              </Text>
+              <Pressable style={s.primaryFull} onPress={() => void startSession()}>
+                <Ionicons name="play" size={20} color={inkOnPrimary} />
+                <Text style={s.primaryText} translate={false}>
+                  Start {profile.label}
+                </Text>
+              </Pressable>
+            </>
           )}
         </View>
       </>
@@ -1702,6 +1718,14 @@ function createStyles(theme: ReturnType<typeof getTheme>, isDark: boolean) {
     notesInput: { minHeight: 76, textAlignVertical: "top" },
 
     footer: { paddingHorizontal: 16 },
+    footerStack: { paddingHorizontal: 16, gap: 10, paddingTop: 4 },
+    footerHint: {
+      fontFamily: F.regular,
+      fontSize: 13,
+      lineHeight: 18,
+      color: c.textSecondary,
+      textAlign: "center",
+    },
     footerRow: { flexDirection: "row", gap: 12, paddingHorizontal: 16 },
     secondary: {
       flex: 1,
@@ -1727,6 +1751,17 @@ function createStyles(theme: ReturnType<typeof getTheme>, isDark: boolean) {
       gap: 8,
     },
     primaryText: { fontFamily: F.bold, fontSize: 16, color: inkOnPrimary },
+    primaryFull: {
+      alignSelf: "stretch",
+      borderRadius: 16,
+      backgroundColor: c.primary,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingVertical: 16,
+      paddingHorizontal: 20,
+      flexDirection: "row",
+      gap: 8,
+    },
     btnDisabled: { opacity: 0.6 },
   });
 }
