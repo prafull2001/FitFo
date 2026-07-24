@@ -298,7 +298,7 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       borderColor: theme.colors.border,
       borderRadius: 22,
       borderWidth: StyleSheet.hairlineWidth,
-      maxHeight: "88%",
+      maxHeight: "94%",
       overflow: "hidden",
     },
     scrollContent: {
