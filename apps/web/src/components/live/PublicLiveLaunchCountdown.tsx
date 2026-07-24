@@ -2,6 +2,12 @@
 
 import { useEffect, useMemo, useState } from "react";
 
+import { AddToCalendarPrompt } from "@/components/coaching/AddToCalendarPrompt";
+import {
+  buildLiveCalendarLinks,
+  hasSeenLiveCalendarPrompt,
+  markLiveCalendarPromptSeen,
+} from "@/lib/liveCalendarLinks";
 import {
   formatFirstCallSchedule,
   getCountdownParts,
@@ -37,11 +43,31 @@ export function PublicLiveLaunchCountdown({
 }) {
   const target = useMemo(() => getFirstPublicCallAt(), []);
   const [now, setNow] = useState(() => new Date());
+  const [calendarPromptOpen, setCalendarPromptOpen] = useState(false);
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(new Date()), 1000);
     return () => window.clearInterval(id);
   }, []);
+
+  const calendarLinks = useMemo(() => {
+    if (!target) return null;
+    return buildLiveCalendarLinks({
+      startsAt: target,
+      title: `${coachTitle} — FitFo live call`,
+      details: "Join free on FitFo when the room opens.",
+      location: "FitFo app",
+      uidSeed: `public-live-${slug}`,
+    });
+  }, [coachTitle, slug, target]);
+
+  const calendarPromptSeed = `public-live:${slug}:${target?.toISOString() ?? "none"}`;
+
+  const maybeOpenCalendarPrompt = () => {
+    if (!calendarLinks || !target || hasSeenLiveCalendarPrompt(calendarPromptSeed)) return;
+    markLiveCalendarPromptSeen(calendarPromptSeed);
+    setCalendarPromptOpen(true);
+  };
 
   if (!target) return null;
 
@@ -51,7 +77,11 @@ export function PublicLiveLaunchCountdown({
   const showDays = parts.days > 0;
 
   return (
-    <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-[radial-gradient(ellipse_at_center,rgba(255,90,20,0.16),transparent_58%),linear-gradient(180deg,#0a0a0a_0%,#000_100%)] px-6 py-10 text-center">
+    <>
+      <div
+        className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-[radial-gradient(ellipse_at_center,rgba(255,90,20,0.16),transparent_58%),linear-gradient(180deg,#0a0a0a_0%,#000_100%)] px-6 py-10 text-center"
+        onPointerDown={maybeOpenCalendarPrompt}
+      >
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_0%,rgba(255,106,34,0.12),transparent_45%)]" />
 
       <div className="relative z-10 flex w-full max-w-md flex-col items-center gap-5">
@@ -109,5 +139,15 @@ export function PublicLiveLaunchCountdown({
         )}
       </div>
     </div>
+      {calendarLinks ? (
+        <AddToCalendarPrompt
+          open={calendarPromptOpen}
+          onClose={() => setCalendarPromptOpen(false)}
+          whenLabel={scheduleLabel}
+          links={calendarLinks}
+          subtitle="Save the launch-day call to your calendar."
+        />
+      ) : null}
+    </>
   );
 }

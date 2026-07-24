@@ -34,6 +34,10 @@ import type {
 } from "../../types";
 import { formatCoachDisplayName } from "../../lib/coachingCommunityDisplay";
 import { resolveCoachingWorkoutToStart } from "../../lib/coachingProgramPlan";
+import {
+  liveSessionCalendarInputFromCoachingSession,
+  syncLiveSessionToCalendar,
+} from "../../lib/liveSessionCalendarSync";
 import { FitFoModal } from "../../lib/appInsets";
 import { PresaleLaunchCountdown } from "../coaching/PresaleLaunchCountdown";
 import { HubPlanScreen } from "./HubPlanScreen";
@@ -346,6 +350,23 @@ export function CoachHub({
   }, [pendingOpenLive, onPendingOpenLiveHandled]);
 
   const active = entitlements[Math.min(selected, entitlements.length - 1)] ?? entitlements[0];
+
+  useEffect(() => {
+    const live = active?.live;
+    if (!live || live.status !== "scheduled" || !live.id || !live.scheduledStartAt) return;
+    const input = liveSessionCalendarInputFromCoachingSession({
+      id: live.id,
+      title: live.title,
+      scheduledStartAt: live.scheduledStartAt,
+    });
+    if (!input) return;
+    void syncLiveSessionToCalendar(input);
+  }, [
+    active?.live?.id,
+    active?.live?.scheduledStartAt,
+    active?.live?.status,
+    active?.live?.title,
+  ]);
 
   if (!active) {
     return (

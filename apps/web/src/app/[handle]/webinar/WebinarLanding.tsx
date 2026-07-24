@@ -6,6 +6,12 @@ import { ArrowRight, Calendar, Check, Copy, MapPin } from "lucide-react";
 
 import { joinPresale } from "@/lib/coachingApi";
 import {
+  buildLiveCalendarLinks,
+  hasSeenLiveCalendarPrompt,
+  markLiveCalendarPromptSeen,
+} from "@/lib/liveCalendarLinks";
+import { AddToCalendarPrompt } from "@/components/coaching/AddToCalendarPrompt";
+import {
   trackEmailPhoneCaptured,
   trackLandingPageOpened,
   trackIosClicked,
@@ -134,76 +140,6 @@ function resolveLiveVenue(location: string | null | undefined): string {
   return trimmed || "In the FitFo app";
 }
 
-/** UTC stamp for calendar links / ICS: 20260721T193000Z. */
-function toCalendarStamp(d: Date): string {
-  return d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
-}
-
-/** Escape free text for an ICS field (RFC 5545). */
-function escapeIcsText(v: string): string {
-  return v
-    .replace(/\\/g, "\\\\")
-    .replace(/;/g, "\\;")
-    .replace(/,/g, "\\,")
-    .replace(/\r?\n/g, "\\n");
-}
-
-// No end time is captured, so assume a one-hour live.
-const LIVE_DEFAULT_DURATION_MS = 60 * 60 * 1000;
-
-/**
- * "Add to calendar" targets for the confirmed live time. Returns null when
- * there's no concrete upcoming time (waitlist / unset / already passed) so the
- * confirmation degrades cleanly instead of linking to a bogus event.
- */
-function buildCalendarLinks(opts: {
-  startsAt: string | null | undefined;
-  title: string;
-  details: string;
-  location: string;
-  uidSeed: string;
-}): { appleHref: string; googleHref: string } | null {
-  const { startsAt, title, details, location, uidSeed } = opts;
-  if (!startsAt) return null;
-  const start = new Date(startsAt);
-  if (Number.isNaN(start.getTime()) || start.getTime() < Date.now()) return null;
-  const end = new Date(start.getTime() + LIVE_DEFAULT_DURATION_MS);
-  const startStamp = toCalendarStamp(start);
-  const endStamp = toCalendarStamp(end);
-
-  const google = new URL("https://calendar.google.com/calendar/render");
-  google.searchParams.set("action", "TEMPLATE");
-  google.searchParams.set("text", title);
-  google.searchParams.set("dates", `${startStamp}/${endStamp}`);
-  if (details) google.searchParams.set("details", details);
-  if (location) google.searchParams.set("location", location);
-
-  const ics = [
-    "BEGIN:VCALENDAR",
-    "VERSION:2.0",
-    "PRODID:-//FitFo//Live//EN",
-    "CALSCALE:GREGORIAN",
-    "METHOD:PUBLISH",
-    "BEGIN:VEVENT",
-    `UID:${startStamp}-${uidSeed || "live"}@fitfo.app`,
-    `DTSTAMP:${toCalendarStamp(new Date())}`,
-    `DTSTART:${startStamp}`,
-    `DTEND:${endStamp}`,
-    `SUMMARY:${escapeIcsText(title)}`,
-    details ? `DESCRIPTION:${escapeIcsText(details)}` : null,
-    location ? `LOCATION:${escapeIcsText(location)}` : null,
-    "END:VEVENT",
-    "END:VCALENDAR",
-  ]
-    .filter(Boolean)
-    .join("\r\n");
-
-  return {
-    appleHref: `data:text/calendar;charset=utf-8,${encodeURIComponent(ics)}`,
-    googleHref: google.toString(),
-  };
-}
-
 export function WebinarLanding({
   handle,
   coachId,
@@ -228,6 +164,7 @@ export function WebinarLanding({
   const [status, setStatus] = useState<"idle" | "loading" | "done">("idle");
   const [error, setError] = useState<string | null>(null);
   const [codeCopied, setCodeCopied] = useState(false);
+  const [calendarPromptOpen, setCalendarPromptOpen] = useState(false);
   const submittingRef = useRef(false);
 
   const datePassed = isWebinarDatePassed(startsAt);
@@ -250,8 +187,8 @@ export function WebinarLanding({
   const heroName = communityName ?? brandName;
 
   // Null when there's no concrete upcoming time — waitlist / unset / passed.
-  const calendar = buildCalendarLinks({
-    startsAt,
+  const calendarLinks = buildLiveCalendarLinks({
+    startsAt: startsAt ?? "",
     title,
     details:
       (description || "").trim() ||
@@ -259,6 +196,14 @@ export function WebinarLanding({
     location: venueLabel,
     uidSeed: handle,
   });
+
+  const calendarPromptSeed = `${handle}:${startsAt ?? "waitlist"}`;
+
+  const maybeOpenCalendarPrompt = useCallback(() => {
+    if (!calendarLinks || hasSeenLiveCalendarPrompt(calendarPromptSeed)) return;
+    markLiveCalendarPromptSeen(calendarPromptSeed);
+    setCalendarPromptOpen(true);
+  }, [calendarLinks, calendarPromptSeed]);
 
   useEffect(() => {
     trackLandingPageOpened("creator_webinar", {
@@ -304,6 +249,7 @@ export function WebinarLanding({
           });
         }
         setStatus("done");
+        maybeOpenCalendarPrompt();
       } catch (err) {
         submittingRef.current = false;
         setStatus("idle");
@@ -316,11 +262,14 @@ export function WebinarLanding({
         );
       }
     },
-    [name, phone, country.dial, handle, coachId, status, datePassed],
+    [name, phone, country.dial, handle, coachId, status, datePassed, maybeOpenCalendarPrompt],
   );
 
   return (
-    <main className="flex min-h-[100dvh] w-full flex-col bg-bg lg:min-h-screen lg:flex-row">
+    <main
+      className="flex min-h-[100dvh] w-full flex-col bg-bg lg:min-h-screen lg:flex-row"
+      onPointerDown={maybeOpenCalendarPrompt}
+    >
       <div className="hidden lg:contents">
         <CoachBrandPanel
           brandName={heroName}
@@ -384,10 +333,10 @@ export function WebinarLanding({
                 )}
               </div>
 
-              {calendar ? (
+              {calendarLinks ? (
                 <div className="flex gap-2">
                   <a
-                    href={calendar.appleHref}
+                    href={calendarLinks.appleHref}
                     download="fitfo-live.ics"
                     className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-border-soft bg-surface-muted px-3 py-3 text-[13px] font-semibold text-text-primary transition hover:border-primary/35"
                   >
@@ -397,7 +346,7 @@ export function WebinarLanding({
                     Apple Calendar
                   </a>
                   <a
-                    href={calendar.googleHref}
+                    href={calendarLinks.googleHref}
                     target="_blank"
                     rel="noreferrer noopener"
                     className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-border-soft bg-surface-muted px-3 py-3 text-[13px] font-semibold text-text-primary transition hover:border-primary/35"
@@ -537,12 +486,22 @@ export function WebinarLanding({
                   onName={setName}
                   onPhone={setPhone}
                   onCountry={setCountryCode}
+                  onInteract={maybeOpenCalendarPrompt}
                 />
               </form>
             </>
           )}
         </div>
       </CoachRightPanel>
+      {calendarLinks ? (
+        <AddToCalendarPrompt
+          open={calendarPromptOpen}
+          onClose={() => setCalendarPromptOpen(false)}
+          whenLabel={whenLabel}
+          links={calendarLinks}
+          subtitle={`Join ${firstName}'s live call in the FitFo app.`}
+        />
+      ) : null}
     </main>
   );
 }
@@ -585,6 +544,7 @@ function SignupFields({
   onName,
   onPhone,
   onCountry,
+  onInteract,
 }: {
   name: string;
   phone: string;
@@ -597,6 +557,7 @@ function SignupFields({
   onName: (v: string) => void;
   onPhone: (v: string) => void;
   onCountry: (v: string) => void;
+  onInteract?: () => void;
 }) {
   const [countryOpen, setCountryOpen] = useState(false);
   const country = countryByCode(countryCode);
@@ -608,6 +569,7 @@ function SignupFields({
         <input
           value={name}
           onChange={(e) => onName(e.target.value)}
+          onFocus={() => onInteract?.()}
           autoComplete="name"
           placeholder="Your name"
           className="mt-1.5 w-full rounded-xl border border-border-soft bg-surface-muted px-3.5 py-3 text-[15px] text-text-primary outline-none transition focus:border-primary"
@@ -628,6 +590,7 @@ function SignupFields({
           <input
             value={phone}
             onChange={(e) => onPhone(e.target.value)}
+            onFocus={() => onInteract?.()}
             inputMode="tel"
             autoComplete="tel"
             placeholder="Phone number"

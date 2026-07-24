@@ -22,6 +22,10 @@ import { HubScreenHeader } from "./HubScreenHeader";
 import { JoinUrlRow, LinkifiedText } from "./LinkifiedText";
 import { LiveStreamViewerScreen } from "./LiveStreamViewerScreen";
 import {
+  liveSessionCalendarInputFromCoachingSession,
+  syncUpcomingLiveSessionsToCalendar,
+} from "../../lib/liveSessionCalendarSync";
+import {
   LiveReplayPlayerScreen,
   sessionWatchUrl,
 } from "./LiveReplayPlayerScreen";
@@ -109,6 +113,15 @@ export function LiveSessionsScreen({
     });
     return { liveNow: live, upcoming: soon, library: videos };
   }, [sessions]);
+
+  useEffect(() => {
+    if (loading || upcoming.length === 0) return;
+    const inputs = upcoming
+      .map((session) => liveSessionCalendarInputFromCoachingSession(session))
+      .filter((row): row is NonNullable<typeof row> => row != null);
+    if (inputs.length === 0) return;
+    void syncUpcomingLiveSessionsToCalendar(inputs);
+  }, [loading, upcoming]);
 
   useEffect(() => {
     if (loading) return;
