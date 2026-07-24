@@ -490,6 +490,7 @@ import {
   type UpgradePromptKey,
 } from "./src/lib/fitfoProContent";
 import { TrialExplainerScreen } from "./src/screens/TrialExplainerScreen";
+import { CoachingIntroScreen } from "./src/screens/CoachingIntroScreen";
 import { InstagramHandleScreen } from "./src/screens/InstagramHandleScreen";
 import { ProfilePhotoOnboardingScreen } from "./src/screens/ProfilePhotoOnboardingScreen";
 import { JoinCommunityScreen } from "./src/screens/JoinCommunityScreen";
@@ -2077,6 +2078,12 @@ export default function App() {
    */
   const [hasSeenTrialExplainer, setHasSeenTrialExplainer] = useState(false);
 
+  // One-time "Introducing FitFo Coaching" screen shown once access is resolved,
+  // right before the main app. Persisted per-user so it never replays. Defaults
+  // to `true` (skip) until we've hydrated from disk to avoid a flash for
+  // returning users.
+  const [hasSeenCoachingIntro, setHasSeenCoachingIntro] = useState(true);
+
   // Restore the post-onboarding community join and review steps if relaunched mid-flow.
   useEffect(() => {
     if (
@@ -2202,6 +2209,47 @@ export default function App() {
     }
     void AsyncStorage.setItem(trialExplainerStorageKey, "1").catch(() => undefined);
   }, [trialExplainerStorageKey]);
+
+  const coachingIntroStorageKey = currentUser?.id
+    ? `@fitfo:coaching-intro-seen:v1:${currentUser.id}`
+    : null;
+
+  // Hydrate "saw coaching intro" from disk. Skip (treat as seen) while there's
+  // no user, and reset when the user changes so a fresh signup sees it once.
+  useEffect(() => {
+    if (!coachingIntroStorageKey) {
+      setHasSeenCoachingIntro(true);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const flag = await AsyncStorage.getItem(coachingIntroStorageKey);
+        if (!cancelled) {
+          setHasSeenCoachingIntro(flag === "1");
+        }
+      } catch {
+        if (!cancelled) {
+          setHasSeenCoachingIntro(true);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [coachingIntroStorageKey]);
+
+  const handleFinishCoachingIntro = useCallback(() => {
+    setHasSeenCoachingIntro(true);
+    if (coachingIntroStorageKey) {
+      void AsyncStorage.setItem(coachingIntroStorageKey, "1").catch(() => undefined);
+    }
+  }, [coachingIntroStorageKey]);
+
+  const handleExploreCoachingFromIntro = useCallback(() => {
+    handleFinishCoachingIntro();
+    setActiveTab("coaching");
+  }, [handleFinishCoachingIntro]);
 
   // Lead with the 3-day trial: the explainer + trial-first paywall show whenever
   // the store offering carries a free intro offer OR we're forcing trial framing
@@ -11583,6 +11631,12 @@ export default function App() {
                 themeMode={themeMode}
               />
             )
+          ) : !hasSeenCoachingIntro ? (
+            <CoachingIntroScreen
+              onContinue={handleFinishCoachingIntro}
+              onExploreCoaching={handleExploreCoachingFromIntro}
+              themeMode={themeMode}
+            />
           ) : (
             <>
               <View style={styles.screenArea}>
