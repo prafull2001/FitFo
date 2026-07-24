@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, StyleSheet, View } from "react-native";
 import { Pressable, ScrollView } from "react-native-gesture-handler";
 import { Ionicons } from "@expo/vector-icons";
@@ -11,7 +11,6 @@ import {
   checkInBadgeLabel,
   checkInSubmittedSubtitle,
   formatLiveTime,
-  resolveActiveCommunity,
 } from "../../lib/coachHub";
 import type {
   ClientDailyDashboard,
@@ -59,8 +58,6 @@ import {
 import { ManageSubscriptionScreen } from "./ManageSubscriptionScreen";
 import { AddTestimonialScreen } from "./AddTestimonialScreen";
 import { HubQuickAccessModal } from "../HubQuickAccessModal";
-import { HubCoachHeader } from "./HubCoachHeader";
-import { HubCommunityLeaderboard } from "./HubCommunityLeaderboard";
 import { HubGridCard } from "./HubGridCard";
 import { COACHING_PAGE } from "../coaching/coachingTabStyles";
 
@@ -349,10 +346,6 @@ export function CoachHub({
   }, [pendingOpenLive, onPendingOpenLiveHandled]);
 
   const active = entitlements[Math.min(selected, entitlements.length - 1)] ?? entitlements[0];
-  const activeCommunity = useMemo(
-    () => resolveActiveCommunity(active, communities),
-    [active, communities],
-  );
 
   if (!active) {
     return (
@@ -577,17 +570,6 @@ export function CoachHub({
         ]}
         showsVerticalScrollIndicator={false}
       >
-        <HubCoachHeader
-          coach={active.coach}
-          communityName={communities[0]?.name}
-          themeMode={themeMode}
-          isLive={isLiveNow}
-          onPress={
-            onViewCoachProfile ? () => onViewCoachProfile(active.coach) : undefined
-          }
-          onMessagePress={canDirectMessage ? () => openDirectChat() : undefined}
-        />
-
         {multiple ? (
           <ScrollView
             horizontal
@@ -687,7 +669,7 @@ export function CoachHub({
               <View style={[s.fuelIcon, dailyCheckinDone ? s.fuelIconDone : null]}>
                 <Ionicons
                   name={dailyCheckinDone ? "checkmark" : "pulse-outline"}
-                  size={18}
+                  size={24}
                   color={dailyCheckinDone ? "#fff" : theme.colors.primary}
                 />
               </View>
@@ -707,28 +689,10 @@ export function CoachHub({
               </View>
               <Ionicons
                 name="chevron-forward"
-                size={16}
+                size={20}
                 color={dailyCheckinDone ? "rgba(255,255,255,0.85)" : theme.colors.textMuted}
               />
             </Pressable>
-
-            {onOpenNutrition ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Open Fuel nutrition"
-                onPress={onOpenNutrition}
-                style={({ pressed }) => [s.fuelRow, pressed ? s.pressed : null]}
-              >
-                <View style={s.fuelIcon}>
-                  <Ionicons name="nutrition-outline" size={18} color={theme.colors.primary} />
-                </View>
-                <View style={s.fuelCopy}>
-                  <Text style={s.fuelTitle}>Fuel</Text>
-                  <Text style={s.fuelSubtitle}>Log meals, macros, and daily targets</Text>
-                </View>
-                <Ionicons name="chevron-forward" size={16} color={theme.colors.textMuted} />
-              </Pressable>
-            ) : null}
 
             {hasDuoDirect && canDirectMessage ? (
               <View style={s.linkList}>
@@ -798,7 +762,7 @@ export function CoachHub({
                         pressed ? s.pressed : null,
                       ]}
                     >
-                      <Ionicons name={row.icon} size={20} color={theme.colors.textSecondary} />
+                      <Ionicons name={row.icon} size={26} color={theme.colors.textSecondary} />
                       <Text style={s.chatTileLabel}>{row.title}</Text>
                     </Pressable>
                   );
@@ -859,17 +823,6 @@ export function CoachHub({
             )}
           </>
         )}
-
-        {!presalePreview && activeCommunity ? (
-          <HubCommunityLeaderboard
-            accessToken={accessToken}
-            communityId={activeCommunity.id}
-            communityName={activeCommunity.name}
-            initialData={activeCommunity.leaderboardPreview ?? undefined}
-            themeMode={themeMode}
-            userId={userId}
-          />
-        ) : null}
 
         <Pressable
           accessibilityRole="button"
@@ -1126,7 +1079,7 @@ function HubLinkRow({
       ]}
     >
       <View style={[s.linkIcon, comingSoon ? s.linkIconDisabled : null]}>
-        <Ionicons name={icon} size={18} color={theme.colors.textMuted} />
+        <Ionicons name={icon} size={22} color={theme.colors.textMuted} />
       </View>
       <Text
         style={[s.linkTitle, comingSoon ? s.linkTitleDisabled : null]}
@@ -1143,12 +1096,12 @@ function HubLinkRow({
           {muted ? (
             <Ionicons
               name="notifications-off-outline"
-              size={16}
+              size={18}
               color={theme.colors.textMuted}
               accessibilityLabel="Notifications muted"
             />
           ) : null}
-          <Ionicons name="chevron-forward" size={16} color={theme.colors.textMuted} />
+          <Ionicons name="chevron-forward" size={18} color={theme.colors.textMuted} />
         </>
       )}
     </Pressable>
@@ -1163,7 +1116,7 @@ function createStyles(mode: ThemeMode) {
     content: {
       paddingHorizontal: COACHING_PAGE.padH,
       paddingTop: COACHING_PAGE.padTop,
-      gap: COACHING_PAGE.gap,
+      gap: 14,
     },
     coachChips: { gap: COACHING_PAGE.gap, paddingVertical: 0 },
     chip: {
@@ -1185,10 +1138,10 @@ function createStyles(mode: ThemeMode) {
     fuelRow: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 12,
-      paddingVertical: 14,
-      paddingHorizontal: COACHING_PAGE.cardPad,
-      borderRadius: COACHING_PAGE.cardRadius,
+      gap: 14,
+      paddingVertical: 20,
+      paddingHorizontal: 16,
+      borderRadius: COACHING_PAGE.cardRadius + 2,
       backgroundColor: c.surface,
       borderWidth: 1,
       borderColor: c.borderSoft,
@@ -1199,9 +1152,9 @@ function createStyles(mode: ThemeMode) {
       borderColor: c.primary,
     },
     fuelIcon: {
-      width: 36,
-      height: 36,
-      borderRadius: COACHING_PAGE.iconRadius,
+      width: 48,
+      height: 48,
+      borderRadius: COACHING_PAGE.iconRadius + 2,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: mode === "dark" ? "rgba(255,140,60,0.14)" : "rgba(255,111,34,0.12)",
@@ -1209,10 +1162,10 @@ function createStyles(mode: ThemeMode) {
     fuelIconDone: {
       backgroundColor: "rgba(255,255,255,0.22)",
     },
-    fuelCopy: { flex: 1, gap: 2 },
+    fuelCopy: { flex: 1, gap: 3 },
     fuelTitle: {
       fontFamily: F.bold,
-      fontSize: 15,
+      fontSize: 18,
       color: c.textPrimary,
     },
     fuelTitleDone: {
@@ -1220,7 +1173,7 @@ function createStyles(mode: ThemeMode) {
     },
     fuelSubtitle: {
       fontFamily: F.regular,
-      fontSize: 12,
+      fontSize: 14,
       color: c.textMuted,
     },
     fuelSubtitleDone: {
@@ -1242,10 +1195,10 @@ function createStyles(mode: ThemeMode) {
       flex: 1,
       alignItems: "center",
       justifyContent: "center",
-      gap: 7,
-      paddingVertical: 13,
+      gap: 10,
+      paddingVertical: 22,
       paddingHorizontal: 8,
-      borderRadius: COACHING_PAGE.cardRadius,
+      borderRadius: COACHING_PAGE.cardRadius + 2,
       backgroundColor: c.surface,
       borderWidth: 1,
       borderColor: c.borderSoft,
@@ -1255,24 +1208,24 @@ function createStyles(mode: ThemeMode) {
     },
     chatTileLabel: {
       fontFamily: F.bold,
-      fontSize: 12,
+      fontSize: 14,
       color: c.textPrimary,
     },
     linkRow: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 10,
-      paddingVertical: 12,
-      paddingHorizontal: COACHING_PAGE.cardPad,
+      gap: 12,
+      paddingVertical: 18,
+      paddingHorizontal: 16,
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: c.borderSoft,
     },
     linkRowPressed: { opacity: 0.88 },
     linkRowLast: { borderBottomWidth: 0 },
     linkIcon: {
-      width: 34,
-      height: 34,
-      borderRadius: COACHING_PAGE.iconRadius,
+      width: 42,
+      height: 42,
+      borderRadius: COACHING_PAGE.iconRadius + 2,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: mode === "dark" ? "rgba(255,255,255,0.06)" : "rgba(18,18,18,0.05)",
@@ -1280,7 +1233,7 @@ function createStyles(mode: ThemeMode) {
     linkTitle: {
       flex: 1,
       fontFamily: F.semiBold,
-      fontSize: 15,
+      fontSize: 17,
       color: c.textPrimary,
     },
     linkTitleDisabled: {

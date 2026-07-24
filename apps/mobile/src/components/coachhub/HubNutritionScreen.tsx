@@ -653,42 +653,51 @@ export function HubNutritionScreen({
         style={s.scroll}
       >
         <View style={[s.pageHeader, isStandalone ? s.pageHeaderStandalone : null]}>
-          <Pressable
-            accessibilityRole={isViewingToday ? undefined : "button"}
-            disabled={isViewingToday}
-            onPress={() => setViewDate(today)}
-            style={s.pageHeaderText}
-          >
+          <View style={s.pageHeaderText}>
             <Text style={s.pageTitle}>{formatViewDateLabel(viewDate, today)}</Text>
             <Text style={s.pageDate}>{formatFullDate(viewDate)}</Text>
-          </Pressable>
+          </View>
           <View style={s.headerActions}>
-            <Pressable
-              accessibilityLabel="Previous day"
-              accessibilityRole="button"
-              hitSlop={6}
-              onPress={() => setViewDate((d) => shiftIsoDate(d, -1))}
-              style={s.headerBtn}
-            >
-              <Ionicons color={c.textMuted} name="chevron-back" size={16} />
-            </Pressable>
-            <Pressable
-              accessibilityLabel="Next day"
-              accessibilityRole="button"
-              hitSlop={6}
-              onPress={() => setViewDate((d) => shiftIsoDate(d, 1))}
-              style={s.headerBtn}
-            >
-              <Ionicons color={c.textMuted} name="chevron-forward" size={16} />
-            </Pressable>
+            {!isViewingToday ? (
+              <Pressable
+                accessibilityLabel="Jump to today"
+                accessibilityRole="button"
+                hitSlop={6}
+                onPress={() => setViewDate(today)}
+                style={({ pressed }) => [s.todayResetBtn, pressed ? { opacity: 0.7 } : null]}
+              >
+                <Text style={s.todayResetText}>Today</Text>
+              </Pressable>
+            ) : null}
+            <View style={s.dayNav}>
+              <Pressable
+                accessibilityLabel="Previous day"
+                accessibilityRole="button"
+                hitSlop={6}
+                onPress={() => setViewDate((d) => shiftIsoDate(d, -1))}
+                style={({ pressed }) => [s.dayNavBtn, pressed ? s.dayNavBtnPressed : null]}
+              >
+                <Ionicons color={c.textSecondary} name="chevron-back" size={18} />
+              </Pressable>
+              <View style={s.dayNavDivider} />
+              <Pressable
+                accessibilityLabel="Next day"
+                accessibilityRole="button"
+                hitSlop={6}
+                onPress={() => setViewDate((d) => shiftIsoDate(d, 1))}
+                style={({ pressed }) => [s.dayNavBtn, pressed ? s.dayNavBtnPressed : null]}
+              >
+                <Ionicons color={c.textSecondary} name="chevron-forward" size={18} />
+              </Pressable>
+            </View>
             <Pressable
               accessibilityLabel="Nutrition targets"
               accessibilityRole="button"
               hitSlop={6}
               onPress={() => setGoalsOpen(true)}
-              style={s.headerBtn}
+              style={({ pressed }) => [s.optionsBtn, pressed ? s.dayNavBtnPressed : null]}
             >
-              <Ionicons color={c.primary} name="options-outline" size={16} />
+              <Ionicons color={c.primary} name="options-outline" size={18} />
             </Pressable>
           </View>
         </View>
@@ -1261,13 +1270,42 @@ const createStyles = (mode: ThemeMode) => {
     pageTitle: { fontFamily: F.black, fontSize: 26, letterSpacing: -0.6, color: c.textPrimary },
     pageDate: { fontFamily: F.medium, fontSize: 13, color: c.textMuted, marginTop: 4 },
     headerActions: { flexDirection: "row", alignItems: "center", gap: 8 },
-    headerBtn: {
+    todayResetBtn: {
+      height: 36,
+      paddingHorizontal: 14,
+      borderRadius: 18,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: isDark ? "rgba(255,111,34,0.14)" : "rgba(71,88,240,0.10)",
+    },
+    todayResetText: { fontFamily: F.bold, fontSize: 13, color: c.primary },
+    dayNav: {
+      flexDirection: "row",
+      alignItems: "center",
+      height: 36,
+      borderRadius: 18,
+      overflow: "hidden",
+      backgroundColor: isDark ? "rgba(255,255,255,0.06)" : "rgba(15,23,42,0.05)",
+    },
+    dayNavBtn: {
+      width: 38,
+      height: 36,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    dayNavBtnPressed: { opacity: 0.55 },
+    dayNavDivider: {
+      width: StyleSheet.hairlineWidth,
+      height: 18,
+      backgroundColor: isDark ? "rgba(255,255,255,0.14)" : "rgba(15,23,42,0.12)",
+    },
+    optionsBtn: {
       width: 36,
       height: 36,
       borderRadius: 18,
       alignItems: "center",
       justifyContent: "center",
-      backgroundColor: isDark ? "rgba(255,255,255,0.06)" : "rgba(15,23,42,0.05)",
+      backgroundColor: isDark ? "rgba(255,111,34,0.14)" : "rgba(71,88,240,0.10)",
     },
     fab: {
       position: "absolute",
@@ -1317,8 +1355,8 @@ const createStyles = (mode: ThemeMode) => {
       fontSize: 13,
       color: c.textPrimary,
     },
-    macroRingValue: { fontFamily: F.medium, fontSize: 11, color: c.textMuted },
-    macroRingTarget: { fontFamily: F.medium, fontSize: 11, color: isDark ? "#524B45" : c.textMuted },
+    macroRingValue: { fontFamily: F.semiBold, fontSize: 12, color: c.textSecondary },
+    macroRingTarget: { fontFamily: F.medium, fontSize: 12, color: c.textMuted },
     todayLogCard: {
       borderRadius: COACHING_PAGE.cardRadius,
       padding: COACHING_PAGE.cardPad,

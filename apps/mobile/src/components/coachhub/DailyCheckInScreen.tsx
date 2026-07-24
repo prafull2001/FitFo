@@ -311,8 +311,10 @@ export function DailyCheckInScreen({
           <View style={s.progressTrack}>
             <View style={[s.progressFill, { width: `${Math.round(progress * 100)}%` }]} />
           </View>
-          <Text style={s.stepMeta}>Today</Text>
-          <Text style={s.prompt}>Daily log</Text>
+          <View style={s.headerGroup}>
+            <Text style={s.stepMeta}>Today</Text>
+            <Text style={s.prompt}>Daily log</Text>
+          </View>
 
           <View style={s.fieldRow}>
             <View style={s.fieldHalf}>
@@ -339,57 +341,58 @@ export function DailyCheckInScreen({
             </View>
           </View>
 
-          <Text style={s.fieldLabel}>Strength</Text>
-          <View style={s.chipGrid}>
-            {STRENGTH_OPTIONS.map((opt) => {
-              const active = strength === opt.id;
-              return (
-                <Pressable
-                  key={opt.id}
-                  onPress={() => setStrength(opt.id)}
-                  style={[s.chipCell, active ? s.chipActive : null]}
-                >
-                  <Text style={[s.chipText, active ? s.chipTextActive : null]}>
-                    {opt.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
+          <View style={s.fieldGroup}>
+            <Text style={s.fieldLabel}>Strength</Text>
+            <View style={s.chipGrid}>
+              {STRENGTH_OPTIONS.map((opt) => {
+                const active = strength === opt.id;
+                return (
+                  <Pressable
+                    key={opt.id}
+                    onPress={() => setStrength(opt.id)}
+                    style={[s.chipCell, active ? s.chipActive : null]}
+                  >
+                    <Text style={[s.chipText, active ? s.chipTextActive : null]}>
+                      {opt.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
           </View>
 
-          <Text style={s.fieldLabel}>Cardio</Text>
-          <View style={s.chipPair}>
-            {[
-              { v: true, label: "Yes" },
-              { v: false, label: "No" },
-            ].map((opt) => {
-              const active = didCardio === opt.v;
-              return (
-                <Pressable
-                  key={String(opt.v)}
-                  onPress={() => setDidCardio(opt.v)}
-                  style={[s.chipFlex, active ? s.chipActive : null]}
-                >
-                  <Text style={[s.chipText, active ? s.chipTextActive : null]}>
-                    {opt.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-          {didCardio === true ? (
-            <>
-              <Text style={s.fieldLabel}>Minutes</Text>
+          <View style={s.fieldGroup}>
+            <Text style={s.fieldLabel}>Cardio</Text>
+            <View style={s.chipPair}>
+              {[
+                { v: true, label: "Yes" },
+                { v: false, label: "No" },
+              ].map((opt) => {
+                const active = didCardio === opt.v;
+                return (
+                  <Pressable
+                    key={String(opt.v)}
+                    onPress={() => setDidCardio(opt.v)}
+                    style={[s.chipFlex, active ? s.chipActive : null]}
+                  >
+                    <Text style={[s.chipText, active ? s.chipTextActive : null]}>
+                      {opt.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            {didCardio === true ? (
               <TextInput
                 value={cardioMinutes}
                 onChangeText={setCardioMinutes}
                 keyboardType="number-pad"
-                placeholder="30"
+                placeholder="Minutes"
                 placeholderTextColor={theme.colors.textMuted}
                 style={s.input}
               />
-            </>
-          ) : null}
+            ) : null}
+          </View>
 
           {error ? <Text style={s.error}>{error}</Text> : null}
 
@@ -505,15 +508,21 @@ function createStyles(themeMode: ThemeMode) {
     vitalsBody: {
       paddingHorizontal: 24,
       paddingTop: 12,
+      gap: 20,
+    },
+    headerGroup: {
+      gap: 2,
+    },
+    fieldGroup: {
       gap: 10,
     },
     fieldRow: {
       flexDirection: "row",
-      gap: 10,
+      gap: 12,
     },
     fieldHalf: {
       flex: 1,
-      gap: 6,
+      gap: 8,
     },
     metricGrid: {
       flexDirection: "row",
@@ -587,13 +596,13 @@ function createStyles(themeMode: ThemeMode) {
       lineHeight: 32,
       color: c.textPrimary,
       letterSpacing: -0.4,
-      marginBottom: 4,
     },
     fieldLabel: {
       fontFamily: F.semiBold,
-      fontSize: 13,
-      color: c.textSecondary,
-      marginTop: 2,
+      fontSize: 12,
+      color: c.textMuted,
+      textTransform: "uppercase",
+      letterSpacing: 0.6,
     },
     input: {
       height: 46,

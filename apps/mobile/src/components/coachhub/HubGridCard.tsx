@@ -84,11 +84,11 @@ export function HubGridCard({
         />
       ) : isLive ? (
         <View style={s.liveIconBox}>
-          <Ionicons name="videocam" size={22} color="#fff" />
+          <Ionicons name="videocam" size={26} color="#fff" />
         </View>
       ) : (
         <View style={s.iconBox}>
-          <Ionicons name={icon} size={20} color={c.textSecondary} />
+          <Ionicons name={icon} size={24} color={c.textSecondary} />
         </View>
       )}
 
@@ -130,8 +130,8 @@ function CheckInRing({
 }) {
   const theme = getTheme(themeMode);
   const c = theme.colors;
-  const size = 48;
-  const stroke = 4;
+  const size = 56;
+  const stroke = 4.5;
   const radius = (size - stroke) / 2;
   const circumference = 2 * Math.PI * radius;
   const clamped = Math.min(100, Math.max(0, progress));
@@ -164,9 +164,9 @@ function CheckInRing({
         />
       </Svg>
       {complete ? (
-        <Ionicons name="checkmark" size={18} color={c.primary} />
+        <Ionicons name="checkmark" size={22} color={c.primary} />
       ) : (
-        <Ionicons name="checkmark" size={16} color={c.textMuted} />
+        <Ionicons name="checkmark" size={20} color={c.textMuted} />
       )}
     </View>
   );
@@ -178,9 +178,11 @@ function createStyles(mode: ThemeMode) {
   return StyleSheet.create({
     card: {
       flex: 1,
-      borderRadius: COACHING_PAGE.cardRadius,
-      padding: COACHING_PAGE.cardPad,
-      gap: COACHING_PAGE.gap,
+      minHeight: 184,
+      justifyContent: "space-between",
+      borderRadius: COACHING_PAGE.cardRadius + 2,
+      padding: 16,
+      gap: 12,
       backgroundColor: c.surface,
       borderWidth: 1,
       borderColor: c.borderSoft,
@@ -196,17 +198,17 @@ function createStyles(mode: ThemeMode) {
       elevation: 8,
     },
     iconBox: {
-      width: 44,
-      height: 44,
-      borderRadius: COACHING_PAGE.iconRadius,
+      width: 52,
+      height: 52,
+      borderRadius: COACHING_PAGE.iconRadius + 2,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: mode === "dark" ? "rgba(255,255,255,0.06)" : "rgba(18,18,18,0.05)",
     },
     liveIconBox: {
-      width: 44,
-      height: 44,
-      borderRadius: COACHING_PAGE.iconRadius,
+      width: 52,
+      height: 52,
+      borderRadius: COACHING_PAGE.iconRadius + 2,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: "rgba(255,255,255,0.18)",
@@ -215,8 +217,8 @@ function createStyles(mode: ThemeMode) {
     },
     title: {
       fontFamily: F.semiBold,
-      fontSize: 17,
-      letterSpacing: -0.35,
+      fontSize: 20,
+      letterSpacing: -0.4,
       color: c.textPrimary,
       marginTop: 0,
     },
@@ -225,11 +227,11 @@ function createStyles(mode: ThemeMode) {
     },
     subtitle: {
       fontFamily: F.medium,
-      fontSize: 13,
-      lineHeight: 17,
+      fontSize: 14,
+      lineHeight: 19,
       color: c.textSecondary,
       flex: 1,
-      minHeight: 30,
+      minHeight: 38,
     },
     liveSubtitleRow: {
       flexDirection: "row",
@@ -253,40 +255,40 @@ function createStyles(mode: ThemeMode) {
     btnPrimary: {
       alignItems: "center",
       justifyContent: "center",
-      borderRadius: COACHING_PAGE.btnRadius,
-      paddingVertical: 9,
+      borderRadius: COACHING_PAGE.btnRadius + 1,
+      paddingVertical: 13,
       backgroundColor: c.primary,
       marginTop: 0,
     },
     btnPrimaryText: {
       fontFamily: F.bold,
-      fontSize: 14,
+      fontSize: 16,
       color: mode === "dark" ? "#1a1208" : "#fff",
     },
     btnSecondary: {
       alignItems: "center",
       justifyContent: "center",
-      borderRadius: COACHING_PAGE.btnRadius,
-      paddingVertical: 9,
+      borderRadius: COACHING_PAGE.btnRadius + 1,
+      paddingVertical: 13,
       backgroundColor: mode === "dark" ? "rgba(255,255,255,0.08)" : "rgba(18,18,18,0.06)",
       marginTop: 0,
     },
     btnSecondaryText: {
       fontFamily: F.bold,
-      fontSize: 14,
+      fontSize: 16,
       color: c.textPrimary,
     },
     btnLive: {
       alignItems: "center",
       justifyContent: "center",
-      borderRadius: COACHING_PAGE.btnRadius,
-      paddingVertical: 9,
+      borderRadius: COACHING_PAGE.btnRadius + 1,
+      paddingVertical: 13,
       backgroundColor: "#fff",
       marginTop: 0,
     },
     btnLiveText: {
       fontFamily: F.bold,
-      fontSize: 14,
+      fontSize: 16,
       color: c.primary,
     },
     pressed: { opacity: 0.88 },

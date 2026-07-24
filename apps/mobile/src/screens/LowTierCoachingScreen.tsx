@@ -8,6 +8,7 @@ import { TodayScreen } from "../components/coachhub/TodayScreen";
 import { HubNutritionScreen } from "../components/coachhub/HubNutritionScreen";
 import { CardioTimerScreen } from "../components/coachhub/CardioTimerScreen";
 import { WeeklyCheckInScreen } from "../components/coachhub/WeeklyCheckInScreen";
+import { ManageSubscriptionScreen } from "../components/coachhub/ManageSubscriptionScreen";
 import { LowTierQuiz } from "../components/coaching/LowTierQuiz";
 import { LowTierBottomNav, type LowTierSection } from "../components/coaching/LowTierBottomNav";
 import {
@@ -108,6 +109,7 @@ export function LowTierCoachingScreen({
   } | null>(null);
   const [cardioSaving, setCardioSaving] = useState(false);
   const [programSoonOpen, setProgramSoonOpen] = useState(false);
+  const [manageOpen, setManageOpen] = useState(false);
 
   const hubEntitlements = useMemo(() => resolveHubEntitlements(hub), [hub]);
   const planEntitlement = useMemo(() => resolvePlanEntitlement(hub), [hub]);
@@ -390,6 +392,9 @@ export function LowTierCoachingScreen({
         subtitle={me.program?.name ?? coachName}
         coachName={coachName}
         coachAvatarUrl={coachAvatarUrl}
+        coach={hubCoach}
+        communityName={hubCommunityName}
+        coachIsLive={coachIsLive}
         items={checklistItems}
         themeMode={themeMode}
         onOpenProfile={() => setSection("profile")}
@@ -503,7 +508,16 @@ export function LowTierCoachingScreen({
         </View>
         <Pressable
           accessibilityRole="button"
-          onPress={() => setSection("community")}
+          onPress={() => {
+            if (planEntitlement) {
+              setManageOpen(true);
+            } else {
+              Alert.alert(
+                "Membership",
+                "We couldn't load your membership details right now. Pull to refresh and try again.",
+              );
+            }
+          }}
           style={({ pressed }) => [styles.manageBtn, pressed ? styles.retryButtonPressed : null]}
         >
           <Text style={styles.manageBtnText}>Manage membership</Text>
@@ -589,6 +603,27 @@ export function LowTierCoachingScreen({
             </Pressable>
           </Pressable>
         </Pressable>
+      </FitFoModal>
+
+      <FitFoModal
+        visible={manageOpen}
+        animationType="slide"
+        presentationStyle="fullScreen"
+        onRequestClose={() => setManageOpen(false)}
+      >
+        {manageOpen && planEntitlement ? (
+          <ManageSubscriptionScreen
+            accessToken={accessToken}
+            entitlement={planEntitlement}
+            coachName={coachName}
+            themeMode={themeMode}
+            onBack={() => setManageOpen(false)}
+            onChanged={refreshAll}
+            userId={userId}
+            userEmail={userEmail}
+            username={username}
+          />
+        ) : null}
       </FitFoModal>
 
       <FitFoModal

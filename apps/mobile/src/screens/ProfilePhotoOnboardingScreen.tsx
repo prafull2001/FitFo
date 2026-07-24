@@ -39,7 +39,7 @@ export function ProfilePhotoOnboardingScreen({
   const insets = useSafeAreaInsets();
   const topInset = useScreenTopInset(8);
   const hasPhoto = Boolean(avatarUrl?.trim());
-  const canContinue = hasPhoto && !isBusy;
+  const canContinue = !isBusy;
 
   return (
     <View style={styles.root}>
@@ -68,7 +68,7 @@ export function ProfilePhotoOnboardingScreen({
       <View style={styles.content}>
         <Text style={styles.title}>Profile photo</Text>
         <Text style={styles.subtitle}>
-          Add a photo so friends recognize you on FitFo. Required to continue.
+          Add a photo so friends recognize you on FitFo. You can always add it later.
         </Text>
 
         <View style={styles.avatarSection}>
@@ -130,9 +130,6 @@ export function ProfilePhotoOnboardingScreen({
 
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
         <Pressable
-          accessibilityHint={
-            hasPhoto ? undefined : "Add a profile photo before continuing"
-          }
           accessibilityRole="button"
           disabled={!canContinue}
           onPress={onContinue}
@@ -145,7 +142,9 @@ export function ProfilePhotoOnboardingScreen({
           {isBusy ? (
             <ActivityIndicator color={theme.colors.surface} size="small" />
           ) : (
-            <Text style={styles.primaryButtonText}>Continue</Text>
+            <Text style={styles.primaryButtonText}>
+              {hasPhoto ? "Continue" : "Skip for now"}
+            </Text>
           )}
         </Pressable>
       </View>

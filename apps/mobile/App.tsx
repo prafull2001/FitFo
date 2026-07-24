@@ -8328,11 +8328,10 @@ export default function App() {
     if (!accessToken || !currentUser || isAvatarBusy) {
       return;
     }
-    if (!currentUser.avatar_url?.trim()) {
-      return;
-    }
+    // Profile photo is optional — allow continuing (skipping) without one.
     posthog.capture("onboarding_profile_photo_continued", {
       user_id: currentUser.id,
+      has_photo: Boolean(currentUser.avatar_url?.trim()),
     });
     await completeSignupOnboardingAfterInstagram();
   }, [

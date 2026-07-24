@@ -1934,12 +1934,12 @@ export function SavedWorkoutsScreen({
       const isFirstWorkout = completedWorkouts.length === 0;
       return {
         accessibilityLabel: isFirstWorkout
-          ? "Start new workout"
+          ? "Create a new workout"
           : `Start ${focusLabel} workout`,
         eyebrow: isFirstWorkout ? "START HERE" : "READY TO GO",
-        icon: "play" as const,
-        onPress: onStartQuickWorkout,
-        subtitle: isFirstWorkout ? "" : `${focusLabel} workout is ready`,
+        icon: isFirstWorkout ? ("add" as const) : ("play" as const),
+        onPress: isFirstWorkout ? onAddWorkout : onStartQuickWorkout,
+        subtitle: isFirstWorkout ? "Build or import one" : `${focusLabel} workout is ready`,
         title: isFirstWorkout ? "New workout" : `Start ${focusLabel}`,
       };
     }

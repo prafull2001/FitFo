@@ -1209,6 +1209,7 @@ function LiveUserSheet({
   onOpenProfile,
   onChallengePress,
   onHopInWorkout,
+  onHopInStarted,
   elapsedSeconds,
 }: {
   entry: LiveWorkoutLeaderboardEntry | null;
@@ -1221,6 +1222,8 @@ function LiveUserSheet({
   onOpenProfile?: (entry: LiveWorkoutLeaderboardEntry) => void;
   onChallengePress?: (entry: LiveWorkoutLeaderboardEntry) => void;
   onHopInWorkout?: (payload: LiveHopInResponse) => void | Promise<void>;
+  /** Fired after a successful hop-in so the parent can dismiss the whole live board. */
+  onHopInStarted?: () => void;
   elapsedSeconds?: number;
 }) {
   const styles = createStyles(theme);
@@ -1248,7 +1251,13 @@ function LiveUserSheet({
         return;
       }
       await onHopInWorkout(preview);
-      onClose();
+      // Dismiss the whole live board (not just this detail sheet) so the
+      // now-active workout screen isn't left behind a touch-blocking modal.
+      if (onHopInStarted) {
+        onHopInStarted();
+      } else {
+        onClose();
+      }
     } catch (error) {
       setHopInError(
         error instanceof Error ? error.message : "Unable to hop in right now.",
@@ -2471,6 +2480,10 @@ export function LeaderboardScreen({
             }
             onFriendMutated={handleFriendMutated}
             onHopInWorkout={onHopInWorkout}
+            onHopInStarted={() => {
+              setSelectedLiveEntry(null);
+              setLiveOpen(false);
+            }}
             onClose={() => setSelectedLiveEntry(null)}
             onOpenProfile={
               accessToken

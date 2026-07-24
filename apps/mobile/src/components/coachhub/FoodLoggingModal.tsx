@@ -1585,9 +1585,9 @@ function ReviewScreen({
         />
 
         <View style={styles.macroCardRow}>
-          <MacroCard color={MACRO_COLORS.protein} label="PROTEIN" onMinus={() => onAdjust("protein", -1)} onPlus={() => onAdjust("protein", 1)} styles={styles} value={roundMacro(total.protein)} />
-          <MacroCard color={MACRO_COLORS.carbs} label="CARBS" onMinus={() => onAdjust("carbs", -1)} onPlus={() => onAdjust("carbs", 1)} styles={styles} value={roundMacro(total.carbs)} />
-          <MacroCard color={MACRO_COLORS.fat} label="FAT" onMinus={() => onAdjust("fat", -1)} onPlus={() => onAdjust("fat", 1)} styles={styles} value={roundMacro(total.fat)} />
+          <MacroCard color={MACRO_COLORS.protein} label="PROTEIN" onMinus={() => onAdjust("protein", -1)} onPlus={() => onAdjust("protein", 1)} onSet={(v) => onSetMacro("protein", v)} styles={styles} value={roundMacro(total.protein)} />
+          <MacroCard color={MACRO_COLORS.carbs} label="CARBS" onMinus={() => onAdjust("carbs", -1)} onPlus={() => onAdjust("carbs", 1)} onSet={(v) => onSetMacro("carbs", v)} styles={styles} value={roundMacro(total.carbs)} />
+          <MacroCard color={MACRO_COLORS.fat} label="FAT" onMinus={() => onAdjust("fat", -1)} onPlus={() => onAdjust("fat", 1)} onSet={(v) => onSetMacro("fat", v)} styles={styles} value={roundMacro(total.fat)} />
         </View>
 
         {showItems ? (
@@ -1648,6 +1648,7 @@ function MacroCard({
   value,
   onMinus,
   onPlus,
+  onSet,
   styles,
 }: {
   color: string;
@@ -1655,12 +1656,56 @@ function MacroCard({
   value: number;
   onMinus: () => void;
   onPlus: () => void;
+  onSet: (value: number) => void;
   styles: ReturnType<typeof createStyles>;
 }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const inputRef = useRef<TextInput>(null);
+
+  const startEditing = useCallback(() => {
+    setDraft(String(value));
+    setEditing(true);
+    requestAnimationFrame(() => inputRef.current?.focus());
+  }, [value]);
+
+  const commitDraft = useCallback(() => {
+    const trimmed = draft.trim();
+    if (trimmed) {
+      const parsed = Number(trimmed.replace(/[^\d.]/g, ""));
+      if (Number.isFinite(parsed)) onSet(parsed);
+    }
+    setEditing(false);
+  }, [draft, onSet]);
+
   return (
     <View style={styles.macroCard}>
       <Text style={[styles.macroCardLabel, { color }]}>{label}</Text>
-      <Text style={styles.macroCardValue}>{value}g</Text>
+      {editing ? (
+        <View style={styles.macroCardValueRow}>
+          <TextInput
+            ref={inputRef}
+            keyboardType="number-pad"
+            onBlur={commitDraft}
+            onChangeText={setDraft}
+            onSubmitEditing={commitDraft}
+            returnKeyType="done"
+            selectTextOnFocus
+            style={styles.macroCardValueInput}
+            value={draft}
+          />
+          <Text style={styles.macroCardUnit}>g</Text>
+        </View>
+      ) : (
+        <Pressable
+          accessibilityLabel={`Type ${label}`}
+          accessibilityRole="button"
+          hitSlop={6}
+          onPress={startEditing}
+        >
+          <Text style={styles.macroCardValue}>{value}g</Text>
+        </Pressable>
+      )}
       <View style={styles.macroCardSteppers}>
         <Pressable accessibilityLabel={`Decrease ${label}`} accessibilityRole="button" hitSlop={6} onPress={onMinus} style={styles.macroStep}>
           <Text style={styles.macroStepText}>–</Text>
@@ -2014,6 +2059,17 @@ const createStyles = (mode: ThemeMode) => {
     },
     macroCardLabel: { fontFamily: F.bold, fontSize: 11, letterSpacing: 0.3 },
     macroCardValue: { fontFamily: F.bold, fontSize: 17, color: c.textPrimary },
+    macroCardValueRow: { flexDirection: "row", alignItems: "center", justifyContent: "center" },
+    macroCardValueInput: {
+      fontFamily: F.bold,
+      fontSize: 17,
+      color: c.primaryBright,
+      textAlign: "center",
+      minWidth: 34,
+      paddingVertical: 0,
+      paddingHorizontal: 0,
+    },
+    macroCardUnit: { fontFamily: F.bold, fontSize: 17, color: c.textPrimary },
     macroCardSteppers: { flexDirection: "row", gap: 8 },
     macroStep: {
       width: 24,

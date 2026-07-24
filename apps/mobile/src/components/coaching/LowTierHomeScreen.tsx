@@ -6,6 +6,8 @@ import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
 import { useTabBarScrollPadding } from "../../lib/tabBarLayout";
+import { HubCoachHeader } from "../coachhub/HubCoachHeader";
+import type { CoachingHubCoach } from "../../lib/api";
 
 /** A single daily-checklist destination. */
 export interface LowTierChecklistItem {
@@ -23,6 +25,14 @@ interface LowTierHomeScreenProps {
   subtitle?: string | null;
   coachName?: string | null;
   coachAvatarUrl?: string | null;
+  /**
+   * When supplied, renders the shared orange gradient coach header
+   * (the "Your coaches … Active" card used on the profile / hub) instead of
+   * the plain fallback row.
+   */
+  coach?: CoachingHubCoach | null;
+  communityName?: string | null;
+  coachIsLive?: boolean;
   items: LowTierChecklistItem[];
   themeMode?: ThemeMode;
   onOpenProfile?: () => void;
@@ -54,6 +64,9 @@ export function LowTierHomeScreen({
   subtitle,
   coachName,
   coachAvatarUrl,
+  coach,
+  communityName,
+  coachIsLive = false,
   items,
   themeMode = "dark",
   onOpenProfile,
@@ -95,7 +108,14 @@ export function LowTierHomeScreen({
         ) : null}
       </View>
 
-      {coachName ? (
+      {coach ? (
+        <HubCoachHeader
+          coach={coach}
+          communityName={communityName}
+          themeMode={themeMode}
+          isLive={coachIsLive}
+        />
+      ) : coachName ? (
         <View style={styles.coachHeader}>
           {coachAvatarUrl ? (
             <Image source={{ uri: coachAvatarUrl }} style={styles.coachAvatar} />

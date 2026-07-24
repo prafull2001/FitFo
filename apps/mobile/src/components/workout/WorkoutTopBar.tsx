@@ -115,18 +115,6 @@ export default function WorkoutTopBar({
             <Ionicons color={C.textPrimary} name="create-outline" size={17} />
           </Pressable>
 
-          {onTrainWithFriends ? (
-            <Pressable
-              onPress={onTrainWithFriends}
-              style={styles.iconBtn}
-              hitSlop={6}
-              accessibilityRole="button"
-              accessibilityLabel="Work out with friends"
-            >
-              <Ionicons color={C.textPrimary} name="person-add-outline" size={17} />
-            </Pressable>
-          ) : null}
-
           {showSourceButton ? (
             <Pressable
               onPress={onOpenSource}

@@ -879,7 +879,7 @@ export function NativeCoachChatScreen({
           <Text style={s.readOnlyText}>
             {mutedByCoach
               ? "You've been muted in this chat by your coach."
-              : "Read only — your coach posts here."}
+              : "Read only. Your coach posts here."}
           </Text>
         </View>
       ) : null}
