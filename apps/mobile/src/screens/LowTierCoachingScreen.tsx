@@ -433,7 +433,6 @@ export function LowTierCoachingScreen({
     return (
       <CoachHub
         variant="coachTab"
-        showDailyCheckin={false}
         accessToken={accessToken}
         entitlements={hubEntitlements}
         communities={hub?.communities ?? []}
