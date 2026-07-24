@@ -560,6 +560,39 @@ def _last_checkin(client_id: str) -> Optional[Dict[str, Any]]:
     return rows[0] if rows else None
 
 
+def _client_started_on(client_id: str) -> Optional[date]:
+    """Enrollment date for a client, used to anchor the first check-in window."""
+    try:
+        res = (
+            get_coaching_supabase()
+            .table("coaching_clients")
+            .select("created_at")
+            .eq("id", client_id)
+            .limit(1)
+            .execute()
+        )
+    except Exception:
+        return None
+    rows = res.data or []
+    if not rows:
+        return None
+    return _parse_date(rows[0].get("created_at"))
+
+
+def _roll_forward(
+    start: date, interval_days: int, today: date
+) -> Tuple[date, date]:
+    """Window (period_start, due_at) of length ``interval_days`` containing
+    ``today``, stepping forward from a fixed ``start`` anchor."""
+    period_start = start
+    due_at = period_start + timedelta(days=interval_days)
+    if today < due_at:
+        return period_start, due_at
+    while period_start + timedelta(days=interval_days) <= today:
+        period_start += timedelta(days=interval_days)
+    return period_start, period_start + timedelta(days=interval_days)
+
+
 def _submitted_on_day(client_id: str, day: date) -> bool:
     for row in _checkins_for_client(client_id):
         if _submitted_at_date(row.get("submitted_at")) == day:
@@ -586,8 +619,13 @@ def _period_bounds(
 
     last = _last_checkin(client_id)
     if not last:
-        period_start = today
-        return period_start, period_start + timedelta(days=interval_days)
+        # A client who has never checked in must still be nudged: anchor the
+        # first window to when coaching started and step forward to the window
+        # that contains today, instead of re-anchoring to `today` every call
+        # (which made the countdown reset daily and never come due — B26).
+        # Fall back to today only when the enrollment date is unknown.
+        anchor = _client_started_on(client_id) or today
+        return _roll_forward(anchor, interval_days, today)
 
     period_start = _parse_date(last.get("week_start_date")) or _parse_date(
         last.get("submitted_at")
@@ -596,14 +634,7 @@ def _period_bounds(
         period_start = today
         return period_start, period_start + timedelta(days=interval_days)
 
-    due_at = period_start + timedelta(days=interval_days)
-    if today < due_at:
-        return period_start, due_at
-
-    period_start = due_at
-    while period_start + timedelta(days=interval_days) <= today:
-        period_start += timedelta(days=interval_days)
-    return period_start, period_start + timedelta(days=interval_days)
+    return _roll_forward(period_start, interval_days, today)
 
 
 def status_for_client(client_id: str, *, today: Optional[date] = None) -> Dict[str, Any]:

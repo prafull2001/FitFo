@@ -1377,7 +1377,9 @@ export function CoachMarketingLanding({
         <div className="mx-auto flex w-full max-w-3xl flex-col items-stretch gap-1">
           <div className="flex w-full items-center justify-between gap-3">
             <span className="hidden min-w-0 flex-1 truncate text-[12.5px] leading-none text-[#a1a1aa] sm:block">
-              <b className="font-semibold text-[#f5f5f4]">{ctaPriceLabel} today.</b>{" "}
+              <b className="font-semibold text-[#f5f5f4]">
+                {ctaPriceLabel} {isIntroWeek ? "first week." : "today."}
+              </b>{" "}
               {offerThenLine(
                 selectedOffer,
                 isIntroWeek ? fullMonthlyLabel : monthlyLabel,
@@ -1503,10 +1505,21 @@ export function CoachMarketingLanding({
                     </>
                   ) : null}
                   You&apos;ll pay{" "}
-                  <strong className="text-[#e7e5e4]">{ctaPriceLabel} today</strong>
-                  {discountBadge ? (
-                    <span className="text-[#ff8a4c]"> ({discountBadge})</span>
-                  ) : null}
+                  {isIntroWeek ? (
+                    <strong className="text-[#e7e5e4]">
+                      {ctaPriceLabel}{" "}
+                      <span className="text-[#ff8a4c]">for your first week</span>
+                    </strong>
+                  ) : (
+                    <>
+                      <strong className="text-[#e7e5e4]">
+                        {ctaPriceLabel} today
+                      </strong>
+                      {discountBadge ? (
+                        <span className="text-[#ff8a4c]"> ({discountBadge})</span>
+                      ) : null}
+                    </>
+                  )}
                   {`. ${offerThenLine(
                     selectedOffer,
                     isIntroWeek ? fullMonthlyLabel : monthlyLabel,

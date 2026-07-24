@@ -44,6 +44,10 @@ PROFILE_EXTRA_KEYS: tuple[str, ...] = (
     "program_commitment", "sport_context", "pain_flags", "pain_notes",
     "recent_consistency", "days_per_week", "session_length", "current_lifts", "body_data",
     "current_split", "current_splits", "keep_current_split", "custom_split_notes",
+    # Low-tier onboarding quiz: which program the member picked (custom vs a
+    # coach's standard program). Recorded so the coach sees the choice; the
+    # split itself is driven by the training answers above.
+    "program_choice",
     "secondary_goal", "pain_severity",
     # Preference fields the dynamic program builder reads.
     "preferred_exercises", "disliked_exercises", "body_focus_areas",

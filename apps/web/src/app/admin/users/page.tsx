@@ -36,6 +36,13 @@ import {
 import { useCallback, useEffect, useRef, useState, Suspense, type ReactNode } from "react";
 
 import { SITE_LOGO_SRC } from "@/lib/siteUrls";
+import {
+  formatIntakeChoice,
+  formatIntakeEquipment,
+  formatIntakeExperience,
+  formatIntakeGoal,
+  TRAINING_SPLIT_LABELS,
+} from "@/lib/clientIntakeDisplay";
 
 const ADMIN_USERS_API = "/api/admin/users";
 const PAGE_SIZE = 50;
@@ -361,9 +368,23 @@ function formatMicros(micros: number | null, currency: string | null): string {
   }
 }
 
+// Adult height band (matches API clamps) — impossible legacy values (e.g. a
+// lone "6" stored as inches) render as "—" instead of 0'6".
+function formatHeightInchesGuarded(inches: number | null | undefined): string | null {
+  if (inches == null || !Number.isFinite(inches)) return null;
+  const rounded = Math.round(inches);
+  if (rounded < 36 || rounded > 96) return null;
+  return `${Math.floor(rounded / 12)}'${rounded % 12}"`;
+}
+
 function goalsLabel(goals: Onboarding["goals"] | string[] | string | null): string | null {
-  if (Array.isArray(goals)) return goals.join(", ");
-  return goals;
+  if (Array.isArray(goals)) {
+    const labeled = goals
+      .map((g) => formatIntakeGoal(String(g)))
+      .filter((g): g is string => Boolean(g));
+    return labeled.length ? labeled.join(", ") : null;
+  }
+  return formatIntakeGoal(goals ?? null);
 }
 
 function severityAccent(severity: EngagementIntel["severity"]): string {
@@ -410,9 +431,9 @@ function frictionChips(intel: EngagementIntel): { label: string; warn: boolean }
 function onboardingSummary(commitment: EngagementIntel["onboarding_commitment"]): string {
   const parts = [
     goalsLabel(commitment.goals),
-    commitment.training_split,
+    formatIntakeChoice(TRAINING_SPLIT_LABELS, commitment.training_split),
     commitment.days_per_week != null ? `${commitment.days_per_week}d/wk` : null,
-    commitment.experience_level,
+    formatIntakeExperience(commitment.experience_level),
   ].filter(Boolean);
   return parts.join(" · ");
 }
@@ -1815,7 +1836,10 @@ function UserOverviewTab({ detail }: { detail: DetailUser }) {
             <dl className="mt-4 space-y-3 text-sm">
               <Field label="Goals" value={goalsLabel(ob.goals)} />
               <Field label="Sex" value={ob.sex} />
-              <Field label="Split" value={ob.training_split} />
+              <Field
+                label="Split"
+                value={formatIntakeChoice(TRAINING_SPLIT_LABELS, ob.training_split)}
+              />
               <Field label="Custom split" value={ob.custom_split_notes} />
               <Field
                 label="Days/week"
@@ -1827,13 +1851,9 @@ function UserOverviewTab({ detail }: { detail: DetailUser }) {
               />
               <Field
                 label="Height"
-                value={
-                  ob.height_inches != null
-                    ? `${Math.floor(ob.height_inches / 12)}'${ob.height_inches % 12}"`
-                    : null
-                }
+                value={formatHeightInchesGuarded(ob.height_inches)}
               />
-              <Field label="Experience" value={ob.experience_level} />
+              <Field label="Experience" value={formatIntakeExperience(ob.experience_level)} />
               <Field label="Age" value={ob.age != null ? String(ob.age) : null} />
               <Field label="Birth date" value={ob.birth_date} />
               <Field label="Completed" value={formatDateTime(ob.completed_at)} />
@@ -1986,7 +2006,7 @@ function EngagementIntelPanel({ intel }: { intel: EngagementIntel }) {
           {commitment.available_equipment?.length ? (
             <>
               {" "}
-              · {commitment.available_equipment.slice(0, 4).join(", ")}
+              · {commitment.available_equipment.slice(0, 4).map(formatIntakeEquipment).join(", ")}
               {commitment.available_equipment.length > 4
                 ? ` +${commitment.available_equipment.length - 4}`
                 : ""}

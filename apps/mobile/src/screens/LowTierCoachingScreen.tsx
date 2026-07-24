@@ -8,7 +8,7 @@ import { TodayScreen } from "../components/coachhub/TodayScreen";
 import { HubNutritionScreen } from "../components/coachhub/HubNutritionScreen";
 import { CardioTimerScreen } from "../components/coachhub/CardioTimerScreen";
 import { WeeklyCheckInScreen } from "../components/coachhub/WeeklyCheckInScreen";
-import { CoachingIntakeCard } from "../components/coaching/CoachingIntakeCard";
+import { LowTierQuiz } from "../components/coaching/LowTierQuiz";
 import { LowTierBottomNav, type LowTierSection } from "../components/coaching/LowTierBottomNav";
 import {
   LowTierHomeScreen,
@@ -27,7 +27,10 @@ import {
   resolvePresalePreview,
 } from "../lib/coachHub";
 import { resolveCoachProfileFromHub } from "../lib/creatorWorkouts";
-import { formatCoachDisplayName } from "../lib/coachingCommunityDisplay";
+import {
+  formatCoachCopyLabel,
+  formatCoachDisplayName,
+} from "../lib/coachingCommunityDisplay";
 import { useCoachingCoaches } from "../hooks/useCoachingCoaches";
 import { useHubHeaderLayout, useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { FitFoModal } from "../lib/appInsets";
@@ -121,6 +124,21 @@ export function LowTierCoachingScreen({
       hub?.communities?.[0]?.name,
   });
   const coachAvatarUrl = planCoach?.avatarUrl ?? me.coach?.photo_url ?? null;
+
+  // Onboarding-quiz copy: "Jacob and Nuno build…" for the duo, first name for a
+  // solo coach. The coaches' standard programs (Jacob 6-day PPL, Nuno 4-day
+  // upper/lower) only exist for the Jacob & Nuno community, so they are only
+  // offered when the community resolves to that duo.
+  const coachCopy = formatCoachCopyLabel({
+    coachName: planCoach?.name ?? me.coach?.name,
+    brandName: sameCoachAsMe || !planCoach ? me.coach?.brand_name : null,
+    handle: planCoach?.handle ?? me.coach?.handle,
+    communityName:
+      hub?.communities?.find((community) => community.coachId === planCoach?.id)?.name ??
+      hub?.communities?.[0]?.name,
+  });
+  const quizCoachLabel = coachCopy.isDuo ? "Jacob and Nuno" : coachCopy.label;
+  const showStandardPrograms = coachCopy.isDuo;
 
   const hubReady = !hubLoading && hub !== null;
   const needsIntakeGate =
@@ -317,23 +335,15 @@ export function LowTierCoachingScreen({
   if (needsIntakeGate) {
     return (
       <View style={styles.container}>
-        <CoachingIntakeCard
-          clientId={me.client?.id}
-          coachName={coachName}
-          coachPhotoUrl={me.coach?.photo_url}
-          coachHandle={me.coach?.handle}
-          coachId={me.coach?.id}
-          completed={false}
+        <LowTierQuiz
+          communityName={hubCommunityName ?? "The Community"}
+          coachLabel={quizCoachLabel}
+          showStandardPrograms={showStandardPrograms}
           onSubmit={onSubmitIntake}
-          onLoadIntake={loadSavedIntake}
           onCompleted={() => {
             void (onIntakeUiFinished ?? refreshAll)();
           }}
-          blocking
-          forceOpen
-          onboardingPrefill={onboarding}
           themeMode={themeMode}
-          shortIntake
         />
       </View>
     );

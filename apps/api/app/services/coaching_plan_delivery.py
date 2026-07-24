@@ -1201,8 +1201,18 @@ def build_client_program_context_for_client(client_id: str):
     return ctp.build_client_program_context(build_snapshot_for_client(client_id))
 
 
-def build_template_first_program(snapshot: Mapping[str, Any]) -> tuple[Dict[str, Any], Dict[str, Any]]:
-    """Match a Jacob template, adapt it, and return (program_payload, match_info)."""
+def build_template_first_program(
+    snapshot: Mapping[str, Any],
+    *,
+    forced_template_id: Optional[str] = None,
+) -> tuple[Dict[str, Any], Dict[str, Any]]:
+    """Match a Jacob template, adapt it, and return (program_payload, match_info).
+
+    When ``forced_template_id`` is set — a member picked a coach's standard
+    program in the low-tier onboarding quiz — the matcher is restricted to that
+    one template so the choice is honored exactly, instead of being re-derived
+    from the profile (which would not reliably reproduce, e.g., the 6-day PPL).
+    """
     from app.services import coaching_program_validator as validator
 
     profile = ctp.build_client_training_profile(snapshot)
@@ -1213,8 +1223,13 @@ def build_template_first_program(snapshot: Mapping[str, Any]) -> tuple[Dict[str,
         or constraints.get("goal_statement")
         or ""
     )
+    templates = None
+    if forced_template_id:
+        forced = tpl_lib.get_template(forced_template_id)
+        if forced is not None:
+            templates = (forced,)
     draft, match, val_warnings = validator.build_with_validation(
-        profile, goal_detail=goal_detail, top_n=3,
+        profile, templates=templates, goal_detail=goal_detail, top_n=3,
     )
     payload = tpl_adapter.to_program_payload(draft)
     info = {
@@ -1235,12 +1250,49 @@ def build_template_first_program(snapshot: Mapping[str, Any]) -> tuple[Dict[str,
     return payload, info
 
 
+# Low-tier onboarding quiz: when a member picks a coach's standard program
+# (instead of a custom build), that choice maps to the exact template that
+# program is. Forcing the template makes the pick deterministic — the matcher
+# alone will not reliably reproduce, e.g., Jacob's 6-day PPL for an
+# intermediate lifter.
+_STANDARD_PROGRAM_TEMPLATES: dict[str, str] = {
+    "jacob": "push_pull_legs_hypertrophy",
+    "nuno": "upper_lower_hypertrophy",
+}
+
+
+def _forced_template_id(snapshot: Mapping[str, Any]) -> Optional[str]:
+    """Template id a member's ``program_choice`` locks the build to, if any."""
+    intake = snapshot.get("intake") if isinstance(snapshot.get("intake"), dict) else {}
+    extra = intake.get("extra") if isinstance(intake.get("extra"), dict) else {}
+    choice = str(extra.get("program_choice") or "").strip().lower()
+    return _STANDARD_PROGRAM_TEMPLATES.get(choice)
+
+
 def _build_program_payload(snapshot: Mapping[str, Any]) -> tuple[Dict[str, Any], Dict[str, Any]]:
     """Generation chain: spec engine → dynamic builder → template-first → legacy.
+
+    A member who picked a coach's standard program in the onboarding quiz skips
+    the chain entirely and gets that exact template (still coach-reviewed).
 
     Every fallback is logged and surfaced as a warning so the coach review UI
     can see when a program was not produced by the primary path.
     """
+    forced_template_id = _forced_template_id(snapshot)
+    if forced_template_id:
+        try:
+            payload, info = build_template_first_program(
+                snapshot, forced_template_id=forced_template_id
+            )
+            info.setdefault("warnings", []).append(
+                f"forced standard program from quiz: {forced_template_id}"
+            )
+            return payload, info
+        except Exception as exc:  # noqa: BLE001 - never block delivery; fall back to the chain
+            _LOG.exception(
+                "forced standard-program build failed; using normal generation chain"
+            )
+
     spec_warning = ""
     if _use_spec_engine():
         try:

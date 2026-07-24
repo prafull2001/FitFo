@@ -10722,8 +10722,10 @@ export default function App() {
       const coachingTabMe: CoachingClientMe = coachingMe?.linked
         ? coachingMe
         : {
-            linked: true,
             ...coachingMe,
+            // Spread first, then force linked — otherwise a `linked: false` on
+            // coachingMe clobbers the intended `true` for the coaching tab.
+            linked: true,
             coach:
               coachingMe?.coach ??
               (hubEntitlement?.coach

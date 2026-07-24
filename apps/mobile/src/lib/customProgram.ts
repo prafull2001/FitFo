@@ -312,7 +312,14 @@ const PROGRAM_TEMPLATES: Record<CustomProgramFrequency, WorkoutTemplate[]> = {
     },
     { ...LEGS, label: "Lower" },
   ],
-  6: [PUSH, PULL, LEGS, PUSH, PULL, LEGS],
+  6: [
+    { ...PUSH, label: "Push 1" },
+    { ...PULL, label: "Pull 1" },
+    { ...LEGS, label: "Legs 1" },
+    { ...PUSH, label: "Push 2" },
+    { ...PULL, label: "Pull 2" },
+    { ...LEGS, label: "Legs 2" },
+  ],
   7: [
     PUSH,
     PULL,

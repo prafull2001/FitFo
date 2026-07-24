@@ -2457,31 +2457,35 @@ export function LeaderboardScreen({
               </ScrollView>
             )}
           </View>
+          {/* Nested inside the live-board modal so the detail sheet actually
+              presents on iOS — two sibling RN Modals can't both be shown. */}
+          <LiveUserSheet
+            accent={accent}
+            accessToken={accessToken}
+            entry={selectedLiveEntry}
+            elapsedSeconds={
+              selectedLiveEntry ? resolveLiveElapsed(selectedLiveEntry) : undefined
+            }
+            onChallengePress={
+              accessToken ? (entry) => openChallengeForFriend(entry.user_id) : undefined
+            }
+            onFriendMutated={handleFriendMutated}
+            onHopInWorkout={onHopInWorkout}
+            onClose={() => setSelectedLiveEntry(null)}
+            onOpenProfile={
+              accessToken
+                ? (entry) => {
+                    setSelectedLiveEntry(null);
+                    setLiveOpen(false);
+                    setProfileUserId(entry.user_id);
+                  }
+                : undefined
+            }
+            theme={theme}
+            viewerUserId={userId}
+          />
         </View>
       </FitFoModal>
-      <LiveUserSheet
-        accent={accent}
-        accessToken={accessToken}
-        entry={selectedLiveEntry}
-        elapsedSeconds={
-          selectedLiveEntry ? resolveLiveElapsed(selectedLiveEntry) : undefined
-        }
-        onChallengePress={accessToken ? (entry) => openChallengeForFriend(entry.user_id) : undefined}
-        onFriendMutated={handleFriendMutated}
-        onHopInWorkout={onHopInWorkout}
-        onClose={() => setSelectedLiveEntry(null)}
-        onOpenProfile={
-          accessToken
-            ? (entry) => {
-                setSelectedLiveEntry(null);
-                setLiveOpen(false);
-                setProfileUserId(entry.user_id);
-              }
-            : undefined
-        }
-        theme={theme}
-        viewerUserId={userId}
-      />
       <UserProfileSheet
         accessToken={accessToken}
         onChallengePress={

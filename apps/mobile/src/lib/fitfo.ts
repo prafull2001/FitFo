@@ -1348,7 +1348,9 @@ function workoutPlanFromCompletedExercises(
 ): WorkoutPlan {
   const workoutExercises: WorkoutExercise[] = exercises.map((exercise) => ({
     name: exercise.name,
-    sets: exercise.sets.length > 0 ? exercise.sets.length : null,
+    // Count working sets (not per-limb rows) so a replayed/saved unilateral
+    // exercise reports the same set count the coach's detail card shows.
+    sets: getExerciseWorkingSetCount(exercise) || null,
     reps: exercise.sets[0]?.targetReps ?? null,
     duration_sec: exercise.sets[0]?.targetDurationSec ?? null,
     rest_sec: exercise.restSeconds,
@@ -1734,11 +1736,23 @@ export function formatPersonalRecordLiftLine(
   return weight;
 }
 
+/**
+ * Working-set count for one exercise, matching the detail card.
+ * Unilateral moves store a left + right row per working set, so counting raw
+ * rows double-counts them (a 3-set unilateral lift would read as 6). Count the
+ * "right" rows as the pair completion of an already-counted set instead.
+ */
+export function getExerciseWorkingSetCount(
+  exercise: ActiveExercisePreview | null | undefined,
+): number {
+  return (exercise?.sets ?? []).filter((set) => set.side !== "right").length;
+}
+
 export function getCompletedWorkoutSetCount(
   exercises: ActiveExercisePreview[] | null | undefined,
 ): number {
   return (exercises ?? []).reduce(
-    (count, exercise) => count + (exercise.sets ?? []).length,
+    (count, exercise) => count + getExerciseWorkingSetCount(exercise),
     0,
   );
 }

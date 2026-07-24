@@ -437,9 +437,34 @@ function mapIntakeGoal(primary?: string | null): string {
   const g = (primary || "").toLowerCase();
   if (g.includes("muscle") || g.includes("hypertrophy") || g.includes("gain")) return "muscle_gain";
   if (g.includes("fat") || g.includes("loss") || g.includes("recomp") || g.includes("lean")) return "fat_loss";
-  if (g.includes("strength")) return "strength";
+  if (g.includes("strength") || g.includes("stronger")) return "strength";
   if (g.includes("athlete") || g.includes("sport") || g.includes("performance")) return "athlete";
   if (g.includes("beginner") || g.includes("foundation")) return "beginner";
+  return "";
+}
+
+// Map the raw DB experience enum (e.g. `one_to_three_years`) onto the brief's
+// beginner/intermediate/advanced options. Without this the raw enum was written
+// straight into the brief and leaked downstream.
+function mapIntakeExperience(level?: string | null): string {
+  const key = (level || "").trim().toLowerCase();
+  if (!key) return "";
+  if (key.includes("advanced") || key === "three_plus_years") return "advanced";
+  if (
+    key.includes("intermediate") ||
+    key === "one_to_three_years" ||
+    key === "returning_after_layoff"
+  ) {
+    return "intermediate";
+  }
+  if (
+    key.includes("beginner") ||
+    key.includes("new") ||
+    key === "zero_to_three_months" ||
+    key === "three_to_twelve_months"
+  ) {
+    return "beginner";
+  }
   return "";
 }
 
@@ -494,7 +519,8 @@ function prefillBriefFromIntake(brief: Brief, d: ClientDeepDive): Brief {
   const next = { ...brief };
   const mappedGoal = mapIntakeGoal(intake.primary_goal);
   if (mappedGoal) next.goal = mappedGoal;
-  if (intake.experience_level) next.experience = intake.experience_level;
+  const mappedExperience = mapIntakeExperience(intake.experience_level);
+  if (mappedExperience) next.experience = mappedExperience;
   if (intake.sessions_per_week) next.daysPerWeek = clampNum(intake.sessions_per_week, 1, 7);
   next.equipment = mapIntakeEquipment(
     intake.equipment ?? (d.mobile?.onboarding as { available_equipment?: unknown } | undefined)?.available_equipment,

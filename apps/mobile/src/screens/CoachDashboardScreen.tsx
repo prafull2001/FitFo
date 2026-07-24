@@ -129,6 +129,37 @@ export function CoachDashboardScreen({
     }
   }, [session.token]);
 
+  // Message unread counts live on the cohort payload, which otherwise only
+  // reloads on mount / pull-to-refresh — so the badge went stale until relaunch.
+  // Silently refresh page 0 and patch the counts without a spinner or resetting
+  // the already-loaded pages.
+  const refreshUnread = useCallback(async () => {
+    try {
+      const data = await getCohort(session.token, {
+        limit: CLIENTS_PAGE_SIZE,
+        offset: 0,
+      });
+      setOverview((prev) => {
+        if (!prev) return data;
+        const unreadById = new Map(
+          data.clients.map((c) => [c.id, c.unread_message_count]),
+        );
+        return {
+          ...prev,
+          stats: data.stats ?? prev.stats,
+          notifications_unread: data.notifications_unread ?? prev.notifications_unread,
+          clients: prev.clients.map((c) =>
+            unreadById.has(c.id)
+              ? { ...c, unread_message_count: unreadById.get(c.id) ?? c.unread_message_count }
+              : c,
+          ),
+        };
+      });
+    } catch {
+      /* keep the current counts on a transient failure */
+    }
+  }, [session.token]);
+
   const load = useCallback(
     async (mode: "initial" | "refresh") => {
       if (mode === "refresh") {
@@ -206,9 +237,10 @@ export function CoachDashboardScreen({
   useEffect(() => {
     const id = setInterval(() => {
       void loadStatus();
+      void refreshUnread();
     }, STATUS_POLL_MS);
     return () => clearInterval(id);
-  }, [loadStatus]);
+  }, [loadStatus, refreshUnread]);
 
   useEffect(() => {
     const calendar = overview?.launch_calendar;

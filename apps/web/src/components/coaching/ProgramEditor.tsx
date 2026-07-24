@@ -128,9 +128,16 @@ function num(value: unknown): number | null {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
+// Adult height band (matches API clamps) — guards against impossible legacy
+// values like a lone "6" that would otherwise render as 0′ 6″.
+const MIN_HEIGHT_INCHES = 36;
+const MAX_HEIGHT_INCHES = 96;
+
 function formatHeightInches(inches: number | null | undefined): string | null {
-  if (inches == null || !Number.isFinite(inches) || inches <= 0) return null;
-  return `${Math.floor(inches / 12)}′ ${Math.round(inches % 12)}″`;
+  if (inches == null || !Number.isFinite(inches)) return null;
+  const rounded = Math.round(inches);
+  if (rounded < MIN_HEIGHT_INCHES || rounded > MAX_HEIGHT_INCHES) return null;
+  return `${Math.floor(rounded / 12)}′ ${rounded % 12}″`;
 }
 
 function deriveBodyMetrics(deep: ClientDeepDive): {

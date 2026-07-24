@@ -27,6 +27,7 @@ import {
   trackLandingPageOpened,
 } from "@/lib/analytics";
 import { FitFoAppShowcase } from "@/components/site/FitFoAppShowcase";
+import { InstagramIcon } from "@/app/[handle]/coachBrand";
 import { OPEN_APP_WEB_PATH, SITE_LOGO_SRC, buildRedeemAppUrl } from "@/lib/siteUrls";
 
 const DISPLAY_FONT = "var(--font-clash), var(--font-sans), sans-serif";
@@ -106,6 +107,7 @@ type TierId = "starter" | "coaching" | "bundle";
 type Tier = {
   id: TierId;
   name: string;
+  tagline: string;
   price: string;
   cadence: string;
   perDay: string;
@@ -121,6 +123,7 @@ const TIERS: Tier[] = [
   {
     id: "starter",
     name: "The Community",
+    tagline: "Self-guided in the app — a coach-built program you run yourself, plus the members room.",
     price: "$30",
     cadence: "/mo",
     perDay: "About $0.99 a day.",
@@ -141,6 +144,7 @@ const TIERS: Tier[] = [
   {
     id: "coaching",
     name: "2:1 Coaching",
+    tagline: "Fully coached — Jacob and Nuno personally write and adjust your training and nutrition each week.",
     price: "$125",
     cadence: "/mo",
     perDay: "About $4 a day.",
@@ -161,6 +165,7 @@ const TIERS: Tier[] = [
   {
     id: "bundle",
     name: "2:1 Bundle",
+    tagline: "The same full 2:1 coaching, committed as one 3-month block and billed once.",
     price: "$250",
     cadence: "/3 mo",
     perDay: "About $83 a month.",
@@ -670,50 +675,169 @@ export function TwoOnOnePresale({
               "radial-gradient(ellipse 70% 50% at 20% 0%, rgba(255,90,20,.22), transparent 60%), radial-gradient(ellipse 50% 40% at 90% 20%, rgba(255,120,40,.1), transparent 55%)",
           }}
         />
-        <div className="relative mx-auto max-w-[1100px] px-5 pb-16 pt-10 sm:px-8 lg:pt-16">
-          <div className="max-w-[640px]">
+        <div className="relative mx-auto grid max-w-[1100px] gap-10 px-5 pb-16 pt-10 sm:px-8 lg:grid-cols-[1.05fr_0.95fr] lg:items-center lg:gap-14 lg:pt-16">
+          <div className="text-center sm:text-left">
+            <div className="flex flex-col items-center gap-2.5 sm:items-start">
+              <Eyebrow>Jacob &amp; Nuno</Eyebrow>
+            </div>
             <h1
-              className="text-[clamp(2rem,4.6vw,3.4rem)] font-bold leading-[1.08] tracking-[-0.03em]"
+              className="mt-4 text-[clamp(2rem,4.6vw,3.4rem)] font-bold leading-[1.08] tracking-[-0.03em]"
               style={{ fontFamily: DISPLAY_FONT }}
             >
               Two coaches on your plan every week,{" "}
               <em className="not-italic text-[#ff6a2c]">for {LOWEST_TIER.price}</em> to start.
             </h1>
-            <div className="mt-8 flex flex-col items-start gap-2.5">
+            <p className="mx-auto mt-4 max-w-[520px] text-[15.5px] leading-relaxed text-[#a1a1aa] sm:mx-0">
+              Jacob and Nuno build your training and nutrition, then rewrite both
+              around your results. Start in The Community or go full 2:1.
+            </p>
+            <div className="mt-7 flex flex-col items-center gap-2.5 sm:items-start">
               <CtaButton onClick={openJoin}>Join now →</CtaButton>
-              <p className="text-[13px] text-[#71717a]">Then {LOWEST_TIER.recurring}. Cancel anytime.</p>
+              <p className="text-[14px] text-[#a1a1aa]">
+                Then <b className="text-[#f5f5f4]">{LOWEST_TIER.recurring}</b>. Cancel anytime.
+              </p>
+              <p className="text-[14px] font-semibold text-[#ff8a4c]">{LOWEST_TIER.perDay}</p>
             </div>
-            <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-3">
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-5 sm:justify-start">
               {COACHES.map((c) => (
                 <a
                   key={c.name}
                   href={`https://instagram.com/${c.handle.replace(/^@/, "")}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex items-center gap-2.5 no-underline"
+                  className="inline-flex items-center gap-2 text-[14px] font-semibold text-[#ff8a4c] hover:underline"
                 >
-                  <span className="relative h-12 w-12 overflow-hidden rounded-full border border-white/20">
-                    <Image
-                      src={c.src}
-                      alt={c.alt}
-                      fill
-                      className="object-cover"
-                      style={{ objectPosition: c.objectPosition }}
-                      sizes="48px"
-                    />
-                  </span>
-                  <span className="leading-tight">
-                    <span className="block text-[13px] font-bold text-[#e7e5e4]">
-                      {c.name}
-                    </span>
-                    <span className="block text-[12px] font-semibold text-[#ff8a4c]">
-                      {c.handle}
-                    </span>
-                  </span>
+                  <InstagramIcon size={16} />
+                  {c.handle}
                 </a>
               ))}
             </div>
           </div>
+
+          {/* Coach card — split photo of both coaches, taps into Join */}
+          <div className="relative mx-auto aspect-[9/16] w-full max-w-[320px] overflow-hidden rounded-[28px] border border-white/12 bg-[#050406] text-left shadow-[0_40px_90px_-40px_rgba(0,0,0,.95)]">
+            <div aria-hidden className="absolute inset-0 flex">
+              {COACHES.map((c, i) => (
+                <div
+                  key={c.name}
+                  className={`h-full w-1/2 bg-cover bg-center ${i === 0 ? "border-r border-white/25" : ""}`}
+                  style={{
+                    backgroundImage: `url(${c.src})`,
+                    backgroundPosition: c.objectPosition,
+                    filter: "saturate(0.8) brightness(0.62)",
+                  }}
+                />
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={openJoin}
+              className="absolute inset-0 z-[3]"
+              aria-label="Join now"
+            />
+            <span className="pointer-events-none absolute left-4 top-4 z-[2] rounded-full border border-[#ff8a4c]/50 bg-black/50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#ff8a4c]">
+              Jacob &amp; Nuno
+            </span>
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[2] bg-gradient-to-t from-black/95 via-black/60 to-transparent p-5 pt-20">
+              <p className="text-[22px] font-bold text-white" style={{ fontFamily: DISPLAY_FONT }}>
+                Jacob &amp; Nuno
+              </p>
+              {COACHES.map((c) => (
+                <p key={c.name} className="text-[13px] font-semibold text-[#ff8a4c]">
+                  {c.handle}
+                </p>
+              ))}
+              <p className="mt-1 pr-24 text-[13px] text-[#d4d4d8]">
+                Plans from {LOWEST_TIER.price}{LOWEST_TIER.cadence}
+              </p>
+              <span
+                className="absolute bottom-5 right-4 inline-flex items-center rounded-full bg-[#ff5a14] px-3.5 py-1.5 text-[12px] font-bold text-[#1a0a02]"
+                style={{ boxShadow: "0 10px 26px -10px rgba(255,90,20,.85)" }}
+              >
+                Join now →
+              </span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* PRICING */}
+      <section id="pricing" className="border-y border-white/[0.06] bg-[#0c0a0d] px-5 py-20 sm:px-8">
+        <div className="mx-auto max-w-[1100px]">
+          <Reveal className="mx-auto max-w-[560px] text-center">
+            <Eyebrow center>Membership</Eyebrow>
+            <h2 className="mt-3 text-[clamp(1.6rem,3.5vw,2.4rem)] font-bold tracking-[-0.02em]" style={{ fontFamily: DISPLAY_FONT }}>
+              Pick the plan that fits.
+            </h2>
+            <p className="mt-3 text-[15px] leading-relaxed text-[#a1a1aa]">
+              Join The Community, or get Jacob and Nuno on your programming and nutrition. Cancel anytime.
+            </p>
+          </Reveal>
+          <div className="mt-12 grid gap-4 lg:grid-cols-3 lg:items-stretch">
+            {TIERS.map((tier, i) => (
+              <Reveal key={tier.id} delay={i * 0.06} className="h-full">
+                <div
+                  className={`relative flex h-full flex-col rounded-[24px] border p-6 text-left sm:p-7 ${
+                    tier.featured
+                      ? "border-[#ff6a2c]/55 bg-[#140f0c]"
+                      : "border-white/[0.1] bg-[#100e11]"
+                  }`}
+                  style={
+                    tier.featured
+                      ? { boxShadow: "0 40px 80px -48px rgba(255,90,20,.55)" }
+                      : undefined
+                  }
+                >
+                  {tier.featured ? (
+                    <span className="absolute -top-3 left-6 inline-flex rounded-full bg-[#ff5a14] px-3 py-1 text-[10.5px] font-bold uppercase tracking-[0.14em] text-white">
+                      Most popular
+                    </span>
+                  ) : null}
+                  <div className="text-[13px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">
+                    {tier.name}
+                  </div>
+                  <p className="mt-2 text-[13px] leading-relaxed text-[#d4d4d8]">
+                    {tier.tagline}
+                  </p>
+                  <div className="mt-3 flex items-baseline gap-1">
+                    <span
+                      className="text-[clamp(2rem,5vw,2.6rem)] font-bold tracking-[-0.03em]"
+                      style={{ fontFamily: DISPLAY_FONT }}
+                    >
+                      {tier.price}
+                    </span>
+                    <span className="text-[15px] font-semibold text-[#a1a1aa]">{tier.cadence}</span>
+                  </div>
+                  <p className="mt-2 text-[13.5px] font-bold text-[#ff8a4c]">{tier.perDay}</p>
+                  <div className="mt-3 inline-flex w-fit rounded-full border border-[#ff6a2c]/40 bg-[#ff5a14]/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.14em] text-[#ff8a4c]">
+                    Charged today
+                  </div>
+                  <p className="mt-4 text-[13.5px] leading-relaxed text-[#a1a1aa]">{tier.description}</p>
+                  <ul className="mt-5 space-y-2.5">
+                    {tier.perks.map((perk) => (
+                      <li key={perk} className="flex gap-2.5 text-[13.5px] leading-snug text-[#d4d4d8]">
+                        <span className="mt-0.5 shrink-0 text-[#ff6a2c]">✓</span>
+                        {perk}
+                      </li>
+                    ))}
+                  </ul>
+                  {tier.addOn ? (
+                    <p className="mt-3 flex gap-2 text-[12.5px] leading-snug text-[#71717a]">
+                      <span className="shrink-0 text-[#71717a]">+</span>
+                      {tier.addOn}
+                    </p>
+                  ) : null}
+                  <div className="flex-1" aria-hidden />
+                  <CtaButton onClick={() => openModal(tier.id)} className="mt-6 w-full">
+                    {tier.cta}
+                  </CtaButton>
+                </div>
+              </Reveal>
+            ))}
+          </div>
+          <p className="mx-auto mt-8 max-w-[560px] text-center text-[13px] leading-relaxed text-[#71717a]">
+            3-session promise: do 3 sessions in your first 14 days on 2:1 Coaching. Don&apos;t feel the difference? Your coaches rebuild your plan.
+          </p>
         </div>
       </section>
 
@@ -869,83 +993,6 @@ export function TwoOnOnePresale({
               </Reveal>
             ))}
           </div>
-        </div>
-      </section>
-
-      {/* PRICING */}
-      <section id="pricing" className="border-y border-white/[0.06] bg-[#0c0a0d] px-5 py-20 sm:px-8">
-        <div className="mx-auto max-w-[1100px]">
-          <Reveal className="mx-auto max-w-[560px] text-center">
-            <Eyebrow center>Membership</Eyebrow>
-            <h2 className="mt-3 text-[clamp(1.6rem,3.5vw,2.4rem)] font-bold tracking-[-0.02em]" style={{ fontFamily: DISPLAY_FONT }}>
-              Pick the plan that fits.
-            </h2>
-            <p className="mt-3 text-[15px] leading-relaxed text-[#a1a1aa]">
-              Join The Community, or get Jacob and Nuno on your programming and nutrition. Cancel anytime.
-            </p>
-          </Reveal>
-          <div className="mt-12 grid gap-4 lg:grid-cols-3 lg:items-stretch">
-            {TIERS.map((tier, i) => (
-              <Reveal key={tier.id} delay={i * 0.06} className="h-full">
-                <div
-                  className={`relative flex h-full flex-col rounded-[24px] border p-6 text-left sm:p-7 ${
-                    tier.featured
-                      ? "border-[#ff6a2c]/55 bg-[#140f0c]"
-                      : "border-white/[0.1] bg-[#100e11]"
-                  }`}
-                  style={
-                    tier.featured
-                      ? { boxShadow: "0 40px 80px -48px rgba(255,90,20,.55)" }
-                      : undefined
-                  }
-                >
-                  {tier.featured ? (
-                    <span className="absolute -top-3 left-6 inline-flex rounded-full bg-[#ff5a14] px-3 py-1 text-[10.5px] font-bold uppercase tracking-[0.14em] text-white">
-                      Most popular
-                    </span>
-                  ) : null}
-                  <div className="text-[13px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">
-                    {tier.name}
-                  </div>
-                  <div className="mt-3 flex items-baseline gap-1">
-                    <span
-                      className="text-[clamp(2rem,5vw,2.6rem)] font-bold tracking-[-0.03em]"
-                      style={{ fontFamily: DISPLAY_FONT }}
-                    >
-                      {tier.price}
-                    </span>
-                    <span className="text-[15px] font-semibold text-[#a1a1aa]">{tier.cadence}</span>
-                  </div>
-                  <p className="mt-2 text-[13.5px] font-bold text-[#ff8a4c]">{tier.perDay}</p>
-                  <div className="mt-3 inline-flex w-fit rounded-full border border-[#ff6a2c]/40 bg-[#ff5a14]/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.14em] text-[#ff8a4c]">
-                    Charged today
-                  </div>
-                  <p className="mt-4 text-[13.5px] leading-relaxed text-[#a1a1aa]">{tier.description}</p>
-                  <ul className="mt-5 space-y-2.5">
-                    {tier.perks.map((perk) => (
-                      <li key={perk} className="flex gap-2.5 text-[13.5px] leading-snug text-[#d4d4d8]">
-                        <span className="mt-0.5 shrink-0 text-[#ff6a2c]">✓</span>
-                        {perk}
-                      </li>
-                    ))}
-                  </ul>
-                  {tier.addOn ? (
-                    <p className="mt-3 flex gap-2 text-[12.5px] leading-snug text-[#71717a]">
-                      <span className="shrink-0 text-[#71717a]">+</span>
-                      {tier.addOn}
-                    </p>
-                  ) : null}
-                  <div className="flex-1" aria-hidden />
-                  <CtaButton onClick={() => openModal(tier.id)} className="mt-6 w-full">
-                    {tier.cta}
-                  </CtaButton>
-                </div>
-              </Reveal>
-            ))}
-          </div>
-          <p className="mx-auto mt-8 max-w-[560px] text-center text-[13px] leading-relaxed text-[#71717a]">
-            3-session promise: do 3 sessions in your first 14 days on 2:1 Coaching. Don&apos;t feel the difference? Your coaches rebuild your plan.
-          </p>
         </div>
       </section>
 
@@ -1197,7 +1244,8 @@ function PresaleModal({
                   >
                     <span className="min-w-0">
                       <span className="block text-[15px] font-bold text-[#f5f5f4]">{t.name}</span>
-                      <span className="mt-0.5 block text-[12.5px] text-[#a1a1aa]">{t.perDay}</span>
+                      <span className="mt-0.5 block text-[12.5px] leading-snug text-[#a1a1aa]">{t.tagline}</span>
+                      <span className="mt-1 block text-[12px] font-semibold text-[#ff8a4c]">{t.perDay}</span>
                     </span>
                     <span className="shrink-0 text-right">
                       <span className="block text-[18px] font-bold text-[#f5f5f4]">

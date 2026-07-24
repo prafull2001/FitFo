@@ -8,11 +8,11 @@ import type {
 function parseSets(value?: string | number | null): number {
   if (value == null || value === "") return 3;
   if (typeof value === "number" && Number.isFinite(value) && value > 0) {
-    return Math.min(Math.round(value), 10);
+    return Math.round(value);
   }
   const match = String(value).match(/\d+/);
   const n = match ? parseInt(match[0], 10) : 3;
-  return Number.isFinite(n) && n > 0 ? Math.min(n, 10) : 3;
+  return Number.isFinite(n) && n > 0 ? n : 3;
 }
 
 function parseReps(value?: string | number | null): number {
@@ -23,6 +23,19 @@ function parseReps(value?: string | number | null): number {
   const match = String(value).match(/\d+/);
   const n = match ? parseInt(match[0], 10) : 10;
   return Number.isFinite(n) && n > 0 ? n : 10;
+}
+
+// Honor the coach's prescribed per-exercise rest when present (strength mains
+// are prescribed 240-300s); fall back to 90s only when none was set. The
+// backend ships rest_sec on each exercise even though the TS type omits it.
+function parseRest(value?: string | number | null): number {
+  if (value == null || value === "") return 90;
+  if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+    return Math.round(value);
+  }
+  const match = String(value).match(/\d+/);
+  const n = match ? parseInt(match[0], 10) : 90;
+  return Number.isFinite(n) && n > 0 ? n : 90;
 }
 
 /** First name for coach attribution copy in the app. */
@@ -70,7 +83,7 @@ export function coachingWorkoutToPlan(
       sets: parseSets(ex.sets),
       reps: parseReps(ex.reps),
       duration_sec: null,
-      rest_sec: 90,
+      rest_sec: parseRest((ex as { rest_sec?: string | number | null }).rest_sec),
       notes: ex.notes?.trim() || null,
     }));
 

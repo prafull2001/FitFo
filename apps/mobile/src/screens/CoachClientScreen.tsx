@@ -270,7 +270,6 @@ export function CoachClientScreen({
           </View>
         ) : data ? (
           <>
-            <RecentWorkoutsPanel data={data} onViewAll={() => setTab("logs")} theme={theme} />
             {tab === "intake" ? (
               <IntakeTab
                 data={data}
@@ -282,7 +281,10 @@ export function CoachClientScreen({
             ) : tab === "program" ? (
               <ProgramTab data={data} onEditProgram={onEditProgram} theme={theme} />
             ) : tab === "logs" ? (
-              <LogsTab data={data} theme={theme} />
+              <>
+                <RecentWorkoutsPanel data={data} onViewAll={() => setTab("logs")} theme={theme} />
+                <LogsTab data={data} theme={theme} />
+              </>
             ) : (
               <CheckinsTab
                 data={data}
@@ -589,7 +591,7 @@ function ProgramTab({
                     <View key={ei} style={styles.exRow}>
                       <Text style={styles.exName}>{gstr(ex, "name") || "Exercise"}</Text>
                       <Text style={styles.exMeta}>
-                        {gnum(ex, "sets") ?? "—"} × {gstr(ex, "reps") || gnum(ex, "reps") || "—"}
+                        {gstr(ex, "sets") || gnum(ex, "sets") || "—"} × {gstr(ex, "reps") || gnum(ex, "reps") || "—"}
                       </Text>
                     </View>
                   ))

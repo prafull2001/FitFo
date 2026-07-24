@@ -21,7 +21,10 @@ ANGLED_PHOTOS = [
 ]
 
 
-def _db(checkins=None, *, interval_days: int = 7):
+def _db(checkins=None, *, interval_days: int = 7, client_created_at: str | None = None):
+    client_row = {"id": "client-1", "check_in_interval_days": interval_days}
+    if client_created_at is not None:
+        client_row["created_at"] = client_created_at
     return FakeSupabase(
         {
             "coaching_entitlements": [
@@ -34,9 +37,7 @@ def _db(checkins=None, *, interval_days: int = 7):
                     "access_active": True,
                 }
             ],
-            "coaching_clients": [
-                {"id": "client-1", "check_in_interval_days": interval_days},
-            ],
+            "coaching_clients": [client_row],
             "coaching_checkins": checkins or [],
         }
     )
@@ -257,6 +258,21 @@ class CheckinServiceTests(unittest.TestCase):
         self.assertEqual(out["interval_days"], 2)
         self.assertEqual(out["week_start_date"], TODAY.isoformat())
         self.assertEqual(out["days_left"], 2)
+
+    def test_status_never_checked_in_anchors_to_enrollment(self):
+        # B26: a client who has never checked in should be nudged toward a real
+        # deadline anchored to enrollment, not a window that resets to `today`
+        # every call. Enrolled 5 days ago on a 2-day cadence, TODAY (06-24)
+        # falls in the [06-23, 06-25) window.
+        from app.services import coaching_checkins as svc
+
+        out = self._run(
+            _db(interval_days=2, client_created_at=(TODAY - timedelta(days=5)).isoformat()),
+            lambda: svc.get_status("prof-1", "coach-1", today=TODAY),
+        )
+        self.assertFalse(out["submitted_this_week"])
+        self.assertEqual(out["week_start_date"], (TODAY - timedelta(days=1)).isoformat())
+        self.assertEqual(out["days_left"], 1)
 
     def test_status_every_two_days_after_submit(self):
         from app.services import coaching_checkins as svc

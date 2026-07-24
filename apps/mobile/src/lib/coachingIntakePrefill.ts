@@ -178,8 +178,8 @@ export const DEFAULT_INTAKE_PREFILL: Partial<IntakeFormPrefill> = {
   intensityComfort: "can_push_with_guidance",
   trainingDays: ["mon", "wed", "fri"],
   sessionLength: "fortyfive_to_60",
-  splitChangePreference: "no_current_split",
-  keepCurrentSplit: "no",
+  // Intentionally no split preference default: the keep/change decision is a
+  // real choice the client must make, not a tap-through default (B37).
   equipment: ["full_commercial_gym"],
   exercisesToAvoid: ["none"],
   painFlags: ["none"],
@@ -256,6 +256,13 @@ function mapOnboardingEquipmentToIntake(tokens: readonly string[] | null | undef
     }
   }
 
+  // `bodyweight_only` means *only* bodyweight, so it can't coexist with a full
+  // gym or any other equipment. A full-gym client whose list happens to include
+  // a bodyweight/dip movement would otherwise be tagged both (contradictory).
+  if (result.size > 1) {
+    result.delete("bodyweight_only");
+  }
+
   return [...result];
 }
 
@@ -301,7 +308,6 @@ export function mapOnboardingToIntakePrefill(
   const secondaryGoal = secondaryCandidate !== primaryGoal ? secondaryCandidate : "";
   const goalDetail = buildGoalDetail(onboarding.goals);
   const equipment = mapOnboardingEquipmentToIntake(onboarding.available_equipment);
-  const hasSplit = Boolean(onboarding.training_split || onboarding.training_splits?.length);
 
   return {
     primaryGoal,
@@ -324,8 +330,11 @@ export function mapOnboardingToIntakePrefill(
           ? [onboarding.training_split]
           : [],
     customSplitNotes: onboarding.custom_split_notes?.trim() || "",
-    keepCurrentSplit: hasSplit ? "yes" : "",
-    splitChangePreference: hasSplit ? "keep_exactly" : "",
+    // Prefill the *factual* current split above, but never auto-answer the
+    // keep/change *preference* — the client must affirmatively choose it (B37),
+    // otherwise we silently preserve a split they never opted into.
+    keepCurrentSplit: "",
+    splitChangePreference: "",
   };
 }
 
