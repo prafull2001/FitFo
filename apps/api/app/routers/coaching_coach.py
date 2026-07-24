@@ -4293,28 +4293,55 @@ def current_live_stream(
         raise HTTPException(status_code=500, detail=f"Could not load live: {exc}") from exc
 
 
+def _notify_live_scheduled_safe(
+    *,
+    coach_id: str,
+    session_id: str,
+    title: Any,
+    scheduled_start_at: Any,
+    is_public: bool,
+) -> None:
+    """Fan out the 'call scheduled' push. Safe to run as a background task.
+
+    Announcing to the whole app pushes to every registered device, which can
+    take longer than the coach dashboard's request timeout. Running this after
+    the response guarantees the create/announce never blocks on push delivery.
+    """
+    try:
+        from app.services import coaching_notifications
+
+        coaching_notifications.notify_live_scheduled(
+            coach_id=coach_id,
+            session_id=session_id,
+            title=title,
+            scheduled_start_at=scheduled_start_at,
+            is_public=is_public,
+        )
+    except Exception:
+        _LOG.info("live scheduled push failed (session=%s)", session_id, exc_info=True)
+
+
 @router.post("/live-sessions", status_code=201)
 def create_live_session(
     body: LiveSessionRequest,
+    background_tasks: BackgroundTasks,
     coach: Dict[str, Any] = Depends(require_coach),
 ) -> Dict[str, Any]:
     try:
         session = coaching_live.create_session(
             str(coach["id"]), **body.model_dump(exclude_none=True)
         )
-        # Best-effort announce push — never block create.
-        try:
-            from app.services import coaching_notifications
-
-            coaching_notifications.notify_live_scheduled(
-                coach_id=str(coach["id"]),
-                session_id=str(session.get("id") or ""),
-                title=session.get("title"),
-                scheduled_start_at=session.get("scheduled_start_at"),
-                is_public=bool(session.get("is_public")),
-            )
-        except Exception:
-            pass
+        # Best-effort announce push — MUST NOT block create. Fanning out to the
+        # whole app can exceed the client's request timeout, so send it after
+        # the response instead of inline.
+        background_tasks.add_task(
+            _notify_live_scheduled_safe,
+            coach_id=str(coach["id"]),
+            session_id=str(session.get("id") or ""),
+            title=session.get("title"),
+            scheduled_start_at=session.get("scheduled_start_at"),
+            is_public=bool(session.get("is_public")),
+        )
         return session
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
