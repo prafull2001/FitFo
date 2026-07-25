@@ -256,9 +256,21 @@ def mint_coaching_claim_code(
     community_id: str,
     email: Optional[str] = None,
     notes: Optional[str] = None,
+    tier: Optional[str] = None,
+    offer_id: Optional[str] = None,
 ) -> dict[str, Any]:
-    """Create an unclaimed coaching entitlement with a short app redeem code."""
+    """Create an unclaimed coaching entitlement with a short app redeem code.
+
+    Optional ``tier`` (``low_tier`` / ``high_tier``) picks the coach's matching
+    published offer and pins the entitlement so the app opens the $30 community
+    vs $100 coaching flow. Same resolution path as coach-hub mint.
+    """
     from app.services import coaching_community
+    from app.services.coaching_client_migration import (
+        _is_missing_tier_column,
+        _normalize_tier,
+        _resolve_offer_id,
+    )
 
     community = coaching_community.get_active_community_by_id(community_id)
     if not community:
@@ -270,7 +282,8 @@ def mint_coaching_claim_code(
         raise RuntimeError("Coaching database is not configured.") from exc
 
     coach_id = str(community.get("coach_id") or "")
-    offer_id = community.get("offer_id")
+    if not coach_id:
+        raise LookupError("Coach not found for this community.")
 
     coach = (
         supa.table("coaching_coaches")
@@ -284,6 +297,13 @@ def mint_coaching_claim_code(
     if not coach:
         raise LookupError("Coach not found for this community.")
 
+    norm_tier = _normalize_tier(tier)
+    resolved_offer_id = _resolve_offer_id(
+        coach_id, offer_id=offer_id, tier=norm_tier
+    )
+    if not resolved_offer_id:
+        resolved_offer_id = community.get("offer_id")
+
     normalized_email = (email or "").strip().lower()
     if not normalized_email:
         normalized_email = f"admin-code+{secrets.token_hex(4)}@fitfo.app"
@@ -291,10 +311,10 @@ def mint_coaching_claim_code(
     now = _now_iso()
     claim_code = _unique_claim_code()
 
-    payload = {
+    payload: dict[str, Any] = {
         "coach_id": coach_id,
         "community_id": community_id,
-        "offer_id": offer_id,
+        "offer_id": resolved_offer_id,
         "email": normalized_email,
         "access_active": True,
         "status": "active",
@@ -303,7 +323,24 @@ def mint_coaching_claim_code(
         "created_at": now,
         "updated_at": now,
     }
-    inserted = supa.table("coaching_entitlements").insert(payload).execute().data or []
+    if norm_tier:
+        payload["tier"] = norm_tier
+
+    # Prefer insert-with-return; retry without tier when the column is not
+    # present yet (199_coaching_entitlement_tier.sql not applied).
+    try:
+        inserted = (
+            supa.table("coaching_entitlements").insert(payload).execute().data or []
+        )
+    except Exception as exc:
+        if "tier" in payload and _is_missing_tier_column(exc):
+            fallback = {k: v for k, v in payload.items() if k != "tier"}
+            inserted = (
+                supa.table("coaching_entitlements").insert(fallback).execute().data
+                or []
+            )
+        else:
+            raise
     if not inserted:
         raise RuntimeError("Could not mint coaching claim code.")
 
@@ -322,7 +359,8 @@ def mint_coaching_claim_code(
             "handle": coach_row.get("handle"),
         },
         "email": normalized_email,
-        "offer_id": offer_id,
+        "offer_id": resolved_offer_id,
+        "tier": norm_tier,
         "notes": notes,
         "created_at": now,
     }
@@ -338,8 +376,8 @@ def list_recent_coaching_claim_codes(*, limit: int = 50) -> list[dict[str, Any]]
     rows = (
         supa.table("coaching_entitlements")
         .select(
-            "id, claim_code, email, coach_id, community_id, offer_id, claimed_at, "
-            "profile_id, access_active, status, created_at"
+            "id, claim_code, email, coach_id, community_id, offer_id, tier, "
+            "claimed_at, profile_id, access_active, status, created_at"
         )
         .not_.is_("claim_code", "null")
         .order("created_at", desc=True)
@@ -389,6 +427,7 @@ def list_recent_coaching_claim_codes(*, limit: int = 50) -> list[dict[str, Any]]
                 "entitlement_id": row.get("id"),
                 "claim_code": row.get("claim_code"),
                 "email": row.get("email"),
+                "tier": row.get("tier"),
                 "claimed": bool(row.get("claimed_at") or row.get("profile_id")),
                 "claimed_at": row.get("claimed_at"),
                 "access_active": row.get("access_active"),

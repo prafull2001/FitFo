@@ -24,13 +24,11 @@ import { resolveCommunityAvatarSource } from "../../lib/communityFacepile";
 import { resolveCreatorAvatarOrNull, resolveDuoAvatarUrls } from "../../lib/creatorWorkouts";
 import { F } from "../../lib/fonts";
 import {
-  DEFAULT_INTAKE_PREFILL,
   EMPTY_INTAKE_PREFILL,
   dedupeExerciseList,
   intakeText,
   mapSplitChangeToKeepCurrent,
   mergeIntakeFormPrefill,
-  mapOnboardingToIntakePrefill,
   scoreToPainSeverityBucket,
   type IntakeFormPrefill,
   type RecentWorkingSetRow,
@@ -1120,7 +1118,7 @@ export function CoachingIntakeCard({
   onCompleted,
   blocking = false,
   forceOpen = false,
-  onboardingPrefill = null,
+  onboardingPrefill: _onboardingPrefill = null,
   themeMode = "dark",
   variant = "default",
   shortIntake = false,
@@ -1223,11 +1221,10 @@ export function CoachingIntakeCard({
     autoAdvanceTimerRef.current = setTimeout(() => go(1), 280);
   };
 
-  const hydrateForm = async (options: { fromOnboarding: boolean; loadSaved: boolean }) => {
-    let next = mergeIntakeFormPrefill(
-      { ...EMPTY_FORM },
-      options.fromOnboarding ? mapOnboardingToIntakePrefill(onboardingPrefill) : null,
-    );
+  const hydrateForm = async (options: { loadSaved: boolean }) => {
+    // First-time intake always starts empty. Only "Update brief" loads saved
+    // answers — no hardcoded defaults and no onboarding prefill.
+    let next: IntakeForm = { ...EMPTY_FORM };
     setPhotos({});
     if (options.loadSaved && onLoadIntake) {
       setIsLoadingIntake(true);
@@ -1250,16 +1247,12 @@ export function CoachingIntakeCard({
           }
         }
       } catch {
-        // Keep onboarding defaults when saved intake cannot be loaded.
+        // Leave the form empty when saved intake cannot be loaded.
       } finally {
         setIsLoadingIntake(false);
       }
     }
-    // Lowest-priority layer: every selectable question lands on a sensible
-    // default so the client can tap straight through and only change what
-    // doesn't fit. Onboarding + saved answers above already won any overlap.
-    next = mergeIntakeFormPrefill(next, DEFAULT_INTAKE_PREFILL);
-    // Saved/onboarding body stats are inches + lb; show metric if that's the app preference.
+    // Saved body stats are inches + lb; show metric if that's the app preference.
     const preferred = (await getStoredMeasurementUnit()) ?? "imperial";
     if (preferred === "metric") {
       next = {
@@ -1308,13 +1301,13 @@ export function CoachingIntakeCard({
     didForcePrefillRef.current = true;
     setIsOpen(true);
     setIdx(0);
-    void hydrateForm({ fromOnboarding: true, loadSaved: false });
+    void hydrateForm({ loadSaved: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [completed, forceOpen, onboardingPrefill]);
+  }, [completed, forceOpen]);
 
-  const openIntake = async (prefill = false) => {
+  const openIntake = async (loadSaved = false) => {
     setError(null);
-    await hydrateForm({ fromOnboarding: true, loadSaved: prefill });
+    await hydrateForm({ loadSaved });
     // Re-opening an already-submitted brief drops the client on the review
     // screen so they can jump straight to whatever they want to change.
     setIdx(prefill && completed ? reviewIdx : 0);
@@ -2568,7 +2561,7 @@ export function CoachingIntakeCard({
           </Text>
           <View style={styles.welcomeBullets}>
             {[
-              "Training + nutrition. Most answers are one tap",
+              "Training + nutrition, answered in your own words",
               shortIntake ? "About 2 minutes, honest answers" : "About 5 minutes, honest answers",
               coachCopy.isDuo
                 ? "Only your coaches see this"

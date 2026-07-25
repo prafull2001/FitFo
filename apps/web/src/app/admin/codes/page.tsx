@@ -25,10 +25,13 @@ interface ProCode {
   created_at: string;
 }
 
+type ClaimPlanTier = "low_tier" | "high_tier";
+
 interface CoachingClaim {
   entitlement_id: string;
   claim_code: string;
   email: string | null;
+  tier?: string | null;
   claimed: boolean;
   claimed_at: string | null;
   access_active: boolean;
@@ -78,6 +81,12 @@ function formatCommunityOption(community: CommunityOption): string {
   return coachLabel ? `${name} — ${coachLabel}` : name;
 }
 
+function formatClaimTier(tier: string | null | undefined): string {
+  if (tier === "low_tier") return "Community · $30";
+  if (tier === "high_tier") return "2:1 Coaching · $100";
+  return "—";
+}
+
 export default function AdminCodesPage() {
   const [data, setData] = useState<CodesPayload | null>(null);
   const [communities, setCommunities] = useState<CommunityOption[]>([]);
@@ -95,6 +104,7 @@ export default function AdminCodesPage() {
   const [passLabel, setPassLabel] = useState("");
 
   const [communityId, setCommunityId] = useState("");
+  const [claimTier, setClaimTier] = useState<ClaimPlanTier>("low_tier");
   const [claimEmail, setClaimEmail] = useState("");
   const [claimNotes, setClaimNotes] = useState("");
 
@@ -209,6 +219,7 @@ export default function AdminCodesPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           community_id: communityId,
+          tier: claimTier,
           email: claimEmail.trim() || null,
           notes: claimNotes.trim() || null,
         }),
@@ -385,8 +396,9 @@ export default function AdminCodesPage() {
             <h2 className="text-sm font-medium text-text-primary">Coaching claim code</h2>
           </div>
           <p className="mb-4 text-xs text-text-muted">
-            Short code the athlete enters in the app under “Have an access code?” Only
-            active communities are listed — codes grant entrance to that community.
+            Short code the athlete enters in the app under “Have an access code?” Pick
+            the community and plan ($30 Community or $100 2:1) so the app opens the
+            right flow.
           </p>
           <div className="space-y-3">
             <select
@@ -403,6 +415,14 @@ export default function AdminCodesPage() {
                   </option>
                 ))
               )}
+            </select>
+            <select
+              value={claimTier}
+              onChange={(e) => setClaimTier(e.target.value as ClaimPlanTier)}
+              className="w-full rounded-lg border border-border-soft bg-surface px-3 py-2 text-sm"
+            >
+              <option value="low_tier">Community · $30/mo</option>
+              <option value="high_tier">2:1 Coaching · $100/mo</option>
             </select>
             <input
               value={claimEmail}
@@ -543,6 +563,7 @@ function CoachingClaimTable({ claims }: { claims: CoachingClaim[] }) {
               <tr>
                 <th className="py-2 pr-3 font-medium">Code</th>
                 <th className="py-2 pr-3 font-medium">Community</th>
+                <th className="py-2 pr-3 font-medium">Plan</th>
                 <th className="py-2 pr-3 font-medium">Coach</th>
                 <th className="py-2 pr-3 font-medium">Email</th>
                 <th className="py-2 pr-3 font-medium">Claimed</th>
@@ -558,6 +579,9 @@ function CoachingClaimTable({ claims }: { claims: CoachingClaim[] }) {
                   </td>
                   <td className="py-2 pr-3 text-text-secondary">
                     {row.community?.name || "—"}
+                  </td>
+                  <td className="py-2 pr-3 text-text-secondary">
+                    {formatClaimTier(row.tier)}
                   </td>
                   <td className="py-2 pr-3 text-text-secondary">
                     {row.coach?.name || row.coach?.handle || "—"}

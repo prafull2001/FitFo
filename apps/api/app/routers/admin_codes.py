@@ -39,6 +39,9 @@ class CoachingClaimCreateRequest(BaseModel):
     community_id: str = Field(..., min_length=8)
     email: Optional[str] = Field(default=None, max_length=320)
     notes: Optional[str] = Field(default=None, max_length=500)
+    # low_tier = Community $30; high_tier = 2:1 Coaching $100
+    tier: Optional[Literal["low_tier", "high_tier"]] = None
+    offer_id: Optional[str] = Field(default=None, max_length=64)
 
 
 class CodeActiveRequest(BaseModel):
@@ -114,6 +117,8 @@ def create_coaching_claim_code(body: CoachingClaimCreateRequest) -> dict[str, An
             community_id=body.community_id,
             email=body.email,
             notes=body.notes,
+            tier=body.tier,
+            offer_id=body.offer_id,
         )
     except Exception as exc:
         _handle_service_error(exc)

@@ -8,6 +8,15 @@ import {
   EMPTY_INTAKE_PREFILL,
 } from "./coachingIntakePrefill";
 
+describe("coachingIntakePrefill empty baseline", () => {
+  it("starts with unselected selectable fields and empty free text", () => {
+    expect(EMPTY_INTAKE_PREFILL.primaryGoal).toBe("");
+    expect(EMPTY_INTAKE_PREFILL.goalDetail).toBe("");
+    expect(EMPTY_INTAKE_PREFILL.trainingDays).toEqual([]);
+    expect(EMPTY_INTAKE_PREFILL.equipment).toEqual([]);
+  });
+});
+
 describe("coachingIntakePrefill enrichment helpers", () => {
   it("dedupes exercise lists case-insensitively", () => {
     expect(dedupeExerciseList(["Bench", "bench", "  Squat ", "Squat"])).toEqual([

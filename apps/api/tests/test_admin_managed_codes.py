@@ -100,12 +100,67 @@ def test_mint_coaching_claim_code_uses_community_coach():
     ), patch(
         "app.services.admin_managed_codes._unique_claim_code",
         return_value="ABCD1234",
+    ), patch(
+        "app.services.coaching_client_migration._resolve_offer_id",
+        return_value=None,
     ):
         result = mint_coaching_claim_code(community_id="community-1")
 
     assert result["claim_code"] == "ABCD1234"
     assert result["community"]["name"] == "Nuno's Community"
     assert result["coach"]["handle"] == "nuno"
+    assert result["tier"] is None
     insert_payload = mock_supa.table.return_value.insert.call_args[0][0]
     assert insert_payload["community_id"] == "community-1"
     assert insert_payload["coach_id"] == "coach-1"
+    assert "tier" not in insert_payload
+
+
+def test_mint_coaching_claim_code_resolves_tier_and_offer():
+    community = {
+        "id": "community-1",
+        "name": "Jacob & Nuno",
+        "coach_id": "coach-1",
+        "offer_id": "community-default-offer",
+        "status": "active",
+    }
+    coach_row = {
+        "id": "coach-1",
+        "name": "Nuno",
+        "brand_name": "Nuno",
+        "handle": "nuno",
+    }
+    inserted = [{"id": "ent-2", "claim_code": "LOWTIER01"}]
+
+    mock_supa = MagicMock()
+    mock_supa.table.return_value.select.return_value.eq.return_value.limit.return_value.execute.return_value.data = [
+        coach_row
+    ]
+    mock_supa.table.return_value.insert.return_value.execute.return_value.data = inserted
+
+    with patch(
+        "app.services.coaching_community.get_active_community_by_id",
+        return_value=community,
+    ), patch(
+        "app.services.admin_managed_codes.get_coaching_supabase",
+        return_value=mock_supa,
+    ), patch(
+        "app.services.admin_managed_codes._unique_claim_code",
+        return_value="LOWTIER01",
+    ), patch(
+        "app.services.coaching_client_migration._resolve_offer_id",
+        return_value="offer-community-30",
+    ) as resolve_offer:
+        result = mint_coaching_claim_code(
+            community_id="community-1",
+            tier="low_tier",
+        )
+
+    resolve_offer.assert_called_once_with(
+        "coach-1", offer_id=None, tier="low_tier"
+    )
+    assert result["tier"] == "low_tier"
+    assert result["offer_id"] == "offer-community-30"
+    insert_payload = mock_supa.table.return_value.insert.call_args[0][0]
+    assert insert_payload["tier"] == "low_tier"
+    assert insert_payload["offer_id"] == "offer-community-30"
