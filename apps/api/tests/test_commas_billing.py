@@ -123,6 +123,101 @@ def test_construct_event_parses_when_valid(monkeypatch):
 
 
 # ── Webhook fulfillment reshaping ────────────────────────────────────────────
+def test_handle_commas_event_fulfills_docs_shaped_payload():
+    """The documented payment.succeeded shape (apidocs.fan): metadata nested at
+    data.api_metadata.data, buyer at data.buyer, subscription at
+    data.subscription.id, amount in dollars."""
+    from app.services import commas_webhook_handlers as h
+
+    event = {
+        "id": "9b2f5c1e-4a7d-4c9e-b1f3-2d8e6a1c0f45",
+        "type": "payment.succeeded",
+        "created_at": "2026-07-13T21:42:47+00:00",
+        "data": {
+            "payment_id": "ORD-8F3K-2MQ9-X7LP",
+            "amount": 100.0,
+            "currency": "USD",
+            "status": "succeeded",
+            "payment_type": "subscription",
+            "buyer": {"id": "user_4Kd9mQ2xZ7Lp", "name": "Alex", "email": "buyer@example.com"},
+            "item": {"id": "NLxj6", "title": "2:1 Coaching", "type": "subscription"},
+            "subscription": {"id": "qYyEp", "status": "active", "auto_renew_count": 0},
+            "api_metadata": {
+                "data": {
+                    "2on1_launch": "true",
+                    "phone": "+15551234567",
+                    "tier": "coaching",
+                    "checkout_ref": "cmref_docs1",
+                }
+            },
+            "event_type": "payment.succeeded",
+        },
+    }
+
+    fake_supa = MagicMock()
+    with (
+        patch.object(h, "_event_seen", return_value=False),
+        patch.object(h, "_mark_event") as mark,
+        patch.object(h, "_record_transaction") as record_tx,
+        patch.object(h, "_2on1_ledger_coach_id", return_value="coach_jacob"),
+        patch.object(h, "get_coaching_supabase", return_value=fake_supa),
+        patch("app.services.coaching_public.fulfill_2on1_launch_paid") as fulfill,
+    ):
+        h.handle_commas_event(event)
+
+    assert fulfill.called
+    session = fulfill.call_args.args[0]
+    assert session["id"] == "cmref_docs1"
+    assert session["metadata"]["2on1_launch"] == "true"
+    assert session["customer_details"]["email"] == "buyer@example.com"
+    assert session["amount_total"] == 10000  # dollars -> cents
+    kwargs = record_tx.call_args.kwargs
+    assert kwargs["payment_provider"] == "commas"
+    assert kwargs["kind"] == "subscription_initial"
+    assert kwargs["stripe_subscription_id"] is None
+    # Lead is tagged with the real Commas subscription hashid.
+    patch_body = fake_supa.table.return_value.update.call_args.args[0]
+    assert patch_body["commas_subscription_id"] == "qYyEp"
+    assert mark.called
+
+
+def test_handle_commas_event_renewal_kind():
+    from app.services import commas_webhook_handlers as h
+
+    event = {
+        "id": "evt_renewal_1",
+        "type": "payment.succeeded",
+        "data": {
+            "payment_id": "ORD-RNW1-0000-0001",
+            "amount": 100.0,
+            "buyer": {"id": "user_x", "name": "Alex", "email": "buyer@example.com"},
+            "subscription": {"id": "qYyEp", "status": "active", "auto_renew_count": 2},
+            "api_metadata": {"data": {"2on1_launch": "true", "checkout_ref": "cmref_docs1"}},
+        },
+    }
+    with (
+        patch.object(h, "_event_seen", return_value=False),
+        patch.object(h, "_mark_event"),
+        patch.object(h, "_record_transaction") as record_tx,
+        patch.object(h, "_2on1_ledger_coach_id", return_value="coach_jacob"),
+        patch.object(h, "get_coaching_supabase", return_value=MagicMock()),
+        patch("app.services.coaching_public.fulfill_2on1_launch_paid"),
+    ):
+        h.handle_commas_event(event)
+    assert record_tx.call_args.kwargs["kind"] == "subscription_renewal"
+
+
+def test_extract_metadata_prefers_api_metadata_data():
+    from app.services.commas_webhook_handlers import _extract_metadata
+
+    assert _extract_metadata(
+        {"api_metadata": {"data": {"a": "1"}}, "metadata": {"b": "2"}}
+    ) == {"a": "1"}
+    # Falls back to flat metadata when api_metadata is absent/empty.
+    assert _extract_metadata({"api_metadata": {"data": {}}, "metadata": {"b": "2"}}) == {"b": "2"}
+    assert _extract_metadata({"metadata": {"b": "2"}}) == {"b": "2"}
+
+
 def test_handle_commas_event_fulfills_2on1_launch():
     from app.services import commas_webhook_handlers as h
 

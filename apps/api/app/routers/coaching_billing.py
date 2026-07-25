@@ -414,10 +414,21 @@ def billing_diagnostics() -> Dict[str, Any]:
             return None
         return f"…{key[-4:]}"
 
+    from app.services import commas_billing, payment_provider
+
     sk = stripe_billing.secret_key()
     pk = stripe_billing.publishable_key()
     whsec = stripe_billing.webhook_secret()
     return {
+        "payment_provider": payment_provider.active_provider(),
+        "commas": {
+            "configured": commas_billing.is_configured(),
+            "api_key_last4": _mask(commas_billing.api_key()),
+            "api_base": commas_billing.api_base(),
+            "webhook_secret_configured": bool(commas_billing.webhook_secret()),
+            "webhook_secret_last4": _mask(commas_billing.webhook_secret()),
+            "webhook_url": "https://api.fitfo.app/coaching/webhooks/commas",
+        },
         "configured": stripe_billing.is_configured(),
         "secret_mode": stripe_billing._key_mode(sk),
         "publishable_mode": stripe_billing._key_mode(pk),
@@ -1321,8 +1332,11 @@ async def commas_webhook(request: Request) -> Dict[str, bool]:
         raise HTTPException(status_code=503, detail="billing_unavailable")
 
     payload = await request.body()
+    # Commas signs with HMAC-SHA256 in `x-webhook-signature` (per apidocs.fan);
+    # the legacy header names are kept as fallbacks just in case.
     signature = (
-        request.headers.get("x-fanbasis-signature")
+        request.headers.get("x-webhook-signature")
+        or request.headers.get("x-fanbasis-signature")
         or request.headers.get("x-commas-signature")
         or request.headers.get("commas-signature")
         or ""

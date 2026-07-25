@@ -6,13 +6,16 @@ returned ``payment_link``, and fulfill asynchronously from a ``payment.succeeded
 webhook. There is no embedded card element (unlike Stripe Embedded Checkout),
 so the web app redirects to the hosted link instead of mounting a form.
 
-API docs: https://www.fanbasis.com/public-api
+API docs: https://apidocs.fan
   POST /public-api/checkout-sessions  -> { data: { id, checkout_session_id, payment_link } }
+  Webhooks are signed HMAC-SHA256 (hex) over the raw body in `x-webhook-signature`.
 
 Environment:
   COMMAS_API_KEY               (required) sent as `x-api-key`
   COMMAS_API_BASE              default https://www.fanbasis.com/public-api
-  COMMAS_WEBHOOK_SECRET        HMAC key for webhook signature validation
+                               (sandbox: https://qa.dev-fan-basis.com/public-api)
+  COMMAS_WEBHOOK_SECRET        whsk_... secret returned ONCE when the webhook
+                               subscription is created (scripts/setup_commas_webhook.py)
   COMMAS_WEBHOOK_ALLOW_UNSIGNED=1  accept unsigned webhooks (dev only)
 """
 
@@ -161,6 +164,60 @@ def create_checkout_session(
         "checkout_session_id": str(data.get("checkout_session_id") or ""),
         "payment_link": payment_link,
     }
+
+
+def _request(
+    method: str,
+    path: str,
+    *,
+    json_body: Optional[Dict[str, Any]] = None,
+    timeout: float = 20.0,
+) -> Dict[str, Any]:
+    """Small authed wrapper for non-checkout endpoints (webhook subscriptions)."""
+    url = f"{api_base()}{path}"
+    try:
+        resp = httpx.request(method, url, headers=_headers(), json=json_body, timeout=timeout)
+    except httpx.HTTPError as exc:
+        raise CommasError(f"commas request failed: {exc}") from exc
+    if resp.status_code >= 400:
+        _LOG.warning("commas %s %s failed %s: %s", method, path, resp.status_code, resp.text[:500])
+        raise CommasError(f"commas {method} {path} failed ({resp.status_code}): {resp.text[:300]}")
+    try:
+        return resp.json()
+    except ValueError as exc:
+        raise CommasError("commas response was not JSON") from exc
+
+
+def list_webhook_subscriptions() -> list:
+    """All registered webhook endpoints for this account."""
+    payload = _request("GET", "/webhook-subscriptions")
+    data = payload.get("data")
+    return data if isinstance(data, list) else []
+
+
+def create_webhook_subscription(webhook_url: str, event_types: list) -> Dict[str, Any]:
+    """Register a webhook endpoint. The response's ``secret_key`` (whsk_...) is
+    returned ONLY here — store it as COMMAS_WEBHOOK_SECRET immediately."""
+    payload = _request(
+        "POST",
+        "/webhook-subscriptions",
+        json_body={"webhook_url": webhook_url, "event_types": list(event_types)},
+    )
+    return payload.get("data") or {}
+
+
+def delete_webhook_subscription(subscription_id: str) -> None:
+    _request("DELETE", f"/webhook-subscriptions/{subscription_id}")
+
+
+def test_webhook_subscription(subscription_id: str, event_type: str = "payment.succeeded") -> Dict[str, Any]:
+    """Ask Commas to deliver a simulated event to the registered URL."""
+    payload = _request(
+        "POST",
+        f"/webhook-subscriptions/{subscription_id}/test",
+        json_body={"event_type": event_type},
+    )
+    return payload.get("data") or {}
 
 
 def verify_signature(payload: bytes, signature: Optional[str]) -> bool:

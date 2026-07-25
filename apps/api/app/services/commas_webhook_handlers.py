@@ -48,6 +48,10 @@ def _event_id(event: Mapping[str, Any], data: Mapping[str, Any]) -> str:
     raw = _first(
         event.get("id"),
         event.get("event_id"),
+        # Public order id (ORD-XXXX-XXXX-XXXX) — the docs' recommended
+        # idempotency key. Null for free-trial subscriptions, so never rely
+        # on it alone.
+        data.get("payment_id"),
         event.get("request_id"),
         data.get("charge_id"),
         data.get("transaction_id"),
@@ -57,10 +61,16 @@ def _event_id(event: Mapping[str, Any], data: Mapping[str, Any]) -> str:
 
 
 def _extract_metadata(data: Mapping[str, Any]) -> Dict[str, Any]:
-    for key in ("metadata",):
-        meta = data.get(key)
-        if isinstance(meta, Mapping):
-            return dict(meta)
+    # Documented shape: checkout-session metadata is echoed back nested under
+    # data.api_metadata.data (NOT data.metadata). Older/alternate shapes are
+    # kept as fallbacks.
+    api_meta = data.get("api_metadata")
+    if isinstance(api_meta, Mapping) and isinstance(api_meta.get("data"), Mapping):
+        if api_meta["data"]:
+            return dict(api_meta["data"])
+    meta = data.get("metadata")
+    if isinstance(meta, Mapping) and meta:
+        return dict(meta)
     txn = data.get("transaction")
     if isinstance(txn, Mapping) and isinstance(txn.get("metadata"), Mapping):
         return dict(txn["metadata"])
@@ -68,9 +78,12 @@ def _extract_metadata(data: Mapping[str, Any]) -> Dict[str, Any]:
 
 
 def _extract_email(data: Mapping[str, Any], metadata: Mapping[str, Any]) -> Optional[str]:
+    # Documented shape: data.buyer.email. fan/customer/email are fallbacks.
+    buyer = data.get("buyer") if isinstance(data.get("buyer"), Mapping) else {}
     fan = data.get("fan") if isinstance(data.get("fan"), Mapping) else {}
     customer = data.get("customer") if isinstance(data.get("customer"), Mapping) else {}
     return _first(
+        buyer.get("email"),
         fan.get("email"),
         customer.get("email"),
         data.get("email"),
@@ -102,12 +115,29 @@ def _extract_amount_cents(data: Mapping[str, Any]) -> int:
 
 
 def _extract_subscription_id(data: Mapping[str, Any]) -> Optional[str]:
-    sub = data.get("subscriber") if isinstance(data.get("subscriber"), Mapping) else {}
+    # Documented shape: data.subscription.id (public hashid, e.g. "qYyEp").
+    sub = data.get("subscription") if isinstance(data.get("subscription"), Mapping) else {}
+    subber = data.get("subscriber") if isinstance(data.get("subscriber"), Mapping) else {}
     return _first(
+        sub.get("id"),
         data.get("subscription_id"),
         data.get("subscriber_id"),
-        sub.get("id"),
+        subber.get("id"),
     )
+
+
+def _is_renewal(data: Mapping[str, Any]) -> bool:
+    """True when a payment.succeeded is a renewal, not the first charge.
+
+    Commas fires payment.succeeded on every successful subscription bill;
+    data.subscription.auto_renew_count is 0 on the initial payment and
+    increments on each renewal.
+    """
+    sub = data.get("subscription") if isinstance(data.get("subscription"), Mapping) else {}
+    try:
+        return int(sub.get("auto_renew_count") or 0) > 0
+    except (TypeError, ValueError):
+        return False
 
 
 def handle_commas_event(event: Mapping[str, Any]) -> None:
@@ -175,13 +205,18 @@ def _fulfill_payment_succeeded(event_id: str, data: Mapping[str, Any]) -> None:
 
     ledger_coach = _2on1_ledger_coach_id()
     if ledger_coach:
+        if subscription_id:
+            kind = "subscription_renewal" if _is_renewal(data) else "subscription_initial"
+        else:
+            kind = "one_time"
         _record_transaction(
             coach_id=ledger_coach,
             gross_cents=amount_cents,
             currency="usd",
-            kind="subscription_initial" if subscription_id else "one_time",
+            kind=kind,
             buyer_email=email,
             stripe_event_id=event_id,
             stripe_checkout_session_id=ref,
             stripe_subscription_id=None,
+            payment_provider="commas",
         )

@@ -203,6 +203,7 @@ def _record_transaction(
     stripe_payment_intent_id: Optional[str] = None,
     stripe_subscription_id: Optional[str] = None,
     stripe_invoice_id: Optional[str] = None,
+    payment_provider: Optional[str] = None,
 ) -> None:
     """Append a payout-ledger row with a frozen snapshot of the fee math.
 
@@ -251,6 +252,9 @@ def _record_transaction(
         "escrow_status": "held",
         "escrow_release_at": coaching_payouts.release_at_for(now),
     }
+    # NULL reads as 'stripe' (migration 198), so only non-Stripe callers stamp it.
+    if payment_provider:
+        body["payment_provider"] = payment_provider
     inserted: Optional[Dict[str, Any]] = None
     try:
         rows = (
