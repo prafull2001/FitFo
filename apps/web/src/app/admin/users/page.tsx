@@ -1681,7 +1681,30 @@ function UserDetail({
       ) : null}
 
       {tab === "billing" ? (
-        <SubscriptionAccessPanel userId={p.id} onUpdated={onRecoveryUpdated} />
+        <div className="space-y-4">
+          <section className="rounded-lg border border-border bg-surface p-5">
+            <h3 className="text-xs font-bold uppercase tracking-[0.2em] text-primary">
+              Pro invite (give a month, get a month)
+            </h3>
+            <p className="mt-2 text-xs text-text-muted">
+              Member&apos;s personal code for fitfo.app/i/… — not the same as sidebar
+              Codes or Give FitFo Pro.
+            </p>
+            <dl className="mt-4 space-y-3 text-sm">
+              <ReferralInviteFields
+                code={
+                  p.referral_code ??
+                  detail.engagement_intel?.acquisition.referral_code ??
+                  null
+                }
+                referralsMade={
+                  detail.engagement_intel?.acquisition.referrals_made ?? null
+                }
+              />
+            </dl>
+          </section>
+          <SubscriptionAccessPanel userId={p.id} onUpdated={onRecoveryUpdated} />
+        </div>
       ) : null}
 
       {tab === "streak" ? (
