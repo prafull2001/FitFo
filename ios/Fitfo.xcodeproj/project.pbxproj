@@ -532,7 +532,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_ENTITLEMENTS = Fitfo/Fitfo.entitlements;
-				CURRENT_PROJECT_VERSION = 101;
+				CURRENT_PROJECT_VERSION = 103;
 				DEVELOPMENT_TEAM = 533W5X82G7;
 				ENABLE_BITCODE = NO;
 				GCC_PREPROCESSOR_DEFINITIONS = (
@@ -545,7 +545,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 3.0.12;
+				MARKETING_VERSION = 3.0.14;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ObjC",
@@ -569,7 +569,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_ENTITLEMENTS = Fitfo/Fitfo.entitlements;
-				CURRENT_PROJECT_VERSION = 101;
+				CURRENT_PROJECT_VERSION = 103;
 				DEVELOPMENT_TEAM = 533W5X82G7;
 				INFOPLIST_FILE = Fitfo/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.4;
@@ -577,7 +577,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 3.0.12;
+				MARKETING_VERSION = 3.0.14;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ObjC",
@@ -735,8 +735,8 @@
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "com.fitfo.mobile";
 				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
 				CODE_SIGN_STYLE = Automatic;
-				MARKETING_VERSION = "3.0.12";
-				CURRENT_PROJECT_VERSION = "101";
+				MARKETING_VERSION = 3.0.14;
+				CURRENT_PROJECT_VERSION = 103;
 				CLANG_ENABLE_MODULES = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				ENABLE_PREVIEWS = YES;
@@ -765,8 +765,8 @@
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "com.fitfo.mobile";
 				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
 				CODE_SIGN_STYLE = Automatic;
-				MARKETING_VERSION = "3.0.12";
-				CURRENT_PROJECT_VERSION = "101";
+				MARKETING_VERSION = 3.0.14;
+				CURRENT_PROJECT_VERSION = 103;
 				CLANG_ENABLE_MODULES = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				ENABLE_PREVIEWS = YES;
