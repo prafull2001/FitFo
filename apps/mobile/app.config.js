@@ -10,7 +10,7 @@ export default {
   expo: {
     name: displayName,
     slug: "fitfo-mobile",
-    version: "3.0.13",
+    version: "3.0.14",
     orientation: "portrait",
     icon: "./assets/icon.png",
     scheme: "fitfo",
@@ -24,14 +24,14 @@ export default {
     ios: {
       supportsTablet: true,
       bundleIdentifier: "com.fitfo.mobile",
-      buildNumber: "102",
+      buildNumber: "103",
       icon: "./assets/icon.png",
       usesAppleSignIn: true,
       associatedDomains: [`applinks:${universalLinkHost}`],
       infoPlist: {
         CFBundleDisplayName: displayName,
         CFBundleName: STORE_DISPLAY_NAME,
-        CFBundleShortVersionString: "3.0.13",
+        CFBundleShortVersionString: "3.0.14",
         ITSAppUsesNonExemptEncryption: false,
         // Belt-and-suspenders for Google Sign-In / browser OAuth redirect.
         // The google-signin config plugin also appends this; keeping it here
@@ -105,7 +105,7 @@ export default {
       edgeToEdgeEnabled: true,
       predictiveBackGestureEnabled: false,
       package: "com.fitfo.mobile",
-      versionCode: 118,
+      versionCode: 119,
       intentFilters: [
         {
           action: "VIEW",
