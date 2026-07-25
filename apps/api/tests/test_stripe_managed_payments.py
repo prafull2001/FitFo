@@ -226,3 +226,33 @@ def test_subscription_checkout_does_not_set_payment_intent_setup():
     assert kwargs["mode"] == "subscription"
     assert "payment_intent_data" not in kwargs
     assert "customer_creation" not in kwargs
+
+
+def test_create_checkout_session_free_trial_requires_card():
+    """$0 intro links use trial_period_days and always collect a card."""
+    fake_session = SimpleNamespace(id="cs_trial", client_secret="sec_t", url=None)
+    mock_stripe = MagicMock()
+    mock_stripe.checkout.Session.create.return_value = fake_session
+
+    with (
+        patch.object(stripe_billing, "_stripe", return_value=mock_stripe),
+        patch.object(stripe_billing, "managed_payments_enabled", return_value=True),
+    ):
+        stripe_billing.create_checkout_session(
+            offer=_offer(amount_cents=10000),
+            customer_email="buyer@example.com",
+            success_url="https://fitfo.app/ok",
+            cancel_url="https://fitfo.app/cancel",
+            metadata={"offer_id": "off_trial", "intro_price_cents": "0"},
+            embedded=True,
+            trial_period_days=7,
+            discount_coupon_id="should_not_apply",
+        )
+
+    kwargs = mock_stripe.checkout.Session.create.call_args.kwargs
+    assert kwargs["mode"] == "subscription"
+    assert kwargs["subscription_data"]["trial_period_days"] == 7
+    assert kwargs["payment_method_collection"] == "always"
+    assert kwargs["payment_method_types"] == ["card"]
+    assert "discounts" not in kwargs
+    assert kwargs["line_items"][0]["price_data"]["unit_amount"] == 10000

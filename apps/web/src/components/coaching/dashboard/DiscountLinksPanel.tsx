@@ -17,8 +17,10 @@ import { DASHBOARD } from "./dashboardTheme";
 function discountSmsBody(link: CoachDiscountLink): string {
   const url = (link.url || "").trim();
   const offer =
-    link.intro_price_cents != null && link.intro_price_cents >= 100
-      ? "first week special"
+    link.intro_price_cents != null
+      ? link.intro_price_cents === 0
+        ? "free 7-day trial"
+        : "first week special"
       : `${link.discount_pct ?? 0}% off`;
   return `hey, lock your spot — ${offer}. tap here:\n\n${url}`;
 }
@@ -26,13 +28,17 @@ function discountSmsBody(link: CoachDiscountLink): string {
 type OfferKind = "percent" | "intro_week";
 
 function formatIntroDollars(cents: number): string {
+  if (cents <= 0) return "Free";
   const dollars = cents / 100;
   return Number.isInteger(dollars) ? `$${dollars}` : `$${dollars.toFixed(2)}`;
 }
 
 function durationLabel(link: CoachDiscountLink): string {
-  if (link.intro_price_cents != null && link.intro_price_cents >= 100) {
+  if (link.intro_price_cents != null) {
     const days = link.intro_days && link.intro_days > 0 ? link.intro_days : 7;
+    if (link.intro_price_cents === 0) {
+      return days === 7 ? "Free trial" : `Free ${days}-day trial`;
+    }
     return days === 7 ? "First week" : `First ${days} days`;
   }
   const months = link.discount_duration_months;
@@ -42,7 +48,8 @@ function durationLabel(link: CoachDiscountLink): string {
 }
 
 function offerLabel(link: CoachDiscountLink): string {
-  if (link.intro_price_cents != null && link.intro_price_cents >= 100) {
+  if (link.intro_price_cents != null) {
+    if (link.intro_price_cents === 0) return "Free 7-day trial";
     return `${formatIntroDollars(link.intro_price_cents)} first week`;
   }
   return `${link.discount_pct ?? 0}% off`;
@@ -115,7 +122,7 @@ export function DiscountLinksPanel({
         offerKind === "intro_week"
           ? await createDiscountLink({
               code: code.trim().toUpperCase(),
-              intro_price_cents: Math.round(Math.max(1, introDollars) * 100),
+              intro_price_cents: Math.round(Math.max(0, introDollars) * 100),
               intro_days: 7,
               max_uses: maxUses.trim() ? Number(maxUses) : null,
             })
@@ -193,8 +200,8 @@ export function DiscountLinksPanel({
             </h3>
           </div>
           <p className="mt-1 text-[12.5px]" style={{ color: DASHBOARD.textMuted }}>
-            Share a link — buyers get percent off or $ for the first week. Checkout
-            always saves their card.
+            Share a link — percent off, $ first week, or $0 for a free 7-day trial
+            (card down today, full rate after 7 days).
           </p>
         </div>
       </div>
@@ -305,11 +312,14 @@ export function DiscountLinksPanel({
               </span>
               <input
                 type="number"
-                min={1}
+                min={0}
                 max={500}
                 step={1}
                 value={introDollars}
-                onChange={(e) => setIntroDollars(Number(e.target.value) || 1)}
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  setIntroDollars(Number.isFinite(n) ? Math.max(0, n) : 0);
+                }}
                 className="mt-1 h-9 w-full rounded border px-3 text-[13px] outline-none"
                 style={{
                   borderColor: DASHBOARD.borderStrong,

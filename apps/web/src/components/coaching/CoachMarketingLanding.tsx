@@ -495,9 +495,11 @@ export function CoachMarketingLanding({
       ? formatMoney(landingDiscount.discountedPriceCents, currency)
       : fullMonthlyLabel;
   const todayLabel =
-    isIntroWeek && landingDiscount?.intro_price_cents != null
-      ? formatMoney(landingDiscount.intro_price_cents, currency)
-      : monthlyLabel;
+    isIntroWeek && landingDiscount?.intro_price_cents === 0
+      ? "Free"
+      : isIntroWeek && landingDiscount?.intro_price_cents != null
+        ? formatMoney(landingDiscount.intro_price_cents, currency)
+        : monthlyLabel;
   // The ongoing rate broken down per day — $125/mo reads as ~$4 a day, which is
   // the number people actually price against (a coffee, a protein shake).
   const recurringCents =
@@ -511,11 +513,20 @@ export function CoachMarketingLanding({
     ? landingDiscountLabel(landingDiscount)
     : null;
   // Avoid "for from $X" when templates say "for {pricePhrase}".
-  const heroPricePhrase = isIntroWeek
-    ? `${todayLabel} your first week`
-    : multiTier
-      ? `starting from ${fromPriceLabel}`
-      : `${ctaPriceLabel} to start`;
+  const freeTrial = isIntroWeek && landingDiscount?.intro_price_cents === 0;
+  const introDays =
+    landingDiscount?.intro_days && landingDiscount.intro_days > 0
+      ? landingDiscount.intro_days
+      : 7;
+  const heroPricePhrase = freeTrial
+    ? introDays === 7
+      ? "free your first week"
+      : `free for ${introDays} days`
+    : isIntroWeek
+      ? `${todayLabel} your first week`
+      : multiTier
+        ? `starting from ${fromPriceLabel}`
+        : `${ctaPriceLabel} to start`;
   const tokens = {
     name: coachName,
     firstName: coachFirstName,
@@ -529,15 +540,21 @@ export function CoachMarketingLanding({
     return raw ? fillLandingTokens(raw, tokens) : fallback;
   };
   const ctaPrefix = fill(landingCopy?.cta_label, "Join now");
-  const ctaButtonLabel = isIntroWeek
-    ? `${ctaPrefix} ${todayLabel} first week`
-    : `${ctaPrefix} ${ctaPriceLabel}`;
+  const ctaButtonLabel = freeTrial
+    ? `${ctaPrefix} free first week`
+    : isIntroWeek
+      ? `${ctaPrefix} ${todayLabel} first week`
+      : `${ctaPrefix} ${ctaPriceLabel}`;
   const thenLine = fill(
     landingCopy?.then_line,
     selectedIsBundle && isIntroWeek
-      ? `Intro price today, then ${fullMonthlyLabel} for the bundle.`
+      ? freeTrial
+        ? `Free ${introDays}-day trial, then ${fullMonthlyLabel} for the bundle.`
+        : `Intro price today, then ${fullMonthlyLabel} for the bundle.`
       : isIntroWeek && !selectedIsBundle
-        ? offerThenLine(selectedOffer, fullMonthlyLabel)
+        ? freeTrial
+          ? `Free for ${introDays} days. ${offerThenLine(selectedOffer, fullMonthlyLabel)}`
+          : offerThenLine(selectedOffer, fullMonthlyLabel)
         : offerThenLine(selectedOffer, monthlyLabel),
   );
   const customHeadlineRaw = (landingCopy?.headline || "").trim()
@@ -980,9 +997,11 @@ export function CoachMarketingLanding({
                 className="text-[15px] font-semibold text-white"
                 style={{ fontFamily: DISPLAY_FONT }}
               >
-                {isIntroWeek
-                  ? `Join ${ctaPriceLabel} first week`
-                  : `Join ${ctaPriceLabel}${selectedPriceSuffix}`}
+                {freeTrial
+                  ? "Join free first week"
+                  : isIntroWeek
+                    ? `Join ${ctaPriceLabel} first week`
+                    : `Join ${ctaPriceLabel}${selectedPriceSuffix}`}
               </p>
             </div>
           </div>
@@ -1214,7 +1233,9 @@ export function CoachMarketingLanding({
                       <>
                         {ctaPriceLabel}
                         <span className="block text-[1.1rem] font-semibold text-[#a1a1aa]">
-                          first week, then {fullMonthlyLabel}
+                          {freeTrial
+                            ? `${introDays}-day trial, then ${fullMonthlyLabel}`
+                            : `first week, then ${fullMonthlyLabel}`}
                           {selectedPriceSuffix}
                         </span>
                       </>
@@ -1243,7 +1264,9 @@ export function CoachMarketingLanding({
                     <>
                       {ctaPriceLabel}
                       <span className="block text-[1rem] font-semibold text-[#a1a1aa]">
-                        first week, then {fullMonthlyLabel}
+                        {freeTrial
+                          ? `${introDays}-day trial, then ${fullMonthlyLabel}`
+                          : `first week, then ${fullMonthlyLabel}`}
                         {selectedPriceSuffix}
                       </span>
                     </>
@@ -1378,7 +1401,9 @@ export function CoachMarketingLanding({
           <div className="flex w-full items-center justify-between gap-3">
             <span className="hidden min-w-0 flex-1 truncate text-[12.5px] leading-none text-[#a1a1aa] sm:block">
               <b className="font-semibold text-[#f5f5f4]">
-                {ctaPriceLabel} {isIntroWeek ? "first week." : "today."}
+                {freeTrial
+                  ? "Free first week."
+                  : `${ctaPriceLabel} ${isIntroWeek ? "first week." : "today."}`}
               </b>{" "}
               {offerThenLine(
                 selectedOffer,
@@ -1507,8 +1532,19 @@ export function CoachMarketingLanding({
                   You&apos;ll pay{" "}
                   {isIntroWeek ? (
                     <strong className="text-[#e7e5e4]">
-                      {ctaPriceLabel}{" "}
-                      <span className="text-[#ff8a4c]">for your first week</span>
+                      {freeTrial ? (
+                        <>
+                          nothing today{" "}
+                          <span className="text-[#ff8a4c]">
+                            for your {introDays}-day trial
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          {ctaPriceLabel}{" "}
+                          <span className="text-[#ff8a4c]">for your first week</span>
+                        </>
+                      )}
                     </strong>
                   ) : (
                     <>

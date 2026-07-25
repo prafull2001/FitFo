@@ -132,13 +132,15 @@ def create_discount_link(
     intro_d: Optional[int] = None
 
     if is_intro:
-        intro_cents = int(intro_price_cents or _DEFAULT_INTRO_PRICE_CENTS)
-        if intro_cents < 100 or intro_cents > 50_000:
+        # Keep 0 — `or` would incorrectly fall back to the $1 default.
+        intro_cents = int(intro_price_cents)  # type: ignore[arg-type]
+        if intro_cents < 0 or intro_cents > 50_000:
             raise ValueError("invalid_intro_price")
         intro_d = int(intro_days or _DEFAULT_INTRO_DAYS)
         if intro_d < 1 or intro_d > 31:
             raise ValueError("invalid_intro_days")
-        # Coupon is minted at checkout (needs the coach's current monthly price).
+        # $1+ coupons are minted at checkout (needs the coach's current monthly
+        # price). $0 intros use Stripe trial_period_days instead.
     else:
         pct = int(discount_pct if discount_pct is not None else 0)
         if pct < 1 or pct > 90:
@@ -359,7 +361,7 @@ def _load_valid_discount_row(
         except (TypeError, ValueError):
             pct = None
 
-    if intro_cents is not None and intro_cents >= 100:
+    if intro_cents is not None and intro_cents >= 0:
         return {
             **row,
             "code": str(row.get("code") or code),
@@ -421,8 +423,22 @@ def resolve_discount_for_checkout(
         if price <= 0:
             raise ValueError("coaching_price_unavailable")
         intro = int(intro_cents)
+        if intro < 0:
+            raise ValueError("invalid_intro_price")
         if intro >= price:
             raise ValueError("intro_price_too_high")
+        intro_d = int(row.get("intro_days") or _DEFAULT_INTRO_DAYS)
+        # $0 = true free trial (Stripe trial_period_days). No once-coupon.
+        if intro == 0:
+            return {
+                "id": str(row["id"]),
+                "code": str(row["code"]),
+                "discount_pct": None,
+                "discount_duration_months": None,
+                "intro_price_cents": 0,
+                "intro_days": intro_d,
+                "stripe_coupon_id": None,
+            }
         amount_off = price - intro
         coupon_id = stripe_billing.ensure_coach_intro_price_coupon(
             amount_off_cents=amount_off,
@@ -451,7 +467,7 @@ def resolve_discount_for_checkout(
             "discount_pct": None,
             "discount_duration_months": None,
             "intro_price_cents": intro,
-            "intro_days": int(row.get("intro_days") or _DEFAULT_INTRO_DAYS),
+            "intro_days": intro_d,
             "stripe_coupon_id": coupon_id,
         }
 

@@ -641,10 +641,14 @@ export function PresaleLanding({
                         {isIntroWeek && landingDiscount?.intro_price_cents != null ? (
                           <>
                             <span className="text-[30px] font-bold leading-none tracking-tight text-text-primary">
-                              {formatMoney(landingDiscount.intro_price_cents, currency)}
+                              {landingDiscount.intro_price_cents === 0
+                                ? "Free"
+                                : formatMoney(landingDiscount.intro_price_cents, currency)}
                             </span>
                             <span className="block text-[12px] font-medium text-text-muted">
-                              first week · then {founding}
+                              {landingDiscount.intro_price_cents === 0
+                                ? `7-day trial · then ${founding}`
+                                : `first week · then ${founding}`}
                             </span>
                           </>
                         ) : (

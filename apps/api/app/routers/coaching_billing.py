@@ -89,8 +89,10 @@ def _discount_metadata(discount: Mapping[str, Any]) -> Dict[str, str]:
     meta: Dict[str, str] = {
         "discount_code": str(discount["code"]),
         "promo_code_id": str(discount["id"]),
-        "discount_coupon_id": str(discount["stripe_coupon_id"]),
     }
+    coupon = (discount.get("stripe_coupon_id") or "").strip()
+    if coupon:
+        meta["discount_coupon_id"] = coupon
     if discount.get("discount_pct") is not None:
         meta["discount_pct"] = str(discount["discount_pct"])
     if discount.get("intro_price_cents") is not None:
@@ -687,9 +689,17 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
     # subscription today. Legacy $1 deposit / launch-date reserve is retired —
     # buyers keep the quiz + contact steps, then pay for coaching immediately.
     # Intro-week promos ($X first invoice) still use mode=subscription so Stripe
-    # always saves a reusable payment_method on the customer.
+    # always saves a reusable payment_method on the customer. $0 intros use a
+    # Stripe free trial (trial_period_days) — card down today, charge after N days.
     trial_end: Optional[int] = None
     deposit_cents = 0
+    trial_period_days: Optional[int] = None
+    if (
+        discount
+        and discount.get("intro_price_cents") is not None
+        and int(discount["intro_price_cents"]) == 0
+    ):
+        trial_period_days = int(discount.get("intro_days") or 7)
     if len(cleaned_phone) >= 7:
         metadata["source"] = "storefront"
         if coach.get("launch_at"):
@@ -733,12 +743,18 @@ def create_coaching_checkout(body: CoachingCheckoutRequest) -> Dict[str, str]:
             metadata=metadata,
             embedded=True,
             trial_end=trial_end,
+            trial_period_days=trial_period_days,
             deposit_cents=deposit_cents if trial_end is not None else None,
-            # Live sale: apply coupon on Checkout. Presale reserve applies it when
-            # the launch subscription is created (see create_presale_reserve_subscription).
+            # Live sale: apply coupon on Checkout. Free trials and presale
+            # reserves skip the coupon (trial already $0 / coupon applied later).
             discount_coupon_id=(
                 str(discount["stripe_coupon_id"])
-                if discount and trial_end is None
+                if (
+                    discount
+                    and trial_end is None
+                    and trial_period_days is None
+                    and discount.get("stripe_coupon_id")
+                )
                 else None
             ),
         )

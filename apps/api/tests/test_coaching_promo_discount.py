@@ -218,3 +218,47 @@ def test_ensure_coach_intro_price_coupon_id():
     kwargs = stripe.Coupon.create.call_args.kwargs
     assert kwargs["amount_off"] == 9600
     assert kwargs["duration"] == "once"
+
+
+def test_resolve_zero_intro_uses_trial_not_coupon():
+    """$0 intro = free trial; checkout applies trial_period_days, not a coupon."""
+    row = {
+        "id": "promo-free",
+        "coach_id": "coach-1",
+        "code": "FREE7",
+        "kind": "discount",
+        "discount_pct": None,
+        "discount_duration_months": None,
+        "max_uses": None,
+        "used_count": 0,
+        "active": True,
+        "expires_at": None,
+        "stripe_coupon_id": None,
+        "intro_price_cents": 0,
+        "intro_days": 7,
+    }
+    fake_result = MagicMock()
+    fake_result.data = [row]
+    query = MagicMock()
+    query.select.return_value = query
+    query.eq.return_value = query
+    query.limit.return_value = query
+    query.execute.return_value = fake_result
+    supa = MagicMock()
+    supa.table.return_value = query
+
+    with (
+        patch("app.services.coaching_promo.get_coaching_supabase", return_value=supa),
+        patch("app.services.coaching_promo.stripe_billing") as stripe,
+    ):
+        from app.services.coaching_promo import resolve_discount_for_checkout
+
+        resolved = resolve_discount_for_checkout(
+            "coach-1", "free7", amount_cents=10000, currency="usd"
+        )
+
+    assert resolved is not None
+    assert resolved["intro_price_cents"] == 0
+    assert resolved["intro_days"] == 7
+    assert resolved["stripe_coupon_id"] is None
+    stripe.ensure_coach_intro_price_coupon.assert_not_called()

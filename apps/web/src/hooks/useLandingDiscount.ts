@@ -19,6 +19,7 @@ function discountedCents(priceCents: number, pct: number): number {
 }
 
 function formatIntroDollars(cents: number): string {
+  if (cents <= 0) return "Free";
   const dollars = cents / 100;
   return Number.isInteger(dollars) ? `$${dollars}` : `$${dollars.toFixed(2)}`;
 }
@@ -51,7 +52,7 @@ export function useLandingDiscount(
         if (cancelled || !preview) return;
         const base = typeof priceCents === "number" && priceCents > 0 ? priceCents : 0;
         const intro = preview.intro_price_cents;
-        const isIntroWeek = typeof intro === "number" && intro >= 100;
+        const isIntroWeek = typeof intro === "number" && intro >= 0;
         setDiscount({
           ...preview,
           isIntroWeek,
@@ -84,6 +85,9 @@ export function discountDurationLabel(
 export function landingDiscountLabel(discount: LandingDiscount): string {
   if (discount.isIntroWeek && discount.intro_price_cents != null) {
     const days = discount.intro_days && discount.intro_days > 0 ? discount.intro_days : 7;
+    if (discount.intro_price_cents === 0) {
+      return days === 7 ? "Free 7-day trial" : `Free ${days}-day trial`;
+    }
     const weekLabel = days === 7 ? "first week" : `first ${days} days`;
     return `${formatIntroDollars(discount.intro_price_cents)} ${weekLabel}`;
   }

@@ -403,6 +403,7 @@ def create_checkout_session(
     metadata: Mapping[str, str],
     embedded: bool = True,
     trial_end: Optional[int] = None,
+    trial_period_days: Optional[int] = None,
     customer: Optional[str] = None,
     deposit_cents: Optional[int] = None,
     discount_coupon_id: Optional[str] = None,
@@ -424,6 +425,11 @@ def create_checkout_session(
         (``setup_future_usage``). Webhook creates the monthly subscription
         billed at launch. Managed Payments is off for this path (it rejects
         setup_future_usage and mode=setup).
+
+    When ``trial_period_days`` is set (free-trial discount links, $0 intro):
+      - ``subscription`` mode with ``subscription_data.trial_period_days``.
+      - ``payment_method_collection=always`` so the card is saved at checkout
+        and the first full charge runs when the trial ends.
 
     Coaching Checkout is **card-only**. Cash App Pay / wallets have been saving
     as the default PM then declining off-session launch charges as fraud. We
@@ -538,6 +544,13 @@ def create_checkout_session(
                 # Stripe has no native "N payments then stop"; we tag the count and
                 # the webhook cancels the subscription once N invoices are paid.
                 sub_data["metadata"]["installment_count"] = str(installments)
+            if trial_period_days is not None:
+                days = int(trial_period_days)
+                if days < 1 or days > 31:
+                    raise ValueError("invalid_trial_period_days")
+                sub_data["trial_period_days"] = days
+                # Require a card during free trial so the first charge can run.
+                common["payment_method_collection"] = "always"
             common["subscription_data"] = sub_data
         else:
             # One-time bundles / flat payments: still save the card for later
@@ -568,11 +581,15 @@ def create_checkout_session(
         if common.get("mode") == "payment":
             common["customer_creation"] = "always"
 
-    # Percent-off coach discount links. Skip on setup/deposit reserve sessions —
-    # those charge $0 (or a small deposit); the coupon is applied when the
-    # launch subscription is created instead.
+    # Percent-off / $1+ intro coupons. Skip on setup/deposit reserve sessions
+    # and free-trial checkouts (trial_period_days already makes day-0 $0).
     coupon = (discount_coupon_id or "").strip()
-    if coupon and common.get("mode") not in ("setup",) and not trial_end:
+    if (
+        coupon
+        and common.get("mode") not in ("setup",)
+        and not trial_end
+        and trial_period_days is None
+    ):
         common["discounts"] = [{"coupon": coupon}]
 
     params = {k: v for k, v in common.items() if v is not None}

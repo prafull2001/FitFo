@@ -77,7 +77,7 @@ function jesseGrowthSmsBody(name: string | null | undefined): string {
 function preferredDiscountUrl(links: readonly CoachDiscountLink[]): string | null {
   const active = links.filter((l) => l.active && (l.url || "").trim());
   if (active.length === 0) return null;
-  const isIntro = (l: CoachDiscountLink) => (l.intro_price_cents ?? 0) >= 100;
+  const isIntro = (l: CoachDiscountLink) => l.intro_price_cents != null;
   const isWeek1 = (l: CoachDiscountLink) => l.code.toUpperCase() === "WEEK1";
   const week1Intro = active.find((l) => isWeek1(l) && isIntro(l));
   if (week1Intro?.url?.trim()) return week1Intro.url.trim();

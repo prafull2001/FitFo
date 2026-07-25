@@ -1600,8 +1600,8 @@ class DiscountLinkCreateRequest(BaseModel):
     discount_pct: Optional[int] = Field(default=None, ge=1, le=90)
     # 1 = first month only; omit/null = forever; 2–36 = first N months
     discount_duration_months: Optional[int] = Field(default=1, ge=1, le=36)
-    # Fixed first-invoice price in cents (e.g. 100 = $1 for first week).
-    intro_price_cents: Optional[int] = Field(default=None, ge=100, le=50_000)
+    # Fixed first-invoice price in cents (0 = free trial; 100 = $1 first week).
+    intro_price_cents: Optional[int] = Field(default=None, ge=0, le=50_000)
     intro_days: Optional[int] = Field(default=7, ge=1, le=31)
     max_uses: Optional[int] = Field(default=None, ge=1, le=100_000)
     expires_at: Optional[str] = Field(default=None, max_length=40)

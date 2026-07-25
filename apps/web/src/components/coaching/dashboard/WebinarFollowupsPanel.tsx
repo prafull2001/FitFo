@@ -207,7 +207,7 @@ export function WebinarFollowupsPanel({
     }
     const active = discountLinks.filter((l) => l.active && (l.url || "").trim());
     if (active.length === 0) return null;
-    const intro = active.find((l) => (l.intro_price_cents ?? 0) >= 100);
+    const intro = active.find((l) => l.intro_price_cents != null);
     if (intro) return intro;
     const week1 = active.find((l) => l.code.toUpperCase() === "WEEK1");
     if (week1) return week1;
@@ -631,7 +631,7 @@ export function WebinarFollowupsPanel({
             {[...discountLinks]
               .sort((a, b) => {
                 const score = (l: CoachDiscountLink) =>
-                  (l.intro_price_cents ?? 0) >= 100 || l.code.toUpperCase() === "WEEK1"
+                  l.intro_price_cents != null || l.code.toUpperCase() === "WEEK1"
                     ? 0
                     : 1;
                 return score(a) - score(b);
