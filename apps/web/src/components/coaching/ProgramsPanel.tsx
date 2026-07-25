@@ -12,6 +12,7 @@ import {
   Loader2,
   Plus,
   Search,
+  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
@@ -27,6 +28,7 @@ import {
   fetchClientNutritionPlan,
   fetchProgramLibrary,
   generateClientNutritionPlan,
+  generateClientProgramFromIntake,
   generateProgram,
   getClientProgramNotes,
   importProgramFromPhotos,
@@ -664,6 +666,7 @@ export function ProgramsPanel({
   const [reviews, setReviews] = useState<PlanReviewCard[]>([]);
   const [reviewsLoading, setReviewsLoading] = useState(false);
   const [regeneratingJobId, setRegeneratingJobId] = useState<string | null>(null);
+  const [generatingFromIntake, setGeneratingFromIntake] = useState(false);
   const [reviewingJobId, setReviewingJobId] = useState<string | null>(null);
   const [reviewClientName, setReviewClientName] = useState<string | null>(null);
   const [showScratch, setShowScratch] = useState(false);
@@ -1232,6 +1235,9 @@ export function ProgramsPanel({
     try {
       await regeneratePlanReview(jobId);
       void loadReviews();
+      if (reviewingJobId === jobId) {
+        await openReview(jobId);
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't regenerate the plan.");
     } finally {
@@ -1241,6 +1247,33 @@ export function ProgramsPanel({
         await new Promise((resolve) => setTimeout(resolve, minVisibleMs - elapsed));
       }
       setRegeneratingJobId(null);
+    }
+  };
+
+  const generateProgramFromClientData = async () => {
+    if (!selectedClientId || generatingFromIntake || regeneratingJobId) return;
+    setError(null);
+    try {
+      if (reviewingJobId) {
+        await regenerateReview(reviewingJobId);
+        return;
+      }
+      setGeneratingFromIntake(true);
+      const res = await generateClientProgramFromIntake(selectedClientId);
+      void loadReviews();
+      if (res.job_id) {
+        await openReview(res.job_id);
+      }
+      setHomeNotice("Program draft generated from the client's survey — review and send when ready.");
+    } catch (e) {
+      const raw = e instanceof Error ? e.message : "Couldn't generate the program.";
+      if (/intake_required/i.test(raw)) {
+        setError("This client hasn't completed the coaching survey yet.");
+      } else {
+        setError(raw);
+      }
+    } finally {
+      setGeneratingFromIntake(false);
     }
   };
 
@@ -1715,6 +1748,10 @@ export function ProgramsPanel({
             // otherwise the program activates but the Pending Review job stays open.
             reviewingJobId || !draft.id ? undefined : () => void saveExistingProgram()
           }
+          onGenerateFromIntake={
+            selectedClientId && step === "build" ? () => void generateProgramFromClientData() : undefined
+          }
+          generatingFromIntake={generatingFromIntake || regeneratingJobId != null}
           sendLabel={
             reviewingJobId
               ? `Send Week 1 to ${
@@ -3852,6 +3889,8 @@ function BuildStep(props: {
   onBack: () => void;
   onReview: () => void;
   onSaveExisting?: () => void;
+  onGenerateFromIntake?: () => void;
+  generatingFromIntake?: boolean;
   /** Pending-review jobs: primary action is send (approve), not save-in-place. */
   sendLabel?: string | null;
   onSendReview?: () => void;
@@ -3898,6 +3937,8 @@ function BuildStep(props: {
     onBack,
     onReview,
     onSaveExisting,
+    onGenerateFromIntake,
+    generatingFromIntake = false,
     sendLabel,
     onSendReview,
     saving = false,
@@ -4052,6 +4093,22 @@ function BuildStep(props: {
             </div>
           );
         })}
+        {editorTab === "workout" && onGenerateFromIntake && selectedClientId ? (
+          <button
+            type="button"
+            disabled={generatingFromIntake}
+            onClick={onGenerateFromIntake}
+            className={`${ghostBtn} shrink-0`}
+            title="Rebuild the program from intake, check-ins, and profile data"
+          >
+            {generatingFromIntake ? (
+              <Loader2 size={16} className="animate-spin" />
+            ) : (
+              <Sparkles size={16} />
+            )}
+            Generate from client data
+          </button>
+        ) : null}
         <p className="ml-auto hidden text-[12px] text-text-muted sm:block">
           {editorTab === "workout"
             ? "Build the training week, then continue to cardio."

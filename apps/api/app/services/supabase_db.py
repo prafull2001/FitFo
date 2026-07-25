@@ -5070,6 +5070,36 @@ def upload_checkin_photo_bytes(profile_id: str, slug: str, data: bytes) -> str:
     return profile_avatar_public_url(bucket=bucket, object_path=path)
 
 
+def upload_checkin_media_bytes(
+    profile_id: str,
+    slug: str,
+    data: bytes,
+    *,
+    content_type: Optional[str] = None,
+    filename: Optional[str] = None,
+    duration_sec: Optional[float] = None,
+) -> tuple[str, bool]:
+    """Upload one check-in photo or short video; return (public url, is_video)."""
+    from app.services.coaching_checkin_media import validate_checkin_upload
+
+    media_type, _, is_video = validate_checkin_upload(
+        data,
+        content_type=content_type,
+        filename=filename,
+        duration_sec=duration_sec if duration_sec is not None else None,
+    )
+    bucket = _avatar_bucket()
+    path = f"coaching/checkins/{profile_id}/{slug}"
+    upload_bytes_to_storage(
+        path=path,
+        content=data,
+        content_type=media_type,
+        bucket=bucket,
+        upsert=True,
+    )
+    return profile_avatar_public_url(bucket=bucket, object_path=path), is_video
+
+
 def upload_intake_photo_bytes(profile_id: str, slug: str, data: bytes) -> str:
     """Upload one coaching-intake progress photo and return its public URL."""
     if len(data) > CHECKIN_PHOTO_MAX_BYTES:

@@ -4042,6 +4042,17 @@ export function generateClientNutritionPlan(
   );
 }
 
+export function generateClientProgramFromIntake(clientId: string): Promise<{
+  job_id: string;
+  status: string;
+  review: PlanReviewDetail;
+}> {
+  return request<{ job_id: string; status: string; review: PlanReviewDetail }>(
+    `/clients/${encodeURIComponent(clientId)}/program/generate-from-intake`,
+    { auth: "coach", method: "POST" },
+  );
+}
+
 export interface NutritionAiEditInput {
   instruction: string;
   chat_history?: Array<{ role: string; content: string }>;

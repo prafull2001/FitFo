@@ -441,5 +441,15 @@ class TwoOnOneApprovalMirrorTests(unittest.TestCase):
         self.assertEqual(sibling_prog["status"], "draft")
 
 
+class OpenPlanJobTests(unittest.TestCase):
+    def test_has_open_plan_job_true_for_pending_review(self):
+        supa = mock.MagicMock()
+        supa.table.return_value.select.return_value.eq.return_value.in_.return_value.limit.return_value.execute.return_value.data = [
+            {"id": "job-1"}
+        ]
+        with mock.patch.object(cpd, "get_coaching_supabase", return_value=supa):
+            self.assertTrue(cpd.has_open_plan_job("client-1"))
+
+
 if __name__ == "__main__":
     unittest.main()

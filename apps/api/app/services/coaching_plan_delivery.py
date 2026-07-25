@@ -1975,6 +1975,127 @@ def get_plan_review(coach_id: str, job_id: str) -> Dict[str, Any]:
     }
 
 
+def has_open_plan_job(client_id: str) -> bool:
+    """True when a plan is queued, generating, or awaiting coach review."""
+    rows = (
+        get_coaching_supabase()
+        .table("coaching_plan_jobs")
+        .select("id")
+        .eq("client_id", client_id)
+        .in_("status", ["queued", "generating", "pending_review"])
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    return bool(rows)
+
+
+def _claim_and_run_plan_job(job: Mapping[str, Any], *, now: datetime) -> None:
+    supa = get_coaching_supabase()
+    claimed = (
+        supa.table("coaching_plan_jobs")
+        .update({"status": "generating", "started_at": now.isoformat()})
+        .eq("id", job["id"])
+        .eq("status", "queued")
+        .execute()
+        .data
+        or []
+    )
+    if not claimed:
+        return
+    claimed_job = {**job, **claimed[0]}
+    if _require_review():
+        generate_plan_draft(claimed_job, now=now)
+    else:
+        _apply_job(claimed_job, now=now)
+
+
+def process_queued_jobs_for_client(
+    client_id: str,
+    *,
+    now: Optional[datetime] = None,
+    limit: int = 3,
+) -> int:
+    """Run queued plan jobs for one client (e.g. right after intake submit)."""
+    current = _now(now)
+    supa = get_coaching_supabase()
+    rows = (
+        supa.table("coaching_plan_jobs")
+        .select("*")
+        .eq("client_id", client_id)
+        .eq("status", "queued")
+        .lte("deliver_at", current.isoformat())
+        .order("deliver_at", desc=False)
+        .limit(max(1, min(limit, 10)))
+        .execute()
+        .data
+        or []
+    )
+    completed = 0
+    for job in rows:
+        try:
+            _claim_and_run_plan_job(job, now=current)
+            completed += 1
+        except Exception as exc:  # noqa: BLE001
+            _LOG.exception("automated coaching plan failed job=%s", job.get("id"))
+            supa.table("coaching_plan_jobs").update(
+                {"status": "failed", "error_message": str(exc)[:1000]}
+            ).eq("id", job["id"]).execute()
+    return completed
+
+
+def coach_generate_program_from_intake(coach_id: str, client_id: str) -> Dict[str, Any]:
+    """Rebuild workout + nutrition draft from latest intake; lands in plan review."""
+    from app.services import coaching_programs
+
+    supa = get_coaching_supabase()
+    rows = (
+        supa.table("coaching_clients")
+        .select("*")
+        .eq("id", client_id)
+        .eq("coach_id", coach_id)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    if not rows:
+        raise LookupError("client_not_found")
+    client = rows[0]
+    if not client.get("intake_completed_at"):
+        raise ValueError("intake_required")
+    intake = _latest_intake(client_id)
+    if not intake:
+        raise ValueError("intake_required")
+
+    profile_id = str(client["profile_id"])
+    active = coaching_programs._active_program(client_id)
+    supersede_pending_plan_jobs(client_id)
+    job = queue_plan(
+        profile_id=profile_id,
+        client=client,
+        intake=intake,
+        kind="revision" if active else "initial",
+        revision_of_job_id=latest_ready_job_id(client_id) if active else None,
+    )
+    process_queued_jobs_for_client(client_id, limit=1)
+    refreshed = (
+        supa.table("coaching_plan_jobs")
+        .select("id, status, error_message")
+        .eq("id", job["id"])
+        .limit(1)
+        .execute()
+        .data
+        or [job]
+    )
+    row = refreshed[0]
+    if row.get("status") == "failed":
+        raise RuntimeError(str(row.get("error_message") or "plan_generation_failed"))
+    review = get_plan_review(coach_id, str(job["id"]))
+    return {"job_id": str(job["id"]), "status": row.get("status"), "review": review}
+
+
 def process_due_plan_jobs(*, now: Optional[datetime] = None, limit: int = 10) -> int:
     """Generate every due plan. Safe to call repeatedly from the scheduler."""
     current = _now(now)
@@ -1992,23 +2113,8 @@ def process_due_plan_jobs(*, now: Optional[datetime] = None, limit: int = 10) ->
     )
     completed = 0
     for job in rows:
-        claimed = (
-            supa.table("coaching_plan_jobs")
-            .update({"status": "generating", "started_at": current.isoformat()})
-            .eq("id", job["id"])
-            .eq("status", "queued")
-            .execute()
-            .data
-            or []
-        )
-        if not claimed:
-            continue
         try:
-            claimed_job = {**job, **claimed[0]}
-            if _require_review():
-                generate_plan_draft(claimed_job, now=current)
-            else:
-                _apply_job(claimed_job, now=current)
+            _claim_and_run_plan_job(job, now=current)
             completed += 1
         except Exception as exc:  # noqa: BLE001 - keep the queue moving
             _LOG.exception("automated coaching plan failed job=%s", job.get("id"))

@@ -674,6 +674,8 @@ def _maybe_queue_plan_for_client(
             ),
         )
     elif not program:
+        if coaching_plan_delivery.has_open_plan_job(client_id):
+            return
         coaching_plan_delivery.queue_plan(
             profile_id=profile_id,
             client=client,
@@ -2032,6 +2034,7 @@ def submit_intake(
     return {
         "intake_completed": True,
         "updated": is_update,
+        "client_id": str(client["id"]),
         "plan_delivery": delivery,
     }
 

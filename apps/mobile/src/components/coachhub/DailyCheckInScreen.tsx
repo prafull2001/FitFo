@@ -15,7 +15,7 @@ import { getTheme, type ThemeMode } from "../../theme";
 import {
   getDailyCheckinToday,
   submitCoachingCheckin,
-  uploadDailyCheckinPhoto,
+  uploadDailyCheckinMedia,
   type DailyPulseQuestion,
   type WeeklyCheckInPhoto,
 } from "../../lib/api";
@@ -26,6 +26,10 @@ import {
   type AngledPickedPhoto,
   type ProgressPhotoAngle,
 } from "../coaching/ProgressPhotoSlots";
+import {
+  CheckInVideoSlot,
+  type CheckinVideoValue,
+} from "../coaching/CheckInVideoSlot";
 import { HubScreenHeader } from "./HubScreenHeader";
 
 interface DailyCheckInScreenProps {
@@ -82,13 +86,16 @@ export function DailyCheckInScreen({
   const [photos, setPhotos] = useState<
     Partial<Record<ProgressPhotoAngle, AngledPickedPhoto | null>>
   >({});
+  const [video, setVideo] = useState<CheckinVideoValue | null>(null);
 
   const applyCheckinPhotos = useCallback((row: Record<string, unknown> | null) => {
     if (!row) {
       setPhotos({});
+      setVideo(null);
       return;
     }
     const next: Partial<Record<ProgressPhotoAngle, AngledPickedPhoto | null>> = {};
+    let nextVideo: CheckinVideoValue | null = null;
     const rawUrls = row.photo_urls;
     if (Array.isArray(rawUrls)) {
       for (const item of rawUrls) {
@@ -98,7 +105,20 @@ export function DailyCheckInScreen({
           continue;
         }
         if (item && typeof item === "object") {
+          const kind = String((item as { kind?: string }).kind || "").toLowerCase();
           const url = String((item as { url?: string }).url || "").trim();
+          if (kind === "video" && url) {
+            const durationRaw = (item as { duration_sec?: number }).duration_sec;
+            nextVideo = {
+              uri: url,
+              remote: true,
+              durationSec:
+                durationRaw != null && Number.isFinite(durationRaw)
+                  ? durationRaw
+                  : 10,
+            };
+            continue;
+          }
           const angleRaw = String((item as { angle?: string }).angle || "").toLowerCase();
           const angle = (
             PROGRESS_PHOTO_ANGLES.includes(angleRaw as ProgressPhotoAngle)
@@ -112,6 +132,7 @@ export function DailyCheckInScreen({
       next.front = { angle: "front", uri: row.photo_url, remote: true };
     }
     setPhotos(next);
+    setVideo(nextVideo);
   }, []);
 
   const load = useCallback(async () => {
@@ -193,16 +214,35 @@ export function DailyCheckInScreen({
       const photoUrls: WeeklyCheckInPhoto[] = [];
       for (const photo of angled) {
         if (photo.remote) {
-          photoUrls.push({ url: photo.uri, angle: photo.angle });
+          photoUrls.push({ url: photo.uri, angle: photo.angle, kind: "photo" });
           continue;
         }
-        const uploaded = await uploadDailyCheckinPhoto(accessToken, {
+        const uploaded = await uploadDailyCheckinMedia(accessToken, {
           uri: photo.uri,
           mimeType: photo.mimeType,
           angle: photo.angle,
+          kind: "photo",
         });
         photoUrls.push(uploaded);
       }
+      if (video) {
+        if (video.remote) {
+          photoUrls.push({
+            url: video.uri,
+            kind: "video",
+            duration_sec: video.durationSec,
+          });
+        } else {
+          const uploaded = await uploadDailyCheckinMedia(accessToken, {
+            uri: video.uri,
+            mimeType: video.mimeType,
+            durationSec: video.durationSec,
+            kind: "video",
+          });
+          photoUrls.push(uploaded);
+        }
+      }
+      const firstPhoto = photoUrls.find((e) => (e.kind ?? "photo") !== "video");
       await submitCoachingCheckin(accessToken, {
         weight: weightN,
         daily_steps: stepsN,
@@ -210,7 +250,7 @@ export function DailyCheckInScreen({
         cardio_minutes: cardioN,
         cardio_modality: didCardio === true ? "other" : undefined,
         photo_urls: photoUrls.length ? photoUrls : undefined,
-        photo_url: photoUrls[0]?.url,
+        photo_url: firstPhoto?.url,
       });
       onSubmitted?.();
       setHasCheckin(true);
@@ -462,6 +502,16 @@ export function DailyCheckInScreen({
               themeMode={themeMode}
               disabled={saving}
               hint="Front, side, and back — your coach can review these on your profile."
+            />
+          </View>
+
+          <View style={s.fieldGroup}>
+            <Text style={s.fieldLabel}>Progress video (optional)</Text>
+            <CheckInVideoSlot
+              value={video}
+              onChange={setVideo}
+              themeMode={themeMode}
+              disabled={saving}
             />
           </View>
 

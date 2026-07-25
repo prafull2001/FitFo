@@ -47,7 +47,6 @@ import { InviteClientAccessModal } from "./InviteClientAccessModal";
 import {
   checkinDateIso,
   checkinPhotoEntries,
-  checkinPhotoUrls,
   clientLabel,
   fmtDate,
   gnum,
@@ -104,6 +103,74 @@ function Card({
 
 function EmptyNote({ children }: { children: ReactNode }) {
   return <p className="text-sm text-text-muted">{children}</p>;
+}
+
+type CheckinMediaEntry = ReturnType<typeof checkinPhotoEntries>[number];
+
+function CheckinMediaPreview({
+  entry,
+  variant = "thumb",
+}: {
+  entry: CheckinMediaEntry;
+  variant?: "thumb" | "detail";
+}) {
+  const duration =
+    entry.kind === "video" && entry.durationSec != null
+      ? ` · ${Math.round(entry.durationSec)}s`
+      : "";
+  if (entry.kind === "video") {
+    const videoClass =
+      variant === "detail"
+        ? "max-h-[min(70vh,520px)] w-full rounded-xl bg-surface-muted object-contain"
+        : "h-16 w-16 rounded-lg object-cover ring-1 ring-border-soft";
+    return (
+      <div className={variant === "thumb" ? "block" : "space-y-1.5"}>
+        {variant === "detail" ? (
+          <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">
+            {entry.label}
+            {duration}
+          </p>
+        ) : null}
+        <video src={entry.url} controls playsInline className={videoClass} />
+        {variant === "thumb" ? (
+          <span className="mt-0.5 block text-[10px] text-text-muted">
+            {entry.label}
+            {duration}
+          </span>
+        ) : null}
+      </div>
+    );
+  }
+  if (variant === "detail") {
+    return (
+      <div className="space-y-1.5">
+        <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">{entry.label}</p>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={entry.url}
+          alt={`${entry.label} progress photo`}
+          className="max-h-[min(70vh,520px)] w-full rounded-xl bg-surface-muted object-contain"
+        />
+      </div>
+    );
+  }
+  return (
+    <a
+      href={entry.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="group block"
+      title={`Open ${entry.label} photo`}
+    >
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={entry.url}
+        alt={`${entry.label} progress`}
+        className="h-16 w-16 rounded-lg object-cover ring-1 ring-border-soft transition group-hover:ring-primary/50"
+      />
+      <span className="mt-0.5 block text-[10px] text-text-muted">{entry.label}</span>
+    </a>
+  );
 }
 
 // ─── Derived, real-data summaries ───────────────────────────────────────────
@@ -1030,22 +1097,11 @@ function CheckinsTab({ data, onUpdated }: { data: ClientDeepDive; onUpdated: () 
                   {dailyPhotos.length ? (
                     <div className="mt-2 flex flex-wrap gap-2">
                       {dailyPhotos.map((photo) => (
-                        <a
+                        <CheckinMediaPreview
                           key={`${photo.url}-${photo.label}`}
-                          href={photo.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="group block"
-                          title={`Open ${photo.label} photo`}
-                        >
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={photo.url}
-                            alt={`${photo.label} progress`}
-                            className="h-16 w-16 rounded-lg object-cover ring-1 ring-border-soft transition group-hover:ring-primary/50"
-                          />
-                          <span className="mt-0.5 block text-[10px] text-text-muted">{photo.label}</span>
-                        </a>
+                          entry={photo}
+                          variant="thumb"
+                        />
                       ))}
                     </div>
                   ) : null}
@@ -1080,7 +1136,8 @@ function CheckinsTab({ data, onUpdated }: { data: ClientDeepDive; onUpdated: () 
         {data.weekly_check_ins.length ? (
           <div className="space-y-2">
             {data.weekly_check_ins.map((w, i) => {
-              const photos = checkinPhotoUrls(w);
+              const media = checkinPhotoEntries(w);
+              const thumb = media[0];
               const weightLabel =
                 gnum(w, "weight_lbs") != null ? `${Math.round(gnum(w, "weight_lbs")!)} lb` : null;
               const workoutLabel =
@@ -1099,9 +1156,18 @@ function CheckinsTab({ data, onUpdated }: { data: ClientDeepDive; onUpdated: () 
                   onClick={() => setSelectedCheckin(w as Record<string, unknown>)}
                   className="flex w-full items-center gap-3 rounded-lg border border-border-soft bg-surface-muted px-3 py-2.5 text-left transition hover:border-primary/40 hover:bg-surface"
                 >
-                  {photos[0] ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={photos[0]} alt="" className="h-11 w-11 shrink-0 rounded-lg object-cover" />
+                  {thumb ? (
+                    thumb.kind === "video" ? (
+                      <video
+                        src={thumb.url}
+                        className="h-11 w-11 shrink-0 rounded-lg object-cover"
+                        muted
+                        playsInline
+                      />
+                    ) : (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={thumb.url} alt="" className="h-11 w-11 shrink-0 rounded-lg object-cover" />
+                    )
                   ) : (
                     <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-surface text-text-muted">
                       <Camera size={18} />
@@ -1115,9 +1181,9 @@ function CheckinsTab({ data, onUpdated }: { data: ClientDeepDive; onUpdated: () 
                       <span className="mt-0.5 block truncate text-xs text-text-muted">
                         {gstr(w, "notes")}
                       </span>
-                    ) : photos.length ? (
+                    ) : media.length ? (
                       <span className="mt-0.5 block text-xs text-text-muted">
-                        {photos.length === 1 ? "1 photo" : `${photos.length} photos`} · Tap to view
+                        {media.length === 1 ? "1 item" : `${media.length} items`} · Tap to view
                       </span>
                     ) : null}
                   </span>
@@ -1226,21 +1292,15 @@ function WeeklyCheckInDetailModal({
           {photos.length ? (
             <div className="space-y-3">
               {photos.map((photo) => (
-                <div key={`${photo.url}-${photo.label}`} className="space-y-1.5">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">
-                    {photo.label}
-                  </p>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={photo.url}
-                    alt={`${photo.label} progress photo`}
-                    className="max-h-[min(70vh,520px)] w-full rounded-xl bg-surface-muted object-contain"
-                  />
-                </div>
+                <CheckinMediaPreview
+                  key={`${photo.url}-${photo.label}`}
+                  entry={photo}
+                  variant="detail"
+                />
               ))}
             </div>
           ) : (
-            <EmptyNote>No progress photos for this check-in.</EmptyNote>
+            <EmptyNote>No progress photos or videos for this check-in.</EmptyNote>
           )}
 
           <div className="space-y-2 text-sm text-text-secondary">
@@ -1369,15 +1429,34 @@ function WeeklyCheckInDetailModal({
 function ProgressTab({ data }: { data: ClientDeepDive }) {
   const trend = weightTrend(data.weight);
   const photos = useMemo(() => {
-    const out: { url: string; label: string; date: string }[] = [];
+    const out: {
+      url: string;
+      label: string;
+      date: string;
+      kind: "photo" | "video";
+      durationSec?: number;
+    }[] = [];
     for (const c of data.weekly_check_ins ?? []) {
       const iso = checkinDateIso(c);
       for (const p of checkinPhotoEntries(c)) {
-        out.push({ url: p.url, label: p.label, date: iso ? fmtDate(iso) : "" });
+        out.push({
+          url: p.url,
+          label: p.label,
+          date: iso ? fmtDate(iso) : "",
+          kind: p.kind,
+          durationSec: p.durationSec,
+        });
       }
     }
     for (const p of data.progress_photos ?? []) {
-      if (p.url) out.push({ url: p.url, label: prettify(p.angle ?? "Photo"), date: fmtDate(p.taken_at) });
+      if (p.url) {
+        out.push({
+          url: p.url,
+          label: prettify(p.angle ?? "Photo"),
+          date: fmtDate(p.taken_at),
+          kind: "photo",
+        });
+      }
     }
     return out;
   }, [data]);
@@ -1473,8 +1552,12 @@ function ProgressTab({ data }: { data: ClientDeepDive }) {
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             {photos.slice(0, 12).map((p, i) => (
               <div key={`${p.url}-${i}`} className="overflow-hidden rounded-xl border border-border-soft bg-surface-muted">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={p.url} alt={p.label} className="aspect-[3/4] w-full object-cover" />
+                {p.kind === "video" ? (
+                  <video src={p.url} controls playsInline className="aspect-[3/4] w-full object-cover" />
+                ) : (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={p.url} alt={p.label} className="aspect-[3/4] w-full object-cover" />
+                )}
                 <div className="flex items-center justify-between px-3 py-2">
                   <span className="text-xs font-semibold text-text-primary">{p.label}</span>
                   <span className="text-xs text-text-muted">{p.date}</span>

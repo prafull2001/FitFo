@@ -2353,21 +2353,39 @@ export async function uploadDailyCheckinPhoto(
     angle?: "front" | "side" | "back" | string;
   },
 ): Promise<WeeklyCheckInPhoto> {
+  return uploadDailyCheckinMedia(accessToken, { ...photo, kind: "photo" });
+}
+
+export async function uploadDailyCheckinMedia(
+  accessToken: string,
+  media: {
+    uri: string;
+    mimeType?: string | null;
+    name?: string | null;
+    angle?: "front" | "side" | "back" | string;
+    durationSec?: number;
+    kind?: "photo" | "video";
+  },
+): Promise<WeeklyCheckInPhoto> {
   const form = new FormData();
-  if (photo.angle) form.append("angle", photo.angle);
-  const name = (photo.name?.trim() || `daily-${photo.angle || "photo"}.jpg`).replace(
-    /[^A-Za-z0-9._-]+/g,
-    "_",
-  );
+  if (media.angle) form.append("angle", media.angle);
+  if (media.durationSec != null && Number.isFinite(media.durationSec)) {
+    form.append("duration_sec", String(media.durationSec));
+  }
+  const isVideo = media.kind === "video" || (media.mimeType || "").startsWith("video/");
+  const name = (
+    media.name?.trim() ||
+    (isVideo ? `daily-video.mp4` : `daily-${media.angle || "photo"}.jpg`)
+  ).replace(/[^A-Za-z0-9._-]+/g, "_");
   form.append(
     "file",
     {
-      uri: photo.uri,
+      uri: media.uri,
       name,
-      type: photo.mimeType?.trim() || "image/jpeg",
+      type: media.mimeType?.trim() || (isVideo ? "video/mp4" : "image/jpeg"),
     } as unknown as Blob,
   );
-  const response = await fetch(`${getApiBaseUrl()}/coaching/client/checkin/photo`, {
+  const response = await fetch(`${getApiBaseUrl()}/coaching/client/checkin/media`, {
     method: "POST",
     headers: { Authorization: `Bearer ${accessToken}` },
     body: form,
@@ -2375,17 +2393,30 @@ export async function uploadDailyCheckinPhoto(
   if (!response.ok) {
     throw await errorFromResponse(response);
   }
-  const parsed = (await response.json()) as { url?: string; photo_url?: string; angle?: string };
+  const parsed = (await response.json()) as {
+    url?: string;
+    photo_url?: string;
+    angle?: string;
+    kind?: string;
+    duration_sec?: number;
+  };
   const url = parsed.url || parsed.photo_url;
   if (!url) {
-    throw new ApiError(response.status, "Photo upload did not return a URL.");
+    throw new ApiError(response.status, "Upload did not return a URL.");
   }
-  const angleRaw = (parsed.angle || photo.angle || "").trim().toLowerCase();
+  const angleRaw = (parsed.angle || media.angle || "").trim().toLowerCase();
   const angle =
     angleRaw === "front" || angleRaw === "side" || angleRaw === "back"
       ? (angleRaw as "front" | "side" | "back")
       : undefined;
-  return { url, angle };
+  const kind =
+    parsed.kind === "video" || media.kind === "video" || isVideo ? "video" : "photo";
+  return {
+    url,
+    angle,
+    kind,
+    duration_sec: parsed.duration_sec ?? media.durationSec,
+  };
 }
 
 export async function submitCoachingCheckin(
@@ -3994,6 +4025,8 @@ export interface WeeklyCheckInQuestionnaire {
 export interface WeeklyCheckInPhoto {
   url: string;
   angle?: "front" | "side" | "back" | null;
+  kind?: "photo" | "video";
+  duration_sec?: number;
 }
 
 export interface WeeklyCheckInWeekPrefill {
@@ -4103,6 +4136,12 @@ export async function submitWeeklyCheckIn(
       mimeType?: string | null;
       angle: "front" | "side" | "back";
     }[];
+    video?: {
+      uri: string;
+      name?: string | null;
+      mimeType?: string | null;
+      durationSec: number;
+    } | null;
   },
 ): Promise<WeeklyCheckInRecord> {
   const form = new FormData();
@@ -4134,6 +4173,21 @@ export async function submitWeeklyCheckIn(
       } as unknown as Blob,
     );
   }
+  if (input.video?.uri) {
+    const vname = (input.video.name?.trim() || "checkin-video.mp4").replace(
+      /[^A-Za-z0-9._-]+/g,
+      "_",
+    );
+    form.append("video_duration_sec", String(input.video.durationSec));
+    form.append(
+      "video",
+      {
+        uri: input.video.uri,
+        name: vname,
+        type: input.video.mimeType?.trim() || "video/mp4",
+      } as unknown as Blob,
+    );
+  }
 
   const response = await fetch(`${getApiBaseUrl()}/coaching/client/checkins`, {
     method: "POST",
@@ -4162,6 +4216,12 @@ export async function updateWeeklyCheckIn(
       mimeType?: string | null;
       angle: "front" | "side" | "back";
     }[];
+    video?: {
+      uri: string;
+      name?: string | null;
+      mimeType?: string | null;
+      durationSec: number;
+    } | null;
   },
 ): Promise<WeeklyCheckInRecord> {
   const form = new FormData();
@@ -4194,6 +4254,21 @@ export async function updateWeeklyCheckIn(
         uri: photo.uri,
         name,
         type: photo.mimeType?.trim() || "image/jpeg",
+      } as unknown as Blob,
+    );
+  }
+  if (input.video?.uri) {
+    const vname = (input.video.name?.trim() || "checkin-video.mp4").replace(
+      /[^A-Za-z0-9._-]+/g,
+      "_",
+    );
+    form.append("video_duration_sec", String(input.video.durationSec));
+    form.append(
+      "video",
+      {
+        uri: input.video.uri,
+        name: vname,
+        type: input.video.mimeType?.trim() || "video/mp4",
       } as unknown as Blob,
     );
   }

@@ -642,6 +642,12 @@ async def submit_intake(
             submit_body,
             angled_photos=angled_photos or None,
         )
+        client_id = str(result.get("client_id") or "")
+        if client_id:
+            background_tasks.add_task(
+                coaching_plan_delivery.process_queued_jobs_for_client,
+                client_id,
+            )
         background_tasks.add_task(coaching_plan_delivery.process_due_plan_jobs)
         return result
     except HTTPException:
@@ -1256,12 +1262,14 @@ def checkin(
 
 
 @router.post("/checkin/photo")
-async def upload_daily_checkin_photo(
+@router.post("/checkin/media")
+async def upload_daily_checkin_media(
     file: UploadFile = File(...),
     angle: Optional[str] = Form(default=None),
+    duration_sec: Optional[float] = Form(default=None),
     profile_id: str = Depends(require_profile_id),
-) -> Dict[str, str]:
-    """Upload one optional progress photo for the daily check-in."""
+) -> Dict[str, Any]:
+    """Upload one progress photo or short (≤10s) video for the daily check-in."""
     from app.services import supabase_db
 
     client = coaching_client.get_client_by_profile(profile_id)
@@ -1270,13 +1278,60 @@ async def upload_daily_checkin_photo(
     raw = await file.read()
     if not raw:
         raise HTTPException(status_code=400, detail="empty_media")
-    slug = f"daily-{(angle or 'photo').strip().lower()}-{uuid.uuid4().hex[:8]}"
+    slug = f"daily-{(angle or 'media').strip().lower()}-{uuid.uuid4().hex[:8]}"
     try:
-        url = supabase_db.upload_checkin_photo_bytes(profile_id, slug, raw)
+        url, is_video = supabase_db.upload_checkin_media_bytes(
+            profile_id,
+            slug,
+            raw,
+            content_type=file.content_type,
+            filename=file.filename,
+            duration_sec=duration_sec,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     cleaned_angle = (angle or "").strip().lower() or None
-    return {"photo_url": url, "url": url, "angle": cleaned_angle or ""}
+    if cleaned_angle not in {"front", "side", "back"}:
+        cleaned_angle = None
+    kind = "video" if is_video else "photo"
+    payload: Dict[str, Any] = {
+        "photo_url": url,
+        "url": url,
+        "angle": cleaned_angle or "",
+        "kind": kind,
+    }
+    if is_video and duration_sec is not None:
+        payload["duration_sec"] = duration_sec
+    return payload
+
+
+async def _weekly_checkin_video_entry(
+    profile_id: str,
+    video: Optional[UploadFile],
+    duration_sec: Optional[float],
+) -> Optional[Dict[str, Any]]:
+    if not video:
+        return None
+    from app.services import supabase_db
+
+    raw = await video.read()
+    if not raw:
+        return None
+    slug = f"video-{uuid.uuid4().hex[:8]}"
+    url, is_video = supabase_db.upload_checkin_media_bytes(
+        profile_id,
+        slug,
+        raw,
+        content_type=video.content_type,
+        filename=video.filename,
+        duration_sec=duration_sec,
+    )
+    if not is_video:
+        raise ValueError("expected_video")
+    entry: Dict[str, Any] = {"url": url, "kind": "video", "angle": None}
+    if duration_sec is not None:
+        entry["duration_sec"] = duration_sec
+    return entry
 
 
 # ── Weekly check-ins (Coach Hub) ─────────────────────────────────────────
@@ -1322,6 +1377,8 @@ async def submit_weekly_checkin(
     questionnaire: Optional[str] = Form(default=None),
     photo_angles: Optional[str] = Form(default=None),
     photos: List[UploadFile] = File(default_factory=list),
+    video: Optional[UploadFile] = File(default=None),
+    video_duration_sec: Optional[float] = Form(default=None),
     profile_id: str = Depends(require_profile_id),
 ) -> Dict[str, Any]:
     """Submit this week's check-in: weight, notes, questionnaire, and progress photos."""
@@ -1338,7 +1395,12 @@ async def submit_weekly_checkin(
                 angle = _CHECKIN_REQUIRED_ANGLES[index]
             slug = f"{angle or index}-{uuid.uuid4().hex[:8]}"
             url = supabase_db.upload_checkin_photo_bytes(profile_id, slug, raw)
-            photo_urls.append({"url": url, "angle": angle})
+            photo_urls.append({"url": url, "angle": angle, "kind": "photo"})
+        video_entry = await _weekly_checkin_video_entry(
+            profile_id, video, video_duration_sec
+        )
+        if video_entry:
+            photo_urls.append(video_entry)
 
         return coaching_checkins.submit(
             profile_id,
@@ -1408,6 +1470,8 @@ async def update_weekly_checkin(
     photos: List[UploadFile] = File(default_factory=list),
     photo_angles: Optional[str] = Form(default=None),
     retained_photo_urls: Optional[str] = Form(default=None),
+    video: Optional[UploadFile] = File(default=None),
+    video_duration_sec: Optional[float] = Form(default=None),
     profile_id: str = Depends(require_profile_id),
 ) -> Dict[str, Any]:
     """Update an existing check-in (weight, notes, questionnaire, and/or photos)."""
@@ -1426,7 +1490,7 @@ async def update_weekly_checkin(
                 angle = angles[index]
                 slug = f"{angle or index}-{uuid.uuid4().hex[:8]}"
                 url = supabase_db.upload_checkin_photo_bytes(profile_id, slug, raw)
-                uploaded.append({"url": url, "angle": angle})
+                uploaded.append({"url": url, "angle": angle, "kind": "photo"})
 
         if retained_photo_urls is not None or uploaded:
             replace_photos = True
@@ -1438,7 +1502,26 @@ async def update_weekly_checkin(
                     legacy = []
                 if isinstance(legacy, list):
                     retained = coaching_checkins.normalize_photo_urls(legacy)
-            photo_urls = retained + uploaded
+            photo_urls = [
+                entry
+                for entry in (retained + uploaded)
+                if str(entry.get("kind") or "photo").lower() != "video"
+            ]
+            for entry in retained:
+                if str(entry.get("kind") or "").lower() == "video":
+                    photo_urls.append(entry)
+        video_entry = await _weekly_checkin_video_entry(
+            profile_id, video, video_duration_sec
+        )
+        if video_entry:
+            replace_photos = True
+            if photo_urls is None:
+                photo_urls = []
+            photo_urls = [
+                entry
+                for entry in photo_urls
+                if str(entry.get("kind") or "").lower() != "video"
+            ] + [video_entry]
 
         return coaching_checkins.update(
             profile_id,

@@ -90,40 +90,55 @@ class MissingProgressPhotosError(ValueError):
 
 
 def normalize_photo_urls(raw: Any) -> List[PhotoUrlEntry]:
-    """Normalize legacy string URLs and angled objects into ``{url, angle}`` dicts."""
+    """Normalize legacy string URLs and angled objects into media dicts."""
     if not isinstance(raw, list):
         return []
     out: List[PhotoUrlEntry] = []
     for item in raw:
         if isinstance(item, str) and item.strip():
-            out.append({"url": item.strip(), "angle": None})
+            out.append({"url": item.strip(), "angle": None, "kind": "photo"})
             continue
         if isinstance(item, dict):
             url = str(item.get("url") or "").strip()
             if not url:
                 continue
+            kind = str(item.get("kind") or "photo").strip().lower()
+            if kind not in {"photo", "video"}:
+                kind = "photo"
             angle = item.get("angle")
             angle_s = str(angle).strip().lower() if angle is not None else None
             if angle_s not in REQUIRED_PHOTO_ANGLES:
                 angle_s = None
-            out.append({"url": url, "angle": angle_s})
+            entry: PhotoUrlEntry = {"url": url, "angle": angle_s, "kind": kind}
+            if kind == "video":
+                raw_duration = item.get("duration_sec")
+                if raw_duration is not None:
+                    try:
+                        entry["duration_sec"] = float(raw_duration)
+                    except (TypeError, ValueError):
+                        pass
+            out.append(entry)
     return out
 
 
 def require_angled_photos(photo_urls: List[PhotoUrlEntry]) -> List[PhotoUrlEntry]:
-    """Ensure front, side, and back are all present; return one entry per angle."""
+    """Ensure front, side, and back photos are all present; videos are preserved."""
     by_angle: Dict[str, PhotoUrlEntry] = {}
+    extras: List[PhotoUrlEntry] = []
     for entry in photo_urls:
+        if str(entry.get("kind") or "photo").lower() == "video":
+            extras.append(entry)
+            continue
         angle = entry.get("angle")
         url = str(entry.get("url") or "").strip()
         if angle in REQUIRED_PHOTO_ANGLES and url:
-            by_angle[str(angle)] = {"url": url, "angle": angle}
+            by_angle[str(angle)] = {"url": url, "angle": angle, "kind": "photo"}
     missing = [angle for angle in REQUIRED_PHOTO_ANGLES if angle not in by_angle]
     if missing:
         raise MissingProgressPhotosError(
             f"missing_progress_photos:{','.join(missing)}"
         )
-    return [by_angle[angle] for angle in REQUIRED_PHOTO_ANGLES]
+    return [by_angle[angle] for angle in REQUIRED_PHOTO_ANGLES] + extras
 
 
 def _clean_questionnaire(raw: Any) -> Dict[str, Any]:

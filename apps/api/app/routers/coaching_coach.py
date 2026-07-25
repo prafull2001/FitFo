@@ -3636,6 +3636,34 @@ def get_client_nutrition_plan(
         raise HTTPException(status_code=400, detail=f"Could not load nutrition plan: {exc}") from exc
 
 
+@router.post("/clients/{client_id}/program/generate-from-intake")
+def generate_client_program_from_intake(
+    client_id: str,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Build a fresh workout draft from the client's coaching survey for coach review."""
+    if not coaching_cohort.coach_can_access_client(coach, client_id):
+        raise HTTPException(status_code=404, detail="client_not_found")
+    try:
+        return coaching_plan_delivery.coach_generate_program_from_intake(
+            str(coach["id"]),
+            client_id,
+        )
+    except LookupError:
+        raise HTTPException(status_code=404, detail="client_not_found")
+    except ValueError as exc:
+        if str(exc) == "intake_required":
+            raise HTTPException(status_code=400, detail="intake_required") from exc
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Could not generate program from intake: {exc}",
+        ) from exc
+
+
 @router.post("/clients/{client_id}/nutrition/generate-plan")
 def generate_client_nutrition_plan(
     client_id: str,

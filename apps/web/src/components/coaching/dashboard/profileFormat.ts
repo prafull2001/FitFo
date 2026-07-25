@@ -71,11 +71,22 @@ export function clientLabel(c: { preferred_name?: string | null; name?: string |
   return c.preferred_name || c.name || "Unnamed";
 }
 
-/** Progress photos on a weekly check-in, with an angle-derived label. */
-export function checkinPhotoEntries(row: unknown): { url: string; label: string }[] {
+/** Progress photos and short videos on a check-in row. */
+export function checkinPhotoEntries(row: unknown): {
+  url: string;
+  label: string;
+  kind: "photo" | "video";
+  durationSec?: number;
+}[] {
   const urls = gv(row, "photo_urls");
-  const out: { url: string; label: string }[] = [];
-  const angleLabel = (angle: unknown, index: number) => {
+  const out: {
+    url: string;
+    label: string;
+    kind: "photo" | "video";
+    durationSec?: number;
+  }[] = [];
+  const angleLabel = (angle: unknown, index: number, kind: "photo" | "video") => {
+    if (kind === "video") return "Progress video";
     const raw = typeof angle === "string" ? angle.trim().toLowerCase() : "";
     if (raw === "front") return "Front";
     if (raw === "side") return "Side";
@@ -85,19 +96,27 @@ export function checkinPhotoEntries(row: unknown): { url: string; label: string 
   if (Array.isArray(urls)) {
     urls.forEach((item, index) => {
       if (typeof item === "string" && item.length > 0) {
-        out.push({ url: item, label: angleLabel(null, index) });
+        out.push({ url: item, label: angleLabel(null, index, "photo"), kind: "photo" });
         return;
       }
       if (item && typeof item === "object") {
         const url = gstr(item, "url");
         if (!url) return;
-        out.push({ url, label: angleLabel(gv(item, "angle"), index) });
+        const kindRaw = gstr(item, "kind").toLowerCase();
+        const kind = kindRaw === "video" ? "video" : "photo";
+        const duration = gnum(item, "duration_sec");
+        out.push({
+          url,
+          label: angleLabel(gv(item, "angle"), index, kind),
+          kind,
+          durationSec: duration ?? undefined,
+        });
       }
     });
     return out;
   }
   const legacy = gstr(row, "photo_url");
-  return legacy ? [{ url: legacy, label: "Photo 1" }] : [];
+  return legacy ? [{ url: legacy, label: "Photo 1", kind: "photo" }] : [];
 }
 
 /** Just the URLs from {@link checkinPhotoEntries}. */
