@@ -60,15 +60,12 @@ function isJesseHandle(handle: string | null | undefined): boolean {
   return clean === "jesse" || clean === "jesse_wilson7";
 }
 
-/** Rohan's personal $1 trial outreach for Jesse's Growth list. */
+/** Rohan's personal free-trial outreach for Jesse's Growth list. */
 function jesseGrowthSmsBody(name: string | null | undefined): string {
   const first = firstName(name).toLowerCase() || "there";
   return (
-    `hey ${first}, this is rohan from fitfo, the platform jesse uses for his coaching. ` +
-    `you signed up for jesse’s coaching presale or webinar, so i wanted to personally reach out.\n\n` +
-    `for the next 48 hours, you can try jesse’s coaching for $1 for 7 days. ` +
-    `you can cancel anytime, and after the trial it renews at $100/month unless canceled.\n\n` +
-    `want me to send you the invite link? happy to answer any questions too.`
+    `hey ${first}, it’s rohan from fitfo. you signed up for jesse’s coaching presale/webinar, and jesse asked me to reach out.\n\n` +
+    `we’re giving a small group free access to his coaching for 7 days. are you still interested?`
   );
 }
 
