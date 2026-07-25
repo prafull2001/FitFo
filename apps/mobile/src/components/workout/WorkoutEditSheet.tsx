@@ -220,7 +220,7 @@ export default function WorkoutEditSheet({
               {/* Set count */}
               <StepperRow
                 label="Number of sets"
-                hint="Use +/− on the card too"
+                hint="Adjust how many sets you'll log"
                 value={exercise.sets.length}
                 min={1}
                 max={20}

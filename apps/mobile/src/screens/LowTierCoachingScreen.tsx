@@ -113,6 +113,7 @@ export function LowTierCoachingScreen({
   const [cardioSaving, setCardioSaving] = useState(false);
   const [programSoonOpen, setProgramSoonOpen] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
+  const [nutritionOpen, setNutritionOpen] = useState(false);
 
   const hubEntitlements = useMemo(() => resolveHubEntitlements(hub), [hub]);
   const planEntitlement = useMemo(() => resolvePlanEntitlement(hub), [hub]);
@@ -309,7 +310,7 @@ export function LowTierCoachingScreen({
         subtitle: "Log your meals and macros",
         icon: "flame-outline",
         accent: "#FF4D6A",
-        onPress: () => setSection("fuel"),
+        onPress: () => setNutritionOpen(true),
       },
       {
         key: "cardio",
@@ -378,7 +379,7 @@ export function LowTierCoachingScreen({
             onStartCardio={(session, weekNumber) => setCardioTimer({ session, weekNumber })}
             onOpenPlan={() => setHomeView("home")}
             onOpenCoach={() => setSection("community")}
-            onOpenNutrition={() => setSection("fuel")}
+            onOpenNutrition={() => setNutritionOpen(true)}
           />
         </View>
       );
@@ -398,20 +399,6 @@ export function LowTierCoachingScreen({
       />
     );
   };
-
-  const renderFuel = () => (
-    <HubNutritionScreen
-      accessToken={accessToken}
-      themeMode={themeMode}
-      embedded
-      active={tabActive && section === "fuel"}
-      clientId={me.client?.id ?? null}
-      planDelivery={planDelivery}
-      presalePreview={presalePreview.active}
-      presaleLaunchAt={presalePreview.launchAt}
-      coachName={coachName}
-    />
-  );
 
   const renderCommunity = () => {
     if (hubError) {
@@ -464,7 +451,7 @@ export function LowTierCoachingScreen({
         onSubmitIntake={onSubmitIntake}
         onLoadIntake={loadSavedIntake}
         onRefresh={refreshAll}
-        onOpenNutrition={() => setSection("fuel")}
+        onOpenNutrition={() => setNutritionOpen(true)}
         onViewCoachProfile={hubCoachProfileHandler}
         userId={userId}
         userEmail={userEmail}
@@ -525,7 +512,6 @@ export function LowTierCoachingScreen({
 
   const renderSection = () => {
     if (section === "home") return renderHome();
-    if (section === "fuel") return renderFuel();
     if (section === "community") return renderCommunity();
     return renderProfile();
   };
@@ -573,6 +559,29 @@ export function LowTierCoachingScreen({
             onBack={() => setCardioTimer(null)}
             onFinish={(args) => void handleFinishCardio(args)}
           />
+        ) : null}
+      </FitFoModal>
+
+      <FitFoModal
+        visible={nutritionOpen}
+        animationType="slide"
+        presentationStyle="fullScreen"
+        onRequestClose={() => setNutritionOpen(false)}
+      >
+        {nutritionOpen ? (
+          <View style={styles.container}>
+            <HubNutritionScreen
+              accessToken={accessToken}
+              themeMode={themeMode}
+              active={nutritionOpen}
+              clientId={me.client?.id ?? null}
+              planDelivery={planDelivery}
+              presalePreview={presalePreview.active}
+              presaleLaunchAt={presalePreview.launchAt}
+              coachName={coachName}
+              onBack={() => setNutritionOpen(false)}
+            />
+          </View>
         ) : null}
       </FitFoModal>
 

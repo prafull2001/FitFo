@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useRef } from "react";
-import { FitFoModal } from "../../lib/appInsets";
 import {
   InputAccessoryView,
   Keyboard,
@@ -51,12 +50,10 @@ interface WorkoutSetCardProps {
   showBackButton?: boolean;
   onWeightChange: (v: string) => void;
   onRepsChange: (v: string) => void;
-  onRirChange: (v: string) => void;
-  onNotesChange: (v: string) => void;
-  onAddSet: () => void;
-  onRemoveSet: () => void;
   onEditExercise: () => void;
   onOpenFormGuide: () => void;
+  /** Opens the coach chat from a subtle affordance beneath the form cue. */
+  onAskCoach?: () => void;
   lastLiftLabel?: string | null;
   lastSessionLabel?: string | null;
   previousWeightText?: string | null;
@@ -89,12 +86,9 @@ export default function WorkoutSetCard({
   showBackButton = true,
   onWeightChange,
   onRepsChange,
-  onRirChange,
-  onNotesChange,
-  onAddSet,
-  onRemoveSet,
   onEditExercise,
   onOpenFormGuide,
+  onAskCoach,
   lastLiftLabel,
   lastSessionLabel,
   previousWeightText,
@@ -120,9 +114,6 @@ export default function WorkoutSetCard({
   const repsInputRef = useRef<TextInput | null>(null);
   /** Disable swipe-to-log while typing so weight/unit taps aren't stolen. */
   const [inputsFocused, setInputsFocused] = useState(false);
-  const [notesExpanded, setNotesExpanded] = useState(
-    () => Boolean(set.notes?.trim()),
-  );
   const formCueLines = resolveActiveSetCueLines({
     exerciseName: exercise.name,
     exerciseNotes: exercise.notes,
@@ -143,6 +134,7 @@ export default function WorkoutSetCard({
   }, [canCommit]);
 
   const headerTapGesture = Gesture.Native();
+  const nameTapGesture = Gesture.Native();
   const inputsNativeGesture = Gesture.Native();
   const panGesture = Gesture.Pan()
     .enabled(isTopCard && !inputsFocused)
@@ -150,7 +142,11 @@ export default function WorkoutSetCard({
     // (form guide) and weight/reps/unit interactions aren't stolen.
     .activeOffsetX([-18, 18])
     .failOffsetY([-14, 14])
-    .simultaneousWithExternalGesture(headerTapGesture, inputsNativeGesture)
+    .simultaneousWithExternalGesture(
+      headerTapGesture,
+      nameTapGesture,
+      inputsNativeGesture,
+    )
     .onStart(() => {
       runOnJS(dismissKeyboard)();
     })
@@ -301,19 +297,6 @@ export default function WorkoutSetCard({
                   <View style={styles.headerActions}>
                     <GHPressable
                       accessibilityRole="button"
-                      accessibilityLabel={`View form guide for ${exercise.name}`}
-                      onPress={onOpenFormGuide}
-                      style={styles.headerIconBtn}
-                      hitSlop={8}
-                    >
-                      <Ionicons
-                        name="information-circle-outline"
-                        size={18}
-                        color={C.textMuted}
-                      />
-                    </GHPressable>
-                    <GHPressable
-                      accessibilityRole="button"
                       accessibilityLabel={`Exercise options for ${exercise.name}`}
                       onPress={onEditExercise}
                       style={styles.headerIconBtn}
@@ -324,9 +307,18 @@ export default function WorkoutSetCard({
                   </View>
                 </GestureDetector>
               </View>
-              <Text style={styles.exerciseName} numberOfLines={2}>
-                {exercise.name}
-              </Text>
+              <GestureDetector gesture={nameTapGesture}>
+                <GHPressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`View form guide for ${exercise.name}`}
+                  accessibilityHint="Opens exercise info and form cues"
+                  onPress={onOpenFormGuide}
+                >
+                  <Text style={styles.exerciseName} numberOfLines={2}>
+                    {exercise.name}
+                  </Text>
+                </GHPressable>
+              </GestureDetector>
             </View>
 
             {/* Set pill + dots + +/− buttons */}
@@ -355,39 +347,6 @@ export default function WorkoutSetCard({
                     </View>
                   ) : null}
                 </View>
-                <View style={styles.setCountBtns}>
-                  <Pressable
-                    onPress={onRemoveSet}
-                    disabled={totalSets <= 1}
-                    style={[styles.setCountBtn, totalSets <= 1 && styles.setCountBtnDisabled]}
-                    hitSlop={4}
-                  >
-                    <Text style={styles.setCountBtnText}>−</Text>
-                  </Pressable>
-                  <Pressable onPress={onAddSet} style={styles.setCountBtn} hitSlop={4}>
-                    <Text style={styles.setCountBtnText}>+</Text>
-                  </Pressable>
-                </View>
-              </View>
-              <View style={styles.dots}>
-                {exercise.sets.map((s, i) => {
-                  const isCurrent = i === setIndexInExercise;
-                  let dotColor: string = C.surfaceStrong;
-                  if (s.completed) dotColor = C.success;
-                  else if (s.skipped) dotColor = C.textMuted;
-                  else if (s.isWarmup && isCurrent) dotColor = C.primaryBright;
-                  else if (s.isWarmup) dotColor = "rgba(255, 107, 44, 0.55)";
-                  else if (isCurrent) dotColor = C.primary;
-                  return (
-                    <View
-                      key={s.id}
-                      style={[
-                        styles.dot,
-                        { width: isCurrent ? 18 : 6, backgroundColor: dotColor },
-                      ]}
-                    />
-                  );
-                })}
               </View>
             </View>
 
@@ -469,19 +428,6 @@ export default function WorkoutSetCard({
                     </View>
                   </View>
                 )}
-                <RirInput
-                  value={set.rir ?? ""}
-                  onChangeText={(v) => onRirChange(v.replace(/\D/g, "").slice(0, 2))}
-                  onFocusChange={setInputsFocused}
-                />
-                <SetNotesInput
-                  expanded={notesExpanded || Boolean(set.notes?.trim())}
-                  onExpand={() => setNotesExpanded(true)}
-                  onFocusChange={setInputsFocused}
-                  onChangeText={onNotesChange}
-                  shouldFocusOnExpand={notesExpanded}
-                  value={set.notes ?? ""}
-                />
                 <View style={styles.inputsSpacer} />
                 {!isTimed && onOpenPlateCalculator ? (
                   <View style={styles.plateCalcAnchor}>
@@ -494,28 +440,33 @@ export default function WorkoutSetCard({
                   </View>
                 ) : null}
                 {formCueLines.length > 0 ? (
-                  <FormCueRow lines={formCueLines} onPress={onOpenFormGuide} />
+                  <FormCueRow
+                    lines={formCueLines}
+                    onPress={onOpenFormGuide}
+                    onAskCoach={onAskCoach}
+                  />
+                ) : onAskCoach ? (
+                  <AskCoachButton onPress={onAskCoach} />
                 ) : null}
               </View>
             </GestureDetector>
           </View>
 
-          {/* Bottom buttons */}
+          {/* Bottom buttons — Log Set is the primary action and takes the full
+              width on Set 1. A compact previous-set chevron appears only on
+              Set 2+ so it never competes with logging. */}
           <View style={styles.bottomRow}>
-            <Pressable
-              onPress={handleBackPress}
-              disabled={!showBackButton}
-              style={[styles.backBtn, !showBackButton && styles.backBtnDisabled]}
-            >
-              <Text
-                style={[
-                  styles.backBtnText,
-                  !showBackButton && styles.backBtnTextDisabled,
-                ]}
+            {showBackButton ? (
+              <Pressable
+                onPress={handleBackPress}
+                accessibilityRole="button"
+                accessibilityLabel="Go to previous set"
+                hitSlop={6}
+                style={styles.backChevronBtn}
               >
-                ← Back
-              </Text>
-            </Pressable>
+                <Ionicons name="chevron-back" size={22} color={C.textPrimary} />
+              </Pressable>
+            ) : null}
             <Pressable
               onPress={handleLogPress}
               disabled={!canCommit}
@@ -761,265 +712,62 @@ function BigInput({
   );
 }
 
-function RirInput({
-  value,
-  onChangeText,
-  onFocusChange,
-}: {
-  value: string;
-  onChangeText: (v: string) => void;
-  onFocusChange?: (focused: boolean) => void;
-}) {
-  const inputRef = useRef<TextInput | null>(null);
-  const [infoOpen, setInfoOpen] = useState(false);
-  const [draft, setDraft] = useState(value);
-  const focusedRef = useRef(false);
-  const draftRef = useRef(value);
-  const valueRef = useRef(value);
-  valueRef.current = value;
-
-  useEffect(() => {
-    if (!focusedRef.current) {
-      setDraft(value);
-      draftRef.current = value;
-      return;
-    }
-    if (!String(value).trim() && String(draftRef.current).trim()) {
-      return;
-    }
-    if (value !== draftRef.current) {
-      setDraft(value);
-      draftRef.current = value;
-    }
-  }, [value]);
-
-  const commitDraft = (next: string) => {
-    draftRef.current = next;
-    setDraft(next);
-    onChangeText(next);
-  };
-
-  return (
-    <>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Reps In Reserve input"
-        onPress={() => inputRef.current?.focus()}
-        style={styles.rirCard}
-      >
-        <View style={styles.rirHeader}>
-          <View style={styles.rirCopy}>
-            <Text style={styles.rirLabel}>Reps In Reserve (RIR)</Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="What is Reps In Reserve?"
-              hitSlop={10}
-              onPress={() => setInfoOpen(true)}
-              style={styles.rirInfoBtn}
-            >
-              <Ionicons
-                name="information-circle-outline"
-                size={18}
-                color={C.primary}
-              />
-            </Pressable>
-          </View>
-          <TextInput
-            ref={inputRef}
-            value={draft}
-            onChangeText={commitDraft}
-            placeholder="--"
-            translatePlaceholder={false}
-            placeholderTextColor={C.textMuted}
-            keyboardType="number-pad"
-            {...(Platform.OS === "ios"
-              ? { inputAccessoryViewID: SET_INPUT_ACCESSORY_ID }
-              : {})}
-            selectTextOnFocus
-            rejectResponderTermination
-            onFocus={() => {
-              focusedRef.current = true;
-              onFocusChange?.(true);
-            }}
-            onBlur={() => {
-              focusedRef.current = false;
-              onFocusChange?.(false);
-              if (draftRef.current !== valueRef.current) {
-                onChangeText(draftRef.current);
-              }
-            }}
-            style={styles.rirInput}
-          />
-        </View>
-      </Pressable>
-      <FitFoModal
-        visible={infoOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setInfoOpen(false)}
-      >
-        <Pressable
-          style={styles.rirPopoverBackdrop}
-          onPress={() => setInfoOpen(false)}
-        >
-          <Pressable style={styles.rirPopoverCard}>
-            <View style={styles.rirPopoverHeader}>
-              <Text style={styles.rirPopoverTitle}>Reps in Reserve</Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Close"
-                hitSlop={10}
-                onPress={() => setInfoOpen(false)}
-              >
-                <Ionicons name="close" size={20} color={C.textMuted} />
-              </Pressable>
-            </View>
-            <Text style={styles.rirPopoverBody}>
-              How many reps could you have completed before failure? Adding RIR
-              makes recovery predictions significantly more accurate.
-            </Text>
-            <Text style={styles.rirPopoverScale}>
-              0 = failure, 1 = one rep left, 2 = two reps left, 3 = three reps
-              left, 4+ = plenty left.
-            </Text>
-          </Pressable>
-        </Pressable>
-      </FitFoModal>
-    </>
-  );
-}
-
-function SetNotesInput({
-  expanded,
-  onExpand,
-  value,
-  onChangeText,
-  onFocusChange,
-  shouldFocusOnExpand,
-}: {
-  expanded: boolean;
-  onExpand: () => void;
-  value: string;
-  onChangeText: (v: string) => void;
-  onFocusChange?: (focused: boolean) => void;
-  /** True only after the athlete taps Add note — not when a prior note already exists. */
-  shouldFocusOnExpand: boolean;
-}) {
-  const inputRef = useRef<TextInput | null>(null);
-  const [draft, setDraft] = useState(value);
-  const focusedRef = useRef(false);
-  const draftRef = useRef(value);
-  const valueRef = useRef(value);
-  const didFocusExpandRef = useRef(false);
-  valueRef.current = value;
-
-  useEffect(() => {
-    if (!focusedRef.current) {
-      setDraft(value);
-      draftRef.current = value;
-      return;
-    }
-    if (!String(value).trim() && String(draftRef.current).trim()) {
-      return;
-    }
-    if (value !== draftRef.current) {
-      setDraft(value);
-      draftRef.current = value;
-    }
-  }, [value]);
-
-  useEffect(() => {
-    if (!shouldFocusOnExpand || didFocusExpandRef.current) {
-      return undefined;
-    }
-    didFocusExpandRef.current = true;
-    const timer = setTimeout(() => inputRef.current?.focus(), 40);
-    return () => clearTimeout(timer);
-  }, [shouldFocusOnExpand]);
-
-  const commitDraft = (next: string) => {
-    draftRef.current = next;
-    setDraft(next);
-    onChangeText(next);
-  };
-
-  if (!expanded) {
-    return (
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Add a note for this set"
-        onPress={onExpand}
-        style={styles.notesCollapsedBtn}
-      >
-        <Ionicons color={C.textMuted} name="create-outline" size={15} />
-        <Text style={styles.notesCollapsedText}>Add note</Text>
-      </Pressable>
-    );
-  }
-
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="Set note input"
-      onPress={() => inputRef.current?.focus()}
-      style={styles.notesCard}
-    >
-      <View style={styles.notesHeader}>
-        <Ionicons color={C.primary} name="create-outline" size={14} />
-        <Text style={styles.notesLabel}>NOTE</Text>
-      </View>
-      <TextInput
-        ref={inputRef}
-        multiline
-        value={draft}
-        onChangeText={commitDraft}
-        placeholder="Add a note for this set"
-        placeholderTextColor={C.textMuted}
-        rejectResponderTermination
-        onFocus={() => {
-          focusedRef.current = true;
-          onFocusChange?.(true);
-        }}
-        onBlur={() => {
-          focusedRef.current = false;
-          onFocusChange?.(false);
-          if (draftRef.current !== valueRef.current) {
-            onChangeText(draftRef.current);
-          }
-        }}
-        style={styles.notesInput}
-      />
-    </Pressable>
-  );
-}
-
 function FormCueRow({
   lines,
   onPress,
+  onAskCoach,
 }: {
   lines: string[];
   onPress?: () => void;
+  onAskCoach?: () => void;
 }) {
   const cueText = lines.join(" · ");
   return (
+    <View style={styles.formCueCard}>
+      <GHPressable
+        accessibilityLabel={`Form cue: ${cueText}`}
+        accessibilityRole={onPress ? "button" : "text"}
+        onPress={onPress}
+        style={styles.formCueMain}
+      >
+        <View style={styles.formCueIconWrap}>
+          <Ionicons color={C.primaryBright} name="bulb-outline" size={14} />
+        </View>
+        <View style={styles.formCueCopy}>
+          <Text style={styles.formCueLabel}>Form cue</Text>
+          {lines.map((line, index) => (
+            <View key={`${index}-${line}`} style={styles.formCueLineRow}>
+              <View style={styles.formCueDot} />
+              <Text style={styles.formCueText}>{line}</Text>
+            </View>
+          ))}
+        </View>
+      </GHPressable>
+      {onAskCoach ? (
+        <GHPressable
+          accessibilityRole="button"
+          accessibilityLabel="Ask your coach"
+          onPress={onAskCoach}
+          style={styles.askCoachInline}
+        >
+          <Ionicons color={C.primaryBright} name="chatbubble-ellipses-outline" size={13} />
+          <Text style={styles.askCoachInlineText}>Ask coach</Text>
+        </GHPressable>
+      ) : null}
+    </View>
+  );
+}
+
+function AskCoachButton({ onPress }: { onPress: () => void }) {
+  return (
     <GHPressable
-      accessibilityLabel={`Form cue: ${cueText}`}
-      accessibilityRole={onPress ? "button" : "text"}
+      accessibilityRole="button"
+      accessibilityLabel="Ask your coach"
       onPress={onPress}
-      style={styles.formCueCard}
+      style={styles.askCoachStandalone}
     >
-      <View style={styles.formCueIconWrap}>
-        <Ionicons color={C.primaryBright} name="bulb-outline" size={14} />
-      </View>
-      <View style={styles.formCueCopy}>
-        <Text style={styles.formCueLabel}>Form cue</Text>
-        {lines.map((line, index) => (
-          <View key={`${index}-${line}`} style={styles.formCueLineRow}>
-            <View style={styles.formCueDot} />
-            <Text style={styles.formCueText}>{line}</Text>
-          </View>
-        ))}
-      </View>
+      <Ionicons color={C.primaryBright} name="chatbubble-ellipses-outline" size={14} />
+      <Text style={styles.askCoachInlineText}>Ask coach</Text>
     </GHPressable>
   );
 }
@@ -1190,29 +938,6 @@ const styles = StyleSheet.create({
   dot: {
     height: 6,
     borderRadius: 999,
-  },
-  setCountBtns: {
-    flexDirection: "row",
-    gap: 6,
-    flexShrink: 0,
-  },
-  setCountBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: C.borderSoft,
-    backgroundColor: C.surfaceMuted,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  setCountBtnDisabled: {
-    opacity: 0.35,
-  },
-  setCountBtnText: {
-    fontSize: 16,
-    fontFamily: F.bold,
-    color: C.textPrimary,
   },
   lastLiftRow: {
     flexDirection: "row",
@@ -1550,15 +1275,47 @@ const styles = StyleSheet.create({
     color: C.textMuted,
   },
   formCueCard: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 10,
+    gap: 8,
     paddingHorizontal: 12,
     paddingVertical: 10,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: "rgba(255, 130, 56, 0.28)",
     backgroundColor: "rgba(255, 111, 34, 0.08)",
+  },
+  formCueMain: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 10,
+  },
+  askCoachInline: {
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingTop: 8,
+    paddingHorizontal: 2,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: "rgba(255, 130, 56, 0.28)",
+    width: "100%",
+  },
+  askCoachStandalone: {
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "rgba(255, 130, 56, 0.28)",
+    backgroundColor: "rgba(255, 111, 34, 0.08)",
+  },
+  askCoachInlineText: {
+    fontFamily: F.bold,
+    fontSize: 12,
+    letterSpacing: 0.2,
+    color: C.primaryBright,
   },
   formCueIconWrap: {
     width: 24,
@@ -1600,46 +1357,37 @@ const styles = StyleSheet.create({
   },
   bottomRow: {
     flexDirection: "row",
-    gap: 8,
+    alignItems: "center",
+    gap: 10,
     marginTop: 0,
     paddingHorizontal: 20,
     paddingTop: 10,
     paddingBottom: 20,
     backgroundColor: CARD_BG,
   },
-  backBtn: {
-    paddingHorizontal: 16,
-    minWidth: 88,
-    height: 50,
+  backChevronBtn: {
+    width: 52,
+    height: 56,
     borderRadius: 14,
     borderWidth: 1,
     borderColor: C.borderSoft,
+    backgroundColor: C.surfaceMuted,
     alignItems: "center",
     justifyContent: "center",
-  },
-  backBtnDisabled: {
-    opacity: 0.35,
-  },
-  backBtnText: {
-    fontFamily: F.medium,
-    fontSize: 13,
-    color: C.textPrimary,
-  },
-  backBtnTextDisabled: {
-    color: C.textMuted,
+    flexShrink: 0,
   },
   logBtn: {
     flex: 1,
-    height: 50,
-    borderRadius: 14,
+    height: 56,
+    borderRadius: 16,
     backgroundColor: C.primary,
     alignItems: "center",
     justifyContent: "center",
     shadowColor: C.primary,
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.32,
-    shadowRadius: 11,
-    elevation: 4,
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.4,
+    shadowRadius: 14,
+    elevation: 6,
   },
   logBtnDisabled: {
     backgroundColor: C.surfaceMuted,
@@ -1648,8 +1396,8 @@ const styles = StyleSheet.create({
   },
   logBtnText: {
     fontFamily: F.bold,
-    fontSize: 15,
-    letterSpacing: 0.3,
+    fontSize: 17,
+    letterSpacing: 0.4,
     color: "#fff",
   },
   logBtnTextDisabled: {

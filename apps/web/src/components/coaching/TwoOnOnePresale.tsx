@@ -570,6 +570,9 @@ export function TwoOnOnePresale({
   const [paidSuccess, setPaidSuccess] = useState(false);
   const [accessCode, setAccessCode] = useState<string | null>(null);
   const [stickyVisible, setStickyVisible] = useState(false);
+  // VIP Community billing toggle: monthly (2:1 coaching) vs. the 3-month block
+  // (the bundle, which saves $125 vs. paying month to month).
+  const [vipCycle, setVipCycle] = useState<"monthly" | "quarterly">("quarterly");
 
   useEffect(() => {
     if (searchParams.get("paid") !== "1") return;
@@ -763,80 +766,144 @@ export function TwoOnOnePresale({
 
       {/* PRICING */}
       <section id="pricing" className="border-y border-white/[0.06] bg-[#0c0a0d] px-5 py-20 sm:px-8">
-        <div className="mx-auto max-w-[1100px]">
-          <Reveal className="mx-auto max-w-[560px] text-center">
-            <Eyebrow center>Membership</Eyebrow>
-            <h2 className="mt-3 text-[clamp(1.6rem,3.5vw,2.4rem)] font-bold tracking-[-0.02em]" style={{ fontFamily: DISPLAY_FONT }}>
-              Pick the plan that fits.
+        <div className="mx-auto max-w-[900px]">
+          <Reveal className="mx-auto max-w-[620px] text-center">
+            <Eyebrow center>Two ways in</Eyebrow>
+            <h2 className="mt-3 text-[clamp(1.7rem,4vw,2.6rem)] font-bold leading-[1.1] tracking-[-0.02em]" style={{ fontFamily: DISPLAY_FONT }}>
+              Two ways to be coached by
+              <br />
+              Jacob &amp; Nuno.
             </h2>
-            <p className="mt-3 text-[15px] leading-relaxed text-[#a1a1aa]">
-              Join The Community, or get Jacob and Nuno on your programming and nutrition. Cancel anytime.
-            </p>
           </Reveal>
-          <div className="mt-12 grid gap-4 lg:grid-cols-3 lg:items-stretch">
-            {TIERS.map((tier, i) => (
-              <Reveal key={tier.id} delay={i * 0.06} className="h-full">
-                <div
-                  className={`relative flex h-full flex-col rounded-[24px] border p-6 text-left sm:p-7 ${
-                    tier.featured
-                      ? "border-[#ff6a2c]/55 bg-[#140f0c]"
-                      : "border-white/[0.1] bg-[#100e11]"
-                  }`}
-                  style={
-                    tier.featured
-                      ? { boxShadow: "0 40px 80px -48px rgba(255,90,20,.55)" }
-                      : undefined
-                  }
-                >
-                  {tier.featured ? (
-                    <span className="absolute -top-3 left-6 inline-flex rounded-full bg-[#ff5a14] px-3 py-1 text-[10.5px] font-bold uppercase tracking-[0.14em] text-white">
-                      Most popular
-                    </span>
-                  ) : null}
-                  <div className="text-[13px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">
-                    {tier.name}
-                  </div>
-                  <p className="mt-2 text-[13px] leading-relaxed text-[#d4d4d8]">
-                    {tier.tagline}
-                  </p>
-                  <div className="mt-3 flex items-baseline gap-1">
-                    <span
-                      className="text-[clamp(2rem,5vw,2.6rem)] font-bold tracking-[-0.03em]"
-                      style={{ fontFamily: DISPLAY_FONT }}
-                    >
-                      {tier.price}
-                    </span>
-                    <span className="text-[15px] font-semibold text-[#a1a1aa]">{tier.cadence}</span>
-                  </div>
-                  <p className="mt-2 text-[13.5px] font-bold text-[#ff8a4c]">{tier.perDay}</p>
-                  <div className="mt-3 inline-flex w-fit rounded-full border border-[#ff6a2c]/40 bg-[#ff5a14]/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.14em] text-[#ff8a4c]">
-                    Charged today
-                  </div>
-                  <p className="mt-4 text-[13.5px] leading-relaxed text-[#a1a1aa]">{tier.description}</p>
-                  <ul className="mt-5 space-y-2.5">
-                    {tier.perks.map((perk) => (
-                      <li key={perk} className="flex gap-2.5 text-[13.5px] leading-snug text-[#d4d4d8]">
-                        <span className="mt-0.5 shrink-0 text-[#ff6a2c]">✓</span>
-                        {perk}
-                      </li>
-                    ))}
-                  </ul>
-                  {tier.addOn ? (
-                    <p className="mt-3 flex gap-2 text-[12.5px] leading-snug text-[#71717a]">
-                      <span className="shrink-0 text-[#71717a]">+</span>
-                      {tier.addOn}
-                    </p>
-                  ) : null}
-                  <div className="flex-1" aria-hidden />
-                  <CtaButton onClick={() => openModal(tier.id)} className="mt-6 w-full">
-                    {tier.cta}
-                  </CtaButton>
+          <div className="mt-12 grid gap-4 lg:grid-cols-2 lg:items-stretch">
+            {/* VIP COMMUNITY — full 2:1 coaching, monthly or 3-month block */}
+            <Reveal className="h-full">
+              <div
+                className="relative flex h-full flex-col rounded-[24px] border border-[#ff6a2c]/55 bg-[#140f0c] p-6 text-left sm:p-7"
+                style={{ boxShadow: "0 40px 80px -48px rgba(255,90,20,.55)" }}
+              >
+                <span className="absolute -top-3 left-6 inline-flex rounded-full bg-[#ff5a14] px-3 py-1 text-[10.5px] font-bold uppercase tracking-[0.14em] text-white">
+                  Coached to your goal
+                </span>
+                <div className="text-[13px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">
+                  VIP Community
                 </div>
-              </Reveal>
-            ))}
+
+                {/* Billing toggle */}
+                <div className="mt-4 inline-flex w-fit items-center gap-1 rounded-full border border-white/[0.1] bg-white/[0.03] p-1">
+                  <button
+                    type="button"
+                    onClick={() => setVipCycle("monthly")}
+                    className={`rounded-full px-3.5 py-1.5 text-[12.5px] font-semibold transition ${
+                      vipCycle === "monthly"
+                        ? "bg-white/[0.08] text-[#f5f5f4]"
+                        : "text-[#a1a1aa] hover:text-[#f5f5f4]"
+                    }`}
+                  >
+                    Monthly
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setVipCycle("quarterly")}
+                    className={`rounded-full px-3.5 py-1.5 text-[12.5px] font-semibold transition ${
+                      vipCycle === "quarterly"
+                        ? "bg-[#ff5a14] text-white"
+                        : "text-[#a1a1aa] hover:text-[#f5f5f4]"
+                    }`}
+                  >
+                    3 months · save $125
+                  </button>
+                </div>
+
+                <div className="mt-4 flex items-baseline gap-2">
+                  {vipCycle === "quarterly" ? (
+                    <span className="text-[18px] font-semibold text-[#71717a] line-through">$375</span>
+                  ) : null}
+                  <span
+                    className="text-[clamp(2rem,5vw,2.7rem)] font-bold tracking-[-0.03em]"
+                    style={{ fontFamily: DISPLAY_FONT }}
+                  >
+                    {vipCycle === "quarterly" ? "$250" : "$125"}
+                  </span>
+                  <span className="text-[14px] font-semibold text-[#a1a1aa]">
+                    {vipCycle === "quarterly" ? "every 3 months" : "/mo"}
+                  </span>
+                </div>
+                <p className="mt-2 text-[13.5px] font-bold text-[#ff8a4c]">
+                  {vipCycle === "quarterly" ? "About $3 a day." : "About $4 a day."}
+                </p>
+
+                <p className="mt-4 text-[13.5px] leading-relaxed text-[#a1a1aa]">
+                  {vipCycle === "quarterly"
+                    ? "The full arc, coached end to end. Three months for $250 (reg $375), about $3 a day. Your training and your nutrition authored by both coaches, then rebuilt around what your results actually do."
+                    : "The full arc, coached end to end. $125 a month, about $4 a day. Your training and your nutrition authored by both coaches, then rebuilt around what your results actually do."}
+                </p>
+                <ul className="mt-5 space-y-2.5">
+                  {[
+                    "Your training program built for you by Jacob and Nuno. Nothing off the shelf.",
+                    "Your nutrition built for you by Jacob and Nuno, down to your calories and macros",
+                    "Rewritten by both coaches as your results move",
+                    "Time set aside for you every week, plus group coaching calls",
+                    "Everything in The Community",
+                  ].map((perk) => (
+                    <li key={perk} className="flex gap-2.5 text-[13.5px] leading-snug text-[#d4d4d8]">
+                      <span className="mt-0.5 shrink-0 text-[#ff6a2c]">✓</span>
+                      {perk}
+                    </li>
+                  ))}
+                </ul>
+                <div className="flex-1" aria-hidden />
+                <CtaButton
+                  onClick={() => openModal(vipCycle === "quarterly" ? "bundle" : "coaching")}
+                  className="mt-6 w-full"
+                >
+                  {vipCycle === "quarterly" ? "Join now · $250 / 3 mo" : "Join now · $125/mo"}
+                </CtaButton>
+              </div>
+            </Reveal>
+
+            {/* THE COMMUNITY — self-guided, coach-built program */}
+            <Reveal delay={0.06} className="h-full">
+              <div className="relative flex h-full flex-col rounded-[24px] border border-white/[0.1] bg-[#100e11] p-6 text-left sm:p-7">
+                <div className="text-[13px] font-bold uppercase tracking-[0.12em] text-[#f5f5f4]">
+                  The Community
+                </div>
+                <div className="mt-4 flex items-baseline gap-1">
+                  <span
+                    className="text-[clamp(2rem,5vw,2.7rem)] font-bold tracking-[-0.03em]"
+                    style={{ fontFamily: DISPLAY_FONT }}
+                  >
+                    $30
+                  </span>
+                  <span className="text-[15px] font-semibold text-[#a1a1aa]">/mo</span>
+                </div>
+                <p className="mt-2 text-[13.5px] font-bold text-[#ff8a4c]">About $0.99 a day.</p>
+                <p className="mt-4 text-[13.5px] leading-relaxed text-[#a1a1aa]">
+                  Start today for under a dollar a day. A plan that moves with your week, your targets set for you, and both coaches posting in the members room.
+                </p>
+                <ul className="mt-5 space-y-2.5">
+                  {[
+                    "A plan that adapts to your week, your daily check-ins, and your progress",
+                    "Or start from Jacob's or Nuno's own proven program",
+                    "Calorie and macro targets set for you",
+                    "Set by set training tracking: weight, reps, your last numbers",
+                    "Food and cardio logged in the same place",
+                  ].map((perk) => (
+                    <li key={perk} className="flex gap-2.5 text-[13.5px] leading-snug text-[#d4d4d8]">
+                      <span className="mt-0.5 shrink-0 text-[#ff6a2c]">✓</span>
+                      {perk}
+                    </li>
+                  ))}
+                </ul>
+                <div className="flex-1" aria-hidden />
+                <CtaButton onClick={() => openModal("starter")} className="mt-6 w-full">
+                  Start · $30/mo
+                </CtaButton>
+              </div>
+            </Reveal>
           </div>
           <p className="mx-auto mt-8 max-w-[560px] text-center text-[13px] leading-relaxed text-[#71717a]">
-            3-session promise: do 3 sessions in your first 14 days on 2:1 Coaching. Don&apos;t feel the difference? Your coaches rebuild your plan.
+            3-session promise: do 3 sessions in your first 14 days on VIP Community. Don&apos;t feel the difference? Your coaches rebuild your plan.
           </p>
         </div>
       </section>

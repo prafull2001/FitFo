@@ -111,6 +111,7 @@ import {
   resolveSuggestedNextSetForWorkoutSet,
   type SuggestedNextSet,
 } from "../lib/suggestedNextSet";
+import { isBarbellExercise } from "../lib/warmUpCalculator";
 import { WorkoutGroupPanel } from "../components/workout/WorkoutGroupPanel";
 import { useWorkoutGroup } from "../hooks/useWorkoutGroup";
 import WorkoutExerciseStrip from "../components/workout/WorkoutExerciseStrip";
@@ -1164,70 +1165,6 @@ export function ActiveWorkoutScreen({
     startRestAfterLoggedSet(nextExercises, cursor);
   }, [cursor, startRestAfterLoggedSet]);
 
-  const addSet = useCallback(() => {
-    if (!cursor) return;
-    setExercises((prev) => {
-      const next = deepCloneExercises(prev);
-      const ex = next[cursor.exerciseIndex];
-      const last = ex.sets[ex.sets.length - 1];
-      const unilateral = ex.isUnilateral || ex.sets.some((s) => s.side);
-      const base = {
-        targetReps: last.targetReps,
-        targetDurationSec: last.targetDurationSec,
-        loggedWeight: "",
-        loggedReps: "",
-        rir: "",
-        completed: false,
-        weightUnit: sessionWeightUnit,
-      };
-      if (unilateral) {
-        // Add a full left + right pair so the per-side structure stays intact.
-        const roundNumber = Math.ceil(ex.sets.length / 2) + 1;
-        const stamp = Date.now();
-        ex.sets.push(
-          {
-            ...base,
-            id: `s-${ex.id}-extra-${stamp}-left`,
-            label: `Set ${roundNumber} · Left`,
-            side: "left",
-          },
-          {
-            ...base,
-            id: `s-${ex.id}-extra-${stamp}-right`,
-            label: `Set ${roundNumber} · Right`,
-            side: "right",
-          },
-        );
-      } else {
-        ex.sets.push({
-          ...base,
-          id: `s-${ex.id}-extra-${Date.now()}`,
-          label: `Set ${ex.sets.length + 1}`,
-        });
-      }
-      return next;
-    });
-  }, [cursor, sessionWeightUnit]);
-
-  const removeLastSet = useCallback(() => {
-    if (!cursor) return;
-    setExercises((prev) => {
-      const next = deepCloneExercises(prev);
-      const ex = next[cursor.exerciseIndex];
-      const unilateral = ex.isUnilateral || ex.sets.some((s) => s.side);
-      if (unilateral) {
-        // Remove a whole left + right pair, keeping at least one pair.
-        if (ex.sets.length > 2) {
-          ex.sets.pop();
-          ex.sets.pop();
-        }
-      } else if (ex.sets.length > 1) {
-        ex.sets.pop();
-      }
-      return next;
-    });
-  }, [cursor]);
-
   const handleWorkoutBack = useCallback((): boolean => {
     setRestState(null);
     setShowFinish(false);
@@ -1702,9 +1639,6 @@ export function ActiveWorkoutScreen({
         onTogglePause={togglePause}
         sourceUrl={session.sourceUrl}
         onOpenSource={handleOpenSource}
-        onCoach={() => setCoachOpen(true)}
-        onOverview={() => setShowOverview(true)}
-        onTrainWithFriends={onInviteFriends}
         onFinish={() => setShowFinish(true)}
       />
 
@@ -1806,21 +1740,6 @@ export function ActiveWorkoutScreen({
                           }
                         : () => {}
                     }
-                    onRirChange={
-                      isTop
-                        ? (v) => updateCurrentSet({ rir: v })
-                        : () => {}
-                    }
-                    onNotesChange={
-                      isTop
-                        ? (v) =>
-                            updateCurrentSet({
-                              notes: v.length > 0 ? v : null,
-                            })
-                        : () => {}
-                    }
-                    onAddSet={isTop ? addSet : () => {}}
-                    onRemoveSet={isTop ? removeLastSet : () => {}}
                     onEditExercise={
                       isTop
                         ? () => setExerciseMenuExerciseId(item.exercise.id)
@@ -1835,13 +1754,11 @@ export function ActiveWorkoutScreen({
                             })
                         : () => {}
                     }
-                    onToggleWeightUnit={
-                      isTop && item.set.targetDurationSec == null
-                        ? handleToggleCurrentSetWeightUnit
-                        : undefined
-                    }
+                    onAskCoach={isTop ? () => setCoachOpen(true) : undefined}
                     onOpenPlateCalculator={
-                      isTop && item.set.targetDurationSec == null
+                      isTop &&
+                      item.set.targetDurationSec == null &&
+                      isBarbellExercise(item.exercise.name)
                         ? handleOpenPlateCalculator
                         : undefined
                     }
@@ -1935,6 +1852,22 @@ export function ActiveWorkoutScreen({
           setExerciseMenuExerciseId(null);
           setEditingExerciseId(exerciseId);
         }}
+        onInfo={
+          exerciseMenuExercise
+            ? () =>
+                setFormGuideTarget({
+                  name: exerciseMenuExercise.name,
+                  notes: exerciseMenuExercise.notes,
+                })
+            : undefined
+        }
+        weightUnit={sessionWeightUnit}
+        onToggleWeightUnit={
+          exerciseMenuExercise &&
+          !exerciseMenuExercise.sets.some((s) => s.targetDurationSec != null)
+            ? handleToggleCurrentSetWeightUnit
+            : undefined
+        }
         onSnapWeight={
           canSnapWeightFromMenu
             ? () => setWeightScanVisible(true)
@@ -1950,6 +1883,7 @@ export function ActiveWorkoutScreen({
             ? () => handleDislikeExercise(exerciseMenuExerciseId)
             : undefined
         }
+        onEditWorkout={() => setShowOverview(true)}
         onRemove={() => {
           const exerciseId = exerciseMenuExerciseId;
           if (!exerciseId) return;

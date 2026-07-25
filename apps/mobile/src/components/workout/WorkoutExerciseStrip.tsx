@@ -1,11 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import {
   View,
   Pressable,
   StyleSheet,
 } from "react-native";
 import { Text } from "../LocalizedText";
-import { Ionicons } from "@expo/vector-icons";
 import DraggableFlatList, {
   type RenderItemParams,
 } from "react-native-draggable-flatlist";
@@ -14,11 +13,9 @@ import type { ActiveExercisePreview } from "../../types";
 import { darkColors } from "../../theme";
 import { F } from "../../lib/fonts";
 import { getSupersetId } from "../../lib/supersetUtils";
-import { RemoveExerciseConfirmModal } from "./RemoveExerciseConfirmModal";
 
 const C = darkColors;
 const TEXT_DIM = "#5b524b";
-const TRASH_RED = "#EF4444";
 const DOUBLE_TAP_MS = 280;
 
 interface WorkoutExerciseStripProps {
@@ -29,6 +26,11 @@ interface WorkoutExerciseStripProps {
   onSelectExercise?: (exerciseIndex: number) => void;
   /** Double-tap a chip to swap this movement for another. */
   onChangeExercise?: (exerciseIndex: number) => void;
+  /**
+   * Deprecated: exercise removal now lives in the per-exercise overflow (•••)
+   * menu on the set card rather than a trash icon on each tab. Kept optional so
+   * existing call sites remain valid.
+   */
   onRemoveExercise?: (exerciseIndex: number) => void;
   /** Opens the exercise picker (or upgrade prompt when at the free tier cap). */
   onAddExercise?: () => void;
@@ -41,13 +43,11 @@ export default function WorkoutExerciseStrip({
   onReorder,
   onSelectExercise,
   onChangeExercise,
-  onRemoveExercise,
   onAddExercise,
 }: WorkoutExerciseStripProps) {
   const listRef = useRef<FlatList<ActiveExercisePreview> | null>(null);
   const chipWidths = useRef<number[]>([]);
   const lastTapRef = useRef<{ index: number; time: number } | null>(null);
-  const [removeConfirmIndex, setRemoveConfirmIndex] = useState<number | null>(null);
 
   const scrollToCurrent = () => {
     const offsets = chipWidths.current;
@@ -91,26 +91,6 @@ export default function WorkoutExerciseStrip({
     },
     [onChangeExercise, onSelectExercise],
   );
-
-  const handleRemovePress = useCallback(
-    (idx: number) => {
-      if (!onRemoveExercise) {
-        return;
-      }
-      setRemoveConfirmIndex(idx);
-    },
-    [onRemoveExercise],
-  );
-
-  const handleConfirmRemove = useCallback(() => {
-    if (removeConfirmIndex == null || !onRemoveExercise) {
-      setRemoveConfirmIndex(null);
-      return;
-    }
-    const idx = removeConfirmIndex;
-    setRemoveConfirmIndex(null);
-    onRemoveExercise(idx);
-  }, [onRemoveExercise, removeConfirmIndex]);
 
   const renderItem = useCallback(
     ({
@@ -177,21 +157,6 @@ export default function WorkoutExerciseStrip({
               })}
             </View>
           </Pressable>
-          {onRemoveExercise ? (
-            <Pressable
-              accessibilityLabel={`Remove ${ex.name}`}
-              accessibilityHint="Opens a confirmation before removing"
-              accessibilityRole="button"
-              hitSlop={8}
-              onPress={() => handleRemovePress(idx)}
-              style={({ pressed }) => [
-                styles.chipRemoveBtn,
-                pressed ? styles.chipRemoveBtnPressed : null,
-              ]}
-            >
-              <Ionicons color={TRASH_RED} name="trash-outline" size={11} />
-            </Pressable>
-          ) : null}
         </View>
       );
     },
@@ -200,9 +165,7 @@ export default function WorkoutExerciseStrip({
       currentSetIndex,
       exercises,
       handleChipPress,
-      handleRemovePress,
       onChangeExercise,
-      onRemoveExercise,
       onSelectExercise,
     ],
   );
@@ -228,11 +191,6 @@ export default function WorkoutExerciseStrip({
     );
   }, [onAddExercise]);
 
-  const removeExerciseName =
-    removeConfirmIndex != null
-      ? exercises[removeConfirmIndex]?.name?.trim() || null
-      : null;
-
   return (
     <View style={styles.stripRow}>
       <View style={styles.stripListWrap}>
@@ -254,12 +212,6 @@ export default function WorkoutExerciseStrip({
         />
       </View>
       {onAddExercise ? renderFooter() : null}
-      <RemoveExerciseConfirmModal
-        exerciseName={removeExerciseName}
-        onCancel={() => setRemoveConfirmIndex(null)}
-        onConfirm={handleConfirmRemove}
-        visible={removeConfirmIndex != null}
-      />
     </View>
   );
 }
@@ -317,22 +269,6 @@ const styles = StyleSheet.create({
     backgroundColor: C.surfaceStrong,
     opacity: 0.92,
     transform: [{ scale: 1.03 }],
-  },
-  chipRemoveBtn: {
-    position: "absolute",
-    top: 0,
-    right: 0,
-    width: 20,
-    height: 20,
-    borderRadius: 999,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: C.surfaceStrong,
-    borderWidth: 1,
-    borderColor: "rgba(239, 68, 68, 0.45)",
-  },
-  chipRemoveBtnPressed: {
-    opacity: 0.75,
   },
   chipTopRow: {
     flexDirection: "row",
