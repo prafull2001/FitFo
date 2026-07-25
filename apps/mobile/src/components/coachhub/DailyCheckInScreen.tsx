@@ -15,8 +15,17 @@ import { getTheme, type ThemeMode } from "../../theme";
 import {
   getDailyCheckinToday,
   submitCoachingCheckin,
+  uploadDailyCheckinPhoto,
   type DailyPulseQuestion,
+  type WeeklyCheckInPhoto,
 } from "../../lib/api";
+import {
+  ProgressPhotoSlots,
+  PROGRESS_PHOTO_ANGLES,
+  angledPhotosList,
+  type AngledPickedPhoto,
+  type ProgressPhotoAngle,
+} from "../coaching/ProgressPhotoSlots";
 import { HubScreenHeader } from "./HubScreenHeader";
 
 interface DailyCheckInScreenProps {
@@ -70,6 +79,40 @@ export function DailyCheckInScreen({
   const [strength, setStrength] = useState<string | null>(null);
   const [cardioMinutes, setCardioMinutes] = useState("");
   const [didCardio, setDidCardio] = useState<boolean | null>(null);
+  const [photos, setPhotos] = useState<
+    Partial<Record<ProgressPhotoAngle, AngledPickedPhoto | null>>
+  >({});
+
+  const applyCheckinPhotos = useCallback((row: Record<string, unknown> | null) => {
+    if (!row) {
+      setPhotos({});
+      return;
+    }
+    const next: Partial<Record<ProgressPhotoAngle, AngledPickedPhoto | null>> = {};
+    const rawUrls = row.photo_urls;
+    if (Array.isArray(rawUrls)) {
+      for (const item of rawUrls) {
+        if (typeof item === "string" && item) {
+          const angle = PROGRESS_PHOTO_ANGLES.find((a) => !next[a]) ?? "front";
+          next[angle] = { angle, uri: item, remote: true };
+          continue;
+        }
+        if (item && typeof item === "object") {
+          const url = String((item as { url?: string }).url || "").trim();
+          const angleRaw = String((item as { angle?: string }).angle || "").toLowerCase();
+          const angle = (
+            PROGRESS_PHOTO_ANGLES.includes(angleRaw as ProgressPhotoAngle)
+              ? angleRaw
+              : PROGRESS_PHOTO_ANGLES.find((a) => !next[a]) ?? "front"
+          ) as ProgressPhotoAngle;
+          if (url) next[angle] = { angle, uri: url, remote: true };
+        }
+      }
+    } else if (typeof row.photo_url === "string" && row.photo_url) {
+      next.front = { angle: "front", uri: row.photo_url, remote: true };
+    }
+    setPhotos(next);
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -86,6 +129,7 @@ export function DailyCheckInScreen({
         if (typeof row.workout_completed === "string") {
           setStrength(row.workout_completed);
         }
+        applyCheckinPhotos(row as Record<string, unknown>);
         setPhase("summary");
       } else {
         setHasCheckin(false);
@@ -105,7 +149,7 @@ export function DailyCheckInScreen({
     } finally {
       setLoading(false);
     }
-  }, [accessToken]);
+  }, [accessToken, applyCheckinPhotos]);
 
   useEffect(() => {
     void load();
@@ -145,12 +189,28 @@ export function DailyCheckInScreen({
       ) {
         throw new Error("Enter valid cardio minutes.");
       }
+      const angled = angledPhotosList(photos);
+      const photoUrls: WeeklyCheckInPhoto[] = [];
+      for (const photo of angled) {
+        if (photo.remote) {
+          photoUrls.push({ url: photo.uri, angle: photo.angle });
+          continue;
+        }
+        const uploaded = await uploadDailyCheckinPhoto(accessToken, {
+          uri: photo.uri,
+          mimeType: photo.mimeType,
+          angle: photo.angle,
+        });
+        photoUrls.push(uploaded);
+      }
       await submitCoachingCheckin(accessToken, {
         weight: weightN,
         daily_steps: stepsN,
         workout_completed: strength ?? undefined,
         cardio_minutes: cardioN,
         cardio_modality: didCardio === true ? "other" : undefined,
+        photo_urls: photoUrls.length ? photoUrls : undefined,
+        photo_url: photoUrls[0]?.url,
       });
       onSubmitted?.();
       setHasCheckin(true);
@@ -392,6 +452,17 @@ export function DailyCheckInScreen({
                 style={s.input}
               />
             ) : null}
+          </View>
+
+          <View style={s.fieldGroup}>
+            <Text style={s.fieldLabel}>Progress photos (optional)</Text>
+            <ProgressPhotoSlots
+              photos={photos}
+              onChange={setPhotos}
+              themeMode={themeMode}
+              disabled={saving}
+              hint="Front, side, and back — your coach can review these on your profile."
+            />
           </View>
 
           {error ? <Text style={s.error}>{error}</Text> : null}

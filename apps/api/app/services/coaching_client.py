@@ -2052,6 +2052,8 @@ _DAILY_CHECKIN_KEYS = (
     "bored",
     "notes",
     "daily_steps",
+    "photo_url",
+    "photo_urls",
 )
 
 
@@ -2144,7 +2146,7 @@ def _is_missing_checkin_column_error(exc: BaseException) -> bool:
 def _strip_optional_checkin_columns(payload: Dict[str, Any]) -> Dict[str, Any]:
     """Drop columns that may be missing on older DBs so upsert can still succeed."""
     cleaned = dict(payload)
-    for key in ("pulse", "daily_steps", "water_oz", "soreness", "hunger", "workout_hardness", "bored"):
+    for key in ("pulse", "daily_steps", "water_oz", "soreness", "hunger", "workout_hardness", "bored", "photo_urls"):
         cleaned.pop(key, None)
     return cleaned
 
@@ -2215,6 +2217,17 @@ def upsert_daily_checkin(client_id: str, body: Dict[str, Any]) -> Dict[str, Any]
                 payload[key] = float(value)
             except (TypeError, ValueError) as exc:
                 raise ValueError("invalid_weight") from exc
+        elif key == "photo_urls":
+            from app.services import coaching_checkins
+
+            normalized = coaching_checkins.normalize_photo_urls(value)
+            payload[key] = normalized
+            if normalized and not payload.get("photo_url"):
+                payload["photo_url"] = normalized[0].get("url")
+        elif key == "photo_url":
+            cleaned = str(value or "").strip()
+            if cleaned:
+                payload[key] = cleaned
         else:
             payload[key] = value
     supa = get_coaching_supabase()
@@ -2277,7 +2290,8 @@ def submit_checkin(profile_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
 
 _CHECKIN_SELECT_FULL = (
     "id, date, pulse, soreness, hunger, nutrition_on_plan, workout_hardness, bored, "
-    "workout_completed, mood, sleep_hours, notes, weight, daily_steps, submitted_at"
+    "workout_completed, mood, sleep_hours, notes, weight, daily_steps, photo_url, photo_urls, "
+    "submitted_at"
 )
 _CHECKIN_SELECT_BASIC = (
     "id, date, workout_completed, nutrition_on_plan, mood, sleep_hours, notes, "

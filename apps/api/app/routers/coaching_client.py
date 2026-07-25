@@ -172,6 +172,8 @@ class CheckinRequest(BaseModel):
     workout_hardness: Optional[int] = Field(default=None, ge=1, le=5)
     bored: Optional[str] = None
     notes: Optional[str] = Field(default=None, max_length=2000)
+    photo_url: Optional[str] = Field(default=None, max_length=2048)
+    photo_urls: Optional[List[Dict[str, Any]]] = None
 
 
 class IntakeSubmissionRequest(BaseModel):
@@ -1251,6 +1253,30 @@ def checkin(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not save check-in: {exc}") from exc
+
+
+@router.post("/checkin/photo")
+async def upload_daily_checkin_photo(
+    file: UploadFile = File(...),
+    angle: Optional[str] = Form(default=None),
+    profile_id: str = Depends(require_profile_id),
+) -> Dict[str, str]:
+    """Upload one optional progress photo for the daily check-in."""
+    from app.services import supabase_db
+
+    client = coaching_client.get_client_by_profile(profile_id)
+    if not client:
+        raise HTTPException(status_code=403, detail="not_linked")
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="empty_media")
+    slug = f"daily-{(angle or 'photo').strip().lower()}-{uuid.uuid4().hex[:8]}"
+    try:
+        url = supabase_db.upload_checkin_photo_bytes(profile_id, slug, raw)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    cleaned_angle = (angle or "").strip().lower() or None
+    return {"photo_url": url, "url": url, "angle": cleaned_angle or ""}
 
 
 # ── Weekly check-ins (Coach Hub) ─────────────────────────────────────────

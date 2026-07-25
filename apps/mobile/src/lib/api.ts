@@ -2344,6 +2344,50 @@ export async function getDailyCheckinToday(
   });
 }
 
+export async function uploadDailyCheckinPhoto(
+  accessToken: string,
+  photo: {
+    uri: string;
+    mimeType?: string | null;
+    name?: string | null;
+    angle?: "front" | "side" | "back" | string;
+  },
+): Promise<WeeklyCheckInPhoto> {
+  const form = new FormData();
+  if (photo.angle) form.append("angle", photo.angle);
+  const name = (photo.name?.trim() || `daily-${photo.angle || "photo"}.jpg`).replace(
+    /[^A-Za-z0-9._-]+/g,
+    "_",
+  );
+  form.append(
+    "file",
+    {
+      uri: photo.uri,
+      name,
+      type: photo.mimeType?.trim() || "image/jpeg",
+    } as unknown as Blob,
+  );
+  const response = await fetch(`${getApiBaseUrl()}/coaching/client/checkin/photo`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${accessToken}` },
+    body: form,
+  });
+  if (!response.ok) {
+    throw await errorFromResponse(response);
+  }
+  const parsed = (await response.json()) as { url?: string; photo_url?: string; angle?: string };
+  const url = parsed.url || parsed.photo_url;
+  if (!url) {
+    throw new ApiError(response.status, "Photo upload did not return a URL.");
+  }
+  const angleRaw = (parsed.angle || photo.angle || "").trim().toLowerCase();
+  const angle =
+    angleRaw === "front" || angleRaw === "side" || angleRaw === "back"
+      ? (angleRaw as "front" | "side" | "back")
+      : undefined;
+  return { url, angle };
+}
+
 export async function submitCoachingCheckin(
   accessToken: string,
   body: {
@@ -2362,6 +2406,8 @@ export async function submitCoachingCheckin(
     hunger?: number;
     workout_hardness?: number;
     bored?: string;
+    photo_url?: string | null;
+    photo_urls?: WeeklyCheckInPhoto[] | null;
     notes?: string;
   },
 ): Promise<unknown> {

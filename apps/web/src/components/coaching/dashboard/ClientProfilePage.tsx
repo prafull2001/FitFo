@@ -951,8 +951,8 @@ function CheckinsTab({ data, onUpdated }: { data: ClientDeepDive; onUpdated: () 
 
       <Card title="Check-in frequency">
         <p className="mb-3 text-sm text-text-secondary">
-          Full questionnaire + progress photos open on Mondays when set to Weekly. Daily
-          check-in (weight, steps, cardio, strength) is available every day.
+          Full questionnaire + progress photos (front, side, back) open on Mondays when set to
+          Weekly. Daily check-in logs vitals every day and can include optional photos too.
         </p>
         <div className="flex flex-wrap gap-2">
           {[
@@ -984,7 +984,7 @@ function CheckinsTab({ data, onUpdated }: { data: ClientDeepDive; onUpdated: () 
 
       <Card title={`Daily check-in (${data.checkins?.length ?? 0})`}>
         <p className="mb-3 text-sm text-text-secondary">
-          Weight, steps, cardio, and strength training — plus optional pulse scores.
+          Weight, steps, cardio, strength, optional pulse scores, and progress photos.
         </p>
         {(data.checkins?.length ?? 0) > 0 ? (
           <div className="space-y-2">
@@ -1015,6 +1015,7 @@ function CheckinsTab({ data, onUpdated }: { data: ClientDeepDive; onUpdated: () 
                   ? `Strength: ${prettify(gstr(d, "workout_completed")!)}`
                   : null,
               ].filter(Boolean);
+              const dailyPhotos = checkinPhotoEntries(d);
               return (
                 <div
                   key={i}
@@ -1025,6 +1026,28 @@ function CheckinsTab({ data, onUpdated }: { data: ClientDeepDive; onUpdated: () 
                   </div>
                   {objectiveBits.length ? (
                     <div className="mt-1 text-xs text-text-secondary">{objectiveBits.join(" · ")}</div>
+                  ) : null}
+                  {dailyPhotos.length ? (
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {dailyPhotos.map((photo) => (
+                        <a
+                          key={`${photo.url}-${photo.label}`}
+                          href={photo.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="group block"
+                          title={`Open ${photo.label} photo`}
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={photo.url}
+                            alt={`${photo.label} progress`}
+                            className="h-16 w-16 rounded-lg object-cover ring-1 ring-border-soft transition group-hover:ring-primary/50"
+                          />
+                          <span className="mt-0.5 block text-[10px] text-text-muted">{photo.label}</span>
+                        </a>
+                      ))}
+                    </div>
                   ) : null}
                   {sections.length ? (
                     <div className="mt-2 space-y-2">
