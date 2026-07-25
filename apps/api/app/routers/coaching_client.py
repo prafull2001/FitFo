@@ -1244,6 +1244,24 @@ def checkin_today(
         ) from exc
 
 
+@router.get("/checkin/history")
+def checkin_history(
+    limit: int = Query(default=60, ge=1, le=365),
+    profile_id: str = Depends(require_profile_id),
+) -> List[Dict[str, Any]]:
+    """Past daily check-ins for the member (newest first) for their review screen."""
+    try:
+        return coaching_client.list_daily_checkins(profile_id, limit=limit)
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="not_linked")
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=400, detail=f"Could not load check-in history: {exc}"
+        ) from exc
+
+
 @router.post("/checkin")
 def checkin(
     body: CheckinRequest,

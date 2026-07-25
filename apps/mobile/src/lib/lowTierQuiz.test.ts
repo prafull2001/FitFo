@@ -15,6 +15,8 @@ const BASE_ANSWERS: QuizAnswers = {
   age: 28,
   heightIn: 70,
   weightLb: 178,
+  mealFrequency: "3",
+  nutrientTiming: "around_training",
 };
 
 describe("quizAnswersToSubmission", () => {

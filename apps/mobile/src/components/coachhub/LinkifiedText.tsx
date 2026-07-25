@@ -46,11 +46,13 @@ export function extractStandaloneUrl(content: string): string | null {
   return match ? trimmed : null;
 }
 
+/** True for video-call / meeting links (Meet, Zoom, Teams) — a higher-tier perk. */
+export function isMeetingUrl(url: string): boolean {
+  return /meet\.google\.com|zoom\.us|teams\.microsoft\.com/i.test(url);
+}
+
 function meetingButtonLabel(url: string): string {
-  if (/meet\.google\.com|zoom\.us|teams\.microsoft\.com/i.test(url)) {
-    return "Join meeting";
-  }
-  return "Open link";
+  return isMeetingUrl(url) ? "Join meeting" : "Open link";
 }
 
 interface LinkifiedTextProps {
@@ -58,10 +60,21 @@ interface LinkifiedTextProps {
   style?: StyleProp<TextStyle>;
   linkStyle?: StyleProp<TextStyle>;
   onCopied?: () => void;
+  /**
+   * Low-tier surfaces: live calls are a higher-tier perk, so meeting links are
+   * rendered as inert plain text (no tap-to-join) instead of an active link.
+   */
+  hideMeetingLinks?: boolean;
 }
 
 /** Renders plain text with http(s) URLs that open on press and copy on long-press. */
-export function LinkifiedText({ children, style, linkStyle, onCopied }: LinkifiedTextProps) {
+export function LinkifiedText({
+  children,
+  style,
+  linkStyle,
+  onCopied,
+  hideMeetingLinks = false,
+}: LinkifiedTextProps) {
   const segments = splitLinkSegments(children);
   const hasUrl = segments.some((segment) => segment.type === "url");
 
@@ -78,6 +91,10 @@ export function LinkifiedText({ children, style, linkStyle, onCopied }: Linkifie
       {segments.map((segment, index) => {
         if (segment.type === "text") {
           return <Text key={`t-${index}`}>{segment.value}</Text>;
+        }
+        // Strip the join affordance from meeting links on low-tier surfaces.
+        if (hideMeetingLinks && isMeetingUrl(segment.value)) {
+          return <Text key={`u-${index}`}>{segment.value}</Text>;
         }
         return (
           <Text

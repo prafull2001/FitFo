@@ -25,6 +25,9 @@ export function PublicLiveSessionCard({
   const s = createStyles(themeMode, featured);
   const title = session.title?.trim() || "FitFo Live";
   const description = session.description?.trim();
+  const coachName =
+    session.coach_name?.trim() ||
+    (session.coach_handle?.trim() ? `@${session.coach_handle.trim()}` : null);
 
   return (
     <Pressable
@@ -59,6 +62,11 @@ export function PublicLiveSessionCard({
       <Text numberOfLines={2} style={s.title}>
         {title}
       </Text>
+      {coachName ? (
+        <Text numberOfLines={1} style={s.coach}>
+          with {coachName}
+        </Text>
+      ) : null}
       {description ? (
         <Text numberOfLines={featured ? 3 : 2} style={s.body}>
           {description}
@@ -144,6 +152,13 @@ function createStyles(mode: ThemeMode, featured: boolean) {
       lineHeight: featured ? 26 : 22,
       letterSpacing: -0.5,
       color: c.textPrimary,
+    },
+    coach: {
+      fontFamily: F.bold,
+      fontSize: 13,
+      letterSpacing: -0.1,
+      color: c.primary,
+      marginTop: -4,
     },
     body: {
       fontFamily: F.medium,

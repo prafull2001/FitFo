@@ -35,10 +35,6 @@ import {
   type AngledPickedPhoto,
   type ProgressPhotoAngle,
 } from "../coaching/ProgressPhotoSlots";
-import {
-  CheckInVideoSlot,
-  type CheckinVideoValue,
-} from "../coaching/CheckInVideoSlot";
 import { HubScreenHeader } from "./HubScreenHeader";
 import { CheckInHubScreen } from "./CheckInHubScreen";
 
@@ -269,7 +265,6 @@ export function WeeklyCheckInScreen({
   const [photos, setPhotos] = useState<
     Partial<Record<ProgressPhotoAngle, AngledPickedPhoto | null>>
   >({});
-  const [video, setVideo] = useState<CheckinVideoValue | null>(null);
   const [painFlags, setPainFlags] = useState<string[]>([]);
   const [painOtherText, setPainOtherText] = useState("");
   const [energyLevel, setEnergyLevel] = useState<number | null>(null);
@@ -331,7 +326,6 @@ export function WeeklyCheckInScreen({
     );
     setNotes("");
     setPhotos({});
-    setVideo(null);
     setPainFlags([]);
     setPainOtherText("");
     setEnergyLevel(null);
@@ -513,19 +507,10 @@ export function WeeklyCheckInScreen({
     try {
       const parsedWeight = weight.trim() ? Number(weight.trim()) : null;
       const angled = angledPhotosList(photos);
-      const buildRetainedPhotos = (): WeeklyCheckInPhoto[] => {
-        const retained: WeeklyCheckInPhoto[] = angled
+      const buildRetainedPhotos = (): WeeklyCheckInPhoto[] =>
+        angled
           .filter((photo) => photo.remote)
           .map((photo) => ({ url: photo.uri, angle: photo.angle, kind: "photo" as const }));
-        if (video?.remote) {
-          retained.push({
-            url: video.uri,
-            kind: "video",
-            duration_sec: video.durationSec,
-          });
-        }
-        return retained;
-      };
       if (formKind === "edit" && editingId) {
         const newPhotos = angled.filter((photo) => !photo.remote);
         const retained = buildRetainedPhotos();
@@ -542,14 +527,6 @@ export function WeeklyCheckInScreen({
                 angle: photo.angle,
               }))
             : undefined,
-          video:
-            video && !video.remote
-              ? {
-                  uri: video.uri,
-                  mimeType: video.mimeType,
-                  durationSec: video.durationSec,
-                }
-              : undefined,
         });
       } else {
         await submitWeeklyCheckIn(accessToken, {
@@ -562,13 +539,6 @@ export function WeeklyCheckInScreen({
             mimeType: photo.mimeType,
             angle: photo.angle,
           })),
-          video: video
-            ? {
-                uri: video.uri,
-                mimeType: video.mimeType,
-                durationSec: video.durationSec,
-              }
-            : null,
         });
       }
       onSubmitted();
@@ -607,12 +577,6 @@ export function WeeklyCheckInScreen({
             <ProgressPhotoSlots
               photos={photos}
               onChange={setPhotos}
-              themeMode={themeMode}
-              disabled={submitting}
-            />
-            <CheckInVideoSlot
-              value={video}
-              onChange={setVideo}
               themeMode={themeMode}
               disabled={submitting}
             />

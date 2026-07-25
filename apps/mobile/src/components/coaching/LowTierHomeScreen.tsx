@@ -20,6 +20,16 @@ export interface LowTierChecklistItem {
   onPress: () => void;
 }
 
+/** "Plan Your Week" availability planner (drives the training schedule). */
+export interface LowTierPlanWeek {
+  days: { key: string; label: string; available: boolean }[];
+  onToggleDay: (key: string) => void;
+  onSave: () => void;
+  saving: boolean;
+  dirty: boolean;
+  error?: string | null;
+}
+
 interface LowTierHomeScreenProps {
   greetingName?: string | null;
   subtitle?: string | null;
@@ -34,6 +44,8 @@ interface LowTierHomeScreenProps {
   communityName?: string | null;
   coachIsLive?: boolean;
   items: LowTierChecklistItem[];
+  /** "Plan Your Week" busy/available planner; omit to hide the card. */
+  planWeek?: LowTierPlanWeek | null;
   themeMode?: ThemeMode;
   onOpenProfile?: () => void;
 }
@@ -68,6 +80,7 @@ export function LowTierHomeScreen({
   communityName,
   coachIsLive = false,
   items,
+  planWeek,
   themeMode = "dark",
   onOpenProfile,
 }: LowTierHomeScreenProps) {
@@ -191,6 +204,66 @@ export function LowTierHomeScreen({
           <Text style={styles.allDone}>Day complete — go post it in the community.</Text>
         ) : null}
       </View>
+
+      {planWeek ? (
+        <View style={styles.card}>
+          <View style={styles.cardHead}>
+            <Text style={styles.cardTitle}>Plan Your Week</Text>
+            <Text style={styles.cardCount}>
+              {planWeek.days.filter((d) => d.available).length} training days
+            </Text>
+          </View>
+          <Text style={styles.planHint}>
+            Tap a day to mark it busy. We&apos;ll reshape your split around the days you can train.
+          </Text>
+          <View style={styles.weekRow}>
+            {planWeek.days.map((day) => (
+              <Pressable
+                key={day.key}
+                accessibilityRole="button"
+                accessibilityState={{ selected: day.available }}
+                accessibilityLabel={`${day.label} ${day.available ? "available" : "busy"}`}
+                onPress={() => planWeek.onToggleDay(day.key)}
+                disabled={planWeek.saving}
+                style={({ pressed }) => [
+                  styles.weekPill,
+                  day.available ? styles.weekPillOn : null,
+                  pressed ? styles.rowPressed : null,
+                ]}
+              >
+                <Text
+                  numberOfLines={1}
+                  style={[styles.weekPillText, day.available ? styles.weekPillTextOn : null]}
+                >
+                  {day.label}
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.weekPillTag, day.available ? styles.weekPillTagOn : null]}
+                >
+                  {day.available ? "Train" : "Busy"}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+          {planWeek.error ? <Text style={styles.planError}>{planWeek.error}</Text> : null}
+          {planWeek.dirty ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={planWeek.onSave}
+              disabled={planWeek.saving}
+              style={({ pressed }) => [
+                styles.planSave,
+                pressed || planWeek.saving ? styles.planSavePressed : null,
+              ]}
+            >
+              <Text style={styles.planSaveText}>
+                {planWeek.saving ? "Updating…" : "Update my week"}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
     </ScrollView>
   );
 }
@@ -328,5 +401,63 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 12,
       textAlign: "center",
       color: theme.colors.success,
+    },
+    planHint: {
+      fontFamily: F.medium,
+      fontSize: 12,
+      lineHeight: 16,
+      color: theme.colors.textMuted,
+    },
+    weekRow: {
+      flexDirection: "row",
+      gap: 6,
+    },
+    weekPill: {
+      flex: 1,
+      flexBasis: 0,
+      minWidth: 0,
+      alignItems: "center",
+      gap: 2,
+      borderRadius: 12,
+      paddingVertical: 8,
+      paddingHorizontal: 2,
+      backgroundColor: theme.colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: "transparent",
+    },
+    weekPillOn: {
+      backgroundColor: "rgba(255,111,34,0.14)",
+      borderColor: "rgba(255,111,34,0.55)",
+    },
+    weekPillText: {
+      fontFamily: F.bold,
+      fontSize: 13,
+      color: theme.colors.textSecondary,
+    },
+    weekPillTextOn: { color: theme.colors.textPrimary },
+    weekPillTag: {
+      fontFamily: F.bold,
+      fontSize: 9,
+      letterSpacing: 0.6,
+      textTransform: "uppercase",
+      color: theme.colors.textMuted,
+    },
+    weekPillTagOn: { color: theme.colors.primary },
+    planError: {
+      fontFamily: F.medium,
+      fontSize: 12,
+      color: theme.colors.error,
+    },
+    planSave: {
+      alignItems: "center",
+      borderRadius: 12,
+      paddingVertical: 12,
+      backgroundColor: theme.colors.primary,
+    },
+    planSavePressed: { opacity: 0.85 },
+    planSaveText: {
+      fontFamily: F.bold,
+      fontSize: 14,
+      color: "#FFFFFF",
     },
   });

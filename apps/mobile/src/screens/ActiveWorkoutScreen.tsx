@@ -970,6 +970,58 @@ export function ActiveWorkoutScreen({
     [cursor],
   );
 
+  // Add/remove a set on the exercise currently in view via the +/- stepper on
+  // the set pill. Unilateral exercises grow/shrink a left+right pair at a time.
+  const addSetToCurrentExercise = useCallback(() => {
+    if (!cursor) return;
+    hapticSelection();
+    setExercises((prev) => {
+      const next = deepCloneExercises(prev);
+      const exercise = next[cursor.exerciseIndex];
+      if (!exercise) return prev;
+      const pair = exercise.isUnilateral ? 2 : 1;
+      const last = exercise.sets[exercise.sets.length - 1];
+      const base = exercise.sets.length;
+      for (let k = 0; k < pair; k += 1) {
+        const side = exercise.isUnilateral
+          ? k === 0
+            ? "left"
+            : "right"
+          : null;
+        exercise.sets.push({
+          id: `s-${exercise.id}-${base + k}-${Math.random().toString(36).slice(2, 6)}`,
+          label: `Set ${base + k + 1}`,
+          targetReps: last?.targetReps ?? null,
+          targetDurationSec: last?.targetDurationSec ?? null,
+          loggedWeight: "",
+          loggedReps: "",
+          rir: "",
+          completed: false,
+          side,
+        });
+      }
+      return next;
+    });
+  }, [cursor]);
+
+  const removeSetFromCurrentExercise = useCallback(() => {
+    if (!cursor) return;
+    setExercises((prev) => {
+      const next = deepCloneExercises(prev);
+      const exercise = next[cursor.exerciseIndex];
+      if (!exercise) return prev;
+      const pair = exercise.isUnilateral ? 2 : 1;
+      if (exercise.sets.length <= pair) return prev;
+      // Never delete a set already logged/skipped or the one in view.
+      const tail = exercise.sets.slice(-pair);
+      if (tail.some((s) => s.completed || s.skipped)) return prev;
+      if (exercise.sets.length - pair <= cursor.setIndex) return prev;
+      exercise.sets = exercise.sets.slice(0, exercise.sets.length - pair);
+      return next;
+    });
+    hapticSelection();
+  }, [cursor]);
+
   const handleToggleCurrentSetWeightUnit = useCallback(() => {
     if (!cursor) return;
     hapticSelection();
@@ -1774,6 +1826,8 @@ export function ActiveWorkoutScreen({
                     personalRecordLabel={liftSummary?.personalRecordLabel ?? null}
                     suggestedNextSet={suggestedNextSet}
                     weightUnit={sessionWeightUnit}
+                    onAddSet={isTop ? addSetToCurrentExercise : undefined}
+                    onRemoveSet={isTop ? removeSetFromCurrentExercise : undefined}
                   />
                 );
               })}

@@ -2106,9 +2106,13 @@ export default function App() {
   // which set freeAppAccessGranted) must always unlock the app. Accounts with
   // no onboarding data skip every earlier setup gate and land on the paywall,
   // so requiring onboarding in this clause traps them there forever.
+  // A member who redeemed a low-tier community access code has already paid, so
+  // they must never be shown the 3-day Pro trial or paywall — grant access as
+  // soon as the coaching hub resolves their low_tier entitlement.
   const hasAppAccess =
     (Boolean(currentUser?.id) && freeAppAccessGranted) ||
-    (onboardingSetupComplete && hasProAccess);
+    (onboardingSetupComplete && hasProAccess) ||
+    (onboardingSetupComplete && isLowTierCoaching);
   const onboardingReviewPayload = useMemo(
     () => getOnboardingReviewPayload(currentUser, authLandingOnboardingPayload),
     [authLandingOnboardingPayload, currentUser],
@@ -4661,6 +4665,11 @@ export default function App() {
         setPendingCommunityJoin(true);
         void markCommunityJoinPending(finalProfile.id);
         void markCoachingPlansWelcomePending(finalProfile.id);
+        // Don't ambush brand-new accounts with an auto-generated random workout
+        // the instant they finish joining. Pre-dismiss the first-workout prompt
+        // so they land on the hub and start a workout on their own terms; the
+        // quick-start CTA still opens it on demand.
+        void markFirstWorkoutPromptDismissed(finalProfile.id);
       }
 
       return finalProfile;

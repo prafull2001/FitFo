@@ -1,4 +1,11 @@
 import type { CoachingIntakeSubmission } from "../types";
+import type {
+  CommunityEquipment,
+  CommunityExperience,
+  CommunityGoal,
+  CommunityProgrammingIntake,
+  CommunityWeekday,
+} from "./communityProgramming";
 
 /**
  * Low-tier ("The Community") onboarding quiz — the mobile port of the
@@ -17,6 +24,10 @@ export type ProgramChoice = "custom" | "jacob" | "nuno";
 export type QuizEquipment = "full_gym" | "home_gym";
 export type QuizExperience = "new" | "intermediate" | "advanced";
 export type QuizSex = "male" | "female";
+/** How many times a day the member eats — drives meal-plan structure. */
+export type MealFrequency = "2" | "3" | "4" | "5_plus";
+/** When they want the bulk of their carbs/food relative to training. */
+export type NutrientTiming = "around_training" | "even" | "later_day" | "no_pref";
 
 export interface QuizAnswers {
   program: ProgramChoice;
@@ -31,7 +42,24 @@ export interface QuizAnswers {
   age: number;
   heightIn: number;
   weightLb: number;
+  // Nutrition specifics used to shape the meal plan / nutrition guidance.
+  mealFrequency: MealFrequency;
+  nutrientTiming: NutrientTiming;
 }
+
+export const MEAL_FREQUENCY_LABELS: Record<MealFrequency, string> = {
+  "2": "2 meals",
+  "3": "3 meals",
+  "4": "4 meals",
+  "5_plus": "5+ meals",
+};
+
+export const NUTRIENT_TIMING_LABELS: Record<NutrientTiming, string> = {
+  around_training: "Most food around training",
+  even: "Spread evenly through the day",
+  later_day: "Bigger meals later in the day",
+  no_pref: "No preference",
+};
 
 /* ─── Split resolution (mirrors demoProgram.resolveQuiz) ─────────────────── */
 
@@ -250,6 +278,8 @@ export function quizAnswersToSubmission(answers: QuizAnswers): CoachingIntakeSub
       current_split: currentSplit,
       split_change_preference: isStandard ? "keep_exactly" : "no_current_split",
       keep_current_split: isStandard ? true : undefined,
+      meal_frequency: answers.mealFrequency,
+      nutrient_timing: answers.nutrientTiming,
       body_data: {
         age: String(answers.age),
         height_inches: String(answers.heightIn),
@@ -257,5 +287,57 @@ export function quizAnswersToSubmission(answers: QuizAnswers): CoachingIntakeSub
         sex: answers.sex,
       },
     },
+  };
+}
+
+/* ─── Mapping quiz answers → the community programming intake ─────────────── */
+
+const QUIZ_GOAL_TO_COMMUNITY: Record<string, CommunityGoal> = {
+  lose_fat: "lose_fat",
+  build_muscle: "build_muscle",
+  recomp: "build_muscle",
+  get_fit: "general_fitness",
+};
+
+const QUIZ_EQUIPMENT_TO_COMMUNITY: Record<QuizEquipment, CommunityEquipment> = {
+  full_gym: "full_gym",
+  home_gym: "dumbbells_bench",
+};
+
+/**
+ * Concrete weekdays for a given community day count. Mirrors the community
+ * programming defaults so the assigned split lands on sensible days.
+ */
+const COMMUNITY_DAYS_BY_COUNT: Record<number, CommunityWeekday[]> = {
+  2: ["tuesday", "saturday"],
+  3: ["monday", "wednesday", "friday"],
+  4: ["monday", "tuesday", "thursday", "saturday"],
+  5: ["monday", "tuesday", "wednesday", "friday", "saturday"],
+  6: ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday"],
+};
+
+/**
+ * Turn the community quiz answers into the community-programming intake the
+ * assignment engine understands. The program picker is expressed as a day
+ * count so the deterministic template match resolves to the intended split:
+ * Jacob → 6-day (PPL), Nuno → 4-day (upper/lower), custom → the member's days.
+ */
+export function quizAnswersToCommunityIntake(
+  answers: QuizAnswers,
+): CommunityProgrammingIntake {
+  const days =
+    answers.program === "jacob" ? 6 : answers.program === "nuno" ? 4 : previewDaysFor(answers);
+  const clamped = Math.max(2, Math.min(6, days));
+  const experience: CommunityExperience =
+    answers.experience === "new" ? "beginner" : "experienced";
+  return {
+    training_days_per_week: clamped,
+    preferred_training_days: COMMUNITY_DAYS_BY_COUNT[clamped] ?? COMMUNITY_DAYS_BY_COUNT[4],
+    goal: QUIZ_GOAL_TO_COMMUNITY[answers.goal] ?? "build_muscle",
+    experience_level: experience,
+    equipment_level: QUIZ_EQUIPMENT_TO_COMMUNITY[answers.equipment] ?? "full_gym",
+    has_movement_restrictions: false,
+    pain_regions: [],
+    restriction_notes: null,
   };
 }

@@ -404,6 +404,8 @@ export function CoachHub({
   // coach has no published low_tier offer (or the offer reads high_tier).
   const resolvedTier = active.tier ?? active.offer?.tier ?? null;
   const canDirectMessage = resolvedTier !== "low_tier";
+  // Low-tier community tab: lead with chat, push Calls to the end.
+  const isLowTierTab = isCoachTab && resolvedTier === "low_tier";
 
   const openChat = (
     kind: CoachingChatKind,
@@ -672,16 +674,20 @@ export function CoachHub({
                 ringComplete={checkInSubmitted}
                 primaryVariant="primary"
               />
-              <HubGridCard
-                themeMode={themeMode}
-                title="Calls"
-                subtitle={liveSubtitle}
-                primaryLabel={livePrimary.label}
-                onPrimaryPress={livePrimary.onPress}
-                icon="videocam-outline"
-                accent={isLiveNow ? "live" : undefined}
-                primaryVariant={isLiveNow ? "live" : "secondary"}
-              />
+              {/* Community (low-tier) members lead with chat, not calls — the
+                  Calls tile moves to the end of the chat row below. */}
+              {isLowTierTab ? null : (
+                <HubGridCard
+                  themeMode={themeMode}
+                  title="Calls"
+                  subtitle={liveSubtitle}
+                  primaryLabel={livePrimary.label}
+                  onPrimaryPress={livePrimary.onPress}
+                  icon="videocam-outline"
+                  accent={isLiveNow ? "live" : undefined}
+                  primaryVariant={isLiveNow ? "live" : "secondary"}
+                />
+              )}
             </View>
 
             {showDailyCheckin ? (
@@ -801,6 +807,25 @@ export function CoachHub({
                     </Pressable>
                   );
                 })}
+                {isLowTierTab ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Calls"
+                    onPress={livePrimary.onPress}
+                    style={({ pressed }) => [
+                      s.chatTile,
+                      isLiveNow ? s.chatTileLive : null,
+                      pressed ? s.pressed : null,
+                    ]}
+                  >
+                    <Ionicons
+                      name="videocam-outline"
+                      size={26}
+                      color={isLiveNow ? theme.colors.primary : theme.colors.textSecondary}
+                    />
+                    <Text style={s.chatTileLabel}>Calls</Text>
+                  </Pressable>
+                ) : null}
               </View>
             ) : (
               <View style={s.linkList}>
@@ -894,6 +919,7 @@ export function CoachHub({
           <DailyCheckInScreen
             accessToken={accessToken}
             themeMode={themeMode}
+            community={resolvedTier === "low_tier"}
             onBack={goHub}
             onSubmitted={() => {
               setDailyCheckinDone(true);
@@ -1239,6 +1265,10 @@ function createStyles(mode: ThemeMode) {
     },
     chatTileMuted: {
       opacity: 0.5,
+    },
+    chatTileLive: {
+      borderColor: c.primary,
+      backgroundColor: "rgba(255,111,34,0.08)",
     },
     chatTileLabel: {
       fontFamily: F.bold,

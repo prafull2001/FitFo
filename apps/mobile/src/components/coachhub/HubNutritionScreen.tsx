@@ -808,6 +808,9 @@ export function HubNutritionScreen({
             <View style={s.suggestedHeader}>
               <Text style={s.sectionTitle}>Suggested</Text>
             </View>
+            <Text style={s.suggestedHint}>
+              Tap a meal to see the recipe, or swap it for a different option.
+            </Text>
             {todayPlanMeals.map((meal, index) => (
               <Pressable
                 accessibilityLabel={`View ${meal.recipe?.name ?? meal.slot} recipe`}
@@ -824,7 +827,8 @@ export function HubNutritionScreen({
                 </View>
                 <Text style={s.mealName}>{meal.recipe?.name ?? "—"}</Text>
                 <View style={s.mealViewRow}>
-                  <Text style={s.mealLogHint}>View recipe & macros</Text>
+                  <Ionicons color={c.primary} name="swap-horizontal" size={13} />
+                  <Text style={s.mealLogHint}>View recipe & macros · swap meal</Text>
                   <Ionicons color={c.primary} name="chevron-forward" size={14} />
                 </View>
               </Pressable>
@@ -1495,6 +1499,14 @@ const createStyles = (mode: ThemeMode) => {
       gap: 8,
       paddingVertical: 2,
     },
+    suggestedHint: {
+      fontFamily: F.medium,
+      fontSize: 11,
+      lineHeight: 15,
+      color: c.textMuted,
+      marginTop: 2,
+      marginBottom: 8,
+    },
     primaryBtn: {
       flexDirection: "row",
       alignItems: "center",
@@ -1597,6 +1609,6 @@ const createStyles = (mode: ThemeMode) => {
     mealSlot: { fontFamily: F.bold, fontSize: 10, letterSpacing: 0.8, textTransform: "uppercase", color: c.primary },
     mealCals: { fontFamily: F.bold, fontSize: 12, color: c.textMuted },
     mealName: { fontFamily: F.bold, fontSize: 15, color: c.textPrimary },
-    mealViewRow: { flexDirection: "row", alignItems: "center", gap: 1, marginTop: 2 },
+    mealViewRow: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 3 },
   });
 };

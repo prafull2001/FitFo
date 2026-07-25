@@ -47,6 +47,7 @@ import { ChatMediaPickerModal, type ChatMediaSource } from "./ChatMediaPickerMod
 import {
   ChatMeetingButton,
   extractStandaloneUrl,
+  isMeetingUrl,
   LinkifiedText,
 } from "./LinkifiedText";
 
@@ -63,6 +64,18 @@ interface NativeCoachChatScreenProps {
    * we don't call the sender "your coach".
    */
   presentation?: "member" | "inbound";
+  /**
+   * Render inline inside another surface (e.g. the low-tier community channel
+   * switcher): hides the full-screen back header + subheader so only the
+   * message list and composer show.
+   */
+  embedded?: boolean;
+  /**
+   * Low-tier community chat: live calls / meeting links are a higher-tier perk,
+   * so any Meet/Zoom/Teams link a coach posts renders as inert text instead of a
+   * "Join meeting" call button.
+   */
+  hideMeetingLinks?: boolean;
 }
 
 /** Consecutive messages from the same author within this window are grouped
@@ -300,10 +313,12 @@ export function NativeCoachChatScreen({
   userId,
   onBack,
   presentation = "member",
+  embedded = false,
+  hideMeetingLinks = false,
 }: NativeCoachChatScreenProps) {
   const theme = getTheme(themeMode);
   const insets = useSafeAreaInsets();
-  const s = createStyles(themeMode, insets.bottom);
+  const s = createStyles(themeMode, insets.bottom, embedded);
   const scrollRef = useRef<ScrollView>(null);
   // Tracks whether we've already landed on the newest message for the current
   // thread — the first scroll is an instant jump (no visible scroll through
@@ -684,7 +699,7 @@ export function NativeCoachChatScreen({
                   >
                     <MessageMedia message={message} onOpenImage={setFullscreenImageUrl} />
                     {message.content.trim() ? (
-                      standaloneUrl ? (
+                      standaloneUrl && !(hideMeetingLinks && isMeetingUrl(standaloneUrl)) ? (
                         <ChatMeetingButton
                           colors={theme.colors}
                           darkMode={themeMode === "dark"}
@@ -693,6 +708,7 @@ export function NativeCoachChatScreen({
                         />
                       ) : (
                         <LinkifiedText
+                          hideMeetingLinks={hideMeetingLinks}
                           linkStyle={mine ? s.messageLinkMine : s.messageLink}
                           style={[s.messageText, mine ? s.messageTextMine : null]}
                         >
@@ -764,22 +780,24 @@ export function NativeCoachChatScreen({
       behavior={Platform.OS === "ios" ? "padding" : undefined}
       keyboardVerticalOffset={0}
     >
-      <HubScreenHeader
-        themeMode={themeMode}
-        title={title}
-        onBack={onBack}
-        rightAction={
-          muteLoading
-            ? undefined
-            : {
-                icon: notificationsMuted ? "notifications-off-outline" : "notifications-outline",
-                onPress: toggleNotificationsMuted,
-                accessibilityLabel: notificationsMuted
-                  ? "Unmute chat notifications"
-                  : "Mute chat notifications",
-              }
-        }
-      />
+      {embedded ? null : (
+        <HubScreenHeader
+          themeMode={themeMode}
+          title={title}
+          onBack={onBack}
+          rightAction={
+            muteLoading
+              ? undefined
+              : {
+                  icon: notificationsMuted ? "notifications-off-outline" : "notifications-outline",
+                  onPress: toggleNotificationsMuted,
+                  accessibilityLabel: notificationsMuted
+                    ? "Unmute chat notifications"
+                    : "Mute chat notifications",
+                }
+          }
+        />
+      )}
       <View style={s.subheaderWrap}>
         <View style={s.subheader}>
           <View style={s.onlineDot} />
@@ -940,10 +958,13 @@ export function NativeCoachChatScreen({
 
 const CHAT_GUTTER = 16;
 
-function createStyles(mode: ThemeMode, bottomInset: number) {
+function createStyles(mode: ThemeMode, bottomInset: number, embedded = false) {
   const theme = getTheme(mode);
   const c = theme.colors;
-  const composerBottomPad = Math.max(bottomInset + 10, 16);
+  // Full-screen chat must clear the home indicator itself; embedded inside the
+  // low-tier community tab the bottom tab bar already owns that inset, so adding
+  // it again just leaves a large empty gap under the composer.
+  const composerBottomPad = embedded ? 10 : Math.max(bottomInset + 10, 16);
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: c.background },
     subheaderWrap: { alignItems: "center", marginTop: 4, paddingBottom: 10 },
@@ -1220,7 +1241,7 @@ function createStyles(mode: ThemeMode, bottomInset: number) {
     readOnlyBanner: {
       paddingHorizontal: CHAT_GUTTER,
       paddingTop: 10,
-      paddingBottom: Math.max(bottomInset, 12),
+      paddingBottom: embedded ? 12 : Math.max(bottomInset, 12),
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: c.borderSoft,
       backgroundColor: c.surface,

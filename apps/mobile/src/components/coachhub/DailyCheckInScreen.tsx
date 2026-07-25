@@ -14,11 +14,13 @@ import { F } from "../../lib/fonts";
 import { getTheme, type ThemeMode } from "../../theme";
 import {
   getDailyCheckinToday,
+  listBodyWeightEntries,
   submitCoachingCheckin,
   uploadDailyCheckinMedia,
   type DailyPulseQuestion,
   type WeeklyCheckInPhoto,
 } from "../../lib/api";
+import { buildWeightTrendSeries, formatWeightLbs } from "../../lib/bodyProgress";
 import {
   ProgressPhotoSlots,
   PROGRESS_PHOTO_ANGLES,
@@ -26,10 +28,6 @@ import {
   type AngledPickedPhoto,
   type ProgressPhotoAngle,
 } from "../coaching/ProgressPhotoSlots";
-import {
-  CheckInVideoSlot,
-  type CheckinVideoValue,
-} from "../coaching/CheckInVideoSlot";
 import { HubScreenHeader } from "./HubScreenHeader";
 
 interface DailyCheckInScreenProps {
@@ -37,7 +35,15 @@ interface DailyCheckInScreenProps {
   themeMode: ThemeMode;
   onBack: () => void;
   onSubmitted?: () => void;
+  /**
+   * Community (low-tier) variant: also surfaces the member's recent weight
+   * trend in the summary. (Workout/cardio completion is never asked here — it's
+   * tracked automatically — so both variants collect readiness instead.)
+   */
+  community?: boolean;
 }
+
+const READINESS_SCALE = [1, 2, 3, 4, 5];
 
 const SECTION_LABEL: Record<string, string> = {
   workout: "Workout",
@@ -46,24 +52,19 @@ const SECTION_LABEL: Record<string, string> = {
   overall: "Overall",
 };
 
-const STRENGTH_OPTIONS: { id: string; label: string }[] = [
-  { id: "yes", label: "Yes" },
-  { id: "modified", label: "Mod" },
-  { id: "skipped", label: "Skip" },
-  { id: "rest_day", label: "Rest" },
-];
-
 type Phase = "summary" | "vitals" | "pulse" | "done";
 
 /**
- * Daily check-in: one per day — view/edit weight, steps, cardio, strength,
- * then optional pulse taps.
+ * Daily check-in: one per day — view/edit weight, steps, and readiness (sleep,
+ * hunger, soreness), then optional pulse taps. Workout/cardio completion is
+ * tracked automatically, so the check-in never asks about it.
  */
 export function DailyCheckInScreen({
   accessToken,
   themeMode,
   onBack,
   onSubmitted,
+  community = false,
 }: DailyCheckInScreenProps) {
   const theme = getTheme(themeMode);
   const s = createStyles(themeMode);
@@ -80,22 +81,26 @@ export function DailyCheckInScreen({
 
   const [weight, setWeight] = useState("");
   const [steps, setSteps] = useState("");
-  const [strength, setStrength] = useState<string | null>(null);
-  const [cardioMinutes, setCardioMinutes] = useState("");
-  const [didCardio, setDidCardio] = useState<boolean | null>(null);
+  // Readiness — the daily check-in no longer asks about workout/cardio
+  // completion (already tracked automatically); it asks how you're recovering.
+  const [sleepHours, setSleepHours] = useState("");
+  const [hunger, setHunger] = useState<number | null>(null);
+  const [soreness, setSoreness] = useState<number | null>(null);
   const [photos, setPhotos] = useState<
     Partial<Record<ProgressPhotoAngle, AngledPickedPhoto | null>>
   >({});
-  const [video, setVideo] = useState<CheckinVideoValue | null>(null);
+  // Recent weight trend (community variant only).
+  const [weightTrend, setWeightTrend] = useState<
+    { recordedAt: string; value: number }[]
+  >([]);
+  const [weightDelta30d, setWeightDelta30d] = useState<number | null>(null);
 
   const applyCheckinPhotos = useCallback((row: Record<string, unknown> | null) => {
     if (!row) {
       setPhotos({});
-      setVideo(null);
       return;
     }
     const next: Partial<Record<ProgressPhotoAngle, AngledPickedPhoto | null>> = {};
-    let nextVideo: CheckinVideoValue | null = null;
     const rawUrls = row.photo_urls;
     if (Array.isArray(rawUrls)) {
       for (const item of rawUrls) {
@@ -107,18 +112,8 @@ export function DailyCheckInScreen({
         if (item && typeof item === "object") {
           const kind = String((item as { kind?: string }).kind || "").toLowerCase();
           const url = String((item as { url?: string }).url || "").trim();
-          if (kind === "video" && url) {
-            const durationRaw = (item as { duration_sec?: number }).duration_sec;
-            nextVideo = {
-              uri: url,
-              remote: true,
-              durationSec:
-                durationRaw != null && Number.isFinite(durationRaw)
-                  ? durationRaw
-                  : 10,
-            };
-            continue;
-          }
+          // Video check-ins were removed — ignore any legacy video entries.
+          if (kind === "video") continue;
           const angleRaw = String((item as { angle?: string }).angle || "").toLowerCase();
           const angle = (
             PROGRESS_PHOTO_ANGLES.includes(angleRaw as ProgressPhotoAngle)
@@ -132,7 +127,6 @@ export function DailyCheckInScreen({
       next.front = { angle: "front", uri: row.photo_url, remote: true };
     }
     setPhotos(next);
-    setVideo(nextVideo);
   }, []);
 
   const load = useCallback(async () => {
@@ -147,14 +141,24 @@ export function DailyCheckInScreen({
         setHasCheckin(true);
         if (row.weight != null) setWeight(String(row.weight));
         if (row.daily_steps != null) setSteps(String(row.daily_steps));
-        if (typeof row.workout_completed === "string") {
-          setStrength(row.workout_completed);
-        }
+        if (row.sleep_hours != null) setSleepHours(String(row.sleep_hours));
+        if (typeof row.hunger === "number") setHunger(row.hunger);
+        if (typeof row.soreness === "number") setSoreness(row.soreness);
         applyCheckinPhotos(row as Record<string, unknown>);
         setPhase("summary");
       } else {
         setHasCheckin(false);
         setPhase("vitals");
+      }
+      if (community) {
+        try {
+          const entries = await listBodyWeightEntries(accessToken);
+          const trend = buildWeightTrendSeries(entries);
+          setWeightTrend(trend.points);
+          setWeightDelta30d(trend.delta30d);
+        } catch {
+          // Trend is best-effort; leave it empty on failure.
+        }
       }
       const firstUnanswered = (data.questions ?? []).findIndex(
         (q) => data.answers?.[q.id] == null,
@@ -170,7 +174,7 @@ export function DailyCheckInScreen({
     } finally {
       setLoading(false);
     }
-  }, [accessToken, applyCheckinPhotos]);
+  }, [accessToken, applyCheckinPhotos, community]);
 
   useEffect(() => {
     void load();
@@ -189,26 +193,11 @@ export function DailyCheckInScreen({
     try {
       const weightN = weight.trim() ? Number(weight) : undefined;
       const stepsN = steps.trim() ? Number(steps) : undefined;
-      const cardioN =
-        didCardio === true && cardioMinutes.trim()
-          ? Number(cardioMinutes)
-          : didCardio === true
-            ? undefined
-            : didCardio === false
-              ? 0
-              : undefined;
       if (weight.trim() && (!Number.isFinite(weightN!) || weightN! <= 0)) {
         throw new Error("Enter a valid weight.");
       }
       if (steps.trim() && (!Number.isFinite(stepsN!) || stepsN! < 0)) {
         throw new Error("Enter valid steps.");
-      }
-      if (
-        didCardio === true &&
-        cardioMinutes.trim() &&
-        (!Number.isFinite(cardioN!) || cardioN! < 0)
-      ) {
-        throw new Error("Enter valid cardio minutes.");
       }
       const angled = angledPhotosList(photos);
       const photoUrls: WeeklyCheckInPhoto[] = [];
@@ -225,30 +214,19 @@ export function DailyCheckInScreen({
         });
         photoUrls.push(uploaded);
       }
-      if (video) {
-        if (video.remote) {
-          photoUrls.push({
-            url: video.uri,
-            kind: "video",
-            duration_sec: video.durationSec,
-          });
-        } else {
-          const uploaded = await uploadDailyCheckinMedia(accessToken, {
-            uri: video.uri,
-            mimeType: video.mimeType,
-            durationSec: video.durationSec,
-            kind: "video",
-          });
-          photoUrls.push(uploaded);
-        }
-      }
       const firstPhoto = photoUrls.find((e) => (e.kind ?? "photo") !== "video");
+      const sleepN = sleepHours.trim() ? Number(sleepHours) : undefined;
+      if (sleepHours.trim() && (!Number.isFinite(sleepN!) || sleepN! < 0)) {
+        throw new Error("Enter valid sleep hours.");
+      }
       await submitCoachingCheckin(accessToken, {
         weight: weightN,
         daily_steps: stepsN,
-        workout_completed: strength ?? undefined,
-        cardio_minutes: cardioN,
-        cardio_modality: didCardio === true ? "other" : undefined,
+        // Workout & cardio completion are already tracked automatically, so the
+        // daily check-in only asks about readiness (sleep, hunger, soreness).
+        sleep_hours: sleepN,
+        hunger: hunger != null ? hunger : undefined,
+        soreness: soreness != null ? soreness : undefined,
         photo_urls: photoUrls.length ? photoUrls : undefined,
         photo_url: firstPhoto?.url,
       });
@@ -304,21 +282,6 @@ export function DailyCheckInScreen({
     void persistPulse(next).catch(() => undefined);
   };
 
-  const strengthLabel = (() => {
-    switch (strength) {
-      case "yes":
-        return "Yes";
-      case "modified":
-        return "Modified";
-      case "skipped":
-        return "Skipped";
-      case "rest_day":
-        return "Rest";
-      default:
-        return strength ? strength : "—";
-    }
-  })();
-
   if (phase === "done") {
     return (
       <View style={[s.root, { backgroundColor: theme.colors.background }]}>
@@ -364,20 +327,41 @@ export function DailyCheckInScreen({
               <Text style={s.metricValue}>{steps.trim() || "—"}</Text>
             </View>
             <View style={s.metricBox}>
-              <Text style={s.metricLabel}>Cardio</Text>
+              <Text style={s.metricLabel}>Sleep</Text>
               <Text style={s.metricValue}>
-                {didCardio === true && cardioMinutes.trim()
-                  ? `${cardioMinutes}m`
-                  : didCardio === false
-                    ? "None"
-                    : "—"}
+                {sleepHours.trim() ? `${sleepHours}h` : "—"}
               </Text>
             </View>
             <View style={s.metricBox}>
-              <Text style={s.metricLabel}>Strength</Text>
-              <Text style={s.metricValue}>{strengthLabel}</Text>
+              <Text style={s.metricLabel}>Hunger</Text>
+              <Text style={s.metricValue}>{hunger != null ? `${hunger}/5` : "—"}</Text>
             </View>
           </View>
+          {community && weightTrend.length >= 2 ? (
+            <View style={s.trendCard}>
+              <View style={s.trendHead}>
+                <Text style={s.trendTitle}>Weight trend</Text>
+                {weightDelta30d != null ? (
+                  <Text
+                    style={[
+                      s.trendDelta,
+                      { color: weightDelta30d <= 0 ? theme.colors.success : theme.colors.primary },
+                    ]}
+                  >
+                    {weightDelta30d > 0 ? "+" : ""}
+                    {formatWeightLbs(weightDelta30d)} lb · 30d
+                  </Text>
+                ) : null}
+              </View>
+              <WeightSparkline points={weightTrend} color={theme.colors.primary} track={theme.colors.surfaceMuted} />
+              <View style={s.trendCaps}>
+                <Text style={s.cap}>{formatWeightLbs(weightTrend[0]?.value)} lb</Text>
+                <Text style={s.cap}>
+                  {formatWeightLbs(weightTrend[weightTrend.length - 1]?.value)} lb
+                </Text>
+              </View>
+            </View>
+          ) : null}
           {error ? <Text style={s.error}>{error}</Text> : null}
           <Pressable onPress={() => setPhase("vitals")} style={s.primaryBtn}>
             <Text style={s.primaryBtnText}>{hasCheckin ? "Edit" : "Log today"}</Text>
@@ -442,56 +426,57 @@ export function DailyCheckInScreen({
           </View>
 
           <View style={s.fieldGroup}>
-            <Text style={s.fieldLabel}>Strength</Text>
-            <View style={s.chipGrid}>
-              {STRENGTH_OPTIONS.map((opt) => {
-                const active = strength === opt.id;
-                return (
-                  <Pressable
-                    key={opt.id}
-                    onPress={() => setStrength(opt.id)}
-                    style={[s.chipCell, active ? s.chipActive : null]}
-                  >
-                    <Text style={[s.chipText, active ? s.chipTextActive : null]}>
-                      {opt.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+            <Text style={s.fieldLabel}>Sleep (hours)</Text>
+            <TextInput
+              value={sleepHours}
+              onChangeText={setSleepHours}
+              keyboardType="decimal-pad"
+              placeholder="7.5"
+              placeholderTextColor={theme.colors.textMuted}
+              style={s.input}
+            />
           </View>
-
           <View style={s.fieldGroup}>
-            <Text style={s.fieldLabel}>Cardio</Text>
+            <Text style={s.fieldLabel}>Stress / hunger — how hungry are you?</Text>
             <View style={s.chipPair}>
-              {[
-                { v: true, label: "Yes" },
-                { v: false, label: "No" },
-              ].map((opt) => {
-                const active = didCardio === opt.v;
+              {READINESS_SCALE.map((n) => {
+                const active = hunger === n;
                 return (
                   <Pressable
-                    key={String(opt.v)}
-                    onPress={() => setDidCardio(opt.v)}
+                    key={n}
+                    onPress={() => setHunger(n)}
                     style={[s.chipFlex, active ? s.chipActive : null]}
                   >
-                    <Text style={[s.chipText, active ? s.chipTextActive : null]}>
-                      {opt.label}
-                    </Text>
+                    <Text style={[s.chipText, active ? s.chipTextActive : null]}>{n}</Text>
                   </Pressable>
                 );
               })}
             </View>
-            {didCardio === true ? (
-              <TextInput
-                value={cardioMinutes}
-                onChangeText={setCardioMinutes}
-                keyboardType="number-pad"
-                placeholder="Minutes"
-                placeholderTextColor={theme.colors.textMuted}
-                style={s.input}
-              />
-            ) : null}
+            <View style={s.caps}>
+              <Text style={s.cap}>Not hungry</Text>
+              <Text style={s.cap}>Very hungry</Text>
+            </View>
+          </View>
+          <View style={s.fieldGroup}>
+            <Text style={s.fieldLabel}>Soreness / recovery</Text>
+            <View style={s.chipPair}>
+              {READINESS_SCALE.map((n) => {
+                const active = soreness === n;
+                return (
+                  <Pressable
+                    key={n}
+                    onPress={() => setSoreness(n)}
+                    style={[s.chipFlex, active ? s.chipActive : null]}
+                  >
+                    <Text style={[s.chipText, active ? s.chipTextActive : null]}>{n}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <View style={s.caps}>
+              <Text style={s.cap}>Fresh</Text>
+              <Text style={s.cap}>Very sore</Text>
+            </View>
           </View>
 
           <View style={s.fieldGroup}>
@@ -502,16 +487,6 @@ export function DailyCheckInScreen({
               themeMode={themeMode}
               disabled={saving}
               hint="Front, side, and back — your coach can review these on your profile."
-            />
-          </View>
-
-          <View style={s.fieldGroup}>
-            <Text style={s.fieldLabel}>Progress video (optional)</Text>
-            <CheckInVideoSlot
-              value={video}
-              onChange={setVideo}
-              themeMode={themeMode}
-              disabled={saving}
             />
           </View>
 
@@ -615,6 +590,58 @@ export function DailyCheckInScreen({
   );
 }
 
+/** Minimal dependency-free sparkline: proportional vertical bars. */
+function WeightSparkline({
+  points,
+  color,
+  track,
+}: {
+  points: { recordedAt: string; value: number }[];
+  color: string;
+  track: string;
+}) {
+  const recent = points.slice(-14);
+  const values = recent.map((p) => p.value);
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const span = max - min || 1;
+  return (
+    <View style={sparkStyles.row}>
+      {recent.map((p, i) => {
+        const ratio = (p.value - min) / span;
+        const heightPct = 12 + ratio * 88;
+        return (
+          <View key={`${p.recordedAt}-${i}`} style={[sparkStyles.barTrack, { backgroundColor: track }]}>
+            <View
+              style={[sparkStyles.barFill, { height: `${heightPct}%`, backgroundColor: color }]}
+            />
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+const sparkStyles = StyleSheet.create({
+  row: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    gap: 4,
+    height: 56,
+  },
+  barTrack: {
+    flex: 1,
+    height: "100%",
+    borderRadius: 4,
+    justifyContent: "flex-end",
+    overflow: "hidden",
+  },
+  barFill: {
+    width: "100%",
+    borderRadius: 4,
+  },
+});
+
 function createStyles(themeMode: ThemeMode) {
   const c = getTheme(themeMode).colors;
   return StyleSheet.create({
@@ -673,6 +700,33 @@ function createStyles(themeMode: ThemeMode) {
       fontFamily: F.bold,
       fontSize: 18,
       color: c.textPrimary,
+    },
+    trendCard: {
+      borderRadius: 16,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: c.borderSoft,
+      backgroundColor: c.surfaceMuted,
+      padding: 14,
+      gap: 10,
+      marginBottom: 4,
+    },
+    trendHead: {
+      flexDirection: "row",
+      alignItems: "baseline",
+      justifyContent: "space-between",
+    },
+    trendTitle: {
+      fontFamily: F.bold,
+      fontSize: 14,
+      color: c.textPrimary,
+    },
+    trendDelta: {
+      fontFamily: F.bold,
+      fontSize: 12,
+    },
+    trendCaps: {
+      flexDirection: "row",
+      justifyContent: "space-between",
     },
     secondaryBtn: {
       marginTop: 4,

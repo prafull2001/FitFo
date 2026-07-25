@@ -2359,6 +2359,33 @@ export async function getDailyCheckinToday(
   });
 }
 
+/** One past daily check-in row, as stored in coaching_daily_checkins. */
+export interface DailyCheckinHistoryItem {
+  id?: string;
+  date: string;
+  weight?: number | null;
+  daily_steps?: number | null;
+  sleep_hours?: number | null;
+  hunger?: number | null;
+  soreness?: number | null;
+  mood?: number | null;
+  notes?: string | null;
+  photo_url?: string | null;
+  photo_urls?: WeeklyCheckInPhoto[] | null;
+  submitted_at?: string | null;
+}
+
+/** Past daily check-ins for the member (newest first) — powers their review screen. */
+export async function listDailyCheckins(
+  accessToken: string,
+  limit = 60,
+): Promise<DailyCheckinHistoryItem[]> {
+  return request<DailyCheckinHistoryItem[]>(
+    `/coaching/client/checkin/history?limit=${encodeURIComponent(String(limit))}`,
+    { method: "GET", accessToken },
+  );
+}
+
 export async function uploadDailyCheckinPhoto(
   accessToken: string,
   photo: {

@@ -32,6 +32,10 @@ type Props = {
   themeMode?: ThemeMode;
   isSaving?: boolean;
   bodyWeightLbs?: number | null;
+  /** Open on quick log (gym cardio) instead of live GPS tracking. */
+  defaultMode?: "quick" | "live";
+  /** Gym-cardio experience: machine picker + settings, no GPS/live tracking. */
+  gymFirst?: boolean;
   onBack: () => void;
   onFinish: (args: CoachingCardioFinishArgs) => void;
 };
@@ -42,6 +46,8 @@ export function CardioTimerScreen({
   themeMode = "dark",
   isSaving = false,
   bodyWeightLbs = null,
+  defaultMode = "live",
+  gymFirst = false,
   onBack,
   onFinish,
 }: Props) {
@@ -51,6 +57,8 @@ export function CardioTimerScreen({
       bodyWeightLbs={bodyWeightLbs}
       isSaving={isSaving}
       saveLabel="Log it"
+      defaultMode={defaultMode}
+      gymFirst={gymFirst}
       prescribed={{
         modality: session.modality,
         allowModalityChange: Boolean(session.allow_client_modality),

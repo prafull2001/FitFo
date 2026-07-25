@@ -160,11 +160,11 @@ export function PublicLivesScreen({
           />
         }
       >
-        <View style={shared.header}>
+        <View style={[shared.header, s.headerSpacing]}>
           <Text style={shared.eyebrow}>Public streams</Text>
           <Text style={shared.title}>Watch live</Text>
           <Text style={shared.subtitle}>
-            Free coaching lives — no subscription needed. Jump in while a coach is on air.
+            Free coaching lives, no subscription needed. Jump in while a coach is on air.
           </Text>
         </View>
 
@@ -226,6 +226,7 @@ function createStyles(mode: ThemeMode) {
       paddingBottom: 48,
       gap: COACHING_PAGE.gap,
     },
+    headerSpacing: { marginTop: 16 },
     center: { paddingVertical: 48, alignItems: "center" },
     countRow: {
       flexDirection: "row",

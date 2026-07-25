@@ -2542,6 +2542,47 @@ def get_today_checkin(profile_id: str, *, on_date: Optional[str] = None) -> Dict
     }
 
 
+def list_daily_checkins(profile_id: str, *, limit: int = 60) -> List[Dict[str, Any]]:
+    """Past daily check-ins for the member (newest first).
+
+    Powers the member-facing progress/review screen so their logged weight,
+    steps, and readiness never "disappear" after the day rolls over. Reads the
+    same ``coaching_daily_checkins`` rows the daily check-in writes, so this is a
+    pure read of already-persisted data.
+    """
+    client = get_client_by_profile(profile_id)
+    if not client:
+        raise PermissionError("not_linked")
+    supa = get_coaching_supabase()
+    capped = max(1, min(365, int(limit or 60)))
+    try:
+        rows = (
+            supa.table("coaching_daily_checkins")
+            .select(_CHECKIN_SELECT_FULL)
+            .eq("client_id", client["id"])
+            .order("date", desc=True)
+            .limit(capped)
+            .execute()
+            .data
+            or []
+        )
+    except Exception as exc:
+        if not _is_missing_checkin_column_error(exc):
+            raise
+        _LOG.warning("daily checkin history: falling back to basic select: %s", exc)
+        rows = (
+            supa.table("coaching_daily_checkins")
+            .select(_CHECKIN_SELECT_BASIC)
+            .eq("client_id", client["id"])
+            .order("date", desc=True)
+            .limit(capped)
+            .execute()
+            .data
+            or []
+        )
+    return list(rows)
+
+
 def get_entitlement_by_session(session_id: str) -> Optional[Dict[str, Any]]:
     """Look up a paid entitlement by Stripe Checkout session id (success page)."""
     if not session_id:

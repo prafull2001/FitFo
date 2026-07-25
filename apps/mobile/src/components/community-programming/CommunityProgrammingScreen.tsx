@@ -927,16 +927,6 @@ export function CommunityProgrammingScreen({
         styles={styles}
       />
       <SecondaryButton
-        label="Edit training schedule"
-        onPress={() => {
-          const days = program?.days.length ?? trainingDays;
-          setRequestedDays(days);
-          setRequestedPreferredDays(program?.preferred_training_days ?? DEFAULT_DAYS[days]);
-          setView("schedule");
-        }}
-        styles={styles}
-      />
-      <SecondaryButton
         label="Request a change"
         onPress={() => void openChangeRequest()}
         styles={styles}

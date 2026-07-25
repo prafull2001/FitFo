@@ -69,6 +69,10 @@ interface WorkoutSetCardProps {
    * Fallback unit when the set has no explicit `weightUnit` (user settings).
    */
   weightUnit?: "lb" | "kg";
+  /** Add one more set to this exercise (top card only). */
+  onAddSet?: () => void;
+  /** Remove the last set from this exercise (top card only). */
+  onRemoveSet?: () => void;
 }
 
 export default function WorkoutSetCard({
@@ -99,6 +103,8 @@ export default function WorkoutSetCard({
   onOpenPlateCalculator,
   isPro = false,
   weightUnit = "lb",
+  onAddSet,
+  onRemoveSet,
 }: WorkoutSetCardProps) {
   const displayWeightUnit: "lb" | "kg" = set.weightUnit ?? weightUnit;
   const isTimed = set.targetDurationSec != null;
@@ -226,6 +232,16 @@ export default function WorkoutSetCard({
   const sideBadgeText =
     currentSide === "left" ? "LEFT" : currentSide === "right" ? "RIGHT" : null;
 
+  // Removing peels off the last set (a full left/right pair for unilateral). Only
+  // allowed when it leaves ≥1 set and never deletes a set already logged/skipped
+  // or the one currently in view.
+  const removableUnit = exercise.isUnilateral ? 2 : 1;
+  const removableTail = exercise.sets.slice(-removableUnit);
+  const canRemoveSet =
+    totalSets > removableUnit &&
+    totalSets - removableUnit > setIndexInExercise &&
+    !removableTail.some((s) => s.completed || s.skipped);
+
   const handleBackPress = () => {
     Keyboard.dismiss();
     onBack();
@@ -347,6 +363,36 @@ export default function WorkoutSetCard({
                     </View>
                   ) : null}
                 </View>
+                {(onAddSet || onRemoveSet) && !set.isWarmup ? (
+                  <View style={styles.setStepper}>
+                    <GHPressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Remove a set"
+                      hitSlop={8}
+                      disabled={!canRemoveSet}
+                      onPress={() => onRemoveSet?.()}
+                      style={[
+                        styles.stepBtn,
+                        !canRemoveSet ? styles.stepBtnDisabled : null,
+                      ]}
+                    >
+                      <Ionicons
+                        name="remove"
+                        size={18}
+                        color={canRemoveSet ? C.textSecondary : C.textMuted}
+                      />
+                    </GHPressable>
+                    <GHPressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Add a set"
+                      hitSlop={8}
+                      onPress={() => onAddSet?.()}
+                      style={styles.stepBtn}
+                    >
+                      <Ionicons name="add" size={18} color={C.textSecondary} />
+                    </GHPressable>
+                  </View>
+                ) : null}
               </View>
             </View>
 
@@ -908,6 +954,24 @@ const styles = StyleSheet.create({
     fontSize: 12,
     letterSpacing: 0.2,
     color: "#fff",
+  },
+  setStepper: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  stepBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 999,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: C.borderSoft,
+    backgroundColor: "rgba(255,255,255,0.04)",
+  },
+  stepBtnDisabled: {
+    opacity: 0.4,
   },
   sideBadge: {
     borderRadius: 999,

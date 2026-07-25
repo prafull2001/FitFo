@@ -3,7 +3,10 @@ import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, View } fro
 import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "../components/LocalizedText";
-import { CoachHub } from "../components/coachhub/CoachHub";
+import { LowTierCommunityScreen } from "../components/coaching/LowTierCommunityScreen";
+import { WeightProgressCard } from "../components/coaching/WeightProgressCard";
+import { LowTierProgressScreen } from "../components/coaching/LowTierProgressScreen";
+import { DailyCheckInScreen } from "../components/coachhub/DailyCheckInScreen";
 import { HubNutritionScreen } from "../components/coachhub/HubNutritionScreen";
 import {
   CardioTimerScreen,
@@ -11,6 +14,7 @@ import {
 } from "../components/coachhub/CardioTimerScreen";
 import { ManageSubscriptionScreen } from "../components/coachhub/ManageSubscriptionScreen";
 import { LowTierBottomNav, type LowTierSection } from "../components/coaching/LowTierBottomNav";
+import { LowTierQuiz } from "../components/coaching/LowTierQuiz";
 import { CommunityProgrammingScreen } from "../components/community-programming/CommunityProgrammingScreen";
 import {
   LowTierHomeScreen,
@@ -19,21 +23,36 @@ import {
 import { CoachingPageHeader } from "../components/coaching/CoachingPageHeader";
 import { BackToWorkoutsChip } from "../components/coaching/BackToWorkoutsChip";
 import { F } from "../lib/fonts";
-import { logCoachingCardio } from "../lib/api";
+import {
+  assignCommunityProgram,
+  changeCommunityProgrammingSchedule,
+  getCommunityProgrammingCurrent,
+  logCoachingCardio,
+  saveCommunityProgrammingIntake,
+  updateClientNutritionTargets,
+} from "../lib/api";
+import {
+  quizAnswersToCommunityIntake,
+  resolveQuizPreview,
+  type QuizAnswers,
+} from "../lib/lowTierQuiz";
 import {
   resolveHubEntitlements,
   resolvePlanEntitlement,
   resolvePresalePreview,
 } from "../lib/coachHub";
-import { resolveCoachProfileFromHub } from "../lib/creatorWorkouts";
 import { formatCoachDisplayName } from "../lib/coachingCommunityDisplay";
-import { useCoachingCoaches } from "../hooks/useCoachingCoaches";
 import { useHubHeaderLayout, useTabBarScrollPadding } from "../lib/tabBarLayout";
 import { FitFoModal } from "../lib/appInsets";
 import { getTheme } from "../theme";
 import type { CoachingProgramCardioSession } from "../types";
 import type { CoachingTabScreenProps } from "./CoachingTabScreen";
-import type { CommunityNextWorkoutResponse } from "../lib/communityProgramming";
+import {
+  COMMUNITY_WEEKDAYS,
+  communityWeekdayLabel,
+  type CommunityNextWorkoutResponse,
+  type CommunityWeekday,
+} from "../lib/communityProgramming";
 
 /**
  * Sentinel id for an ad-hoc cardio log started straight from the Home
@@ -103,7 +122,6 @@ export function LowTierCoachingScreen({
   const styles = useMemo(() => createStyles(theme), [theme]);
   const scrollPad = useTabBarScrollPadding();
   const hubHeaderLayout = useHubHeaderLayout();
-  const { catalog: coachingCoaches } = useCoachingCoaches();
 
   const [section, setSection] = useState<LowTierSection>("home");
   const [hubImmersive, setHubImmersive] = useState(false);
@@ -114,9 +132,29 @@ export function LowTierCoachingScreen({
   const [cardioSaving, setCardioSaving] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
   const [nutritionOpen, setNutritionOpen] = useState(false);
+  const [checkinOpen, setCheckinOpen] = useState(false);
+  const [progressOpen, setProgressOpen] = useState(false);
+  // Bumps after a daily check-in so the Profile weight card reloads its trend.
+  const [weightRefresh, setWeightRefresh] = useState(0);
+  const [communityChannel, setCommunityChannel] = useState<"general" | "ask">("general");
   const [communityProgramReady, setCommunityProgramReady] = useState(false);
+  // Whether we've checked the backend for an existing program yet. Until then
+  // we hold the first-run quiz behind a spinner so it never flashes for
+  // members who already finished setup.
+  const [intakeChecked, setIntakeChecked] = useState(false);
+  // Once we've confirmed the member has a program (or they just finished the
+  // quiz) we must never re-show the intake — a token refresh or a transient
+  // failure re-running the check must not "randomly" pop the quiz back up.
+  const programResolvedRef = useRef(false);
+  // "Plan Your Week" — the days the member can train. `weekBaseline` mirrors the
+  // program's current preferred days so we can detect unsaved edits.
+  const [weekDays, setWeekDays] = useState<CommunityWeekday[]>([]);
+  const [weekBaseline, setWeekBaseline] = useState<CommunityWeekday[]>([]);
+  const [weekSaving, setWeekSaving] = useState(false);
+  const [weekError, setWeekError] = useState<string | null>(null);
 
   const hubEntitlements = useMemo(() => resolveHubEntitlements(hub), [hub]);
+  const communityCoachId = hubEntitlements[0]?.coach?.id ?? null;
   const planEntitlement = useMemo(() => resolvePlanEntitlement(hub), [hub]);
   const presalePreview = useMemo(() => resolvePresalePreview(hub), [hub]);
   const planDelivery = me.plan_delivery ?? null;
@@ -139,23 +177,154 @@ export function LowTierCoachingScreen({
   };
   const refreshAll = useCallback(() => refreshAllRef.current(), []);
 
-  const handleImmersiveChange = useCallback(
-    (next: boolean) => {
-      setHubImmersive(next);
-      onCoachingImmersiveChange?.(next);
+  // Order a set of weekdays by the canonical Mon→Sun sequence.
+  const sortWeek = useCallback(
+    (days: CommunityWeekday[]): CommunityWeekday[] =>
+      [...days].sort(
+        (a, b) => COMMUNITY_WEEKDAYS.indexOf(a) - COMMUNITY_WEEKDAYS.indexOf(b),
+      ),
+    [],
+  );
+
+  const seedWeek = useCallback(
+    (days: CommunityWeekday[] | null | undefined) => {
+      const sorted = sortWeek(days ?? []);
+      setWeekDays(sorted);
+      setWeekBaseline(sorted);
     },
-    [onCoachingImmersiveChange],
+    [sortWeek],
   );
 
   useEffect(() => {
-    setCommunityProgramReady(false);
-  }, [accessToken]);
+    let cancelled = false;
+    if (!accessToken) return;
+    // Already know the member has a program — don't re-check or downgrade, which
+    // is what caused the quiz to reappear on token refresh / transient errors.
+    if (programResolvedRef.current) {
+      setIntakeChecked(true);
+      return;
+    }
+    (async () => {
+      try {
+        const current = await getCommunityProgrammingCurrent(accessToken);
+        if (cancelled) return;
+        // A member who already has an assigned program skips the quiz entirely.
+        if (current.program) {
+          programResolvedRef.current = true;
+          setCommunityProgramReady(true);
+          seedWeek(current.program.preferred_training_days);
+        }
+      } catch {
+        // If we can't check, keep whatever we already knew (never force the quiz
+        // on a member who has already completed it).
+      } finally {
+        if (!cancelled) setIntakeChecked(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [accessToken, seedWeek]);
 
   const handleCommunityProgramReady = useCallback(() => {
     setSection("programming");
+    programResolvedRef.current = true;
     setCommunityProgramReady(true);
     onCommunityProgramReady?.();
   }, [onCommunityProgramReady]);
+
+  const handleQuizSubmit = useCallback(
+    async (answers: QuizAnswers) => {
+      // Persist the intake + assign the matching program (Jacob → 6-day PPL,
+      // Nuno → 4-day upper/lower, custom → the member's own days).
+      await saveCommunityProgrammingIntake(
+        accessToken,
+        quizAnswersToCommunityIntake(answers),
+      );
+      const assigned = await assignCommunityProgram(accessToken);
+      seedWeek(assigned.program?.preferred_training_days);
+      // Set nutrition targets from the quiz so guidance is live immediately.
+      // Best-effort: the program is already assigned even if this fails.
+      try {
+        const preview = resolveQuizPreview(answers, coachName ?? "Your coach");
+        await updateClientNutritionTargets(accessToken, {
+          calories: preview.targets.kcal,
+          protein_g: preview.targets.protein,
+          goal_tier:
+            preview.targets.weeklyPct < 0
+              ? "cut"
+              : preview.targets.weeklyPct > 0
+                ? "bulk"
+                : "maintain",
+        });
+      } catch {
+        // Non-fatal — targets can be set later in Nutrition.
+      }
+      handleCommunityProgramReady();
+    },
+    [accessToken, coachName, handleCommunityProgramReady, seedWeek],
+  );
+
+  const toggleWeekday = useCallback((day: CommunityWeekday) => {
+    setWeekError(null);
+    setWeekDays((current) => {
+      if (current.includes(day)) {
+        // Keep at least 2 training days so a valid split always exists.
+        if (current.length <= 2) return current;
+        return current.filter((d) => d !== day);
+      }
+      // Community splits top out at 6 days/week.
+      if (current.length >= 6) return current;
+      return [...current, day].sort(
+        (a, b) => COMMUNITY_WEEKDAYS.indexOf(a) - COMMUNITY_WEEKDAYS.indexOf(b),
+      );
+    });
+  }, []);
+
+  const saveWeek = useCallback(async () => {
+    setWeekSaving(true);
+    setWeekError(null);
+    try {
+      const result = await changeCommunityProgrammingSchedule(accessToken, {
+        training_days_per_week: weekDays.length,
+        preferred_training_days: weekDays,
+      });
+      seedWeek(result.program?.preferred_training_days ?? weekDays);
+      onRefresh();
+    } catch (error) {
+      setWeekError(
+        error instanceof Error ? error.message : "Couldn't update your week. Try again.",
+      );
+    } finally {
+      setWeekSaving(false);
+    }
+  }, [accessToken, weekDays, seedWeek, onRefresh]);
+
+  const weekDirty = useMemo(
+    () =>
+      weekDays.length !== weekBaseline.length ||
+      weekDays.some((d, i) => d !== weekBaseline[i]),
+    [weekDays, weekBaseline],
+  );
+
+  const planWeek = useMemo(
+    () =>
+      communityProgramReady
+        ? {
+            days: COMMUNITY_WEEKDAYS.map((key) => ({
+              key,
+              label: communityWeekdayLabel(key).slice(0, 3),
+              available: weekDays.includes(key),
+            })),
+            onToggleDay: (key: string) => toggleWeekday(key as CommunityWeekday),
+            onSave: saveWeek,
+            saving: weekSaving,
+            dirty: weekDirty,
+            error: weekError,
+          }
+        : null,
+    [communityProgramReady, weekDays, toggleWeekday, saveWeek, weekSaving, weekDirty, weekError],
+  );
 
   // Leaving the community hub clears immersive sub-views so the tab bar returns.
   useEffect(() => {
@@ -168,6 +337,22 @@ export function LowTierCoachingScreen({
     if (!tabActive) return;
     refreshAllRef.current();
   }, [section, tabActive]);
+
+  // Live calls / join-meeting links are a higher-tier perk. Low-tier members
+  // have no Calls surface, so swallow any "open live" deep link.
+  useEffect(() => {
+    if (!pendingOpenLive) return;
+    onPendingOpenLiveHandled?.();
+  }, [pendingOpenLive, onPendingOpenLiveHandled]);
+
+  // Deep link: a pending chat opens Community on the matching channel.
+  useEffect(() => {
+    if (!pendingCoachingChat) return;
+    setSection("community");
+    if (pendingCoachingChat.kind === "ask") setCommunityChannel("ask");
+    else if (pendingCoachingChat.kind === "general") setCommunityChannel("general");
+    onPendingCoachingChatHandled?.();
+  }, [pendingCoachingChat, onPendingCoachingChatHandled]);
 
   const handleFinishCardio = useCallback(
     async (args: CoachingCardioFinishArgs) => {
@@ -193,13 +378,6 @@ export function LowTierCoachingScreen({
     [accessToken, onRefresh],
   );
 
-  const hubCoachProfileHandler = useMemo(() => {
-    if (!onOpenCoachProfile) return undefined;
-    return (coach: Parameters<typeof resolveCoachProfileFromHub>[0]) => {
-      onOpenCoachProfile(resolveCoachProfileFromHub(coach, coachingCoaches));
-    };
-  }, [coachingCoaches, onOpenCoachProfile]);
-
   const hubCoach = hubEntitlements[0]?.coach ?? null;
   const hubCommunityName = hub?.communities?.[0]?.name ?? null;
   const coachIsLive = hubEntitlements[0]?.live?.status === "live";
@@ -212,7 +390,7 @@ export function LowTierCoachingScreen({
       session: {
         id: ADHOC_CARDIO_ID,
         weekday: (new Date().getDay() + 6) % 7,
-        modality: "Walk",
+        modality: "Treadmill",
         duration_min: 20,
         allow_client_modality: true,
       },
@@ -221,7 +399,7 @@ export function LowTierCoachingScreen({
   }, [me.current_week]);
 
   const checklistItems: LowTierChecklistItem[] = useMemo(() => {
-    const workoutSubtitle = "Your automatic two-set program";
+    const workoutSubtitle = "Built for you, updated every week";
     return [
       {
         key: "workout",
@@ -236,11 +414,11 @@ export function LowTierCoachingScreen({
       {
         key: "checkin",
         title: "Check-in",
-        subtitle: "Available every seven days in Programming",
+        subtitle: "Log weight, steps and readiness — daily",
         icon: "clipboard-outline",
         accent: "#5B8CFF",
         onPress: () => {
-          setSection("programming");
+          setCheckinOpen(true);
         },
       },
       {
@@ -274,6 +452,7 @@ export function LowTierCoachingScreen({
       communityName={hubCommunityName}
       coachIsLive={coachIsLive}
       items={checklistItems}
+      planWeek={planWeek}
       themeMode={themeMode}
       onOpenProfile={() => setSection("profile")}
     />
@@ -309,37 +488,25 @@ export function LowTierCoachingScreen({
         </ScrollView>
       );
     }
+    if (!communityCoachId) {
+      return (
+        <ScrollView
+          contentContainerStyle={[styles.emptyContent, { paddingBottom: scrollPad }]}
+          showsVerticalScrollIndicator={false}
+        >
+          <Text style={styles.emptyTitle}>Almost ready</Text>
+          <Text style={styles.emptyBody}>Your community will appear here automatically.</Text>
+        </ScrollView>
+      );
+    }
     return (
-      <CoachHub
-        variant="coachTab"
+      <LowTierCommunityScreen
         accessToken={accessToken}
-        entitlements={hubEntitlements}
-        communities={hub?.communities ?? []}
+        coachId={communityCoachId}
+        coachName={coachName}
+        userId={userId ?? ""}
         themeMode={themeMode}
-        onImmersiveChange={handleImmersiveChange}
-        program={me.program ?? null}
-        currentWeek={me.current_week ?? null}
-        planDelivery={planDelivery}
-        recentSessions={me.recent_sessions}
-        clientId={me.client?.id ?? null}
-        onCompleteWorkout={onCompleteWorkout}
-        onViewWorkoutLogs={onViewWorkoutLogs}
-        onStartCoachingWorkout={onStartCoachingWorkout}
-        onScheduleCoachingProgramWeek={onScheduleCoachingProgramWeek}
-        weekScheduleAssignments={weekScheduleAssignments}
-        onRefresh={refreshAll}
-        onOpenNutrition={() => setNutritionOpen(true)}
-        onViewCoachProfile={hubCoachProfileHandler}
-        userId={userId}
-        userEmail={userEmail}
-        onProfileEmailSaved={onProfileEmailSaved}
-        pendingChat={pendingCoachingChat}
-        onPendingChatHandled={onPendingCoachingChatHandled}
-        pendingOpenLive={pendingOpenLive}
-        onPendingOpenLiveHandled={onPendingOpenLiveHandled}
-        onSaveUsername={onSaveUsername}
-        username={username}
-        usernameChangedAt={usernameChangedAt}
+        initialChannel={communityChannel}
       />
     );
   };
@@ -367,6 +534,12 @@ export function LowTierCoachingScreen({
           <Text style={styles.profileName}>{userDisplayName || username || "Member"}</Text>
           {coachName ? <Text style={styles.profileCoach}>Coached by {coachName}</Text> : null}
         </View>
+        <WeightProgressCard
+          accessToken={accessToken}
+          themeMode={themeMode}
+          refreshKey={weightRefresh}
+          onPress={() => setProgressOpen(true)}
+        />
         <Pressable
           accessibilityRole="button"
           onPress={() => {
@@ -440,13 +613,19 @@ export function LowTierCoachingScreen({
             { paddingTop: Math.max(hubHeaderLayout.headerPaddingTop - 6, 0) },
           ]}
         >
-          <CommunityProgrammingScreen
-            accessToken={accessToken}
-            active={tabActive}
-            themeMode={themeMode}
-            onProgramReady={handleCommunityProgramReady}
-            onStartWorkout={onStartCommunityWorkout}
-          />
+          {intakeChecked ? (
+            <LowTierQuiz
+              communityName={hubCommunityName}
+              coachLabel={coachName || "Jacob & Nuno"}
+              showStandardPrograms
+              themeMode={themeMode}
+              onSubmit={handleQuizSubmit}
+            />
+          ) : (
+            <View style={styles.quizLoading}>
+              <ActivityIndicator color={theme.colors.primary} size="large" />
+            </View>
+          )}
         </View>
       </FitFoModal>
 
@@ -464,9 +643,50 @@ export function LowTierCoachingScreen({
             weekNumber={cardioTimer.weekNumber}
             themeMode={themeMode}
             isSaving={cardioSaving}
+            defaultMode="quick"
+            gymFirst
             onBack={() => setCardioTimer(null)}
             onFinish={(args) => void handleFinishCardio(args)}
           />
+        ) : null}
+      </FitFoModal>
+
+      <FitFoModal
+        visible={checkinOpen}
+        animationType="slide"
+        presentationStyle="fullScreen"
+        onRequestClose={() => setCheckinOpen(false)}
+      >
+        {checkinOpen ? (
+          <View style={styles.container}>
+            <DailyCheckInScreen
+              accessToken={accessToken}
+              themeMode={themeMode}
+              community
+              onBack={() => setCheckinOpen(false)}
+              onSubmitted={() => {
+                setWeightRefresh((n) => n + 1);
+                onRefresh();
+              }}
+            />
+          </View>
+        ) : null}
+      </FitFoModal>
+
+      <FitFoModal
+        visible={progressOpen}
+        animationType="slide"
+        presentationStyle="fullScreen"
+        onRequestClose={() => setProgressOpen(false)}
+      >
+        {progressOpen ? (
+          <View style={styles.container}>
+            <LowTierProgressScreen
+              accessToken={accessToken}
+              themeMode={themeMode}
+              onBack={() => setProgressOpen(false)}
+            />
+          </View>
         ) : null}
       </FitFoModal>
 
@@ -521,6 +741,7 @@ export function LowTierCoachingScreen({
 const createStyles = (theme: ReturnType<typeof getTheme>) =>
   StyleSheet.create({
     container: { flex: 1, backgroundColor: theme.colors.background },
+    quizLoading: { flex: 1, alignItems: "center", justifyContent: "center" },
     backToHubWrap: {
       paddingHorizontal: 16,
       paddingBottom: 8,

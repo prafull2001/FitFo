@@ -13,6 +13,7 @@ interface NutritionMealDetailsSheetProps {
   meal: NutritionMealPlanMeal;
   onClose: () => void;
   onLog: () => void;
+  /** Swap this planned meal for a different suggestion (persists to the plan). */
   onReroll: () => void;
   rerolling?: boolean;
   themeMode?: ThemeMode;
@@ -177,20 +178,27 @@ export function NutritionMealDetailsSheet({
             </Text>
           </ScrollView>
 
+          <View style={styles.swapHintRow}>
+            <Ionicons color={c.textMuted} name="swap-horizontal" size={14} />
+            <Text style={styles.swapHint}>
+              Don&apos;t like this meal? Swap it for a different option — it&apos;ll stay changed on your plan.
+            </Text>
+          </View>
+
           <View style={styles.actions}>
             <Pressable
-              accessibilityLabel="Reroll this meal"
+              accessibilityLabel="Swap this meal for another option"
               accessibilityRole="button"
               disabled={rerolling}
               onPress={onReroll}
-              style={[styles.rerollButton, rerolling ? styles.disabled : null]}
+              style={[styles.swapButton, rerolling ? styles.disabled : null]}
             >
               {rerolling ? (
                 <ActivityIndicator color={c.primary} size="small" />
               ) : (
-                <Ionicons color={c.primary} name="shuffle" size={18} />
+                <Ionicons color={c.primary} name="swap-horizontal" size={18} />
               )}
-              <Text style={styles.rerollText}>{rerolling ? "Rerolling…" : "Reroll"}</Text>
+              <Text style={styles.swapButtonText}>{rerolling ? "Swapping…" : "Swap meal"}</Text>
             </Pressable>
             <Pressable
               accessibilityLabel={`Log ${title}`}
@@ -344,29 +352,41 @@ const createStyles = (mode: ThemeMode) => {
       lineHeight: 16,
       color: c.textMuted,
     },
+    swapHintRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 7,
+      paddingHorizontal: 20,
+      paddingTop: 12,
+    },
+    swapHint: {
+      flex: 1,
+      fontFamily: F.medium,
+      fontSize: 11,
+      lineHeight: 15,
+      color: c.textMuted,
+    },
     actions: {
       flexDirection: "row",
       gap: 10,
       paddingHorizontal: 20,
-      paddingTop: 14,
+      paddingTop: 12,
       paddingBottom: 28,
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: c.borderSoft,
       backgroundColor: c.surface,
     },
-    rerollButton: {
+    swapButton: {
       minHeight: 48,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
       gap: 7,
-      paddingHorizontal: 17,
+      paddingHorizontal: 18,
       borderRadius: COACHING_PAGE.btnRadius,
-      borderWidth: 1,
-      borderColor: isDark ? "rgba(255,111,34,0.36)" : "rgba(71,88,240,0.24)",
-      backgroundColor: isDark ? "rgba(255,111,34,0.08)" : "rgba(71,88,240,0.05)",
+      borderWidth: 1.5,
+      borderColor: isDark ? "rgba(255,111,34,0.55)" : "rgba(71,88,240,0.45)",
+      backgroundColor: isDark ? "rgba(255,111,34,0.10)" : "rgba(71,88,240,0.06)",
     },
-    rerollText: { fontFamily: F.bold, fontSize: 13, color: c.primary },
+    swapButtonText: { fontFamily: F.bold, fontSize: 14, color: c.primary },
     logButton: {
       minHeight: 48,
       flex: 1,

@@ -750,6 +750,7 @@ function adaptExerciseForEquipment(
   spec: ProgramExerciseSpec,
   template: WorkoutTemplate,
   availableEquipment: EquipmentToken[],
+  alreadyChosen: readonly string[] = [],
 ): ProgramExerciseSpec {
   const entry = matchCatalogExercise(spec.name);
   if (
@@ -759,7 +760,14 @@ function adaptExerciseForEquipment(
     return spec;
   }
 
-  const excludeNames = template.exercises.map((exercise) => exercise.name);
+  // Exclude the original template names AND anything already picked for earlier
+  // slots this day, so a limited-equipment day can't collapse into the same
+  // fallback exercise repeated (e.g. every failed machine swap resolving to
+  // "Clamshell", giving 4× clamshells on Leg day).
+  const excludeNames = [
+    ...template.exercises.map((exercise) => exercise.name),
+    ...alreadyChosen,
+  ];
   const recommendations = getExerciseSwapRecommendations(spec.name, {
     equipment: availableEquipment,
     muscleGroups: template.muscleGroups,
@@ -805,11 +813,23 @@ function adaptTemplateForEquipment(
   if (availableEquipment.length === 0) {
     return template;
   }
+  // Adapt slots sequentially, threading the names chosen so far so replacements
+  // stay distinct across the day instead of every slot independently resolving
+  // to the same limited-equipment fallback.
+  const chosen: string[] = [];
+  const exercises = template.exercises.map((spec) => {
+    const adapted = adaptExerciseForEquipment(
+      spec,
+      template,
+      availableEquipment,
+      chosen,
+    );
+    chosen.push(adapted.name);
+    return adapted;
+  });
   return {
     ...template,
-    exercises: template.exercises.map((spec) =>
-      adaptExerciseForEquipment(spec, template, availableEquipment),
-    ),
+    exercises,
   };
 }
 

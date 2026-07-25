@@ -407,7 +407,9 @@ export function LiveStreamViewerScreen({
                     zOrderMediaOverlay={index > 0}
                     canvas={{
                       uid,
-                      renderMode: agora.RenderModeType.RenderModeHidden,
+                      // Fit (not crop): show the coach's whole camera frame so
+                      // viewers see all of them, not a zoomed-in crop of the face.
+                      renderMode: agora.RenderModeType.RenderModeFit,
                     }}
                   />
                 </View>

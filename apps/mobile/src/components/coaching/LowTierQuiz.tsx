@@ -16,13 +16,15 @@ import { F } from "../../lib/fonts";
 import { useScreenInsets } from "../../lib/appInsets";
 import { hapticLightTap } from "../../lib/haptics";
 import { getTheme, type ThemeMode } from "../../theme";
-import type { CoachingIntakeSubmission } from "../../types";
 import {
+  MEAL_FREQUENCY_LABELS,
+  NUTRIENT_TIMING_LABELS,
   PROGRAM_BUILDING_LINE,
   buildTargets,
   previewDaysFor,
-  quizAnswersToSubmission,
   resolveQuizPreview,
+  type MealFrequency,
+  type NutrientTiming,
   type ProgramChoice,
   type QuizAnswers,
   type QuizEquipment,
@@ -64,6 +66,12 @@ const PACE_OPTIONS: { key: string; label: string }[] = [
   { key: "standard", label: "Standard" },
   { key: "aggressive", label: "Aggressive" },
 ];
+const MEAL_FREQUENCY_OPTIONS: { key: MealFrequency; label: string }[] = (
+  ["2", "3", "4", "5_plus"] as MealFrequency[]
+).map((key) => ({ key, label: MEAL_FREQUENCY_LABELS[key] }));
+const NUTRIENT_TIMING_OPTIONS: { key: NutrientTiming; label: string }[] = (
+  ["around_training", "even", "later_day", "no_pref"] as NutrientTiming[]
+).map((key) => ({ key, label: NUTRIENT_TIMING_LABELS[key] }));
 
 export interface LowTierQuizProps {
   /** Community name shown in the welcome banner (e.g. "The Community"). */
@@ -76,7 +84,7 @@ export interface LowTierQuizProps {
    * other communities see only the custom build.
    */
   showStandardPrograms: boolean;
-  onSubmit: (submission: CoachingIntakeSubmission) => Promise<void>;
+  onSubmit: (answers: QuizAnswers) => Promise<void>;
   onCompleted?: () => void;
   themeMode?: ThemeMode;
 }
@@ -106,6 +114,8 @@ export function LowTierQuiz({
   const [age, setAge] = useState("28");
   const [heightIn, setHeightIn] = useState("70");
   const [weightLb, setWeightLb] = useState("178");
+  const [mealFrequency, setMealFrequency] = useState<MealFrequency>("3");
+  const [nutrientTiming, setNutrientTiming] = useState<NutrientTiming>("no_pref");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -123,8 +133,25 @@ export function LowTierQuiz({
       age: parseInt(age, 10) || 28,
       heightIn: parseInt(heightIn, 10) || 70,
       weightLb: parseFloat(weightLb) || 178,
+      mealFrequency,
+      nutrientTiming,
     }),
-    [program, equipment, days, minutes, experience, goal, sex, activity, pace, age, heightIn, weightLb],
+    [
+      program,
+      equipment,
+      days,
+      minutes,
+      experience,
+      goal,
+      sex,
+      activity,
+      pace,
+      age,
+      heightIn,
+      weightLb,
+      mealFrequency,
+      nutrientTiming,
+    ],
   );
 
   const result = useMemo(() => resolveQuizPreview(answers, coachLabel), [answers, coachLabel]);
@@ -171,7 +198,7 @@ export function LowTierQuiz({
     setSubmitting(true);
     setError(null);
     try {
-      await onSubmit(quizAnswersToSubmission(answers));
+      await onSubmit(answers);
       onCompleted?.();
     } catch (submitError) {
       setError(
@@ -369,6 +396,25 @@ export function LowTierQuiz({
                 options={PACE_OPTIONS.map((o) => ({ key: o.key, label: o.label }))}
                 value={pace}
                 onChange={setPace}
+              />
+            </Field>
+            <Field styles={styles} label="How many meals a day do you prefer?">
+              <Chips
+                styles={styles}
+                theme={theme}
+                options={MEAL_FREQUENCY_OPTIONS.map((o) => ({ key: o.key, label: o.label }))}
+                value={mealFrequency}
+                onChange={(v) => setMealFrequency(v as MealFrequency)}
+              />
+            </Field>
+            <Field styles={styles} label="When do you want most of your food?">
+              <Chips
+                styles={styles}
+                theme={theme}
+                stacked
+                options={NUTRIENT_TIMING_OPTIONS.map((o) => ({ key: o.key, label: o.label }))}
+                value={nutrientTiming}
+                onChange={(v) => setNutrientTiming(v as NutrientTiming)}
               />
             </Field>
             <PrimaryButton styles={styles} theme={theme} label="Continue" onPress={() => setStep("body")} />

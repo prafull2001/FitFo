@@ -100,6 +100,15 @@ interface Props {
   prescribed?: PrescribedCardioConfig | null;
   isSaving?: boolean;
   saveLabel?: string;
+  /** Which setup mode to open on. Defaults to live GPS tracking. */
+  defaultMode?: SessionMode;
+  /**
+   * Gym-cardio experience: hide GPS/live tracking, lead with a machine picker
+   * (treadmill, stair climber, bike, rower…), and lean on machine settings +
+   * intensity instead of outdoor pace/route. Built for members who do all of
+   * their cardio on gym equipment.
+   */
+  gymFirst?: boolean;
   onCancel: () => void;
   onFinish: (result: CardioSessionResult) => void;
 }
@@ -111,12 +120,29 @@ const BIKE_MAX_SPEED_MPS = 27; // ~60 mph teleport guard for cycling
 const FOOT_MAX_SPEED_MPS = 12.5;
 const QUICK_MINUTE_PRESETS = [15, 30, 45, 60];
 
+/**
+ * Gym equipment, in the order members reach for it. Labels are stored verbatim
+ * as the modality; `normalizeModalityKey` maps them onto the underlying MET
+ * profile (e.g. Treadmill → run, Stair climber → stair_climber) for calories.
+ */
+const GYM_MACHINES: { label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+  { label: "Treadmill", icon: "speedometer-outline" },
+  { label: "Incline walk", icon: "walk-outline" },
+  { label: "Stair climber", icon: "trending-up-outline" },
+  { label: "Elliptical", icon: "fitness-outline" },
+  { label: "Bike", icon: "bicycle-outline" },
+  { label: "Rower", icon: "fitness-outline" },
+  { label: "Other machine", icon: "ellipse-outline" },
+];
+
 export function CardioSessionScreen({
   themeMode = "dark",
   bodyWeightLbs = null,
   prescribed = null,
   isSaving = false,
   saveLabel = "Save session",
+  defaultMode = "live",
+  gymFirst = false,
   onCancel,
   onFinish,
 }: Props) {
@@ -131,8 +157,14 @@ export function CardioSessionScreen({
   useKeepAwake();
 
   const [phase, setPhase] = useState<Phase>("setup");
-  const [sessionMode, setSessionMode] = useState<SessionMode>("live");
-  const [modalityText, setModalityText] = useState(prescribed?.modality ?? "run");
+  // Gym-cardio members always quick-log — GPS/live tracking is meaningless on a
+  // treadmill or stair climber.
+  const [sessionMode, setSessionMode] = useState<SessionMode>(
+    gymFirst ? "quick" : defaultMode,
+  );
+  const [modalityText, setModalityText] = useState(
+    prescribed?.modality ?? (gymFirst ? "Treadmill" : "run"),
+  );
   const modalityKey = normalizeModalityKey(modalityText);
   const profile = profileForModality(modalityText);
   const [unit, setUnit] = useState<DistanceUnit>("mi");
@@ -616,6 +648,32 @@ export function CardioSessionScreen({
 
   function renderModalityPicker() {
     if (modalityLocked) return null;
+    if (gymFirst) {
+      return (
+        <>
+          <Text style={s.label}>Select your machine</Text>
+          <View style={s.chipGrid}>
+            {GYM_MACHINES.map((item) => {
+              const on = modalityText.trim().toLowerCase() === item.label.toLowerCase();
+              return (
+                <Pressable
+                  key={item.label}
+                  onPress={() => setModalityText(item.label)}
+                  style={[s.chip, on ? s.chipOn : null]}
+                >
+                  <Ionicons
+                    name={item.icon}
+                    size={15}
+                    color={on ? inkOnPrimary : c.textSecondary}
+                  />
+                  <Text style={[s.chipText, on ? s.chipTextOn : null]}>{item.label}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </>
+      );
+    }
     if (prescribed?.allowModalityChange) {
       return (
         <TextInput
@@ -862,15 +920,25 @@ export function CardioSessionScreen({
           />
         ) : null}
 
-        <Text style={s.label}>Intensity / level</Text>
-        {renderIntensityChips()}
+        <Text style={s.label}>{gymFirst ? "Machine settings" : "Intensity / level"}</Text>
+        {gymFirst ? null : renderIntensityChips()}
         <TextInput
           value={machineLevel}
           onChangeText={setMachineLevel}
-          placeholder="Machine setting (e.g. incline 8)"
+          placeholder={
+            gymFirst
+              ? "Speed, incline, level, resistance…"
+              : "Machine setting (e.g. incline 8)"
+          }
           placeholderTextColor={c.textMuted}
           style={s.fieldInput}
         />
+        {gymFirst ? (
+          <>
+            <Text style={s.label}>Intensity</Text>
+            {renderIntensityChips()}
+          </>
+        ) : null}
 
         <Pressable
           style={s.detailsToggle}
@@ -989,30 +1057,43 @@ export function CardioSessionScreen({
             </View>
           ) : null}
 
-          <View style={s.modeToggle}>
-            {(
-              [
-                { id: "live", label: "Track live", icon: "navigate-outline" },
-                { id: "quick", label: "Quick log", icon: "create-outline" },
-              ] as const
-            ).map((m) => {
-              const on = sessionMode === m.id;
-              return (
-                <Pressable
-                  key={m.id}
-                  onPress={() => setSessionMode(m.id)}
-                  style={[s.modeBtn, on ? s.modeBtnOn : null]}
-                >
-                  <Ionicons
-                    name={m.icon}
-                    size={15}
-                    color={on ? inkOnPrimary : c.textSecondary}
-                  />
-                  <Text style={[s.chipText, on ? s.chipTextOn : null]}>{m.label}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
+          {gymFirst ? null : (
+            <View style={s.modeToggle}>
+              {(
+                [
+                  { id: "live", label: "Track live", icon: "navigate-outline" },
+                  { id: "quick", label: "Quick log", icon: "create-outline" },
+                ] as const
+              ).map((m) => {
+                const on = sessionMode === m.id;
+                // Draw attention to Quick log even when it isn't the active tab —
+                // it's the fastest way for gym-cardio members to log a session.
+                const highlight = m.id === "quick" && !on;
+                return (
+                  <Pressable
+                    key={m.id}
+                    onPress={() => setSessionMode(m.id)}
+                    style={[s.modeBtn, on ? s.modeBtnOn : null, highlight ? s.modeBtnHighlight : null]}
+                  >
+                    <Ionicons
+                      name={m.icon}
+                      size={15}
+                      color={on ? inkOnPrimary : highlight ? c.primary : c.textSecondary}
+                    />
+                    <Text
+                      style={[
+                        s.chipText,
+                        on ? s.chipTextOn : null,
+                        highlight ? s.chipTextHighlight : null,
+                      ]}
+                    >
+                      {m.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
 
           {renderModalityPicker()}
           {sessionMode === "quick" ? renderQuickSetup() : renderLiveSetup()}
@@ -1036,7 +1117,7 @@ export function CardioSessionScreen({
                   <>
                     <Ionicons name="checkmark" size={20} color={inkOnPrimary} />
                     <Text style={s.primaryText} translate={false}>
-                      Log {profile.label.toLowerCase()}
+                      {gymFirst ? "Log cardio" : `Log ${profile.label.toLowerCase()}`}
                     </Text>
                   </>
                 )}
@@ -1436,6 +1517,11 @@ function createStyles(theme: ReturnType<typeof getTheme>, isDark: boolean) {
       borderColor: c.borderSoft,
     },
     modeBtnOn: { backgroundColor: c.primary, borderColor: c.primary },
+    modeBtnHighlight: {
+      backgroundColor: "rgba(255,111,34,0.16)",
+      borderColor: "rgba(255,111,34,0.6)",
+    },
+    chipTextHighlight: { color: c.primary, fontFamily: F.bold },
     modalityInput: {
       borderBottomColor: c.primary,
       borderBottomWidth: 1,

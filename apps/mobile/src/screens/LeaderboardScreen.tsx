@@ -1204,10 +1204,7 @@ function LiveUserSheet({
   theme,
   accent,
   accessToken,
-  viewerUserId = null,
-  onFriendMutated,
   onOpenProfile,
-  onChallengePress,
   onHopInWorkout,
   onHopInStarted,
   elapsedSeconds,
@@ -1228,7 +1225,6 @@ function LiveUserSheet({
 }) {
   const styles = createStyles(theme);
   const visible = entry != null;
-  const showFriendActions = Boolean(entry && !entry.is_current_user && accessToken);
   const canOpenProfile = Boolean(entry && !entry.is_current_user && onOpenProfile);
   const [hopInBusy, setHopInBusy] = useState(false);
   const [hopInError, setHopInError] = useState<string | null>(null);
@@ -1333,22 +1329,6 @@ function LiveUserSheet({
                 />
               </Pressable>
             </View>
-
-            {showFriendActions ? (
-              <FriendActionButtons
-                accessToken={accessToken ?? null}
-                accentColor={accent}
-                onChallengePress={
-                  onChallengePress && entry
-                    ? () => onChallengePress(entry)
-                    : undefined
-                }
-                onMutated={onFriendMutated}
-                theme={theme}
-                userId={entry.user_id}
-                viewerUserId={viewerUserId}
-              />
-            ) : null}
 
             <View style={styles.sheetSection}>
               <Text style={styles.sheetSectionTitle}>Workout in progress</Text>
@@ -2975,7 +2955,7 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       alignItems: "center",
       flexDirection: "row",
       justifyContent: "space-between",
-      marginBottom: 4,
+      marginBottom: 16,
     },
     liveBoardTitleRow: {
       alignItems: "center",
