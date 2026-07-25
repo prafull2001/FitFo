@@ -71,6 +71,7 @@ interface Profile {
   creator_pass_redeemed_at: string | null;
   creator_code_trial_code?: string | null;
   creator_code_trial_expires_at?: string | null;
+  referral_code?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -1734,6 +1735,10 @@ function UserOverviewTab({ detail }: { detail: DetailUser }) {
           {p.free_access_started_at ? (
             <Field label="Free access" value={formatDate(p.free_access_started_at)} />
           ) : null}
+          <ReferralInviteFields
+            code={p.referral_code ?? intel?.acquisition.referral_code ?? null}
+            referralsMade={intel?.acquisition.referrals_made ?? null}
+          />
         </dl>
       </section>
 
@@ -2139,5 +2144,93 @@ function Field({
         </dd>
       )}
     </div>
+  );
+}
+
+const PRO_INVITE_WEB_ORIGIN =
+  (process.env.NEXT_PUBLIC_WEB_URL || "https://www.fitfo.app").replace(/\/$/, "");
+
+function proInviteLink(code: string): string {
+  return `${PRO_INVITE_WEB_ORIGIN}/i/${encodeURIComponent(code)}`;
+}
+
+function ReferralInviteFields({
+  code,
+  referralsMade,
+}: {
+  code: string | null | undefined;
+  referralsMade: number | null | undefined;
+}) {
+  const [copyHint, setCopyHint] = useState<string | null>(null);
+
+  const copyValue = useCallback(async (label: string, text: string) => {
+    let copied = copyTextWithSelection(text);
+    if (!copied && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      } catch {
+        copied = false;
+      }
+    }
+    setCopyHint(copied ? `${label} copied` : `Copy ${label.toLowerCase()} manually`);
+    window.setTimeout(() => setCopyHint(null), 2200);
+  }, []);
+
+  const trimmed = (code || "").trim();
+  const link = trimmed ? proInviteLink(trimmed) : null;
+  const shareMessage = trimmed
+    ? `Train with me on Fitfo — use my code ${trimmed} and we both get a free month of Pro. ${link}`
+    : null;
+
+  return (
+    <>
+      <div className="flex items-start justify-between gap-3">
+        <dt className="shrink-0 text-text-muted">Pro invite code</dt>
+        <dd className="min-w-0 text-right">
+          {trimmed ? (
+            <span className="font-mono text-xs text-text-primary">{trimmed}</span>
+          ) : (
+            <span className="text-text-muted">-</span>
+          )}
+        </dd>
+      </div>
+      {trimmed && link && shareMessage ? (
+        <div className="flex flex-col items-end gap-1.5">
+          <div className="flex flex-wrap justify-end gap-1.5">
+            <button
+              className="rounded border border-border bg-surface-muted/40 px-2 py-1 text-[11px] font-medium text-text-primary hover:bg-surface-muted"
+              type="button"
+              onClick={() => void copyValue("Code", trimmed)}
+            >
+              Copy code
+            </button>
+            <button
+              className="rounded border border-border bg-surface-muted/40 px-2 py-1 text-[11px] font-medium text-text-primary hover:bg-surface-muted"
+              type="button"
+              onClick={() => void copyValue("Link", link)}
+            >
+              Copy link
+            </button>
+            <button
+              className="rounded border border-primary/40 bg-primary/10 px-2 py-1 text-[11px] font-medium text-primary hover:bg-primary/20"
+              type="button"
+              onClick={() => void copyValue("Message", shareMessage)}
+            >
+              Copy DM text
+            </button>
+          </div>
+          <p className="max-w-[18rem] break-all text-right font-mono text-[10px] text-text-muted">
+            {link}
+          </p>
+        </div>
+      ) : null}
+      {referralsMade != null ? (
+        <Field label="Friends referred" value={String(referralsMade)} />
+      ) : null}
+      {copyHint ? (
+        <p className="text-right text-[11px] text-primary">{copyHint}</p>
+      ) : null}
+    </>
   );
 }

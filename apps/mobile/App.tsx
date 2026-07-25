@@ -12107,6 +12107,7 @@ export default function App() {
                       }}
                       openCalendarSettingsOnMount={openCalendarSettingsOnMount}
                       onCalendarSettingsOpened={() => setOpenCalendarSettingsOnMount(false)}
+                      onOpenReferrals={() => setIsReferralsVisible(true)}
                       onWorkoutsImported={() => {
                         if (accessToken) {
                           void loadSavedWorkouts(accessToken);

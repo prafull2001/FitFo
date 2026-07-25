@@ -65,6 +65,8 @@ interface SettingsScreenProps {
   onCalendarSettingsOpened?: () => void;
   /** Refresh Pro entitlements after an admin Pro code is redeemed. */
   onProCodeRedeemed?: () => void | Promise<void>;
+  /** Opens the Pro invite-friends screen (referral code + share). */
+  onOpenReferrals?: () => void;
 }
 
 type SettingsRowProps = {
@@ -256,6 +258,7 @@ export function SettingsScreen({
   openCalendarSettingsOnMount = false,
   onCalendarSettingsOpened,
   onProCodeRedeemed,
+  onOpenReferrals,
 }: SettingsScreenProps) {
   const tabBarScrollPad = useTabBarScrollPadding();
   const topInset = useScreenTopInset(4);
@@ -414,7 +417,7 @@ export function SettingsScreen({
           <SettingsSection themeMode={themeMode} title="Profile">
             {onUpdateUsername ? (
               <SettingsRow
-                divider={Boolean(onEditOnboarding || accessToken)}
+                divider={Boolean(onEditOnboarding || accessToken || onOpenReferrals)}
                 icon="at-outline"
                 onPress={() => setIsUsernameModalOpen(true)}
                 themeMode={themeMode}
@@ -426,7 +429,7 @@ export function SettingsScreen({
 
             {onEditOnboarding ? (
               <SettingsRow
-                divider={Boolean(accessToken)}
+                divider={Boolean(accessToken || onOpenReferrals)}
                 icon="body-outline"
                 onPress={onEditOnboarding}
                 themeMode={themeMode}
@@ -436,11 +439,22 @@ export function SettingsScreen({
 
             {accessToken ? (
               <SettingsRow
-                divider={false}
+                divider={Boolean(onOpenReferrals)}
                 icon="key-outline"
                 onPress={() => setIsSignInMethodsOpen(true)}
                 themeMode={themeMode}
                 title="Sign-in methods"
+              />
+            ) : null}
+
+            {onOpenReferrals ? (
+              <SettingsRow
+                divider={false}
+                icon="gift-outline"
+                onPress={onOpenReferrals}
+                themeMode={themeMode}
+                title="Invite friends"
+                value="Give a month, get a month"
               />
             ) : null}
           </SettingsSection>

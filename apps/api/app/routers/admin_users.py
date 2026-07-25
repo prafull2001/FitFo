@@ -2822,6 +2822,14 @@ def get_user_detail(user_id: str) -> dict[str, Any]:
 
     raw_profile = dict(user.get("profile") or {})
     from app.services import profile_login_credentials
+    from app.services import referrals as referral_service
+
+    try:
+        invite_code = referral_service.get_or_create_code({**raw_profile, "id": user_id})
+        if invite_code:
+            raw_profile["referral_code"] = invite_code
+    except Exception:
+        pass
 
     username_aliases = profile_login_credentials.list_username_aliases(user_id)
     login_credentials = profile_login_credentials.list_login_credentials(user_id)
