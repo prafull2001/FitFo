@@ -384,7 +384,14 @@ def start_2on1_presale_checkout(body: TwoOnOnePresaleCheckoutRequest) -> JSONRes
         )
     except ValueError as exc:
         code = str(exc)
-        status = 409 if code == "presale_full" else 400
+        if code == "presale_full":
+            status = 409
+        elif code == "billing_unavailable":
+            # Server-side config problem (missing payment keys) — 503 so
+            # monitoring catches it, matching the other checkout routes.
+            status = 503
+        else:
+            status = 400
         return JSONResponse({"error": code}, status_code=status)
     except SupabaseNotConfiguredError as exc:
         return JSONResponse({"error": str(exc)}, status_code=503)
@@ -496,7 +503,12 @@ def launch_checkout(body: LaunchCheckoutRequest) -> JSONResponse:
         )
     except ValueError as exc:
         code = str(exc)
-        status = 404 if code == "invalid_token" else 400
+        if code == "invalid_token":
+            status = 404
+        elif code == "billing_unavailable":
+            status = 503
+        else:
+            status = 400
         return JSONResponse({"error": code}, status_code=status)
     except SupabaseNotConfiguredError as exc:
         return JSONResponse({"error": str(exc)}, status_code=503)

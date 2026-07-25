@@ -283,6 +283,12 @@ def _record_transaction(
         _LOG.info("transaction insert skipped (%s): %s", coach_id, exc)
         return
     if inserted:
+        # Commas revenue never lands in the Stripe platform balance, so it must
+        # not create escrow allocations — the transfer worker would pay coaches
+        # out of unrelated Stripe funds. Commas coach payouts are handled
+        # manually outside the ledger for now.
+        if payment_provider == "commas":
+            return
         try:
             coaching_payouts.create_allocations_for_transaction(inserted)
         except Exception:  # noqa: BLE001 - money stays 'held'; admin can repair

@@ -61,6 +61,7 @@ const COACHING_API_ERROR_MESSAGES: Record<string, string> = {
   coach_not_found: "This coach page could not be found.",
   offer_not_found: "That plan isn't available anymore. Pick another or try again.",
   billing_unavailable: "Payments are temporarily unavailable. Please try again soon.",
+  checkout_failed: "We couldn't start checkout. Please try again in a moment.",
   coaching_price_unavailable: "Coaching isn't available for purchase right now.",
   presale_full: "This coaching group is full.",
   unauthorized: "That access code isn't right.",
@@ -720,6 +721,9 @@ export async function start2on1PresaleCheckout(input: {
   return request("/2on1-presale/checkout", {
     method: "POST",
     body: input,
+    // Commas session creation calls out to the provider with a 20s server-side
+    // timeout; aborting client-side first would orphan a created session.
+    timeoutMs: 30_000,
   });
 }
 

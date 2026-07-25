@@ -574,6 +574,13 @@ export function TwoOnOnePresale({
   // (the bundle, which saves $125 vs. paying month to month).
   const [vipCycle, setVipCycle] = useState<"monthly" | "quarterly">("quarterly");
 
+  // Capture the return-from-checkout params into state BEFORE cleaning the URL.
+  // Next patches history.replaceState to re-derive useSearchParams, so an
+  // effect that both strips the URL and polls on [searchParams] cancels its own
+  // poller after one attempt — fatal for Commas, where fulfillment is
+  // webhook-driven and the first poll always answers "not ready yet".
+  const [pollSessionId, setPollSessionId] = useState<string | null>(null);
+
   useEffect(() => {
     if (searchParams.get("paid") !== "1") return;
     setPaidSuccess(true);
@@ -584,19 +591,25 @@ export function TwoOnOnePresale({
       page: "2on1_presale",
       flow: "paid",
     });
+    const sessionId = searchParams.get("session_id");
+    if (sessionId) setPollSessionId((prev) => prev ?? sessionId);
     const slug = source.replace(/^\/coaching\//, "").replace(/^\//, "") || "jacob-and-nuno";
     window.history.replaceState({}, "", `/coaching/${slug}`);
+  }, [searchParams, source]);
 
-    const sessionId = searchParams.get("session_id");
-    if (!sessionId) return;
-
+  useEffect(() => {
+    if (!pollSessionId) return;
     let cancelled = false;
     let attempts = 0;
+    // ~2 minutes of cover for webhook latency; after that the buyer sees the
+    // "we're emailing your access code" fallback copy.
+    const maxAttempts = 80;
     const poll = async () => {
-      if (cancelled || attempts > 12) return;
+      if (cancelled || attempts > maxAttempts) return;
       attempts += 1;
       try {
-        const status = await fetchCheckoutStatus(sessionId);
+        const status = await fetchCheckoutStatus(pollSessionId);
+        if (cancelled) return;
         if (status.access_code) {
           setAccessCode(status.access_code);
           return;
@@ -611,7 +624,7 @@ export function TwoOnOnePresale({
     return () => {
       cancelled = true;
     };
-  }, [searchParams, source]);
+  }, [pollSessionId]);
 
   useEffect(() => {
     trackLandingPageOpened("2on1_presale", { handle: source, source, offer: "2on1", live: true });

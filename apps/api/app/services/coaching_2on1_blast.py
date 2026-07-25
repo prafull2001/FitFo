@@ -101,6 +101,18 @@ def _run_leads_for_source(source: str, *, limit: Optional[int] = None) -> List[M
             "pipeline_status, texted_in_at, last_inbound_at, last_inbound_text, "
             "last_inbound_intent, launch_opened_at, ios_clicked_at, android_clicked_at, "
             "launch_paid_at, launch_subscription_id, community_access_code, "
+            "code_redeemed_at, redeemed_profile_id, "
+            "payment_provider, commas_checkout_session_id, commas_subscription_id"
+        )
+    except Exception:
+        _LOG.warning("2on1 list_leads_for_source: provider columns missing (198 pending?)")
+    try:
+        return _run(
+            "id, name, phone, email, source, notified_at, email_notified_at, "
+            "email_confirmation_sent_at, card_saved_at, created_at, "
+            "pipeline_status, texted_in_at, last_inbound_at, last_inbound_text, "
+            "last_inbound_intent, launch_opened_at, ios_clicked_at, android_clicked_at, "
+            "launch_paid_at, launch_subscription_id, community_access_code, "
             "code_redeemed_at, redeemed_profile_id"
         )
     except Exception:
@@ -140,6 +152,19 @@ def list_leads(*, limit: Optional[int] = None) -> List[Mapping[str, Any]]:
     # Include the Sendblue inbound + launch-funnel columns when present; fall back
     # to narrower sets if the 071/072 migrations haven't run yet so the admin sheet
     # still loads.
+    try:
+        return _run(
+            "id, name, phone, email, source, notified_at, email_notified_at, "
+            "email_confirmation_sent_at, card_saved_at, created_at, audience_quiz, "
+            "pipeline_status, texted_in_at, last_inbound_at, last_inbound_text, "
+            "last_inbound_intent, launch_opened_at, ios_clicked_at, android_clicked_at, "
+            "launch_paid_at, launch_subscription_id, community_access_code, "
+            "code_redeemed_at, redeemed_profile_id, "
+            "payment_provider, commas_checkout_session_id, commas_subscription_id"
+        )
+    except Exception:
+        _LOG.warning("2on1 list_leads: provider columns missing (198 pending?)")
+
     try:
         return _run(
             "id, name, phone, email, source, notified_at, email_notified_at, "

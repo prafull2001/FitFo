@@ -205,6 +205,82 @@ def test_handle_commas_event_renewal_kind():
     ):
         h.handle_commas_event(event)
     assert record_tx.call_args.kwargs["kind"] == "subscription_renewal"
+    # Renewals share the initial payment's cmref, and the ledger has a unique
+    # index on session id — renewals must not carry it or the insert vanishes.
+    assert record_tx.call_args.kwargs["stripe_checkout_session_id"] is None
+
+
+def test_handle_commas_event_rejects_non_cmref_refs():
+    """Commas' numeric session ids must never be used as the correlation ref —
+    they'd break the success-page poll and could clobber a stored ref."""
+    from app.services import commas_webhook_handlers as h
+
+    event = {
+        "id": "evt_bad_ref",
+        "type": "payment.succeeded",
+        "data": {
+            "payment_id": "ORD-XREF-0000-0001",
+            "amount": 100.0,
+            "checkout_session_id": 345424,
+            "buyer": {"id": "user_x", "name": "Alex", "email": "buyer@example.com"},
+            "api_metadata": {"data": {"2on1_launch": "true", "phone": "+15551234567"}},
+        },
+    }
+    with (
+        patch.object(h, "_event_seen", return_value=False),
+        patch.object(h, "_mark_event"),
+        patch.object(h, "_record_transaction") as record_tx,
+        patch.object(h, "_2on1_ledger_coach_id", return_value="coach_jacob"),
+        patch.object(h, "get_coaching_supabase", return_value=MagicMock()),
+        patch("app.services.coaching_public.fulfill_2on1_launch_paid") as fulfill,
+    ):
+        h.handle_commas_event(event)
+    assert fulfill.call_args.args[0]["id"] is None  # numeric id not used as ref
+    assert record_tx.call_args.kwargs["stripe_checkout_session_id"] is None
+
+
+def test_manual_ops_events_are_marked_but_not_fulfilled():
+    from app.services import commas_webhook_handlers as h
+
+    event = {
+        "id": "evt_refund_1",
+        "type": "refund.created",
+        "data": {"payment_id": "ORD-1", "amount": 100.0},
+    }
+    with (
+        patch.object(h, "_event_seen", return_value=False),
+        patch.object(h, "_mark_event") as mark,
+        patch("app.services.coaching_public.fulfill_2on1_launch_paid") as fulfill,
+    ):
+        h.handle_commas_event(event)
+    assert not fulfill.called
+    assert mark.called
+
+
+def test_record_transaction_skips_allocations_for_commas():
+    """Commas money never lands in Stripe — no escrow allocations, no transfers."""
+    from app.services import coaching_webhook_handlers as ch
+
+    fake_supa = MagicMock()
+    fake_supa.table.return_value.insert.return_value.execute.return_value.data = [
+        {"id": "txn_row_1", "coach_id": "coach_jacob"}
+    ]
+    with (
+        patch.object(ch, "get_coaching_supabase", return_value=fake_supa),
+        patch.object(ch, "_coach_fee_bps", return_value=2000),
+        patch("app.services.coaching_payouts.create_allocations_for_transaction") as alloc,
+    ):
+        ch._record_transaction(
+            coach_id="coach_jacob",
+            gross_cents=10000,
+            currency="usd",
+            kind="subscription_initial",
+            stripe_event_id="commas_evt_1",
+            payment_provider="commas",
+        )
+    assert not alloc.called
+    inserted = fake_supa.table.return_value.insert.call_args.args[0]
+    assert inserted["payment_provider"] == "commas"
 
 
 def test_extract_metadata_prefers_api_metadata_data():

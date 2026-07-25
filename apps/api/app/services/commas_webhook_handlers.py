@@ -140,6 +140,19 @@ def _is_renewal(data: Mapping[str, Any]) -> bool:
         return False
 
 
+# Refunds, disputes, and cancellations are handled MANUALLY for now — no
+# automated revocation. These events are logged loudly so ops can act; the
+# admin dashboard shows payment_provider so the right processor is obvious.
+_MANUAL_OPS_EVENTS = {
+    "refund.created",
+    "dispute.created",
+    "dispute.updated",
+    "subscription.canceled",
+    "subscription.past_due",
+    "subscription.completed",
+}
+
+
 def handle_commas_event(event: Mapping[str, Any]) -> None:
     """Dispatch a verified Commas webhook. Idempotent; unknown events are ignored."""
     data = event.get("data") if isinstance(event.get("data"), Mapping) else event
@@ -154,8 +167,25 @@ def handle_commas_event(event: Mapping[str, Any]) -> None:
 
     if event_type in ("payment.succeeded", "payment_succeeded", "charge.succeeded"):
         _fulfill_payment_succeeded(event_id, data)
+    elif event_type in _MANUAL_OPS_EVENTS:
+        metadata = _extract_metadata(data)
+        _LOG.warning(
+            "commas %s needs MANUAL handling: payment_id=%s subscription=%s "
+            "buyer=%s amount=%s phone=%s",
+            event_type,
+            data.get("payment_id"),
+            _extract_subscription_id(data),
+            _extract_email(data, metadata),
+            data.get("amount"),
+            metadata.get("phone"),
+        )
 
-    _mark_event(event_id, f"commas:{event_type}")
+    try:
+        _mark_event(event_id, f"commas:{event_type}")
+    except Exception:  # noqa: BLE001
+        # Concurrent duplicate delivery loses the insert race — fulfillment is
+        # idempotent, so never turn this into a 500 (Commas would retry forever).
+        _LOG.info("commas mark_event skipped (dup?) id=%s", event_id)
 
 
 def _fulfill_payment_succeeded(event_id: str, data: Mapping[str, Any]) -> None:
@@ -171,7 +201,23 @@ def _fulfill_payment_succeeded(event_id: str, data: Mapping[str, Any]) -> None:
     amount_cents = _extract_amount_cents(data)
     # Correlation ref stamped at checkout creation; the status poll reconciles
     # by it (stored in the provider-neutral stripe_checkout_session_id column).
-    ref = _first(metadata.get("checkout_ref"), data.get("checkout_session_id"))
+    # Only trust our own cmref_ format — Commas' numeric session ids would never
+    # match the browser's poll and must not clobber a previously stored ref.
+    ref = _first(metadata.get("checkout_ref"))
+    if ref and not ref.startswith("cmref_"):
+        ref = None
+
+    phone = (metadata.get("phone") or "").strip()
+    if len(phone) < 7:
+        # Money was taken but no access code can be minted — make this loud so
+        # support can fulfill manually from the buyer email / payment id.
+        _LOG.error(
+            "commas payment.succeeded has no usable phone — access code NOT "
+            "minted; manual fulfillment needed (payment_id=%s email=%s ref=%s)",
+            data.get("payment_id"),
+            email,
+            ref,
+        )
 
     # Reshape into the Stripe-session mapping fulfill_2on1_launch_paid consumes.
     synthetic_session: Dict[str, Any] = {
@@ -188,12 +234,11 @@ def _fulfill_payment_succeeded(event_id: str, data: Mapping[str, Any]) -> None:
 
     coaching_public.fulfill_2on1_launch_paid(synthetic_session)
 
-    # Tag the lead as Commas-sourced and keep the real Commas ids for reconciliation.
-    phone = (metadata.get("phone") or "").strip()
+    # Tag the lead as Commas-sourced and keep the real Commas ids for
+    # reconciliation. (commas_checkout_session_id itself is stamped at checkout
+    # creation — don't overwrite it with our cmref here.)
     if phone:
         patch: Dict[str, Any] = {"payment_provider": "commas"}
-        if ref:
-            patch["commas_checkout_session_id"] = ref
         if subscription_id:
             patch["commas_subscription_id"] = subscription_id
         try:
@@ -205,8 +250,9 @@ def _fulfill_payment_succeeded(event_id: str, data: Mapping[str, Any]) -> None:
 
     ledger_coach = _2on1_ledger_coach_id()
     if ledger_coach:
+        renewal = bool(subscription_id) and _is_renewal(data)
         if subscription_id:
-            kind = "subscription_renewal" if _is_renewal(data) else "subscription_initial"
+            kind = "subscription_renewal" if renewal else "subscription_initial"
         else:
             kind = "one_time"
         _record_transaction(
@@ -216,7 +262,10 @@ def _fulfill_payment_succeeded(event_id: str, data: Mapping[str, Any]) -> None:
             kind=kind,
             buyer_email=email,
             stripe_event_id=event_id,
-            stripe_checkout_session_id=ref,
+            # Every renewal shares the same cmref, and the ledger has a unique
+            # index on stripe_checkout_session_id — only the initial payment may
+            # carry it, or renewal rows silently vanish on insert.
+            stripe_checkout_session_id=None if renewal else ref,
             stripe_subscription_id=None,
             payment_provider="commas",
         )

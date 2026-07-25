@@ -2327,12 +2327,40 @@ def start_2on1_presale_checkout(
             raise ValueError("billing_unavailable")
         ref = f"cmref_{secrets.token_hex(12)}"
         metadata["checkout_ref"] = ref
-        success_url = f"{base}/coaching/{slug}?paid=1&provider=commas&session_id={ref}"
+        # Only /coaching/jacob-and-nuno exists as a web route — an arbitrary
+        # source slug would land a PAYING buyer on a 404 with their access code
+        # stranded, so the return URL is pinned. `source` still flows through
+        # metadata for attribution.
+        success_url = (
+            f"{base}/coaching/jacob-and-nuno?paid=1&provider=commas&session_id={ref}"
+        )
         session = commas_billing.create_checkout_session(
             offer=offer,
             metadata=metadata,
             success_url=success_url,
         )
+        # Best-effort pre-stamp so admin can reconcile the checkout with Commas
+        # even if the webhook never lands. The webhook fulfillment upserts the
+        # same row (keyed on phone) with the paid state later.
+        try:
+            get_coaching_supabase().table("coaching_2on1_presale_leads").upsert(
+                {
+                    "phone": cleaned_phone,
+                    "name": (name or "").strip() or None,
+                    "email": cleaned_email or None,
+                    "source": slug,
+                    "payment_provider": "commas",
+                    "commas_checkout_session_id": str(
+                        session.get("checkout_session_id") or ""
+                    )
+                    or None,
+                },
+                on_conflict="phone",
+            ).execute()
+        except Exception:  # noqa: BLE001 - never fail checkout on a stamp
+            _LOG.warning(
+                "commas: lead pre-stamp failed phone=%s", cleaned_phone, exc_info=True
+            )
         return {
             "provider": "commas",
             "session_id": ref,
@@ -2517,8 +2545,11 @@ def fulfill_2on1_launch_paid(session: Mapping[str, Any]) -> None:
             "email": email,
             "source": source,
             "card_saved_at": now,
-            "stripe_checkout_session_id": session_id,
         }
+        # Commas renewals carry no session id — never NULL-overwrite the ref the
+        # success page polls by.
+        if session_id:
+            payload["stripe_checkout_session_id"] = session_id
         if customer_id:
             payload["stripe_customer_id"] = customer_id
         if subscription_id:
