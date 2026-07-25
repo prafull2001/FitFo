@@ -30,8 +30,7 @@ export function inboxStatusForClient(client: CohortClient): InboxStatusTone | nu
     return { label: "PROGRAM REQUESTED", color: DASHBOARD.accentSoft, bg: DASHBOARD.accentTagBg };
   }
 
-  const unread = client.unread_message_count ?? 0;
-  if (unread > 0) {
+  if (waitingOnYou(client)) {
     return { label: "WAITING ON YOU", color: DASHBOARD.accentSoft, bg: DASHBOARD.accentTagBg };
   }
 
@@ -57,12 +56,9 @@ export function inboxStatusForClient(client: CohortClient): InboxStatusTone | nu
   return null;
 }
 
+/** Direct thread needs a coach reply — client sent the latest message. */
 export function waitingOnYou(client: CohortClient): boolean {
-  if ((client.unread_message_count ?? 0) > 0) return true;
-  const billing = client.launch_billing?.status?.toLowerCase() ?? "";
-  if (billing === "lapsed" || billing === "failed") return true;
-  return (client.review_flags ?? []).some((f) => {
-    const kind = (f.flag_kind || "").toLowerCase();
-    return kind.includes("plan") || kind.includes("program") || kind.includes("check");
-  });
+  if (client.awaiting_coach_reply) return true;
+  // Older API payloads only surfaced unread (read-but-unanswered threads were missing).
+  return (client.unread_message_count ?? 0) > 0;
 }

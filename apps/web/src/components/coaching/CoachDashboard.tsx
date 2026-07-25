@@ -167,6 +167,24 @@ function clearClientMessageUnread<T extends CohortClient>(client: T): T {
   };
 }
 
+function clearClientAwaitingCoachReply<T extends CohortClient>(client: T): T {
+  return {
+    ...clearClientMessageUnread(client),
+    awaiting_coach_reply: false,
+    awaiting_coach_reply_preview: null,
+    awaiting_coach_reply_at: null,
+  };
+}
+
+function mapClientCoachReplied<T extends CohortClient>(
+  clients: T[],
+  clientId: string,
+): T[] {
+  return clients.map((client) =>
+    client.id === clientId ? clearClientAwaitingCoachReply(client) : client,
+  );
+}
+
 function mapClientMessageUnreadCleared<T extends CohortClient>(
   clients: T[],
   clientId: string,
@@ -506,6 +524,9 @@ export function CoachDashboard() {
               unread_message_count: fresh.unread_message_count,
               pending_message_preview: fresh.pending_message_preview,
               pending_message_at: fresh.pending_message_at,
+              awaiting_coach_reply: fresh.awaiting_coach_reply,
+              awaiting_coach_reply_preview: fresh.awaiting_coach_reply_preview,
+              awaiting_coach_reply_at: fresh.awaiting_coach_reply_at,
               last_direct_message_at: fresh.last_direct_message_at,
             };
           }),
@@ -671,6 +692,19 @@ export function CoachDashboard() {
     });
     setFullRosterClients((prev) =>
       prev ? mapClientMessageUnreadCleared(prev, clientId) : prev,
+    );
+  }, []);
+
+  const markCoachRepliedToClient = useCallback((clientId: string) => {
+    setOverview((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        clients: mapClientCoachReplied(prev.clients, clientId),
+      };
+    });
+    setFullRosterClients((prev) =>
+      prev ? mapClientCoachReplied(prev, clientId) : prev,
     );
   }, []);
 
@@ -1342,6 +1376,7 @@ export function CoachDashboard() {
             onInitialClientHandled={() => setMessageClientId(null)}
             onInitialRoomHandled={() => setMessageRoomId(null)}
             onClientUnreadCleared={markClientMessageRead}
+            onCoachRepliedToClient={markCoachRepliedToClient}
             onActiveDirectClientChange={(clientId) => {
               // Ignore null on remount (rooms not loaded yet) so we don't wipe
               // the client we're about to restore.

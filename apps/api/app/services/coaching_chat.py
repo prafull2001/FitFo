@@ -114,6 +114,7 @@ def format_chat_message(message: Dict[str, Any]) -> Dict[str, Any]:
         "id": str(message.get("id") or ""),
         "content": str(message.get("content") or ""),
         "created_at": message.get("created_at"),
+        "edited_at": message.get("edited_at"),
         "message_type": message_type,
         "attachments": attachments,
         "author": {
@@ -509,6 +510,71 @@ def _insert_coach_room_message(
     except Exception:  # noqa: BLE001 — never fail the send
         pass
     return formatted
+
+
+def _message_belongs_to_room(row: Dict[str, Any], room: Dict[str, Any], kind: str) -> bool:
+    if str(row.get("chat_kind") or "") != kind:
+        return False
+    if kind == "direct":
+        return str(row.get("client_id") or "") == str(room.get("client_id") or "")
+    return row.get("client_id") in (None, "")
+
+
+def _format_updated_coach_message(
+    row: Dict[str, Any], *, coach_id: str
+) -> Dict[str, Any]:
+    message = coaching_chat_store.to_chat_messages([row], coach_id=coach_id)[0]
+    formatted = format_chat_message(message)
+    return coaching_chat_store.attach_like_fields([formatted], coach_id=coach_id)[0]
+
+
+def edit_room_message_for_coach(
+    coach_id: str, room_id: str, message_id: str, *, content: str
+) -> Dict[str, Any]:
+    """Edit one of the coach's own messages in a room thread."""
+    room = _get_room_for_coach(coach_id, room_id)
+    kind = _room_chat_kind(room)
+    if kind not in coaching_chat_store.CHAT_KINDS:
+        raise PermissionError("room_not_found")
+    row = coaching_chat_store.get_message_row(message_id)
+    if not row or not _message_belongs_to_room(row, room, kind):
+        raise PermissionError("message_not_found")
+    if kind in _SHARED_ROOM_KINDS:
+        if str(row.get("coach_id") or "") not in _community_coach_ids(coach_id):
+            raise PermissionError("message_not_found")
+        updated = coaching_chat_store.update_coach_message_content(
+            str(row.get("coach_id") or ""), message_id, content=content
+        )
+    else:
+        updated = coaching_chat_store.update_coach_message_content(
+            coach_id, message_id, content=content
+        )
+    if not updated:
+        raise PermissionError("message_not_editable")
+    return _format_updated_coach_message(updated, coach_id=coach_id)
+
+
+def edit_direct_message_for_coach(
+    coach_id: str, client_id: str, message_id: str, *, content: str
+) -> Dict[str, Any]:
+    """Edit one of the coach's own direct messages to a client."""
+    if not _coach_owns_client(coach_id, client_id):
+        raise PermissionError("client_not_found")
+    row = coaching_chat_store.get_message_row(message_id)
+    if not row or str(row.get("chat_kind") or "") != "direct":
+        raise PermissionError("message_not_found")
+    client_ids, coach_ids = _direct_thread_scope(coach_id, client_id)
+    if str(row.get("client_id") or "") not in {str(cid) for cid in client_ids}:
+        raise PermissionError("message_not_found")
+    sender_coach = str(row.get("coach_id") or "")
+    if sender_coach not in coach_ids:
+        raise PermissionError("message_not_found")
+    updated = coaching_chat_store.update_coach_message_content(
+        sender_coach, message_id, content=content
+    )
+    if not updated:
+        raise PermissionError("message_not_editable")
+    return _format_updated_coach_message(updated, coach_id=coach_id)
 
 
 def delete_room_message_for_coach(

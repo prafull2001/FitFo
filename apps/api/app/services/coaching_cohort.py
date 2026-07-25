@@ -1197,6 +1197,7 @@ def _merge_client_enrichment(
     weekly_by: Dict[str, List[Dict[str, Any]]],
     flags_by: Dict[str, List[Dict[str, Any]]],
     unread_message_by: Dict[str, Dict[str, Any]],
+    awaiting_reply_by: Dict[str, Dict[str, Any]],
     private_room_by: Dict[str, str],
     last_dm_by: Dict[str, str],
     unclaimed_code_ids: Optional[set[str]] = None,
@@ -1223,6 +1224,9 @@ def _merge_client_enrichment(
         "unread_message_count": unread_message_by.get(cid, {}).get("count", 0),
         "pending_message_preview": unread_message_by.get(cid, {}).get("preview"),
         "pending_message_at": unread_message_by.get(cid, {}).get("created_at"),
+        "awaiting_coach_reply": cid in awaiting_reply_by,
+        "awaiting_coach_reply_preview": awaiting_reply_by.get(cid, {}).get("preview"),
+        "awaiting_coach_reply_at": awaiting_reply_by.get(cid, {}).get("created_at"),
         "last_direct_message_at": last_dm_by.get(cid),
         "private_chat_room_id": private_room_by.get(cid),
         "has_unclaimed_access_code": (
@@ -1643,23 +1647,35 @@ def get_cohort_overview(
         if not prev or str(info.get("created_at") or "") > str(prev.get("created_at") or ""):
             pending_all[canon] = info
 
+    awaiting_raw = (
+        _awaiting_coach_reply_direct_messages_for_coaches(dm_coach_ids, dm_client_ids)
+        if dm_client_ids
+        else {}
+    )
+    awaiting_all: Dict[str, Dict[str, Any]] = {}
+    for raw_cid, info in awaiting_raw.items():
+        canon = str(canonical_by_alias.get(raw_cid, raw_cid))
+        prev = awaiting_all.get(canon)
+        if not prev or str(info.get("created_at") or "") > str(prev.get("created_at") or ""):
+            awaiting_all[canon] = info
+
     if paginated:
         # Keep one stable order for every page so inbox "load all" pagination
-        # cannot skip clients (unread pinned first, then activity).
-        unread_ids = {str(cid) for cid in pending_all}
-        if unread_ids:
+        # cannot skip clients (needs-reply pinned first, then activity).
+        reply_ids = {str(cid) for cid in awaiting_all}
+        if reply_ids:
             unread_first = [
-                c for c in all_clients if str(c.get("id") or "") in unread_ids
+                c for c in all_clients if str(c.get("id") or "") in reply_ids
             ]
             unread_first.sort(
                 key=lambda c: str(
-                    (pending_all.get(str(c.get("id") or "")) or {}).get("created_at")
+                    (awaiting_all.get(str(c.get("id") or "")) or {}).get("created_at")
                     or ""
                 ),
                 reverse=True,
             )
             rest = [
-                c for c in all_clients if str(c.get("id") or "") not in unread_ids
+                c for c in all_clients if str(c.get("id") or "") not in reply_ids
             ]
             ordered = unread_first + rest
         else:
@@ -1756,6 +1772,12 @@ def get_cohort_overview(
         else:
             unread_message_by.pop(key, None)
 
+    awaiting_reply_by: Dict[str, Dict[str, Any]] = {}
+    for cid in detail_ids:
+        key = str(cid)
+        if key in awaiting_all:
+            awaiting_reply_by[key] = awaiting_all[key]
+
     last_dm_by = _last_direct_message_at_by_coaches(dm_coach_ids)
     if canonical_by_alias:
         canonical_last_dm: Dict[str, str] = {}
@@ -1784,6 +1806,7 @@ def get_cohort_overview(
             weekly_by=weekly_by,
             flags_by=flags_by,
             unread_message_by=unread_message_by,
+            awaiting_reply_by=awaiting_reply_by,
             private_room_by=private_room_by,
             last_dm_by=last_dm_by,
             unclaimed_code_ids=unclaimed_code_ids,
@@ -2384,22 +2407,47 @@ def _pending_direct_messages(
     return _pending_direct_messages_for_coaches([coach_id], client_ids)
 
 
+def _awaiting_coach_reply_direct_messages_for_coaches(
+    coach_ids: List[str], client_ids: List[str]
+) -> Dict[str, Dict[str, Any]]:
+    """Clients whose latest native direct message is from the client (read or not)."""
+    return _latest_client_direct_messages_for_coaches(
+        coach_ids, client_ids, require_unread=False
+    )
+
+
 def _pending_direct_messages_for_coaches(
     coach_ids: List[str], client_ids: List[str]
 ) -> Dict[str, Dict[str, Any]]:
     """Unread direct messages across one or more coach ids (Jacob/Nuno share)."""
+    return _latest_client_direct_messages_for_coaches(
+        coach_ids, client_ids, require_unread=True
+    )
+
+
+def _latest_client_direct_messages_for_coaches(
+    coach_ids: List[str],
+    client_ids: List[str],
+    *,
+    require_unread: bool,
+) -> Dict[str, Dict[str, Any]]:
+    """Per client: latest DM preview when the client sent the last message.
+
+    When ``require_unread`` is true, skip threads the coach has already opened.
+    """
     coach_ids = sorted({str(cid) for cid in coach_ids if cid})
     client_ids = sorted({str(cid) for cid in client_ids if cid})
     if not coach_ids or not client_ids:
         return {}
     read_at_by_client: Dict[str, str] = {}
-    for coach_id in coach_ids:
-        for cid, ts in coaching_chat_store.coach_direct_thread_read_at_map(
-            coach_id, client_ids
-        ).items():
-            prev = read_at_by_client.get(cid)
-            if not prev or str(ts) > str(prev):
-                read_at_by_client[cid] = str(ts)
+    if require_unread:
+        for coach_id in coach_ids:
+            for cid, ts in coaching_chat_store.coach_direct_thread_read_at_map(
+                coach_id, client_ids
+            ).items():
+                prev = read_at_by_client.get(cid)
+                if not prev or str(ts) > str(prev):
+                    read_at_by_client[cid] = str(ts)
     try:
         rows = (
             get_coaching_supabase()
@@ -2428,7 +2476,7 @@ def _pending_direct_messages_for_coaches(
         seen.add(client_id)
         if row.get("sender_is_coach"):
             continue
-        if not _direct_message_is_unread(
+        if require_unread and not _direct_message_is_unread(
             row.get("created_at"), read_at_by_client.get(client_id)
         ):
             continue

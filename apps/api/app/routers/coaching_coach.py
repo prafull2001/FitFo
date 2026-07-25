@@ -3889,6 +3889,32 @@ def send_client_message(
         raise HTTPException(status_code=400, detail=f"Could not send message: {exc}") from exc
 
 
+@router.patch("/clients/{client_id}/messages/{message_id}")
+def edit_client_message(
+    client_id: str,
+    message_id: str,
+    body: ClientMessageRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Edit one of the coach's own direct messages to a client."""
+    try:
+        message = coaching_chat.edit_direct_message_for_coach(
+            str(coach["id"]), client_id, message_id, content=body.content
+        )
+        return {"message": message}
+    except PermissionError as exc:
+        detail = str(exc) or "client_not_found"
+        if detail in {"message_not_editable", "message_not_found"}:
+            raise HTTPException(status_code=404, detail=detail) from exc
+        raise HTTPException(status_code=404, detail=detail) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc) or "invalid_message") from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=f"Could not edit message: {exc}") from exc
+
+
 class CreatorBrainBuildRequest(BaseModel):
     tiktok_handle: Optional[str] = Field(default=None, max_length=80)
 

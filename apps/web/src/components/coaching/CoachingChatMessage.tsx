@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { Heart, Reply } from "lucide-react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { Heart, Pencil, Reply } from "lucide-react";
 
 import type { CoachRoomChatMessage } from "@/lib/coachingApi";
 import { formatMessageTime, messageDayKey } from "@/lib/coachingChatFormat";
@@ -112,6 +112,99 @@ function MessageReplyButton({ onReply }: { onReply: () => void }) {
   );
 }
 
+export function coachCanEditMessage(message: CoachRoomChatMessage, meId: string): boolean {
+  return (
+    message.author.id === meId &&
+    Boolean((message.content || "").trim()) &&
+    message.message_type === "text" &&
+    (message.attachments?.length ?? 0) === 0
+  );
+}
+
+function MessageEditButton({ onEdit }: { onEdit: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onEdit}
+      className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium text-text-muted opacity-0 transition group-hover:opacity-100 hover:bg-surface-muted hover:text-text-secondary"
+      aria-label="Edit message"
+    >
+      <Pencil size={12} />
+      Edit
+    </button>
+  );
+}
+
+function MessageInlineEditor({
+  value,
+  onChange,
+  onSave,
+  onCancel,
+  busy,
+  bubbleStyle,
+}: {
+  value: string;
+  onChange: (next: string) => void;
+  onSave: () => void;
+  onCancel: () => void;
+  busy: boolean;
+  bubbleStyle?: CSSProperties;
+}) {
+  const ref = useRef<HTMLTextAreaElement | null>(null);
+  useEffect(() => {
+    ref.current?.focus();
+    const el = ref.current;
+    if (el) {
+      el.selectionStart = el.value.length;
+      el.selectionEnd = el.value.length;
+    }
+  }, []);
+
+  return (
+    <div
+      className="max-w-[min(420px,85%)] rounded-[14px] px-3 py-2.5"
+      style={bubbleStyle}
+    >
+      <textarea
+        ref={ref}
+        value={value}
+        rows={3}
+        disabled={busy}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            onCancel();
+          }
+          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+            e.preventDefault();
+            onSave();
+          }
+        }}
+        className="w-full resize-y bg-transparent text-[13.5px] leading-relaxed outline-none disabled:opacity-60"
+      />
+      <div className="mt-2 flex justify-end gap-2">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onCancel}
+          className="rounded-md px-2.5 py-1 text-[11px] font-semibold opacity-80 hover:opacity-100 disabled:opacity-40"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          disabled={busy || !value.trim()}
+          onClick={onSave}
+          className="rounded-md bg-black/25 px-2.5 py-1 text-[11px] font-bold disabled:opacity-40"
+        >
+          {busy ? "Saving…" : "Save"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function ChatReplyComposeBar({
   message,
   onClear,
@@ -154,6 +247,13 @@ export function CoachingChatMessageRow({
   secondaryActions,
   attachments,
   layout = "thread",
+  editing = false,
+  editValue = "",
+  onEditStart,
+  onEditChange,
+  onEditSave,
+  onEditCancel,
+  editBusy = false,
 }: {
   message: CoachRoomChatMessage;
   meId: string;
@@ -166,9 +266,17 @@ export function CoachingChatMessageRow({
   attachments?: React.ReactNode;
   /** Inbox DM design uses left/right bubbles; shared rooms keep Slack-style thread. */
   layout?: "thread" | "bubbles";
+  editing?: boolean;
+  editValue?: string;
+  onEditStart?: () => void;
+  onEditChange?: (value: string) => void;
+  onEditSave?: () => void;
+  onEditCancel?: () => void;
+  editBusy?: boolean;
 }) {
   const mine = message.author.id === meId;
   const isCoach = Boolean(message.author.is_coach) || mine;
+  const canEdit = coachCanEditMessage(message, meId);
   // 2:1: all coach messages on the right; label who sent when it's not you.
   const alignEnd = isCoach;
 
@@ -226,7 +334,16 @@ export function CoachingChatMessageRow({
           </div>
         ) : null}
         {attachments}
-        {message.content ? (
+        {editing && onEditChange && onEditSave && onEditCancel ? (
+          <MessageInlineEditor
+            value={editValue}
+            onChange={onEditChange}
+            onSave={onEditSave}
+            onCancel={onEditCancel}
+            busy={editBusy}
+            bubbleStyle={bubbleStyle}
+          />
+        ) : message.content ? (
           <div
             className="max-w-[min(420px,85%)] rounded-[14px] px-3.5 py-2.5 text-[13.5px] leading-relaxed"
             style={bubbleStyle}
@@ -239,9 +356,13 @@ export function CoachingChatMessageRow({
         >
           <span className="text-[10.5px]" style={{ color: "#52525b" }}>
             {formatMessageTime(message.created_at)}
+            {message.edited_at ? " · edited" : ""}
           </span>
           <div className="flex items-center gap-0.5 opacity-0 transition group-hover:opacity-100">
             {secondaryActions}
+            {canEdit && onEditStart && !editing ? (
+              <MessageEditButton onEdit={onEditStart} />
+            ) : null}
             <MessageReplyButton onReply={onReply} />
             <MessageLikeButton message={message} onChange={onLikeChange} />
           </div>
@@ -283,10 +404,32 @@ export function CoachingChatMessageRow({
             {nameBadges}
             <span className="text-[11px] text-text-muted">
               {formatMessageTime(message.created_at)}
+              {message.edited_at ? " · edited" : ""}
             </span>
             {headerActions ? (
               <div className="relative ml-auto hidden items-center gap-1 group-hover:flex">
+                {canEdit && onEditStart && !editing ? (
+                  <button
+                    type="button"
+                    title="Edit message"
+                    onClick={onEditStart}
+                    className="rounded p-1 text-text-muted transition hover:bg-surface-muted hover:text-text-primary"
+                  >
+                    <Pencil size={14} />
+                  </button>
+                ) : null}
                 {headerActions}
+              </div>
+            ) : canEdit && onEditStart && !editing ? (
+              <div className="relative ml-auto hidden group-hover:block">
+                <button
+                  type="button"
+                  title="Edit message"
+                  onClick={onEditStart}
+                  className="rounded p-1 text-text-muted transition hover:bg-surface-muted hover:text-text-primary"
+                >
+                  <Pencil size={14} />
+                </button>
               </div>
             ) : null}
           </div>
@@ -295,7 +438,17 @@ export function CoachingChatMessageRow({
           <div className="min-w-0 flex-1">
             {message.reply_to ? <ChatReplyQuote replyTo={message.reply_to} /> : null}
             {attachments}
-            {message.content ? (
+            {editing && onEditChange && onEditSave && onEditCancel ? (
+              <div className="rounded-xl border border-primary/30 bg-surface-muted/80 px-3 py-2">
+                <MessageInlineEditor
+                  value={editValue}
+                  onChange={onEditChange}
+                  onSave={onEditSave}
+                  onCancel={onEditCancel}
+                  busy={editBusy}
+                />
+              </div>
+            ) : message.content ? (
               <p className="whitespace-pre-wrap text-[14px] leading-relaxed text-text-secondary">
                 {displayChatContent(message.content)}
               </p>
@@ -303,6 +456,9 @@ export function CoachingChatMessageRow({
           </div>
           <div className="flex shrink-0 items-center gap-0.5 pt-0.5">
             {secondaryActions}
+            {canEdit && onEditStart && !editing ? (
+              <MessageEditButton onEdit={onEditStart} />
+            ) : null}
             <MessageReplyButton onReply={onReply} />
             <MessageLikeButton message={message} onChange={onLikeChange} />
           </div>

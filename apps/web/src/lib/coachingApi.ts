@@ -1241,6 +1241,7 @@ export interface CoachRoomChatMessage {
   id: string;
   content: string;
   created_at: string | null;
+  edited_at?: string | null;
   message_type: string;
   attachments: CoachRoomChatAttachment[];
   author: { id: string; name: string; is_coach?: boolean; client_id?: string };
@@ -1547,6 +1548,28 @@ export function deleteRoomMessage(roomId: string, messageId: string): Promise<vo
     `/me/chat/rooms/${encodeURIComponent(roomId)}/messages/${encodeURIComponent(messageId)}`,
     { method: "DELETE", auth: "coach" },
   );
+}
+
+export function editRoomMessage(
+  roomId: string,
+  messageId: string,
+  content: string,
+): Promise<CoachRoomChatMessage> {
+  return request<{ message: CoachRoomChatMessage }>(
+    `/me/chat/rooms/${encodeURIComponent(roomId)}/messages/${encodeURIComponent(messageId)}`,
+    { method: "PATCH", auth: "coach", body: { content } },
+  ).then((res) => res.message);
+}
+
+export function editClientDirectMessage(
+  clientId: string,
+  messageId: string,
+  content: string,
+): Promise<CoachRoomChatMessage> {
+  return request<{ message: CoachRoomChatMessage }>(
+    `/clients/${encodeURIComponent(clientId)}/messages/${encodeURIComponent(messageId)}`,
+    { method: "PATCH", auth: "coach", body: { content } },
+  ).then((res) => res.message);
 }
 
 export function toggleCoachChatMessageLike(messageId: string): Promise<{
@@ -2609,6 +2632,10 @@ export interface CohortClient {
   unread_message_count?: number;
   pending_message_preview?: string | null;
   pending_message_at?: string | null;
+  /** Latest DM is from the client — coach has not replied yet (read or unread). */
+  awaiting_coach_reply?: boolean;
+  awaiting_coach_reply_preview?: string | null;
+  awaiting_coach_reply_at?: string | null;
   last_direct_message_at?: string | null;
   private_chat_room_id?: string | null;
   launch_billing?: {

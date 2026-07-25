@@ -34,6 +34,10 @@ class SendRoomMessageRequest(BaseModel):
     content: str = Field(..., min_length=1, max_length=5000)
 
 
+class EditRoomMessageRequest(BaseModel):
+    content: str = Field(..., min_length=1, max_length=5000)
+
+
 class MemberMuteRequest(BaseModel):
     client_id: str = Field(..., min_length=1, max_length=64)
     muted: bool = True
@@ -193,6 +197,32 @@ def delete_room_message(
         )
     except PermissionError as exc:
         raise HTTPException(status_code=404, detail="room_not_found") from exc
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise _handle_chat_error(exc) from exc
+
+
+@router.patch("/rooms/{room_id}/messages/{message_id}")
+def edit_room_message(
+    room_id: str,
+    message_id: str,
+    body: EditRoomMessageRequest,
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Dict[str, Any]:
+    """Edit one of the coach's own text messages in a room."""
+    try:
+        message = coaching_chat.edit_room_message_for_coach(
+            str(coach["id"]), room_id, message_id, content=body.content
+        )
+        return {"message": message}
+    except PermissionError as exc:
+        detail = str(exc)
+        if detail in {"message_not_editable", "message_not_found"}:
+            raise HTTPException(status_code=404, detail=detail) from exc
+        raise HTTPException(status_code=404, detail="room_not_found") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001

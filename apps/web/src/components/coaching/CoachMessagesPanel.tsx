@@ -1,6 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type MouseEvent as ReactMouseEvent,
+} from "react";
 import {
   MessageSquarePlus,
   Hash,
@@ -35,6 +43,8 @@ import {
   archiveChatRoom,
   createChatRoom,
   deleteRoomMessage,
+  editClientDirectMessage,
+  editRoomMessage,
   fetchChatConfig,
   fetchChatToken,
   getClientDirectMessages,
@@ -186,6 +196,7 @@ export function CoachMessagesPanel({
   onInitialClientHandled,
   onInitialRoomHandled,
   onClientUnreadCleared,
+  onCoachRepliedToClient,
   onOpenClientProgram,
   onOpenClientProfile,
   onOpenClientCheckIns,
@@ -203,6 +214,8 @@ export function CoachMessagesPanel({
   onInitialClientHandled?: () => void;
   onInitialRoomHandled?: () => void;
   onClientUnreadCleared?: (clientId: string) => void;
+  /** Coach sent a direct reply — thread no longer waits on them. */
+  onCoachRepliedToClient?: (clientId: string) => void;
   onOpenClientProgram?: (clientId: string) => void;
   onOpenClientProfile?: (clientId: string) => void;
   onOpenClientCheckIns?: (clientId: string) => void;
@@ -385,7 +398,8 @@ export function CoachMessagesPanel({
           : room,
       ),
     );
-  }, []);
+    onCoachRepliedToClient?.(clientId);
+  }, [onCoachRepliedToClient]);
 
   const roomUpdatedAtByClientId = useMemo(() => {
     const map = new Map<string, string>();
@@ -734,10 +748,12 @@ export function CoachMessagesPanel({
                 const unread = unreadCount > 0;
                 const reminderOn = hasReminder(client.id);
                 const preview =
+                  client.awaiting_coach_reply_preview?.trim() ||
                   client.pending_message_preview?.trim() ||
                   (reminderOn ? "Reminder set" : "No recent messages");
                 const timeRaw = relativeAgo(
-                  client.pending_message_at ||
+                  client.awaiting_coach_reply_at ||
+                    client.pending_message_at ||
                     client.last_direct_message_at ||
                     room?.updated_at ||
                     null,
@@ -985,6 +1001,109 @@ function ChatDateDivider({ label }: { label: string }) {
   );
 }
 
+const COMPOSER_HEIGHT_MIN = 112;
+const COMPOSER_HEIGHT_DEFAULT = 200;
+
+function readStoredComposerHeight(storageKey: string): number {
+  if (typeof window === "undefined") return COMPOSER_HEIGHT_DEFAULT;
+  try {
+    const raw = localStorage.getItem(storageKey);
+    const n = raw ? Number(raw) : NaN;
+    if (Number.isFinite(n)) {
+      return Math.max(COMPOSER_HEIGHT_MIN, n);
+    }
+  } catch {
+    /* ignore */
+  }
+  return COMPOSER_HEIGHT_DEFAULT;
+}
+
+function composerHeightMax(): number {
+  if (typeof window === "undefined") return 480;
+  return Math.floor(window.innerHeight * 0.65);
+}
+
+function useResizableComposerHeight(storageKey: string) {
+  const [height, setHeight] = useState(COMPOSER_HEIGHT_DEFAULT);
+  const dragRef = useRef<{ startY: number; startH: number } | null>(null);
+
+  useEffect(() => {
+    setHeight(readStoredComposerHeight(storageKey));
+  }, [storageKey]);
+
+  const persistHeight = useCallback(
+    (next: number) => {
+      const clamped = Math.min(composerHeightMax(), Math.max(COMPOSER_HEIGHT_MIN, next));
+      setHeight(clamped);
+      try {
+        localStorage.setItem(storageKey, String(clamped));
+      } catch {
+        /* ignore */
+      }
+    },
+    [storageKey],
+  );
+
+  const onResizeHandleMouseDown = useCallback(
+    (event: ReactMouseEvent) => {
+      event.preventDefault();
+      dragRef.current = { startY: event.clientY, startH: height };
+      const onMove = (ev: MouseEvent) => {
+        if (!dragRef.current) return;
+        const delta = dragRef.current.startY - ev.clientY;
+        persistHeight(dragRef.current.startH + delta);
+      };
+      const onUp = () => {
+        dragRef.current = null;
+        window.removeEventListener("mousemove", onMove);
+        window.removeEventListener("mouseup", onUp);
+        document.body.style.cursor = "";
+        document.body.style.userSelect = "";
+      };
+      document.body.style.cursor = "ns-resize";
+      document.body.style.userSelect = "none";
+      window.addEventListener("mousemove", onMove);
+      window.addEventListener("mouseup", onUp);
+    },
+    [height, persistHeight],
+  );
+
+  return { height, onResizeHandleMouseDown };
+}
+
+function ResizableChatComposer({
+  storageKey,
+  style,
+  handleClassName,
+  children,
+}: {
+  storageKey: string;
+  style?: CSSProperties;
+  handleClassName?: string;
+  children: React.ReactNode;
+}) {
+  const { height, onResizeHandleMouseDown } = useResizableComposerHeight(storageKey);
+
+  return (
+    <div className="flex shrink-0 flex-col overflow-hidden" style={{ height, ...style }}>
+      <div
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Drag to resize message composer"
+        title="Drag to resize"
+        onMouseDown={onResizeHandleMouseDown}
+        className={
+          handleClassName ??
+          "flex h-[7px] shrink-0 cursor-ns-resize items-center justify-center border-t border-white/[0.08] hover:bg-white/[0.04]"
+        }
+      >
+        <span className="pointer-events-none h-[3px] w-9 rounded-full bg-white/25" />
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{children}</div>
+    </div>
+  );
+}
+
 function DirectClientChat({
   clientId,
   clientName,
@@ -1141,6 +1260,39 @@ function DirectClientChat({
     },
     [],
   );
+
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState("");
+  const [editBusy, setEditBusy] = useState(false);
+
+  const startEditMessage = useCallback((message: CoachRoomChatMessage) => {
+    setEditingMessageId(message.id);
+    setEditDraft(message.content || "");
+  }, []);
+
+  const cancelEditMessage = useCallback(() => {
+    setEditingMessageId(null);
+    setEditDraft("");
+  }, []);
+
+  const saveEditMessage = useCallback(async () => {
+    if (!editingMessageId || editBusy) return;
+    const text = prepareChatContent(editDraft);
+    if (!text) return;
+    setEditBusy(true);
+    try {
+      const updated = await editClientDirectMessage(clientId, editingMessageId, text);
+      setMessages((prev) =>
+        prev.map((item) => (item.id === updated.id ? { ...item, ...updated } : item)),
+      );
+      cancelEditMessage();
+      setError(null);
+    } catch (e) {
+      setError(e instanceof CoachingApiError ? e.message : "Couldn't save your edit.");
+    } finally {
+      setEditBusy(false);
+    }
+  }, [cancelEditMessage, clientId, editBusy, editDraft, editingMessageId]);
 
   const load = useCallback(
     async (initial: boolean) => {
@@ -1376,6 +1528,13 @@ function DirectClientChat({
                       layout="bubbles"
                       onReply={() => startReply(m)}
                       onLikeChange={(patch) => patchMessageLike(m.id, patch)}
+                      editing={editingMessageId === m.id}
+                      editValue={editingMessageId === m.id ? editDraft : ""}
+                      onEditStart={() => startEditMessage(m)}
+                      onEditChange={setEditDraft}
+                      onEditSave={() => void saveEditMessage()}
+                      onEditCancel={cancelEditMessage}
+                      editBusy={editBusy && editingMessageId === m.id}
                     />
                   </div>
                 </div>
@@ -1394,10 +1553,11 @@ function DirectClientChat({
       ) : null}
 
       {/* Suggested reply / nudges + composer */}
-      <div
-        className="shrink-0 border-t border-white/[0.08] px-[22px] py-3.5"
+      <ResizableChatComposer
+        storageKey="fitfo.coach.directComposerHeight"
         style={{ background: DASHBOARD.sidebarBg }}
       >
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-[22px] py-3.5">
         {waitingOnClient && !nudgesHidden ? (
           <div
             className="mb-3 rounded-[10px] border px-3.5 py-[11px]"
@@ -1588,10 +1748,10 @@ function DirectClientChat({
         ) : null}
 
         <div
-          className="flex items-center gap-2.5 rounded-[11px] border border-white/10 px-3 py-2"
+          className="flex min-h-0 flex-1 items-stretch gap-2.5 rounded-[11px] border border-white/10 px-3 py-2"
           style={{ background: DASHBOARD.card }}
         >
-          <div className="flex gap-1">
+          <div className="flex shrink-0 gap-1 self-end pb-0.5">
             {onOpenProgram ? (
               <button
                 type="button"
@@ -1636,21 +1796,22 @@ function DirectClientChat({
               }
             }}
             placeholder={`Message ${clientName.split(" ")[0] || clientName}…`}
-            className="max-h-28 min-h-[32px] flex-1 resize-none bg-transparent py-1.5 text-[13.5px] outline-none"
+            className="min-h-[32px] flex-1 resize-none overflow-y-auto bg-transparent py-1.5 text-[13.5px] outline-none"
             style={{ color: DASHBOARD.text }}
           />
           <button
             type="button"
             disabled={!prepareChatContent(draft) || sending}
             onClick={() => void send()}
-            className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-[13px] font-bold text-black transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex shrink-0 items-center gap-1.5 self-end rounded-lg px-4 py-2 text-[13px] font-bold text-black transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
             style={{ background: DASHBOARD.accent }}
           >
             {sending ? <Loader2 className="animate-spin" size={14} /> : null}
             Send
           </button>
         </div>
-      </div>
+        </div>
+      </ResizableChatComposer>
       </div>
 
       <DirectMessageClientContext
@@ -1695,6 +1856,39 @@ function NativeRoomChat({ room }: { room: CoachChatRoom }) {
     },
     [],
   );
+
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState("");
+  const [editBusy, setEditBusy] = useState(false);
+
+  const startEditMessage = useCallback((message: CoachRoomChatMessage) => {
+    setEditingMessageId(message.id);
+    setEditDraft(message.content || "");
+  }, []);
+
+  const cancelEditMessage = useCallback(() => {
+    setEditingMessageId(null);
+    setEditDraft("");
+  }, []);
+
+  const saveEditMessage = useCallback(async () => {
+    if (!editingMessageId || editBusy) return;
+    const text = prepareChatContent(editDraft);
+    if (!text) return;
+    setEditBusy(true);
+    try {
+      const updated = await editRoomMessage(room.id, editingMessageId, text);
+      setMessages((prev) =>
+        prev.map((item) => (item.id === updated.id ? { ...item, ...updated } : item)),
+      );
+      cancelEditMessage();
+      setError(null);
+    } catch (e) {
+      setError(e instanceof CoachingApiError ? e.message : "Couldn't save your edit.");
+    } finally {
+      setEditBusy(false);
+    }
+  }, [cancelEditMessage, editBusy, editDraft, editingMessageId, room.id]);
 
   const mutedClientIds = useMemo(() => new Set(mutes.map((m) => m.client_id)), [mutes]);
 
@@ -1875,6 +2069,13 @@ function NativeRoomChat({ room }: { room: CoachChatRoom }) {
                     isGroupStart={isGroupStart}
                     onReply={() => startReply(m)}
                     onLikeChange={(patch) => patchMessageLike(m.id, patch)}
+                    editing={editingMessageId === m.id}
+                    editValue={editingMessageId === m.id ? editDraft : ""}
+                    onEditStart={() => startEditMessage(m)}
+                    onEditChange={setEditDraft}
+                    onEditSave={() => void saveEditMessage()}
+                    onEditCancel={cancelEditMessage}
+                    editBusy={editBusy && editingMessageId === m.id}
                     nameBadges={
                       isMuted ? (
                         <span className="rounded bg-surface-muted px-1.5 py-px text-[9px] font-bold tracking-wider text-text-muted">
@@ -2004,42 +2205,47 @@ function NativeRoomChat({ room }: { room: CoachChatRoom }) {
         <ChatReplyComposeBar message={replyingTo} onClear={() => setReplyingTo(null)} />
       ) : null}
 
-      {pendingFile ? (
-        <div className="border-t border-border-soft px-4 py-2">
-          <div className="flex items-center gap-3 rounded-xl border border-border-soft bg-surface-muted px-3 py-2">
-            {pendingPreviewUrl && pendingFile.type.startsWith("image/") ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={pendingPreviewUrl}
-                alt=""
-                className="h-12 w-12 shrink-0 rounded-lg object-cover"
-              />
-            ) : (
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-surface text-text-muted">
-                <Paperclip size={18} />
+      <ResizableChatComposer
+        storageKey="fitfo.coach.roomComposerHeight"
+        handleClassName="flex h-[7px] shrink-0 cursor-ns-resize items-center justify-center border-t border-border-soft hover:bg-white/[0.04]"
+      >
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          {pendingFile ? (
+            <div className="border-b border-border-soft px-4 py-2">
+              <div className="flex items-center gap-3 rounded-xl border border-border-soft bg-surface-muted px-3 py-2">
+                {pendingPreviewUrl && pendingFile.type.startsWith("image/") ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={pendingPreviewUrl}
+                    alt=""
+                    className="h-12 w-12 shrink-0 rounded-lg object-cover"
+                  />
+                ) : (
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-surface text-text-muted">
+                    <Paperclip size={18} />
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[13px] font-medium text-text-primary">
+                    {pendingFile.name}
+                  </p>
+                  <p className="text-[11px] text-text-muted">
+                    {pendingFile.type.startsWith("video/") ? "Form video" : "Photo"} ready to send
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={clearPendingFile}
+                  className="rounded-lg p-1.5 text-text-muted transition hover:bg-surface hover:text-text-primary"
+                  aria-label="Remove attachment"
+                >
+                  <X size={16} />
+                </button>
               </div>
-            )}
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-[13px] font-medium text-text-primary">
-                {pendingFile.name}
-              </p>
-              <p className="text-[11px] text-text-muted">
-                {pendingFile.type.startsWith("video/") ? "Form video" : "Photo"} ready to send
-              </p>
             </div>
-            <button
-              type="button"
-              onClick={clearPendingFile}
-              className="rounded-lg p-1.5 text-text-muted transition hover:bg-surface hover:text-text-primary"
-              aria-label="Remove attachment"
-            >
-              <X size={16} />
-            </button>
-          </div>
-        </div>
-      ) : null}
+          ) : null}
 
-      <div className="flex items-end gap-2 border-t border-border-soft px-4 py-3">
+          <div className="flex min-h-0 flex-1 items-end gap-2 px-4 py-3">
         {allowUploads ? (
           <>
             <input
@@ -2078,17 +2284,19 @@ function NativeRoomChat({ room }: { room: CoachChatRoom }) {
                 ? "Post an announcement…"
                 : "Message…"
           }
-          className="max-h-32 min-h-[42px] flex-1 resize-none rounded-xl border border-border-soft bg-surface-muted px-3.5 py-2.5 text-[14px] text-text-primary outline-none focus:border-primary"
+          className="min-h-[42px] flex-1 resize-none overflow-y-auto rounded-xl border border-border-soft bg-surface-muted px-3.5 py-2.5 text-[14px] text-text-primary outline-none focus:border-primary"
         />
         <button
           type="button"
           disabled={(!prepareChatContent(draft) && !pendingFile) || sending}
           onClick={() => void send()}
-          className="inline-flex h-[42px] w-[42px] items-center justify-center rounded-xl bg-primary text-black transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+          className="inline-flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-xl bg-primary text-black transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
         >
           {sending ? <Loader2 className="animate-spin" size={16} /> : <SendHorizontal size={16} />}
         </button>
-      </div>
+          </div>
+        </div>
+      </ResizableChatComposer>
     </div>
   );
 }

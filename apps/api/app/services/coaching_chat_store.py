@@ -49,7 +49,7 @@ def _mark_likes_table_missing(exc: BaseException) -> None:
 
 _MESSAGE_SELECT = (
     "id, coach_id, chat_kind, client_id, sender_is_coach, sender_client_id, "
-    "content, media_url, media_type, media_filename, metadata, created_at"
+    "content, media_url, media_type, media_filename, metadata, created_at, edited_at"
 )
 
 DEFAULT_MESSAGE_LIMIT = 200
@@ -314,6 +314,47 @@ def insert_message(
     return rows[0] if rows else payload
 
 
+def update_coach_message_content(
+    coach_id: str,
+    message_id: str,
+    *,
+    content: str,
+) -> Optional[Dict[str, Any]]:
+    """Update text on a coach-authored message. Returns the updated row."""
+    text = (content or "").strip()
+    if not text:
+        raise ValueError("empty_message")
+    rows = (
+        get_coaching_supabase()
+        .table("coaching_chat_messages")
+        .select(_MESSAGE_SELECT)
+        .eq("id", message_id)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    row = rows[0] if rows else None
+    if not row or not row.get("sender_is_coach"):
+        return None
+    if str(row.get("coach_id") or "") != str(coach_id):
+        return None
+    if row.get("metadata"):
+        return None
+    now = datetime.now(timezone.utc).isoformat()
+    updated = (
+        get_coaching_supabase()
+        .table("coaching_chat_messages")
+        .update({"content": text, "edited_at": now})
+        .eq("id", message_id)
+        .eq("coach_id", coach_id)
+        .execute()
+        .data
+        or []
+    )
+    return updated[0] if updated else None
+
+
 def delete_message(coach_id: str, message_id: str) -> bool:
     """Remove a message from any of the coach's threads (coach moderation)."""
     removed = (
@@ -411,6 +452,7 @@ def to_chat_messages(
             "id": str(row.get("id") or ""),
             "content": str(row.get("content") or ""),
             "created_at": row.get("created_at"),
+            "edited_at": row.get("edited_at"),
             "message_type": message_type,
             "attachments": attachments,
             "user": user,
@@ -527,7 +569,7 @@ def get_message_row(message_id: str) -> Optional[Dict[str, Any]]:
     rows = (
         get_coaching_supabase()
         .table("coaching_chat_messages")
-        .select("id, coach_id, chat_kind, client_id")
+        .select(_MESSAGE_SELECT)
         .eq("id", message_id)
         .limit(1)
         .execute()

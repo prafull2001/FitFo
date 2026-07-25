@@ -298,6 +298,31 @@ class CoachChatServiceTests(unittest.TestCase):
             except PermissionError:
                 pass
 
+    def test_coach_can_edit_own_direct_message(self) -> None:
+        from app.services import coaching_chat
+
+        db = _db(
+            messages=[
+                {
+                    "id": "m1",
+                    "coach_id": "coach-1",
+                    "chat_kind": "direct",
+                    "client_id": "client-1",
+                    "sender_is_coach": True,
+                    "sender_client_id": None,
+                    "content": "old text",
+                    "created_at": "2026-07-03T10:00:00Z",
+                }
+            ]
+        )
+        with _wired(db):
+            updated = coaching_chat.edit_direct_message_for_coach(
+                "coach-1", "client-1", "m1", content="new text"
+            )
+        assert updated["content"] == "new text"
+        assert updated["edited_at"]
+        assert db.tables["coaching_chat_messages"][0]["content"] == "new text"
+
     def test_direct_thread_merges_jacob_nuno_sibling_messages(self) -> None:
         """Inbox previews remap siblings; opening the thread must show those replies."""
         from app.services import coaching_chat
@@ -390,6 +415,10 @@ class CoachChatServiceTests(unittest.TestCase):
                 "coach-1", ["client-1"]
             )
             assert "client-1" not in pending_after
+            awaiting_after = coaching_cohort._awaiting_coach_reply_direct_messages_for_coaches(
+                ["coach-1"], ["client-1"]
+            )
+            assert "client-1" in awaiting_after
             assert len(db.tables["coaching_chat_thread_reads"]) == 1
 
     def test_new_client_message_after_read_shows_unread_again(self) -> None:

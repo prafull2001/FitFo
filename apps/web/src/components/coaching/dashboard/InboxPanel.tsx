@@ -14,6 +14,7 @@ export interface InboxPanelProps {
   onInitialClientHandled?: () => void;
   onInitialRoomHandled?: () => void;
   onClientUnreadCleared?: (clientId: string) => void;
+  onCoachRepliedToClient?: (clientId: string) => void;
   onOpenClientProgram?: (clientId: string) => void;
   onOpenClientProfile?: (clientId: string) => void;
   onOpenClientCheckIns?: (clientId: string) => void;
