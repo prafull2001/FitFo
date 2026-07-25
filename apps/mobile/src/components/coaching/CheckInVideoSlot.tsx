@@ -1,6 +1,6 @@
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { Video, ResizeMode } from "expo-av";
+import { VideoView, useVideoPlayer } from "expo-video";
 
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
@@ -22,6 +22,26 @@ type CheckInVideoSlotProps = {
   themeMode: ThemeMode;
   disabled?: boolean;
 };
+
+function CheckInVideoPreview({
+  uri,
+  style,
+}: {
+  uri: string;
+  style: StyleProp<ViewStyle>;
+}) {
+  const player = useVideoPlayer(uri, (instance) => {
+    instance.loop = true;
+  });
+  return (
+    <VideoView
+      player={player}
+      style={style}
+      nativeControls
+      contentFit="contain"
+    />
+  );
+}
 
 export function CheckInVideoSlot({
   value,
@@ -49,13 +69,7 @@ export function CheckInVideoSlot({
       </Text>
       {value ? (
         <View style={styles.previewWrap}>
-          <Video
-            source={{ uri: value.uri }}
-            style={styles.preview}
-            useNativeControls
-            resizeMode={ResizeMode.CONTAIN}
-            isLooping
-          />
+          <CheckInVideoPreview uri={value.uri} style={styles.preview} />
           <Pressable
             disabled={disabled}
             onPress={() => onChange(null)}
