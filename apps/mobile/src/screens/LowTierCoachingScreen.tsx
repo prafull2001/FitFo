@@ -50,9 +50,15 @@ const ADHOC_CARDIO_ID = "adhoc";
  * exists is high_tier (see CoachingTabScreen); this screen only mounts when the
  * member's plan offer is marked low_tier.
  *
- * It intentionally accepts the same props as CoachingTabScreen so App.tsx can
- * render either with identical wiring.
+ * It reuses the non-intake shell props from CoachingTabScreen. The detailed
+ * $100 intake callbacks are intentionally excluded so they cannot leak into
+ * this tier.
  */
+type LowTierCoachingScreenProps = Omit<
+  CoachingTabScreenProps,
+  "onSubmitIntake" | "onIntakeUiFinished"
+>;
+
 export function LowTierCoachingScreen({
   me,
   accessToken,
@@ -84,7 +90,7 @@ export function LowTierCoachingScreen({
   onRefetchHub,
   tabActive = true,
   onBackToWorkouts,
-}: CoachingTabScreenProps) {
+}: LowTierCoachingScreenProps) {
   const theme = getTheme(themeMode);
   const styles = useMemo(() => createStyles(theme), [theme]);
   const scrollPad = useTabBarScrollPadding();

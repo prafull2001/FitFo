@@ -8,6 +8,7 @@ import {
   planCardState,
   planProgressSummary,
   resolveActiveCommunity,
+  resolveCoachingTier,
   resolveHubEntitlements,
   resolveOutreachCoach,
   resolveOutreachCoaches,
@@ -28,6 +29,59 @@ const program = (weeks: number, workoutsPerWeek: number): CoachingProgram => ({
       exercises: [{ name: "Squat" }],
     })),
   })),
+});
+
+function hubWithTier(
+  tier: "low_tier" | "high_tier" | null,
+  offerTier: "low_tier" | "high_tier" | null = null,
+): CoachingHubResponse {
+  return {
+    activeEntitlements: [
+      {
+        id: "ent-tier",
+        tier,
+        coach: {
+          id: "coach-tier",
+          name: "Coach",
+          handle: "coach",
+          avatarUrl: null,
+        },
+        offer: {
+          id: "offer-tier",
+          title: "Coaching",
+          tier: offerTier,
+        },
+        checkIn: {
+          submittedThisWeek: false,
+          dueAt: null,
+          nextOpensAt: null,
+          lastSubmittedAt: null,
+          daysLeft: null,
+        },
+        communityRoom: {},
+        directRoom: {},
+        live: { status: "none" },
+      },
+    ],
+  };
+}
+
+describe("resolveCoachingTier", () => {
+  it("routes the $30 grant to the separate low-tier questionnaire", () => {
+    expect(resolveCoachingTier(hubWithTier("low_tier", "high_tier"))).toBe(
+      "low_tier",
+    );
+  });
+
+  it("keeps $100 and legacy plans on the detailed coaching intake", () => {
+    expect(resolveCoachingTier(hubWithTier("high_tier", "low_tier"))).toBe(
+      "high_tier",
+    );
+    expect(resolveCoachingTier(hubWithTier(null, "high_tier"))).toBe(
+      "high_tier",
+    );
+    expect(resolveCoachingTier({ activeEntitlements: [] })).toBe("high_tier");
+  });
 });
 
 describe("checkInBadgeLabel", () => {

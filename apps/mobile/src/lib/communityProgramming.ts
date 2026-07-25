@@ -8,6 +8,19 @@ export const COMMUNITY_WEEKDAYS = [
   "sunday",
 ] as const;
 
+/** The complete $30 intake contract. Keep this intentionally short. */
+export const COMMUNITY_PROGRAMMING_INTAKE_FIELDS = [
+  "training_days_per_week",
+  "preferred_training_days",
+  "goal",
+  "experience_level",
+  "equipment_level",
+  "movement_restrictions",
+] as const;
+
+export const COMMUNITY_PROGRAMMING_INTAKE_QUESTION_COUNT =
+  COMMUNITY_PROGRAMMING_INTAKE_FIELDS.length;
+
 export type CommunityWeekday = (typeof COMMUNITY_WEEKDAYS)[number];
 export type CommunityGoal =
   | "build_muscle"

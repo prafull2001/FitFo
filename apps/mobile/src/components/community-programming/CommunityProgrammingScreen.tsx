@@ -21,6 +21,7 @@ import {
   submitCommunityProgrammingCheckIn,
 } from "../../lib/api";
 import {
+  COMMUNITY_PROGRAMMING_INTAKE_QUESTION_COUNT,
   COMMUNITY_WEEKDAYS,
   communityEquipmentLabel,
   communityGoalLabel,
@@ -90,6 +91,9 @@ const DEFAULT_DAYS: Record<number, CommunityWeekday[]> = {
   5: ["monday", "tuesday", "wednesday", "friday", "saturday"],
   6: ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday"],
 };
+
+const intakeQuestionLabel = (question: number) =>
+  `Question ${question} of ${COMMUNITY_PROGRAMMING_INTAKE_QUESTION_COUNT}`;
 
 interface ExerciseDraft {
   weight: string;
@@ -273,11 +277,15 @@ export function CommunityProgrammingScreen({
       );
       return;
     }
-    if (intakeStep === 5 && hasRestrictions && painRegions.length === 0) {
+    if (
+      intakeStep === COMMUNITY_PROGRAMMING_INTAKE_QUESTION_COUNT - 1 &&
+      hasRestrictions &&
+      painRegions.length === 0
+    ) {
       setError("Choose the area that is bothering you.");
       return;
     }
-    if (intakeStep === 5) {
+    if (intakeStep === COMMUNITY_PROGRAMMING_INTAKE_QUESTION_COUNT - 1) {
       setView("review");
       return;
     }
@@ -518,7 +526,7 @@ export function CommunityProgrammingScreen({
     const questions = [
       <>
         <QuestionHeader
-          eyebrow="Question 1 of 6"
+          eyebrow={intakeQuestionLabel(1)}
           title="How many days can you train most weeks?"
           styles={styles}
         />
@@ -536,7 +544,7 @@ export function CommunityProgrammingScreen({
       </>,
       <>
         <QuestionHeader
-          eyebrow="Question 2 of 6"
+          eyebrow={intakeQuestionLabel(2)}
           title="Which days usually work best?"
           subtitle={`Choose ${trainingDays} training days.`}
           styles={styles}
@@ -562,7 +570,7 @@ export function CommunityProgrammingScreen({
       </>,
       <>
         <QuestionHeader
-          eyebrow="Question 3 of 6"
+          eyebrow={intakeQuestionLabel(3)}
           title="What is your main goal?"
           styles={styles}
         />
@@ -580,7 +588,7 @@ export function CommunityProgrammingScreen({
       </>,
       <>
         <QuestionHeader
-          eyebrow="Question 4 of 6"
+          eyebrow={intakeQuestionLabel(4)}
           title="How long have you been training consistently?"
           styles={styles}
         />
@@ -601,7 +609,7 @@ export function CommunityProgrammingScreen({
       </>,
       <>
         <QuestionHeader
-          eyebrow="Question 5 of 6"
+          eyebrow={intakeQuestionLabel(5)}
           title="What equipment do you normally have?"
           styles={styles}
         />
@@ -619,7 +627,7 @@ export function CommunityProgrammingScreen({
       </>,
       <>
         <QuestionHeader
-          eyebrow="Question 6 of 6"
+          eyebrow={intakeQuestionLabel(6)}
           title="Do you currently have joint pain or movements you need to avoid?"
           styles={styles}
         />
@@ -686,7 +694,13 @@ export function CommunityProgrammingScreen({
           <View
             style={[
               styles.progressFill,
-              { width: `${((intakeStep + 1) / 6) * 100}%` },
+              {
+                width: `${
+                  ((intakeStep + 1) /
+                    COMMUNITY_PROGRAMMING_INTAKE_QUESTION_COUNT) *
+                  100
+                }%`,
+              },
             ]}
           />
         </View>
@@ -701,7 +715,12 @@ export function CommunityProgrammingScreen({
             />
           ) : null}
           <PrimaryButton
-            label={intakeStep === 5 ? "Review answers" : "Continue"}
+            label={
+              intakeStep ===
+              COMMUNITY_PROGRAMMING_INTAKE_QUESTION_COUNT - 1
+                ? "Review answers"
+                : "Continue"
+            }
             onPress={nextIntakeStep}
             styles={styles}
           />

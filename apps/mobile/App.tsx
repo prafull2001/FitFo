@@ -1668,6 +1668,7 @@ export default function App() {
   const needsCoachingIntake = Boolean(
     !coachingHubLoading &&
       coachingHubPayload !== null &&
+      !isLowTierCoaching &&
       hasCoachingPlanEntitlement(coachingHubPayload) &&
       coachingMe?.client?.id &&
       !coachingMe.client.intake_completed_at,
@@ -11029,8 +11030,6 @@ export default function App() {
             onPreviewCoachingWorkout={handlePreviewCoachingWorkout}
             onScheduleCoachingProgramWeek={handleScheduleCoachingProgramWeek}
             weekScheduleAssignments={coachingWeekScheduleAssignments}
-            onSubmitIntake={handleSubmitCoachingIntake}
-            onIntakeUiFinished={handleCoachingIntakeUiFinished}
             onOpenCoachProfile={(coach) => setSelectedCreator(coach)}
             onCoachingImmersiveChange={setCoachingHubImmersive}
             themeMode={themeMode}
