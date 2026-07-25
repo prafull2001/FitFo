@@ -3410,6 +3410,18 @@ export function sendAutoWelcome(): Promise<{ sent: number; client_ids: string[];
   });
 }
 
+/** Queue initial program drafts for clients missing plans (coach review queue). */
+export function backfillMissingClientPlans(): Promise<{
+  queued: number;
+  processed?: number;
+  job_ids?: string[];
+}> {
+  return request<{ queued: number; processed?: number; job_ids?: string[] }>(
+    "/me/backfill-missing-plans",
+    { auth: "coach", method: "POST", timeoutMs: 120_000 },
+  );
+}
+
 export interface NurtureDraft {
   id: string;
   coach_id: string;

@@ -649,6 +649,185 @@ def _apply_intake_client_fields(
     ).eq("id", client["id"]).execute()
 
 
+def _synthetic_intake_body(client: Dict[str, Any]) -> Dict[str, Any]:
+    """Minimal coaching-survey-shaped payload when the member has not submitted intake."""
+    baseline = client.get("baseline") if isinstance(client.get("baseline"), dict) else {}
+    schedule = client.get("schedule") if isinstance(client.get("schedule"), dict) else {}
+    onboarding: Dict[str, Any] = {}
+    profile_id = str(client.get("profile_id") or "").strip()
+    if profile_id:
+        try:
+            from app.services import supabase_db
+
+            onboarding = supabase_db.get_profile_onboarding(profile_id) or {}
+        except Exception:  # noqa: BLE001
+            onboarding = {}
+
+    goals_raw = onboarding.get("goals")
+    goals: List[str] = []
+    if isinstance(goals_raw, list):
+        goals = [str(g).strip() for g in goals_raw if str(g).strip()]
+    elif isinstance(goals_raw, str) and goals_raw.strip():
+        goals = [goals_raw.strip()]
+
+    primary_goal = (goals[0] if goals else "general_fitness").replace(" ", "_")[:120]
+    goal_detail = str(client.get("goal_statement") or "").strip()
+    if not goal_detail:
+        goal_detail = " ".join(primary_goal.replace("_", "-").split()) or "Build consistency and progress"
+
+    training_days = schedule.get("training_days") or baseline.get("training_days") or []
+    if not isinstance(training_days, list):
+        training_days = []
+    training_days = [str(d).strip() for d in training_days if str(d).strip()][:7]
+
+    equipment = baseline.get("equipment") or onboarding.get("available_equipment") or []
+    if not isinstance(equipment, list):
+        equipment = []
+    if not equipment:
+        equipment = ["dumbbells", "barbell", "machines", "cables"]
+
+    try:
+        time_per_session = int(baseline.get("time_per_session") or 0)
+    except (TypeError, ValueError):
+        time_per_session = 0
+    if time_per_session < 15:
+        time_per_session = 60
+
+    experience = (
+        str(baseline.get("experience_level") or onboarding.get("experience_level") or "intermediate")
+        .strip()[:80]
+    )
+
+    return {
+        "primary_goal": primary_goal,
+        "goal_detail": goal_detail[:2000],
+        "goal_timeframe": "ongoing",
+        "experience_level": experience or "intermediate",
+        "training_days": training_days,
+        "time_per_session": time_per_session,
+        "equipment": equipment[:20],
+        "nutrition_support": str(baseline.get("nutrition_support") or "no_nutrition_guidance")[:120],
+        "injuries": str(baseline.get("injuries") or "")[:2000],
+        "extra_notes": "Auto-generated from profile until the coaching survey is completed.",
+    }
+
+
+def intake_dict_for_plan_generation(
+    client: Dict[str, Any],
+    stored_intake: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Latest saved intake, or a profile-derived fallback for plan generation."""
+    if stored_intake:
+        return stored_intake
+    client_id = str(client.get("id") or "")
+    if client_id:
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_intake_responses")
+            .select("*")
+            .eq("client_id", client_id)
+            .order("completed_at", desc=True)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        if rows:
+            return rows[0]
+    return _build_intake_response(client_id, _synthetic_intake_body(client))
+
+
+def ensure_initial_plan_queued(
+    profile_id: str,
+    client: Dict[str, Any],
+    *,
+    stored_intake: Optional[Dict[str, Any]] = None,
+    process_immediately: bool = False,
+) -> Optional[str]:
+    """Queue an initial automated plan when the client has no active program yet."""
+    client_id = str(client.get("id") or "")
+    if not client_id or not str(profile_id or "").strip():
+        return None
+    if str(client.get("status") or "active").lower() not in _ACTIVE_ROSTER_STATUSES:
+        return None
+    if not str(client.get("profile_id") or "").strip():
+        return None
+    if coaching_programs._active_program(client_id):
+        return None
+    if coaching_plan_delivery.has_open_plan_job(client_id):
+        return None
+
+    intake = intake_dict_for_plan_generation(client, stored_intake)
+    job = coaching_plan_delivery.queue_plan(
+        profile_id=str(profile_id),
+        client=client,
+        intake=intake,
+        kind="initial",
+    )
+    job_id = str(job.get("id") or "")
+    if process_immediately and job_id:
+        coaching_plan_delivery.process_queued_jobs_for_client(client_id, limit=1)
+    return job_id or None
+
+
+def backfill_missing_plans_for_coach(
+    coach: Dict[str, Any],
+    *,
+    max_queue: int = 200,
+    process_immediately: bool = True,
+) -> Dict[str, Any]:
+    """Queue initial plans for linked clients who never received one."""
+    from app.services import coaching_cohort
+
+    supa = get_coaching_supabase()
+    coach_id = str(coach["id"])
+    coach_full = coaching_cohort._full_coach(coach_id, coach)
+    jn_coach = coaching_cohort._is_jacob_nuno_coach(coach_full)
+    jn_ids = coaching_cohort._jacob_nuno_coach_ids() if jn_coach else frozenset()
+
+    clients = coaching_cohort._fetch_roster_clients(
+        supa,
+        coach_id=coach_id,
+        jn_coach_ids=jn_ids if jn_coach else frozenset(),
+    )
+    clients = [
+        c
+        for c in clients
+        if str(c.get("status") or "active").lower() in _ACTIVE_ROSTER_STATUSES
+    ]
+    if jn_coach:
+        clients = coaching_cohort._dedupe_jacob_nuno_clients(
+            clients, prefer_coach_id=coach_id
+        )
+
+    queued_ids: List[str] = []
+    for row in clients:
+        if len(queued_ids) >= max(1, max_queue):
+            break
+        pid = str(row.get("profile_id") or "").strip()
+        if not pid:
+            continue
+        job_id = ensure_initial_plan_queued(
+            pid,
+            row,
+            process_immediately=False,
+        )
+        if job_id:
+            queued_ids.append(job_id)
+
+    processed = 0
+    if process_immediately and queued_ids:
+        processed = coaching_plan_delivery.process_due_plan_jobs(
+            limit=max(10, min(len(queued_ids), 50))
+        )
+
+    return {
+        "queued": len(queued_ids),
+        "processed": processed,
+        "job_ids": queued_ids[:30],
+    }
+
+
 def _maybe_queue_plan_for_client(
     profile_id: str,
     client: Dict[str, Any],
@@ -674,12 +853,11 @@ def _maybe_queue_plan_for_client(
             ),
         )
     elif not program:
-        if coaching_plan_delivery.has_open_plan_job(client_id):
-            return
-        coaching_plan_delivery.queue_plan(
-            profile_id=profile_id,
-            client=client,
-            intake=stored_intake,
+        ensure_initial_plan_queued(
+            profile_id,
+            client,
+            stored_intake=stored_intake,
+            process_immediately=False,
         )
 
 
@@ -1320,6 +1498,12 @@ def get_me(profile_id: str, *, my_username: Optional[str] = None) -> Dict[str, A
 
     ensure_profile_intake_synced(profile_id)
     client = get_client_by_profile(profile_id) or client
+
+    try:
+        pid = str(client.get("profile_id") or profile_id)
+        ensure_initial_plan_queued(pid, client, process_immediately=False)
+    except Exception:  # noqa: BLE001
+        pass
 
     cid = client["id"]
     program = _client_visible_program(cid)
@@ -2687,6 +2871,23 @@ def attach_entitlement_to_profile(
                 )
         except Exception:  # noqa: BLE001 - never fail the link on community setup
             pass
+
+        if client_id and profile_id:
+            try:
+                refreshed = get_client_by_profile(profile_id, coach_id=str(coach_id) if coach_id else None)
+                target = refreshed or client
+                ensure_initial_plan_queued(
+                    str(profile_id),
+                    target,
+                    process_immediately=True,
+                )
+            except Exception:  # noqa: BLE001
+                _LOG.warning(
+                    "initial plan queue failed profile=%s client=%s",
+                    profile_id,
+                    client_id,
+                    exc_info=True,
+                )
 
         if is_presale_reserved and coach_id:
             try:

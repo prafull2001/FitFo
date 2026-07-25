@@ -45,6 +45,7 @@ import {
   fetchCohort,
   fetchLeadPaymentHistory,
   sendAutoWelcome,
+  backfillMissingClientPlans,
   getCoachToken,
   syncCoachSessionCookie,
   deletePresaleLead,
@@ -210,6 +211,7 @@ export function CoachDashboard() {
   const [drawerClient, setDrawerClient] = useState<CohortClient | null>(null);
   const [fullRosterClients, setFullRosterClients] = useState<CohortClient[] | null>(null);
   const loadingAllClientsRef = useRef(false);
+  const backfillPlansRanRef = useRef(false);
   const [view, setView] = useState<DashboardView>("today");
   const [search, setSearch] = useState("");
   const [creatorBrainEnabled, setCreatorBrainEnabled] = useState(false);
@@ -377,6 +379,16 @@ export function CoachDashboard() {
           );
         })
         .catch(() => undefined);
+      if (!backfillPlansRanRef.current) {
+        backfillPlansRanRef.current = true;
+        void backfillMissingClientPlans()
+          .then((result) => {
+            if ((result.queued ?? 0) > 0) {
+              void load("refresh");
+            }
+          })
+          .catch(() => undefined);
+      }
     } catch (e) {
       if (e instanceof CoachingApiError && e.status === 401) {
         clearCoachToken();

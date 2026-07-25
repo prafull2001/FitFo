@@ -2252,6 +2252,30 @@ def coach_auto_welcome(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[s
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
+@router.post("/me/backfill-missing-plans")
+def coach_backfill_missing_plans(
+    coach: Dict[str, Any] = Depends(require_coach),
+    background_tasks: BackgroundTasks,
+) -> Dict[str, Any]:
+    """Queue + generate initial plans for clients who joined without a program draft."""
+    try:
+        preview = coaching_client.backfill_missing_plans_for_coach(
+            coach,
+            max_queue=200,
+            process_immediately=False,
+        )
+        if preview.get("queued"):
+            background_tasks.add_task(coaching_plan_delivery.process_due_plan_jobs, limit=50)
+        return preview
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Could not backfill plans: {exc}",
+        ) from exc
+
+
 @router.get("/me/nurture-drafts")
 def list_nurture_drafts(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[str, Any]:
     """Pending personalized join messages for the coach to edit/send."""
