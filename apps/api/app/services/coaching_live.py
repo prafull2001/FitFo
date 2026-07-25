@@ -14,7 +14,7 @@ import re
 import time
 import uuid
 import zlib
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from app.services.background_tasks import submit_background
@@ -50,6 +50,23 @@ _CREATE_FIELDS = (
 _AGORA_PUBLISHER = 1
 _AGORA_SUBSCRIBER = 2
 _DEFAULT_TOKEN_TTL_SECONDS = 7200
+
+
+def _duration_env(name: str, default_seconds: int) -> timedelta:
+    raw = (os.environ.get(name) or "").strip()
+    try:
+        seconds = int(raw) if raw else default_seconds
+    except ValueError:
+        seconds = default_seconds
+    return timedelta(seconds=max(seconds, 60))
+
+
+# How long a room may sit in status="live" past its scheduled end (coaches can
+# run over) before we stop treating it as live.
+_LIVE_END_GRACE = _duration_env("COACHING_LIVE_END_GRACE_SECONDS", 7200)
+# Hard ceiling since a room went live with no scheduled end — protects against
+# rooms left "live" forever after a crash / force-quit.
+_MAX_LIVE_DURATION = _duration_env("COACHING_LIVE_MAX_DURATION_SECONDS", 21600)
 _UUID_RE = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
     re.IGNORECASE,
@@ -525,6 +542,26 @@ def session_watch_url(session: Dict[str, Any]) -> Optional[str]:
     return None
 
 
+def _live_is_stale(session: Dict[str, Any], now: datetime) -> bool:
+    """A room stuck in status="live" because the coach never pressed End.
+
+    Streams end cleanly via ``end_live_session`` (status → "ended"), but a
+    crash, force-quit, or network drop can leave the DB row as "live" forever,
+    which would otherwise make the LIVE badge stick indefinitely. Treat a room
+    as no longer live once it runs well past its scheduled end, or past a hard
+    ceiling since it started when no end was scheduled.
+    """
+    end = _parse_dt(session.get("scheduled_end_at"))
+    if end and now > end + _LIVE_END_GRACE:
+        return True
+    started = _parse_dt(session.get("started_at")) or _parse_dt(
+        session.get("scheduled_start_at")
+    )
+    if started and now - started > _MAX_LIVE_DURATION:
+        return True
+    return False
+
+
 def derive_status(session: Dict[str, Any], now: Optional[datetime] = None) -> str:
     """Map stored status + schedule to a member-facing state.
 
@@ -535,6 +572,8 @@ def derive_status(session: Dict[str, Any], now: Optional[datetime] = None) -> st
     if raw == "cancelled":
         return "cancelled"
     if raw == "live":
+        if _live_is_stale(session, now):
+            return "replay" if session_watch_url(session) else "ended"
         return "live"
 
     start = _parse_dt(session.get("scheduled_start_at"))
@@ -662,6 +701,25 @@ def _get_session(session_id: str, *, use_cache: bool = True) -> Optional[Dict[st
     return _SESSION_CACHE.get_or_load(session_id, lambda: _fetch_session_row(session_id))
 
 
+def _expire_stale_live(session: Dict[str, Any]) -> None:
+    """Best-effort: flip a room stuck in status="live" to "ended" in the DB.
+
+    Keeps the table consistent so ``.eq("status", "live")`` queries stop
+    surfacing rooms whose coach never pressed End (crash / force-quit).
+    """
+    sid = session.get("id")
+    if not sid:
+        return
+    now_iso = _now().isoformat()
+    try:
+        get_coaching_supabase().table("coaching_live_sessions").update(
+            {"status": "ended", "ended_at": session.get("ended_at") or now_iso}
+        ).eq("id", sid).eq("status", "live").execute()
+        _invalidate_live_caches(str(sid))
+    except Exception:
+        pass
+
+
 def _get_current_live(coach_id: str) -> Optional[Dict[str, Any]]:
     res = (
         get_coaching_supabase()
@@ -674,7 +732,12 @@ def _get_current_live(coach_id: str) -> Optional[Dict[str, Any]]:
         .execute()
     )
     rows = res.data or []
-    return rows[0] if rows else None
+    session = rows[0] if rows else None
+    if session and derive_status(session) != "live":
+        # Coach never pressed End — self-heal the row and report no live room.
+        _expire_stale_live(session)
+        return None
+    return session
 
 
 def ask_question(profile_id: str, session_id: str, body: str) -> Dict[str, Any]:

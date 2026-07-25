@@ -1692,6 +1692,7 @@ export function ActiveWorkoutScreen({
         sourceUrl={session.sourceUrl}
         onOpenSource={handleOpenSource}
         onFinish={() => setShowFinish(true)}
+        onOpenCoach={() => setCoachOpen(true)}
       />
 
       <WorkoutGroupPanel

@@ -414,7 +414,7 @@ export function LowTierCoachingScreen({
       {
         key: "checkin",
         title: "Check-in",
-        subtitle: "Log weight, steps and readiness — daily",
+        subtitle: "Log weight, steps and readiness daily",
         icon: "clipboard-outline",
         accent: "#5B8CFF",
         onPress: () => {

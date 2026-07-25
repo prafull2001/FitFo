@@ -24,7 +24,6 @@ import { CreateChallengeSheet } from "../components/challenges/CreateChallengeSh
 import { ChallengesPanel } from "../components/challenges/ChallengesPanel";
 import { ChallengeDashboardModal } from "../components/challenges/ChallengeDashboardModal";
 import { FriendHubSheet } from "../components/friends/FriendHubSheet";
-import { FriendActionButtons } from "../components/friends/FriendActionButtons";
 import { getBrandAccent } from "../components/WorkoutCard";
 import { useChallenges } from "../hooks/useChallenges";
 import { useFriendRequests } from "../hooks/useFriendRequests";
@@ -1401,27 +1400,18 @@ function LeaderboardUserSheet({
   onClose,
   theme,
   accent,
-  accessToken,
-  viewerUserId = null,
-  onFriendMutated,
   onOpenProfile,
-  onChallengePress,
 }: {
   entry: LeaderboardEntry | null;
   onClose: () => void;
   theme: ReturnType<typeof getTheme>;
   accent: string;
-  accessToken?: string | null;
-  viewerUserId?: string | null;
-  onFriendMutated?: () => void;
   onOpenProfile?: (entry: LeaderboardEntry) => void;
-  onChallengePress?: (entry: LeaderboardEntry) => void;
 }) {
   const styles = createStyles(theme);
   const visible = entry != null;
   const lastTitle = entry?.last_workout_title?.trim();
   const exerciseCount = entry?.last_workout_exercise_count ?? 0;
-  const showFriendActions = Boolean(entry && !entry.is_current_user && accessToken);
 
   return (
     <FitFoModal
@@ -1486,20 +1476,6 @@ function LeaderboardUserSheet({
                 />
               </Pressable>
             </View>
-
-            {showFriendActions && entry ? (
-              <FriendActionButtons
-                accessToken={accessToken ?? null}
-                accentColor={accent}
-                onChallengePress={
-                  onChallengePress ? () => onChallengePress(entry) : undefined
-                }
-                onMutated={onFriendMutated}
-                theme={theme}
-                userId={entry.user_id}
-                viewerUserId={viewerUserId}
-              />
-            ) : null}
 
             <View style={styles.sheetStatsRow}>
               <View style={styles.sheetStat}>
@@ -2284,10 +2260,7 @@ export function LeaderboardScreen({
 
       <LeaderboardUserSheet
         accent={accent}
-        accessToken={accessToken}
         entry={selectedEntry}
-        onChallengePress={accessToken ? (entry) => openChallengeForFriend(entry.user_id) : undefined}
-        onFriendMutated={handleFriendMutated}
         onClose={() => setSelectedEntry(null)}
         onOpenProfile={
           accessToken
@@ -2298,7 +2271,6 @@ export function LeaderboardScreen({
             : undefined
         }
         theme={theme}
-        viewerUserId={userId}
       />
       <FitFoModal
         animationType="slide"
