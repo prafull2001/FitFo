@@ -33,6 +33,8 @@ interface WorkoutTopBarProps {
   onOpenSource?: () => void;
   /** Opens the finish-workout flow. */
   onFinish?: () => void;
+  /** Opens the in-workout coach chat. */
+  onOpenCoach?: () => void;
 }
 
 export default function WorkoutTopBar({
@@ -47,6 +49,7 @@ export default function WorkoutTopBar({
   sourceUrl,
   onOpenSource,
   onFinish,
+  onOpenCoach,
 }: WorkoutTopBarProps) {
   const progress = total > 0 ? done / total : 0;
   const showSourceButton = Boolean(sourceUrl) && Boolean(onOpenSource);
@@ -94,6 +97,18 @@ export default function WorkoutTopBar({
         </View>
 
         <View style={styles.toolbarRightGroup}>
+          {onOpenCoach ? (
+            <Pressable
+              onPress={onOpenCoach}
+              style={styles.iconBtn}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel="Ask your coach"
+            >
+              <Ionicons name="chatbubble-ellipses-outline" size={16} color={C.primary} />
+            </Pressable>
+          ) : null}
+
           {showSourceButton ? (
             <Pressable
               onPress={onOpenSource}

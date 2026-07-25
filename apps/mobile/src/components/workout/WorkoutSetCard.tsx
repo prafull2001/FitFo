@@ -313,6 +313,20 @@ export default function WorkoutSetCard({
                   <View style={styles.headerActions}>
                     <GHPressable
                       accessibilityRole="button"
+                      accessibilityLabel={`Form guide and info for ${exercise.name}`}
+                      accessibilityHint="Opens exercise info and form cues"
+                      onPress={onOpenFormGuide}
+                      style={styles.headerIconBtn}
+                      hitSlop={8}
+                    >
+                      <Ionicons
+                        name="information-circle-outline"
+                        size={19}
+                        color={C.textSecondary}
+                      />
+                    </GHPressable>
+                    <GHPressable
+                      accessibilityRole="button"
                       accessibilityLabel={`Exercise options for ${exercise.name}`}
                       onPress={onEditExercise}
                       style={styles.headerIconBtn}

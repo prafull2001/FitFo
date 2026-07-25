@@ -83,6 +83,40 @@ class LiveStatusTests(unittest.TestCase):
         future = {"status": "scheduled", "scheduled_start_at": "2026-06-30T19:00:00Z"}
         self.assertEqual(svc.derive_status(future, NOW), "scheduled")
 
+    def test_live_status_expires_when_never_ended(self):
+        from app.services import coaching_live as svc
+
+        # A room the coach actually left running (recent start) stays live.
+        running = {
+            "status": "live",
+            "started_at": "2026-06-24T19:30:00Z",  # 30m before NOW
+        }
+        self.assertEqual(svc.derive_status(running, NOW), "live")
+
+        # Room stuck "live" long past the max duration (coach crashed / never
+        # pressed End) must fall back to ended, not report live forever.
+        stale = {
+            "status": "live",
+            "started_at": "2026-06-24T10:00:00Z",  # 10h before NOW
+        }
+        self.assertEqual(svc.derive_status(stale, NOW), "ended")
+
+        # If a recording exists, a stale room becomes a replay instead.
+        stale_replay = {
+            "status": "live",
+            "started_at": "2026-06-24T10:00:00Z",
+            "recording_url": "https://cdn.example/live.mp4",
+        }
+        self.assertEqual(svc.derive_status(stale_replay, NOW), "replay")
+
+        # Running well past a scheduled end (beyond the grace window) also ends.
+        overran = {
+            "status": "live",
+            "started_at": "2026-06-24T15:30:00Z",
+            "scheduled_end_at": "2026-06-24T16:00:00Z",  # 4h before NOW
+        }
+        self.assertEqual(svc.derive_status(overran, NOW), "ended")
+
 
 class LiveServiceTests(unittest.TestCase):
     def test_list_excludes_cancelled_and_gates(self):
