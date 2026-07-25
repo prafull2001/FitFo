@@ -5117,6 +5117,31 @@ def upload_intake_photo_bytes(profile_id: str, slug: str, data: bytes) -> str:
     return profile_avatar_public_url(bucket=bucket, object_path=path)
 
 
+COMMUNITY_CHANGE_REQUEST_PHOTO_MAX_BYTES = 2_500_000
+
+
+def upload_community_change_request_photo_bytes(
+    profile_id: str, request_slug: str, photo_slug: str, data: bytes
+) -> str:
+    """Upload an optional $30 program-change photo and return its public URL."""
+    if len(data) > COMMUNITY_CHANGE_REQUEST_PHOTO_MAX_BYTES:
+        raise ValueError("Each photo must be under 2.5 MB.")
+    content_type = detect_profile_image_payload(data)
+    bucket = _avatar_bucket()
+    path = (
+        f"community/change-requests/{profile_id}/"
+        f"{request_slug}/{photo_slug}"
+    )
+    upload_bytes_to_storage(
+        path=path,
+        content=data,
+        content_type=content_type,
+        bucket=bucket,
+        upsert=False,
+    )
+    return profile_avatar_public_url(bucket=bucket, object_path=path)
+
+
 def update_profile_avatar_url(profile_id: str, avatar_url: Optional[str]) -> Dict[str, Any]:
     """Set or clear ``profiles.avatar_url`` for one user."""
     supa = get_supabase()

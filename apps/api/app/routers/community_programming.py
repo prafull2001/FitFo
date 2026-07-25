@@ -2,11 +2,22 @@
 
 from __future__ import annotations
 
+import logging
+import uuid
 from typing import Any
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Query,
+    Request,
+    status,
+)
 
 from app.community_programming.contracts import (
+    ChangeRequestTooSoonError,
     CheckInTooEarlyError,
     CommunityIntakeInput,
     CommunityProgrammingError,
@@ -32,11 +43,32 @@ from app.community_programming.rules import (
 )
 from app.community_programming.service import CommunityProgrammingService
 from app.routers.deps import require_profile_id
-from app.services import posthog_server
+from app.services import posthog_server, supabase_db
+from app.services.community_change_request_email import (
+    send_community_change_request_email,
+)
 from app.services.coaching_db import SupabaseNotConfiguredError
+from app.services.schema_migrations import (
+    is_missing_table_error,
+    missing_table_http_detail,
+)
 
 router = APIRouter(
     prefix="/community-programming", tags=["community-programming"]
+)
+_LOG = logging.getLogger(__name__)
+_MIGRATION_FILE = "204_community_programming.sql"
+_COMMUNITY_PROGRAMMING_TABLES = (
+    "community_program_templates",
+    "community_programming_intakes",
+    "community_user_programs",
+    "community_user_program_exercises",
+    "community_workout_logs",
+    "community_weekly_checkins",
+    "community_program_adjustments",
+    "community_program_transitions",
+    "community_program_review_flags",
+    "community_program_change_requests",
 )
 
 
@@ -67,15 +99,68 @@ def _raise_domain_error(exc: Exception) -> None:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     if isinstance(exc, CheckInTooEarlyError):
         raise HTTPException(status_code=429, detail=str(exc)) from exc
+    if isinstance(exc, ChangeRequestTooSoonError) or (
+        "community_change_request_daily_limit" in str(exc)
+    ):
+        raise HTTPException(
+            status_code=429,
+            detail="You can send one program change request every 24 hours.",
+        ) from exc
     if isinstance(exc, IncompleteWorkoutLogError):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if isinstance(exc, (ValueError, CommunityProgrammingError)):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if isinstance(exc, SupabaseNotConfiguredError):
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    missing_table = next(
+        (
+            table
+            for table in _COMMUNITY_PROGRAMMING_TABLES
+            if is_missing_table_error(exc, table)
+        ),
+        None,
+    )
+    if missing_table:
+        migration_file = (
+            "205_community_program_change_requests.sql"
+            if missing_table == "community_program_change_requests"
+            else _MIGRATION_FILE
+        )
+        raise HTTPException(
+            status_code=503,
+            detail=missing_table_http_detail(missing_table, migration_file),
+        ) from exc
+    _LOG.exception("Unexpected community programming request failure")
     raise HTTPException(
         status_code=500, detail="community_programming_request_failed"
     ) from exc
+
+
+def _deliver_change_request_email(
+    service: CommunityProgrammingService,
+    request_row: dict[str, Any],
+    profile: dict[str, Any],
+) -> None:
+    request_id = str(request_row["id"])
+    try:
+        send_community_change_request_email(
+            request_row=request_row,
+            profile=profile,
+        )
+        service.mark_change_request_email(request_id, sent=True)
+    except Exception as exc:  # noqa: BLE001
+        _LOG.exception(
+            "Could not email community program change request %s", request_id
+        )
+        try:
+            service.mark_change_request_email(
+                request_id, sent=False, error=str(exc)
+            )
+        except Exception:  # noqa: BLE001
+            _LOG.exception(
+                "Could not mark community program change request %s failed",
+                request_id,
+            )
 
 
 @router.post("/intake")
@@ -152,6 +237,95 @@ def current_program(
 ) -> dict[str, Any]:
     try:
         return _service().current(profile_id)
+    except Exception as exc:  # noqa: BLE001
+        _raise_domain_error(exc)
+
+
+@router.get("/change-requests/status")
+def change_request_status(
+    profile_id: str = Depends(require_community_profile),
+) -> dict[str, Any]:
+    try:
+        return _service().change_request_status(profile_id)
+    except Exception as exc:  # noqa: BLE001
+        _raise_domain_error(exc)
+
+
+@router.post("/change-requests", status_code=status.HTTP_201_CREATED)
+async def request_program_change(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    profile_id: str = Depends(require_community_profile),
+) -> dict[str, Any]:
+    """Save one daily support request and email its full program context."""
+    service = _service()
+    try:
+        # Check before accepting uploads so rate-limited requests do not leave
+        # unused objects in storage.
+        request_status = service.change_request_status(profile_id)
+        if not request_status["can_request"]:
+            raise ChangeRequestTooSoonError(
+                "You can send one program change request every 24 hours."
+            )
+
+        form = await request.form()
+        message = str(form.get("message") or "").strip()
+        uploads = list(form.getlist("photos")) if hasattr(form, "getlist") else []
+        if len(uploads) > 4:
+            raise ValueError("You can attach up to 4 photos.")
+
+        request_slug = uuid.uuid4().hex
+        photo_urls: list[str] = []
+        for index, upload in enumerate(uploads):
+            if not hasattr(upload, "read"):
+                continue
+            raw = await upload.read(
+                supabase_db.COMMUNITY_CHANGE_REQUEST_PHOTO_MAX_BYTES + 1
+            )
+            if not raw:
+                continue
+            photo_urls.append(
+                supabase_db.upload_community_change_request_photo_bytes(
+                    profile_id,
+                    request_slug,
+                    f"photo-{index + 1}-{uuid.uuid4().hex[:8]}",
+                    raw,
+                )
+            )
+
+        result = service.request_change(
+            profile_id,
+            message=message,
+            photo_urls=photo_urls,
+        )
+        request_row = result["request"]
+        profile = supabase_db.get_profile_by_id(profile_id) or {
+            "id": profile_id
+        }
+        background_tasks.add_task(
+            _deliver_change_request_email,
+            service,
+            request_row,
+            profile,
+        )
+        background_tasks.add_task(
+            posthog_server.capture,
+            "community30_change_requested",
+            distinct_id=profile_id,
+            properties={
+                "program_id": str(request_row["user_program_id"]),
+                "request_id": str(request_row["id"]),
+                "photo_count": len(photo_urls),
+                "message_length": len(message),
+            },
+            insert_id=f"community30_change_requested:{request_row['id']}",
+        )
+        return {
+            "ok": True,
+            "request_id": request_row["id"],
+            "submitted_at": request_row["created_at"],
+            "next_available_at": result["next_available_at"],
+        }
     except Exception as exc:  # noqa: BLE001
         _raise_domain_error(exc)
 

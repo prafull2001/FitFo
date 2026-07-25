@@ -41,6 +41,11 @@ class CommunityProgrammingRepository(Protocol):
     ) -> list[dict[str, Any]]: ...
     def create_transition(self, row: Mapping[str, Any]) -> dict[str, Any]: ...
     def create_review_flag(self, row: Mapping[str, Any]) -> dict[str, Any]: ...
+    def latest_change_request(self, user_id: str) -> dict[str, Any] | None: ...
+    def create_change_request(self, row: Mapping[str, Any]) -> dict[str, Any]: ...
+    def update_change_request(
+        self, request_id: str, fields: Mapping[str, Any]
+    ) -> dict[str, Any]: ...
 
 
 def _first(rows: Any) -> dict[str, Any] | None:
@@ -256,6 +261,42 @@ class SupabaseCommunityProgrammingRepository:
             raise RuntimeError("community_review_flag_create_failed")
         return saved
 
+    def latest_change_request(self, user_id: str) -> dict[str, Any] | None:
+        result = (
+            self._db.table("community_program_change_requests")
+            .select("*")
+            .eq("user_id", user_id)
+            .order("created_at", desc=True)
+            .limit(1)
+            .execute()
+        )
+        return _first(result.data)
+
+    def create_change_request(self, row: Mapping[str, Any]) -> dict[str, Any]:
+        result = (
+            self._db.table("community_program_change_requests")
+            .insert(dict(row))
+            .execute()
+        )
+        saved = _first(result.data)
+        if not saved:
+            raise RuntimeError("community_change_request_create_failed")
+        return saved
+
+    def update_change_request(
+        self, request_id: str, fields: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        result = (
+            self._db.table("community_program_change_requests")
+            .update(dict(fields))
+            .eq("id", request_id)
+            .execute()
+        )
+        updated = _first(result.data)
+        if not updated:
+            raise RuntimeError("community_change_request_update_failed")
+        return updated
+
 
 class InMemoryCommunityProgrammingRepository:
     """Test repository with the same behavior and no external services."""
@@ -270,6 +311,7 @@ class InMemoryCommunityProgrammingRepository:
         self.adjustments: list[dict[str, Any]] = []
         self.transitions: list[dict[str, Any]] = []
         self.review_flags: list[dict[str, Any]] = []
+        self.change_requests: list[dict[str, Any]] = []
 
     @staticmethod
     def _row(payload: Mapping[str, Any]) -> dict[str, Any]:
@@ -410,3 +452,26 @@ class InMemoryCommunityProgrammingRepository:
         saved = self._row(row)
         self.review_flags.append(saved)
         return copy.deepcopy(saved)
+
+    def latest_change_request(self, user_id: str) -> dict[str, Any] | None:
+        rows = [
+            row for row in self.change_requests if row.get("user_id") == user_id
+        ]
+        rows.sort(key=lambda row: str(row.get("created_at") or ""), reverse=True)
+        return copy.deepcopy(rows[0]) if rows else None
+
+    def create_change_request(self, row: Mapping[str, Any]) -> dict[str, Any]:
+        saved = self._row(row)
+        self.change_requests.append(saved)
+        return copy.deepcopy(saved)
+
+    def update_change_request(
+        self, request_id: str, fields: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        for row in self.change_requests:
+            if row["id"] != request_id:
+                continue
+            row.update(copy.deepcopy(dict(fields)))
+            row["updated_at"] = datetime.now(timezone.utc).isoformat()
+            return copy.deepcopy(row)
+        raise KeyError(request_id)

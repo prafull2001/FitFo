@@ -8,16 +8,18 @@ import {
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { Image } from "expo-image";
 
 import { Text } from "../LocalizedText";
 import {
   ApiError,
   assignCommunityProgram,
   changeCommunityProgrammingSchedule,
-  completeCommunityWorkout,
+  getCommunityChangeRequestStatus,
   getCommunityNextWorkout,
   getCommunityProgrammingCurrent,
   saveCommunityProgrammingIntake,
+  submitCommunityChangeRequest,
   submitCommunityProgrammingCheckIn,
 } from "../../lib/api";
 import {
@@ -25,11 +27,13 @@ import {
   COMMUNITY_WEEKDAYS,
   communityEquipmentLabel,
   communityGoalLabel,
+  communityProgrammingErrorMessage,
   communityWeekdayLabel,
   type CommunityCheckInInput,
+  type CommunityChangeRequestPhoto,
+  type CommunityChangeRequestStatus,
   type CommunityEquipment,
   type CommunityExperience,
-  type CommunityExerciseLogInput,
   type CommunityGoal,
   type CommunityNextWorkoutResponse,
   type CommunityPerformance,
@@ -37,8 +41,11 @@ import {
   type CommunityProgrammingIntake,
   type CommunityRecovery,
   type CommunityWeekday,
-  type CommunityWorkoutCompletionResponse,
 } from "../../lib/communityProgramming";
+import {
+  MAX_COMMUNITY_CHANGE_REQUEST_PHOTOS,
+  pickCommunityChangeRequestPhotos,
+} from "../../lib/pickCommunityChangeRequestPhotos";
 import {
   captureCommunityProgrammingError,
   trackCommunityIntakeStarted,
@@ -55,9 +62,10 @@ type ViewName =
   | "review"
   | "assigned"
   | "overview"
-  | "workout"
+  | "day"
   | "checkin"
   | "schedule"
+  | "change-request"
   | "result";
 
 const PAIN_REGIONS = [
@@ -95,31 +103,27 @@ const DEFAULT_DAYS: Record<number, CommunityWeekday[]> = {
 const intakeQuestionLabel = (question: number) =>
   `Question ${question} of ${COMMUNITY_PROGRAMMING_INTAKE_QUESTION_COUNT}`;
 
-interface ExerciseDraft {
-  weight: string;
-  set1: string;
-  set2: string;
-  painReported: boolean;
-  painRegion: string | null;
-  note: string;
-}
-
 interface Props {
   accessToken: string;
   active?: boolean;
   themeMode?: ThemeMode;
+  onProgramReady?: () => void;
+  onStartWorkout: (workout: CommunityNextWorkoutResponse) => void;
 }
 
 export function CommunityProgrammingScreen({
   accessToken,
   active = true,
   themeMode = "dark",
+  onProgramReady,
+  onStartWorkout,
 }: Props) {
   const theme = getTheme(themeMode);
   const styles = useMemo(() => createStyles(theme), [theme]);
   const [view, setView] = useState<ViewName>("loading");
   const [intakeStep, setIntakeStep] = useState(0);
   const [program, setProgram] = useState<CommunityProgram | null>(null);
+  const [selectedDayIndex, setSelectedDayIndex] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const intakeTracked = useRef(false);
@@ -137,13 +141,6 @@ export function CommunityProgrammingScreen({
   const [painRegions, setPainRegions] = useState<string[]>([]);
   const [restrictionNotes, setRestrictionNotes] = useState("");
 
-  const [nextWorkout, setNextWorkout] =
-    useState<CommunityNextWorkoutResponse | null>(null);
-  const [exerciseDrafts, setExerciseDrafts] = useState<
-    Record<string, ExerciseDraft>
-  >({});
-  const [workoutResult, setWorkoutResult] =
-    useState<CommunityWorkoutCompletionResponse | null>(null);
   const [resultTitle, setResultTitle] = useState("Your program was updated");
   const [resultMessages, setResultMessages] = useState<string[]>([]);
 
@@ -163,6 +160,12 @@ export function CommunityProgrammingScreen({
   const [requestedPreferredDays, setRequestedPreferredDays] = useState<
     CommunityWeekday[]
   >(DEFAULT_DAYS[4]);
+  const [changeMessage, setChangeMessage] = useState("");
+  const [changePhotos, setChangePhotos] = useState<
+    CommunityChangeRequestPhoto[]
+  >([]);
+  const [changeRequestStatus, setChangeRequestStatus] =
+    useState<CommunityChangeRequestStatus | null>(null);
 
   const applyIntake = useCallback((intake: CommunityProgrammingIntake) => {
     setTrainingDays(intake.training_days_per_week);
@@ -184,6 +187,7 @@ export function CommunityProgrammingScreen({
       if (current.program) {
         setProgram(current.program);
         setView("overview");
+        onProgramReady?.();
       } else if (current.intake) {
         setView("review");
       } else {
@@ -205,7 +209,7 @@ export function CommunityProgrammingScreen({
       );
       setView("intake");
     }
-  }, [accessToken, applyIntake]);
+  }, [accessToken, applyIntake, onProgramReady]);
 
   useEffect(() => {
     if (active) void load();
@@ -300,12 +304,14 @@ export function CommunityProgrammingScreen({
       const assigned = await assignCommunityProgram(accessToken);
       setProgram(assigned.program);
       setView("assigned");
+      onProgramReady?.();
     } catch (createError) {
       captureCommunityProgrammingError("assign_program", createError);
       setError(
-        createError instanceof Error
-          ? createError.message
-          : "We couldn't create your program. Try again.",
+        communityProgrammingErrorMessage(
+          createError,
+          "We couldn't create your program right now. Try again in a moment.",
+        ),
       );
     } finally {
       setBusy(false);
@@ -318,114 +324,23 @@ export function CommunityProgrammingScreen({
     setError(null);
     try {
       const next = await getCommunityNextWorkout(accessToken);
-      setNextWorkout(next);
-      const drafts: Record<string, ExerciseDraft> = {};
-      for (const exercise of next.workout.exercises.filter(
-        (item) => !item.disabled,
-      )) {
-        drafts[exercise.id] = {
-          weight:
-            exercise.prescribed_weight != null
-              ? String(exercise.prescribed_weight)
-              : "",
-          set1: "",
-          set2: "",
-          painReported: false,
-          painRegion: null,
-          note: "",
-        };
-      }
-      setExerciseDrafts(drafts);
       trackCommunityWorkoutStarted({
         program_id: next.program_id,
         workout_id: next.workout_id,
         day_index: next.workout.day_index,
         split_code: program.split_code,
-        exercise_count: Object.keys(drafts).length,
+        exercise_count: next.workout.exercises.filter(
+          (exercise) => !exercise.disabled,
+        ).length,
         deload_active: next.deload_active,
       });
-      setView("workout");
+      onStartWorkout(next);
     } catch (workoutError) {
       captureCommunityProgrammingError("open_workout", workoutError);
       setError(
         workoutError instanceof Error
           ? workoutError.message
           : "We couldn't open the next workout.",
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const updateDraft = (
-    assignmentId: string,
-    patch: Partial<ExerciseDraft>,
-  ) => {
-    setExerciseDrafts((current) => ({
-      ...current,
-      [assignmentId]: { ...current[assignmentId], ...patch },
-    }));
-  };
-
-  const submitWorkout = async () => {
-    if (!nextWorkout) return;
-    const logs: CommunityExerciseLogInput[] = [];
-    for (const exercise of nextWorkout.workout.exercises.filter(
-      (item) => !item.disabled,
-    )) {
-      const draft = exerciseDrafts[exercise.id];
-      const weight = Number(draft?.weight);
-      const set1 = Number(draft?.set1);
-      const set2 = Number(draft?.set2);
-      if (
-        !draft ||
-        draft.weight.trim() === "" ||
-        draft.set1.trim() === "" ||
-        draft.set2.trim() === "" ||
-        !Number.isFinite(weight) ||
-        !Number.isInteger(set1) ||
-        !Number.isInteger(set2)
-      ) {
-        setError("Log weight and reps for both working sets on every exercise.");
-        return;
-      }
-      if (draft.painReported && !draft.painRegion) {
-        setError(`Choose a pain area for ${exercise.display_name}.`);
-        return;
-      }
-      logs.push({
-        exercise_assignment_id: exercise.id,
-        completed_weight: weight,
-        set_1_reps: set1,
-        set_2_reps: set2,
-        pain_reported: draft.painReported,
-        pain_region: draft.painRegion,
-        note: draft.note.trim() || null,
-      });
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      const result = await completeCommunityWorkout(accessToken, {
-        workoutId: nextWorkout.workout_id,
-        programId: nextWorkout.program_id,
-        dayIndex: nextWorkout.workout.day_index,
-        exercises: logs,
-      });
-      setWorkoutResult(result);
-      setProgram(result.program);
-      setResultTitle("Workout complete");
-      setResultMessages([
-        ...result.progression_results.map((item) => item.explanation),
-        ...result.pain_adjustments.map((item) => item.explanation),
-      ]);
-      setView("result");
-    } catch (submitError) {
-      captureCommunityProgrammingError("complete_workout", submitError);
-      setError(
-        submitError instanceof Error
-          ? submitError.message
-          : "We couldn't save this workout.",
       );
     } finally {
       setBusy(false);
@@ -467,7 +382,6 @@ export function CommunityProgrammingScreen({
         accessToken,
         payload,
       );
-      setWorkoutResult(null);
       setProgram(result.program);
       setResultTitle("Check-in complete");
       setResultMessages(
@@ -501,7 +415,6 @@ export function CommunityProgrammingScreen({
         training_days_per_week: requestedDays,
         preferred_training_days: requestedPreferredDays,
       });
-      setWorkoutResult(null);
       setProgram(result.program);
       setTrainingDays(requestedDays);
       setPreferredDays(requestedPreferredDays);
@@ -516,6 +429,86 @@ export function CommunityProgrammingScreen({
         scheduleError instanceof Error
           ? scheduleError.message
           : "We couldn't update your schedule.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openChangeRequest = async () => {
+    setBusy(true);
+    setError(null);
+    setView("change-request");
+    try {
+      setChangeRequestStatus(
+        await getCommunityChangeRequestStatus(accessToken),
+      );
+    } catch (statusError) {
+      captureCommunityProgrammingError("change_request_status", statusError);
+      setError(
+        communityProgrammingErrorMessage(
+          statusError,
+          "We couldn't check your request status. Try again in a moment.",
+        ),
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const addChangePhotos = async () => {
+    setError(null);
+    try {
+      const picked = await pickCommunityChangeRequestPhotos();
+      if (!picked?.length) return;
+      setChangePhotos((current) =>
+        [...current, ...picked].slice(
+          0,
+          MAX_COMMUNITY_CHANGE_REQUEST_PHOTOS,
+        ),
+      );
+    } catch (photoError) {
+      captureCommunityProgrammingError(
+        "change_request_photos",
+        photoError,
+      );
+      setError("We couldn't add those pictures. Try different photos.");
+    }
+  };
+
+  const submitChangeRequest = async () => {
+    const message = changeMessage.trim();
+    if (message.length < 10) {
+      setError("Tell us what you want changed (at least 10 characters).");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await submitCommunityChangeRequest(accessToken, {
+        message,
+        photos: changePhotos,
+      });
+      setChangeRequestStatus({
+        can_request: false,
+        last_submitted_at: result.submitted_at,
+        next_available_at: result.next_available_at,
+      });
+      setChangeMessage("");
+      setChangePhotos([]);
+      setResultTitle("Change request sent");
+      setResultMessages([
+        "Support received your message, account information, current program, and any photos you attached.",
+        "You can send another request after 24 hours.",
+      ]);
+      setView("result");
+    } catch (submitError) {
+      captureCommunityProgrammingError("change_request_submit", submitError);
+      setError(
+        communityProgrammingErrorMessage(
+          submitError,
+          "We couldn't send your request right now. Try again in a moment.",
+        ),
       );
     } finally {
       setBusy(false);
@@ -690,6 +683,18 @@ export function CommunityProgrammingScreen({
     ];
     return (
       <Screen styles={styles}>
+        {onProgramReady ? (
+          <View style={styles.requiredNotice}>
+            <Ionicons
+              name="lock-closed-outline"
+              color={theme.colors.primary}
+              size={17}
+            />
+            <Text style={styles.requiredNoticeText}>
+              Complete this quick setup to unlock your community.
+            </Text>
+          </View>
+        ) : null}
         <View style={styles.progressTrack}>
           <View
             style={[
@@ -842,15 +847,37 @@ export function CommunityProgrammingScreen({
       ) : null}
       <View style={styles.summaryCard}>
         {program?.days.map((day) => (
-          <View key={day.day_index} style={styles.programDay}>
+          <Pressable
+            key={day.day_index}
+            accessibilityRole="button"
+            accessibilityLabel={`View ${day.day_name} workout`}
+            onPress={() => {
+              hapticLightTap();
+              setSelectedDayIndex(day.day_index);
+              setView("day");
+            }}
+            style={({ pressed }) => [
+              styles.programDay,
+              pressed ? styles.programDayPressed : null,
+            ]}
+          >
             <View>
               <Text style={styles.dayEyebrow}>
                 {communityWeekdayLabel(day.scheduled_weekday)}
               </Text>
               <Text style={styles.dayTitle}>{day.day_name}</Text>
             </View>
-            <Text style={styles.dayMeta}>{day.exercises.filter((exercise) => !exercise.disabled).length} exercises</Text>
-          </View>
+            <View style={styles.programDayMeta}>
+              <Text style={styles.dayMeta}>
+                {day.exercises.filter((exercise) => !exercise.disabled).length} exercises
+              </Text>
+              <Ionicons
+                name="chevron-forward"
+                color={theme.colors.textMuted}
+                size={18}
+              />
+            </View>
+          </Pressable>
         ))}
       </View>
       <View style={styles.nextCard}>
@@ -909,131 +936,108 @@ export function CommunityProgrammingScreen({
         }}
         styles={styles}
       />
+      <SecondaryButton
+        label="Request a change"
+        onPress={() => void openChangeRequest()}
+        styles={styles}
+      />
     </Screen>
   );
 
-  const renderWorkout = () => (
-    <Screen styles={styles}>
-      <QuestionHeader
-        eyebrow={nextWorkout?.deload_active ? "Lighter recovery session" : "Next workout"}
-        title={nextWorkout?.workout.day_name ?? "Workout"}
-        subtitle="Log both working sets. Stop when clean form breaks down."
-        styles={styles}
-      />
-      {nextWorkout?.workout.exercises.map((exercise, index) => {
-        if (exercise.disabled) {
-          return (
-            <View key={exercise.id} style={styles.disabledExercise}>
-              <Text style={styles.exerciseTitle}>{exercise.display_name}</Text>
-              <Text style={styles.warningText}>
-                Paused while the coaching team reviews a replacement.
-              </Text>
-            </View>
-          );
-        }
-        const draft = exerciseDrafts[exercise.id];
-        const firstSetReps = Number(draft?.set1);
-        return (
-          <View key={exercise.id} style={styles.exerciseCard}>
-            <Text style={styles.exerciseIndex}>EXERCISE {index + 1}</Text>
-            <Text style={styles.exerciseTitle}>{exercise.display_name}</Text>
-            <Text style={styles.exercisePrescription}>
-              2 sets · {exercise.min_reps}–{exercise.max_reps} reps
-              {exercise.prescribed_weight != null
-                ? ` · ${exercise.prescribed_weight} lb`
-                : ""}
-            </Text>
-            <Text style={styles.exerciseExplanation}>
-              {exercise.progression_explanation}
-            </Text>
-            <View style={styles.logHeader}>
-              <Text style={styles.logHeaderText}>Weight</Text>
-              <Text style={styles.logHeaderText}>Set 1</Text>
-              <Text style={styles.logHeaderText}>Set 2</Text>
-            </View>
-            <View style={styles.logRow}>
-              <LogInput
-                value={draft?.weight ?? ""}
-                onChange={(value) => updateDraft(exercise.id, { weight: value })}
-                placeholder="lb"
-                styles={styles}
-              />
-              <LogInput
-                value={draft?.set1 ?? ""}
-                onChange={(value) => updateDraft(exercise.id, { set1: value })}
-                placeholder="reps"
-                styles={styles}
-              />
-              <LogInput
-                value={draft?.set2 ?? ""}
-                onChange={(value) => updateDraft(exercise.id, { set2: value })}
-                placeholder="reps"
-                styles={styles}
-              />
-            </View>
-            {draft?.set1.trim() && firstSetReps < exercise.min_reps ? (
-              <Text style={styles.warningText}>
-                Fewer than {exercise.min_reps} clean reps — consider lowering
-                the weight before set two.
-              </Text>
-            ) : null}
-            {draft?.set1.trim() && firstSetReps > exercise.max_reps ? (
-              <Text style={styles.successText}>
-                You cleared the range. Increase slightly next time.
-              </Text>
-            ) : null}
-            <Pressable
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: Boolean(draft?.painReported) }}
-              onPress={() =>
-                updateDraft(exercise.id, {
-                  painReported: !draft?.painReported,
-                  painRegion: draft?.painReported ? null : draft?.painRegion,
-                })
-              }
-              style={styles.painToggle}
+  const renderDayOverview = () => {
+    const day =
+      program?.days.find((item) => item.day_index === selectedDayIndex) ??
+      null;
+    if (!day || !program) {
+      return renderOverview();
+    }
+    const isNextWorkout = day.day_index === program.next_day_index;
+    const activeExercises = day.exercises.filter(
+      (exercise) => !exercise.disabled,
+    );
+
+    return (
+      <Screen styles={styles}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Back to program"
+          onPress={() => setView("overview")}
+          style={({ pressed }) => [
+            styles.inlineBack,
+            pressed ? styles.pressed : null,
+          ]}
+        >
+          <Ionicons
+            name="chevron-back"
+            color={theme.colors.textPrimary}
+            size={18}
+          />
+          <Text style={styles.inlineBackText}>Program overview</Text>
+        </Pressable>
+        <QuestionHeader
+          eyebrow={communityWeekdayLabel(day.scheduled_weekday)}
+          title={day.day_name}
+          subtitle={`${activeExercises.length} exercises · 2 working sets each`}
+          styles={styles}
+        />
+        <View style={styles.dayExerciseList}>
+          {day.exercises.map((exercise, index) => (
+            <View
+              key={exercise.id}
+              style={[
+                styles.dayExerciseCard,
+                exercise.disabled ? styles.dayExerciseDisabled : null,
+              ]}
             >
-              <Ionicons
-                name={draft?.painReported ? "checkbox" : "square-outline"}
-                size={21}
-                color={draft?.painReported ? theme.colors.primary : theme.colors.textMuted}
-              />
-              <Text style={styles.painToggleText}>This movement caused joint pain</Text>
-            </Pressable>
-            {draft?.painReported ? (
-              <OptionGrid>
-                {PAIN_REGIONS.map(([value, label]) => (
-                  <Option
-                    key={value}
-                    active={draft.painRegion === value}
-                    label={label}
-                    onPress={() => updateDraft(exercise.id, { painRegion: value })}
-                    styles={styles}
-                    compact
-                  />
-                ))}
-              </OptionGrid>
-            ) : null}
-            <TextInput
-              value={draft?.note ?? ""}
-              onChangeText={(note) => updateDraft(exercise.id, { note })}
-              placeholder="Optional note"
-              placeholderTextColor={theme.colors.textMuted}
-              style={styles.input}
+              <View style={styles.dayExerciseHeader}>
+                <Text style={styles.dayExerciseIndex}>
+                  EXERCISE {index + 1}
+                </Text>
+                {exercise.disabled ? (
+                  <Text style={styles.dayExercisePaused}>PAUSED</Text>
+                ) : null}
+              </View>
+              <Text style={styles.dayExerciseTitle}>
+                {exercise.display_name}
+              </Text>
+              <Text style={styles.dayExercisePrescription}>
+                2 sets · {exercise.min_reps}–{exercise.max_reps} reps
+                {exercise.prescribed_weight != null
+                  ? ` · ${exercise.prescribed_weight} lb`
+                  : " · choose your starting weight"}
+              </Text>
+              <Text style={styles.dayExerciseNote}>
+                {exercise.disabled
+                  ? "This movement is paused while a safe replacement is reviewed."
+                  : exercise.progression_explanation}
+              </Text>
+            </View>
+          ))}
+        </View>
+        {error ? <Text style={styles.error}>{error}</Text> : null}
+        {isNextWorkout ? (
+          <PrimaryButton
+            label={busy ? "Opening…" : "Start this workout"}
+            onPress={() => void openWorkout()}
+            disabled={busy}
+            styles={styles}
+          />
+        ) : (
+          <View style={styles.previewOnlyNotice}>
+            <Ionicons
+              name="lock-closed-outline"
+              color={theme.colors.textMuted}
+              size={18}
             />
+            <Text style={styles.previewOnlyText}>
+              Preview only. Complete{" "}
+              {program.next_workout?.day_name ?? "your next workout"} first.
+            </Text>
           </View>
-        );
-      })}
-      {error ? <Text style={styles.error}>{error}</Text> : null}
-      <PrimaryButton
-        label={busy ? "Saving…" : "Complete workout"}
-        onPress={() => void submitWorkout()}
-        disabled={busy}
-        styles={styles}
-      />
-      <SecondaryButton label="Back to program" onPress={() => setView("overview")} styles={styles} />
-    </Screen>
-  );
+        )}
+      </Screen>
+    );
+  };
 
   const renderCheckIn = () => {
     const exercises =
@@ -1179,6 +1183,153 @@ export function CommunityProgrammingScreen({
     </Screen>
   );
 
+  const renderChangeRequest = () => {
+    const canRequest = changeRequestStatus?.can_request !== false;
+    const availableAt = changeRequestStatus?.next_available_at
+      ? new Date(changeRequestStatus.next_available_at).toLocaleString()
+      : null;
+    return (
+      <Screen styles={styles}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Back to program"
+          onPress={() => {
+            setError(null);
+            setView("overview");
+          }}
+          style={({ pressed }) => [
+            styles.inlineBack,
+            pressed ? styles.pressed : null,
+          ]}
+        >
+          <Ionicons
+            name="chevron-back"
+            color={theme.colors.textPrimary}
+            size={18}
+          />
+          <Text style={styles.inlineBackText}>Program overview</Text>
+        </Pressable>
+        <QuestionHeader
+          eyebrow="Program support"
+          title="Request a change"
+          subtitle="Tell us exactly what you want changed in your current program."
+          styles={styles}
+        />
+        <View style={styles.changeWarning}>
+          <Ionicons
+            name="warning-outline"
+            color={theme.colors.primary}
+            size={22}
+          />
+          <View style={styles.changeWarningCopy}>
+            <Text style={styles.changeWarningTitle}>
+              One request every 24 hours
+            </Text>
+            <Text style={styles.changeWarningBody}>
+              To prevent spam, put every change you want into this message
+              before sending it.
+            </Text>
+          </View>
+        </View>
+        {!canRequest ? (
+          <View style={styles.requestLockedCard}>
+            <Ionicons
+              name="time-outline"
+              color={theme.colors.textMuted}
+              size={20}
+            />
+            <Text style={styles.requestLockedText}>
+              You already sent a request. You can send another
+              {availableAt ? ` after ${availableAt}.` : " after 24 hours."}
+            </Text>
+          </View>
+        ) : (
+          <>
+            <View>
+              <Text style={styles.fieldLabel}>All requested changes</Text>
+              <TextInput
+                value={changeMessage}
+                onChangeText={setChangeMessage}
+                placeholder="Example: Replace barbell bench press, move lower body to Friday, and add more back work."
+                placeholderTextColor={theme.colors.textMuted}
+                maxLength={2000}
+                multiline
+                style={[styles.input, styles.changeRequestInput]}
+              />
+              <Text style={styles.characterCount}>
+                {changeMessage.length}/2,000
+              </Text>
+            </View>
+            <View style={styles.changePhotosSection}>
+              <View>
+                <Text style={styles.fieldLabel}>Pictures (optional)</Text>
+                <Text style={styles.disclaimer}>
+                  Add up to {MAX_COMMUNITY_CHANGE_REQUEST_PHOTOS} photos if
+                  they help explain what you mean.
+                </Text>
+              </View>
+              {changePhotos.length ? (
+                <View style={styles.changePhotoGrid}>
+                  {changePhotos.map((photo, index) => (
+                    <View
+                      key={`${photo.uri}-${index}`}
+                      style={styles.changePhotoWrap}
+                    >
+                      <Image
+                        source={{ uri: photo.uri }}
+                        contentFit="cover"
+                        style={styles.changePhoto}
+                      />
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Remove photo ${index + 1}`}
+                        onPress={() =>
+                          setChangePhotos((current) =>
+                            current.filter(
+                              (_, photoIndex) => photoIndex !== index,
+                            ),
+                          )
+                        }
+                        style={styles.removePhotoButton}
+                      >
+                        <Ionicons name="close" color="#FFF" size={15} />
+                      </Pressable>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+              {changePhotos.length < MAX_COMMUNITY_CHANGE_REQUEST_PHOTOS ? (
+                <SecondaryButton
+                  label={
+                    changePhotos.length
+                      ? "Add more pictures"
+                      : "Add pictures (optional)"
+                  }
+                  onPress={() => void addChangePhotos()}
+                  styles={styles}
+                />
+              ) : null}
+            </View>
+            {error ? <Text style={styles.error}>{error}</Text> : null}
+            <PrimaryButton
+              label={busy ? "Sending…" : "Send change request"}
+              onPress={() => void submitChangeRequest()}
+              disabled={busy || changeMessage.trim().length < 10}
+              styles={styles}
+            />
+          </>
+        )}
+        {busy && !changeMessage ? (
+          <View style={styles.matchingCard}>
+            <ActivityIndicator color={theme.colors.primary} />
+            <Text style={styles.matchingText}>Checking request status…</Text>
+          </View>
+        ) : null}
+        {error && !canRequest ? <Text style={styles.error}>{error}</Text> : null}
+      </Screen>
+    );
+  };
+
   const renderResult = () => (
     <Screen styles={styles}>
       <View style={styles.successIcon}>
@@ -1187,7 +1338,11 @@ export function CommunityProgrammingScreen({
       <QuestionHeader
         eyebrow="Done"
         title={resultTitle}
-        subtitle="Here is what changes next."
+        subtitle={
+          resultTitle === "Change request sent"
+            ? "Your request is on its way to FitFo support."
+            : "Here is what changes next."
+        }
         styles={styles}
       />
       <View style={styles.summaryCard}>
@@ -1198,14 +1353,6 @@ export function CommunityProgrammingScreen({
           </View>
         ))}
       </View>
-      {workoutResult?.pain_adjustments.length ? (
-        <View style={styles.deloadCard}>
-          <Text style={styles.deloadTitle}>Exercise substitution saved</Text>
-          <Text style={styles.deloadBody}>
-            The replacement stays in future sessions. We did not change any unrelated exercise.
-          </Text>
-        </View>
-      ) : null}
       <PrimaryButton label="Back to program" onPress={() => setView("overview")} styles={styles} />
     </Screen>
   );
@@ -1238,9 +1385,10 @@ export function CommunityProgrammingScreen({
   if (view === "intake") return renderIntake();
   if (view === "review") return renderReview();
   if (view === "assigned") return renderAssigned();
-  if (view === "workout") return renderWorkout();
+  if (view === "day") return renderDayOverview();
   if (view === "checkin") return renderCheckIn();
   if (view === "schedule") return renderSchedule();
+  if (view === "change-request") return renderChangeRequest();
   if (view === "result") return renderResult();
   return renderOverview();
 }
@@ -1405,29 +1553,6 @@ function SecondaryButton({
   );
 }
 
-function LogInput({
-  value,
-  onChange,
-  placeholder,
-  styles,
-}: {
-  value: string;
-  onChange: (value: string) => void;
-  placeholder: string;
-  styles: Styles;
-}) {
-  return (
-    <TextInput
-      value={value}
-      onChangeText={(text) => onChange(text.replace(/[^0-9.]/g, ""))}
-      placeholder={placeholder}
-      keyboardType="decimal-pad"
-      style={styles.logInput}
-      placeholderTextColor="#777"
-    />
-  );
-}
-
 function SchedulePicker({
   days,
   selectedDays,
@@ -1492,6 +1617,24 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       marginBottom: 8,
     },
     progressFill: { height: "100%", backgroundColor: theme.colors.primary },
+    requiredNotice: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: "rgba(255,111,34,0.35)",
+      backgroundColor: "rgba(255,111,34,0.1)",
+    },
+    requiredNoticeText: {
+      flex: 1,
+      fontFamily: F.medium,
+      fontSize: 13,
+      lineHeight: 18,
+      color: theme.colors.textPrimary,
+    },
     header: { gap: 7, marginBottom: 7 },
     eyebrow: {
       fontFamily: F.bold,
@@ -1676,9 +1819,19 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       flexDirection: "row",
       justifyContent: "space-between",
       alignItems: "center",
+      minHeight: 68,
       paddingVertical: 10,
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: theme.colors.borderSoft,
+    },
+    programDayPressed: {
+      opacity: 0.65,
+      transform: [{ scale: 0.995 }],
+    },
+    programDayMeta: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 5,
     },
     dayEyebrow: {
       fontFamily: F.bold,
@@ -1689,6 +1842,85 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     },
     dayTitle: { fontFamily: F.bold, fontSize: 16, color: theme.colors.textPrimary },
     dayMeta: { fontFamily: F.medium, fontSize: 12, color: theme.colors.textMuted },
+    inlineBack: {
+      alignSelf: "flex-start",
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 4,
+      minHeight: 38,
+      paddingHorizontal: 11,
+      borderRadius: 999,
+      backgroundColor: theme.colors.surface,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+    },
+    inlineBackText: {
+      fontFamily: F.bold,
+      fontSize: 13,
+      color: theme.colors.textPrimary,
+    },
+    dayExerciseList: { gap: 10 },
+    dayExerciseCard: {
+      borderRadius: 15,
+      padding: 15,
+      gap: 6,
+      backgroundColor: theme.colors.surface,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+    },
+    dayExerciseDisabled: { opacity: 0.55 },
+    dayExerciseHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 8,
+    },
+    dayExerciseIndex: {
+      fontFamily: F.bold,
+      fontSize: 10,
+      letterSpacing: 1.1,
+      color: theme.colors.primary,
+    },
+    dayExercisePaused: {
+      fontFamily: F.bold,
+      fontSize: 9,
+      letterSpacing: 0.8,
+      color: theme.colors.textMuted,
+    },
+    dayExerciseTitle: {
+      fontFamily: F.black,
+      fontSize: 18,
+      color: theme.colors.textPrimary,
+    },
+    dayExercisePrescription: {
+      fontFamily: F.bold,
+      fontSize: 13,
+      lineHeight: 18,
+      color: theme.colors.textSecondary,
+    },
+    dayExerciseNote: {
+      fontFamily: F.regular,
+      fontSize: 13,
+      lineHeight: 18,
+      color: theme.colors.textMuted,
+    },
+    previewOnlyNotice: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 9,
+      padding: 14,
+      borderRadius: 14,
+      backgroundColor: theme.colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+    },
+    previewOnlyText: {
+      flex: 1,
+      fontFamily: F.medium,
+      fontSize: 13,
+      lineHeight: 18,
+      color: theme.colors.textMuted,
+    },
     nextCard: {
       borderRadius: 17,
       padding: 17,
@@ -1720,75 +1952,87 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontSize: 13,
       lineHeight: 19,
     },
-    exerciseCard: {
-      padding: 16,
-      borderRadius: 16,
+    changeWarning: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      gap: 11,
+      borderRadius: 15,
+      padding: 15,
+      borderWidth: 1,
+      borderColor: "rgba(255,111,34,0.38)",
+      backgroundColor: "rgba(255,111,34,0.1)",
+    },
+    changeWarningCopy: { flex: 1, gap: 4 },
+    changeWarningTitle: {
+      fontFamily: F.bold,
+      fontSize: 15,
+      color: theme.colors.textPrimary,
+    },
+    changeWarningBody: {
+      fontFamily: F.regular,
+      fontSize: 13,
+      lineHeight: 19,
+      color: theme.colors.textSecondary,
+    },
+    requestLockedCard: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      gap: 10,
+      padding: 15,
+      borderRadius: 14,
       borderWidth: 1,
       borderColor: theme.colors.borderSoft,
       backgroundColor: theme.colors.surface,
-      gap: 9,
     },
-    disabledExercise: {
-      padding: 15,
-      borderRadius: 14,
-      backgroundColor: theme.colors.surfaceMuted,
-      opacity: 0.7,
-    },
-    exerciseIndex: {
-      fontFamily: F.bold,
-      fontSize: 10,
-      letterSpacing: 1.2,
-      color: theme.colors.primary,
-    },
-    exerciseTitle: { fontFamily: F.black, fontSize: 20, color: theme.colors.textPrimary },
-    exercisePrescription: {
-      fontFamily: F.bold,
-      fontSize: 13,
+    requestLockedText: {
+      flex: 1,
+      fontFamily: F.medium,
+      fontSize: 14,
+      lineHeight: 20,
       color: theme.colors.textSecondary,
     },
-    exerciseExplanation: {
-      fontFamily: F.regular,
-      fontSize: 13,
-      lineHeight: 18,
+    changeRequestInput: {
+      minHeight: 170,
+      textAlignVertical: "top",
+    },
+    characterCount: {
+      marginTop: 6,
+      textAlign: "right",
+      fontFamily: F.medium,
+      fontSize: 11,
       color: theme.colors.textMuted,
     },
-    logHeader: { flexDirection: "row", gap: 8, marginTop: 3 },
-    logHeaderText: {
-      flex: 1,
-      textAlign: "center",
-      fontFamily: F.bold,
-      color: theme.colors.textMuted,
-      fontSize: 10,
-      textTransform: "uppercase",
+    changePhotosSection: { gap: 10 },
+    changePhotoGrid: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 9,
     },
-    logRow: { flexDirection: "row", gap: 8 },
-    logInput: {
-      flex: 1,
-      minWidth: 0,
-      height: 48,
-      borderRadius: 10,
+    changePhotoWrap: {
+      width: 96,
+      height: 96,
+      borderRadius: 12,
+      overflow: "visible",
+    },
+    changePhoto: {
+      width: "100%",
+      height: "100%",
+      borderRadius: 12,
       backgroundColor: theme.colors.surfaceMuted,
-      borderWidth: 1,
-      borderColor: theme.colors.borderSoft,
-      color: theme.colors.textPrimary,
-      textAlign: "center",
-      fontFamily: F.bold,
-      fontSize: 16,
     },
-    warningText: {
-      fontFamily: F.medium,
-      fontSize: 12,
-      lineHeight: 17,
-      color: "#FFB45C",
+    removePhotoButton: {
+      position: "absolute",
+      top: -7,
+      right: -7,
+      width: 25,
+      height: 25,
+      borderRadius: 13,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: "#D84B4B",
+      borderWidth: 2,
+      borderColor: theme.colors.background,
     },
-    successText: {
-      fontFamily: F.medium,
-      fontSize: 12,
-      lineHeight: 17,
-      color: "#3DDC97",
-    },
-    painToggle: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 4 },
-    painToggleText: { fontFamily: F.medium, color: theme.colors.textSecondary, fontSize: 13 },
     schedulePicker: { gap: 10, marginTop: 8 },
     numberOptions: { flexDirection: "row", gap: 8 },
     numberOption: {

@@ -33,6 +33,7 @@ import { FitFoModal } from "../lib/appInsets";
 import { getTheme } from "../theme";
 import type { CoachingProgramCardioSession } from "../types";
 import type { CoachingTabScreenProps } from "./CoachingTabScreen";
+import type { CommunityNextWorkoutResponse } from "../lib/communityProgramming";
 
 /**
  * Sentinel id for an ad-hoc cardio log started straight from the Home
@@ -57,7 +58,12 @@ const ADHOC_CARDIO_ID = "adhoc";
 type LowTierCoachingScreenProps = Omit<
   CoachingTabScreenProps,
   "onSubmitIntake" | "onIntakeUiFinished"
->;
+> & {
+  onCommunityProgramReady?: () => void;
+  onStartCommunityWorkout: (
+    workout: CommunityNextWorkoutResponse,
+  ) => void;
+};
 
 export function LowTierCoachingScreen({
   me,
@@ -90,6 +96,8 @@ export function LowTierCoachingScreen({
   onRefetchHub,
   tabActive = true,
   onBackToWorkouts,
+  onCommunityProgramReady,
+  onStartCommunityWorkout,
 }: LowTierCoachingScreenProps) {
   const theme = getTheme(themeMode);
   const styles = useMemo(() => createStyles(theme), [theme]);
@@ -106,6 +114,7 @@ export function LowTierCoachingScreen({
   const [cardioSaving, setCardioSaving] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
   const [nutritionOpen, setNutritionOpen] = useState(false);
+  const [communityProgramReady, setCommunityProgramReady] = useState(false);
 
   const hubEntitlements = useMemo(() => resolveHubEntitlements(hub), [hub]);
   const planEntitlement = useMemo(() => resolvePlanEntitlement(hub), [hub]);
@@ -137,6 +146,16 @@ export function LowTierCoachingScreen({
     },
     [onCoachingImmersiveChange],
   );
+
+  useEffect(() => {
+    setCommunityProgramReady(false);
+  }, [accessToken]);
+
+  const handleCommunityProgramReady = useCallback(() => {
+    setSection("programming");
+    setCommunityProgramReady(true);
+    onCommunityProgramReady?.();
+  }, [onCommunityProgramReady]);
 
   // Leaving the community hub clears immersive sub-views so the tab bar returns.
   useEffect(() => {
@@ -376,6 +395,7 @@ export function LowTierCoachingScreen({
           accessToken={accessToken}
           active={tabActive && section === "programming"}
           themeMode={themeMode}
+          onStartWorkout={onStartCommunityWorkout}
         />
       );
     }
@@ -405,6 +425,30 @@ export function LowTierCoachingScreen({
           themeMode={themeMode}
         />
       ) : null}
+
+      <FitFoModal
+        visible={tabActive && !communityProgramReady}
+        animationType="fade"
+        presentationStyle="fullScreen"
+        onRequestClose={() => {
+          // This first-run intake is required before the low-tier hub unlocks.
+        }}
+      >
+        <View
+          style={[
+            styles.container,
+            { paddingTop: Math.max(hubHeaderLayout.headerPaddingTop - 6, 0) },
+          ]}
+        >
+          <CommunityProgrammingScreen
+            accessToken={accessToken}
+            active={tabActive}
+            themeMode={themeMode}
+            onProgramReady={handleCommunityProgramReady}
+            onStartWorkout={onStartCommunityWorkout}
+          />
+        </View>
+      </FitFoModal>
 
       <FitFoModal
         visible={Boolean(cardioTimer)}

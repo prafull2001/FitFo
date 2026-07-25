@@ -4,6 +4,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 
 from app.community_programming.contracts import (
+    ChangeRequestTooSoonError,
     CheckInTooEarlyError,
     CommunityIntakeInput,
     DuplicateCheckInError,
@@ -149,6 +150,43 @@ class CommunityProgrammingServiceTests(unittest.TestCase):
 
         with self.assertRaises(ProgramAlreadyAssignedError):
             self.service.save_intake(self.user_id, make_intake(days=3))
+
+    def test_change_request_includes_program_and_has_24_hour_cooldown(self):
+        self.assign(make_intake(days=3))
+        submitted_at = datetime(2026, 7, 25, 12, tzinfo=timezone.utc)
+
+        first = self.service.request_change(
+            self.user_id,
+            message=(
+                "Please replace bench press and add more upper-back work."
+            ),
+            photo_urls=["https://example.com/form-photo.jpg"],
+            now=submitted_at,
+        )
+
+        saved = first["request"]
+        self.assertEqual(saved["email_status"], "pending")
+        self.assertEqual(
+            saved["photo_urls"], ["https://example.com/form-photo.jpg"]
+        )
+        self.assertEqual(saved["program_snapshot"]["split_code"], "UL_FB")
+        self.assertEqual(len(saved["program_snapshot"]["days"]), 3)
+        self.assertFalse(
+            self.service.change_request_status(
+                self.user_id, now=submitted_at + timedelta(hours=23)
+            )["can_request"]
+        )
+        with self.assertRaises(ChangeRequestTooSoonError):
+            self.service.request_change(
+                self.user_id,
+                message="Please also change my lower-body workout.",
+                now=submitted_at + timedelta(hours=23),
+            )
+        self.assertTrue(
+            self.service.change_request_status(
+                self.user_id, now=submitted_at + timedelta(hours=24)
+            )["can_request"]
+        )
 
     def test_workout_log_computes_independent_next_prescriptions(self):
         self.assign(make_intake(days=3))

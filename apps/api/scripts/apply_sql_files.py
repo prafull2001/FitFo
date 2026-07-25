@@ -65,6 +65,8 @@ def main(argv: list[str] | None = None) -> int:
     default_files = [
         _BACKEND_ROOT / "sql" / "111_friend_requests.sql",
         _BACKEND_ROOT / "sql" / "112_live_leaderboard_visibility.sql",
+        _BACKEND_ROOT / "sql" / "204_community_programming.sql",
+        _BACKEND_ROOT / "sql" / "205_community_program_change_requests.sql",
     ]
     paths = args.files or default_files
     missing = [path for path in paths if not path.is_file()]

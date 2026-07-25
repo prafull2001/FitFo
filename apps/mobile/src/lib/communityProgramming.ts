@@ -21,6 +21,13 @@ export const COMMUNITY_PROGRAMMING_INTAKE_FIELDS = [
 export const COMMUNITY_PROGRAMMING_INTAKE_QUESTION_COUNT =
   COMMUNITY_PROGRAMMING_INTAKE_FIELDS.length;
 
+export function isCommunityProgrammingGateActive(
+  isLowTier: boolean,
+  programReady: boolean,
+): boolean {
+  return isLowTier && !programReady;
+}
+
 export type CommunityWeekday = (typeof COMMUNITY_WEEKDAYS)[number];
 export type CommunityGoal =
   | "build_muscle"
@@ -114,6 +121,25 @@ export interface CommunityCurrentResponse {
   program: CommunityProgram | null;
 }
 
+export interface CommunityChangeRequestStatus {
+  can_request: boolean;
+  last_submitted_at: string | null;
+  next_available_at: string | null;
+}
+
+export interface CommunityChangeRequestPhoto {
+  uri: string;
+  mimeType?: string | null;
+  name?: string | null;
+}
+
+export interface CommunityChangeRequestResponse {
+  ok: boolean;
+  request_id: string;
+  submitted_at: string;
+  next_available_at: string;
+}
+
 export interface CommunityIntakeResponse {
   intake: CommunityProgrammingIntake;
   match: {
@@ -178,6 +204,83 @@ export interface CommunityAdjustmentResult {
   actions?: Array<{ action: string; explanation: string }>;
 }
 
+export function communityWorkoutToPlan(
+  next: CommunityNextWorkoutResponse,
+): import("../types").WorkoutPlan {
+  const exercises = next.workout.exercises
+    .filter((exercise) => !exercise.disabled)
+    .map((exercise) => ({
+      name: exercise.display_name,
+      sets: 2,
+      reps: exercise.current_target_reps,
+      duration_sec: null,
+      rest_sec:
+        exercise.exercise.exercise_category === "main_compound" ? 120 : 90,
+      notes: `${exercise.min_reps}–${exercise.max_reps} rep range. ${exercise.progression_explanation}`,
+    }));
+
+  return {
+    title: next.workout.day_name,
+    workout_type: "hypertrophy",
+    estimated_minutes: Math.max(30, Math.min(75, exercises.length * 8)),
+    muscle_groups: [],
+    equipment: [],
+    blocks: [{ name: next.workout.day_name, exercises }],
+    notes: next.deload_active
+      ? "Recovery session · use the prescribed lighter weights and stop well before failure."
+      : "Community programming · complete both working sets with clean form.",
+  };
+}
+
+export function communityLogsFromSession(
+  session: import("../types").ActiveSessionPreview,
+): CommunityExerciseLogInput[] {
+  const context = session.communityProgrammingContext;
+  if (!context) return [];
+
+  return context.exerciseAssignments.map((assignment) => {
+    const exercise = session.exercises.find(
+      (item) => item.id === assignment.sessionExerciseId,
+    );
+    const workingSets = (exercise?.sets ?? []).filter((set) => !set.isWarmup);
+    const completedSets = workingSets.filter(
+      (set) => set.completed && !set.skipped,
+    );
+    const weightSet =
+      completedSets.find((set) => Number.isFinite(Number(set.loggedWeight))) ??
+      workingSets.find((set) => Number.isFinite(Number(set.loggedWeight)));
+    const rawWeight = weightSet?.loggedWeight?.trim()
+      ? Number(weightSet.loggedWeight)
+      : assignment.prescribedWeight ?? 0;
+    const completedWeight =
+      weightSet?.weightUnit === "kg"
+        ? Math.round(rawWeight * 2.20462 * 100) / 100
+        : rawWeight;
+    const repsFor = (index: number) => {
+      const set = workingSets[index];
+      if (!set?.completed || set.skipped) return 0;
+      const reps = Number.parseInt(set.loggedReps, 10);
+      return Number.isFinite(reps) ? Math.max(0, reps) : 0;
+    };
+    const notes = workingSets
+      .map((set) => set.notes?.trim())
+      .filter((note): note is string => Boolean(note));
+
+    return {
+      exercise_assignment_id: assignment.assignmentId,
+      completed_weight:
+        Number.isFinite(completedWeight) && completedWeight >= 0
+          ? completedWeight
+          : 0,
+      set_1_reps: repsFor(0),
+      set_2_reps: repsFor(1),
+      pain_reported: false,
+      pain_region: null,
+      note: notes.length ? notes.join(" · ") : null,
+    };
+  });
+}
+
 export function communityWeekdayLabel(day: string): string {
   return day.length ? `${day[0].toUpperCase()}${day.slice(1)}` : day;
 }
@@ -197,4 +300,19 @@ export function communityEquipmentLabel(equipment: CommunityEquipment): string {
     dumbbells_bench: "Dumbbells and a bench",
     bodyweight_bands: "Bodyweight and resistance bands",
   }[equipment];
+}
+
+export function communityProgrammingErrorMessage(
+  error: unknown,
+  fallback: string,
+): string {
+  const message = error instanceof Error ? error.message.trim() : "";
+  if (
+    !message ||
+    message.startsWith("community_") ||
+    message.startsWith("Database migration required.")
+  ) {
+    return fallback;
+  }
+  return message;
 }

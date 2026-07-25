@@ -1062,6 +1062,17 @@ export interface ActiveSessionPreview {
     day: number;
     clientId: string;
   };
+  /** Deterministic $30 program metadata used to update progression on finish. */
+  communityProgrammingContext?: {
+    programId: string;
+    workoutId: string;
+    dayIndex: number;
+    exerciseAssignments: Array<{
+      assignmentId: string;
+      sessionExerciseId: string;
+      prescribedWeight: number | null;
+    }>;
+  };
 }
 
 export interface SavedWorkoutRecord {

@@ -99,6 +99,8 @@ python scripts/apply_sql_files.py sql/111_friend_requests.sql
 
 For live-workout visibility preference, also apply **`sql/112_live_leaderboard_visibility.sql`** (included in the script default).
 
+The `$30` community programming flow requires **`sql/204_community_programming.sql`** and **`sql/205_community_program_change_requests.sql`**. Both are included in the migration script default and in the API startup bootstrap when `AUTO_APPLY_SQL_MIGRATIONS=1` and `SUPABASE_DB_URL` are configured.
+
 `sql/003_profiles_auth_link.sql` is legacy and only applies to an older `auth.users`-linked profile setup. The current backend OTP flow uses `sql/004_profiles_backend_auth.sql`, which preserves `profiles` data and detaches any stale `auth.users` linkage instead of dropping the table.
 
 `005_workout_persistence.sql` creates account-scoped import/workout persistence:

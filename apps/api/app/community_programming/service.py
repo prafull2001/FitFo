@@ -5,6 +5,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Mapping, Sequence
 
 from .contracts import (
+    ChangeRequestTooSoonError,
     CheckInTooEarlyError,
     CommunityIntakeInput,
     DuplicateCheckInError,
@@ -460,6 +461,127 @@ class CommunityProgrammingService:
                 else None
             ),
         }
+
+    def change_request_status(
+        self, user_id: str, *, now: datetime | None = None
+    ) -> dict[str, Any]:
+        if not self.repo.get_current_program(user_id):
+            raise LookupError("no_active_community_program")
+        current_time = now or _utcnow()
+        latest = self.repo.latest_change_request(user_id)
+        submitted_at = _parse_datetime(latest.get("created_at")) if latest else None
+        next_available_at = (
+            submitted_at + timedelta(hours=24) if submitted_at else None
+        )
+        can_request = not next_available_at or current_time >= next_available_at
+        return {
+            "can_request": can_request,
+            "last_submitted_at": submitted_at.isoformat() if submitted_at else None,
+            "next_available_at": (
+                next_available_at.isoformat()
+                if next_available_at and not can_request
+                else None
+            ),
+        }
+
+    def request_change(
+        self,
+        user_id: str,
+        *,
+        message: str,
+        photo_urls: Sequence[str] = (),
+        now: datetime | None = None,
+    ) -> dict[str, Any]:
+        clean_message = str(message or "").replace("\r\n", "\n").strip()
+        if len(clean_message) < 10:
+            raise ValueError("Tell us what you want changed (at least 10 characters).")
+        if len(clean_message) > 2000:
+            raise ValueError("Keep your change request under 2,000 characters.")
+        clean_photos = [
+            str(url).strip() for url in photo_urls if str(url).strip()
+        ]
+        if len(clean_photos) > 4:
+            raise ValueError("You can attach up to 4 photos.")
+
+        current_time = now or _utcnow()
+        status = self.change_request_status(user_id, now=current_time)
+        if not status["can_request"]:
+            raise ChangeRequestTooSoonError(
+                "You can send one program change request every 24 hours."
+            )
+
+        program = self.repo.get_current_program(user_id)
+        if not program:
+            raise LookupError("no_active_community_program")
+        program_view = self._program_view(
+            user_id=user_id, program=program, now=current_time
+        )
+        snapshot = {
+            "program_id": str(program_view["id"]),
+            "template_id": str(program_view["template_id"]),
+            "split_code": str(program_view["split_code"]),
+            "split_name": str(program_view["split_name"]),
+            "completed_sessions": int(
+                program_view.get("completed_sessions") or 0
+            ),
+            "deload_active": bool(program_view.get("deload_active")),
+            "days": [
+                {
+                    "day_index": int(day["day_index"]),
+                    "day_name": str(day["day_name"]),
+                    "scheduled_weekday": str(day["scheduled_weekday"]),
+                    "exercises": [
+                        {
+                            "name": str(exercise["display_name"]),
+                            "sets": 2,
+                            "rep_range": (
+                                f"{int(exercise['min_reps'])}-"
+                                f"{int(exercise['max_reps'])}"
+                            ),
+                            "prescribed_weight": exercise.get(
+                                "prescribed_weight"
+                            ),
+                            "disabled": bool(exercise.get("disabled")),
+                        }
+                        for exercise in day.get("exercises") or []
+                    ],
+                }
+                for day in program_view.get("days") or []
+            ],
+        }
+        request = self.repo.create_change_request(
+            {
+                "user_id": user_id,
+                "user_program_id": program["id"],
+                "message": clean_message,
+                "photo_urls": clean_photos,
+                "program_snapshot": snapshot,
+                "email_status": "pending",
+                "created_at": current_time.isoformat(),
+            }
+        )
+        return {
+            "request": request,
+            "program": program_view,
+            "next_available_at": (
+                current_time + timedelta(hours=24)
+            ).isoformat(),
+        }
+
+    def mark_change_request_email(
+        self,
+        request_id: str,
+        *,
+        sent: bool,
+        error: str | None = None,
+    ) -> None:
+        fields: dict[str, Any] = {
+            "email_status": "sent" if sent else "failed",
+            "email_error": None if sent else str(error or "")[:500],
+        }
+        if sent:
+            fields["emailed_at"] = _utcnow().isoformat()
+        self.repo.update_change_request(request_id, fields)
 
     def next_workout(self, user_id: str) -> dict[str, Any]:
         program = self.repo.get_current_program(user_id)

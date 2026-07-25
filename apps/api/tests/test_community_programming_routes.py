@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 from unittest.mock import patch
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from app.community_programming.repository import (
@@ -29,12 +29,39 @@ class CommunityProgrammingRouteFlowTests(unittest.TestCase):
         self.capture_patch = patch.object(
             community_router.posthog_server, "capture", return_value=None
         )
+        self.email_patch = patch.object(
+            community_router,
+            "send_community_change_request_email",
+            return_value=None,
+        )
+        self.profile_patch = patch.object(
+            community_router.supabase_db,
+            "get_profile_by_id",
+            return_value={
+                "id": self.user_id,
+                "full_name": "Community Member",
+                "username": "member",
+                "email": "member@example.com",
+                "phone": "+15555550123",
+            },
+        )
+        self.upload_patch = patch.object(
+            community_router.supabase_db,
+            "upload_community_change_request_photo_bytes",
+            return_value="https://cdn.example.com/change-photo.jpg",
+        )
         self.service_patch.start()
         self.capture_patch.start()
+        self.email_patch.start()
+        self.profile_patch.start()
+        self.upload_mock = self.upload_patch.start()
         self.client = TestClient(app)
 
     def tearDown(self) -> None:
         self.capture_patch.stop()
+        self.email_patch.stop()
+        self.profile_patch.stop()
+        self.upload_patch.stop()
         self.service_patch.stop()
 
     def test_intake_assignment_workout_and_progression_over_http(self) -> None:
@@ -124,6 +151,129 @@ class CommunityProgrammingRouteFlowTests(unittest.TestCase):
         self.assertEqual(
             len(adjustments_response.json()["adjustments"]),
             len(exercise_logs),
+        )
+
+    def test_missing_community_table_returns_actionable_migration_error(self) -> None:
+        missing_table_error = RuntimeError(
+            "{'code': 'PGRST205', 'message': "
+            "\"Could not find the table 'public.community_programming_intakes' "
+            "in the schema cache\"}"
+        )
+
+        with self.assertRaises(HTTPException) as raised:
+            community_router._raise_domain_error(missing_table_error)
+
+        self.assertEqual(raised.exception.status_code, 503)
+        self.assertIn(
+            "apps/api/sql/204_community_programming.sql",
+            str(raised.exception.detail),
+        )
+        self.assertIn(
+            "community_programming_intakes",
+            str(raised.exception.detail),
+        )
+
+    def test_missing_change_request_table_points_to_205_migration(self) -> None:
+        missing_table_error = RuntimeError(
+            "{'code': 'PGRST205', 'message': "
+            "\"Could not find the table "
+            "'public.community_program_change_requests' "
+            "in the schema cache\"}"
+        )
+
+        with self.assertRaises(HTTPException) as raised:
+            community_router._raise_domain_error(missing_table_error)
+
+        self.assertEqual(raised.exception.status_code, 503)
+        self.assertIn(
+            "apps/api/sql/205_community_program_change_requests.sql",
+            str(raised.exception.detail),
+        )
+
+    def test_member_can_email_one_change_request_per_24_hours(self) -> None:
+        self.client.post(
+            "/community-programming/intake",
+            json={
+                "training_days_per_week": 3,
+                "preferred_training_days": ["monday", "wednesday", "friday"],
+                "goal": "build_muscle",
+                "experience_level": "experienced",
+                "equipment_level": "full_gym",
+                "has_movement_restrictions": False,
+                "pain_regions": [],
+            },
+        )
+        self.client.post("/community-programming/assign")
+
+        initial_status = self.client.get(
+            "/community-programming/change-requests/status"
+        )
+        self.assertEqual(initial_status.status_code, 200)
+        self.assertTrue(initial_status.json()["can_request"])
+
+        submitted = self.client.post(
+            "/community-programming/change-requests",
+            data={
+                "message": (
+                    "Please replace bench press and add more upper-back work."
+                )
+            },
+        )
+        self.assertEqual(submitted.status_code, 201)
+        self.assertTrue(submitted.json()["ok"])
+        self.assertEqual(len(self.repository.change_requests), 1)
+        self.assertEqual(
+            self.repository.change_requests[0]["email_status"], "sent"
+        )
+        self.assertEqual(
+            self.repository.change_requests[0]["program_snapshot"][
+                "split_code"
+            ],
+            "UL_FB",
+        )
+
+        repeated = self.client.post(
+            "/community-programming/change-requests",
+            data={"message": "Please make one more program change today."},
+        )
+        self.assertEqual(repeated.status_code, 429)
+        self.assertIn("every 24 hours", repeated.json()["detail"])
+
+    def test_change_request_accepts_optional_photos(self) -> None:
+        self.client.post(
+            "/community-programming/intake",
+            json={
+                "training_days_per_week": 2,
+                "preferred_training_days": ["tuesday", "saturday"],
+                "goal": "general_fitness",
+                "experience_level": "beginner",
+                "equipment_level": "dumbbells_bench",
+                "has_movement_restrictions": False,
+                "pain_regions": [],
+            },
+        )
+        self.client.post("/community-programming/assign")
+
+        response = self.client.post(
+            "/community-programming/change-requests",
+            data={"message": "Please use the attached setup for reference."},
+            files=[
+                (
+                    "photos",
+                    (
+                        "setup.jpg",
+                        b"\xff\xd8\xff" + b"\x00" * 20,
+                        "image/jpeg",
+                    ),
+                )
+            ],
+        )
+
+        self.assertEqual(response.status_code, 201)
+        self.upload_mock.assert_called_once()
+        self.assertEqual(
+            self.repository.change_requests[0]["photo_urls"],
+            ["https://cdn.example.com/change-photo.jpg"],
         )
 
 

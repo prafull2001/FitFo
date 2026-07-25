@@ -38,6 +38,10 @@ class DuplicateCheckInError(CommunityProgrammingError):
     pass
 
 
+class ChangeRequestTooSoonError(CommunityProgrammingError):
+    pass
+
+
 class SplitCode(str, Enum):
     FB_FB = "FB_FB"
     UL_FB = "UL_FB"
@@ -259,4 +263,3 @@ class CheckInDecision(BaseModel):
 
 
 JsonDict = dict[str, Any]
-

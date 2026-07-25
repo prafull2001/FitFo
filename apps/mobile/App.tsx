@@ -164,6 +164,7 @@ import {
 import type { AppleHealthWorkoutSyncResult } from "./src/lib/appleHealthService";
 import {
   clearActiveWorkoutPresence,
+  completeCommunityWorkout,
   upsertActiveWorkoutPresence,
 } from "./src/lib/api";
 import {
@@ -182,6 +183,12 @@ import {
   resolveOutreachCoaches,
   shouldOpenDmInCommunityInbox,
 } from "./src/lib/coachHub";
+import {
+  communityLogsFromSession,
+  communityWorkoutToPlan,
+  isCommunityProgrammingGateActive,
+  type CommunityNextWorkoutResponse,
+} from "./src/lib/communityProgramming";
 import type { CommunityTab } from "./src/screens/CommunityScreen";
 import {
   clearCachedCoachingMe,
@@ -1483,6 +1490,11 @@ export default function App() {
   const [coachingMeHydrated, setCoachingMeHydrated] = useState(false);
   const [coachingError, setCoachingError] = useState<string | null>(null);
   const [coachingHubImmersive, setCoachingHubImmersive] = useState(false);
+  const [lowTierCommunityProgramReady, setLowTierCommunityProgramReady] =
+    useState(false);
+  const handleLowTierCommunityProgramReady = useCallback(() => {
+    setLowTierCommunityProgramReady(true);
+  }, []);
   const {
     hub: coachingHubPayload,
     loading: coachingHubLoading,
@@ -1498,6 +1510,15 @@ export default function App() {
     () => resolveCoachingTier(coachingHubPayload) === "low_tier",
     [coachingHubPayload],
   );
+  const lowTierCommunityIntakeGateActive =
+    isCommunityProgrammingGateActive(
+      isLowTierCoaching,
+      lowTierCommunityProgramReady,
+    );
+
+  useEffect(() => {
+    setLowTierCommunityProgramReady(false);
+  }, [currentUser?.id]);
   const hasMemberCommunity = (coachingHubPayload?.communities?.length ?? 0) > 0;
   const hasCommunityEntitlement = resolvedCoachingHubEntitlements.some(
     isCommunityOnlyHubEntitlement,
@@ -2078,7 +2099,7 @@ export default function App() {
     !pendingInstagramOnboarding &&
     !pendingProfilePhotoOnboarding &&
     !pendingCommunityJoin &&
-    !pendingOnboardingReview &&
+    (!pendingOnboardingReview || lowTierCommunityIntakeGateActive) &&
     !needsV2Migration &&
     !isOnboardingReviewVisible;
   // An explicit paywall choice (continue free, purchase — all of
@@ -3896,6 +3917,8 @@ export default function App() {
     if (!pendingCoachProUnlock) return;
     if (!coachingMeHydrated) return;
     if (intakeReviewPromptVisible) return;
+    if (lowTierCommunityIntakeGateActive) return;
+    if (pendingOnboardingReview) return;
     if (!coachingMe?.linked && !coachingMe?.client?.intake_completed_at) return;
     if (coachingHubLoading || coachingHubPayload === null) return;
     if (
@@ -3915,6 +3938,8 @@ export default function App() {
     coachingHubLoading,
     coachingHubPayload,
     intakeReviewPromptVisible,
+    lowTierCommunityIntakeGateActive,
+    pendingOnboardingReview,
     pendingCoachProUnlock,
   ]);
 
@@ -4074,6 +4099,70 @@ export default function App() {
     [],
   );
 
+  const handleStartCommunityProgramWorkout = useCallback(
+    (next: CommunityNextWorkoutResponse) => {
+      const plan = communityWorkoutToPlan(next);
+      const communityWeightUnit = weightUnitForSystem(unitSystem);
+      const session = createActiveSessionFromPlan(plan, {
+        title: plan.title ?? next.workout.day_name,
+        description: plan.notes ?? undefined,
+      });
+      const assignments = next.workout.exercises.filter(
+        (exercise) => !exercise.disabled,
+      );
+      const exerciseAssignments: NonNullable<
+        ActiveSessionPreview["communityProgrammingContext"]
+      >["exerciseAssignments"] = [];
+      const exercises = session.exercises.map((exercise, index) => {
+        const assignment = assignments[index];
+        if (!assignment) return exercise;
+        const sessionExerciseId = assignment.id;
+        exerciseAssignments.push({
+          assignmentId: assignment.id,
+          sessionExerciseId,
+          prescribedWeight: assignment.prescribed_weight,
+        });
+        return {
+          ...exercise,
+          id: sessionExerciseId,
+          sets: exercise.sets.map((set) => ({
+            ...set,
+            loggedWeight:
+              assignment.prescribed_weight != null
+                ? String(
+                    communityWeightUnit === "kg"
+                      ? Math.round(
+                          (assignment.prescribed_weight / 2.20462) * 10,
+                        ) / 10
+                      : assignment.prescribed_weight,
+                  )
+                : set.loggedWeight,
+            weightUnit: communityWeightUnit,
+          })),
+        };
+      });
+
+      workoutAnalyticsSourceRef.current = "coaching_program";
+      activeSessionFirstSetLoggedRef.current = false;
+      coachingSessionContextRef.current = null;
+      setActiveSession({
+        ...session,
+        exercises,
+        communityProgrammingContext: {
+          programId: next.program_id,
+          workoutId: next.workout_id,
+          dayIndex: next.workout.day_index,
+          exerciseAssignments,
+        },
+      });
+      setIsActiveWorkoutVisible(true);
+      setSelectedCompletedWorkout(null);
+      setWorkoutCelebration(null);
+      setWorkoutPreviewRoutine(null);
+    },
+    [unitSystem],
+  );
+
   const handlePreviewCoachingWorkout = useCallback(
     (args: {
       workout: import("./src/types").CoachingProgramWorkout;
@@ -4213,6 +4302,7 @@ export default function App() {
       void refreshProfileAfterClaim();
       setCoachingSection("today");
       setActiveTab("coaching");
+      setLowTierCommunityProgramReady(false);
       setPendingCoachProUnlock({ coachName });
     },
     [
@@ -4263,6 +4353,7 @@ export default function App() {
       setIsCoachingDiscoveryVisible(false);
       setCoachingSection("today");
       setActiveTab("coaching");
+      setLowTierCommunityProgramReady(false);
       setPendingCoachProUnlock({ coachName });
     } catch (error) {
       const permanentFailure =
@@ -4321,6 +4412,7 @@ export default function App() {
         setIsCoachingDiscoveryVisible(false);
         setCoachingSection("today");
         setActiveTab("coaching");
+        setLowTierCommunityProgramReady(false);
         setPendingCoachProUnlock({ coachName });
         if (
           currentUser?.id &&
@@ -7856,6 +7948,26 @@ export default function App() {
             workoutRequestOptions,
           ),
         );
+        const communityContext = session.communityProgrammingContext;
+        if (communityContext) {
+          try {
+            await completeCommunityWorkout(accessToken, {
+              workoutId: communityContext.workoutId,
+              programId: communityContext.programId,
+              dayIndex: communityContext.dayIndex,
+              exercises: communityLogsFromSession(session),
+            });
+          } catch (communityError) {
+            console.warn(
+              "[community-programming] progression update failed",
+              communityError,
+            );
+            Alert.alert(
+              "Workout saved",
+              "Your workout is in FitFo history, but automatic progression could not update. Open Programming and try again when your connection is stable.",
+            );
+          }
+        }
         setCompletedWorkouts((current) =>
           dedupeCompletedWorkouts([
             completed,
@@ -8016,7 +8128,7 @@ export default function App() {
               programId: coachingCtx.programId,
             }
           : null;
-        if (!coachingComplete) {
+        if (!coachingComplete && !session.communityProgrammingContext) {
           const me = coachingMeRef.current;
           if (me?.program) {
             const matched = findCoachingPlanDayByName(
@@ -11027,6 +11139,7 @@ export default function App() {
             onCompleteWorkout={handleCompleteCoachingWorkout}
             onViewWorkoutLogs={setViewingWorkoutLogsSessionId}
             onStartCoachingWorkout={handleStartCoachingWorkout}
+            onStartCommunityWorkout={handleStartCommunityProgramWorkout}
             onPreviewCoachingWorkout={handlePreviewCoachingWorkout}
             onScheduleCoachingProgramWeek={handleScheduleCoachingProgramWeek}
             weekScheduleAssignments={coachingWeekScheduleAssignments}
@@ -11051,6 +11164,7 @@ export default function App() {
             onRefetchHub={refetchCoachingHub}
             tabActive={tab === "coaching" && !isPagerSidePage}
             onBackToWorkouts={() => handleSelectMainTab("saved")}
+            onCommunityProgramReady={handleLowTierCommunityProgramReady}
           />
         );
       }
@@ -11977,7 +12091,8 @@ export default function App() {
               onSkip={handleSkipCommunityJoin}
               themeMode={themeMode}
             />
-          ) : pendingOnboardingReview ? (
+          ) : pendingOnboardingReview &&
+            (!isLowTierCoaching || lowTierCommunityProgramReady) ? (
             <OnboardingReviewScreen
               onContinue={handleCompleteOnboardingReview}
               themeMode={themeMode}
@@ -12425,7 +12540,9 @@ export default function App() {
         onDismiss={handleDismissIntakeReview}
         themeMode={themeMode}
         title="You're all set. Mind leaving a review?"
-        visible={intakeReviewPromptVisible}
+        visible={
+          intakeReviewPromptVisible && !lowTierCommunityIntakeGateActive
+        }
       />
 
       <CancelRetentionModal
@@ -12805,6 +12922,7 @@ export default function App() {
           isFirstHubTipVisible &&
           hasAppAccess &&
           !needsCoachingIntake &&
+          !lowTierCommunityIntakeGateActive &&
           !isPostPaywallWelcomeVisible &&
           !isPostPaywallInviteVisible
         }
@@ -12823,6 +12941,7 @@ export default function App() {
           Boolean(currentUser) &&
           hasAppAccess &&
           isFirstWorkoutPromptVisible &&
+          !lowTierCommunityIntakeGateActive &&
           !needsCoachingIntake &&
           !intakeReviewPromptVisible &&
           !pendingOnboardingReview &&
@@ -12937,7 +13056,11 @@ export default function App() {
 
       <CoachProUnlockedModal
         themeMode={themeMode}
-        visible={coachProUnlock != null && !intakeReviewPromptVisible}
+        visible={
+          coachProUnlock != null &&
+          !intakeReviewPromptVisible &&
+          !lowTierCommunityIntakeGateActive
+        }
         coachName={coachProUnlock?.coachName}
         onDismiss={() => setCoachProUnlock(null)}
       />

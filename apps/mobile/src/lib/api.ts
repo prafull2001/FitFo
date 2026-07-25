@@ -114,6 +114,9 @@ import type { RevenueCatSyncSubscriptionSnapshot } from "./revenueCat";
 import type { PrivateCall } from "./privateCallTypes";
 import type {
   CommunityAdjustmentResult,
+  CommunityChangeRequestPhoto,
+  CommunityChangeRequestResponse,
+  CommunityChangeRequestStatus,
   CommunityCheckInInput,
   CommunityCurrentResponse,
   CommunityExerciseLogInput,
@@ -4974,6 +4977,51 @@ export async function getCommunityProgrammingAdjustments(
     "/community-programming/adjustments",
     { method: "GET", accessToken },
   );
+}
+
+export async function getCommunityChangeRequestStatus(
+  accessToken: string,
+): Promise<CommunityChangeRequestStatus> {
+  return request<CommunityChangeRequestStatus>(
+    "/community-programming/change-requests/status",
+    { method: "GET", accessToken },
+  );
+}
+
+export async function submitCommunityChangeRequest(
+  accessToken: string,
+  input: {
+    message: string;
+    photos?: CommunityChangeRequestPhoto[];
+  },
+): Promise<CommunityChangeRequestResponse> {
+  const form = new FormData();
+  form.append("message", input.message.trim());
+  for (const [index, photo] of (input.photos ?? []).entries()) {
+    const name = (
+      photo.name?.trim() || `program-change-${index + 1}.jpg`
+    ).replace(/[^A-Za-z0-9._-]+/g, "_");
+    form.append(
+      "photos",
+      {
+        uri: photo.uri,
+        name,
+        type: photo.mimeType?.trim() || "image/jpeg",
+      } as unknown as Blob,
+    );
+  }
+  const response = await fetch(
+    `${getApiBaseUrl()}/community-programming/change-requests`,
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${accessToken}` },
+      body: form,
+    },
+  );
+  if (!response.ok) {
+    throw await errorFromResponse(response);
+  }
+  return (await response.json()) as CommunityChangeRequestResponse;
 }
 
 // ─── WHOOP integration ──────────────────────────────────────────────────────
