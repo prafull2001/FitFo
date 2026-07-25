@@ -29,6 +29,24 @@ const WATCH_SOURCES = [
   "WorkoutView.swift",
 ];
 
+function hasXcodeProject(iosDir) {
+  return Boolean(
+    resolveExistingPath(
+      path.join(iosDir, "FitFo.xcodeproj", "project.pbxproj"),
+      path.join(iosDir, "Fitfo.xcodeproj", "project.pbxproj"),
+    ),
+  );
+}
+
+function hasHostAppDelegate(iosDir) {
+  return Boolean(
+    resolveExistingPath(
+      path.join(iosDir, "FitFo", "AppDelegate.swift"),
+      path.join(iosDir, "Fitfo", "AppDelegate.swift"),
+    ),
+  );
+}
+
 /** Prefer the ios tree that matches where Expo was invoked from. */
 function resolveIosDir() {
   const mobileIos = path.join(MOBILE_DIR, "ios");
@@ -38,14 +56,13 @@ function resolveIosDir() {
     cwd === MOBILE_DIR || cwd.startsWith(`${MOBILE_DIR}${path.sep}`)
       ? [mobileIos, rootIos]
       : [rootIos, mobileIos];
-  for (const candidate of candidates) {
-    if (
-      fs.existsSync(path.join(candidate, "FitFo.xcodeproj", "project.pbxproj")) ||
-      fs.existsSync(path.join(candidate, "Fitfo.xcodeproj", "project.pbxproj"))
-    ) {
-      return candidate;
-    }
+  const withProject = candidates.filter(hasXcodeProject);
+  // Watch setup patches AppDelegate; a partial ios/ (xcodeproj only) must not
+  // win over a full Expo prebuild tree elsewhere in the monorepo.
+  for (const candidate of withProject) {
+    if (hasHostAppDelegate(candidate)) return candidate;
   }
+  if (withProject.length) return withProject[0];
   return mobileIos;
 }
 
@@ -130,7 +147,11 @@ function syncTemplates(iosDir) {
 function ensureAppDelegateStartup(iosDir, mainAppDirName) {
   const appDelegatePath = resolveAppDelegatePath(iosDir, mainAppDirName);
   if (!appDelegatePath) {
-    throw new Error("Could not find AppDelegate.swift for WatchConnectivity startup.");
+    throw new Error(
+      "Could not find AppDelegate.swift for WatchConnectivity startup. " +
+        "From apps/mobile run: npx expo prebuild --platform ios — then retry pnpm ios. " +
+        "If apps/mobile/ios is an old partial folder, remove it first and prebuild again.",
+    );
   }
   const marker = "AppleWatchCoordinator.shared.start()";
   const source = fs.readFileSync(appDelegatePath, "utf8");

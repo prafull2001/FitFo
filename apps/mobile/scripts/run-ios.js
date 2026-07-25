@@ -7,12 +7,26 @@
  * Starts Metro before the native build so a simulator relaunch during a long
  * compile does not hit "No script URL provided".
  */
+const fs = require("fs");
 const { execSync, spawn, spawnSync } = require("child_process");
 const http = require("http");
 const path = require("path");
 
+const {
+  preparePhoneSimulatorWithoutWatch,
+  watchSimulatorRuntimeInstalled,
+} = require("./ios-phone-simulator");
+
 const MOBILE_DIR = path.join(__dirname, "..");
 const DEFAULT_METRO_PORT = 8081;
+
+function runnerEnv() {
+  return {
+    ...process.env,
+    LANG: process.env.LANG || "en_US.UTF-8",
+    LC_ALL: process.env.LC_ALL || "en_US.UTF-8",
+  };
+}
 
 function ensureAppleWatchProject() {
   const scriptPath = path.join(__dirname, "setup-apple-watch.js");
@@ -66,15 +80,18 @@ async function waitForMetro(port, timeoutMs = 120_000) {
 }
 
 function startMetroDetached(port) {
+  const logDir = path.join(MOBILE_DIR, ".expo");
+  fs.mkdirSync(logDir, { recursive: true });
+  const logPath = path.join(logDir, "metro-run-ios.log");
+  const logFd = fs.openSync(logPath, "a");
   const child = spawn(
-    "npx",
-    ["expo", "start", "--dev-client", "--port", String(port)],
+    "pnpm",
+    ["exec", "expo", "start", "--dev-client", "--port", String(port)],
     {
       cwd: MOBILE_DIR,
       detached: true,
-      stdio: "ignore",
-      shell: true,
-      env: process.env,
+      stdio: ["ignore", logFd, logFd],
+      env: runnerEnv(),
     },
   );
   child.unref();
@@ -89,12 +106,19 @@ async function ensureMetroRunning(port) {
     console.error(
       `[run-ios] Metro did not become ready on port ${port}. Check for port conflicts, then retry.`,
     );
+    console.error(
+      `[run-ios] From repo root run \`pnpm install\`, then \`pnpm mobile:start\` in another terminal. Metro log: ${path.join(MOBILE_DIR, ".expo", "metro-run-ios.log")}`,
+    );
     process.exit(1);
   }
 }
 
 async function main() {
-  ensureAppleWatchProject();
+  if (watchSimulatorRuntimeInstalled()) {
+    ensureAppleWatchProject();
+  } else {
+    preparePhoneSimulatorWithoutWatch();
+  }
 
   const args = process.argv.slice(2);
   const metroPort = parseMetroPort(args);
@@ -107,7 +131,7 @@ async function main() {
       (index > 0 && args[index - 1] === "--scheme"),
   );
   if (!hasScheme) {
-    args.unshift("--scheme", "FitFo");
+    args.unshift("--scheme", "Fitfo");
   }
 
   const hasNoBundler = args.includes("--no-bundler");
@@ -115,10 +139,9 @@ async function main() {
     args.push("--no-bundler");
   }
 
-  const result = spawnSync("npx", ["expo", "run:ios", ...args], {
+  const result = spawnSync("pnpm", ["exec", "expo", "run:ios", ...args], {
     stdio: "inherit",
-    shell: true,
-    env: process.env,
+    env: runnerEnv(),
     cwd: MOBILE_DIR,
   });
 

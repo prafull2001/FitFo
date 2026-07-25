@@ -54,6 +54,7 @@ export function OtpVerificationScreen({
 }: OtpVerificationScreenProps) {
   const [code, setCode] = useState("");
   const [secondsRemaining, setSecondsRemaining] = useState(0);
+  const [selection, setSelection] = useState({ start: 0, end: 0 });
   const inputRef = useRef<TextInput | null>(null);
   const theme = getTheme(themeMode);
   const isDark = themeMode === "dark";
@@ -64,6 +65,7 @@ export function OtpVerificationScreen({
 
   useEffect(() => {
     setCode("");
+    setSelection({ start: 0, end: 0 });
   }, [phone, intent]);
 
   useEffect(() => {
@@ -99,6 +101,12 @@ export function OtpVerificationScreen({
         : "Verify Your Number"
       : "Enter Your Code";
   const canSubmit = trimmedCode.length === codeLength && !isSubmitting;
+
+  const focusDigit = (index: number) => {
+    const pos = Math.min(index, trimmedCode.length);
+    setSelection({ start: pos, end: pos });
+    inputRef.current?.focus();
+  };
 
   return (
     <KeyboardAvoidingView
@@ -160,31 +168,31 @@ export function OtpVerificationScreen({
               </Text>
             </View>
 
-            <Pressable
-              accessibilityLabel="Verification code"
-              accessibilityRole="button"
-              onPress={() => inputRef.current?.focus()}
-              style={styles.codeRow}
-            >
+            <View style={styles.codeRow}>
               {Array.from({ length: codeLength }, (_, index) => {
                 const digit = trimmedCode[index] || "";
+                const cursor = selection.start;
                 const isActive =
-                  index === trimmedCode.length && trimmedCode.length < codeLength;
+                  selection.start === selection.end && index === cursor;
 
                 return (
-                  <View
+                  <Pressable
                     key={`digit-${index}`}
-                    style={[
+                    accessibilityLabel={`Digit ${index + 1} of ${codeLength}`}
+                    accessibilityRole="button"
+                    onPress={() => focusDigit(index)}
+                    style={({ pressed }) => [
                       styles.codeBox,
                       digit ? styles.codeBoxFilled : null,
                       isActive ? styles.codeBoxActive : null,
+                      pressed ? styles.pressed : null,
                     ]}
                   >
                     <Text style={styles.codeDigit}>{digit}</Text>
-                  </View>
+                  </Pressable>
                 );
               })}
-            </Pressable>
+            </View>
 
             <TextInput
               ref={inputRef}
@@ -201,6 +209,11 @@ export function OtpVerificationScreen({
               onChangeText={(value) =>
                 setCode(value.replace(/\D/g, "").slice(0, codeLength))
               }
+              onSelectionChange={(event) => {
+                const { start, end } = event.nativeEvent.selection;
+                setSelection({ start, end });
+              }}
+              selection={selection}
               showSoftInputOnFocus
               style={styles.hiddenInput}
               textContentType="oneTimeCode"
