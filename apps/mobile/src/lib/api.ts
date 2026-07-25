@@ -112,6 +112,18 @@ import { getAppVersionPlatform, getNativeAppVersion } from "./appVersion";
 import { normalizeWeightUnit } from "./measurementUnits";
 import type { RevenueCatSyncSubscriptionSnapshot } from "./revenueCat";
 import type { PrivateCall } from "./privateCallTypes";
+import type {
+  CommunityAdjustmentResult,
+  CommunityCheckInInput,
+  CommunityCurrentResponse,
+  CommunityExerciseLogInput,
+  CommunityIntakeResponse,
+  CommunityNextWorkoutResponse,
+  CommunityProgrammingIntake,
+  CommunityProgram,
+  CommunityProgramAdjustment,
+  CommunityWorkoutCompletionResponse,
+} from "./communityProgramming";
 
 export function logRevenueCatSyncError(
   context: string,
@@ -4861,6 +4873,106 @@ export async function joinPrivateCall(
   return request<PrivateCall>(
     `/coaching/client/private-calls/${encodeURIComponent(callId)}/join`,
     { method: "POST", accessToken },
+  );
+}
+
+// ─── $30 community programming (deterministic, isolated from coaching V2) ──
+
+export async function getCommunityProgrammingCurrent(
+  accessToken: string,
+): Promise<CommunityCurrentResponse> {
+  return request<CommunityCurrentResponse>("/community-programming/current", {
+    method: "GET",
+    accessToken,
+  });
+}
+
+export async function saveCommunityProgrammingIntake(
+  accessToken: string,
+  intake: CommunityProgrammingIntake,
+): Promise<CommunityIntakeResponse> {
+  return request<CommunityIntakeResponse>("/community-programming/intake", {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify(intake),
+  });
+}
+
+export async function assignCommunityProgram(
+  accessToken: string,
+): Promise<{ program: CommunityProgram }> {
+  return request<{ program: CommunityProgram }>("/community-programming/assign", {
+    method: "POST",
+    accessToken,
+  });
+}
+
+export async function getCommunityNextWorkout(
+  accessToken: string,
+): Promise<CommunityNextWorkoutResponse> {
+  return request<CommunityNextWorkoutResponse>(
+    "/community-programming/workouts/next",
+    { method: "GET", accessToken },
+  );
+}
+
+export async function completeCommunityWorkout(
+  accessToken: string,
+  input: {
+    workoutId: string;
+    programId: string;
+    dayIndex: number;
+    exercises: CommunityExerciseLogInput[];
+  },
+): Promise<CommunityWorkoutCompletionResponse> {
+  return request<CommunityWorkoutCompletionResponse>(
+    `/community-programming/workouts/${encodeURIComponent(input.workoutId)}/complete`,
+    {
+      method: "POST",
+      accessToken,
+      body: JSON.stringify({
+        program_id: input.programId,
+        day_index: input.dayIndex,
+        exercises: input.exercises,
+      }),
+    },
+  );
+}
+
+export async function submitCommunityProgrammingCheckIn(
+  accessToken: string,
+  input: CommunityCheckInInput,
+): Promise<CommunityAdjustmentResult> {
+  return request<CommunityAdjustmentResult>("/community-programming/check-ins", {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify(input),
+  });
+}
+
+export async function changeCommunityProgrammingSchedule(
+  accessToken: string,
+  input: {
+    training_days_per_week: number;
+    preferred_training_days: string[];
+  },
+): Promise<CommunityAdjustmentResult> {
+  return request<CommunityAdjustmentResult>(
+    "/community-programming/change-schedule",
+    {
+      method: "POST",
+      accessToken,
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export async function getCommunityProgrammingAdjustments(
+  accessToken: string,
+): Promise<{ adjustments: CommunityProgramAdjustment[] }> {
+  return request<{ adjustments: CommunityProgramAdjustment[] }>(
+    "/community-programming/adjustments",
+    { method: "GET", accessToken },
   );
 }
 

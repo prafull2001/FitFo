@@ -2254,8 +2254,8 @@ def coach_auto_welcome(coach: Dict[str, Any] = Depends(require_coach)) -> Dict[s
 
 @router.post("/me/backfill-missing-plans")
 def coach_backfill_missing_plans(
-    coach: Dict[str, Any] = Depends(require_coach),
     background_tasks: BackgroundTasks,
+    coach: Dict[str, Any] = Depends(require_coach),
 ) -> Dict[str, Any]:
     """Queue + generate initial plans for clients who joined without a program draft."""
     try:

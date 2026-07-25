@@ -64,3 +64,45 @@ an “Open in PostHog” shortcut.
   errors; no reported error pointed to the new PostHog bootstrap, screen tracking,
   or labeled shared-button changes.
 - Repository whitespace/diff checks passed.
+
+## $30 community programming instrumentation
+
+The deterministic community programming flow adds the following events:
+
+| Event | Source | Success boundary |
+| --- | --- | --- |
+| `community30_intake_started` | Mobile | Six-question intake first becomes visible |
+| `community30_intake_completed` | API | Valid intake is persisted |
+| `community30_program_assigned` | API | Versioned template and exercise assignments are persisted |
+| `community30_workout_started` | Mobile | The next prescribed workout is opened |
+| `community30_workout_completed` | API | All two-set exercise logs are persisted |
+| `community30_exercise_progressed` | API | A completed exposure advances weight, reps, or variation |
+| `community30_weight_reduced` | API | Two consecutive full misses persist a weight reduction |
+| `community30_checkin_completed` | API | The weekly check-in and resulting actions are persisted |
+| `community30_deload_started` | API | Two poor-recovery check-ins persist a temporary deload |
+| `community30_exercise_substituted` | API | An approved pain substitution is persisted |
+| `community30_training_days_changed` | API | A schedule or split transition is persisted |
+
+Server events use the authenticated profile as `distinct_id`, include stable
+program/template/action identifiers, and exclude free-text restriction, pain,
+workout-note, email, and display-name fields. Assignment, workout, check-in,
+deload, and schedule events include deterministic `$insert_id` values where one
+authoritative persistence record is available.
+
+Recommended dashboard panels when PostHog dashboard access is connected:
+
+- Intake started → intake completed → program assigned funnel
+- Workout started → workout completed funnel
+- Weekly unique members completing workouts and check-ins
+- Progression action trend split by `action`
+- Deload, weight-reduction, substitution, and training-day-change counts
+- Exception trend filtered to `feature = community_programming`
+
+Validation for this addition:
+
+- API events execute only after the corresponding repository operation succeeds.
+- Client events are limited to view/open actions that do not have a server
+  persistence boundary.
+- No restriction notes, pain notes, or workout notes are sent to PostHog.
+- Dashboard creation was not attempted because no PostHog dashboard connector or
+  management credentials are available in this workspace.

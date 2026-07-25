@@ -40,6 +40,7 @@ from app.routers import (
     coaching_program_agent_v2_memory,
     coaching_public,
     coaching_referral,
+    community_programming,
     admin_user_recovery,
     admin_user_streak,
     admin_user_subscription,
@@ -215,6 +216,7 @@ app.include_router(coaching_private_calls.router)
 app.include_router(coaching_program_agent_v2.router)
 app.include_router(coaching_program_agent_v2.client_router)
 app.include_router(coaching_program_agent_v2_memory.router)
+app.include_router(community_programming.router)
 app.include_router(creator_workouts.router)
 app.include_router(lift_history.router)
 app.include_router(leaderboard.router)

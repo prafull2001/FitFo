@@ -6,12 +6,18 @@ import { getTheme, type ThemeMode } from "../../theme";
 
 /**
  * Bottom nav for the low-tier (self-serve / community) coaching experience.
- * Mirrors the fitfo.app/demo shell — Home is a daily checklist, plus Community.
+ * Home is a daily checklist; Programming is the deterministic $30 program;
+ * Community remains the shared member space.
  * Nutrition opens as a modal (not a tab), and Profile lives behind a top-right
  * button on the Home header (not a tab). Distinct from the full high-tier
  * CoachingBottomNav (Today / Plan / Fuel / Coach).
  */
-export type LowTierSection = "home" | "fuel" | "community" | "profile";
+export type LowTierSection =
+  | "home"
+  | "programming"
+  | "fuel"
+  | "community"
+  | "profile";
 
 interface LowTierBottomNavProps {
   section: LowTierSection;
@@ -27,6 +33,13 @@ const TABS: {
   accent: string;
 }[] = [
   { key: "home", label: "Home", icon: "home-outline", iconActive: "home", accent: "#FF6F22" },
+  {
+    key: "programming",
+    label: "Programming",
+    icon: "barbell-outline",
+    iconActive: "barbell",
+    accent: "#5B8CFF",
+  },
   {
     key: "community",
     label: "Community",
