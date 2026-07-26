@@ -76,13 +76,30 @@ def _allow_unsigned() -> bool:
     return raw in {"1", "true", "yes", "on"}
 
 
+# Fanbasis' edge/WAF rejects requests carrying a known automation-library
+# User-Agent (e.g. the default ``python-httpx/x.y``) from datacenter IPs with a
+# bare nginx ``403 Forbidden`` — before the request ever reaches API auth. Send
+# an explicit, non-library UA so the call is treated as a first-party client.
+# Override with COMMAS_USER_AGENT if Commas ever asks for a specific value.
+_DEFAULT_USER_AGENT = "FitFo-Billing/1.0 (+https://fitfo.app)"
+
+
+def _user_agent() -> str:
+    return _env("COMMAS_USER_AGENT") or _DEFAULT_USER_AGENT
+
+
 def _headers() -> Dict[str, str]:
     key = api_key()
     if not key:
         raise CommasNotConfiguredError(
             "COMMAS_API_KEY is not set; Commas billing is unavailable."
         )
-    return {"x-api-key": key, "Content-Type": "application/json"}
+    return {
+        "x-api-key": key,
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "User-Agent": _user_agent(),
+    }
 
 
 def _frequency_days(offer: Mapping[str, Any]) -> int:
