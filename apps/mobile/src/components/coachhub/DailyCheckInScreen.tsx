@@ -486,7 +486,7 @@ export function DailyCheckInScreen({
               onChange={setPhotos}
               themeMode={themeMode}
               disabled={saving}
-              hint="Front, side, and back — your coach can review these on your profile."
+              hint="Front, side, and back. Your coach can review these on your profile."
             />
           </View>
 

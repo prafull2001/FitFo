@@ -48,7 +48,7 @@ const COACHES = [
     handle: "@nunoliftz",
     src: "/assets/team/nuno1.jpeg",
     alt: "Nuno, hypertrophy & physique coach",
-    objectPosition: "center 20%",
+    objectPosition: "38% 20%",
   },
 ] as const;
 
