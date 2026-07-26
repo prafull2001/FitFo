@@ -2253,6 +2253,28 @@ TWOON1_TIERS: Dict[str, Dict[str, Any]] = {
 }
 DEFAULT_TWOON1_TIER = "coaching"
 
+# Codes that halve the 2:1 subscription — today's charge AND every renewal,
+# because the discounted amount is what the Checkout Session uses to create the
+# subscription price. Case-insensitive. Extra codes can be added via the
+# TWOON1_HALF_OFF_CODES env var (comma-separated).
+_DEFAULT_HALF_OFF_CODES = {"HALFOFF"}
+
+
+def _half_off_codes() -> set[str]:
+    extra = (os.environ.get("TWOON1_HALF_OFF_CODES") or "").strip()
+    codes = set(_DEFAULT_HALF_OFF_CODES)
+    if extra:
+        codes.update(part.strip().upper() for part in extra.split(",") if part.strip())
+    return codes
+
+
+def resolve_2on1_discount_pct(code: Optional[str]) -> int:
+    """Percent off for a 2:1 presale code (50 for a recognized half-off code)."""
+    normalized = (code or "").strip().upper()
+    if normalized and normalized in _half_off_codes():
+        return 50
+    return 0
+
 
 def resolve_2on1_tier(tier: Optional[str]) -> tuple[str, Dict[str, Any]]:
     """Map a requested tier id to its offer config, defaulting to $100/mo 2:1."""
@@ -2269,6 +2291,7 @@ def start_2on1_presale_checkout(
     name: Optional[str] = None,
     source: Optional[str] = None,
     tier: Optional[str] = None,
+    discount_code: Optional[str] = None,
     audience_quiz: Optional[Mapping[str, str]] = None,
 ) -> Dict[str, str]:
     """Stripe checkout for a 2:1 coaching tier, charged immediately on confirm.
@@ -2282,6 +2305,14 @@ def start_2on1_presale_checkout(
     from app.services import payment_provider, stripe_billing
 
     tier_key, tier_cfg = resolve_2on1_tier(tier)
+
+    # A recognized half-off code halves the amount the Checkout Session charges,
+    # and that discounted amount becomes the recurring subscription price — so
+    # every renewal is half off too, not just the first charge.
+    discount_pct = resolve_2on1_discount_pct(discount_code)
+    amount_cents = int(tier_cfg["amount_cents"])
+    if discount_pct > 0:
+        amount_cents = max(0, round(amount_cents * (100 - discount_pct) / 100))
 
     cleaned_email = (email or "").strip().lower()
     if not cleaned_email or "@" not in cleaned_email:
@@ -2300,6 +2331,9 @@ def start_2on1_presale_checkout(
         # customer_email on the Session or Stripe rejects a second update.
         "buyer_email": cleaned_email,
     }
+    if discount_pct > 0:
+        metadata["discount_code"] = (discount_code or "").strip().upper()
+        metadata["discount_pct"] = str(discount_pct)
     quiz = _normalize_presale_audience_quiz(audience_quiz)
     if quiz:
         # Stripe metadata values must be strings (≤500 chars).
@@ -2310,7 +2344,7 @@ def start_2on1_presale_checkout(
         "offer_type": "subscription",
         "billing_interval": tier_cfg["billing_interval"],
         "billing_interval_count": tier_cfg["billing_interval_count"],
-        "amount_cents": tier_cfg["amount_cents"],
+        "amount_cents": amount_cents,
         "currency": "usd",
         "name": tier_cfg["name"],
     }

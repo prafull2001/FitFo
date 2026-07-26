@@ -26,7 +26,6 @@ import {
   trackEmailPhoneCaptured,
   trackLandingPageOpened,
 } from "@/lib/analytics";
-import { FitFoAppShowcase } from "@/components/site/FitFoAppShowcase";
 import { InstagramIcon } from "@/app/[handle]/coachBrand";
 import { OPEN_APP_WEB_PATH, SITE_LOGO_SRC, buildRedeemAppUrl } from "@/lib/siteUrls";
 
@@ -49,56 +48,6 @@ const COACHES = [
     src: "/assets/team/nuno1.jpeg",
     alt: "Nuno, hypertrophy & physique coach",
     objectPosition: "38% 20%",
-  },
-] as const;
-
-const WEEK = [
-  {
-    day: "Day 1",
-    title: "Start in minutes",
-    body: "Pay, get your code, open FitFo. Jacob and Nuno lock in your first plan within a day.",
-  },
-  {
-    day: "Train days",
-    title: "Sessions that fit your week",
-    body: "Your plan matches the days you can train. Flag a busy week and it bends instead of breaking.",
-  },
-  {
-    day: "Check-ins",
-    title: "Your coaches stay on it",
-    body: "Log weight, sessions, and how you feel. Coaches review and adjust next week.",
-  },
-  {
-    day: "Weekly",
-    title: "Plan reviewed against reality",
-    body: "Calories and training reviewed against what you logged. Every change coach-approved.",
-  },
-] as const;
-
-const DOCS = [
-  {
-    title: "Onboarding",
-    body: "Tell us your schedule, equipment, and goal. Coaches approve your plan before you start.",
-  },
-  {
-    title: "Training",
-    body: "Sessions match your days and equipment. When a week goes sideways, the plan bends around it.",
-  },
-  {
-    title: "Check-ins",
-    body: "Quick updates on sleep, energy, and progress. Coaches review every check-in.",
-  },
-  {
-    title: "Nutrition",
-    body: "Targets reviewed weekly against what you logged. Every change is coach-approved.",
-  },
-  {
-    title: "The Room",
-    body: "Wins, questions, and people chasing the same physique. Jacob and Nuno post and reply.",
-  },
-  {
-    title: "Membership",
-    body: "From $30/mo, or $125/mo for full 2:1 coaching. Cancel anytime, all in the FitFo app.",
   },
 ] as const;
 
@@ -193,51 +142,25 @@ function priceToNumber(price: string): number {
   return Number.isFinite(n) ? n : Number.POSITIVE_INFINITY;
 }
 
+// Half-off code. Keep in sync with the backend TWOON1_HALF_OFF_CODES (the
+// server is the source of truth for what's actually charged).
+const HALF_OFF_CODE = "HALFOFF";
+
+// Halve every "$N" in a price string, so "$125/mo" → "$62.50/mo" and
+// "$250 every 3 months" → "$125 every 3 months".
+function halveMoney(text: string): string {
+  return text.replace(/\$(\d+(?:\.\d+)?)/g, (_, n: string) => {
+    const v = Number(n) / 2;
+    return `$${Number.isInteger(v) ? v : v.toFixed(2)}`;
+  });
+}
+
 // Cheapest way in - drives the "starts at" hero copy so it always reflects the
 // lowest available plan instead of a hard-coded price.
 const LOWEST_TIER: Tier = TIERS.reduce(
   (lowest, tier) => (priceToNumber(tier.price) < priceToNumber(lowest.price) ? tier : lowest),
   TIERS[0]!,
 );
-
-const CLIENT_WINS = [
-  {
-    name: "Marcus D.",
-    metric: "−11 lb · 14 weeks",
-    quote:
-      "First time a plan actually moved with my travel weeks. Jacob caught the plateau before I did.",
-  },
-  {
-    name: "Sam R.",
-    metric: "+18 lb squat · 10 weeks",
-    quote:
-      "I used to restart every Monday. Now I check in, they adjust, and I just train.",
-  },
-  {
-    name: "Elena K.",
-    metric: "Stage prep · 16 weeks",
-    quote:
-      "Nuno’s form notes on my hip hinge alone were worth it. Felt coached, not left in an app.",
-  },
-  {
-    name: "Chris P.",
-    metric: "−9.2 lb · kept strength",
-    quote:
-      "Cut without losing my bench. Weekly reviews against what I logged, not what I wished I ate.",
-  },
-  {
-    name: "Jordan M.",
-    metric: "4 sessions / week locked",
-    quote:
-      "Schedule blew up twice. They bent the week instead of letting me fall off. That stuck.",
-  },
-  {
-    name: "Priya S.",
-    metric: "First consistent cut",
-    quote:
-      "The room keeps me honest. Seeing other people’s check-ins made me stop training alone.",
-  },
-] as const;
 
 const FAQS = [
   {
@@ -921,161 +844,6 @@ export function TwoOnOnePresale({
         </div>
       </section>
 
-      {/* WEEK */}
-      <section id="week" className="px-5 py-20 sm:px-8">
-        <div className="mx-auto max-w-[1100px]">
-          <Reveal>
-            <Eyebrow>What a week looks like</Eyebrow>
-            <h2 className="mt-3 max-w-[640px] text-[clamp(1.6rem,3.5vw,2.4rem)] font-bold leading-tight tracking-[-0.02em]" style={{ fontFamily: DISPLAY_FONT }}>
-              You train. The plan keeps up. Your coaches stay on it.
-            </h2>
-          </Reveal>
-          <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {WEEK.map((w, i) => (
-              <Reveal key={w.day} delay={i * 0.05}>
-                <div className="h-full rounded-2xl border border-white/[0.08] bg-white/[0.02] p-5">
-                  <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#ff8a4c]">{w.day}</div>
-                  <h3 className="mt-2 text-[16px] font-bold text-[#f5f5f4]">{w.title}</h3>
-                  <p className="mt-2 text-[13.5px] leading-relaxed text-[#a1a1aa]">{w.body}</p>
-                </div>
-              </Reveal>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* APP */}
-      <section id="app" className="border-y border-white/[0.06] bg-[#0c0a0d] px-5 py-20 sm:px-8">
-        <div className="mx-auto max-w-[1100px]">
-          <Reveal className="mx-auto max-w-[560px] text-center">
-            <Eyebrow center>See the app</Eyebrow>
-            <h2 className="mt-3 text-[clamp(1.6rem,3.5vw,2.4rem)] font-bold tracking-[-0.02em]" style={{ fontFamily: DISPLAY_FONT }}>
-              This is what it looks like inside.
-            </h2>
-            <p className="mt-3 text-[15px] leading-relaxed text-[#a1a1aa]">
-              Train, check in, and get plan updates from your coaches.
-            </p>
-          </Reveal>
-          <FitFoAppShowcase className="mt-10" />
-        </div>
-      </section>
-
-      {/* HOW / DOCS */}
-      <section id="how" className="px-5 py-20 sm:px-8">
-        <div className="mx-auto max-w-[1100px]">
-          <Reveal>
-            <Eyebrow>What the app actually does</Eyebrow>
-            <h2 className="mt-3 max-w-[560px] text-[clamp(1.6rem,3.5vw,2.4rem)] font-bold tracking-[-0.02em]" style={{ fontFamily: DISPLAY_FONT }}>
-              Plain answers, feature by feature.
-            </h2>
-            <p className="mt-3 max-w-[480px] text-[15px] text-[#a1a1aa]">
-              Exactly what happens after you join.
-            </p>
-          </Reveal>
-          <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {DOCS.map((d, i) => (
-              <Reveal key={d.title} delay={i * 0.04}>
-                <div className="h-full rounded-2xl border border-white/[0.08] bg-white/[0.02] p-5">
-                  <h3 className="text-[16px] font-bold text-[#f5f5f4]">{d.title}</h3>
-                  <p className="mt-2 text-[13.5px] leading-relaxed text-[#a1a1aa]">{d.body}</p>
-                </div>
-              </Reveal>
-            ))}
-          </div>
-          <div className="mt-12 flex flex-col items-center gap-2">
-            <CtaButton onClick={openJoin}>Join now →</CtaButton>
-            <p className="text-[13px] text-[#71717a]">Then {LOWEST_TIER.recurring}. Cancel anytime.</p>
-          </div>
-        </div>
-      </section>
-
-      {/* COACH LOOP */}
-      <section className="border-y border-white/[0.06] bg-[#0c0a0d] px-5 py-20 sm:px-8">
-        <div className="mx-auto grid max-w-[1100px] gap-10 lg:grid-cols-2 lg:items-center">
-          <Reveal>
-            <Eyebrow>A real coach, on record</Eyebrow>
-            <h2 className="mt-3 text-[clamp(1.5rem,3.2vw,2.2rem)] font-bold tracking-[-0.02em]" style={{ fontFamily: DISPLAY_FONT }}>
-              Your coaches actually see your week.
-            </h2>
-            <ul className="mt-6 space-y-4">
-              {[
-                ["Your intake gets read by your coaches", " and your plan is approved by name."],
-                ["Your check-ins get reviewed.", " Rough week or plateau, next week adjusts from what you logged."],
-                ["Weekly adjustments.", " Training and nutrition reviewed against what you logged, not a template."],
-              ].map(([bold, rest]) => (
-                <li key={bold} className="flex gap-3 text-[14.5px] leading-relaxed text-[#d4d4d8]">
-                  <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#ff5a14] text-[11px] font-black text-[#0a0604]">
-                    ✓
-                  </span>
-                  <span>
-                    <b className="text-[#f5f5f4]">{bold}</b>
-                    {rest}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </Reveal>
-          <Reveal delay={0.08}>
-            <div className="rounded-2xl border border-white/[0.1] bg-[#100e11] p-5 shadow-[0_30px_70px_-40px_rgba(0,0,0,.9)]">
-              <div className="mb-4 flex items-center justify-between">
-                <div className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#71717a]">
-                  Weekly check-in
-                </div>
-                <div className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">
-                  Reviewed by Coach JN
-                </div>
-              </div>
-              <div className="mb-3 rounded-xl bg-white/[0.06] px-4 py-3 text-[13.5px] leading-relaxed text-[#d4d4d8]">
-                <div className="mb-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[#71717a]">
-                  Member note
-                </div>
-                Rough week. Only got 2 sessions in and ate out a lot.
-              </div>
-              <div className="rounded-xl bg-[#ff5a14]/15 px-4 py-3 text-[13.5px] leading-relaxed text-[#f5f5f4]">
-                <div className="mb-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">
-                  Plan update
-                </div>
-                That&apos;s a normal week, not a failed one. Thursday&apos;s session moved and
-                Friday volume pulled down. Get Monday in and you&apos;re back on pace.
-              </div>
-            </div>
-          </Reveal>
-        </div>
-      </section>
-
-      {/* CLIENT WINS */}
-      <section id="wins" className="px-5 py-20 sm:px-8">
-        <div className="mx-auto max-w-[1100px]">
-          <Reveal>
-            <Eyebrow>Client wins</Eyebrow>
-            <h2
-              className="mt-3 max-w-[560px] text-[clamp(1.6rem,3.5vw,2.4rem)] font-bold tracking-[-0.02em]"
-              style={{ fontFamily: DISPLAY_FONT }}
-            >
-              People who stopped training alone.
-            </h2>
-            <p className="mt-3 max-w-[520px] text-[15px] text-[#a1a1aa]">
-              What members say after a few weeks with Jacob &amp; Nuno.
-            </p>
-          </Reveal>
-          <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {CLIENT_WINS.map((win, i) => (
-              <Reveal key={win.name} delay={i * 0.04}>
-                <article className="flex h-full flex-col rounded-2xl border border-white/[0.08] bg-white/[0.02] p-5">
-                  <span className="inline-flex w-fit rounded-full border border-[#ff6a2c]/35 bg-[#ff5a14]/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">
-                    {win.metric}
-                  </span>
-                  <p className="mt-4 flex-1 text-[15px] leading-relaxed text-[#d4d4d8]">
-                    “{win.quote}”
-                  </p>
-                  <p className="mt-5 text-[13px] font-semibold text-[#f5f5f4]">{win.name}</p>
-                </article>
-              </Reveal>
-            ))}
-          </div>
-        </div>
-      </section>
-
       {/* JOIN */}
       <section id="join" className="px-5 py-20 sm:px-8">
         <div className="mx-auto max-w-[640px]">
@@ -1220,9 +988,35 @@ function PresaleModal({
     clientSecret: string;
     publishableKey: string;
   } | null>(null);
+  const [code, setCode] = useState("");
+  const [codeApplied, setCodeApplied] = useState(false);
+  const [codeError, setCodeError] = useState<string | null>(null);
 
   const country =
     COUNTRIES.find((c) => c.code === countryCode) ?? COUNTRIES[0];
+
+  // Displayed prices reflect the half-off code once applied; the server
+  // re-checks the code and charges the discounted amount.
+  const displayPrice = codeApplied ? halveMoney(tierCfg.price) : tierCfg.price;
+  const displayRecurring = codeApplied
+    ? halveMoney(tierCfg.recurring)
+    : tierCfg.recurring;
+
+  function applyCode() {
+    const normalized = code.trim().toUpperCase();
+    if (!normalized) {
+      setCodeApplied(false);
+      setCodeError("Enter a code first.");
+      return;
+    }
+    if (normalized === HALF_OFF_CODE) {
+      setCodeApplied(true);
+      setCodeError(null);
+    } else {
+      setCodeApplied(false);
+      setCodeError("That code isn't valid.");
+    }
+  }
 
   async function onContactSubmit(e: FormEvent) {
     e.preventDefault();
@@ -1246,6 +1040,7 @@ function PresaleModal({
         email: trimmedEmail,
         source,
         tier,
+        discount_code: codeApplied ? code.trim() : undefined,
       });
       trackCheckoutStarted({ handle: source, source, offer: "2on1" });
       trackEmailPhoneCaptured({
@@ -1413,7 +1208,7 @@ function PresaleModal({
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-[#a1a1aa]">
                 Your card is charged{" "}
-                <strong className="text-[#e7e5e4]">{tierCfg.price} today</strong>. Coaching starts as
+                <strong className="text-[#e7e5e4]">{displayPrice} today</strong>. Coaching starts as
                 soon as payment clears.
               </p>
               <div className="mt-6">
@@ -1445,9 +1240,14 @@ function PresaleModal({
                   ← Change plan
                 </button>
                 <div className="inline-flex items-center gap-2 rounded-full border border-[#ff6a2c]/40 bg-[#ff5a14]/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">
-                  {tierCfg.name} · {tierCfg.price}
+                  {tierCfg.name} · {displayPrice}
                   {tierCfg.cadence}
                 </div>
+                {codeApplied ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#ff5a14]/15 px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">
+                    50% off applied
+                  </span>
+                ) : null}
               </div>
               <h2
                 className="mt-3 pr-8 text-[clamp(22px,5vw,26px)] font-bold leading-tight tracking-[-0.02em] text-[#f5f5f4]"
@@ -1457,8 +1257,8 @@ function PresaleModal({
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-[#a1a1aa]">
                 You&apos;ll pay{" "}
-                <strong className="text-[#e7e5e4]">{tierCfg.price} today</strong>{" "}
-                to start. Then {tierCfg.recurring}, cancel anytime.
+                <strong className="text-[#e7e5e4]">{displayPrice} today</strong>{" "}
+                to start. Then {displayRecurring}, cancel anytime.
               </p>
 
               <div className="mt-6 grid gap-2.5">
@@ -1503,6 +1303,39 @@ function PresaleModal({
                 </div>
               </div>
 
+              <div className="mt-3">
+                <label className="text-[12px] font-semibold text-[#a1a1aa]">
+                  Have a code?
+                </label>
+                <div className="mt-1.5 flex gap-2">
+                  <input
+                    value={code}
+                    onChange={(e) => {
+                      setCode(e.target.value);
+                      if (codeApplied) setCodeApplied(false);
+                      if (codeError) setCodeError(null);
+                    }}
+                    placeholder="Enter code"
+                    autoCapitalize="characters"
+                    className={`${MODAL_FIELD} flex-1 uppercase`}
+                  />
+                  <button
+                    type="button"
+                    onClick={applyCode}
+                    className="h-12 shrink-0 rounded-xl border border-white/15 bg-white/[0.04] px-4 text-[14px] font-semibold text-[#f5f5f4] transition hover:border-[#ff6a2c]/55 hover:bg-white/[0.08]"
+                  >
+                    Apply
+                  </button>
+                </div>
+                {codeApplied ? (
+                  <p className="mt-2 text-[13px] font-semibold text-[#ff8a4c]">
+                    Half off applied — {displayPrice} today, then {displayRecurring}.
+                  </p>
+                ) : codeError ? (
+                  <p className="mt-2 text-[13px] text-red-400">{codeError}</p>
+                ) : null}
+              </div>
+
               {error ? (
                 <p className="mt-3 text-[13px] text-red-400">{error}</p>
               ) : null}
@@ -1523,7 +1356,7 @@ function PresaleModal({
               </button>
 
               <p className="mt-4 text-center text-xs leading-relaxed text-[#71717a]">
-                {tierCfg.price} charged today · then {tierCfg.recurring} · Cancel anytime
+                {displayPrice} charged today · then {displayRecurring} · Cancel anytime
               </p>
             </form>
           )}

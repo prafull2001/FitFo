@@ -320,6 +320,7 @@ class TwoOnOnePresaleCheckoutRequest(BaseModel):
     email: str = Field(..., min_length=3, max_length=320)
     source: Optional[str] = Field(default=None, max_length=80)
     tier: Optional[str] = Field(default=None, max_length=40)
+    discount_code: Optional[str] = Field(default=None, max_length=40)
     audience_quiz: Optional[Dict[str, str]] = None
 
 
@@ -380,6 +381,7 @@ def start_2on1_presale_checkout(body: TwoOnOnePresaleCheckoutRequest) -> JSONRes
             name=body.name,
             source=body.source,
             tier=body.tier,
+            discount_code=body.discount_code,
             audience_quiz=body.audience_quiz,
         )
     except ValueError as exc:

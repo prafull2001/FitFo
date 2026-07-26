@@ -708,6 +708,7 @@ export async function start2on1PresaleCheckout(input: {
   email: string;
   source?: string;
   tier?: "starter" | "coaching" | "bundle";
+  discount_code?: string;
   audience_quiz?: PresaleAudienceQuizAnswers;
 }): Promise<{
   session_id: string;
