@@ -223,7 +223,8 @@ class SupersedePlanJobsTests(unittest.TestCase):
                     },
                 ],
                 "coaching_clients": [
-                    {"id": "client-1", "name": "John", "preferred_name": None, "email": "j@x.com"}
+                    {"id": "client-1", "coach_id": "coach-1", "status": "active",
+                     "name": "John", "preferred_name": None, "email": "j@x.com"}
                 ],
             }
         )
@@ -237,6 +238,9 @@ class SupersedePlanJobsTests(unittest.TestCase):
 
         with mock.patch("app.services.coaching_plan_delivery.get_coaching_supabase", return_value=db), mock.patch(
             "app.services.coaching_programs.get_program", side_effect=get_program
+        ), mock.patch(
+            "app.services.coaching_cohort._jacob_nuno_coach_ids",
+            return_value=frozenset(),
         ):
             reviews = cpd.list_plan_reviews("coach-1")
 
@@ -290,8 +294,10 @@ class SupersedePlanJobsTests(unittest.TestCase):
                     },
                 ],
                 "coaching_clients": [
-                    {"id": "client-1", "name": "Lucas", "preferred_name": None, "email": "l@x.com"},
-                    {"id": "client-2", "name": "Alex", "preferred_name": None, "email": "a@x.com"},
+                    {"id": "client-1", "coach_id": "coach-1", "status": "active",
+                     "name": "Lucas", "preferred_name": None, "email": "l@x.com"},
+                    {"id": "client-2", "coach_id": "coach-1", "status": "active",
+                     "name": "Alex", "preferred_name": None, "email": "a@x.com"},
                 ],
             }
         )

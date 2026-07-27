@@ -1837,6 +1837,54 @@ def merge_review_week_edits(original: list, edited: list) -> list:
     return base
 
 
+_ROSTER_ACTIVE_STATUSES = ("waitlist", "active", "paused")
+
+
+def _coach_community_client_ids(coach_id: str, client_ids: Iterable[str]) -> set[str]:
+    """Subset of ``client_ids`` that belong to this coach's current community.
+
+    A plan job stays keyed to the coach that generated it, but the client may
+    later be removed, cancelled, or reassigned to another coach. Those stale
+    jobs must not resurface in the review queue, so we intersect the job's
+    clients with the coach's live roster (active / waitlist / paused members).
+    Jacob & Nuno share one launch community, so either coach's roster counts.
+    """
+    ids = sorted({str(cid).strip() for cid in client_ids if str(cid).strip()})
+    if not ids:
+        return set()
+
+    coach_ids = [str(coach_id)]
+    try:
+        from app.services import coaching_cohort
+
+        jn_ids = coaching_cohort._jacob_nuno_coach_ids()
+        if str(coach_id) in jn_ids:
+            coach_ids = sorted(jn_ids)
+    except Exception:  # noqa: BLE001
+        coach_ids = [str(coach_id)]
+
+    valid: set[str] = set()
+    try:
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_clients")
+            .select("id, coach_id, status")
+            .in_("id", ids)
+            .in_("coach_id", coach_ids)
+            .in_("status", list(_ROSTER_ACTIVE_STATUSES))
+            .execute()
+            .data
+            or []
+        )
+    except Exception:  # noqa: BLE001
+        return set()
+    for row in rows:
+        cid = str(row.get("id") or "").strip()
+        if cid:
+            valid.add(cid)
+    return valid
+
+
 def list_plan_reviews(coach_id: str) -> List[Dict[str, Any]]:
     from app.services import coaching_programs
 
@@ -1846,10 +1894,17 @@ def list_plan_reviews(coach_id: str) -> List[Dict[str, Any]]:
         .eq("coach_id", coach_id).eq("status", "pending_review")
         .order("created_at", desc=True).execute().data or []
     )
+    # Only surface plans for clients still in this coach's community. Removed,
+    # cancelled, or reassigned clients leave stale pending_review jobs behind.
+    community_ids = _coach_community_client_ids(
+        coach_id, (job.get("client_id") for job in jobs)
+    )
     out: List[Dict[str, Any]] = []
     seen_clients: set[str] = set()
     for job in jobs:
         client_id = str(job["client_id"])
+        if client_id not in community_ids:
+            continue
         if client_id in seen_clients:
             continue
         program = coaching_programs.get_program(str(job["program_id"])) if job.get("program_id") else None
