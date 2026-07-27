@@ -3,6 +3,7 @@ import {
   Bell,
   Briefcase,
   Code2,
+  Filter,
   KeyRound,
   Mail,
   Network,
@@ -62,6 +63,14 @@ export const ADMIN_NAV: AdminNavItem[] = [
     href: "/admin/coaching",
     icon: Dumbbell,
     description: "Coaches, subscribers, link health, creators, payouts, referrals, and dashboard passwords.",
+    category: "Coaching",
+  },
+  {
+    label: "JN Funnel",
+    href: "/admin/2on1-funnel",
+    icon: Filter,
+    description:
+      "Live conversion funnel for the Jacob & Nuno 2:1 landing page: views → Join now → contact → checkout → free trial.",
     category: "Coaching",
   },
   {

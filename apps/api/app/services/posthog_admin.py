@@ -160,6 +160,114 @@ def _fetch_autocapture_events(days: int) -> tuple[list[dict[str, Any]], bool]:
     return events[:_MAX_EVENTS], truncated
 
 
+# ---------------------------------------------------------------------------
+# 2:1 coaching landing-page conversion funnel (jacob-and-nuno).
+#
+# Each PostHog event below is fired from TwoOnOnePresale.tsx with a `source`
+# property equal to the page slug, so we can measure the live funnel end to end:
+#   view → Join now click → contact captured → checkout opened → paid.
+# ---------------------------------------------------------------------------
+_FUNNEL_STEPS: list[tuple[str, str]] = [
+    ("landing_page_opened", "Page views"),
+    ("checkout_cta_clicked", "“Join now” clicks"),
+    ("email_phone_captured", "Contact captured"),
+    ("checkout_started", "Checkout started"),
+    ("purchase_completed", "Started free trial"),
+]
+
+
+def _run_hogql(query: str) -> list[list[Any]]:
+    """Execute a HogQL query and return raw result rows. Never paginates."""
+    personal_api_key, project_id, api_host = _config()
+    endpoint = f"{api_host}/api/projects/{project_id}/query/"
+    headers = {"Authorization": f"Bearer {personal_api_key}"}
+    body = {"query": {"kind": "HogQLQuery", "query": query}}
+    with httpx.Client(timeout=30.0) as client:
+        response = client.post(endpoint, headers=headers, json=body)
+        response.raise_for_status()
+        payload = response.json()
+    results = payload.get("results") if isinstance(payload, dict) else None
+    if not isinstance(results, list):
+        return []
+    return [row for row in results if isinstance(row, list)]
+
+
+def get_2on1_funnel_summary(
+    *, days: int, source: str = "jacob-and-nuno"
+) -> dict[str, Any]:
+    """Conversion funnel for the Jacob & Nuno 2:1 landing page over ``days``.
+
+    Counts total events and unique people per funnel step, filtered to the
+    page's ``source`` attribution. Conversion rates are computed step to step
+    and versus the top of the funnel so the admin tab can render drop-off.
+    """
+    days_int = max(1, min(int(days), 365))
+    # source is an app-controlled slug; keep it to a safe charset regardless.
+    safe_source = "".join(
+        ch for ch in str(source) if ch.isalnum() or ch in "-_"
+    )[:64] or "jacob-and-nuno"
+    event_names = ", ".join(f"'{name}'" for name, _ in _FUNNEL_STEPS)
+    query = (
+        "SELECT event, count() AS events, count(DISTINCT person_id) AS people "
+        "FROM events "
+        f"WHERE event IN ({event_names}) "
+        f"AND properties.source = '{safe_source}' "
+        f"AND timestamp >= now() - INTERVAL {days_int} DAY "
+        "GROUP BY event"
+    )
+    rows = _run_hogql(query)
+    counts: dict[str, dict[str, int]] = {}
+    for row in rows:
+        if len(row) < 3:
+            continue
+        event = str(row[0])
+        try:
+            counts[event] = {"events": int(row[1]), "people": int(row[2])}
+        except (TypeError, ValueError):
+            counts[event] = {"events": 0, "people": 0}
+
+    top_people = counts.get(_FUNNEL_STEPS[0][0], {}).get("people", 0)
+    steps: list[dict[str, Any]] = []
+    prev_people: int | None = None
+    for event, label in _FUNNEL_STEPS:
+        people = counts.get(event, {}).get("people", 0)
+        events = counts.get(event, {}).get("events", 0)
+        from_top = round(people / top_people * 100, 1) if top_people else 0.0
+        from_prev = (
+            round(people / prev_people * 100, 1)
+            if prev_people
+            else (100.0 if people else 0.0)
+        )
+        steps.append(
+            {
+                "event": event,
+                "label": label,
+                "events": events,
+                "people": people,
+                "conversion_from_top": from_top,
+                "conversion_from_prev": from_prev,
+            }
+        )
+        prev_people = people
+
+    paid_people = counts.get("purchase_completed", {}).get("people", 0)
+    return {
+        "configured": True,
+        "days": days_int,
+        "source": safe_source,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "steps": steps,
+        "totals": {
+            "views": top_people,
+            "trials_started": paid_people,
+            "view_to_trial_pct": (
+                round(paid_people / top_people * 100, 1) if top_people else 0.0
+            ),
+        },
+        "missing_config": [],
+    }
+
+
 def get_button_tap_summary(*, days: int, limit: int) -> dict[str, Any]:
     events, truncated = _fetch_autocapture_events(days)
     groups: dict[tuple[str, str], dict[str, Any]] = defaultdict(

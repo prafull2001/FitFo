@@ -2233,25 +2233,32 @@ def capture_2on1_presale_lead(
 # creates the subscription at this price.
 TWOON1_TIERS: Dict[str, Dict[str, Any]] = {
     "starter": {
-        "amount_cents": 3000,
+        "amount_cents": 2999,
         "billing_interval": "month",
         "billing_interval_count": 1,
         "name": "The Community — Jacob & Nuno",
     },
     "coaching": {
-        "amount_cents": 12500,
+        "amount_cents": 12499,
         "billing_interval": "month",
         "billing_interval_count": 1,
         "name": "2:1 Coaching — Jacob & Nuno",
     },
     "bundle": {
-        "amount_cents": 25000,
+        "amount_cents": 24999,
         "billing_interval": "month",
         "billing_interval_count": 3,
         "name": "2:1 Coaching Bundle — Jacob & Nuno",
     },
 }
 DEFAULT_TWOON1_TIER = "coaching"
+
+# Every 2:1 checkout starts with a 1-week free trial: the card is collected up
+# front (payment_method_collection="always"), $0 is charged on day 0, access is
+# granted immediately (Stripe marks the session no_payment_required → settled →
+# fulfill_2on1_launch_paid mints the code), and the full tier price bills
+# automatically when the trial ends unless the buyer cancels.
+TWOON1_FREE_TRIAL_DAYS = 7
 
 # Codes that halve the 2:1 subscription — today's charge AND every renewal,
 # because the discounted amount is what the Checkout Session uses to create the
@@ -2294,13 +2301,17 @@ def start_2on1_presale_checkout(
     discount_code: Optional[str] = None,
     audience_quiz: Optional[Mapping[str, str]] = None,
 ) -> Dict[str, str]:
-    """Stripe checkout for a 2:1 coaching tier, charged immediately on confirm.
+    """Stripe checkout for a 2:1 coaching tier with a 1-week free trial.
 
-    The chosen ``tier`` (starter $30/mo, coaching $100/mo, bundle $250/3mo) sets
-    the amount and cadence on the Checkout Session, which creates the matching
-    subscription. Contact + quiz ride in Checkout metadata only. We do **not**
-    insert a lead until payment succeeds (webhook ``fulfill_2on1_launch_paid``),
-    so abandoned checkouts never appear on Growth as "No card".
+    The chosen ``tier`` (starter $29.99/mo, coaching $124.99/mo, bundle
+    $249.99/3mo) sets the amount and cadence on the Checkout Session, which
+    creates the matching subscription with a ``TWOON1_FREE_TRIAL_DAYS`` trial:
+    $0 is charged today, the card is saved, and the full tier price bills when
+    the trial ends. Access is granted as soon as the session completes (Stripe
+    reports ``no_payment_required`` during the trial). Contact + quiz ride in
+    Checkout metadata only. We do **not** insert a lead until the trialing
+    subscription is created (webhook ``fulfill_2on1_launch_paid``), so abandoned
+    checkouts never appear on Growth as "No card".
     """
     from app.services import payment_provider, stripe_billing
 
@@ -2357,6 +2368,10 @@ def start_2on1_presale_checkout(
     if payment_provider.is_commas():
         from app.services import commas_billing
 
+        # NOTE: the 1-week free trial (TWOON1_FREE_TRIAL_DAYS) is implemented on
+        # the Stripe path only — Commas' hosted checkout has no trial field in
+        # this integration, so Commas buyers would be charged immediately. Stripe
+        # is the active provider; revisit this branch before switching to Commas.
         if not commas_billing.is_configured():
             raise ValueError("billing_unavailable")
         ref = f"cmref_{secrets.token_hex(12)}"
@@ -2426,6 +2441,8 @@ def start_2on1_presale_checkout(
         return_url=return_url,
         metadata=metadata,
         embedded=True,
+        # 1-week free trial: $0 today, card saved, full price bills after 7 days.
+        trial_period_days=TWOON1_FREE_TRIAL_DAYS,
     )
     return {
         "provider": "stripe",

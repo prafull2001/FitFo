@@ -39,3 +39,29 @@ def button_taps(
             status_code=503,
             detail="PostHog data is temporarily unavailable. Please retry.",
         ) from exc
+
+
+@router.get("/2on1-funnel", dependencies=[Depends(require_admin_users_access)])
+def two_on_one_funnel(
+    days: int = Query(default=30, ge=1, le=365),
+    source: str = Query(default="jacob-and-nuno", max_length=64),
+) -> dict[str, Any]:
+    """Live conversion funnel for the Jacob & Nuno 2:1 landing page."""
+    try:
+        return posthog_admin.get_2on1_funnel_summary(days=days, source=source)
+    except posthog_admin.PostHogAdminNotConfiguredError as exc:
+        return {
+            "configured": False,
+            "days": days,
+            "source": source,
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "steps": [],
+            "totals": {"views": 0, "trials_started": 0, "view_to_trial_pct": 0.0},
+            "missing_config": exc.missing,
+        }
+    except Exception as exc:
+        logger.exception("PostHog 2on1 funnel failed: %s", exc)
+        raise HTTPException(
+            status_code=503,
+            detail="PostHog data is temporarily unavailable. Please retry.",
+        ) from exc

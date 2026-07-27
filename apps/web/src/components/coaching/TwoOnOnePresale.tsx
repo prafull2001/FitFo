@@ -21,6 +21,7 @@ import {
   CoachingApiError,
 } from "@/lib/coachingApi";
 import {
+  track,
   trackCheckoutStarted,
   trackCardHoldPaymentCompleted,
   trackEmailPhoneCaptured,
@@ -30,6 +31,11 @@ import { InstagramIcon } from "@/app/[handle]/coachBrand";
 import { OPEN_APP_WEB_PATH, SITE_LOGO_SRC, buildRedeemAppUrl } from "@/lib/siteUrls";
 
 const DISPLAY_FONT = "var(--font-clash), var(--font-sans), sans-serif";
+
+// Every plan starts with a 1-week free trial — keep in sync with the backend
+// TWOON1_FREE_TRIAL_DAYS. Card is saved at checkout, $0 today, full price bills
+// when the week ends unless the member cancels.
+const FREE_TRIAL_DAYS = 7;
 
 const MODAL_FIELD =
   "h-12 w-full rounded-xl border border-white/10 bg-white/[0.04] px-4 text-left text-[15px] text-[#f5f5f4] outline-none transition placeholder:text-[#71717a] focus:border-primary/60 focus:bg-white/[0.06]";
@@ -73,7 +79,7 @@ const TIERS: Tier[] = [
     id: "starter",
     name: "The Community",
     tagline: "Self-guided in the app. A coach-built program you run yourself, plus the members room.",
-    price: "$30",
+    price: "$29.99",
     cadence: "/mo",
     perDay: "About $0.99 a day.",
     description:
@@ -87,14 +93,14 @@ const TIERS: Tier[] = [
       "The members room with Jacob and Nuno",
     ],
     addOn: "Written meal plans: +$15/mo",
-    recurring: "$30/mo",
-    cta: "Start · $30/mo",
+    recurring: "$29.99/mo",
+    cta: "Start free · then $29.99/mo",
   },
   {
     id: "coaching",
     name: "VIP Community",
     tagline: "Coaching built around you. Jacob and Nuno write your training and your nutrition themselves, revise both as your results move, and coach you live every week.",
-    price: "$125",
+    price: "$124.99",
     cadence: "/mo",
     perDay: "About $4 a day.",
     description:
@@ -107,15 +113,15 @@ const TIERS: Tier[] = [
       "Time set aside for you every week",
       "Group coaching calls",
     ],
-    recurring: "$125/mo",
-    cta: "Join now · $125/mo",
+    recurring: "$124.99/mo",
+    cta: "Start free · then $124.99/mo",
     featured: true,
   },
   {
     id: "bundle",
     name: "VIP Community, 3 months",
-    tagline: "The full arc, coached end to end. Three months for $250 (reg $375), about $3 a day. Your training and nutrition authored by both coaches, then rebuilt around what your results actually do.",
-    price: "$250",
+    tagline: "The full arc, coached end to end. Three months for $249.99 (reg $375), about $3 a day. Your training and nutrition authored by both coaches, then rebuilt around what your results actually do.",
+    price: "$249.99",
     cadence: "/3 mo",
     perDay: "About $3 a day.",
     description:
@@ -126,11 +132,13 @@ const TIERS: Tier[] = [
       "Weekly time plus coaching calls",
       "One payment covers 3 months",
     ],
-    recurring: "$250 every 3 months",
-    cta: "Join now · $250 / 3 mo",
+    recurring: "$249.99 every 3 months",
+    cta: "Start free · then $249.99/3 mo",
   },
 ];
 
+// Default the join flow to the VIP tier — the transformation offer we want
+// most people to land on.
 const DEFAULT_TIER: TierId = "coaching";
 
 function tierById(id: TierId): Tier {
@@ -169,7 +177,7 @@ const FAQS = [
   },
   {
     q: "What am I charged?",
-    a: "$30/mo for The Community, $125/mo for 2:1 Coaching, or $250 every 3 months for the Bundle. First payment today, then on that cadence. Cancel anytime.",
+    a: "Nothing for your first 7 days. After the free week: $29.99/mo for The Community, $124.99/mo for VIP Community, or $249.99 every 3 months. We save your card at checkout and bill only when the trial ends. Cancel anytime before then and you pay $0.",
   },
   {
     q: "Do I need a gym or experience?",
@@ -180,8 +188,8 @@ const FAQS = [
     a: "Apps give everyone the same plan. Here, coaches review your week and your plan bends around your real life.",
   },
   {
-    q: "What happens after I pay?",
-    a: "You get an access code by email. Download FitFo, enter the code, and coaching starts.",
+    q: "What happens when I start my free week?",
+    a: "You get an access code by email right away — your free week starts immediately. Download FitFo, enter the code, and Jacob and Nuno start building. You're not charged until day 7.",
   },
 ] as const;
 
@@ -561,15 +569,33 @@ export function TwoOnOnePresale({
   }, []);
 
   const [modalStep, setModalStep] = useState<"plan" | "contact">("plan");
-  const openModal = useCallback((tier: TierId = DEFAULT_TIER) => {
-    setSelectedTier(tier);
-    setModalStep("contact");
-    setModalOpen(true);
-  }, []);
+  const openModal = useCallback(
+    (tier: TierId = DEFAULT_TIER) => {
+      track("checkout_cta_clicked", {
+        handle: source,
+        source,
+        offer: "2on1",
+        page: "2on1_presale",
+        tier,
+        cta: "plan_card",
+      });
+      setSelectedTier(tier);
+      setModalStep("contact");
+      setModalOpen(true);
+    },
+    [source],
+  );
   const openJoin = useCallback(() => {
+    track("checkout_cta_clicked", {
+      handle: source,
+      source,
+      offer: "2on1",
+      page: "2on1_presale",
+      cta: "join_now",
+    });
     setModalStep("plan");
     setModalOpen(true);
-  }, []);
+  }, [source]);
   const closeModal = useCallback(() => setModalOpen(false), []);
 
   useEffect(() => {
@@ -617,23 +643,25 @@ export function TwoOnOnePresale({
         <div className="relative mx-auto grid max-w-[1100px] gap-10 px-5 pb-16 pt-10 sm:px-8 lg:grid-cols-[1.05fr_0.95fr] lg:items-center lg:gap-14 lg:pt-16">
           <div className="text-center sm:text-left">
             <div className="flex flex-col items-center gap-2.5 sm:items-start">
-              <Eyebrow>Jacob &amp; Nuno</Eyebrow>
+              <Eyebrow>Jacob &amp; Nuno · 2:1 Coaching</Eyebrow>
             </div>
             <h1
               className="mt-4 text-[clamp(2rem,4.6vw,3.4rem)] font-bold leading-[1.08] tracking-[-0.03em]"
               style={{ fontFamily: DISPLAY_FONT }}
             >
-              Two coaches on your plan every week,{" "}
-              <em className="not-italic text-[#ff6a2c]">for {LOWEST_TIER.price}</em> to start.
+              Two coaches rebuild your body around your results.{" "}
+              <em className="not-italic text-[#ff6a2c]">Your first week is free.</em>
             </h1>
             <p className="mx-auto mt-4 max-w-[520px] text-[15.5px] leading-relaxed text-[#a1a1aa] sm:mx-0">
-              Jacob and Nuno build your training and nutrition, then rewrite both
-              around your results. Start in The Community or go full 2:1.
+              Jacob and Nuno write your training and your nutrition, then rewrite
+              both as your results move — until the person in the mirror actually
+              changes. Start free, cancel anytime.
             </p>
             <div className="mt-7 flex flex-col items-center gap-2.5 sm:items-start">
-              <CtaButton onClick={openJoin}>Join now →</CtaButton>
+              <CtaButton onClick={openJoin}>Start my free week →</CtaButton>
               <p className="text-[14px] text-[#a1a1aa]">
-                Then <b className="text-[#f5f5f4]">{LOWEST_TIER.recurring}</b>. Cancel anytime.
+                <b className="text-[#f5f5f4]">{FREE_TRIAL_DAYS} days free</b>, then{" "}
+                {LOWEST_TIER.recurring}. Cancel anytime.
               </p>
               <p className="text-[14px] font-semibold text-[#ff8a4c]">{LOWEST_TIER.perDay}</p>
             </div>
@@ -687,13 +715,14 @@ export function TwoOnOnePresale({
                 </p>
               ))}
               <p className="mt-1 pr-24 text-[13px] text-[#d4d4d8]">
-                Plans from {LOWEST_TIER.price}{LOWEST_TIER.cadence}
+                {FREE_TRIAL_DAYS} days free, then from {LOWEST_TIER.price}
+                {LOWEST_TIER.cadence}
               </p>
               <span
                 className="absolute bottom-5 right-4 inline-flex items-center rounded-full bg-[#ff5a14] px-3.5 py-1.5 text-[12px] font-bold text-[#1a0a02]"
                 style={{ boxShadow: "0 10px 26px -10px rgba(255,90,20,.85)" }}
               >
-                Join now →
+                Start free →
               </span>
             </div>
           </div>
@@ -704,12 +733,16 @@ export function TwoOnOnePresale({
       <section id="pricing" className="border-y border-white/[0.06] bg-[#0c0a0d] px-5 py-20 sm:px-8">
         <div className="mx-auto max-w-[900px]">
           <Reveal className="mx-auto max-w-[620px] text-center">
-            <Eyebrow center>Two ways in</Eyebrow>
+            <Eyebrow center>Start free, either way</Eyebrow>
             <h2 className="mt-3 text-[clamp(1.7rem,4vw,2.6rem)] font-bold leading-[1.1] tracking-[-0.02em]" style={{ fontFamily: DISPLAY_FONT }}>
-              Two ways to be coached by
+              Two ways to transform with
               <br />
               Jacob &amp; Nuno.
             </h2>
+            <p className="mx-auto mt-3 max-w-[440px] text-[14px] leading-relaxed text-[#a1a1aa]">
+              Both start with a free 7-day week. Most people who are serious
+              about changing go straight to VIP.
+            </p>
           </Reveal>
           <div className="mt-12 grid gap-4 lg:grid-cols-2 lg:items-stretch">
             {/* VIP COMMUNITY — full 2:1 coaching, monthly or 3-month block */}
@@ -719,7 +752,7 @@ export function TwoOnOnePresale({
                 style={{ boxShadow: "0 40px 80px -48px rgba(255,90,20,.55)" }}
               >
                 <span className="absolute -top-3 left-6 inline-flex rounded-full bg-[#ff5a14] px-3 py-1 text-[10.5px] font-bold uppercase tracking-[0.14em] text-white">
-                  Coached to your goal
+                  Fastest transformation
                 </span>
                 <div className="text-[13px] font-bold uppercase tracking-[0.12em] text-[#ff8a4c]">
                   VIP Community
@@ -759,20 +792,21 @@ export function TwoOnOnePresale({
                     className="text-[clamp(2rem,5vw,2.7rem)] font-bold tracking-[-0.03em]"
                     style={{ fontFamily: DISPLAY_FONT }}
                   >
-                    {vipCycle === "quarterly" ? "$250" : "$125"}
+                    {vipCycle === "quarterly" ? "$249.99" : "$124.99"}
                   </span>
                   <span className="text-[14px] font-semibold text-[#a1a1aa]">
                     {vipCycle === "quarterly" ? "every 3 months" : "/mo"}
                   </span>
                 </div>
                 <p className="mt-2 text-[13.5px] font-bold text-[#ff8a4c]">
-                  {vipCycle === "quarterly" ? "About $3 a day." : "About $4 a day."}
+                  {FREE_TRIAL_DAYS} days free, then{" "}
+                  {vipCycle === "quarterly" ? "about $3 a day." : "about $4 a day."}
                 </p>
 
                 <p className="mt-4 text-[13.5px] leading-relaxed text-[#a1a1aa]">
                   {vipCycle === "quarterly"
-                    ? "The full arc, coached end to end. Three months for $250 (reg $375), about $3 a day. Your training and your nutrition authored by both coaches, then rebuilt around what your results actually do."
-                    : "The full arc, coached end to end. $125 a month, about $4 a day. Your training and your nutrition authored by both coaches, then rebuilt around what your results actually do."}
+                    ? "The full arc, coached end to end. After your free week, three months for $249.99 (reg $375), about $3 a day. Your training and your nutrition authored by both coaches, then rebuilt around what your results actually do."
+                    : "The full arc, coached end to end. After your free week, $124.99 a month, about $4 a day. Your training and your nutrition authored by both coaches, then rebuilt around what your results actually do."}
                 </p>
                 <ul className="mt-5 space-y-2.5">
                   {[
@@ -793,7 +827,9 @@ export function TwoOnOnePresale({
                   onClick={() => openModal(vipCycle === "quarterly" ? "bundle" : "coaching")}
                   className="mt-6 w-full"
                 >
-                  {vipCycle === "quarterly" ? "Join now · $250 / 3 mo" : "Join now · $125/mo"}
+                  {vipCycle === "quarterly"
+                    ? "Start free · then $249.99 / 3 mo"
+                    : "Start free · then $124.99/mo"}
                 </CtaButton>
               </div>
             </Reveal>
@@ -809,13 +845,15 @@ export function TwoOnOnePresale({
                     className="text-[clamp(2rem,5vw,2.7rem)] font-bold tracking-[-0.03em]"
                     style={{ fontFamily: DISPLAY_FONT }}
                   >
-                    $30
+                    $29.99
                   </span>
                   <span className="text-[15px] font-semibold text-[#a1a1aa]">/mo</span>
                 </div>
-                <p className="mt-2 text-[13.5px] font-bold text-[#ff8a4c]">About $0.99 a day.</p>
+                <p className="mt-2 text-[13.5px] font-bold text-[#ff8a4c]">
+                  {FREE_TRIAL_DAYS} days free, then about $0.99 a day.
+                </p>
                 <p className="mt-4 text-[13.5px] leading-relaxed text-[#a1a1aa]">
-                  Start today for under a dollar a day. A plan that moves with your week, your targets set for you, and both coaches posting in the members room.
+                  Start free, then under a dollar a day. A plan that moves with your week, your targets set for you, and both coaches posting in the members room.
                 </p>
                 <ul className="mt-5 space-y-2.5">
                   {[
@@ -833,7 +871,7 @@ export function TwoOnOnePresale({
                 </ul>
                 <div className="flex-1" aria-hidden />
                 <CtaButton onClick={() => openModal("starter")} className="mt-6 w-full">
-                  Start · $30/mo
+                  Start free · then $29.99/mo
                 </CtaButton>
               </div>
             </Reveal>
@@ -848,15 +886,15 @@ export function TwoOnOnePresale({
       <section id="join" className="px-5 py-20 sm:px-8">
         <div className="mx-auto max-w-[640px]">
           <div className="rounded-[28px] border border-white/12 bg-[#100e11] p-7 text-center sm:p-10">
-            <Eyebrow center>Start today</Eyebrow>
+            <Eyebrow center>Start free today</Eyebrow>
             <h2 className="mt-3 text-[clamp(1.5rem,3.5vw,2.1rem)] font-bold tracking-[-0.02em]" style={{ fontFamily: DISPLAY_FONT }}>
-              Pick your plan and start today.
+              Start your free week today.
             </h2>
             <p className="mx-auto mt-3 max-w-[420px] text-[15px] leading-relaxed text-[#a1a1aa]">
-              Pick a plan, drop your details, and get your access code. Coaching starts as soon as payment clears.
+              Pick a plan, drop your details, and get your access code in seconds. Your first {FREE_TRIAL_DAYS} days are free — you&apos;re not charged until the week ends.
             </p>
             <CtaButton onClick={openJoin} className="mt-7 w-full max-w-[360px]">
-              Join now →
+              Start my free week →
             </CtaButton>
             <p className="mt-4 text-[12px] leading-relaxed text-[#71717a]">
               By continuing you agree to receive emails and texts from{" "}
@@ -911,10 +949,10 @@ export function TwoOnOnePresale({
       >
         <div className="mx-auto flex max-w-[640px] items-center justify-between gap-3">
           <span className="hidden text-[13px] text-[#a1a1aa] sm:block">
-            <b className="text-[#f5f5f4]">Plans from $30/mo.</b> Cancel anytime.
+            <b className="text-[#f5f5f4]">{FREE_TRIAL_DAYS} days free</b>, then plans from $29.99/mo. Cancel anytime.
           </span>
           <CtaButton onClick={openJoin} size="sm" className="w-full sm:w-auto">
-            Join now
+            Start free
           </CtaButton>
         </div>
       </div>
@@ -971,8 +1009,8 @@ function PresaleModal({
 }) {
   const [tier, setTier] = useState<TierId>(initialTier);
   const tierCfg = tierById(tier);
-  // VIP Community is one plan with two billing cadences (monthly $125 or the
-  // 3-month block $250). A toggle inside the VIP card flips between them.
+  // VIP Community is one plan with two billing cadences (monthly $124.99 or the
+  // 3-month block $249.99). A toggle inside the VIP card flips between them.
   const [vipCycle, setVipCycle] = useState<"monthly" | "quarterly">(
     initialTier === "coaching" ? "monthly" : "quarterly",
   );
@@ -1109,7 +1147,7 @@ function PresaleModal({
                 Choose your plan
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-[#a1a1aa]">
-                Pick how you want to work with Jacob and Nuno. Cancel anytime.
+                Pick how you want to work with Jacob and Nuno. Your first {FREE_TRIAL_DAYS} days are free — cancel anytime.
               </p>
               <div className="mt-5 grid gap-3">
                 {/* VIP Community — full coaching, monthly or the 3-month block */}
@@ -1146,18 +1184,19 @@ function PresaleModal({
                       <span className="text-[15px] font-semibold text-[#71717a] line-through">$375</span>
                     ) : null}
                     <span className="text-[22px] font-bold text-[#f5f5f4]">
-                      {vipCycle === "quarterly" ? "$250" : "$125"}
+                      {vipCycle === "quarterly" ? "$249.99" : "$124.99"}
                     </span>
                     <span className="text-[13px] font-semibold text-[#a1a1aa]">
                       {vipCycle === "quarterly" ? "every 3 months" : "/mo"}
                     </span>
                   </div>
                   <p className="mt-1 text-[12px] font-bold text-[#ff8a4c]">
-                    {vipCycle === "quarterly" ? "About $3 a day." : "About $4 a day."}
+                    {FREE_TRIAL_DAYS} days free, then{" "}
+                    {vipCycle === "quarterly" ? "about $3 a day." : "about $4 a day."}
                   </p>
                   <p className="mt-2 text-[12.5px] leading-snug text-[#a1a1aa]">
                     {vipCycle === "quarterly"
-                      ? "The full arc, coached end to end. Three months for $250 (reg $375), about $3 a day. Your training and your nutrition authored by both coaches, then rebuilt around what your results actually do."
+                      ? "The full arc, coached end to end. After your free week, three months for $249.99 (reg $375), about $3 a day. Your training and your nutrition authored by both coaches, then rebuilt around what your results actually do."
                       : "Coaching built around you. Jacob and Nuno write your training and your nutrition themselves, revise both as your results move, and coach you live every week."}
                   </p>
                   <button
@@ -1168,7 +1207,7 @@ function PresaleModal({
                     }}
                     className="mt-3 flex h-11 w-full items-center justify-center rounded-xl bg-primary text-[14px] font-semibold text-white transition hover:brightness-110"
                   >
-                    {vipCycle === "quarterly" ? "Select · $250 / 3 mo" : "Select · $125/mo"}
+                    {vipCycle === "quarterly" ? "Start free · $249.99 / 3 mo" : "Start free · $124.99/mo"}
                   </button>
                 </div>
 
@@ -1177,12 +1216,14 @@ function PresaleModal({
                   <div className="flex items-baseline justify-between gap-2">
                     <span className="text-[15px] font-bold text-[#f5f5f4]">The Community</span>
                     <span className="text-[18px] font-bold text-[#f5f5f4]">
-                      $30<span className="text-[13px] font-semibold text-[#a1a1aa]">/mo</span>
+                      $29.99<span className="text-[13px] font-semibold text-[#a1a1aa]">/mo</span>
                     </span>
                   </div>
-                  <p className="mt-1 text-[12px] font-bold text-[#ff8a4c]">About $0.99 a day.</p>
+                  <p className="mt-1 text-[12px] font-bold text-[#ff8a4c]">
+                    {FREE_TRIAL_DAYS} days free, then about $0.99 a day.
+                  </p>
                   <p className="mt-2 text-[12.5px] leading-snug text-[#a1a1aa]">
-                    Start today for under a dollar a day. A plan that moves with your week, your
+                    Start free, then under a dollar a day. A plan that moves with your week, your
                     targets set for you, and both coaches posting in the members room.
                   </p>
                   <button
@@ -1193,7 +1234,7 @@ function PresaleModal({
                     }}
                     className="mt-3 flex h-11 w-full items-center justify-center rounded-xl border border-white/15 bg-white/[0.04] text-[14px] font-semibold text-[#f5f5f4] transition hover:border-[#ff6a2c]/55 hover:bg-white/[0.08]"
                   >
-                    Select · $30/mo
+                    Start free · $29.99/mo
                   </button>
                 </div>
               </div>
@@ -1207,9 +1248,9 @@ function PresaleModal({
                 Complete your signup
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-[#a1a1aa]">
-                Your card is charged{" "}
-                <strong className="text-[#e7e5e4]">{displayPrice} today</strong>. Coaching starts as
-                soon as payment clears.
+                <strong className="text-[#e7e5e4]">$0 today.</strong> We save your card to start your{" "}
+                {FREE_TRIAL_DAYS}-day free trial — then {displayRecurring} unless you cancel.
+                Coaching starts right now.
               </p>
               <div className="mt-6">
                 <CoachingCheckoutForm
@@ -1256,9 +1297,9 @@ function PresaleModal({
                 Start with Jacob &amp; Nuno
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-[#a1a1aa]">
-                You&apos;ll pay{" "}
-                <strong className="text-[#e7e5e4]">{displayPrice} today</strong>{" "}
-                to start. Then {displayRecurring}, cancel anytime.
+                <strong className="text-[#e7e5e4]">$0 today.</strong> Your{" "}
+                {FREE_TRIAL_DAYS}-day free trial starts now, then {displayRecurring}. Cancel before
+                day {FREE_TRIAL_DAYS} and you&apos;re never charged.
               </p>
 
               <div className="mt-6 grid gap-2.5">
@@ -1329,7 +1370,7 @@ function PresaleModal({
                 </div>
                 {codeApplied ? (
                   <p className="mt-2 text-[13px] font-semibold text-[#ff8a4c]">
-                    Half off applied — {displayPrice} today, then {displayRecurring}.
+                    Half off applied — {FREE_TRIAL_DAYS} days free, then {displayRecurring}.
                   </p>
                 ) : codeError ? (
                   <p className="mt-2 text-[13px] text-red-400">{codeError}</p>
@@ -1351,12 +1392,12 @@ function PresaleModal({
                     Preparing…
                   </>
                 ) : (
-                  "Continue to payment"
+                  "Start my free week"
                 )}
               </button>
 
               <p className="mt-4 text-center text-xs leading-relaxed text-[#71717a]">
-                {displayPrice} charged today · then {displayRecurring} · Cancel anytime
+                $0 today · {FREE_TRIAL_DAYS} days free, then {displayRecurring} · Cancel anytime
               </p>
             </form>
           )}
@@ -1522,17 +1563,17 @@ function Confirmation({
         className="mt-2.5 text-[clamp(26px,6vw,34px)] font-bold leading-[1.04] tracking-[-0.02em] text-[#f5f5f4]"
         style={{ fontFamily: DISPLAY_FONT }}
       >
-        Payment received.
+        Your free week is live.
       </h2>
       <p className="mx-auto mt-[13px] max-w-[340px] text-sm leading-relaxed text-[#a1a1aa]">
         {accessCode ? (
           <>
-            You&apos;re all set. Your payment went through. Your access code is{" "}
+            You&apos;re all set — no charge today. Your access code is{" "}
             <strong className="font-bold tracking-[0.08em] text-[#f5f5f4]">{accessCode}</strong>
             . We also emailed it to you.
           </>
         ) : (
-          <>Your payment is processing. We&apos;re emailing your access code now.</>
+          <>You&apos;re all set — no charge today. We&apos;re emailing your access code now.</>
         )}
       </p>
       <a
