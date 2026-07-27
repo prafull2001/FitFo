@@ -6,11 +6,11 @@ import {
   Platform,
   Pressable,
   StyleSheet,
-  useWindowDimensions,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
 import { useKeepAwake } from "expo-keep-awake";
 // Types only — erased at compile time, so this never touches the native module.
 import type { IRtcEngine, IRtcEngineEventHandler } from "react-native-agora";
@@ -34,8 +34,6 @@ import {
   type CoachingLiveSession,
 } from "../../lib/api";
 import { getTheme, type ThemeMode } from "../../theme";
-import { COACHING_PAGE } from "../coaching/coachingTabStyles";
-import { HubScreenHeader } from "./HubScreenHeader";
 import { LiveChatPanel } from "./LiveChatPanel";
 
 function publicCommunityUrl(session: CoachingLiveSession): string | null {
@@ -98,7 +96,6 @@ export function LiveStreamViewerScreen({
 }: LiveStreamViewerScreenProps) {
   const theme = getTheme(themeMode);
   const insets = useSafeAreaInsets();
-  const { height: windowHeight } = useWindowDimensions();
   const s = createStyles(themeMode);
   // Michael's feedback: phone was sleeping ~50s into a live — keep the screen on.
   useKeepAwake("fitfo-live-viewer");
@@ -121,11 +118,6 @@ export function LiveStreamViewerScreen({
   onBackRef.current = onBack;
 
   const usePublicEndpoints = isPublic || Boolean(session.is_public);
-  // Match coach portrait broadcast (≈9:14) and give the stream most of the
-  // screen — leave a compact band for chat/composer below.
-  const videoHeight = Math.round(
-    Math.min(windowHeight * 0.62, Math.max(windowHeight * 0.52, 360)),
-  );
 
   // Warm Agora native module as soon as the viewer opens (parallel with join API).
   useEffect(() => {
@@ -371,81 +363,100 @@ export function LiveStreamViewerScreen({
     void Linking.openURL(communityUrl);
   }, [communityUrl]);
 
+  const streamTitle = session.title || join?.title || `${coachName} Live`;
+
   return (
     <View style={s.container}>
-      <HubScreenHeader
-        themeMode={themeMode}
-        title={session.title || "Live"}
-        onBack={onBack}
-        rightAction={
-          communityUrl
-            ? {
-                label: "Join now",
-                accessibilityLabel: "Join now — buy community",
-                onPress: openJoinNow,
-              }
-            : undefined
-        }
+      {/* Full-screen video fills the whole screen, TikTok-style. */}
+      <View style={s.videoLayer}>
+        {remoteUids.length > 0 && RtcSurfaceView && agora ? (
+          <View style={[s.videoGrid, remoteUids.length > 1 ? s.videoGridDuo : null]}>
+            {remoteUids.map((uid, index) => (
+              <View
+                key={uid}
+                style={remoteUids.length > 1 ? s.videoTileDuo : s.videoTile}
+              >
+                <RtcSurfaceView
+                  style={s.video}
+                  // Android renders sibling video surfaces into one z-plane;
+                  // overlay every tile after the first so both stay visible.
+                  zOrderMediaOverlay={index > 0}
+                  canvas={{
+                    uid,
+                    // Single host: crop-to-fill so the portrait stream covers the
+                    // whole screen. Co-hosts: fit so both fit side by side.
+                    renderMode:
+                      remoteUids.length > 1
+                        ? agora.RenderModeType.RenderModeFit
+                        : agora.RenderModeType.RenderModeHidden,
+                  }}
+                />
+              </View>
+            ))}
+          </View>
+        ) : (
+          <View style={s.videoWaiting}>
+            {loading ? (
+              <ActivityIndicator color={theme.colors.primary} />
+            ) : (
+              <Ionicons name="videocam-outline" size={34} color={theme.colors.textMuted} />
+            )}
+            <Text style={s.waitingTitle}>
+              {error ? "Could not load live" : joined ? "Waiting for video" : "Joining live"}
+            </Text>
+            <Text style={s.waitingBody} numberOfLines={2}>
+              {error || `${coachName} is getting the stream ready.`}
+            </Text>
+          </View>
+        )}
+        {liveEnded ? (
+          <View style={s.endedOverlay}>
+            <Text style={s.endedTitle}>Live ended</Text>
+            <Text style={s.endedBody}>Thanks for watching.</Text>
+          </View>
+        ) : null}
+      </View>
+
+      {/* Scrims keep the overlaid controls and chat legible over any frame. */}
+      <LinearGradient
+        pointerEvents="none"
+        colors={["rgba(0,0,0,0.62)", "transparent"]}
+        style={[s.topScrim, { height: insets.top + 132 }]}
       />
+      <LinearGradient
+        pointerEvents="none"
+        colors={["transparent", "rgba(0,0,0,0.72)"]}
+        style={s.bottomScrim}
+      />
+
+      {/* Bottom controls + chat float over the video (keyboard-aware). */}
       <KeyboardAvoidingView
-        style={s.body}
+        style={s.bottomArea}
+        pointerEvents="box-none"
         behavior={Platform.OS === "ios" ? "padding" : undefined}
         keyboardVerticalOffset={Platform.OS === "ios" ? 8 : 0}
       >
-        <View style={[s.videoShell, { height: videoHeight }]}>
-          {remoteUids.length > 0 && RtcSurfaceView && agora ? (
-            <View style={[s.videoGrid, remoteUids.length > 1 ? s.videoGridDuo : null]}>
-              {remoteUids.map((uid, index) => (
-                <View
-                  key={uid}
-                  style={remoteUids.length > 1 ? s.videoTileDuo : s.videoTile}
-                >
-                  <RtcSurfaceView
-                    style={s.video}
-                    // Android renders sibling video surfaces into one z-plane;
-                    // overlay every tile after the first so both stay visible.
-                    zOrderMediaOverlay={index > 0}
-                    canvas={{
-                      uid,
-                      // Fit (not crop): show the coach's whole camera frame so
-                      // viewers see all of them, not a zoomed-in crop of the face.
-                      renderMode: agora.RenderModeType.RenderModeFit,
-                    }}
-                  />
-                </View>
-              ))}
-            </View>
-          ) : (
-            <View style={s.videoWaiting}>
-              {loading ? (
-                <ActivityIndicator color={theme.colors.primary} />
-              ) : (
-                <Ionicons name="videocam-outline" size={34} color={theme.colors.textMuted} />
-              )}
-              <Text style={s.waitingTitle}>
-                {error ? "Could not load live" : joined ? "Waiting for video" : "Joining live"}
+        <View style={[s.bottomInner, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+          <View style={s.meta}>
+            <View style={s.metaCopy}>
+              <View style={s.liveRow}>
+                <View style={[s.liveDotInline, liveEnded ? s.liveDotEnded : null]} />
+                <Text style={s.liveRowText}>{liveEnded ? "Ended" : "Live now"}</Text>
+              </View>
+              <Text style={s.title} numberOfLines={1}>
+                {streamTitle}
               </Text>
-              <Text style={s.waitingBody} numberOfLines={2}>
-                {error || `${coachName} is getting the stream ready.`}
-              </Text>
+              {pipReady && !liveEnded ? (
+                <Text style={s.pipHint}>
+                  Leave FitFo — the live keeps playing in a floating window.
+                </Text>
+              ) : null}
             </View>
-          )}
-
-          <View style={s.liveBadge}>
-            <View style={[s.liveDot, liveEnded ? s.liveDotEnded : null]} />
-            <Text style={s.liveText}>{liveEnded ? "ENDED" : "LIVE"}</Text>
-          </View>
-          {pipReady && !liveEnded ? (
-            <Pressable
-              onPress={onPopOut}
-              style={s.pipButton}
-              accessibilityRole="button"
-              accessibilityLabel="Watch outside the app"
-            >
-              <Ionicons name="tablet-landscape-outline" size={15} color="#fff" />
-              <Text style={s.pipButtonText}>Pop out</Text>
+            <Pressable onPress={onBack} style={s.leaveButton}>
+              <Ionicons name="close" size={18} color="#fff" />
             </Pressable>
-          ) : null}
+          </View>
+
           {communityUrl && !liveEnded ? (
             <Pressable
               onPress={openJoinNow}
@@ -456,50 +467,73 @@ export function LiveStreamViewerScreen({
               <Text style={s.joinNowButtonText}>Join now</Text>
             </Pressable>
           ) : null}
-          {liveEnded ? (
-            <View style={s.endedOverlay}>
-              <Text style={s.endedTitle}>Live ended</Text>
-              <Text style={s.endedBody}>Thanks for watching.</Text>
-            </View>
-          ) : null}
-        </View>
 
-        <View style={s.meta}>
-          <View style={s.metaCopy}>
-            <View style={s.liveRow}>
-              <View style={[s.liveDotInline, liveEnded ? s.liveDotEnded : null]} />
-              <Text style={s.liveRowText}>{liveEnded ? "Ended" : "Live now"}</Text>
-            </View>
-            <Text style={s.title} numberOfLines={1}>
-              {session.title || join?.title || `${coachName} Live`}
-            </Text>
-            {pipReady && !liveEnded ? (
-              <Text style={s.pipHint}>Leave FitFo — the live keeps playing in a floating window.</Text>
-            ) : null}
-          </View>
-          <Pressable onPress={onBack} style={s.leaveButton}>
-            <Ionicons name="close" size={18} color={theme.colors.textPrimary} />
-          </Pressable>
-        </View>
-
-        {joined && !liveEnded ? (
-          <View style={[s.chatWrap, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+          {joined && !liveEnded ? (
             <LiveChatPanel
               accessToken={accessToken}
               sessionId={session.id}
               themeMode={themeMode}
               compact
-              fill
+              overlay
               isPublic={usePublicEndpoints}
               onSaveUsername={onSaveUsername}
               username={username}
               usernameChangedAt={usernameChangedAt}
             />
-          </View>
-        ) : (
-          <View style={s.chatPlaceholder} />
-        )}
+          ) : null}
+        </View>
       </KeyboardAvoidingView>
+
+      {/* Top bar: back, title, Join now — transparent over the video. */}
+      <View style={[s.topBar, { paddingTop: insets.top + 4 }]}>
+        <Pressable
+          onPress={onBack}
+          style={s.topIconBtn}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+        >
+          <Ionicons name="chevron-back" size={26} color="#fff" />
+        </Pressable>
+        <Text style={s.topTitle} numberOfLines={1}>
+          {streamTitle}
+        </Text>
+        {communityUrl ? (
+          <Pressable
+            onPress={openJoinNow}
+            style={s.topJoinBtn}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Join now — buy community"
+          >
+            <Text style={s.topJoinText}>Join now</Text>
+          </Pressable>
+        ) : (
+          <View style={s.topIconBtn} />
+        )}
+      </View>
+
+      {/* LIVE badge + Pop out sit just under the top bar. */}
+      <View
+        style={[s.badgeRow, { top: insets.top + 52 }]}
+        pointerEvents="box-none"
+      >
+        <View style={s.liveBadge}>
+          <View style={[s.liveDot, liveEnded ? s.liveDotEnded : null]} />
+          <Text style={s.liveText}>{liveEnded ? "ENDED" : "LIVE"}</Text>
+        </View>
+        {pipReady && !liveEnded ? (
+          <Pressable
+            onPress={onPopOut}
+            style={s.pipButton}
+            accessibilityRole="button"
+            accessibilityLabel="Watch outside the app"
+          >
+            <Ionicons name="tablet-landscape-outline" size={15} color="#fff" />
+            <Text style={s.pipButtonText}>Pop out</Text>
+          </Pressable>
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -508,24 +542,12 @@ function createStyles(mode: ThemeMode) {
   const theme = getTheme(mode);
   const c = theme.colors;
   return StyleSheet.create({
-    container: { flex: 1, backgroundColor: c.background },
-    body: {
-      flex: 1,
-      paddingHorizontal: COACHING_PAGE.padH,
-      paddingTop: COACHING_PAGE.padTop,
-      gap: 10,
-      minHeight: 0,
-    },
-    videoShell: {
-      position: "relative",
-      overflow: "hidden",
-      borderRadius: COACHING_PAGE.cardRadius,
+    container: { flex: 1, backgroundColor: "#000" },
+    // Video covers the entire screen; every control floats on top of it.
+    videoLayer: {
+      ...StyleSheet.absoluteFillObject,
       backgroundColor: "#050505",
-      width: "100%",
-      // Height is set inline from window size so portrait streams fill the frame.
-      borderWidth: 1,
-      borderColor: c.borderSoft,
-      flexShrink: 0,
+      overflow: "hidden",
     },
     video: { width: "100%", height: "100%" },
     videoGrid: { flex: 1, width: "100%", height: "100%" },
@@ -538,6 +560,75 @@ function createStyles(mode: ThemeMode) {
       justifyContent: "center",
       gap: 10,
       padding: 24,
+    },
+    topScrim: {
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+    },
+    bottomScrim: {
+      position: "absolute",
+      bottom: 0,
+      left: 0,
+      right: 0,
+      height: "58%",
+    },
+    bottomArea: {
+      ...StyleSheet.absoluteFillObject,
+      justifyContent: "flex-end",
+    },
+    bottomInner: {
+      paddingHorizontal: 12,
+      gap: 10,
+    },
+    topBar: {
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      paddingHorizontal: 8,
+      paddingBottom: 6,
+    },
+    topIconBtn: {
+      width: 40,
+      height: 40,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    topTitle: {
+      flex: 1,
+      fontFamily: F.bold,
+      fontSize: 17,
+      letterSpacing: -0.3,
+      color: "#fff",
+      textShadowColor: "rgba(0,0,0,0.6)",
+      textShadowOffset: { width: 0, height: 1 },
+      textShadowRadius: 4,
+    },
+    topJoinBtn: {
+      minHeight: 40,
+      maxWidth: 140,
+      alignItems: "flex-end",
+      justifyContent: "center",
+      paddingHorizontal: 8,
+    },
+    topJoinText: {
+      fontFamily: F.bold,
+      fontSize: 14,
+      letterSpacing: -0.2,
+      color: c.primary,
+    },
+    badgeRow: {
+      position: "absolute",
+      left: 12,
+      right: 12,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
     },
     waitingTitle: {
       fontFamily: F.bold,
@@ -553,28 +644,22 @@ function createStyles(mode: ThemeMode) {
       textAlign: "center",
     },
     liveBadge: {
-      position: "absolute",
-      top: 10,
-      left: 10,
       minHeight: 28,
       flexDirection: "row",
       alignItems: "center",
       gap: 6,
       borderRadius: 999,
-      backgroundColor: "rgba(0,0,0,0.62)",
+      backgroundColor: "rgba(0,0,0,0.55)",
       paddingHorizontal: 10,
       paddingVertical: 5,
     },
     pipButton: {
-      position: "absolute",
-      top: 10,
-      right: 10,
       minHeight: 28,
       flexDirection: "row",
       alignItems: "center",
       gap: 5,
       borderRadius: 8,
-      backgroundColor: "rgba(0,0,0,0.62)",
+      backgroundColor: "rgba(0,0,0,0.55)",
       paddingHorizontal: 10,
       paddingVertical: 5,
     },
@@ -584,14 +669,10 @@ function createStyles(mode: ThemeMode) {
       fontSize: 12,
     },
     joinNowButton: {
-      position: "absolute",
-      left: 10,
-      right: 10,
-      bottom: 10,
-      minHeight: 44,
+      minHeight: 46,
       alignItems: "center",
       justifyContent: "center",
-      borderRadius: 8,
+      borderRadius: 12,
       backgroundColor: c.primary,
       paddingHorizontal: 14,
       paddingVertical: 10,
@@ -604,7 +685,7 @@ function createStyles(mode: ThemeMode) {
     },
     pipHint: {
       marginTop: 4,
-      color: c.textMuted,
+      color: "rgba(255,255,255,0.75)",
       fontFamily: F.regular,
       fontSize: 12,
       lineHeight: 16,
@@ -664,7 +745,10 @@ function createStyles(mode: ThemeMode) {
       fontSize: 17,
       lineHeight: 22,
       letterSpacing: -0.35,
-      color: c.textPrimary,
+      color: "#fff",
+      textShadowColor: "rgba(0,0,0,0.6)",
+      textShadowOffset: { width: 0, height: 1 },
+      textShadowRadius: 4,
     },
     leaveButton: {
       width: 36,
@@ -673,15 +757,8 @@ function createStyles(mode: ThemeMode) {
       justifyContent: "center",
       borderRadius: 999,
       borderWidth: 1,
-      borderColor: c.borderSoft,
-      backgroundColor: c.surface,
-    },
-    chatWrap: {
-      flex: 1,
-      minHeight: 0,
-    },
-    chatPlaceholder: {
-      flex: 1,
+      borderColor: "rgba(255,255,255,0.25)",
+      backgroundColor: "rgba(0,0,0,0.45)",
     },
   });
 }

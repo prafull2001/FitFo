@@ -551,7 +551,6 @@ import { mergeProfilePreservingIdentity } from "./src/lib/profileMerge";
 import { ReferralScreen } from "./src/screens/ReferralScreen";
 import { CoachingTabScreen } from "./src/screens/CoachingTabScreen";
 import { LowTierCoachingScreen } from "./src/screens/LowTierCoachingScreen";
-import { PublicLiveBanner } from "./src/components/coachhub/PublicLiveBanner";
 import { PublicLivesScreen } from "./src/components/coachhub/PublicLivesScreen";
 import { loadAgoraNative } from "./src/lib/agoraNative";
 import { ClientPrivateCallHost } from "./src/components/calls/ClientPrivateCallHost";
@@ -11085,15 +11084,6 @@ export default function App() {
       if (!isCoachingMember) {
         return (
           <View style={{ flex: 1 }}>
-            {accessToken && !coachingHubImmersive ? (
-              <View style={{ paddingHorizontal: 16, marginBottom: 8 }}>
-                <PublicLiveBanner
-                  accessToken={accessToken}
-                  themeMode={themeMode}
-                  onOpen={openPublicLives}
-                />
-              </View>
-            ) : null}
             <CreatorWorkoutsScreen
               onOpenCreator={setSelectedCreator}
               onOpenWorkout={handleOpenSavedRoutine}

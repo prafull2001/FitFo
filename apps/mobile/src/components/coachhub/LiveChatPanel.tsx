@@ -34,6 +34,8 @@ interface LiveChatPanelProps {
   isPublic?: boolean;
   /** Fill remaining vertical space (viewer layout). */
   fill?: boolean;
+  /** TikTok-style: transparent chrome that floats over a full-screen video. */
+  overlay?: boolean;
   /** Viewer username — required before posting. */
   username?: string | null;
   /** Persist a new username, then chat can continue. */
@@ -52,6 +54,7 @@ export function LiveChatPanel({
   compact = false,
   isPublic = false,
   fill = false,
+  overlay = false,
   username = null,
   onSaveUsername,
   usernameChangedAt = null,
@@ -217,11 +220,27 @@ export function LiveChatPanel({
   const renderMessage = (item: CoachingLiveChatMessage) => {
     const isCoach = item.sender_role === "coach";
     return (
-      <View style={[s.messageRow, isCoach ? s.messageRowCoach : null]}>
-        <Text style={[s.author, isCoach ? s.authorCoach : null]} numberOfLines={1}>
+      <View
+        style={[
+          s.messageRow,
+          overlay ? s.messageRowOverlay : null,
+          isCoach ? s.messageRowCoach : null,
+        ]}
+      >
+        <Text
+          style={[
+            s.author,
+            overlay ? s.authorOverlay : null,
+            isCoach ? s.authorCoach : null,
+          ]}
+          numberOfLines={1}
+        >
           {liveChatAuthorLabel(item)}
         </Text>
-        <LinkifiedText style={s.message} linkStyle={s.messageLink}>
+        <LinkifiedText
+          style={[s.message, overlay ? s.messageOverlay : null]}
+          linkStyle={s.messageLink}
+        >
           {stripObjectReplacementChars(item.message)}
         </LinkifiedText>
       </View>
@@ -241,11 +260,12 @@ export function LiveChatPanel({
         s.container,
         compact ? s.containerCompact : null,
         fill ? s.containerFill : null,
+        overlay ? s.containerOverlay : null,
       ]}
     >
-      <View style={s.header}>
+      <View style={[s.header, overlay ? s.headerOverlay : null]}>
         <View style={s.headerDot} />
-        <Text style={s.title}>Live chat</Text>
+        <Text style={[s.title, overlay ? s.titleOverlay : null]}>Live chat</Text>
         {loading ? <ActivityIndicator color={theme.colors.primary} size="small" /> : null}
       </View>
 
@@ -270,15 +290,21 @@ export function LiveChatPanel({
 
       {error ? <Text style={s.error}>{error}</Text> : null}
 
-      <View style={s.reactions}>
+      <View style={[s.reactions, overlay ? s.reactionsOverlay : null]}>
         {REACTIONS.map((reaction) => (
           <Pressable
             key={reaction}
             disabled={sending || onCooldown}
             onPress={() => void send(reaction, "reaction")}
-            style={[s.reactionButton, onCooldown ? s.reactionDisabled : null]}
+            style={[
+              s.reactionButton,
+              overlay ? s.reactionButtonOverlay : null,
+              onCooldown ? s.reactionDisabled : null,
+            ]}
           >
-            <Text style={s.reactionText}>{reaction}</Text>
+            <Text style={[s.reactionText, overlay ? s.reactionTextOverlay : null]}>
+              {reaction}
+            </Text>
           </Pressable>
         ))}
       </View>
@@ -294,10 +320,12 @@ export function LiveChatPanel({
                 ? `Wait ${cooldownSec}s…`
                 : "Message live chat"
           }
-          placeholderTextColor={theme.colors.textMuted}
+          placeholderTextColor={
+            overlay ? "rgba(255,255,255,0.6)" : theme.colors.textMuted
+          }
           returnKeyType="send"
           onSubmitEditing={() => void send(text)}
-          style={s.input}
+          style={[s.input, overlay ? s.inputOverlay : null]}
           editable={!sending}
         />
         <Pressable
@@ -353,6 +381,13 @@ function createStyles(mode: ThemeMode) {
       flex: 1,
       minHeight: 0,
     },
+    // TikTok-style overlay: the chat chrome disappears and floats over video.
+    containerOverlay: {
+      borderWidth: 0,
+      borderColor: "transparent",
+      backgroundColor: "transparent",
+      overflow: "visible",
+    },
     header: {
       minHeight: 44,
       flexDirection: "row",
@@ -362,8 +397,19 @@ function createStyles(mode: ThemeMode) {
       borderBottomWidth: 1,
       borderBottomColor: c.borderSoft,
     },
+    headerOverlay: {
+      borderBottomWidth: 0,
+      borderBottomColor: "transparent",
+      paddingHorizontal: 4,
+    },
     headerDot: { width: 8, height: 8, borderRadius: 999, backgroundColor: c.error },
     title: { flex: 1, fontFamily: F.bold, fontSize: 14, color: c.textPrimary },
+    titleOverlay: {
+      color: "#fff",
+      textShadowColor: "rgba(0,0,0,0.6)",
+      textShadowOffset: { width: 0, height: 1 },
+      textShadowRadius: 4,
+    },
     list: { flex: 1, minHeight: 0 },
     listFixed: { maxHeight: 280, minHeight: 150 },
     messages: { padding: 12, gap: 10, flexGrow: 1 },
@@ -381,9 +427,15 @@ function createStyles(mode: ThemeMode) {
       borderColor: c.primary,
       backgroundColor: mode === "dark" ? "rgba(255,111,34,0.12)" : "rgba(71,88,240,0.10)",
     },
+    // Over video: dark translucent pill so any message stays legible.
+    messageRowOverlay: {
+      backgroundColor: "rgba(0,0,0,0.42)",
+    },
     author: { fontFamily: F.bold, fontSize: 11, color: c.textMuted, marginBottom: 3 },
+    authorOverlay: { color: "rgba(255,255,255,0.82)" },
     authorCoach: { color: c.primary },
     message: { fontFamily: F.regular, fontSize: 14, lineHeight: 19, color: c.textPrimary },
+    messageOverlay: { color: "#fff" },
     messageLink: { color: c.primary, textDecorationLine: "underline" },
     empty: { alignItems: "center", gap: 8 },
     emptyText: { fontFamily: F.medium, fontSize: 13, color: c.textMuted },
@@ -403,6 +455,11 @@ function createStyles(mode: ThemeMode) {
       borderTopWidth: 1,
       borderTopColor: c.borderSoft,
     },
+    reactionsOverlay: {
+      borderTopWidth: 0,
+      borderTopColor: "transparent",
+      paddingHorizontal: 4,
+    },
     reactionButton: {
       minHeight: 32,
       justifyContent: "center",
@@ -410,8 +467,14 @@ function createStyles(mode: ThemeMode) {
       paddingHorizontal: 12,
       backgroundColor: c.surfaceMuted,
     },
+    reactionButtonOverlay: {
+      backgroundColor: "rgba(0,0,0,0.42)",
+      borderWidth: 1,
+      borderColor: "rgba(255,255,255,0.18)",
+    },
     reactionDisabled: { opacity: 0.45 },
     reactionText: { fontFamily: F.bold, fontSize: 12, color: c.textSecondary },
+    reactionTextOverlay: { color: "#fff" },
     composer: { flexDirection: "row", alignItems: "center", gap: 10, padding: 12 },
     input: {
       flex: 1,
@@ -422,6 +485,12 @@ function createStyles(mode: ThemeMode) {
       fontFamily: F.regular,
       fontSize: 14,
       color: c.textPrimary,
+    },
+    inputOverlay: {
+      backgroundColor: "rgba(0,0,0,0.42)",
+      borderWidth: 1,
+      borderColor: "rgba(255,255,255,0.2)",
+      color: "#fff",
     },
     cooldownText: { fontFamily: F.bold, fontSize: 13, color: "#fff" },
     send: {
