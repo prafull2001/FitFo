@@ -1560,7 +1560,7 @@ function DirectClientChat({
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-[22px] py-3.5">
         {waitingOnClient && !nudgesHidden ? (
           <div
-            className="mb-3 rounded-[10px] border px-3.5 py-[11px]"
+            className="shrink-0 rounded-[10px] border px-3.5 py-[11px]"
             style={{
               background: "rgba(255,90,20,0.06)",
               borderColor: "rgba(255,90,20,0.16)",
@@ -1660,7 +1660,7 @@ function DirectClientChat({
 
         {awaitingReplyToId && suggestHiddenFor !== awaitingReplyToId ? (
           <div
-            className="mb-3 flex items-start gap-2.5 rounded-[10px] border px-3.5 py-[11px]"
+            className="flex shrink-0 items-start gap-2.5 rounded-[10px] border px-3.5 py-[11px]"
             style={{
               background: "rgba(255,90,20,0.06)",
               borderColor: "rgba(255,90,20,0.16)",
@@ -1748,7 +1748,7 @@ function DirectClientChat({
         ) : null}
 
         <div
-          className="flex min-h-0 flex-1 items-stretch gap-2.5 rounded-[11px] border border-white/10 px-3 py-2"
+          className="flex min-h-[52px] flex-1 shrink-0 items-stretch gap-2.5 rounded-[11px] border border-white/10 px-3 py-2"
           style={{ background: DASHBOARD.card }}
         >
           <div className="flex shrink-0 gap-1 self-end pb-0.5">
