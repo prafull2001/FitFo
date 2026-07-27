@@ -655,13 +655,17 @@ export function TwoOnOnePresale({
               They write your training and nutrition, then rewrite both as your
               body changes. Start free, cancel anytime.
             </p>
-            <div className="mt-7 flex flex-col items-center gap-2.5 sm:items-start">
-              <CtaButton onClick={openJoin}>Start my free trial →</CtaButton>
-              <p className="text-[14px] text-[#a1a1aa]">
+            <div className="mx-auto mt-7 w-full max-w-[420px] rounded-2xl border border-white/10 bg-white/[0.03] p-4 sm:mx-0">
+              <CtaButton onClick={openJoin} className="h-14 w-full !rounded-xl text-[16px]">
+                Start my free trial →
+              </CtaButton>
+              <p className="mt-3 text-center text-[13.5px] text-[#a1a1aa]">
                 <b className="text-[#f5f5f4]">{FREE_TRIAL_DAYS} days free</b>, then{" "}
                 {LOWEST_TIER.recurring}. Cancel anytime.
               </p>
-              <p className="text-[14px] font-semibold text-[#ff8a4c]">{LOWEST_TIER.perDay}</p>
+              <p className="mt-1 text-center text-[13.5px] font-semibold text-[#ff8a4c]">
+                {LOWEST_TIER.perDay}
+              </p>
             </div>
             <div className="mt-6 flex flex-wrap items-center justify-center gap-5 sm:justify-start">
               {COACHES.map((c) => (
