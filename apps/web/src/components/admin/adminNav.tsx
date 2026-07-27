@@ -66,7 +66,7 @@ export const ADMIN_NAV: AdminNavItem[] = [
     category: "Coaching",
   },
   {
-    label: "JN Funnel",
+    label: "Funnels",
     href: "/admin/2on1-funnel",
     icon: Filter,
     description:

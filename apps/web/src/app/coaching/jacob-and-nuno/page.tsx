@@ -7,7 +7,7 @@ import { SITE_URL } from "@/lib/siteUrls";
 const OG_PATH = "/og/coaching-jacob-and-nuno.png";
 const TITLE = "2:1 Coaching with Jacob & Nuno";
 const DESCRIPTION =
-  "Two elite coaches rebuild your body around your results. Custom training, nutrition, and weekly accountability. Your first week is free — then from $29.99/mo. Cancel anytime.";
+  "Two coaches rebuild your body around your results. Custom training and nutrition. Your first week is free, then from $29.99/mo. Cancel anytime.";
 
 export const metadata: Metadata = {
   title: "Coaching with Jacob & Nuno",

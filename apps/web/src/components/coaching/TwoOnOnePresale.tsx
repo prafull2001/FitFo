@@ -32,7 +32,7 @@ import { OPEN_APP_WEB_PATH, SITE_LOGO_SRC, buildRedeemAppUrl } from "@/lib/siteU
 
 const DISPLAY_FONT = "var(--font-clash), var(--font-sans), sans-serif";
 
-// Every plan starts with a 1-week free trial — keep in sync with the backend
+// Every plan starts with a 1-week free trial. Keep in sync with the backend
 // TWOON1_FREE_TRIAL_DAYS. Card is saved at checkout, $0 today, full price bills
 // when the week ends unless the member cancels.
 const FREE_TRIAL_DAYS = 7;
@@ -137,7 +137,7 @@ const TIERS: Tier[] = [
   },
 ];
 
-// Default the join flow to the VIP tier — the transformation offer we want
+// Default the join flow to the VIP tier: the transformation offer we want
 // most people to land on.
 const DEFAULT_TIER: TierId = "coaching";
 
@@ -189,7 +189,7 @@ const FAQS = [
   },
   {
     q: "What happens when I start my free week?",
-    a: "You get an access code by email right away — your free week starts immediately. Download FitFo, enter the code, and Jacob and Nuno start building. You're not charged until day 7.",
+    a: "You get an access code by email right away. Coaching starts now. You're not charged until day 7.",
   },
 ] as const;
 
@@ -649,13 +649,11 @@ export function TwoOnOnePresale({
               className="mt-4 text-[clamp(2rem,4.6vw,3.4rem)] font-bold leading-[1.08] tracking-[-0.03em]"
               style={{ fontFamily: DISPLAY_FONT }}
             >
-              Two coaches rebuild your body around your results.{" "}
-              <em className="not-italic text-[#ff6a2c]">Your first week is free.</em>
+              Get Coached by Jacob and Nuno
             </h1>
             <p className="mx-auto mt-4 max-w-[520px] text-[15.5px] leading-relaxed text-[#a1a1aa] sm:mx-0">
-              Jacob and Nuno write your training and your nutrition, then rewrite
-              both as your results move — until the person in the mirror actually
-              changes. Start free, cancel anytime.
+              They write your training and nutrition, then rewrite both as your
+              body changes. Start free, cancel anytime.
             </p>
             <div className="mt-7 flex flex-col items-center gap-2.5 sm:items-start">
               <CtaButton onClick={openJoin}>Start my free week →</CtaButton>
@@ -740,8 +738,8 @@ export function TwoOnOnePresale({
               Jacob &amp; Nuno.
             </h2>
             <p className="mx-auto mt-3 max-w-[440px] text-[14px] leading-relaxed text-[#a1a1aa]">
-              Both start with a free 7-day week. Most people who are serious
-              about changing go straight to VIP.
+              Both start free for a week. Most people serious about changing go
+              straight to VIP.
             </p>
           </Reveal>
           <div className="mt-12 grid gap-4 lg:grid-cols-2 lg:items-stretch">
@@ -805,8 +803,8 @@ export function TwoOnOnePresale({
 
                 <p className="mt-4 text-[13.5px] leading-relaxed text-[#a1a1aa]">
                   {vipCycle === "quarterly"
-                    ? "The full arc, coached end to end. After your free week, three months for $249.99 (reg $375), about $3 a day. Your training and your nutrition authored by both coaches, then rebuilt around what your results actually do."
-                    : "The full arc, coached end to end. After your free week, $124.99 a month, about $4 a day. Your training and your nutrition authored by both coaches, then rebuilt around what your results actually do."}
+                    ? "Coached end to end. After your free week, $249.99 for 3 months (reg $375). Training and nutrition authored by both coaches, rebuilt around your results."
+                    : "Coached end to end. After your free week, $124.99 a month. Training and nutrition authored by both coaches, rebuilt around your results."}
                 </p>
                 <ul className="mt-5 space-y-2.5">
                   {[
@@ -853,7 +851,7 @@ export function TwoOnOnePresale({
                   {FREE_TRIAL_DAYS} days free, then about $0.99 a day.
                 </p>
                 <p className="mt-4 text-[13.5px] leading-relaxed text-[#a1a1aa]">
-                  Start free, then under a dollar a day. A plan that moves with your week, your targets set for you, and both coaches posting in the members room.
+                  Start free, then under a dollar a day. A plan that moves with your week, targets set for you, both coaches in the members room.
                 </p>
                 <ul className="mt-5 space-y-2.5">
                   {[
@@ -891,7 +889,7 @@ export function TwoOnOnePresale({
               Start your free week today.
             </h2>
             <p className="mx-auto mt-3 max-w-[420px] text-[15px] leading-relaxed text-[#a1a1aa]">
-              Pick a plan, drop your details, and get your access code in seconds. Your first {FREE_TRIAL_DAYS} days are free — you&apos;re not charged until the week ends.
+              Pick a plan, drop your details, get your code. Free for {FREE_TRIAL_DAYS} days. No charge until then.
             </p>
             <CtaButton onClick={openJoin} className="mt-7 w-full max-w-[360px]">
               Start my free week →
@@ -1147,7 +1145,7 @@ function PresaleModal({
                 Choose your plan
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-[#a1a1aa]">
-                Pick how you want to work with Jacob and Nuno. Your first {FREE_TRIAL_DAYS} days are free — cancel anytime.
+                Pick how you want to work with Jacob and Nuno. First {FREE_TRIAL_DAYS} days free. Cancel anytime.
               </p>
               <div className="mt-5 grid gap-3">
                 {/* VIP Community — full coaching, monthly or the 3-month block */}
@@ -1249,8 +1247,7 @@ function PresaleModal({
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-[#a1a1aa]">
                 <strong className="text-[#e7e5e4]">$0 today.</strong> We save your card to start your{" "}
-                {FREE_TRIAL_DAYS}-day free trial — then {displayRecurring} unless you cancel.
-                Coaching starts right now.
+                {FREE_TRIAL_DAYS}-day free trial, then {displayRecurring} unless you cancel. Coaching starts now.
               </p>
               <div className="mt-6">
                 <CoachingCheckoutForm
@@ -1370,7 +1367,7 @@ function PresaleModal({
                 </div>
                 {codeApplied ? (
                   <p className="mt-2 text-[13px] font-semibold text-[#ff8a4c]">
-                    Half off applied — {FREE_TRIAL_DAYS} days free, then {displayRecurring}.
+                    Half off applied. {FREE_TRIAL_DAYS} days free, then {displayRecurring}.
                   </p>
                 ) : codeError ? (
                   <p className="mt-2 text-[13px] text-red-400">{codeError}</p>
@@ -1568,12 +1565,12 @@ function Confirmation({
       <p className="mx-auto mt-[13px] max-w-[340px] text-sm leading-relaxed text-[#a1a1aa]">
         {accessCode ? (
           <>
-            You&apos;re all set — no charge today. Your access code is{" "}
+            You&apos;re all set. No charge today. Your access code is{" "}
             <strong className="font-bold tracking-[0.08em] text-[#f5f5f4]">{accessCode}</strong>
-            . We also emailed it to you.
+            . We emailed it too.
           </>
         ) : (
-          <>You&apos;re all set — no charge today. We&apos;re emailing your access code now.</>
+          <>You&apos;re all set. No charge today. We&apos;re emailing your access code now.</>
         )}
       </p>
       <a

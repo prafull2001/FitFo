@@ -231,54 +231,70 @@ export function TwoOnOneFunnelSummary({
                   Loading funnel…
                 </p>
               ) : null}
-              {data?.steps.map((step, index) => (
-                <div
-                  key={step.event}
-                  className="rounded-xl border border-border-soft bg-surface/40 p-4"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-3">
-                      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-surface-muted text-xs font-bold text-text-muted">
-                        {index + 1}
-                      </span>
-                      <span className="text-sm font-semibold text-text-primary">
-                        {step.label}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-4 text-sm">
-                      <span className="font-bold text-text-primary">
-                        {step.people.toLocaleString()}
-                        <span className="ml-1 text-xs font-normal text-text-muted">
-                          people
+              {(data?.steps ?? []).map((step, index) => {
+                const steps = data?.steps ?? [];
+                // A step with zero people while a later step has data means the
+                // event is newly instrumented and still backfilling — not broken.
+                const laterMax = steps
+                  .slice(index + 1)
+                  .reduce((max, s) => Math.max(max, s.people), 0);
+                const collecting = step.people === 0 && laterMax > 0;
+                return (
+                  <div
+                    key={step.event}
+                    className="rounded-xl border border-border-soft bg-surface/40 p-4"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-3">
+                        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-surface-muted text-xs font-bold text-text-muted">
+                          {index + 1}
                         </span>
-                      </span>
-                      <span className="w-16 text-right text-xs text-text-muted">
-                        {step.events.toLocaleString()} events
-                      </span>
+                        <span className="text-sm font-semibold text-text-primary">
+                          {step.label}
+                        </span>
+                        {collecting ? (
+                          <span className="rounded-full border border-sky-400/30 bg-sky-400/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-sky-300">
+                            New · collecting
+                          </span>
+                        ) : null}
+                      </div>
+                      <div className="flex items-center gap-4 text-sm">
+                        <span className="font-bold text-text-primary">
+                          {step.people.toLocaleString()}
+                          <span className="ml-1 text-xs font-normal text-text-muted">
+                            people
+                          </span>
+                        </span>
+                        <span className="w-16 text-right text-xs text-text-muted">
+                          {step.events.toLocaleString()} events
+                        </span>
+                      </div>
+                    </div>
+                    <div className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-surface-muted">
+                      <div
+                        className="h-full rounded-full bg-primary transition-all"
+                        style={{ width: `${Math.min(step.conversion_from_top, 100)}%` }}
+                      />
+                    </div>
+                    <div className="mt-2 flex flex-wrap justify-between gap-2 text-xs text-text-muted">
+                      <span>{step.conversion_from_top}% of views</span>
+                      {collecting ? (
+                        <span className="text-sky-300">Tracking just started</span>
+                      ) : index > 0 ? (
+                        <span
+                          className={
+                            step.conversion_from_prev < 40 ? "text-amber-300" : undefined
+                          }
+                        >
+                          {step.conversion_from_prev}% from previous step
+                        </span>
+                      ) : (
+                        <span>Top of funnel</span>
+                      )}
                     </div>
                   </div>
-                  <div className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-surface-muted">
-                    <div
-                      className="h-full rounded-full bg-primary transition-all"
-                      style={{ width: `${Math.min(step.conversion_from_top, 100)}%` }}
-                    />
-                  </div>
-                  <div className="mt-2 flex flex-wrap justify-between gap-2 text-xs text-text-muted">
-                    <span>{step.conversion_from_top}% of views</span>
-                    {index > 0 ? (
-                      <span
-                        className={
-                          step.conversion_from_prev < 40 ? "text-amber-300" : undefined
-                        }
-                      >
-                        {step.conversion_from_prev}% from previous step
-                      </span>
-                    ) : (
-                      <span>Top of funnel</span>
-                    )}
-                  </div>
-                </div>
-              ))}
+                );
+              })}
               {!loading && data && data.steps.length === 0 ? (
                 <p className="px-1 py-8 text-center text-sm text-text-muted">
                   No funnel events captured in the last {days} days yet.

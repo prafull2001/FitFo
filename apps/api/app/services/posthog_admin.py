@@ -233,8 +233,11 @@ def get_2on1_funnel_summary(
         people = counts.get(event, {}).get("people", 0)
         events = counts.get(event, {}).get("events", 0)
         from_top = round(people / top_people * 100, 1) if top_people else 0.0
+        # Clamp at 100%: a real funnel never grows step to step, but a newly
+        # instrumented mid-funnel step (no history yet) can momentarily make a
+        # later step look larger. Cap so the UI never shows an impossible rate.
         from_prev = (
-            round(people / prev_people * 100, 1)
+            round(min(people / prev_people, 1.0) * 100, 1)
             if prev_people
             else (100.0 if people else 0.0)
         )
