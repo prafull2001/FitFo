@@ -32,10 +32,10 @@ import { OPEN_APP_WEB_PATH, SITE_LOGO_SRC, buildRedeemAppUrl } from "@/lib/siteU
 
 const DISPLAY_FONT = "var(--font-clash), var(--font-sans), sans-serif";
 
-// Every plan starts with a 1-week free trial. Keep in sync with the backend
+// Every plan starts with a 3-day free trial. Keep in sync with the backend
 // TWOON1_FREE_TRIAL_DAYS. Card is saved at checkout, $0 today, full price bills
-// when the week ends unless the member cancels.
-const FREE_TRIAL_DAYS = 7;
+// when the trial ends unless the member cancels.
+const FREE_TRIAL_DAYS = 3;
 
 const MODAL_FIELD =
   "h-12 w-full rounded-xl border border-white/10 bg-white/[0.04] px-4 text-left text-[15px] text-[#f5f5f4] outline-none transition placeholder:text-[#71717a] focus:border-primary/60 focus:bg-white/[0.06]";
@@ -177,7 +177,7 @@ const FAQS = [
   },
   {
     q: "What am I charged?",
-    a: "Nothing for your first 7 days. After the free week: $29.99/mo for The Community, $124.99/mo for VIP Community, or $249.99 every 3 months. We save your card at checkout and bill only when the trial ends. Cancel anytime before then and you pay $0.",
+    a: `Nothing for your first ${FREE_TRIAL_DAYS} days. After the free trial: $29.99/mo for The Community, $124.99/mo for VIP Community, or $249.99 every 3 months. We save your card at checkout and bill only when the trial ends. Cancel anytime before then and you pay $0.`,
   },
   {
     q: "Do I need a gym or experience?",
@@ -188,8 +188,8 @@ const FAQS = [
     a: "Apps give everyone the same plan. Here, coaches review your week and your plan bends around your real life.",
   },
   {
-    q: "What happens when I start my free week?",
-    a: "You get an access code by email right away. Coaching starts now. You're not charged until day 7.",
+    q: "What happens when I start my free trial?",
+    a: `You get an access code by email right away. Coaching starts now. You're not charged until day ${FREE_TRIAL_DAYS}.`,
   },
 ] as const;
 
@@ -656,7 +656,7 @@ export function TwoOnOnePresale({
               body changes. Start free, cancel anytime.
             </p>
             <div className="mt-7 flex flex-col items-center gap-2.5 sm:items-start">
-              <CtaButton onClick={openJoin}>Start my free week →</CtaButton>
+              <CtaButton onClick={openJoin}>Start my free trial →</CtaButton>
               <p className="text-[14px] text-[#a1a1aa]">
                 <b className="text-[#f5f5f4]">{FREE_TRIAL_DAYS} days free</b>, then{" "}
                 {LOWEST_TIER.recurring}. Cancel anytime.
@@ -738,7 +738,7 @@ export function TwoOnOnePresale({
               Jacob &amp; Nuno.
             </h2>
             <p className="mx-auto mt-3 max-w-[440px] text-[14px] leading-relaxed text-[#a1a1aa]">
-              Both start free for a week. Most people serious about changing go
+              Both start with a free trial. Most people serious about changing go
               straight to VIP.
             </p>
           </Reveal>
@@ -803,8 +803,8 @@ export function TwoOnOnePresale({
 
                 <p className="mt-4 text-[13.5px] leading-relaxed text-[#a1a1aa]">
                   {vipCycle === "quarterly"
-                    ? "Coached end to end. After your free week, $249.99 for 3 months (reg $375). Training and nutrition authored by both coaches, rebuilt around your results."
-                    : "Coached end to end. After your free week, $124.99 a month. Training and nutrition authored by both coaches, rebuilt around your results."}
+                    ? "Coached end to end. After your free trial, $249.99 for 3 months (reg $375). Training and nutrition authored by both coaches, rebuilt around your results."
+                    : "Coached end to end. After your free trial, $124.99 a month. Training and nutrition authored by both coaches, rebuilt around your results."}
                 </p>
                 <ul className="mt-5 space-y-2.5">
                   {[
@@ -886,13 +886,13 @@ export function TwoOnOnePresale({
           <div className="rounded-[28px] border border-white/12 bg-[#100e11] p-7 text-center sm:p-10">
             <Eyebrow center>Start free today</Eyebrow>
             <h2 className="mt-3 text-[clamp(1.5rem,3.5vw,2.1rem)] font-bold tracking-[-0.02em]" style={{ fontFamily: DISPLAY_FONT }}>
-              Start your free week today.
+              Start your free trial today.
             </h2>
             <p className="mx-auto mt-3 max-w-[420px] text-[15px] leading-relaxed text-[#a1a1aa]">
               Pick a plan, drop your details, get your code. Free for {FREE_TRIAL_DAYS} days. No charge until then.
             </p>
             <CtaButton onClick={openJoin} className="mt-7 w-full max-w-[360px]">
-              Start my free week →
+              Start my free trial →
             </CtaButton>
             <p className="mt-4 text-[12px] leading-relaxed text-[#71717a]">
               By continuing you agree to receive emails and texts from{" "}
@@ -1194,7 +1194,7 @@ function PresaleModal({
                   </p>
                   <p className="mt-2 text-[12.5px] leading-snug text-[#a1a1aa]">
                     {vipCycle === "quarterly"
-                      ? "The full arc, coached end to end. After your free week, three months for $249.99 (reg $375), about $3 a day. Your training and your nutrition authored by both coaches, then rebuilt around what your results actually do."
+                      ? "The full arc, coached end to end. After your free trial, three months for $249.99 (reg $375), about $3 a day. Your training and your nutrition authored by both coaches, then rebuilt around what your results actually do."
                       : "Coaching built around you. Jacob and Nuno write your training and your nutrition themselves, revise both as your results move, and coach you live every week."}
                   </p>
                   <button
@@ -1389,7 +1389,7 @@ function PresaleModal({
                     Preparing…
                   </>
                 ) : (
-                  "Start my free week"
+                  "Start my free trial"
                 )}
               </button>
 
@@ -1560,7 +1560,7 @@ function Confirmation({
         className="mt-2.5 text-[clamp(26px,6vw,34px)] font-bold leading-[1.04] tracking-[-0.02em] text-[#f5f5f4]"
         style={{ fontFamily: DISPLAY_FONT }}
       >
-        Your free week is live.
+        Your free trial is live.
       </h2>
       <p className="mx-auto mt-[13px] max-w-[340px] text-sm leading-relaxed text-[#a1a1aa]">
         {accessCode ? (

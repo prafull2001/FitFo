@@ -2253,12 +2253,12 @@ TWOON1_TIERS: Dict[str, Dict[str, Any]] = {
 }
 DEFAULT_TWOON1_TIER = "coaching"
 
-# Every 2:1 checkout starts with a 1-week free trial: the card is collected up
+# Every 2:1 checkout starts with a 3-day free trial: the card is collected up
 # front (payment_method_collection="always"), $0 is charged on day 0, access is
 # granted immediately (Stripe marks the session no_payment_required → settled →
 # fulfill_2on1_launch_paid mints the code), and the full tier price bills
 # automatically when the trial ends unless the buyer cancels.
-TWOON1_FREE_TRIAL_DAYS = 7
+TWOON1_FREE_TRIAL_DAYS = 3
 
 # Codes that halve the 2:1 subscription — today's charge AND every renewal,
 # because the discounted amount is what the Checkout Session uses to create the
@@ -2301,7 +2301,7 @@ def start_2on1_presale_checkout(
     discount_code: Optional[str] = None,
     audience_quiz: Optional[Mapping[str, str]] = None,
 ) -> Dict[str, str]:
-    """Stripe checkout for a 2:1 coaching tier with a 1-week free trial.
+    """Stripe checkout for a 2:1 coaching tier with a free trial (TWOON1_FREE_TRIAL_DAYS).
 
     The chosen ``tier`` (starter $29.99/mo, coaching $124.99/mo, bundle
     $249.99/3mo) sets the amount and cadence on the Checkout Session, which
@@ -2368,7 +2368,7 @@ def start_2on1_presale_checkout(
     if payment_provider.is_commas():
         from app.services import commas_billing
 
-        # NOTE: the 1-week free trial (TWOON1_FREE_TRIAL_DAYS) is implemented on
+        # NOTE: the free trial (TWOON1_FREE_TRIAL_DAYS) is implemented on
         # the Stripe path only — Commas' hosted checkout has no trial field in
         # this integration, so Commas buyers would be charged immediately. Stripe
         # is the active provider; revisit this branch before switching to Commas.
@@ -2441,7 +2441,7 @@ def start_2on1_presale_checkout(
         return_url=return_url,
         metadata=metadata,
         embedded=True,
-        # 1-week free trial: $0 today, card saved, full price bills after 7 days.
+            # Free trial: $0 today, card saved, full price bills after the trial ends.
         trial_period_days=TWOON1_FREE_TRIAL_DAYS,
     )
     return {
