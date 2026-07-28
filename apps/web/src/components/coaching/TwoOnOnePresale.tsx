@@ -1317,7 +1317,7 @@ function PresaleModal({
                 <ul className="mt-3.5 space-y-2">
                   {[
                     "Custom training and nutrition",
-                    "Weekly adjustments and 1:1 time",
+                    "Weekly adjustments to your program",
                     "Direct coaching from both coaches",
                   ].map((perk) => (
                     <li key={perk} className="flex items-start gap-2 text-[13.5px] text-[#d4d4d8]">
