@@ -106,16 +106,16 @@ async function proxy(request: NextRequest, path: string[]): Promise<NextResponse
   const hasBody =
     buf.byteLength > 0 && upstream.status !== 204 && upstream.status !== 304;
 
-  const headers: Record<string, string> = {
+  const responseHeaders: Record<string, string> = {
     "Cache-Control": "no-store",
     "Content-Type": upstream.headers.get("content-type") || "application/json",
   };
   const disposition = upstream.headers.get("content-disposition");
-  if (disposition) headers["Content-Disposition"] = disposition;
+  if (disposition) responseHeaders["Content-Disposition"] = disposition;
 
   return new NextResponse(hasBody ? buf : null, {
     status: upstream.status,
-    headers,
+    headers: responseHeaders,
   });
 }
 
