@@ -8,11 +8,13 @@ from typing import Any, Dict, Optional
 from app.services import sms_marketing
 from app.services.supabase_db import get_supabase, normalize_phone_number
 
-# Keep aligned with mobile `SMS_MARKETING_CONSENT_TEXT`.
+# Keep aligned with mobile `SMS_PHONE_NUMBER_DISCLAIMER_TEXT` / `smsConsentCopy.ts`.
 SMS_MARKETING_CONSENT_TEXT = (
-    "I agree to receive SMS authentication codes, account notifications, "
-    "and promotional updates from FitFo. Message and data rates may apply. "
-    "Reply STOP to opt out."
+    "By providing your phone number, you agree to receive SMS authentication codes, "
+    "account notifications, and promotional updates from FitFo. Message frequency may "
+    "vary. Standard Message and Data Rates may apply. Reply STOP to opt out. Reply HELP "
+    "for help. We will not share mobile information with third parties for promotional "
+    "or marketing purposes."
 )
 
 

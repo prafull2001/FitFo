@@ -3,10 +3,11 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { Text } from "./LocalizedText";
 import { getTheme, type ThemeMode } from "../theme";
+import { SMS_MARKETING_CONSENT_TEXT } from "../lib/smsConsentCopy";
+
+export { SMS_MARKETING_CONSENT_TEXT };
 
 /** TCPA / carrier registration consent copy — keep in sync with API audit logs. */
-export const SMS_MARKETING_CONSENT_TEXT =
-  "I agree to receive SMS authentication codes, account notifications, and promotional updates from FitFo. Message and data rates may apply. Reply STOP to opt out.";
 
 export function SmsMarketingConsentCheckbox({
   checked,
@@ -35,7 +36,9 @@ export function SmsMarketingConsentCheckbox({
           <Ionicons color={theme.colors.surface} name="checkmark" size={14} />
         ) : null}
       </View>
-      <Text style={styles.label}>{SMS_MARKETING_CONSENT_TEXT}</Text>
+      <Text translate={false} style={styles.label}>
+        {SMS_MARKETING_CONSENT_TEXT}
+      </Text>
     </Pressable>
   );
 }

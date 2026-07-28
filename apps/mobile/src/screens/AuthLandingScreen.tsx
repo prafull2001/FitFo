@@ -42,6 +42,7 @@ import { GoogleSignInButton } from "../components/GoogleSignInButton";
 import { FindAccountPanel } from "../components/FindAccountPanel";
 import { PhoneNumberField } from "../components/PhoneNumberField";
 import { SmsMarketingConsentCheckbox } from "../components/SmsMarketingConsentCheckbox";
+import { SMS_PHONE_NUMBER_DISCLAIMER_TEXT } from "../lib/smsConsentCopy";
 import { isGoogleSignInAvailable } from "../lib/googleAuth";
 import { checkUsernameAvailability, fetchAppCommunityStats } from "../lib/api";
 import { isAppleSignInAvailable } from "../lib/appleAuth";
@@ -2039,7 +2040,11 @@ export function AuthLandingScreen({
                         onToggle={setSmsMarketingConsent}
                         themeMode={themeMode}
                       />
-                    ) : null}
+                    ) : (
+                      <Text style={styles.smsLoginDisclaimer} translate={false}>
+                        {SMS_PHONE_NUMBER_DISCLAIMER_TEXT}
+                      </Text>
+                    )}
                     {authMode === "login" ? (
                       <Pressable
                         accessibilityRole="button"
@@ -5976,6 +5981,13 @@ function createAuthStyles(colors: AuthColors) {
     marginTop: 16,
     textAlign: "center",
     textTransform: "uppercase",
+  },
+  smsLoginDisclaimer: {
+    color: colors.textSecondary,
+    fontFamily: F.medium,
+    fontSize: 13,
+    lineHeight: 18,
+    marginTop: 4,
   },
   });
 }
