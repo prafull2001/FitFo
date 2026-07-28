@@ -732,9 +732,10 @@ export function TwoOnOnePresale({
               <CtaButton onClick={openJoin} className="h-14 w-full !rounded-xl text-[16px]">
                 Start My {FREE_TRIAL_DAYS}-Day Free Trial →
               </CtaButton>
-              <p className="mt-3 text-center text-[13.5px] text-[#a1a1aa]">
+              <p className="mt-3 text-center text-[12px] leading-snug text-[#a1a1aa]">
                 <b className="text-[#f5f5f4]">$0 today.</b> {FREE_TRIAL_DAYS} days
                 free, then {HERO_TIER.recurring} on {trialEndLabel(FREE_TRIAL_DAYS)}.
+                <br />
                 Cancel anytime.
               </p>
               <p className="mt-1 text-center text-[13px] text-[#71717a]">
