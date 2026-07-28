@@ -1619,7 +1619,7 @@ export function ProgramsPanel({
             onNutritionPlanCreated={onNutritionPlanCreated}
           />
         ) : (
-        <div className="space-y-4">
+        <div className="space-y-8">
           <PlanReviewQueue
             reviews={reviews}
             loading={reviewsLoading}
@@ -1628,6 +1628,15 @@ export function ProgramsPanel({
             onRegenerate={(jobId) => void regenerateReview(jobId)}
             onDismiss={(jobId) => void dismissReview(jobId)}
           />
+          {(reviewsLoading || reviews.length > 0) ? (
+            <div className="flex items-center gap-3 px-1" aria-hidden>
+              <div className="h-px flex-1 bg-border-soft" />
+              <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-text-muted">
+                Then manage plans
+              </span>
+              <div className="h-px flex-1 bg-border-soft" />
+            </div>
+          ) : null}
           <CoachingPlansLibrary
             error={libraryError}
             library={library}
@@ -1877,24 +1886,29 @@ function PlanReviewQueue({
   if (!loading && reviews.length === 0) return null;
 
   return (
-    <section className="overflow-hidden rounded-xl border border-border-soft bg-surface">
-      <div className="border-b border-border-soft px-4 py-3.5 sm:px-5">
-        <div className="flex items-center gap-2">
-          <h2 className="text-sm font-semibold text-text-primary">Needs review</h2>
+    <section className="overflow-hidden rounded-2xl border border-primary/35 bg-primary/[0.06] shadow-[0_0_0_1px_rgba(255,90,20,0.08)]">
+      <div className="border-b border-primary/20 px-4 py-4 sm:px-5">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-full bg-primary px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.12em] text-black">
+            Do this first
+          </span>
+          <h2 className="text-[15px] font-semibold text-text-primary">Needs review</h2>
           {!loading ? (
-            <span className="rounded-md bg-primary/15 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-primary">
+            <span className="rounded-md bg-primary/20 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-primary">
               {reviews.length}
             </span>
           ) : null}
         </div>
-        <p className="mt-0.5 text-xs text-text-muted">
-          Week 1 ready. Edit and send. Later weeks unlock after check-ins.
+        <p className="mt-1.5 max-w-xl text-[13px] leading-relaxed text-text-secondary">
+          Open each plan, edit Week 1, then hit{" "}
+          <span className="font-semibold text-text-primary">Review & send</span>.
+          Later weeks unlock after the client checks in.
         </p>
       </div>
 
       <div className="space-y-2 p-3 sm:p-4">
       {loading && reviews.length === 0 ? (
-        <div className="flex items-center gap-3 rounded-lg border border-border-soft bg-bg px-4 py-3 text-sm text-text-muted">
+        <div className="flex items-center gap-3 rounded-lg border border-border-soft bg-bg/80 px-4 py-3 text-sm text-text-muted">
           <Loader2 size={16} className="animate-spin" />
           Loading review queue…
         </div>
@@ -1905,10 +1919,10 @@ function PlanReviewQueue({
             return (
             <div
               key={review.job_id}
-              className={`relative overflow-hidden rounded-lg border border-border-soft bg-bg px-4 py-3 sm:px-5 ${
+              className={`relative overflow-hidden rounded-xl border border-border-soft bg-bg px-4 py-3.5 sm:px-5 ${
                 regenerating
                   ? "border-primary ring-2 ring-primary/40"
-                  : ""
+                  : "border-l-[3px] border-l-primary"
               }`}
             >
               {regenerating ? (
@@ -2137,39 +2151,51 @@ function CoachingPlansLibrary({
   }, [query, rows, scope]);
 
   return (
-    <section className="space-y-3">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="text-sm font-semibold text-text-primary">Coaching plans</h2>
-          <p className="mt-0.5 text-xs text-text-muted">
-            Workout + nutrition for each client. Templates live under Community.
-          </p>
-        </div>
-        {headerActions ? (
-          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-            {headerActions}
+    <section className="overflow-hidden rounded-2xl border border-border-soft bg-surface">
+      <div className="border-b border-border-soft px-4 py-4 sm:px-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-full border border-border-soft bg-surface-muted px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.12em] text-text-muted">
+                Library
+              </span>
+              <h2 className="text-[15px] font-semibold text-text-primary">
+                Coaching plans
+              </h2>
+            </div>
+            <p className="mt-1.5 max-w-xl text-[13px] leading-relaxed text-text-muted">
+              Saved programs for your clients. Open one to edit, or use{" "}
+              <span className="font-semibold text-text-secondary">Build</span> to
+              create a new plan. Templates live under Community.
+            </p>
           </div>
-        ) : null}
+          {headerActions ? (
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+              {headerActions}
+            </div>
+          ) : null}
+        </div>
       </div>
 
+      <div className="space-y-0 p-3 sm:p-4">
       {loading && !library ? (
-        <div className={`${panelCard} flex items-center gap-3 px-4 py-3 text-sm text-text-muted`}>
+        <div className="flex items-center gap-3 rounded-lg border border-border-soft bg-bg px-4 py-3 text-sm text-text-muted">
           <Loader2 size={16} className="animate-spin" />
           Loading plans…
         </div>
       ) : error ? (
-        <div className={`${panelCard} flex flex-wrap items-center justify-between gap-3 px-4 py-3`}>
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border-soft bg-bg px-4 py-3">
           <p className="text-sm text-red-300">{error}</p>
           <button type="button" onClick={onRetry} className={ghostBtn}>
             Try again
           </button>
         </div>
       ) : rows.length === 0 ? (
-        <div className={`${panelCard} px-4 py-3 text-sm text-text-muted`}>
-          No coaching plans yet.
+        <div className="rounded-lg border border-border-soft bg-bg px-4 py-3 text-sm text-text-muted">
+          No coaching plans yet. Use Build to create one.
         </div>
       ) : (
-        <section className="overflow-hidden rounded-lg border border-border-soft bg-border-soft">
+        <section className="overflow-hidden rounded-xl border border-border-soft bg-border-soft">
           <div className="flex border-b border-border-soft bg-surface">
             {(
               [
@@ -2316,6 +2342,7 @@ function CoachingPlansLibrary({
           </div>
         </section>
       )}
+      </div>
     </section>
   );
 }
