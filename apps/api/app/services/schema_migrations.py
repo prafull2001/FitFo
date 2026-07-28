@@ -27,6 +27,7 @@ _PENDING_MIGRATIONS: tuple[tuple[str, str], ...] = (
         "community_program_change_requests",
         "205_community_program_change_requests.sql",
     ),
+    ("daily_checkins", "208_general_daily_checkins.sql"),
 )
 
 

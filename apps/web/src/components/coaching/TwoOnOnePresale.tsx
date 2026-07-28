@@ -1,7 +1,6 @@
 "use client";
 
 import Image from "next/image";
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import {
@@ -21,10 +20,10 @@ import {
   CoachingApiError,
 } from "@/lib/coachingApi";
 import {
-  track,
   trackCheckoutStarted,
   trackCardHoldPaymentCompleted,
   trackEmailPhoneCaptured,
+  trackJoinNowClicked,
   trackLandingPageOpened,
 } from "@/lib/analytics";
 import { InstagramIcon } from "@/app/[handle]/coachBrand";
@@ -127,7 +126,7 @@ const TIERS: Tier[] = [
     description:
       "The full arc, coached end to end. Same private programming and nutrition from Jacob and Nuno, billed once every 3 months.",
     perks: [
-      "Everything in 2:1 Coaching",
+      "Everything in VIP Community",
       "Private programming and nutrition",
       "Weekly time plus coaching calls",
       "One payment covers 3 months",
@@ -170,28 +169,79 @@ const LOWEST_TIER: Tier = TIERS.reduce(
   TIERS[0]!,
 );
 
-const FAQS = [
+// The offer the hero leads with: full coaching directly with both coaches
+// (weekly check-ins, group calls, accountability). This is the promise the
+// value-prop headline describes, so its price anchors the hero CTA.
+const HERO_TIER: Tier = tierById("coaching");
+
+// Human date the free trial converts to a paid charge, e.g. "August 3".
+// Shown as "then $X on <date>" so the buyer knows exactly when billing starts.
+function trialEndLabel(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return d.toLocaleDateString("en-US", { month: "long", day: "numeric" });
+}
+
+// Creator video explaining exactly what members receive. Set to a real embed
+// URL (YouTube/Vimeo/Mux) or an MP4 in /public to show it. Empty string hides
+// the video block so we never ship a broken/empty player.
+// TODO(jacob/nuno): drop in the walkthrough video URL.
+const CREATOR_VIDEO_URL: string = "";
+
+// "What members receive" pillars — truthful, drawn from the actual product.
+const MEMBER_PILLARS: { title: string; body: string }[] = [
   {
-    q: "Who actually builds my plan?",
-    a: "Jacob and Nuno. They approve your plan and review your check-ins each week.",
+    title: "A program written for you",
+    body: "Jacob and Nuno build your training and nutrition from your intake, then rewrite both as your results move.",
   },
   {
-    q: "What am I charged?",
-    a: `Nothing for your first ${FREE_TRIAL_DAYS} days. After the free trial: $29.99/mo for The Community, $124.99/mo for VIP Community, or $249.99 every 3 months. We save your card at checkout and bill only when the trial ends. Cancel anytime before then and you pay $0.`,
+    title: "Weekly check-ins",
+    body: "Log weight, food, and training in the app. Your coaches review it every week and adjust.",
   },
   {
-    q: "Do I need a gym or experience?",
-    a: "No. Your plan is built from your equipment, schedule, and level. Day one is a session you can actually do.",
+    title: "Group coaching calls",
+    body: "Live calls plus a members room where both coaches answer questions and keep you accountable.",
   },
   {
-    q: "How is this different from a workout app?",
-    a: "Apps give everyone the same plan. Here, coaches review your week and your plan bends around your real life.",
+    title: "Two coaches, one plan",
+    body: "You get Jacob and Nuno together on your goal, not a hand-off to a junior coach.",
+  },
+];
+
+type Testimonial = {
+  name: string;
+  result: string;
+  quote: string;
+  beforeSrc?: string;
+  afterSrc?: string;
+};
+
+// Real client results only. Leave empty until Jacob & Nuno provide approved
+// before/after photos and quotes — the section is hidden while this is empty so
+// the page never shows fabricated proof.
+// TODO(jacob/nuno): add approved client testimonials + before/after images.
+const TESTIMONIALS: Testimonial[] = [];
+
+// FAQ covering the four questions buyers actually stall on: cancellation,
+// commitment, coaching access, and who it is for.
+const FAQS: { q: string; a: string }[] = [
+  {
+    q: "How does the free trial and cancellation work?",
+    a: `You pay $0 today. Your card is saved to start a ${FREE_TRIAL_DAYS}-day free trial, and you can cancel anytime before it ends and never be charged. After the trial, your plan bills automatically until you cancel, which you can do in a couple of taps in the app.`,
   },
   {
-    q: "What happens when I start my free trial?",
-    a: `You get an access code by email right away. Coaching starts now. You're not charged until day ${FREE_TRIAL_DAYS}.`,
+    q: "Is there a long commitment or contract?",
+    a: "No contract. Monthly plans bill month to month and you can cancel anytime. The 3-month VIP block is one prepaid period, not an ongoing lock-in.",
   },
-] as const;
+  {
+    q: "Do I actually get both Jacob and Nuno?",
+    a: "Yes. Jacob & Nuno Coaching means both coaches are on your plan together, writing and revising your training and nutrition and answering you in the members room and on calls.",
+  },
+  {
+    q: "Who is this for?",
+    a: "Anyone serious about changing their physique who wants a plan built for them and real accountability, from complete beginners to experienced lifters who want expert eyes on their programming and nutrition.",
+  },
+];
 
 type Country = { code: string; name: string; dial: string; flag: string };
 
@@ -557,7 +607,14 @@ export function TwoOnOnePresale({
     };
   }, [pollSessionId]);
 
+  // Fire the page-view exactly once per load. Without this guard, React Strict
+  // Mode (dev) double-invokes the effect and a single visit logs two views,
+  // inflating the top of the funnel. A real refresh is a new load, so it
+  // correctly counts again.
+  const landingTrackedRef = useRef(false);
   useEffect(() => {
+    if (landingTrackedRef.current) return;
+    landingTrackedRef.current = true;
     trackLandingPageOpened("2on1_presale", { handle: source, source, offer: "2on1", live: true });
   }, [source]);
 
@@ -571,7 +628,7 @@ export function TwoOnOnePresale({
   const [modalStep, setModalStep] = useState<"plan" | "contact">("plan");
   const openModal = useCallback(
     (tier: TierId = DEFAULT_TIER) => {
-      track("checkout_cta_clicked", {
+      trackJoinNowClicked({
         handle: source,
         source,
         offer: "2on1",
@@ -586,7 +643,7 @@ export function TwoOnOnePresale({
     [source],
   );
   const openJoin = useCallback(() => {
-    track("checkout_cta_clicked", {
+    trackJoinNowClicked({
       handle: source,
       source,
       offer: "2on1",
@@ -617,15 +674,15 @@ export function TwoOnOnePresale({
       {/* NAV */}
       <header className="sticky top-0 z-40 border-b border-white/[0.06] bg-[#070608]/85 backdrop-blur-xl">
         <div className="mx-auto flex max-w-[1100px] items-center justify-between px-5 py-3.5 sm:px-8">
-          <Link href="/coaching" className="flex items-center gap-2.5 no-underline">
+          <span className="flex items-center gap-2.5">
             <Image src={SITE_LOGO_SRC} alt="" width={26} height={26} className="h-[26px] w-[26px] object-contain" />
             <span className="text-[15px] font-bold tracking-[-0.01em]">
-              <span className="text-[#ff6a2c]">JN</span>{" "}
+              <span className="text-[#ff6a2c]">Jacob &amp; Nuno</span>{" "}
               <span className="text-[#f5f5f4]">Coaching</span>
             </span>
-          </Link>
+          </span>
           <CtaButton onClick={openJoin} size="sm">
-            Join now
+            Start free
           </CtaButton>
         </div>
       </header>
@@ -643,28 +700,49 @@ export function TwoOnOnePresale({
         <div className="relative mx-auto grid max-w-[1100px] gap-10 px-5 pb-16 pt-10 sm:px-8 lg:grid-cols-[1.05fr_0.95fr] lg:items-center lg:gap-14 lg:pt-16">
           <div className="text-center sm:text-left">
             <div className="flex flex-col items-center gap-2.5 sm:items-start">
-              <Eyebrow>Jacob &amp; Nuno · 2:1 Coaching</Eyebrow>
+              <Eyebrow>Jacob &amp; Nuno Coaching</Eyebrow>
             </div>
             <h1
               className="mt-4 text-[clamp(2rem,4.6vw,3.4rem)] font-bold leading-[1.08] tracking-[-0.03em]"
               style={{ fontFamily: DISPLAY_FONT }}
             >
-              Get Coached by Jacob and Nuno
+              Train directly with Jacob &amp; Nuno for {HERO_TIER.price}/mo
             </h1>
             <p className="mx-auto mt-4 max-w-[520px] text-[15.5px] leading-relaxed text-[#a1a1aa] sm:mx-0">
-              They write your training and nutrition, then rewrite both as your
-              body changes. Start free, cancel anytime.
+              A program built for you, weekly check-ins, group calls, and direct
+              accountability from both coaches. Start with a {FREE_TRIAL_DAYS}-day
+              free trial. Cancel anytime.
             </p>
+            <ul className="mx-auto mt-5 flex max-w-[520px] flex-col gap-2 text-left sm:mx-0">
+              {[
+                "Personalized training and nutrition, rewritten as your results move",
+                "Weekly check-ins with Jacob and Nuno",
+                "Group coaching calls and a members room",
+                "Direct accountability from both coaches",
+              ].map((benefit) => (
+                <li key={benefit} className="flex items-start gap-2.5 text-[14.5px] text-[#d4d4d8]">
+                  <span
+                    aria-hidden
+                    className="mt-0.5 inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-[#ff5a14]/20 text-[11px] font-bold text-[#ff8a4c]"
+                  >
+                    ✓
+                  </span>
+                  {benefit}
+                </li>
+              ))}
+            </ul>
             <div className="mx-auto mt-7 w-full max-w-[420px] rounded-2xl border border-white/10 bg-white/[0.03] p-4 sm:mx-0">
               <CtaButton onClick={openJoin} className="h-14 w-full !rounded-xl text-[16px]">
-                Start my free trial →
+                Start My {FREE_TRIAL_DAYS}-Day Free Trial →
               </CtaButton>
               <p className="mt-3 text-center text-[13.5px] text-[#a1a1aa]">
-                <b className="text-[#f5f5f4]">{FREE_TRIAL_DAYS} days free</b>, then{" "}
-                {LOWEST_TIER.recurring}. Cancel anytime.
+                <b className="text-[#f5f5f4]">$0 today.</b> {FREE_TRIAL_DAYS} days
+                free, then {HERO_TIER.recurring} on {trialEndLabel(FREE_TRIAL_DAYS)}.
+                Cancel anytime.
               </p>
-              <p className="mt-1 text-center text-[13.5px] font-semibold text-[#ff8a4c]">
-                {LOWEST_TIER.perDay}
+              <p className="mt-1 text-center text-[13px] text-[#71717a]">
+                Prefer to start lighter? Self-guided from {LOWEST_TIER.price}
+                {LOWEST_TIER.cadence}.
               </p>
             </div>
             <div className="mt-6 flex flex-wrap items-center justify-center gap-5 sm:justify-start">
@@ -805,18 +883,12 @@ export function TwoOnOnePresale({
                   {vipCycle === "quarterly" ? "about $3 a day." : "about $4 a day."}
                 </p>
 
-                <p className="mt-4 text-[13.5px] leading-relaxed text-[#a1a1aa]">
-                  {vipCycle === "quarterly"
-                    ? "Coached end to end. After your free trial, $249.99 for 3 months (reg $375). Training and nutrition authored by both coaches, rebuilt around your results."
-                    : "Coached end to end. After your free trial, $124.99 a month. Training and nutrition authored by both coaches, rebuilt around your results."}
-                </p>
                 <ul className="mt-5 space-y-2.5">
                   {[
-                    "Your training program built for you by Jacob and Nuno. Nothing off the shelf.",
-                    "Your nutrition built for you by Jacob and Nuno, down to your calories and macros",
-                    "Rewritten by both coaches as your results move",
-                    "Time set aside for you every week, plus group coaching calls",
                     "Everything in The Community",
+                    "Training and nutrition built for you by Jacob and Nuno",
+                    "Rebuilt by both coaches as your results move",
+                    "Weekly 1:1 time, plus group coaching calls",
                   ].map((perk) => (
                     <li key={perk} className="flex gap-2.5 text-[13.5px] leading-snug text-[#d4d4d8]">
                       <span className="mt-0.5 shrink-0 text-[#ff6a2c]">✓</span>
@@ -854,16 +926,12 @@ export function TwoOnOnePresale({
                 <p className="mt-2 text-[13.5px] font-bold text-[#ff8a4c]">
                   {FREE_TRIAL_DAYS} days free, then about $0.99 a day.
                 </p>
-                <p className="mt-4 text-[13.5px] leading-relaxed text-[#a1a1aa]">
-                  Start free, then under a dollar a day. A plan that moves with your week, targets set for you, both coaches in the members room.
-                </p>
                 <ul className="mt-5 space-y-2.5">
                   {[
-                    "A plan that adapts to your week, your daily check-ins, and your progress",
-                    "Or start from Jacob's or Nuno's own proven program",
-                    "Calorie and macro targets set for you",
-                    "Set by set training tracking: weight, reps, your last numbers",
-                    "Food and cardio logged in the same place",
+                    "Coach-built plan that adapts to your week",
+                    "Calories and macros set for you",
+                    "Set-by-set tracking, food and cardio in one place",
+                    "Both coaches in the members room",
                   ].map((perk) => (
                     <li key={perk} className="flex gap-2.5 text-[13.5px] leading-snug text-[#d4d4d8]">
                       <span className="mt-0.5 shrink-0 text-[#ff6a2c]">✓</span>
@@ -884,45 +952,128 @@ export function TwoOnOnePresale({
         </div>
       </section>
 
-      {/* JOIN */}
-      <section id="join" className="px-5 py-20 sm:px-8">
-        <div className="mx-auto max-w-[640px]">
-          <div className="rounded-[28px] border border-white/12 bg-[#100e11] p-7 text-center sm:p-10">
-            <Eyebrow center>Start free today</Eyebrow>
-            <h2 className="mt-3 text-[clamp(1.5rem,3.5vw,2.1rem)] font-bold tracking-[-0.02em]" style={{ fontFamily: DISPLAY_FONT }}>
-              Start your free trial today.
+      {/* WHAT YOU GET + optional creator video */}
+      <section className="px-5 py-20 sm:px-8">
+        <div className="mx-auto max-w-[900px]">
+          <Reveal className="mx-auto max-w-[620px] text-center">
+            <Eyebrow center>What you get</Eyebrow>
+            <h2
+              className="mt-3 text-[clamp(1.7rem,4vw,2.6rem)] font-bold leading-[1.1] tracking-[-0.02em]"
+              style={{ fontFamily: DISPLAY_FONT }}
+            >
+              Exactly what Jacob &amp; Nuno
+              <br />
+              members receive.
             </h2>
-            <p className="mx-auto mt-3 max-w-[420px] text-[15px] leading-relaxed text-[#a1a1aa]">
-              Pick a plan, drop your details, get your code. Free for {FREE_TRIAL_DAYS} days. No charge until then.
-            </p>
-            <CtaButton onClick={openJoin} className="mt-7 w-full max-w-[360px]">
-              Start my free trial →
-            </CtaButton>
-            <p className="mt-4 text-[12px] leading-relaxed text-[#71717a]">
-              By continuing you agree to receive emails and texts from{" "}
-              <b className="text-[#a1a1aa]">JN Coaching</b> about your membership. Reply STOP anytime to opt out.
-            </p>
+          </Reveal>
+          {CREATOR_VIDEO_URL ? (
+            <Reveal className="mx-auto mt-10 w-full max-w-[720px]">
+              <div className="relative aspect-video overflow-hidden rounded-2xl border border-white/10 bg-black">
+                {/\.(mp4|webm|mov)$/i.test(CREATOR_VIDEO_URL) ? (
+                  <video
+                    className="h-full w-full object-cover"
+                    controls
+                    playsInline
+                    preload="metadata"
+                    src={CREATOR_VIDEO_URL}
+                  />
+                ) : (
+                  <iframe
+                    className="h-full w-full"
+                    src={CREATOR_VIDEO_URL}
+                    title="What members receive"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                  />
+                )}
+              </div>
+            </Reveal>
+          ) : null}
+          <div className="mt-10 grid gap-4 sm:grid-cols-2">
+            {MEMBER_PILLARS.map((pillar, i) => (
+              <Reveal key={pillar.title} delay={i * 0.05}>
+                <div className="h-full rounded-2xl border border-white/10 bg-white/[0.03] p-6">
+                  <h3 className="text-[16px] font-bold text-[#f5f5f4]">{pillar.title}</h3>
+                  <p className="mt-2 text-[14px] leading-relaxed text-[#a1a1aa]">{pillar.body}</p>
+                </div>
+              </Reveal>
+            ))}
           </div>
+        </div>
+      </section>
 
-          <div className="mt-16">
-            <h2 className="text-center text-[clamp(1.4rem,3vw,1.9rem)] font-bold tracking-[-0.02em]" style={{ fontFamily: DISPLAY_FONT }}>
-              Questions
-            </h2>
-            <div className="mt-6 space-y-2">
-              {FAQS.map((f) => (
-                <details
-                  key={f.q}
-                  className="group rounded-2xl border border-white/[0.08] bg-white/[0.02] px-5 py-1 open:bg-white/[0.04]"
-                >
-                  <summary className="flex cursor-pointer list-none items-center justify-between gap-3 py-4 text-left text-[15px] font-semibold text-[#f5f5f4] [&::-webkit-details-marker]:hidden">
-                    {f.q}
-                    <span className="text-[#71717a] transition group-open:rotate-45">+</span>
-                  </summary>
-                  <p className="pb-4 text-[14px] leading-relaxed text-[#a1a1aa]">{f.a}</p>
-                </details>
+      {/* RESULTS / TESTIMONIALS — only renders once real client proof is added */}
+      {TESTIMONIALS.length > 0 ? (
+        <section className="border-t border-white/[0.06] bg-[#0c0a0d] px-5 py-20 sm:px-8">
+          <div className="mx-auto max-w-[1000px]">
+            <Reveal className="mx-auto max-w-[620px] text-center">
+              <Eyebrow center>Real results</Eyebrow>
+              <h2
+                className="mt-3 text-[clamp(1.7rem,4vw,2.6rem)] font-bold leading-[1.1] tracking-[-0.02em]"
+                style={{ fontFamily: DISPLAY_FONT }}
+              >
+                Members coached by Jacob &amp; Nuno.
+              </h2>
+            </Reveal>
+            <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {TESTIMONIALS.map((t) => (
+                <Reveal key={t.name}>
+                  <figure className="flex h-full flex-col rounded-2xl border border-white/10 bg-white/[0.03] p-5">
+                    {t.beforeSrc && t.afterSrc ? (
+                      <div className="mb-4 grid grid-cols-2 gap-1.5 overflow-hidden rounded-xl">
+                        <Image src={t.beforeSrc} alt={`${t.name} before`} width={240} height={320} className="aspect-[3/4] w-full object-cover" />
+                        <Image src={t.afterSrc} alt={`${t.name} after`} width={240} height={320} className="aspect-[3/4] w-full object-cover" />
+                      </div>
+                    ) : null}
+                    <blockquote className="flex-1 text-[14.5px] leading-relaxed text-[#d4d4d8]">
+                      “{t.quote}”
+                    </blockquote>
+                    <figcaption className="mt-4 text-[13px]">
+                      <span className="font-bold text-[#f5f5f4]">{t.name}</span>
+                      <span className="ml-2 text-[#ff8a4c]">{t.result}</span>
+                    </figcaption>
+                  </figure>
+                </Reveal>
               ))}
             </div>
           </div>
+        </section>
+      ) : null}
+
+      {/* FAQ */}
+      <section className="border-t border-white/[0.06] px-5 py-20 sm:px-8">
+        <div className="mx-auto max-w-[720px]">
+          <Reveal className="text-center">
+            <Eyebrow center>Questions</Eyebrow>
+            <h2
+              className="mt-3 text-[clamp(1.7rem,4vw,2.6rem)] font-bold leading-[1.1] tracking-[-0.02em]"
+              style={{ fontFamily: DISPLAY_FONT }}
+            >
+              Before you start.
+            </h2>
+          </Reveal>
+          <div className="mt-10 flex flex-col gap-3">
+            {FAQS.map((faq) => (
+              <Reveal key={faq.q}>
+                <details className="group rounded-2xl border border-white/10 bg-white/[0.03] p-5 [&_summary]:cursor-pointer">
+                  <summary className="flex items-center justify-between gap-4 text-[15.5px] font-semibold text-[#f5f5f4] marker:hidden">
+                    {faq.q}
+                    <span className="text-[#ff8a4c] transition group-open:rotate-45">+</span>
+                  </summary>
+                  <p className="mt-3 text-[14px] leading-relaxed text-[#a1a1aa]">{faq.a}</p>
+                </details>
+              </Reveal>
+            ))}
+          </div>
+          <Reveal className="mt-10 text-center">
+            <CtaButton onClick={openJoin} className="h-14 px-8">
+              Start My {FREE_TRIAL_DAYS}-Day Free Trial →
+            </CtaButton>
+            <p className="mt-3 text-[13px] text-[#71717a]">
+              $0 today · {FREE_TRIAL_DAYS} days free, then {HERO_TIER.recurring} on{" "}
+              {trialEndLabel(FREE_TRIAL_DAYS)} · Cancel anytime
+            </p>
+          </Reveal>
         </div>
       </section>
 
@@ -953,8 +1104,8 @@ export function TwoOnOnePresale({
           <span className="hidden text-[13px] text-[#a1a1aa] sm:block">
             <b className="text-[#f5f5f4]">{FREE_TRIAL_DAYS} days free</b>, then plans from $29.99/mo. Cancel anytime.
           </span>
-          <CtaButton onClick={openJoin} size="sm" className="w-full sm:w-auto">
-            Start free
+          <CtaButton onClick={openJoin} size="sm" className="h-11 w-full text-[14px] sm:w-auto">
+            Start My Free Trial
           </CtaButton>
         </div>
       </div>
@@ -1031,6 +1182,9 @@ function PresaleModal({
   const [code, setCode] = useState("");
   const [codeApplied, setCodeApplied] = useState(false);
   const [codeError, setCodeError] = useState<string | null>(null);
+  // Fire contact_captured / checkout_started at most once per opened checkout,
+  // so a retry after a transient error can't double-count the contact step.
+  const contactCapturedRef = useRef(false);
 
   const country =
     COUNTRIES.find((c) => c.code === countryCode) ?? COUNTRIES[0];
@@ -1082,15 +1236,21 @@ function PresaleModal({
         tier,
         discount_code: codeApplied ? code.trim() : undefined,
       });
-      trackCheckoutStarted({ handle: source, source, offer: "2on1" });
-      trackEmailPhoneCaptured({
-        handle: source,
-        source,
-        offer: "2on1",
-        page: "2on1_presale",
-        has_email: true,
-        has_phone: true,
-      });
+      // Contact is only "captured" now that the submission succeeded. Guard so
+      // it fires exactly once even if the buyer resubmits after a later error.
+      if (!contactCapturedRef.current) {
+        contactCapturedRef.current = true;
+        trackEmailPhoneCaptured({
+          handle: source,
+          source,
+          offer: "2on1",
+          page: "2on1_presale",
+          tier,
+          has_email: true,
+          has_phone: true,
+        });
+        trackCheckoutStarted({ handle: source, source, offer: "2on1", tier });
+      }
       // Commas (Fanbasis) hosts its own checkout page — send the buyer there.
       // They return to `?paid=1&session_id=<ref>`, where the success poll
       // resolves the minted access code (see checkout status handler).
@@ -1250,9 +1410,18 @@ function PresaleModal({
                 Complete your signup
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-[#a1a1aa]">
-                <strong className="text-[#e7e5e4]">$0 today.</strong> We save your card to start your{" "}
-                {FREE_TRIAL_DAYS}-day free trial, then {displayRecurring} unless you cancel. Coaching starts now.
+                <strong className="text-[#e7e5e4]">$0 today, then {displayRecurring} on{" "}
+                {trialEndLabel(FREE_TRIAL_DAYS)}.</strong> Coaching starts now. Add
+                your card to begin the {FREE_TRIAL_DAYS}-day free trial.
               </p>
+              <div className="mt-4 flex items-start gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-[12.5px] leading-snug text-[#a1a1aa]">
+                <span aria-hidden className="mt-0.5 text-[#ff8a4c]">🛈</span>
+                <span>
+                  Cancel anytime before {trialEndLabel(FREE_TRIAL_DAYS)} in the app
+                  and you&apos;re never charged. Apple Pay and Google Pay are
+                  available at checkout.
+                </span>
+              </div>
               <div className="mt-6">
                 <CoachingCheckoutForm
                   clientSecret={session.clientSecret}
@@ -1298,9 +1467,10 @@ function PresaleModal({
                 Start with Jacob &amp; Nuno
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-[#a1a1aa]">
-                <strong className="text-[#e7e5e4]">$0 today.</strong> Your{" "}
-                {FREE_TRIAL_DAYS}-day free trial starts now, then {displayRecurring}. Cancel before
-                day {FREE_TRIAL_DAYS} and you&apos;re never charged.
+                <strong className="text-[#e7e5e4]">$0 today, then {displayRecurring} on{" "}
+                {trialEndLabel(FREE_TRIAL_DAYS)}.</strong> Your {FREE_TRIAL_DAYS}-day
+                free trial starts now. Cancel anytime before {trialEndLabel(FREE_TRIAL_DAYS)}{" "}
+                and you&apos;re never charged.
               </p>
 
               <div className="mt-6 grid gap-2.5">

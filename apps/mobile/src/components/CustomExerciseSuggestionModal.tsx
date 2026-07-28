@@ -35,6 +35,31 @@ export function CustomExerciseSuggestionModal({
     onDismiss();
   };
 
+  // This nudge is about the specific custom exercise(s) the workout used that
+  // aren't in our library yet — NOT uploading a whole workout. Name them so the
+  // copy matches the exercise-suggestion form the button opens.
+  const names = prefill.map((item) => item.name?.trim()).filter(Boolean) as string[];
+  const count = names.length;
+  const isPlural = count > 1;
+  const nameList =
+    count === 0
+      ? ""
+      : count === 1
+        ? names[0]
+        : count === 2
+          ? `${names[0]} and ${names[1]}`
+          : `${names[0]} and ${count - 1} more`;
+  const bodyText =
+    count > 0
+      ? `You logged ${nameList} in that workout, but ${
+          isPlural ? "they aren’t" : "it isn’t"
+        } in our exercise library yet. Suggest ${
+          isPlural ? "them" : "it"
+        } and we’ll add ${
+          isPlural ? "them" : "it"
+        } so your programs and suggested plans can use ${isPlural ? "them" : "it"}.`
+      : "You used a custom exercise that isn’t in our library yet. Suggest it and we’ll build it in for your programs and suggested plans.";
+
   return (
     <FitFoModal
       animationType="fade"
@@ -57,20 +82,20 @@ export function CustomExerciseSuggestionModal({
               <Ionicons color={theme.colors.primary} name="barbell-outline" size={24} />
             </View>
             <Text style={styles.eyebrow}>HELP US GROW THE LIBRARY</Text>
-            <Text style={styles.title}>Suggest this exercise</Text>
-            <Text style={styles.body}>
-              We noticed you used a workout which we don't contain in our library,
-              we would love it if you could suggest it to us so we can build it in
-              for your programs and suggested workout plans.
+            <Text style={styles.title}>
+              {isPlural ? "Suggest these exercises" : "Suggest this exercise"}
             </Text>
-            {prefill.length > 0 ? (
+            <Text style={styles.body}>{bodyText}</Text>
+            {count > 0 ? (
               <Text style={styles.prefillHint}>
-                We'll pre-fill the suggestion form with what we know from your
-                workout{prefill.length > 1 ? "s" : ""}.
+                We’ll pre-fill the form with the {isPlural ? "exercises" : "exercise"}{" "}
+                and set details from your workout.
               </Text>
             ) : null}
             <Pressable onPress={handleOpenForm} style={styles.primaryButton}>
-              <Text style={styles.primaryButtonText}>Open suggestion form</Text>
+              <Text style={styles.primaryButtonText}>
+                {isPlural ? "Suggest exercises" : "Suggest exercise"}
+              </Text>
               <Ionicons color={theme.colors.surface} name="open-outline" size={16} />
             </Pressable>
             <Pressable onPress={onDismiss} style={styles.secondaryButton}>

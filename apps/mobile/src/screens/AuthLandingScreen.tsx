@@ -211,6 +211,7 @@ interface AuthLandingScreenProps {
   onProposedUsernameChange?: (username: string | null) => void;
   /** Coaches sign in through their own flow, separate from athlete onboarding. */
   onSelectCoach?: () => void;
+  onSelectCoachingCode?: () => void;
   onSelectMode: (mode: Exclude<AuthMode, "otp">) => void;
   /** Enter athlete onboarding as a new signup (not returning login). */
   onBeginSignupOnboarding?: () => void;
@@ -386,6 +387,7 @@ export function AuthLandingScreen({
   onOnboardingPayloadChange,
   onProposedUsernameChange,
   onSelectCoach,
+  onSelectCoachingCode,
   onSelectMode,
   onBeginSignupOnboarding,
   onSignupOnboardingFromLoginChange,
@@ -1379,6 +1381,21 @@ export function AuthLandingScreen({
                   style={styles.welcomeCtaCol}
                 />
               </View>
+              {onSelectCoachingCode ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="I have a coaching code"
+                  onPress={onSelectCoachingCode}
+                  style={({ pressed }) => [
+                    styles.codeLinkButton,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Text style={styles.codeLinkButtonText}>
+                    I have a coaching code
+                  </Text>
+                </Pressable>
+              ) : null}
               {onSelectCoach ? (
                 <CoachButton onPress={onSelectCoach} />
               ) : null}
@@ -3544,6 +3561,19 @@ function createAuthStyles(colors: AuthColors) {
     color: colors.isDark ? "#0A0A0A" : colors.text,
     fontFamily: F.bold,
     fontSize: 15,
+  },
+  codeLinkButton: {
+    alignItems: "center",
+    alignSelf: "stretch",
+    justifyContent: "center",
+    minHeight: 44,
+    paddingVertical: 6,
+  },
+  codeLinkButtonText: {
+    color: colors.textMuted,
+    fontFamily: F.medium,
+    fontSize: 14,
+    textDecorationLine: "underline",
   },
   themeModalRoot: {
     flex: 1,

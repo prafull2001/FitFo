@@ -616,6 +616,13 @@ export function ActiveWorkoutScreen({
     void persistHideFullScreenRestOverlay(true);
   }, []);
 
+  // Let members bring the full-screen rest timer back after hiding it — the
+  // "Don't show again" preference is global, so without this it was stuck off.
+  const handleShowRestOverlayAgain = useCallback(() => {
+    setHideFullScreenRestOverlay(false);
+    void persistHideFullScreenRestOverlay(false);
+  }, []);
+
   useEffect(() => {
     if (!restState || hideRestCoachPromo) {
       setRestCoachTip(null);
@@ -931,7 +938,19 @@ export function ActiveWorkoutScreen({
     });
     if (liveActivityLastPayloadRef.current === key) return;
     liveActivityLastPayloadRef.current = key;
-    void LiveWorkoutActivity.start(payload);
+    void LiveWorkoutActivity.start(payload).then((result) => {
+      // Surface why a Live Activity didn't appear (e.g. the per-app iOS "Live
+      // Activities" toggle is off → "live_activities_disabled", or the widget
+      // extension isn't in the build → module missing). Don't reuse the cached
+      // key on failure, so the next progress change retries instead of being
+      // silently skipped.
+      if (!result.ok) {
+        liveActivityLastPayloadRef.current = null;
+        if (__DEV__) {
+          console.warn("[LiveActivity] start failed:", result.reason);
+        }
+      }
+    });
   }, [liveActivityProgress, session.title]);
 
   // ── Coach workout context ───────────────────────────────────────────────────
@@ -1209,7 +1228,23 @@ export function ActiveWorkoutScreen({
     let nextExercises: ActiveExercisePreview[] = [];
     setExercises((prev) => {
       const next = deepCloneExercises(prev);
-      next[cursor.exerciseIndex].sets[cursor.setIndex].skipped = true;
+      const exercise = next[cursor.exerciseIndex];
+      const target = exercise?.sets[cursor.setIndex];
+      if (!exercise || !target) return prev;
+      target.skipped = true;
+
+      // Unilateral exercises store each working set as a left/right pair. Skipping
+      // "this set" means skipping the whole round — otherwise the mirror limb
+      // immediately resurfaces as what looks like a brand-new set.
+      if (exercise.isUnilateral) {
+        const siblingIndex =
+          cursor.setIndex % 2 === 0 ? cursor.setIndex + 1 : cursor.setIndex - 1;
+        const sibling = exercise.sets[siblingIndex];
+        if (sibling && sibling.side && !sibling.completed) {
+          sibling.skipped = true;
+        }
+      }
+
       nextExercises = next;
       return next;
     });
@@ -1246,10 +1281,18 @@ export function ActiveWorkoutScreen({
       setShowFinish(false);
 
       const progressCursor = findCursor(exercises);
-      if (
-        progressCursor &&
-        exerciseIndex <= progressCursor.exerciseIndex
-      ) {
+
+      // Tapping the exercise you're currently on (e.g. after peeking ahead at a
+      // later one) should just drop the peek and return to your live set. It
+      // must never rewind, or it would wipe the sets you've already logged here.
+      if (progressCursor && exerciseIndex === progressCursor.exerciseIndex) {
+        setViewCursor(null);
+        return;
+      }
+
+      // Deliberately jumping back to an earlier, already-finished exercise
+      // rewinds progress to that point.
+      if (progressCursor && exerciseIndex < progressCursor.exerciseIndex) {
         setViewCursor(null);
         setExercises((prev) => applyExerciseJumpNavigation(prev, exerciseIndex));
         return;
@@ -1883,6 +1926,7 @@ export function ActiveWorkoutScreen({
           pausedAtWallMs={pausedAtWallMs}
           onDone={handleRestDone}
           onSkip={handleRestDone}
+          onExpand={handleShowRestOverlayAgain}
         />
       ) : null}
 
@@ -2061,6 +2105,8 @@ export function ActiveWorkoutScreen({
           exercise={swappingExercise}
           initialQuery={swapInitialQuery}
           swapContext={swapContext}
+          themeMode={themeMode}
+          userId={userId}
           onClose={() => {
             setSwappingExerciseId(null);
             setSwapInitialQuery(null);

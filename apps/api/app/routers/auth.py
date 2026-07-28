@@ -1006,15 +1006,21 @@ def apple_sign_in(
             status_code=400, detail="Apple identity token is missing a subject."
         )
 
-    # Apple only returns email on the very first sign-in. Prefer the value from
-    # the token (verified) over what the client echoes back, but fall back to
-    # the client-supplied value on subsequent logins where the token omits it.
-    token_email = payload.get("email")
-    email = None
-    if isinstance(token_email, str) and token_email.strip():
-        email = token_email.strip()
-    elif body.email:
-        email = body.email.strip()
+    # Apple only returns email on the very first sign-in. The token email is
+    # Apple-verified; prefer it (and only it is trusted for linking below), but
+    # fall back to the client-echoed value for display on later logins where the
+    # token omits it.
+    token_email_raw = payload.get("email")
+    token_email = (
+        token_email_raw.strip().lower()
+        if isinstance(token_email_raw, str) and token_email_raw.strip()
+        else None
+    )
+    # Apple sends email_verified as a bool, occasionally as the string "true".
+    email_verified = payload.get("email_verified") in (True, "true")
+    email = token_email
+    if email is None and body.email:
+        email = body.email.strip().lower()
 
     try:
         existing = supabase_db.get_profile_by_apple_user_id(apple_user_id)
@@ -1029,18 +1035,82 @@ def apple_sign_in(
             profile = updated or existing
             message = "Welcome back."
         else:
-            profile = supabase_db.create_profile_with_apple(
-                apple_user_id=apple_user_id,
-                full_name=body.full_name,
-                email=email,
-            )
-            message = "Account created."
-            _maybe_send_signup_confirmation_email(profile)
-            _capture_account_created(
-                profile,
-                auth_method="apple",
-                background_tasks=background_tasks,
-            )
+            # Link to an existing account when Apple's verified email already has
+            # a profile — otherwise a user who first signed up with phone / email
+            # / Google gets a DUPLICATE account the first time they use Sign in
+            # with Apple. (Mirrors the Google sign-in linking below.)
+            linked = None
+            if token_email and email_verified:
+                existing_by_email = supabase_db.get_profile_by_email(token_email)
+                if existing_by_email is not None:
+                    existing_apple = str(
+                        existing_by_email.get("apple_user_id") or ""
+                    ).strip()
+                    if existing_apple and existing_apple != apple_user_id:
+                        raise HTTPException(
+                            status_code=409,
+                            detail=(
+                                "That email is already linked to a different "
+                                "Apple account. Try another sign-in method."
+                            ),
+                        )
+                    if existing_apple == apple_user_id:
+                        linked = existing_by_email
+                    else:
+                        linked = supabase_db.attach_apple_user_id(
+                            str(existing_by_email["id"]),
+                            apple_user_id=apple_user_id,
+                        )
+                        # Rare race: update returned nothing — re-read.
+                        if linked is None:
+                            linked = (
+                                supabase_db.get_profile_by_apple_user_id(apple_user_id)
+                                or supabase_db.get_profile_by_email(token_email)
+                            )
+                        # Backfill the name Apple sent if the account lacked it.
+                        if linked is not None:
+                            patched = supabase_db.update_profile_apple_fields(
+                                str(linked["id"]),
+                                full_name=body.full_name,
+                                email=email,
+                            )
+                            linked = patched or linked
+            if linked is not None:
+                profile = linked
+                message = "Welcome back."
+            else:
+                try:
+                    profile = supabase_db.create_profile_with_apple(
+                        apple_user_id=apple_user_id,
+                        full_name=body.full_name,
+                        email=email,
+                    )
+                except Exception as create_exc:
+                    # Email unique race: another request linked/created first.
+                    recovered = supabase_db.get_profile_by_apple_user_id(apple_user_id)
+                    if recovered is None and token_email and email_verified:
+                        existing_by_email = supabase_db.get_profile_by_email(
+                            token_email
+                        )
+                        if existing_by_email is not None and not existing_by_email.get(
+                            "apple_user_id"
+                        ):
+                            recovered = supabase_db.attach_apple_user_id(
+                                str(existing_by_email["id"]),
+                                apple_user_id=apple_user_id,
+                            )
+                    if recovered is None:
+                        raise create_exc
+                    profile = recovered
+                    message = "Welcome back."
+                else:
+                    message = "Account created."
+                    _maybe_send_signup_confirmation_email(profile)
+                    _capture_account_created(
+                        profile,
+                        auth_method="apple",
+                        background_tasks=background_tasks,
+                    )
 
         access_token = jwt_auth.create_access_token(
             subject=str(profile["id"]),

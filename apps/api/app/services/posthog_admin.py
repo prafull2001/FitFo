@@ -167,12 +167,17 @@ def _fetch_autocapture_events(days: int) -> tuple[list[dict[str, Any]], bool]:
 # property equal to the page slug, so we can measure the live funnel end to end:
 #   view → Join now click → contact captured → checkout opened → paid.
 # ---------------------------------------------------------------------------
-_FUNNEL_STEPS: list[tuple[str, str]] = [
-    ("landing_page_opened", "Page views"),
-    ("checkout_cta_clicked", "“Join now” clicks"),
-    ("email_phone_captured", "Contact captured"),
-    ("checkout_started", "Checkout started"),
-    ("purchase_completed", "Started free trial"),
+# Each step maps to one canonical event plus any legacy aliases that mean the
+# same thing, so historical data isn't lost when event names are renamed. The
+# funnel is evaluated in strict order per person (see get_2on1_funnel_summary):
+# a later step only counts people who already completed every earlier step, in
+# order — so "contact captured" can never exceed "join now clicks".
+_FUNNEL_STEPS: list[tuple[str, str, list[str]]] = [
+    ("landing_page_opened", "Page views", ["landing_page_opened"]),
+    ("join_now_clicked", "“Join now” clicks", ["join_now_clicked", "checkout_cta_clicked"]),
+    ("contact_captured", "Contact captured", ["contact_captured", "email_phone_captured"]),
+    ("checkout_started", "Checkout started", ["checkout_started"]),
+    ("purchase_completed", "Started free trial", ["purchase_completed"]),
 ]
 
 
@@ -192,50 +197,82 @@ def _run_hogql(query: str) -> list[list[Any]]:
     return [row for row in results if isinstance(row, list)]
 
 
+def _quote_names(names: list[str]) -> str:
+    return ", ".join(f"'{n}'" for n in names)
+
+
 def get_2on1_funnel_summary(
     *, days: int, source: str = "jacob-and-nuno"
 ) -> dict[str, Any]:
-    """Conversion funnel for the Jacob & Nuno 2:1 landing page over ``days``.
+    """Strict ordered conversion funnel for the Jacob & Nuno landing page.
 
-    Counts total events and unique people per funnel step, filtered to the
-    page's ``source`` attribution. Conversion rates are computed step to step
-    and versus the top of the funnel so the admin tab can render drop-off.
+    People are counted with **strict event order**: a person only counts toward
+    step N if they fired every earlier step first, in chronological order. This
+    is a true funnel — a later step can never exceed an earlier one (fixing the
+    old bug where independent per-event counts let "contacts" exceed "clicks").
+    Raw event totals are reported alongside for context.
     """
     days_int = max(1, min(int(days), 365))
     # source is an app-controlled slug; keep it to a safe charset regardless.
     safe_source = "".join(
         ch for ch in str(source) if ch.isalnum() or ch in "-_"
     )[:64] or "jacob-and-nuno"
-    event_names = ", ".join(f"'{name}'" for name, _ in _FUNNEL_STEPS)
-    query = (
-        "SELECT event, count() AS events, count(DISTINCT person_id) AS people "
-        "FROM events "
-        f"WHERE event IN ({event_names}) "
-        f"AND properties.source = '{safe_source}' "
-        f"AND timestamp >= now() - INTERVAL {days_int} DAY "
-        "GROUP BY event"
-    )
-    rows = _run_hogql(query)
-    counts: dict[str, dict[str, int]] = {}
-    for row in rows:
-        if len(row) < 3:
-            continue
-        event = str(row[0])
-        try:
-            counts[event] = {"events": int(row[1]), "people": int(row[2])}
-        except (TypeError, ValueError):
-            counts[event] = {"events": 0, "people": 0}
 
-    top_people = counts.get(_FUNNEL_STEPS[0][0], {}).get("people", 0)
+    all_names = sorted({name for step in _FUNNEL_STEPS for name in step[2]})
+    in_list = _quote_names(all_names)
+    where = (
+        f"event IN ({in_list}) "
+        f"AND properties.source = '{safe_source}' "
+        f"AND timestamp >= now() - INTERVAL {days_int} DAY"
+    )
+
+    # Per person, the earliest timestamp they hit each step (NULL if never).
+    t_exprs = ", ".join(
+        f"min(if(event IN ({_quote_names(step[2])}), timestamp, NULL)) AS t{i}"
+        for i, step in enumerate(_FUNNEL_STEPS)
+    )
+    # Ordered funnel: step i requires t0..ti all present and non-decreasing.
+    order_terms: list[str] = []
+    for i in range(len(_FUNNEL_STEPS)):
+        parts = ["t0 IS NOT NULL"]
+        for j in range(1, i + 1):
+            parts.append(f"t{j} IS NOT NULL AND t{j} >= t{j - 1}")
+        order_terms.append(f"countIf({' AND '.join(parts)}) AS s{i}")
+    people_query = (
+        f"WITH per_person AS (SELECT person_id, {t_exprs} FROM events "
+        f"WHERE {where} GROUP BY person_id) "
+        f"SELECT {', '.join(order_terms)} FROM per_person"
+    )
+    people_rows = _run_hogql(people_query)
+    people_row = people_rows[0] if people_rows else []
+
+    def _people_at(index: int) -> int:
+        try:
+            return int(people_row[index])
+        except (IndexError, TypeError, ValueError):
+            return 0
+
+    # Raw event totals (not ordered) for the secondary "N events" readout.
+    events_rows = _run_hogql(
+        f"SELECT event, count() AS events FROM events WHERE {where} GROUP BY event"
+    )
+    events_by_name: dict[str, int] = {}
+    for row in events_rows:
+        if len(row) < 2:
+            continue
+        try:
+            events_by_name[str(row[0])] = int(row[1])
+        except (TypeError, ValueError):
+            events_by_name[str(row[0])] = 0
+
+    top_people = _people_at(0)
     steps: list[dict[str, Any]] = []
     prev_people: int | None = None
-    for event, label in _FUNNEL_STEPS:
-        people = counts.get(event, {}).get("people", 0)
-        events = counts.get(event, {}).get("events", 0)
+    for i, (event, label, aliases) in enumerate(_FUNNEL_STEPS):
+        people = _people_at(i)
+        events = sum(events_by_name.get(name, 0) for name in aliases)
         from_top = round(people / top_people * 100, 1) if top_people else 0.0
-        # Clamp at 100%: a real funnel never grows step to step, but a newly
-        # instrumented mid-funnel step (no history yet) can momentarily make a
-        # later step look larger. Cap so the UI never shows an impossible rate.
+        # Ordered counts are already monotonic; min() is a defensive cap.
         from_prev = (
             round(min(people / prev_people, 1.0) * 100, 1)
             if prev_people
@@ -253,7 +290,7 @@ def get_2on1_funnel_summary(
         )
         prev_people = people
 
-    paid_people = counts.get("purchase_completed", {}).get("people", 0)
+    paid_people = _people_at(len(_FUNNEL_STEPS) - 1)
     return {
         "configured": True,
         "days": days_int,

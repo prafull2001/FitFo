@@ -83,6 +83,31 @@ class LiveStatusTests(unittest.TestCase):
         future = {"status": "scheduled", "scheduled_start_at": "2026-06-30T19:00:00Z"}
         self.assertEqual(svc.derive_status(future, NOW), "scheduled")
 
+        # A scheduled call with a start but NO end, still within the assumed
+        # live window, reads as live (external join-url lives have no native
+        # start event to flip status → "live").
+        no_end_recent = {
+            "status": "scheduled",
+            "scheduled_start_at": "2026-06-24T19:30:00Z",  # 30m before NOW
+        }
+        self.assertEqual(svc.derive_status(no_end_recent, NOW), "live")
+
+        # Regression: a scheduled call with a start in the past and no end must
+        # NOT stick as "live" forever. Once past the assumed window it ends —
+        # this is the "coach always stays live" bug.
+        no_end_stale = {
+            "status": "scheduled",
+            "scheduled_start_at": "2026-06-24T10:00:00Z",  # 10h before NOW
+        }
+        self.assertEqual(svc.derive_status(no_end_stale, NOW), "ended")
+
+        no_end_stale_replay = {
+            "status": "scheduled",
+            "scheduled_start_at": "2026-06-24T10:00:00Z",
+            "replay_url": "https://r",
+        }
+        self.assertEqual(svc.derive_status(no_end_stale_replay, NOW), "replay")
+
     def test_live_status_expires_when_never_ended(self):
         from app.services import coaching_live as svc
 

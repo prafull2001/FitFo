@@ -2475,10 +2475,17 @@ def upsert_daily_checkin(client_id: str, body: Dict[str, Any]) -> Dict[str, Any]
 
 
 def submit_checkin(profile_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
-    """Upsert today's daily check-in (objective fields + optional pulse)."""
+    """Upsert today's daily check-in (objective fields + optional pulse).
+
+    Coaching clients write to ``coaching_daily_checkins`` (and mirror into their
+    coach's logs). Everyone else keeps a lightweight self-tracked log in the
+    profile-keyed ``daily_checkins`` table so daily check-ins work for all users.
+    """
     client = get_client_by_profile(profile_id)
     if not client:
-        raise PermissionError("not_linked")
+        from app.services import daily_checkin_general
+
+        return daily_checkin_general.submit(profile_id, body)
     return upsert_daily_checkin(str(client["id"]), body)
 
 
@@ -2499,7 +2506,11 @@ def get_today_checkin(profile_id: str, *, on_date: Optional[str] = None) -> Dict
 
     client = get_client_by_profile(profile_id)
     if not client:
-        raise PermissionError("not_linked")
+        # Non-coaching users have no coach pulse questions — fall back to the
+        # lightweight self-tracked daily log (same response shape).
+        from app.services import daily_checkin_general
+
+        return daily_checkin_general.get_today(profile_id, on_date=on_date)
     the_date = (on_date or "").strip() or date.today().isoformat()
     questions = daily_checkin_pulse.questions_for_date(the_date)
     supa = get_coaching_supabase()

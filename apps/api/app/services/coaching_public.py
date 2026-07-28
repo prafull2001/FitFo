@@ -2242,13 +2242,13 @@ TWOON1_TIERS: Dict[str, Dict[str, Any]] = {
         "amount_cents": 12499,
         "billing_interval": "month",
         "billing_interval_count": 1,
-        "name": "2:1 Coaching — Jacob & Nuno",
+        "name": "Jacob & Nuno Coaching",
     },
     "bundle": {
         "amount_cents": 24999,
         "billing_interval": "month",
         "billing_interval_count": 3,
-        "name": "2:1 Coaching Bundle — Jacob & Nuno",
+        "name": "Jacob & Nuno Coaching (3 months)",
     },
 }
 DEFAULT_TWOON1_TIER = "coaching"

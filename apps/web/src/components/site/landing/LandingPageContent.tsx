@@ -139,7 +139,7 @@ function LandingHero() {
             </div>
             <div className="inline-flex items-center gap-2 text-[13.5px] font-semibold text-[#a39b94]">
               <span className="landing-live-dot h-2 w-2 rounded-full bg-[#2fd082]" />
-              <strong className="text-[#f5f2ef]">27k+</strong> training rn
+              <strong className="text-[#f5f2ef]">28k+</strong> training rn
             </div>
           </div>
         </div>

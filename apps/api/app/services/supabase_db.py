@@ -3604,7 +3604,10 @@ def create_profile_with_apple(
 ) -> Dict[str, Any]:
     supa = get_supabase()
     clean_name = (full_name or "").strip() or "Fitfo User"
-    clean_email = (email or "").strip() or None
+    # Lowercase so later email-based lookups (get_profile_by_email) match — it
+    # queries with a lowercased address, so storing mixed case here would let a
+    # subsequent Apple/Google sign-in miss this row and mint a duplicate.
+    clean_email = (email or "").strip().lower() or None
     payload: Dict[str, Any] = {
         "full_name": clean_name,
         "apple_user_id": apple_user_id.strip(),
@@ -4259,7 +4262,8 @@ def update_profile_apple_fields(
     clean_name = (full_name or "").strip()
     if clean_name and clean_name != "Fitfo User":
         patch["full_name"] = clean_name
-    clean_email = (email or "").strip()
+    # Lowercase to keep email lookups consistent (see create_profile_with_apple).
+    clean_email = (email or "").strip().lower()
     if clean_email:
         patch["email"] = clean_email
     if not patch:

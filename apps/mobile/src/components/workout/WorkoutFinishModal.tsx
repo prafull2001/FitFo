@@ -1,9 +1,13 @@
 import React, { useCallback, useRef } from "react";
 import { FitFoModal } from "../../lib/appInsets";
 import {
-  View,
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
+  View,
   type GestureResponderEvent,
   type LayoutChangeEvent,
 } from "react-native";
@@ -74,11 +78,23 @@ export default function WorkoutFinishModal({
 
   return (
     <FitFoModal visible transparent animationType="fade" onRequestClose={onCancel}>
-      <Pressable style={styles.backdrop} onPress={onCancel}>
-        <Pressable style={styles.modal} onPress={(e) => e.stopPropagation()}>
-          <Text style={styles.title}>Finish workout?</Text>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+      >
+        <Pressable style={styles.backdrop} onPress={onCancel}>
+          {/* Tapping the card (outside the notes field) dismisses the keyboard so
+              the Save button is always reachable — the field no longer traps it. */}
+          <Pressable style={styles.modal} onPress={() => Keyboard.dismiss()}>
+            <ScrollView
+              contentContainerStyle={styles.modalContent}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              bounces={false}
+            >
+              <Text style={styles.title}>Finish workout?</Text>
 
-          <View style={styles.statsRow}>
+              <View style={styles.statsRow}>
             <Text style={styles.statText}>
               <Text style={styles.statValue}>{progress.done}</Text>
               <Text style={styles.statUnit}> sets</Text>
@@ -161,8 +177,10 @@ export default function WorkoutFinishModal({
               <Text style={styles.secondaryLinkMuted}>Keep going</Text>
             </Pressable>
           </View>
+            </ScrollView>
+          </Pressable>
         </Pressable>
-      </Pressable>
+      </KeyboardAvoidingView>
     </FitFoModal>
   );
 }
@@ -250,6 +268,9 @@ function GradeSlider({
 }
 
 const styles = StyleSheet.create({
+  flex: {
+    flex: 1,
+  },
   backdrop: {
     flex: 1,
     backgroundColor: "rgba(0,0,0,0.72)",
@@ -260,10 +281,16 @@ const styles = StyleSheet.create({
   modal: {
     width: "100%",
     maxWidth: 320,
+    // Cap the card so, when the keyboard is up, the notes field + Save button
+    // stay on screen and the card scrolls instead of clipping the button.
+    maxHeight: "100%",
     backgroundColor: "#111111",
     borderRadius: 28,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: "rgba(255,255,255,0.08)",
+    overflow: "hidden",
+  },
+  modalContent: {
     paddingHorizontal: 24,
     paddingTop: 28,
     paddingBottom: 22,

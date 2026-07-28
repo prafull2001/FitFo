@@ -41,6 +41,12 @@ interface DailyCheckInScreenProps {
    * tracked automatically — so both variants collect readiness instead.)
    */
   community?: boolean;
+  /**
+   * Coaching members report to a coach, so they can attach progress photos.
+   * Non-coaching users get the lightweight self-tracked log (no coach photos),
+   * so this hides the photo slots. Defaults to true to preserve coaching flows.
+   */
+  coaching?: boolean;
 }
 
 const READINESS_SCALE = [1, 2, 3, 4, 5];
@@ -65,6 +71,7 @@ export function DailyCheckInScreen({
   onBack,
   onSubmitted,
   community = false,
+  coaching = true,
 }: DailyCheckInScreenProps) {
   const theme = getTheme(themeMode);
   const s = createStyles(themeMode);
@@ -479,16 +486,18 @@ export function DailyCheckInScreen({
             </View>
           </View>
 
-          <View style={s.fieldGroup}>
-            <Text style={s.fieldLabel}>Progress photos (optional)</Text>
-            <ProgressPhotoSlots
-              photos={photos}
-              onChange={setPhotos}
-              themeMode={themeMode}
-              disabled={saving}
-              hint="Front, side, and back. Your coach can review these on your profile."
-            />
-          </View>
+          {coaching ? (
+            <View style={s.fieldGroup}>
+              <Text style={s.fieldLabel}>Progress photos (optional)</Text>
+              <ProgressPhotoSlots
+                photos={photos}
+                onChange={setPhotos}
+                themeMode={themeMode}
+                disabled={saving}
+                hint="Front, side, and back. Your coach can review these on your profile."
+              />
+            </View>
+          ) : null}
 
           {error ? <Text style={s.error}>{error}</Text> : null}
 

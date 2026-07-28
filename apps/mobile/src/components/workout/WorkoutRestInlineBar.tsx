@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { Text } from "../LocalizedText";
 import { useDeviceInsets } from "../../lib/appInsets";
 import { useWallClockTick } from "../../hooks/useWallClockTick";
@@ -23,6 +24,8 @@ interface WorkoutRestInlineBarProps {
   nowMs?: number;
   onDone: () => void;
   onSkip: () => void;
+  /** Bring back the full-screen rest timer (and re-enable it for future rests). */
+  onExpand?: () => void;
 }
 
 /** Compact rest countdown when the full-screen overlay is turned off. */
@@ -34,6 +37,7 @@ export default function WorkoutRestInlineBar({
   nowMs: sharedNowMs,
   onDone,
   onSkip,
+  onExpand,
 }: WorkoutRestInlineBarProps) {
   const insets = useDeviceInsets();
   const onDoneRef = useRef(onDone);
@@ -103,6 +107,17 @@ export default function WorkoutRestInlineBar({
             {exerciseName}
           </Text>
         </View>
+        {onExpand ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Show full-screen rest timer"
+            hitSlop={8}
+            onPress={onExpand}
+            style={styles.expandBtn}
+          >
+            <Ionicons name="expand-outline" size={18} color={C.textMuted} />
+          </Pressable>
+        ) : null}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Skip rest"
@@ -166,6 +181,15 @@ const styles = StyleSheet.create({
     fontFamily: F.medium,
     fontSize: 13,
     color: C.textPrimary,
+  },
+  expandBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 999,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: C.borderSoft,
   },
   skipBtn: {
     paddingHorizontal: 14,

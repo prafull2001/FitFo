@@ -36,7 +36,9 @@ export type LaunchEvent =
   | "landing_page_opened"
   | "ios_clicked"
   | "android_clicked"
+  | "join_now_clicked"
   | "email_phone_captured"
+  | "contact_captured"
   | "checkout_started"
   | "card_hold_payment_completed"
   | "app_opened"
@@ -71,7 +73,11 @@ function capture(
   props: CreatorContext & Record<string, unknown> = {},
 ): void {
   if (typeof window === "undefined") return;
-  if (!posthog.__loaded) return;
+  // Do NOT gate on `posthog.__loaded`: posthog-js buffers capture() calls made
+  // before the library finishes loading and flushes them once ready. Dropping
+  // early events here silently undercounts fast CTA clicks (which then look
+  // fewer than downstream contacts). The try/catch keeps analytics from ever
+  // breaking the page if posthog isn't initialized at all.
   try {
     posthog.capture(event, props);
   } catch {
@@ -101,10 +107,29 @@ export function trackLandingPageOpened(
   }
 }
 
-/** Contact captured before checkout (phone and/or email). */
+/**
+ * Every "Join now" / "Start free trial" CTA click. This is the top-of-funnel
+ * intent signal — fire it on EVERY CTA so the funnel's click count is never
+ * undercounted (a contact can never exceed clicks). Mirrors the legacy
+ * `checkout_cta_clicked` name existing dashboards depend on.
+ */
+export function trackJoinNowClicked(
+  props: CreatorContext & Record<string, unknown> = {},
+): void {
+  capture("join_now_clicked", props);
+  capture("checkout_cta_clicked", props);
+}
+
+/**
+ * Contact captured — fire ONLY after a successful contact submission (never on
+ * blur, step change, or page load). `contact_captured` is the canonical name;
+ * legacy `email_phone_captured` / `presale_phone_submitted` are mirrored for
+ * existing insights.
+ */
 export function trackEmailPhoneCaptured(
   props: CreatorContext & Record<string, unknown> = {},
 ): void {
+  capture("contact_captured", props);
   capture("email_phone_captured", props);
   capture("presale_phone_submitted", props);
 }

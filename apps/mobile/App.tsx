@@ -363,7 +363,6 @@ import {
 import { createTodayWorkoutRoutinePreview } from "./src/lib/generateTodayWorkout";
 import {
   buildActivationQuickWorkout,
-  isFirstWorkoutPromptDismissed,
   markFirstWorkoutPromptDismissed,
   resolveNextWorkoutOffer,
   type NextWorkoutOffer,
@@ -501,6 +500,7 @@ import { buildWorkoutReadyNotificationCopy } from "./src/lib/workoutReadyNotific
 import { ActiveWorkoutScreen } from "./src/screens/ActiveWorkoutScreen";
 import { AuthLandingScreen } from "./src/screens/AuthLandingScreen";
 import { CoachAuthScreen } from "./src/screens/CoachAuthScreen";
+import { CoachingCodeEntryScreen } from "./src/screens/CoachingCodeEntryScreen";
 import { CoachShell } from "./src/screens/coach/CoachShell";
 import {
   clearCoachSession,
@@ -517,7 +517,6 @@ import {
   getLegacyUpgradePrompt,
   type UpgradePromptKey,
 } from "./src/lib/fitfoProContent";
-import { TrialExplainerScreen } from "./src/screens/TrialExplainerScreen";
 import { CoachingIntroScreen } from "./src/screens/CoachingIntroScreen";
 import { InstagramHandleScreen } from "./src/screens/InstagramHandleScreen";
 import { ProfilePhotoOnboardingScreen } from "./src/screens/ProfilePhotoOnboardingScreen";
@@ -902,6 +901,25 @@ function reportAuthError(
 
 const AUTH_LANDING_AUTH_INDEX = 12;
 const SIGNUP_INTRO_SLIDE_INDEX = 1;
+
+// Coaching-code signups skip the 10-step athlete onboarding. We still write a
+// minimal onboarding record so the app-access gate (which requires
+// `currentUser.onboarding`) is satisfied and every existing flow keeps working
+// untouched. The coach builds the real plan and the coaching intake collects
+// the member's specifics once they're in, so these are neutral placeholders.
+const CODE_SIGNUP_MINIMAL_ONBOARDING: SaveOnboardingRequest = {
+  goals: ["build_muscle"],
+  sex: "prefer_not_to_say",
+  training_split: "ppl",
+  custom_split_notes: null,
+  days_per_week: 4,
+  weight_lbs: 170,
+  height_inches: 68,
+  experience_level: "intermediate",
+  age: 30,
+  available_equipment: [],
+  birth_date: null,
+};
 const ADD_WORKOUT_MODAL_DISMISSAL_BUFFER_MS = 360;
 const POST_SIGNUP_HUB_GUIDANCE_ENABLED = false;
 
@@ -1065,6 +1083,19 @@ export default function App() {
   // token), so their session lives in its own state alongside the auth flow.
   const [coachAuthVisible, setCoachAuthVisible] = useState(false);
   const [coachSession, setCoachSession] = useState<CoachSession | null>(null);
+  // Coaching-code signup: a member with a coach's code taps "I have a coaching
+  // code" on the landing screen, enters it, then signs up (name + auth) while
+  // skipping the athlete onboarding carousel. The code is redeemed right after
+  // auth and the coaching intake collects their details in-app.
+  const [coachingCodeEntryVisible, setCoachingCodeEntryVisible] =
+    useState(false);
+  const codeSignupActiveRef = useRef(false);
+  const codeSignupCodeRef = useRef<string | null>(null);
+  // True while a coaching access code is being redeemed (right after signup or
+  // via a deep link). Holds the "getting your account ready" screen so a paid
+  // coaching member never flashes the Pro trial/paywall before their
+  // entitlement resolves.
+  const [isRedeemingCoachingCode, setIsRedeemingCoachingCode] = useState(false);
   const [authLandingIndex, setAuthLandingIndex] = useState(0);
   const [signupOnboardingFromLogin, setSignupOnboardingFromLogin] =
     useState(false);
@@ -2105,13 +2136,26 @@ export default function App() {
   // which set freeAppAccessGranted) must always unlock the app. Accounts with
   // no onboarding data skip every earlier setup gate and land on the paywall,
   // so requiring onboarding in this clause traps them there forever.
-  // A member who redeemed a low-tier community access code has already paid, so
-  // they must never be shown the 3-day Pro trial or paywall — grant access as
-  // soon as the coaching hub resolves their low_tier entitlement.
+  // ANY coaching member has already paid (low-tier community, high-tier plan,
+  // or a redeemed access code), so they must never be shown the 3-day Pro trial
+  // or paywall. Grant access the moment the coaching hub resolves their
+  // membership, without waiting on the (sometimes-lagging) Pro entitlement flag.
+  const isPaidCoachingMember = isCoachingMember || isHubCommunityMember;
   const hasAppAccess =
     (Boolean(currentUser?.id) && freeAppAccessGranted) ||
     (onboardingSetupComplete && hasProAccess) ||
-    (onboardingSetupComplete && isLowTierCoaching);
+    (onboardingSetupComplete && isLowTierCoaching) ||
+    (onboardingSetupComplete && isPaidCoachingMember);
+  // A signed-in user whose coaching entitlement hasn't resolved yet (hub still
+  // loading, or a code mid-redeem) must NOT see the paywall — that's the bug
+  // where paid coaching members got the trial screen. Hold the loading screen
+  // until coaching resolves; genuine free users fall through to the paywall
+  // once the hub finishes (it always clears its loading flag).
+  const coachingAccessResolving =
+    Boolean(currentUser?.id) &&
+    !hasAppAccess &&
+    !freeAppAccessGranted &&
+    (isRedeemingCoachingCode || (!isPaidCoachingMember && coachingHubLoading));
   const onboardingReviewPayload = useMemo(
     () => getOnboardingReviewPayload(currentUser, authLandingOnboardingPayload),
     [authLandingOnboardingPayload, currentUser],
@@ -2258,14 +2302,6 @@ export default function App() {
     };
   }, [trialExplainerStorageKey]);
 
-  const handleAcceptTrialExplainer = useCallback(() => {
-    setHasSeenTrialExplainer(true);
-    if (!trialExplainerStorageKey) {
-      return;
-    }
-    void AsyncStorage.setItem(trialExplainerStorageKey, "1").catch(() => undefined);
-  }, [trialExplainerStorageKey]);
-
   const coachingIntroStorageKey = currentUser?.id
     ? `@fitfo:coaching-intro-seen:v1:${currentUser.id}`
     : null;
@@ -2328,15 +2364,18 @@ export default function App() {
     dailyCheckinAutoAttempted.current = false;
   }, [dailyCheckinAutoKey]);
 
-  // On the first open of the day, auto-open the daily check-in for coaching
-  // members who haven't submitted it yet. Best-effort and non-blocking: any
-  // failure (offline, not a client) just skips the reminder.
+  // On the first open of the day, auto-open the daily check-in for every user
+  // who hasn't logged it yet. Coaching members get the coach-reported version;
+  // everyone else gets the lightweight self-tracked log. Best-effort and
+  // non-blocking: any failure (offline, etc.) just skips the reminder.
   useEffect(() => {
     if (dailyCheckinAutoAttempted.current) return;
     if (!isAuthReady || !accessToken || !dailyCheckinAutoKey) return;
-    if (needsUsername || coachingHubLoading || !isCoachingMember) return;
-    // Don't interrupt an in-progress workout or the coaching intro screen.
-    if (activeSession || (!hasSeenCoachingIntro && !alreadyCoachingMember)) return;
+    if (needsUsername || coachingHubLoading) return;
+    // Never surface over the paywall/onboarding or an in-progress workout.
+    if (!hasAppAccess || activeSession) return;
+    // For coaching members, don't interrupt the one-time coaching intro.
+    if (isCoachingMember && !hasSeenCoachingIntro && !alreadyCoachingMember) return;
 
     dailyCheckinAutoAttempted.current = true;
     const today = new Date().toISOString().slice(0, 10);
@@ -2366,6 +2405,7 @@ export default function App() {
     needsUsername,
     coachingHubLoading,
     isCoachingMember,
+    hasAppAccess,
     activeSession,
     hasSeenCoachingIntro,
     alreadyCoachingMember,
@@ -2450,14 +2490,6 @@ export default function App() {
     }
     posthog.capture("paywall_continue_free_to_app");
   }, [accessToken, freeAccessStorageKey, posthog]);
-
-  const handlePaywallBackToExplainer = useCallback(() => {
-    setHasSeenTrialExplainer(false);
-    if (trialExplainerStorageKey) {
-      void AsyncStorage.removeItem(trialExplainerStorageKey).catch(() => undefined);
-    }
-    posthog.capture("paywall_back_to_explainer");
-  }, [posthog, trialExplainerStorageKey]);
 
   const handleDismissUpgradePaywall = useCallback(() => {
     setIsUpgradePaywallVisible(false);
@@ -4268,12 +4300,18 @@ export default function App() {
   // launch redeem, so both kinds of code work from one field/modal. Throws on
   // failure so callers can surface the error.
   const redeemCodeWithFallback = useCallback(
-    async (code: string): Promise<{ coachName: string | null }> => {
-      if (!accessToken) {
+    async (
+      code: string,
+      tokenOverride?: string,
+    ): Promise<{ coachName: string | null }> => {
+      // A fresh signup hasn't propagated `accessToken` into state yet, so the
+      // code-signup path passes the token explicitly.
+      const token = tokenOverride ?? accessToken;
+      if (!token) {
         throw new Error("You need to be signed in to redeem a code.");
       }
       try {
-        const result = await claimCoaching(accessToken, code);
+        const result = await claimCoaching(token, code);
         return {
           coachName: result?.coach?.brand_name || result?.coach?.name || null,
         };
@@ -4281,7 +4319,7 @@ export default function App() {
         if (!(claimError instanceof ApiError && claimError.status === 404)) {
           throw claimError;
         }
-        const launch = await redeemLaunchCommunityCode(accessToken, code);
+        const launch = await redeemLaunchCommunityCode(token, code);
         return {
           coachName:
             launch?.coach?.brand_name ||
@@ -4328,6 +4366,9 @@ export default function App() {
       return;
     }
     redeemPendingClaimInFlightRef.current = true;
+    // Hold the loading screen so a paid member never flashes the paywall while
+    // their pending code redeems on first launch after signup.
+    setIsRedeemingCoachingCode(true);
     try {
       const { coachName } = await redeemCodeWithFallback(code);
       trackCommunityJoined({
@@ -4367,6 +4408,7 @@ export default function App() {
       console.warn("pending claim redeem failed", error);
     } finally {
       redeemPendingClaimInFlightRef.current = false;
+      setIsRedeemingCoachingCode(false);
     }
   }, [
     accessToken,
@@ -5036,57 +5078,10 @@ export default function App() {
     }
   }, [currentUser?.id]);
 
-  useEffect(() => {
-    if (
-      !hasAppAccess ||
-      !currentUser?.id ||
-      !completedWorkoutsLoaded ||
-      // Coaching-linked members train from their coach's plan, so the FitFo
-      // self-serve first-workout prompt never applies to them. Guarding here
-      // (not just at render time) keeps it from surfacing the moment intake
-      // completes and `needsCoachingIntake` flips false.
-      coachingMe?.linked ||
-      needsCoachingIntake ||
-      pendingOnboardingReview ||
-      pendingCommunityJoin ||
-      pendingInstagramOnboarding ||
-      pendingProfilePhotoOnboarding ||
-      completedWorkouts.length > 0 ||
-      activeSession ||
-      isActiveWorkoutVisible ||
-      isFirstWorkoutPromptVisible
-    ) {
-      return undefined;
-    }
-
-    let alive = true;
-    void (async () => {
-      if (await isFirstWorkoutPromptDismissed(currentUser.id)) {
-        return;
-      }
-      if (alive) {
-        setIsFirstWorkoutPromptVisible(true);
-      }
-    })();
-
-    return () => {
-      alive = false;
-    };
-  }, [
-    activeSession,
-    coachingMe?.linked,
-    completedWorkouts.length,
-    completedWorkoutsLoaded,
-    currentUser?.id,
-    hasAppAccess,
-    isActiveWorkoutVisible,
-    isFirstWorkoutPromptVisible,
-    needsCoachingIntake,
-    pendingCommunityJoin,
-    pendingInstagramOnboarding,
-    pendingOnboardingReview,
-    pendingProfilePhotoOnboarding,
-  ]);
+  // The first-workout prompt is no longer surfaced automatically after signup.
+  // Auto-popping a generated workout the moment an account is created ambushes
+  // new users (and, worse, layered on top of the coaching intro). It now only
+  // opens on demand from the hub via `handleStartQuickWorkoutFromHub`.
 
   useEffect(() => {
     if (
@@ -8308,12 +8303,107 @@ export default function App() {
     [authLandingOnboardingPayload],
   );
 
+  // Fast path for members who signed up with a coach's code: skip the athlete
+  // onboarding carousel, write a minimal onboarding record so the app-access
+  // gate is satisfied, then redeem the code (which links the coach and grants
+  // Pro). The coaching intake collects the real details once they're in.
+  const completeCoachingCodeSignup = useCallback(
+    async (profile: UserProfile, token: string) => {
+      // Hold the "getting your account ready" screen for the whole flow so the
+      // paywall/trial never flashes before the coaching entitlement resolves.
+      setIsRedeemingCoachingCode(true);
+      // Establish the session up front so any token-driven effects can run.
+      applyAuthenticatedSession(profile, token);
+      setIsOnboardingReviewVisible(false);
+      setPendingInstagramOnboarding(false);
+      setPendingProfilePhotoOnboarding(false);
+      setAuthLandingOnboardingPayload(null);
+      setProposedUsername(null);
+
+      let updated: UserProfile = profile;
+      try {
+        // Minimal onboarding so `currentUser.onboarding` is set and the gate opens.
+        try {
+          if (!profile.onboarding) {
+            const response = await saveOnboarding(
+              token,
+              CODE_SIGNUP_MINIMAL_ONBOARDING,
+            );
+            updated = response.profile;
+          }
+        } catch (error) {
+          console.warn("code-signup minimal onboarding failed", error);
+        }
+
+        // Skip the App Store review ask + community-join step for this fast path.
+        void markOnboardingReviewCompleted(updated.id);
+
+        const code = codeSignupCodeRef.current;
+        if (code) {
+          try {
+            const { coachName } = await redeemCodeWithFallback(code, token);
+            void clearPendingClaimCode();
+            posthog.capture("coaching_code_signup_redeemed", {
+              user_id: updated.id,
+            });
+            // Refresh the profile so the server-computed Pro bypass applies, then
+            // load coaching state so the intake gate shows immediately.
+            try {
+              const refreshed = await getCurrentUser(token);
+              updated = mergeProfilePreservingIdentity(
+                updated,
+                refreshed.profile,
+              );
+            } catch {
+              // Non-fatal: the grant still applies on the next profile refresh.
+            }
+            await loadCoachingMe(token);
+            await refetchCoachingHubAsync();
+            setLowTierCommunityProgramReady(false);
+            setCoachingSection("today");
+            setActiveTab("coaching");
+            setPendingCoachProUnlock({ coachName });
+          } catch (error) {
+            void clearPendingClaimCode();
+            console.warn("code-signup redeem failed", error);
+            Alert.alert(
+              "That code didn't work",
+              "We couldn't find that coaching code. You're all set up — you can add your code any time from the Coaching tab.",
+            );
+          }
+        }
+
+        codeSignupActiveRef.current = false;
+        codeSignupCodeRef.current = null;
+        await storeAuthSession(token, updated);
+        applyAuthenticatedSession(updated, token);
+        return updated;
+      } finally {
+        setIsRedeemingCoachingCode(false);
+      }
+    },
+    [
+      applyAuthenticatedSession,
+      loadCoachingMe,
+      posthog,
+      redeemCodeWithFallback,
+      refetchCoachingHubAsync,
+    ],
+  );
+
   const finalizeAuthSession = useCallback(
     async (
       profile: UserProfile,
       token: string,
       authIntent: OtpIntent | "oauth" = "oauth",
     ) => {
+      // The coaching-code path sets this ref before any provider (Apple/Google
+      // pass "oauth", phone/email pass "signup"), so key off the ref, not the
+      // intent, to cover every sign-up method.
+      if (codeSignupActiveRef.current) {
+        return await completeCoachingCodeSignup(profile, token);
+      }
+
       if (
         authIntent === "signup" &&
         shouldShowInstagramOnboarding(profile)
@@ -8340,6 +8430,7 @@ export default function App() {
     [
       applyAuthLandingOnboarding,
       applyAuthenticatedSession,
+      completeCoachingCodeSignup,
       shouldShowInstagramOnboarding,
     ],
   );
@@ -8861,6 +8952,10 @@ export default function App() {
   }, [applyAuthenticatedSession]);
 
   const handleStartSignupOnboarding = useCallback((phone?: string) => {
+    // Starting the athlete onboarding carousel means they're not using the
+    // coaching-code fast path; clear it so their answers aren't skipped.
+    codeSignupActiveRef.current = false;
+    codeSignupCodeRef.current = null;
     setSignupOnboardingFromLogin(true);
     setAuthLandingIndex(SIGNUP_INTRO_SLIDE_INDEX);
     setAuthMode("signup");
@@ -8876,10 +8971,39 @@ export default function App() {
   }, []);
 
   const handleBeginSignupOnboarding = useCallback(() => {
+    codeSignupActiveRef.current = false;
+    codeSignupCodeRef.current = null;
     setAuthMode("signup");
     setSignupOnboardingFromLogin(false);
     setAuthError(null);
     setAuthNotice(null);
+  }, []);
+
+  const handleSelectCoachingCode = useCallback(() => {
+    setAuthError(null);
+    setAuthNotice(null);
+    setCoachingCodeEntryVisible(true);
+  }, []);
+
+  // Code entered → jump straight to the auth slide (name + provider), skipping
+  // the onboarding carousel. The code is stashed and redeemed after auth.
+  const handleCoachingCodeContinue = useCallback((code: string) => {
+    codeSignupCodeRef.current = code;
+    codeSignupActiveRef.current = true;
+    setCoachingCodeEntryVisible(false);
+    setAuthLandingOnboardingPayload(null);
+    setProposedUsername(null);
+    setSignupOnboardingFromLogin(false);
+    setAuthMode("signup");
+    setAuthError(null);
+    setAuthNotice(null);
+    setAuthLandingIndex(AUTH_LANDING_AUTH_INDEX);
+  }, []);
+
+  const handleCoachingCodeBack = useCallback(() => {
+    codeSignupActiveRef.current = false;
+    codeSignupCodeRef.current = null;
+    setCoachingCodeEntryVisible(false);
   }, []);
 
   const handleShowLogin = useCallback((notice?: string, phone?: string) => {
@@ -11455,6 +11579,10 @@ export default function App() {
         setCoachAuthVisible(false);
         return true;
       }
+      if (coachingCodeEntryVisible) {
+        handleCoachingCodeBack();
+        return true;
+      }
       if (authMode === "otp" && pendingOtpChallenge) {
         handleBackFromOtp();
         return true;
@@ -11483,11 +11611,6 @@ export default function App() {
 
     if (pendingCommunityJoin) {
       handleBackFromCommunityJoin();
-      return true;
-    }
-
-    if (!hasAppAccess && hasSeenTrialExplainer && introTrialAvailable) {
-      handlePaywallBackToExplainer();
       return true;
     }
 
@@ -11695,8 +11818,10 @@ export default function App() {
     closePublicLives,
     coachAuthVisible,
     coachProUnlock,
+    coachingCodeEntryVisible,
     coachingHubImmersive,
     currentUser,
+    handleCoachingCodeBack,
     handleBackFromCommunityJoin,
     handleBackFromInstagramOnboarding,
     handleBackFromProfilePhotoOnboarding,
@@ -11711,7 +11836,6 @@ export default function App() {
     handleDismissPostPaywallWelcome,
     handleDismissUpgradePaywall,
     handleDismissWelcomeBack,
-    handlePaywallBackToExplainer,
     hasAppAccess,
     hasSeenTrialExplainer,
     introTrialAvailable,
@@ -12096,7 +12220,8 @@ export default function App() {
               onContinue={handleCompleteOnboardingReview}
               themeMode={themeMode}
             />
-          ) : isBillingCheckPending && !hasAppAccess ? (
+          ) : (isBillingCheckPending || coachingAccessResolving) &&
+            !hasAppAccess ? (
             <View style={[styles.loadingScreen, ...loadingScreenStyle]}>
               <FitfoLoadingAnimation
                 caption="checking access"
@@ -12137,27 +12262,16 @@ export default function App() {
               ) : null}
             </View>
           ) : !hasAppAccess ? (
-            introTrialAvailable && !hasSeenTrialExplainer ? (
-              <TrialExplainerScreen
-                onContinue={handleAcceptTrialExplainer}
-                onSkip={handleContinueFree}
-                themeMode={themeMode}
-              />
-            ) : (
-              <PaywallScreen
-                error={revenueCat.error}
-                isLoading={revenueCat.isLoading}
-                onBack={
-                  introTrialAvailable ? handlePaywallBackToExplainer : undefined
-                }
-                onContinueFree={handleContinueFree}
-                onManageSubscription={handleManageSubscription}
-                onPurchasePackage={revenueCat.purchasePackage}
-                onRestorePurchases={revenueCat.restorePurchases}
-                onUnlocked={handlePaywallUnlocked}
-                themeMode={themeMode}
-              />
-            )
+            <PaywallScreen
+              error={revenueCat.error}
+              isLoading={revenueCat.isLoading}
+              onContinueFree={handleContinueFree}
+              onManageSubscription={handleManageSubscription}
+              onPurchasePackage={revenueCat.purchasePackage}
+              onRestorePurchases={revenueCat.restorePurchases}
+              onUnlocked={handlePaywallUnlocked}
+              themeMode={themeMode}
+            />
           ) : !hasSeenCoachingIntro && !alreadyCoachingMember ? (
             <CoachingIntroScreen
               onContinue={handleFinishCoachingIntro}
@@ -12385,6 +12499,12 @@ export default function App() {
             onBack={() => setCoachAuthVisible(false)}
             themeMode={themeMode}
           />
+        ) : coachingCodeEntryVisible ? (
+          <CoachingCodeEntryScreen
+            onBack={handleCoachingCodeBack}
+            onContinue={handleCoachingCodeContinue}
+            themeMode={themeMode}
+          />
         ) : authMode === "otp" && pendingOtpChallenge ? (
           <OtpVerificationScreen
             error={authError}
@@ -12442,6 +12562,7 @@ export default function App() {
               setAuthNotice(null);
               setCoachAuthVisible(true);
             }}
+            onSelectCoachingCode={handleSelectCoachingCode}
             onSelectMode={(mode) => {
               setAuthLandingIndex(AUTH_LANDING_AUTH_INDEX);
               setPendingOtpChallenge(null);
@@ -12940,6 +13061,8 @@ export default function App() {
           Boolean(currentUser) &&
           hasAppAccess &&
           isFirstWorkoutPromptVisible &&
+          // Never let it layer over the coaching intro screen.
+          (hasSeenCoachingIntro || alreadyCoachingMember) &&
           !lowTierCommunityIntakeGateActive &&
           !needsCoachingIntake &&
           !intakeReviewPromptVisible &&
@@ -13198,6 +13321,7 @@ export default function App() {
           <DailyCheckInScreen
             accessToken={accessToken}
             themeMode={themeMode}
+            coaching={isCoachingMember}
             onBack={() => setShowDailyCheckin(false)}
             onSubmitted={() => setShowDailyCheckin(false)}
           />

@@ -578,12 +578,16 @@ def derive_status(session: Dict[str, Any], now: Optional[datetime] = None) -> st
 
     start = _parse_dt(session.get("scheduled_start_at"))
     end = _parse_dt(session.get("scheduled_end_at"))
+    # An announced call with a start time but no end time must NOT read as
+    # "live" forever once its start passes. Unlike a room the coach actually
+    # went live in (status="live", healed by _live_is_stale), a still-"scheduled"
+    # row is never revisited, so it would stick the LIVE badge on indefinitely.
+    # Assume a bounded window so it auto-expires to replay/ended.
+    effective_end = end or (start + _LIVE_END_GRACE if start else None)
 
-    if raw == "ended" or (end and now > end):
+    if raw == "ended" or (effective_end and now > effective_end):
         return "replay" if session_watch_url(session) else "ended"
-    if start and end and start <= now <= end:
-        return "live"
-    if start and end is None and now >= start:
+    if start and effective_end and start <= now <= effective_end:
         return "live"
     return "scheduled"
 
