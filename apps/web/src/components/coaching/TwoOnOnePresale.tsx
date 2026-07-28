@@ -27,7 +27,7 @@ import {
   trackLandingPageOpened,
 } from "@/lib/analytics";
 import { InstagramIcon } from "@/app/[handle]/coachBrand";
-import { OPEN_APP_WEB_PATH, SITE_LOGO_SRC, buildRedeemAppUrl } from "@/lib/siteUrls";
+import { APP_STORE_URL, OPEN_APP_WEB_PATH, SITE_LOGO_SRC, buildRedeemAppUrl } from "@/lib/siteUrls";
 
 const DISPLAY_FONT = "var(--font-clash), var(--font-sans), sans-serif";
 
@@ -1082,7 +1082,9 @@ export function TwoOnOnePresale({
             <span className="text-[#ff6a2c]">JN</span> Coaching
           </span>
           <a
-            href={OPEN_APP_WEB_PATH}
+            href={APP_STORE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
             className="rounded-full border border-white/12 px-4 py-2 text-[13px] text-[#a1a1aa] transition hover:text-white"
           >
             Get the FitFo app →
