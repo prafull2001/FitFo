@@ -54,14 +54,29 @@ class PublicCacheHeaderTests(unittest.TestCase):
         self.assertEqual(resp.headers.get("cache-control"), CACHE_VERSION)
 
     @patch(
+        "app.routers.app_config._load_top_streaks",
+        return_value=[
+            {
+                "rank": 1,
+                "user_id": "u1",
+                "username": "jacob",
+                "full_name": "Jacob Oestreicher",
+                "avatar_url": "https://www.fitfo.app/assets/team/jacob1.jpeg",
+                "current_streak_days": 50,
+            }
+        ],
+    )
+    @patch(
         "app.routers.app_config.supabase_db.fetch_total_user_count",
         return_value=15_432,
     )
-    def test_app_community_stats_sets_cache_control(self, _count) -> None:
+    def test_app_community_stats_sets_cache_control(self, _count, _streaks) -> None:
         resp = self.client.get("/app/community-stats")
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.headers.get("cache-control"), CACHE_COMMUNITY_STATS)
-        self.assertEqual(resp.json()["total_users"], 15_432)
+        body = resp.json()
+        self.assertEqual(body["total_users"], 15_432)
+        self.assertEqual(body["top_streaks"][0]["current_streak_days"], 50)
 
     @patch(
         "app.services.coaching_public.list_public_coaches",

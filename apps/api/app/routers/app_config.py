@@ -1,12 +1,14 @@
 from __future__ import annotations
 
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from app.schemas.leaderboard import LeaderboardEntry
 from app.services import app_version as app_version_service
+from app.services import leaderboard_showcase
 from app.services import supabase_db
 from app.services import translations as translation_service
 from app.services.http_cache import (
@@ -18,7 +20,10 @@ from app.services.http_cache import (
 
 router = APIRouter(prefix="/app", tags=["app"])
 
-_community_stats_cache: TtlCache[dict[str, int]] = TtlCache(300.0)
+_community_stats_cache: TtlCache[dict[str, Any]] = TtlCache(300.0)
+# Anonymous viewer so the streak RPC returns the global top without a session.
+_PUBLIC_STREAK_VIEWER_ID = "00000000-0000-4000-8000-000000000000"
+_PUBLIC_TOP_STREAK_LIMIT = 3
 
 
 class AppVersionRequirementsResponse(BaseModel):
@@ -26,16 +31,77 @@ class AppVersionRequirementsResponse(BaseModel):
     update_required: bool
 
 
+class AppTopStreakEntry(BaseModel):
+    rank: int
+    user_id: str
+    username: Optional[str] = None
+    full_name: Optional[str] = None
+    avatar_url: Optional[str] = None
+    current_streak_days: int
+
+
 class AppCommunityStatsResponse(BaseModel):
     total_users: int
+    top_streaks: list[AppTopStreakEntry] = Field(default_factory=list)
 
 
-def _load_community_stats() -> dict[str, int]:
+def _serialize_top_streaks(
+    entries: list[LeaderboardEntry],
+    *,
+    limit: int,
+) -> list[dict[str, Any]]:
+    return [
+        {
+            "rank": entry.rank,
+            "user_id": entry.user_id,
+            "username": entry.username,
+            "full_name": entry.full_name,
+            "avatar_url": entry.avatar_url,
+            "current_streak_days": int(entry.current_streak_days or 0),
+        }
+        for entry in entries[:limit]
+        if int(entry.current_streak_days or 0) > 0
+    ]
+
+
+def _load_top_streaks(*, limit: int = _PUBLIC_TOP_STREAK_LIMIT) -> list[dict[str, Any]]:
+    entries: list[LeaderboardEntry] = []
+    try:
+        rows = supabase_db.fetch_streak_leaderboard(
+            _PUBLIC_STREAK_VIEWER_ID,
+            limit=limit,
+        )
+        cleaned_rows = [
+            {key: value for key, value in row.items() if key != "total_participants"}
+            for row in rows
+            if isinstance(row, dict)
+        ]
+        entries = [
+            entry
+            for entry in (LeaderboardEntry(**row) for row in cleaned_rows)
+            if entry.rank <= limit
+        ]
+    except Exception:
+        entries = []
+
+    entries, _ = leaderboard_showcase.apply_streak_showcase(
+        entries,
+        None,
+        viewer_id=_PUBLIC_STREAK_VIEWER_ID,
+        limit=limit,
+    )
+    return _serialize_top_streaks(entries, limit=limit)
+
+
+def _load_community_stats() -> dict[str, Any]:
     try:
         total_users = supabase_db.fetch_total_user_count()
     except Exception:
         total_users = 0
-    return {"total_users": max(0, int(total_users))}
+    return {
+        "total_users": max(0, int(total_users)),
+        "top_streaks": _load_top_streaks(),
+    }
 
 
 @router.get("/community-stats", response_model=AppCommunityStatsResponse)

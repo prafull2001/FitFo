@@ -42,8 +42,18 @@ import { GoogleSignInButton } from "../components/GoogleSignInButton";
 import { FindAccountPanel } from "../components/FindAccountPanel";
 import { PhoneNumberField } from "../components/PhoneNumberField";
 import { WelcomeLandingCopy } from "../components/WelcomeAppInfo";
+import {
+  GOAL_OPTIONS,
+  OnboardingGoalsPicker,
+  goalOptionIdsFromGoals,
+  goalsFromOptionIds,
+} from "../components/OnboardingGoalsPicker";
 import { isGoogleSignInAvailable } from "../lib/googleAuth";
-import { checkUsernameAvailability, fetchAppCommunityStats } from "../lib/api";
+import {
+  checkUsernameAvailability,
+  fetchAppCommunityStats,
+  type AppTopStreakEntry,
+} from "../lib/api";
 import { isAppleSignInAvailable } from "../lib/appleAuth";
 import { F } from "../lib/fonts";
 import { useHardwareBackHandler } from "../hooks/useHardwareBackHandler";
@@ -452,8 +462,12 @@ export function AuthLandingScreen({
   const [sex, setSex] = useState<OnboardingSex | null>(
     initialOnboardingPayload?.sex ?? null,
   );
-  const [selectedGoals, setSelectedGoals] = useState<OnboardingGoal[]>(
-    initialOnboardingPayload?.goals ?? [],
+  const [selectedGoalOptionIds, setSelectedGoalOptionIds] = useState<string[]>(
+    () => goalOptionIdsFromGoals(initialOnboardingPayload?.goals ?? []),
+  );
+  const selectedGoals = useMemo(
+    () => goalsFromOptionIds(selectedGoalOptionIds),
+    [selectedGoalOptionIds],
   );
   const [experienceLevel, setExperienceLevel] = useState<ExperienceLevel>(
     initialOnboardingPayload?.experience_level ?? "intermediate",
@@ -495,13 +509,18 @@ export function AuthLandingScreen({
   const [communityUserCount, setCommunityUserCount] = useState(
     COMMUNITY_COUNT_FALLBACK,
   );
+  const [topStreaks, setTopStreaks] = useState<AppTopStreakEntry[]>([]);
 
   useEffect(() => {
     let cancelled = false;
     void fetchAppCommunityStats()
       .then((stats) => {
-        if (!cancelled && stats.total_users > 0) {
+        if (cancelled) return;
+        if (stats.total_users > 0) {
           setCommunityUserCount(stats.total_users);
+        }
+        if (Array.isArray(stats.top_streaks) && stats.top_streaks.length > 0) {
+          setTopStreaks(stats.top_streaks.slice(0, 3));
         }
       })
       .catch(() => {
@@ -1249,9 +1268,11 @@ export function AuthLandingScreen({
     onLogin(phoneInput);
   };
 
-  const toggleGoal = (goal: OnboardingGoal) => {
-    setSelectedGoals((current) =>
-      current.includes(goal) ? current.filter((value) => value !== goal) : [...current, goal],
+  const toggleGoalOption = (optionId: string) => {
+    setSelectedGoalOptionIds((current) =>
+      current.includes(optionId)
+        ? current.filter((id) => id !== optionId)
+        : [...current, optionId],
     );
   };
 
@@ -1261,7 +1282,11 @@ export function AuthLandingScreen({
     experienceOptions.find((option) => option.value === experienceLevel)?.label ??
     "Intermediate";
   const primaryGoalLabel =
-    goals.find((goal) => goal.value === primaryGoalValue)?.label ?? "your goals";
+    GOAL_OPTIONS.find((goal) => selectedGoalOptionIds.includes(goal.id))
+      ?.label ??
+    GOAL_OPTIONS.find((goal) => goal.value === primaryGoalValue)?.label ??
+    goals.find((goal) => goal.value === primaryGoalValue)?.label ??
+    "your goals";
 
   return (
     <AuthThemeContext.Provider value={authTheme}>
@@ -1475,29 +1500,28 @@ export function AuthLandingScreen({
         {/* 03 / GOALS */}
         <StepSlide
           back={back}
+          bodyScrollEnabled={false}
           canContinue={selectedGoals.length > 0}
           code="GOALS"
+          compact
           index={3}
           next={next}
           title="What are you training for?"
-          subtitle="Pick everything that applies."
+          subtitle="Search and pick everything that fits."
           width={width}
         >
-          <View style={styles.goalGrid}>
-            {goals.map((goal) => {
-              const active = selectedGoals.includes(goal.value);
-              return (
-                <Pressable
-                  key={goal.value}
-                  onPress={() => toggleGoal(goal.value)}
-                  style={[styles.goalChip, active && styles.goalChipActive]}
-                >
-                  <Ionicons color={active ? colors.onAccent : colors.accent} name={goal.icon} size={17} />
-                  <Text style={[styles.goalText, active && styles.goalTextActive]}>{goal.label}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
+          <OnboardingGoalsPicker
+            accent={colors.accent}
+            border={colors.border}
+            isDark={colors.isDark}
+            onAccent={colors.onAccent}
+            onToggleOption={toggleGoalOption}
+            selectedOptionIds={selectedGoalOptionIds}
+            surface={colors.surface}
+            textMuted={colors.textMuted}
+            textPrimary={colors.text}
+            textSecondary={colors.textSecondary}
+          />
         </StepSlide>
 
         {/* 04 / GOAL INSIGHT — validation after goals */}
@@ -1516,6 +1540,7 @@ export function AuthLandingScreen({
             count={communityUserCount}
             goalHelp={primaryGoalHelp}
             isActive={activeIndex === 5}
+            topStreaks={topStreaks}
           />
         </OnboardingMilestoneSlide>
 
@@ -2282,16 +2307,29 @@ function ThemePreferenceModal({
   );
 }
 
+function streakLeaderDisplayName(entry: AppTopStreakEntry): string {
+  const fullName = entry.full_name?.trim();
+  if (fullName) {
+    const first = fullName.split(/\s+/).filter(Boolean)[0];
+    if (first) return first;
+  }
+  const username = entry.username?.trim().replace(/^@/, "");
+  if (username) return username;
+  return "Athlete";
+}
+
 function OnboardingCommunityProofCard({
   count,
   goalHelp,
   isActive,
+  topStreaks,
 }: {
   count: number;
   goalHelp: { phrase: string; bullets: string[] };
   isActive: boolean;
+  topStreaks: AppTopStreakEntry[];
 }) {
-  const { styles } = useAuthTheme();
+  const { colors, styles } = useAuthTheme();
   const cardOpacity = useRef(new Animated.Value(0)).current;
   const cardScale = useRef(new Animated.Value(0.96)).current;
   const cardY = useRef(new Animated.Value(14)).current;
@@ -2336,38 +2374,94 @@ function OnboardingCommunityProofCard({
         },
       ]}
     >
-      <View style={styles.communityProofBrandRow}>
-        <Image
-          resizeMode="contain"
-          source={require("../../assets/vector-no-bg.png")}
-          style={styles.communityProofLogo}
-        />
-        <Text style={styles.communityProofBrand}>FitFo</Text>
+      <View style={styles.communityProofTop}>
+        <View style={styles.communityProofBrandRow}>
+          <Image
+            resizeMode="contain"
+            source={require("../../assets/vector-no-bg.png")}
+            style={styles.communityProofLogo}
+          />
+          <Text style={styles.communityProofBrand}>FitFo</Text>
+        </View>
+
+        <Text
+          adjustsFontSizeToFit
+          minimumFontScale={0.65}
+          numberOfLines={1}
+          style={styles.communityProofCount}
+        >
+          {count.toLocaleString()}
+        </Text>
+        <Text style={styles.communityProofCaption}>people FitFo has helped</Text>
+
+        <View style={styles.communityProofDivider} />
+
+        <Text style={styles.communityProofSummary}>
+          FitFo helps with{" "}
+          <Text style={styles.milestoneSummaryAccent}>{goalHelp.phrase}</Text>.
+        </Text>
+        <View style={styles.communityProofBullets}>
+          {goalHelp.bullets.map((bullet) => (
+            <Text key={bullet} style={styles.communityProofBullet}>
+              {bullet}
+            </Text>
+          ))}
+        </View>
       </View>
 
-      <Text
-        adjustsFontSizeToFit
-        minimumFontScale={0.65}
-        numberOfLines={1}
-        style={styles.communityProofCount}
-      >
-        {count.toLocaleString()}
-      </Text>
-      <Text style={styles.communityProofCaption}>people FitFo has helped</Text>
-
-      <View style={styles.communityProofDivider} />
-
-      <Text style={styles.communityProofSummary}>
-        FitFo helps with{" "}
-        <Text style={styles.milestoneSummaryAccent}>{goalHelp.phrase}</Text>.
-      </Text>
-      <View style={styles.communityProofBullets}>
-        {goalHelp.bullets.map((bullet) => (
-          <Text key={bullet} style={styles.communityProofBullet}>
-            {bullet}
-          </Text>
-        ))}
-      </View>
+      {topStreaks.length > 0 ? (
+        <View style={styles.communityProofStreaks}>
+          <View style={styles.communityProofStreakHeader}>
+            <Text style={styles.communityProofStreakEyebrow}>TOP STREAKS</Text>
+            <Text style={styles.communityProofStreakLove}>
+              We love people who show up.
+            </Text>
+          </View>
+          {topStreaks.map((leader, index) => {
+            const avatarUri = leader.avatar_url?.trim() || null;
+            return (
+              <View
+                key={leader.user_id}
+                style={[
+                  styles.communityProofStreakRow,
+                  index > 0 && styles.communityProofStreakRowBorder,
+                ]}
+              >
+                {avatarUri ? (
+                  <Image
+                    accessibilityIgnoresInvertColors
+                    source={{ uri: avatarUri }}
+                    style={styles.communityProofStreakAvatar}
+                  />
+                ) : (
+                  <View style={styles.communityProofStreakAvatarFallback}>
+                    <Text style={styles.communityProofStreakAvatarInitial}>
+                      {streakLeaderDisplayName(leader).slice(0, 1).toUpperCase()}
+                    </Text>
+                  </View>
+                )}
+                <View style={styles.communityProofStreakCopy}>
+                  <Text
+                    numberOfLines={1}
+                    style={styles.communityProofStreakName}
+                  >
+                    {streakLeaderDisplayName(leader)}
+                  </Text>
+                  <Text style={styles.communityProofStreakMeta}>
+                    Current streak
+                  </Text>
+                </View>
+                <View style={styles.communityProofStreakBadge}>
+                  <Ionicons color={colors.accent} name="flame" size={13} />
+                  <Text style={styles.communityProofStreakDays}>
+                    {leader.current_streak_days}d
+                  </Text>
+                </View>
+              </View>
+            );
+          })}
+        </View>
+      ) : null}
     </Animated.View>
   );
 }
@@ -2846,6 +2940,7 @@ function StepSlide({
           contentContainerStyle={[
             styles.stepBodyScrollContent,
             compact && styles.stepBodyScrollContentCompact,
+            !bodyScrollEnabled && styles.stepBodyScrollContentFill,
           ]}
           keyboardShouldPersistTaps="handled"
           scrollEnabled={bodyScrollEnabled}
@@ -3689,6 +3784,10 @@ function createAuthStyles(colors: AuthColors) {
   stepBodyScrollContentCompact: {
     justifyContent: "flex-start",
   },
+  stepBodyScrollContentFill: {
+    flex: 1,
+    minHeight: "100%",
+  },
   milestoneBodyScrollContent: {
     flexGrow: 1,
     gap: 16,
@@ -3697,7 +3796,10 @@ function createAuthStyles(colors: AuthColors) {
     paddingTop: 8,
   },
   milestoneBodyScrollContentCentered: {
+    alignItems: "stretch",
+    flexGrow: 1,
     justifyContent: "center",
+    paddingBottom: 12,
   },
   milestoneSummary: {
     color: colors.textSecondary,
@@ -3724,9 +3826,14 @@ function createAuthStyles(colors: AuthColors) {
       ? "rgba(255, 255, 255, 0.08)"
       : colors.surfaceMuted,
     borderRadius: 22,
-    gap: 10,
-    paddingHorizontal: 22,
-    paddingVertical: 22,
+    gap: 12,
+    overflow: "hidden",
+    paddingHorizontal: 20,
+    paddingVertical: 18,
+    width: "100%",
+  },
+  communityProofTop: {
+    gap: 8,
     width: "100%",
   },
   communityProofBrandRow: {
@@ -3735,8 +3842,8 @@ function createAuthStyles(colors: AuthColors) {
     gap: 8,
   },
   communityProofLogo: {
-    height: 24,
-    width: 24,
+    height: 22,
+    width: 22,
   },
   communityProofBrand: {
     color: colors.textSecondary,
@@ -3747,17 +3854,17 @@ function createAuthStyles(colors: AuthColors) {
   communityProofCount: {
     color: colors.text,
     fontFamily: F.display,
-    fontSize: 46,
-    letterSpacing: -1.4,
-    lineHeight: 50,
-    marginTop: 4,
+    fontSize: 40,
+    letterSpacing: -1.2,
+    lineHeight: 44,
+    marginTop: 2,
     textAlign: "center",
   },
   communityProofCaption: {
     color: colors.textMuted,
     fontFamily: F.medium,
-    fontSize: 14,
-    lineHeight: 20,
+    fontSize: 13,
+    lineHeight: 18,
     textAlign: "center",
   },
   communityProofDivider: {
@@ -3765,22 +3872,116 @@ function createAuthStyles(colors: AuthColors) {
       ? "rgba(255, 255, 255, 0.08)"
       : colors.border,
     height: 1,
-    marginTop: 6,
+    marginVertical: 4,
   },
   communityProofSummary: {
     color: colors.textSecondary,
     fontFamily: F.medium,
-    fontSize: 15,
-    lineHeight: 22,
+    fontSize: 14,
+    lineHeight: 20,
   },
   communityProofBullets: {
-    gap: 8,
+    gap: 6,
   },
   communityProofBullet: {
     color: colors.textMuted,
     fontFamily: F.regular,
-    fontSize: 14,
-    lineHeight: 20,
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  communityProofStreaks: {
+    backgroundColor: colors.isDark
+      ? "rgba(0, 0, 0, 0.28)"
+      : "rgba(22, 40, 103, 0.04)",
+    borderColor: colors.isDark
+      ? "rgba(255, 255, 255, 0.08)"
+      : colors.border,
+    borderRadius: 14,
+    borderWidth: 1,
+    overflow: "hidden",
+    width: "100%",
+  },
+  communityProofStreakHeader: {
+    gap: 2,
+    paddingBottom: 6,
+    paddingHorizontal: 12,
+    paddingTop: 10,
+  },
+  communityProofStreakEyebrow: {
+    color: colors.accent,
+    fontFamily: F.bold,
+    fontSize: 11,
+    letterSpacing: 1,
+  },
+  communityProofStreakLove: {
+    color: colors.textMuted,
+    fontFamily: F.medium,
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  communityProofStreakRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  communityProofStreakRowBorder: {
+    borderTopColor: colors.isDark
+      ? "rgba(255, 255, 255, 0.06)"
+      : colors.border,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  communityProofStreakAvatar: {
+    borderRadius: 15,
+    height: 30,
+    width: 30,
+  },
+  communityProofStreakAvatarFallback: {
+    alignItems: "center",
+    backgroundColor: colors.isDark
+      ? "rgba(255, 111, 34, 0.18)"
+      : colors.accentSoft,
+    borderRadius: 15,
+    height: 30,
+    justifyContent: "center",
+    width: 30,
+  },
+  communityProofStreakAvatarInitial: {
+    color: colors.accent,
+    fontFamily: F.bold,
+    fontSize: 12,
+  },
+  communityProofStreakCopy: {
+    flex: 1,
+    gap: 1,
+    minWidth: 0,
+  },
+  communityProofStreakName: {
+    color: colors.text,
+    fontFamily: F.bold,
+    fontSize: 13,
+  },
+  communityProofStreakMeta: {
+    color: colors.textMuted,
+    fontFamily: F.medium,
+    fontSize: 11,
+  },
+  communityProofStreakBadge: {
+    alignItems: "center",
+    backgroundColor: colors.isDark
+      ? "rgba(255, 111, 34, 0.14)"
+      : colors.accentSoft,
+    borderRadius: 999,
+    flexDirection: "row",
+    gap: 3,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  communityProofStreakDays: {
+    color: colors.accent,
+    fontFamily: F.bold,
+    fontSize: 12,
   },
   profileAssembly: {
     gap: 16,

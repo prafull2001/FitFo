@@ -256,8 +256,18 @@ export async function fetchAppVersionRequirements(params: {
   return request<AppVersionRequirementsResponse>(`/app/version?${query}`);
 }
 
+export interface AppTopStreakEntry {
+  rank: number;
+  user_id: string;
+  username?: string | null;
+  full_name?: string | null;
+  avatar_url?: string | null;
+  current_streak_days: number;
+}
+
 export interface AppCommunityStatsResponse {
   total_users: number;
+  top_streaks?: AppTopStreakEntry[];
 }
 
 export async function fetchAppCommunityStats(): Promise<AppCommunityStatsResponse> {
