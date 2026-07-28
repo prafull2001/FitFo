@@ -5749,3 +5749,105 @@ export async function respondPartnershipSplit(
     { auth: "coach", method: "POST" },
   );
 }
+
+// ── coach voice clone (ElevenLabs) ──────────────────────────────────────────
+
+export interface CoachVoiceStatus {
+  /** False when the server has no ElevenLabs key — hide the feature entirely. */
+  configured: boolean;
+  has_voice: boolean;
+  voice_name: string | null;
+  created_at: string | null;
+  /** ElevenLabs still wants voice verification before synthesis works. */
+  needs_verification: boolean;
+  max_samples: number;
+  max_characters: number;
+}
+
+export async function fetchCoachVoice(): Promise<CoachVoiceStatus> {
+  return request("/me/voice", { auth: "coach" });
+}
+
+/** Clone the coach's voice from 1-5 recorded/uploaded samples. */
+export async function createCoachVoiceClone(
+  files: File[],
+  name?: string,
+): Promise<CoachVoiceStatus> {
+  const form = new FormData();
+  if (name?.trim()) form.append("name", name.trim());
+  for (const file of files) form.append("files", file);
+  // Samples are audio blobs that can exceed Vercel's ~4.5 MB body cap, so this
+  // goes straight to the FastAPI host like other coach media uploads.
+  return uploadCoachBinaryDirect<CoachVoiceStatus>("/me/voice/clone", form, {
+    timeoutMs: 180_000,
+  });
+}
+
+export async function deleteCoachVoiceClone(): Promise<CoachVoiceStatus> {
+  return request("/me/voice", { auth: "coach", method: "DELETE" });
+}
+
+/** Render text in the coach's cloned voice without sending it. */
+export async function previewCoachVoice(text: string): Promise<Blob> {
+  const token = getCoachToken();
+  const res = await fetch(coachingRequestUrl("/me/voice/preview"), {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { "X-Coach-Token": token } : {}),
+    },
+    body: JSON.stringify({ text }),
+  });
+  if (!res.ok) {
+    const raw = await res.text().catch(() => "");
+    let message = `HTTP ${res.status}`;
+    try {
+      message = JSON.parse(raw).detail || message;
+    } catch {
+      if (raw) message = raw;
+    }
+    throw new CoachingApiError(res.status, message);
+  }
+  return res.blob();
+}
+
+/** Post a typed message into a room as a voice note in the coach's voice. */
+export async function sendRoomVoiceMessage(
+  roomId: string,
+  text: string,
+  caption = "",
+): Promise<CoachRoomChatMessage> {
+  const res = await request<{ message: CoachRoomChatMessage }>(
+    `/me/voice/rooms/${encodeURIComponent(roomId)}/messages`,
+    {
+      auth: "coach",
+      method: "POST",
+      body: { text, caption },
+      // Synthesis is slower than a normal send.
+      timeoutMs: 120_000,
+    },
+  );
+  return res.message;
+}
+
+export interface CoachVoiceBlastResult {
+  sent_count: number;
+  failed_client_ids: string[];
+  messages: CoachRoomChatMessage[];
+  media_url: string;
+}
+
+/** Send one voice note to many clients' DM threads (synthesized once). */
+export async function sendClientsVoiceMessage(
+  clientIds: string[],
+  text: string,
+  caption = "",
+): Promise<CoachVoiceBlastResult> {
+  return request("/me/voice/clients/messages", {
+    auth: "coach",
+    method: "POST",
+    body: { client_ids: clientIds, text, caption },
+    timeoutMs: 180_000,
+  });
+}

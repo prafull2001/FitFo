@@ -366,7 +366,7 @@ export function CoachRoomChatScreen({
           {messages.length === 0 ? (
             <Text style={styles.emptyText}>
               {room.room_type === "announcement"
-                ? "Post your first announcement — members will see it here."
+                ? "Post your first announcement. Members will see it here."
                 : "No messages yet."}
             </Text>
           ) : (

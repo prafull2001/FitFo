@@ -13,11 +13,18 @@ CHAT_PUSH_KIND = "coaching-chat"
 CHAT_KINDS = ("announcement", "general", "ask", "direct")
 
 
-def _preview(content: str, *, has_attachments: bool = False) -> str:
+def _preview(
+    content: str,
+    *,
+    has_attachments: bool = False,
+    attachment_kind: str = "photo",
+) -> str:
     text = (content or "").strip()
     if text:
         return text[:160]
     if has_attachments:
+        if attachment_kind == "audio":
+            return "Sent a voice message"
         return "Sent a photo"
     return "Sent a message"
 
@@ -48,9 +55,12 @@ def _push_title_and_body(
     content: str,
     sender_is_coach: bool,
     has_attachments: bool = False,
+    attachment_kind: str = "photo",
 ) -> tuple[str, str]:
     """iMessage-style: person as title, message text as body — no alert CTAs."""
-    preview = _preview(content, has_attachments=has_attachments)
+    preview = _preview(
+        content, has_attachments=has_attachments, attachment_kind=attachment_kind
+    )
     author = (author_name or "").strip() or coach_label
 
     if chat_kind == "direct":
@@ -278,6 +288,7 @@ def notify_new_chat_message(
     sender_is_coach: bool = False,
     client_id: Optional[str] = None,
     has_attachments: bool = False,
+    attachment_kind: str = "photo",
 ) -> None:
     """Best-effort push to everyone who should know about a new chat message."""
     kind = (chat_kind or "").strip().lower()
@@ -294,6 +305,7 @@ def notify_new_chat_message(
         content=content,
         sender_is_coach=sender_is_coach,
         has_attachments=has_attachments,
+        attachment_kind=attachment_kind,
     )
 
     if kind == "direct":

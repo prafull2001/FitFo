@@ -824,6 +824,57 @@ function FlowStepper({
   editorPhase?: "program" | "cardio" | "nutrition" | null;
 }) {
   const styles = createStyles(theme);
+
+  // Plan review / existing edit uses Plan → Cardio → Nutrition as the real flow.
+  if (editorPhase) {
+    const phases = [
+      { key: "program" as const, label: "Plan" },
+      { key: "cardio" as const, label: "Cardio" },
+      { key: "nutrition" as const, label: "Nutrition" },
+    ];
+    const phaseOrder = ["program", "cardio", "nutrition"] as const;
+    const idx = phaseOrder.indexOf(editorPhase);
+    return (
+      <View style={styles.stepperWrap}>
+        <View style={styles.stepper}>
+          {phases.map((s, i) => {
+            const done = idx > i;
+            const active = editorPhase === s.key;
+            return (
+              <View key={s.key} style={styles.stepperItem}>
+                <View
+                  style={[
+                    styles.stepDot,
+                    active ? styles.stepDotActive : done ? styles.stepDotDone : null,
+                  ]}
+                >
+                  {done ? (
+                    <Ionicons color={theme.colors.primary} name="checkmark" size={12} />
+                  ) : (
+                    <Text
+                      style={[styles.stepDotText, active ? styles.stepDotTextActive : null]}
+                    >
+                      {i + 1}
+                    </Text>
+                  )}
+                </View>
+                <Text
+                  style={[
+                    styles.stepLabel,
+                    active ? styles.stepLabelActive : done ? styles.stepLabelDone : null,
+                  ]}
+                >
+                  {s.label}
+                </Text>
+                {i < phases.length - 1 ? <View style={styles.stepSepLine} /> : null}
+              </View>
+            );
+          })}
+        </View>
+      </View>
+    );
+  }
+
   const steps = [
     { key: "start" as const, label: "Brief" },
     { key: "build" as const, label: "Edit" },
@@ -831,14 +882,6 @@ function FlowStepper({
   ];
   const order: ProgramsStep[] = ["start", "build", "review", "done"];
   const idx = order.indexOf(step);
-  const phaseLabel =
-    editorPhase === "cardio"
-      ? "Cardio"
-      : editorPhase === "nutrition"
-        ? "Nutrition"
-        : editorPhase === "program"
-          ? "Plan"
-          : null;
 
   return (
     <View style={styles.stepperWrap}>
@@ -878,9 +921,6 @@ function FlowStepper({
           );
         })}
       </View>
-      {phaseLabel ? (
-        <Text style={styles.stepPhase}>{phaseLabel}</Text>
-      ) : null}
     </View>
   );
 }
@@ -1246,7 +1286,7 @@ function LaunchBriefWizard(props: {
   } = props;
   const styles = createStyles(theme);
   const insets = useSafeAreaInsets();
-  const footerBottom = Math.max(insets.bottom, 8) + 12;
+  const safeBottom = Math.max(insets.bottom, 8);
   const WIZARD_NAV_HEIGHT = 68;
   const [sub, setSub] = useState(0);
   const [clientModalOpen, setClientModalOpen] = useState(false);
@@ -1275,7 +1315,7 @@ function LaunchBriefWizard(props: {
       <ScrollView
         contentContainerStyle={[
           styles.wizardScrollContent,
-          { paddingBottom: footerBottom + WIZARD_NAV_HEIGHT + 16 },
+          { paddingBottom: safeBottom + WIZARD_NAV_HEIGHT + 16 },
         ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
@@ -1475,7 +1515,7 @@ function LaunchBriefWizard(props: {
         </View>
       </ScrollView>
 
-      <View style={[styles.wizardNavBar, { bottom: footerBottom }]}>
+      <View style={[styles.wizardNavBar, { paddingBottom: safeBottom }]}>
         <View style={styles.wizardNav}>
           <Pressable disabled={sub === 0 || generating} onPress={() => setSub((s) => Math.max(0, s - 1))} style={styles.ghostBtn}>
             <Text style={styles.ghostBtnText}>Back</Text>
@@ -1574,7 +1614,7 @@ function BuildStep({
 }) {
   const styles = createStyles(theme);
   const insets = useSafeAreaInsets();
-  const footerBottom = Math.max(insets.bottom, 8) + 12;
+  const safeBottom = Math.max(insets.bottom, 8);
   const BUILD_NAV_HEIGHT = 68;
   const [programPane, setProgramPane] = useState<"workout" | "cardio">("workout");
   const wi = Math.min(activeWeek, Math.max(0, draft.weeks.length - 1));
@@ -1649,7 +1689,7 @@ function BuildStep({
           contentContainerStyle={[
             styles.scroll,
             styles.sectionBlock,
-            { paddingBottom: footerBottom + BUILD_NAV_HEIGHT + 16 },
+            { paddingBottom: safeBottom + BUILD_NAV_HEIGHT + 16 },
           ]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
@@ -1712,7 +1752,7 @@ function BuildStep({
             </Text>
           </View>
         </ScrollView>
-        <View style={[styles.wizardNavBar, { bottom: footerBottom }]}>{stickyNav}</View>
+        <View style={[styles.wizardNavBar, { paddingBottom: safeBottom }]}>{stickyNav}</View>
       </View>
     );
   }
@@ -1723,7 +1763,7 @@ function BuildStep({
         contentContainerStyle={[
           styles.scroll,
           styles.sectionBlock,
-          { paddingBottom: footerBottom + BUILD_NAV_HEIGHT + 16 },
+          { paddingBottom: safeBottom + BUILD_NAV_HEIGHT + 16 },
         ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
@@ -2053,7 +2093,7 @@ function BuildStep({
         </View>
       ) : null}
       </ScrollView>
-      <View style={[styles.wizardNavBar, { bottom: footerBottom }]}>{stickyNav}</View>
+      <View style={[styles.wizardNavBar, { paddingBottom: safeBottom }]}>{stickyNav}</View>
     </View>
   );
 }
@@ -2650,8 +2690,8 @@ function createStyles(theme: Theme) {
       backgroundColor: colors.background,
       borderTopColor: colors.borderSoft,
       borderTopWidth: StyleSheet.hairlineWidth,
+      bottom: 0,
       left: 0,
-      paddingBottom: 4,
       paddingHorizontal: 20,
       paddingTop: 12,
       position: "absolute",
@@ -2762,11 +2802,6 @@ function createStyles(theme: Theme) {
       height: StyleSheet.hairlineWidth,
       marginHorizontal: 2,
       width: 18,
-    },
-    stepPhase: {
-      color: colors.textMuted,
-      fontFamily: F.medium,
-      fontSize: 13,
     },
     editorClientLabel: {
       color: colors.textPrimary,

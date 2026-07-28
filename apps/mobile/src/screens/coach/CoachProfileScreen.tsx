@@ -195,7 +195,7 @@ export function CoachProfileScreen({ session, onSignOut, themeMode = "dark" }: C
             theme={theme}
           />
 
-          <Section icon="person" title="Identity" theme={theme}>
+          <Section defaultOpen icon="person" title="Identity" theme={theme}>
             <Field label="Name" value={form.name} onChange={(v) => set("name", v)} theme={theme} />
             <Field label="Brand" value={form.brand_name} onChange={(v) => set("brand_name", v)} theme={theme} />
             <Field
@@ -374,22 +374,36 @@ function Section({
   icon,
   children,
   theme,
+  defaultOpen = false,
 }: {
   title: string;
   icon: keyof typeof Ionicons.glyphMap;
   children: React.ReactNode;
   theme: Theme;
+  defaultOpen?: boolean;
 }) {
   const styles = createStyles(theme);
+  const [open, setOpen] = useState(defaultOpen);
+
   return (
     <View style={styles.section}>
-      <View style={styles.sectionTitleRow}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        onPress={() => setOpen((v) => !v)}
+        style={({ pressed }) => [styles.sectionHeader, pressed ? styles.pressed : null]}
+      >
         <View style={styles.sectionIcon}>
           <Ionicons color={theme.colors.primary} name={icon} size={14} />
         </View>
         <Text style={styles.sectionTitle}>{title}</Text>
-      </View>
-      <View style={styles.sectionBody}>{children}</View>
+        <Ionicons
+          color={theme.colors.textMuted}
+          name={open ? "chevron-up" : "chevron-down"}
+          size={18}
+        />
+      </Pressable>
+      {open ? <View style={styles.sectionBody}>{children}</View> : null}
     </View>
   );
 }
@@ -542,11 +556,19 @@ function createStyles(theme: Theme) {
       fontSize: 14,
       textAlign: "center",
     },
-    section: { gap: 10 },
-    sectionTitleRow: {
+    section: {
+      backgroundColor: colors.surface,
+      borderColor: colors.borderSoft,
+      borderRadius: 18,
+      borderWidth: StyleSheet.hairlineWidth,
+      overflow: "hidden",
+    },
+    sectionHeader: {
       alignItems: "center",
       flexDirection: "row",
-      gap: 8,
+      gap: 10,
+      paddingHorizontal: 14,
+      paddingVertical: 14,
     },
     sectionIcon: {
       alignItems: "center",
@@ -558,11 +580,17 @@ function createStyles(theme: Theme) {
     },
     sectionTitle: {
       color: colors.textPrimary,
+      flex: 1,
       fontFamily: F.bold,
       fontSize: 16,
     },
     sectionBody: {
+      borderTopColor: colors.borderSoft,
+      borderTopWidth: StyleSheet.hairlineWidth,
       gap: 10,
+      paddingBottom: 14,
+      paddingHorizontal: 14,
+      paddingTop: 12,
     },
     field: { gap: 6 },
     fieldLabel: {

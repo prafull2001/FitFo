@@ -108,7 +108,12 @@ def format_chat_message(message: Dict[str, Any]) -> Dict[str, Any]:
     message_type = str(message.get("message_type") or "text")
     if attachments and message_type == "text":
         first_type = attachments[0].get("content_type") or ""
-        message_type = "video" if first_type.startswith("video/") else "image"
+        if first_type.startswith("video/"):
+            message_type = "video"
+        elif first_type.startswith("audio/"):
+            message_type = "audio"
+        else:
+            message_type = "image"
 
     payload: Dict[str, Any] = {
         "id": str(message.get("id") or ""),
@@ -468,6 +473,76 @@ def send_room_message_with_media_for_coach(
     )
 
 
+def send_room_voice_message_for_coach(
+    coach_id: str,
+    room_id: str,
+    *,
+    media_url: str,
+    content: str,
+    media_filename: str = "voice-message.mp3",
+) -> Dict[str, Any]:
+    """Post an already-uploaded voice note to a room as the coach.
+
+    Unlike photo/video uploads this is allowed in every room kind: the coach is
+    always the author, so ``allow_uploads`` (a member-posting rule) doesn't apply.
+    """
+    if not media_url:
+        raise ValueError("empty_media")
+    return _insert_coach_room_message(
+        coach_id,
+        room_id,
+        content=(content or "").strip(),
+        media_url=media_url,
+        media_type="audio/mpeg",
+        media_filename=media_filename,
+    )
+
+
+def send_direct_voice_message_for_coach(
+    coach_id: str,
+    client_id: str,
+    *,
+    media_url: str,
+    content: str,
+    media_filename: str = "voice-message.mp3",
+) -> Dict[str, Any]:
+    """Post an already-uploaded voice note straight to a client's direct thread."""
+    if not media_url:
+        raise ValueError("empty_media")
+    if not _coach_owns_client(coach_id, client_id):
+        raise PermissionError("client_not_found")
+    text = (content or "").strip()
+    row = coaching_chat_store.insert_message(
+        coach_id=coach_id,
+        kind="direct",
+        client_id=client_id,
+        sender_is_coach=True,
+        content=text,
+        media_url=media_url,
+        media_type="audio/mpeg",
+        media_filename=media_filename,
+    )
+    message = coaching_chat_store.to_chat_messages([row], coach_id=coach_id)[0]
+    formatted = format_chat_message(message)
+    try:
+        from app.services import coaching_chat_notifications
+
+        coaching_chat_notifications.notify_new_chat_message(
+            coach_id=str(coach_id),
+            chat_kind="direct",
+            author_name=_coach_chat_display_name(_coach_row(coach_id)),
+            content=text,
+            message_id=str(formatted.get("id") or ""),
+            sender_is_coach=True,
+            client_id=client_id,
+            has_attachments=True,
+            attachment_kind="audio",
+        )
+    except Exception:  # noqa: BLE001
+        pass
+    return formatted
+
+
 def _insert_coach_room_message(
     coach_id: str,
     room_id: str,
@@ -506,6 +581,9 @@ def _insert_coach_room_message(
             sender_is_coach=True,
             client_id=client_id,
             has_attachments=bool(media_url),
+            attachment_kind=(
+                "audio" if str(media_type or "").startswith("audio/") else "photo"
+            ),
         )
     except Exception:  # noqa: BLE001 — never fail the send
         pass

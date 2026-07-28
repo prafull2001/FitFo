@@ -173,7 +173,12 @@ def _message_payload(message: Dict[str, Any]) -> Dict[str, Any]:
     message_type = str(message.get("message_type") or "text")
     if attachments and message_type == "text":
         first_type = attachments[0].get("content_type") or ""
-        message_type = "video" if first_type.startswith("video/") else "image"
+        if first_type.startswith("video/"):
+            message_type = "video"
+        elif first_type.startswith("audio/"):
+            message_type = "audio"
+        else:
+            message_type = "image"
 
     payload: Dict[str, Any] = {
         "id": str(message.get("id") or ""),

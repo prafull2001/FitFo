@@ -429,7 +429,12 @@ def to_chat_messages(
                     "filename": str(row.get("media_filename") or ""),
                 }
             )
-            message_type = "video" if media_type.startswith("video/") else "image"
+            if media_type.startswith("video/"):
+                message_type = "video"
+            elif media_type.startswith("audio/"):
+                message_type = "audio"
+            else:
+                message_type = "image"
 
         if row.get("sender_is_coach"):
             sender_coach_id = str(row.get("coach_id") or coach_id)
@@ -528,6 +533,12 @@ _MEDIA_EXTENSIONS = {
     "video/mp4": "mp4",
     "video/quicktime": "mov",
     "video/x-m4v": "m4v",
+    "audio/mpeg": "mp3",
+    "audio/mp4": "m4a",
+    "audio/m4a": "m4a",
+    "audio/wav": "wav",
+    "audio/webm": "webm",
+    "audio/ogg": "ogg",
 }
 
 

@@ -40,6 +40,7 @@ from app.routers import (
     coaching_program_agent_v2_memory,
     coaching_public,
     coaching_referral,
+    coaching_voice,
     community_programming,
     admin_user_recovery,
     admin_user_streak,
@@ -208,6 +209,7 @@ app.include_router(coaching_referral.router)
 app.include_router(coaching_coach.router)
 app.include_router(coaching_migrations.router)
 app.include_router(coaching_chat.router)
+app.include_router(coaching_voice.router)
 app.include_router(coaching_admin.router)
 app.include_router(coaching_client.router)
 app.include_router(coaching_client_chat.router)
