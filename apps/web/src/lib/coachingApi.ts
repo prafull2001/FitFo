@@ -5079,6 +5079,37 @@ function csvEscape(value: string): string {
   return value;
 }
 
+/** Never emit "[object Object]" / "null" into the phone column. */
+export function asExportPhone(value: unknown): string {
+  if (value == null || value === false) return "";
+  if (typeof value === "string") {
+    const s = value.trim();
+    if (!s) return "";
+    const lower = s.toLowerCase();
+    if (
+      lower === "null" ||
+      lower === "none" ||
+      lower === "undefined" ||
+      lower === "[object object]"
+    ) {
+      return "";
+    }
+    return s;
+  }
+  if (typeof value === "number" && Number.isFinite(value)) {
+    const digits = String(Math.trunc(value)).replace(/\D/g, "");
+    return digits.length >= 7 ? digits : "";
+  }
+  if (typeof value === "object") {
+    const o = value as Record<string, unknown>;
+    for (const key of ["phone", "e164", "number", "nationalNumber", "value"]) {
+      const found = asExportPhone(o[key]);
+      if (found) return found;
+    }
+  }
+  return "";
+}
+
 /** Excel-friendly CSV of roster contacts (opens in Excel). */
 export function downloadClientsContactsCsv(
   clients: Array<{
@@ -5095,7 +5126,7 @@ export function downloadClientsContactsCsv(
       (c.name || "").trim() || (c.preferred_name || "").trim() || "";
     let email = (c.email || "").trim();
     if (email.toLowerCase().endsWith("@released.fitfo.local")) email = "";
-    rows.push([name, (c.phone || "").trim(), email]);
+    rows.push([name, asExportPhone(c.phone), email]);
   }
   const body = rows.map((r) => r.map(csvEscape).join(",")).join("\n");
   const blob = new Blob([`\uFEFF${body}`], { type: "text/csv;charset=utf-8;" });

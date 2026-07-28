@@ -6,6 +6,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.services import coaching_cohort
 from app.services.coaching_auth import require_coach
 
 
@@ -36,6 +37,38 @@ class ClientsExportTests(unittest.TestCase):
             "fitfo-clients-nunoliftz-2026-07-28.csv",
             resp.headers.get("content-disposition", ""),
         )
+
+
+class PhoneResolveTests(unittest.TestCase):
+    def test_as_phone_text_rejects_object_and_null_literals(self):
+        self.assertEqual(coaching_cohort._as_phone_text(None), "")
+        self.assertEqual(coaching_cohort._as_phone_text("null"), "")
+        self.assertEqual(coaching_cohort._as_phone_text("[object Object]"), "")
+        self.assertEqual(coaching_cohort._as_phone_text({"foo": 1}), "")
+        self.assertEqual(
+            coaching_cohort._as_phone_text({"phone": "+15551234567"}),
+            "+15551234567",
+        )
+        self.assertEqual(coaching_cohort._as_phone_text("+1 (555) 123-4567"), "+1 (555) 123-4567")
+
+    def test_resolve_prefers_stripe_buyer_phone_over_blank_roster(self):
+        phone = coaching_cohort._resolve_export_phone(
+            {"email": "joe@example.com", "phone": None, "profile_id": "p1"},
+            {"email": "joe@example.com", "phone": None},
+            by_email={"joe@example.com": "+15550001111"},
+            by_profile={"p1": "+15550002222"},
+        )
+        # profile_id match wins over email when both present (see resolve order).
+        self.assertEqual(phone, "+15550002222")
+
+    def test_resolve_falls_back_to_entitlement_email(self):
+        phone = coaching_cohort._resolve_export_phone(
+            {"email": "joe@example.com", "phone": "", "profile_id": None},
+            {},
+            by_email={"joe@example.com": "+15550001111"},
+            by_profile={},
+        )
+        self.assertEqual(phone, "+15550001111")
 
 
 if __name__ == "__main__":

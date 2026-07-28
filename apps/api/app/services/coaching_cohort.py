@@ -14,6 +14,7 @@ slices. Everything is read-only.
 from __future__ import annotations
 
 import logging
+import re
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Mapping, Optional
 
@@ -1205,7 +1206,7 @@ def _profiles_for_roster(clients: List[Dict[str, Any]]) -> Dict[str, Dict[str, A
         rows = _safe_rows(
             lambda ids=chunk: get_coaching_supabase()
             .table("profiles")
-            .select("id, username, full_name, email")
+            .select("id, username, full_name, email, phone")
             .in_("id", ids)
             .execute()
         )
@@ -1225,10 +1226,15 @@ def _with_roster_display_fields(
     profile = profiles_by_id.get(pid) if pid else None
     username = str((profile or {}).get("username") or "").strip().lstrip("@") or None
     display = _client_display_name(client, profile)
+    # Prefer roster phone; fall back to linked FitFo profile phone (OTP signup).
+    phone = _as_phone_text(client.get("phone")) or _as_phone_text(
+        (profile or {}).get("phone")
+    )
     return {
         **client,
         "username": username,
         "name": display,
+        "phone": phone or None,
     }
 
 
@@ -2598,6 +2604,155 @@ def _linked_mobile_profile(profile_id: Optional[str]) -> Optional[Dict[str, Any]
 
 
 _RELEASED_EMAIL_SUFFIX = "@released.fitfo.local"
+_BAD_PHONE_LITERALS = frozenset(
+    {"", "null", "none", "undefined", "[object object]", "nan"}
+)
+
+
+def _as_phone_text(value: Any) -> str:
+    """Normalize a phone field to a plain string (never '[object Object]')."""
+    if value is None or value is False:
+        return ""
+    if isinstance(value, str):
+        s = value.strip()
+        return "" if s.lower() in _BAD_PHONE_LITERALS else s
+    if isinstance(value, bool):
+        return ""
+    if isinstance(value, (int, float)):
+        try:
+            digits = re.sub(r"\D", "", str(int(value)) if float(value).is_integer() else str(value))
+        except (TypeError, ValueError):
+            return ""
+        return digits if len(digits) >= 7 else ""
+    if isinstance(value, Mapping):
+        for key in ("phone", "e164", "number", "nationalNumber", "national_number", "value"):
+            found = _as_phone_text(value.get(key))
+            if found:
+                return found
+    return ""
+
+
+def _remember_phone(store: Dict[str, str], key: Optional[str], phone: str) -> None:
+    k = (key or "").strip()
+    p = _as_phone_text(phone)
+    if not k or not p or len(re.sub(r"\D", "", p)) < 7:
+        return
+    store.setdefault(k, p)
+
+
+def _contact_phone_lookups(
+    supa: Any, coach_ids: List[str]
+) -> tuple[Dict[str, str], Dict[str, str]]:
+    """Stripe / web-flow phones keyed by lower(email) and profile_id.
+
+    Sources:
+      - coaching_entitlements.buyer_phone (Checkout metadata)
+      - coaching_presale_leads.phone (solo storefront)
+      - coaching_2on1_presale_leads.phone (Jacob & Nuno web flow)
+    """
+    from app.services.coaching_db import fetch_all_rows
+
+    by_email: Dict[str, str] = {}
+    by_profile: Dict[str, str] = {}
+    ids = [str(c).strip() for c in coach_ids if str(c).strip()]
+    if not ids:
+        return by_email, by_profile
+
+    try:
+        ents = fetch_all_rows(
+            lambda: (
+                get_coaching_supabase()
+                .table("coaching_entitlements")
+                .select("email, profile_id, buyer_phone")
+                .in_("coach_id", ids)
+            )
+        )
+    except Exception:
+        ents = _safe_rows(
+            lambda: (
+                supa.table("coaching_entitlements")
+                .select("email, profile_id, buyer_phone")
+                .in_("coach_id", ids)
+                .limit(1000)
+                .execute()
+            )
+        )
+    for row in ents:
+        phone = _as_phone_text(row.get("buyer_phone"))
+        if not phone:
+            continue
+        email = str(row.get("email") or "").strip().lower()
+        _remember_phone(by_email, email, phone)
+        _remember_phone(by_profile, str(row.get("profile_id") or ""), phone)
+
+    for table in ("coaching_presale_leads", "coaching_2on1_presale_leads"):
+        try:
+            if table == "coaching_2on1_presale_leads":
+                # Shared JN table — no coach_id filter (or optional).
+                leads = fetch_all_rows(
+                    lambda t=table: (
+                        get_coaching_supabase()
+                        .table(t)
+                        .select("email, phone, redeemed_profile_id")
+                    )
+                )
+            else:
+                leads = fetch_all_rows(
+                    lambda t=table: (
+                        get_coaching_supabase()
+                        .table(t)
+                        .select("email, phone, redeemed_profile_id, coach_id")
+                        .in_("coach_id", ids)
+                    )
+                )
+        except Exception:
+            # 2on1 table may lack redeemed_profile_id / coach filter variants.
+            try:
+                leads = _safe_rows(
+                    lambda t=table: (
+                        supa.table(t)
+                        .select("email, phone")
+                        .limit(2000)
+                        .execute()
+                    )
+                )
+            except Exception:
+                leads = []
+        for row in leads:
+            phone = _as_phone_text(row.get("phone"))
+            if not phone:
+                continue
+            # Solo leads scoped to these coaches; 2on1 is shared.
+            if table == "coaching_presale_leads":
+                lead_coach = str(row.get("coach_id") or "").strip()
+                if lead_coach and lead_coach not in ids:
+                    continue
+            email = str(row.get("email") or "").strip().lower()
+            _remember_phone(by_email, email, phone)
+            _remember_phone(by_profile, str(row.get("redeemed_profile_id") or ""), phone)
+
+    return by_email, by_profile
+
+
+def _resolve_export_phone(
+    client: Mapping[str, Any],
+    profile: Mapping[str, Any],
+    *,
+    by_email: Mapping[str, str],
+    by_profile: Mapping[str, str],
+) -> str:
+    """Prefer roster → profile → Stripe entitlement → web-flow lead."""
+    candidates = [
+        _as_phone_text(client.get("phone")),
+        _as_phone_text(profile.get("phone")),
+        by_profile.get(str(client.get("profile_id") or "").strip(), ""),
+        by_email.get(str(client.get("email") or "").strip().lower(), ""),
+        by_email.get(str(profile.get("email") or "").strip().lower(), ""),
+    ]
+    for phone in candidates:
+        if phone and len(re.sub(r"\D", "", phone)) >= 7:
+            return phone
+    return ""
 
 
 def export_roster_contacts_csv(coach: Dict[str, Any]) -> tuple[bytes, str]:
@@ -2605,9 +2760,13 @@ def export_roster_contacts_csv(coach: Dict[str, Any]) -> tuple[bytes, str]:
 
     Excel-friendly (UTF-8 BOM). Uses the same roster rules as the Clients
     dashboard (active/waitlist/paused, Jacob & Nuno shared + deduped).
-    Phone/email coalesce from the roster row and the linked FitFo profile.
 
-    Stdlib only — no openpyxl required in the API image.
+    Phone coalesce order:
+      coaching_clients.phone → profiles.phone → entitlements.buyer_phone
+      (Stripe Checkout) → presale / 2:1 lead phone (web flow).
+
+    When a better phone is found for a blank roster row, best-effort backfill
+    coaching_clients.phone so the next load keeps it.
     """
     import csv
     import io
@@ -2616,6 +2775,7 @@ def export_roster_contacts_csv(coach: Dict[str, Any]) -> tuple[bytes, str]:
     coach_full = _full_coach(coach["id"], coach)
     jn_coach = _is_jacob_nuno_coach(coach_full)
     jn_coach_ids = _jacob_nuno_coach_ids() if jn_coach else frozenset()
+    coach_ids = list(jn_coach_ids) if jn_coach_ids else [str(coach["id"])]
 
     clients = _fetch_roster_clients(
         supa,
@@ -2644,6 +2804,9 @@ def export_roster_contacts_csv(coach: Dict[str, Any]) -> tuple[bytes, str]:
             if pid:
                 profiles[pid] = p
 
+    by_email, by_profile = _contact_phone_lookups(supa, coach_ids)
+    backfills: List[tuple[str, str]] = []
+
     buf = io.StringIO()
     writer = csv.writer(buf)
     writer.writerow(["Name", "Phone", "Email"])
@@ -2651,11 +2814,26 @@ def export_roster_contacts_csv(coach: Dict[str, Any]) -> tuple[bytes, str]:
     for c in clients:
         prof = profiles.get(str(c.get("profile_id") or "")) or {}
         name = _client_display_name(c, prof)
-        phone = str(c.get("phone") or "").strip() or str(prof.get("phone") or "").strip()
-        email = str(c.get("email") or "").strip() or str(prof.get("email") or "").strip()
+        phone = _resolve_export_phone(c, prof, by_email=by_email, by_profile=by_profile)
+        email = (
+            str(c.get("email") or "").strip()
+            or str(prof.get("email") or "").strip()
+        )
         if email.lower().endswith(_RELEASED_EMAIL_SUFFIX):
             email = str(prof.get("email") or "").strip()
         writer.writerow([name, phone, email])
+
+        # Persist Stripe/web-flow phone onto the roster when it was blank.
+        if phone and not _as_phone_text(c.get("phone")) and c.get("id"):
+            backfills.append((str(c["id"]), phone))
+
+    for client_id, phone in backfills[:500]:
+        try:
+            supa.table("coaching_clients").update({"phone": phone}).eq(
+                "id", client_id
+            ).execute()
+        except Exception:
+            _LOG.debug("phone backfill skipped client=%s", client_id, exc_info=True)
 
     handle = str(coach_full.get("handle") or "coach").strip().lower() or "coach"
     safe_handle = "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in handle)
