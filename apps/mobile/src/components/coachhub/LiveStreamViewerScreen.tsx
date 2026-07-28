@@ -17,6 +17,7 @@ import type { IRtcEngine, IRtcEngineEventHandler } from "react-native-agora";
 
 import { Text } from "../LocalizedText";
 import { F } from "../../lib/fonts";
+import { useScreenTopInset } from "../../lib/appInsets";
 import { loadAgoraNative, type AgoraNativeModule } from "../../lib/agoraNative";
 import {
   disposeLiveAudiencePip,
@@ -34,6 +35,7 @@ import {
   type CoachingLiveSession,
 } from "../../lib/api";
 import { getTheme, type ThemeMode } from "../../theme";
+import { useHubModalSheet } from "../HubQuickAccessModal";
 import { LiveChatPanel } from "./LiveChatPanel";
 
 function publicCommunityUrl(session: CoachingLiveSession): string | null {
@@ -96,6 +98,11 @@ export function LiveStreamViewerScreen({
 }: LiveStreamViewerScreenProps) {
   const theme = getTheme(themeMode);
   const insets = useSafeAreaInsets();
+  const inModalSheet = useHubModalSheet();
+  // Hub modals already clear the status bar — don't add insets.top again or the
+  // header floats with a huge empty gap under the clock.
+  const screenTopInset = useScreenTopInset(2);
+  const topPad = inModalSheet ? 2 : screenTopInset;
   const s = createStyles(themeMode);
   // Michael's feedback: phone was sleeping ~50s into a live — keep the screen on.
   useKeepAwake("fitfo-live-viewer");
@@ -421,7 +428,7 @@ export function LiveStreamViewerScreen({
       <LinearGradient
         pointerEvents="none"
         colors={["rgba(0,0,0,0.62)", "transparent"]}
-        style={[s.topScrim, { height: insets.top + 132 }]}
+        style={[s.topScrim, { height: topPad + 88 }]}
       />
       <LinearGradient
         pointerEvents="none"
@@ -484,8 +491,8 @@ export function LiveStreamViewerScreen({
         </View>
       </KeyboardAvoidingView>
 
-      {/* Top bar: back, title, Join now — transparent over the video. */}
-      <View style={[s.topBar, { paddingTop: insets.top + 4 }]}>
+      {/* One tight header row: back, title, LIVE, Pop out — flush under the clock. */}
+      <View style={[s.topBar, { paddingTop: topPad }]}>
         <Pressable
           onPress={onBack}
           style={s.topIconBtn}
@@ -493,31 +500,11 @@ export function LiveStreamViewerScreen({
           accessibilityRole="button"
           accessibilityLabel="Back"
         >
-          <Ionicons name="chevron-back" size={26} color="#fff" />
+          <Ionicons name="chevron-back" size={24} color="#fff" />
         </Pressable>
         <Text style={s.topTitle} numberOfLines={1}>
           {streamTitle}
         </Text>
-        {communityUrl ? (
-          <Pressable
-            onPress={openJoinNow}
-            style={s.topJoinBtn}
-            hitSlop={10}
-            accessibilityRole="button"
-            accessibilityLabel="Join now — buy community"
-          >
-            <Text style={s.topJoinText}>Join now</Text>
-          </Pressable>
-        ) : (
-          <View style={s.topIconBtn} />
-        )}
-      </View>
-
-      {/* LIVE badge + Pop out sit just under the top bar. */}
-      <View
-        style={[s.badgeRow, { top: insets.top + 52 }]}
-        pointerEvents="box-none"
-      >
         <View style={s.liveBadge}>
           <View style={[s.liveDot, liveEnded ? s.liveDotEnded : null]} />
           <Text style={s.liveText}>{liveEnded ? "ENDED" : "LIVE"}</Text>
@@ -529,8 +516,19 @@ export function LiveStreamViewerScreen({
             accessibilityRole="button"
             accessibilityLabel="Watch outside the app"
           >
-            <Ionicons name="tablet-landscape-outline" size={15} color="#fff" />
+            <Ionicons name="tablet-landscape-outline" size={14} color="#fff" />
             <Text style={s.pipButtonText}>Pop out</Text>
+          </Pressable>
+        ) : null}
+        {communityUrl ? (
+          <Pressable
+            onPress={openJoinNow}
+            style={s.topJoinBtn}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Join now — buy community"
+          >
+            <Text style={s.topJoinText}>Join</Text>
           </Pressable>
         ) : null}
       </View>
@@ -589,20 +587,20 @@ function createStyles(mode: ThemeMode) {
       right: 0,
       flexDirection: "row",
       alignItems: "center",
-      gap: 8,
-      paddingHorizontal: 8,
-      paddingBottom: 6,
+      gap: 6,
+      paddingHorizontal: 6,
+      paddingBottom: 4,
     },
     topIconBtn: {
-      width: 40,
-      height: 40,
+      width: 36,
+      height: 36,
       alignItems: "center",
       justifyContent: "center",
     },
     topTitle: {
       flex: 1,
       fontFamily: F.bold,
-      fontSize: 17,
+      fontSize: 16,
       letterSpacing: -0.3,
       color: "#fff",
       textShadowColor: "rgba(0,0,0,0.6)",
@@ -610,25 +608,16 @@ function createStyles(mode: ThemeMode) {
       textShadowRadius: 4,
     },
     topJoinBtn: {
-      minHeight: 40,
-      maxWidth: 140,
+      minHeight: 32,
       alignItems: "flex-end",
       justifyContent: "center",
-      paddingHorizontal: 8,
+      paddingHorizontal: 6,
     },
     topJoinText: {
       fontFamily: F.bold,
-      fontSize: 14,
+      fontSize: 13,
       letterSpacing: -0.2,
       color: c.primary,
-    },
-    badgeRow: {
-      position: "absolute",
-      left: 12,
-      right: 12,
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
     },
     waitingTitle: {
       fontFamily: F.bold,
@@ -644,17 +633,17 @@ function createStyles(mode: ThemeMode) {
       textAlign: "center",
     },
     liveBadge: {
-      minHeight: 28,
+      minHeight: 26,
       flexDirection: "row",
       alignItems: "center",
-      gap: 6,
+      gap: 5,
       borderRadius: 999,
       backgroundColor: "rgba(0,0,0,0.55)",
-      paddingHorizontal: 10,
-      paddingVertical: 5,
+      paddingHorizontal: 8,
+      paddingVertical: 4,
     },
     pipButton: {
-      minHeight: 28,
+      minHeight: 26,
       flexDirection: "row",
       alignItems: "center",
       gap: 5,
