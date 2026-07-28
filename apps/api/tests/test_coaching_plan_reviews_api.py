@@ -38,7 +38,10 @@ class ListPlanReviewsTests(unittest.TestCase):
                 "match_reasons": ["Goal matches"], "adaptation_summary": ["Swapped X"],
                 "warnings": [], "needs_human_review": False}},
         }]
-        clients = [{"id": "client-1", "coach_id": "coach-1", "status": "active"}]
+        clients = [{
+            "id": "client-1", "coach_id": "coach-1", "status": "active",
+            "intake_completed_at": "2026-06-01T00:00:00Z",
+        }]
         supa = _make_supa(jobs, clients)
         with mock.patch.object(cpd, "get_coaching_supabase", return_value=supa), \
              mock.patch("app.services.coaching_programs.get_program",
@@ -69,7 +72,10 @@ class ListPlanReviewsTests(unittest.TestCase):
             },
         ]
         # Only client-1 comes back from the roster query.
-        clients = [{"id": "client-1", "coach_id": "coach-1", "status": "active"}]
+        clients = [{
+            "id": "client-1", "coach_id": "coach-1", "status": "active",
+            "intake_completed_at": "2026-06-01T00:00:00Z",
+        }]
         supa = _make_supa(jobs, clients)
         with mock.patch.object(cpd, "get_coaching_supabase", return_value=supa), \
              mock.patch("app.services.coaching_programs.get_program",
@@ -93,6 +99,43 @@ class ListPlanReviewsTests(unittest.TestCase):
              mock.patch.object(cpd, "_client_name_for", return_value="Alex"):
             out = cpd.list_plan_reviews("coach-1")
         self.assertEqual(out, [])
+
+    def test_list_excludes_clients_without_intake(self):
+        jobs = [
+            {
+                "id": "job-1", "client_id": "client-1", "program_id": "prog-1",
+                "created_at": "2026-06-30T00:00:00Z",
+                "input_snapshot": {"template_match": {}},
+            },
+            {
+                "id": "job-2", "client_id": "client-no-intake", "program_id": "prog-2",
+                "created_at": "2026-06-29T00:00:00Z",
+                "input_snapshot": {"template_match": {}},
+            },
+        ]
+        clients = [
+            {
+                "id": "client-1",
+                "coach_id": "coach-1",
+                "status": "active",
+                "intake_completed_at": "2026-06-01T00:00:00Z",
+            },
+            {
+                "id": "client-no-intake",
+                "coach_id": "coach-1",
+                "status": "active",
+                "intake_completed_at": None,
+            },
+        ]
+        supa = _make_supa(jobs, clients)
+        with mock.patch.object(cpd, "get_coaching_supabase", return_value=supa), \
+             mock.patch("app.services.coaching_programs.get_program",
+                        return_value={"id": "prog-1", "name": "Plan",
+                                      "weeks": [{"week": 1, "workouts": [
+                                          {"day": 1, "name": "A", "exercises": [{"name": "Squat"}]}]}]}), \
+             mock.patch.object(cpd, "_client_name_for", return_value="Alex"):
+            out = cpd.list_plan_reviews("coach-1")
+        self.assertEqual([row["client_id"] for row in out], ["client-1"])
 
 
 if __name__ == "__main__":

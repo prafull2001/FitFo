@@ -744,13 +744,20 @@ def ensure_initial_plan_queued(
     stored_intake: Optional[Dict[str, Any]] = None,
     process_immediately: bool = False,
 ) -> Optional[str]:
-    """Queue an initial automated plan when the client has no active program yet."""
+    """Queue an initial automated plan when the client has no active program yet.
+
+    Requires a real coaching survey (``stored_intake`` from submit, or
+    ``intake_completed_at`` on the roster row). Profile-derived synthetic intake
+    is not enough — those drafts flooded the coach review queue.
+    """
     client_id = str(client.get("id") or "")
     if not client_id or not str(profile_id or "").strip():
         return None
     if str(client.get("status") or "active").lower() not in _ACTIVE_ROSTER_STATUSES:
         return None
     if not str(client.get("profile_id") or "").strip():
+        return None
+    if not stored_intake and not client.get("intake_completed_at"):
         return None
     if coaching_programs._active_program(client_id):
         return None

@@ -224,7 +224,8 @@ class SupersedePlanJobsTests(unittest.TestCase):
                 ],
                 "coaching_clients": [
                     {"id": "client-1", "coach_id": "coach-1", "status": "active",
-                     "name": "John", "preferred_name": None, "email": "j@x.com"}
+                     "name": "John", "preferred_name": None, "email": "j@x.com",
+                     "intake_completed_at": "2026-06-01T00:00:00+00:00"}
                 ],
             }
         )
@@ -295,9 +296,11 @@ class SupersedePlanJobsTests(unittest.TestCase):
                 ],
                 "coaching_clients": [
                     {"id": "client-1", "coach_id": "coach-1", "status": "active",
-                     "name": "Lucas", "preferred_name": None, "email": "l@x.com"},
+                     "name": "Lucas", "preferred_name": None, "email": "l@x.com",
+                     "intake_completed_at": "2026-06-01T00:00:00+00:00"},
                     {"id": "client-2", "coach_id": "coach-1", "status": "active",
-                     "name": "Alex", "preferred_name": None, "email": "a@x.com"},
+                     "name": "Alex", "preferred_name": None, "email": "a@x.com",
+                     "intake_completed_at": "2026-06-01T00:00:00+00:00"},
                 ],
             }
         )

@@ -1841,12 +1841,14 @@ _ROSTER_ACTIVE_STATUSES = ("waitlist", "active", "paused")
 
 
 def _coach_community_client_ids(coach_id: str, client_ids: Iterable[str]) -> set[str]:
-    """Subset of ``client_ids`` that belong to this coach's current community.
+    """Subset of ``client_ids`` eligible for this coach's plan review queue.
 
     A plan job stays keyed to the coach that generated it, but the client may
     later be removed, cancelled, or reassigned to another coach. Those stale
     jobs must not resurface in the review queue, so we intersect the job's
-    clients with the coach's live roster (active / waitlist / paused members).
+    clients with the coach's live roster (active / waitlist / paused members)
+    who have completed intake. Synthetic / auto-queued drafts for members who
+    never submitted the survey stay hidden.
     Jacob & Nuno share one launch community, so either coach's roster counts.
     """
     ids = sorted({str(cid).strip() for cid in client_ids if str(cid).strip()})
@@ -1868,7 +1870,7 @@ def _coach_community_client_ids(coach_id: str, client_ids: Iterable[str]) -> set
         rows = (
             get_coaching_supabase()
             .table("coaching_clients")
-            .select("id, coach_id, status")
+            .select("id, coach_id, status, intake_completed_at")
             .in_("id", ids)
             .in_("coach_id", coach_ids)
             .in_("status", list(_ROSTER_ACTIVE_STATUSES))
@@ -1879,6 +1881,8 @@ def _coach_community_client_ids(coach_id: str, client_ids: Iterable[str]) -> set
     except Exception:  # noqa: BLE001
         return set()
     for row in rows:
+        if not row.get("intake_completed_at"):
+            continue
         cid = str(row.get("id") or "").strip()
         if cid:
             valid.add(cid)
@@ -1894,8 +1898,9 @@ def list_plan_reviews(coach_id: str) -> List[Dict[str, Any]]:
         .eq("coach_id", coach_id).eq("status", "pending_review")
         .order("created_at", desc=True).execute().data or []
     )
-    # Only surface plans for clients still in this coach's community. Removed,
-    # cancelled, or reassigned clients leave stale pending_review jobs behind.
+    # Only surface plans for clients still in this coach's community who have
+    # completed intake. Removed/cancelled/reassigned clients and synthetic
+    # drafts for non-intake members leave stale pending_review jobs behind.
     community_ids = _coach_community_client_ids(
         coach_id, (job.get("client_id") for job in jobs)
     )
