@@ -703,7 +703,7 @@ export function TwoOnOnePresale({
               <Eyebrow>Jacob &amp; Nuno Coaching</Eyebrow>
             </div>
             <h1
-              className="mt-4 text-[clamp(2rem,4.6vw,3.4rem)] font-bold leading-[1.08] tracking-[-0.03em]"
+              className="mt-4 text-[clamp(1.55rem,4.6vw,3.4rem)] font-bold leading-[1.1] tracking-[-0.03em]"
               style={{ fontFamily: DISPLAY_FONT }}
             >
               Train directly with Jacob &amp; Nuno
