@@ -971,11 +971,12 @@ export function AuthLandingScreen({
       return;
     }
 
-    // Milestones, multi-select, DOB, height, frequency, handle — wait for Continue.
+    // Milestones, multi-select, DOB, weight, height, frequency, handle — wait for Continue.
     if (
       activeIndex === 3 ||
       activeIndex === 4 ||
       activeIndex === 5 ||
+      activeIndex === 6 ||
       activeIndex === 7 ||
       activeIndex === 9 ||
       activeIndex === 10 ||
@@ -1391,6 +1392,11 @@ export function AuthLandingScreen({
                     pressed && styles.pressed,
                   ]}
                 >
+                  <Ionicons
+                    color={colors.accent}
+                    name="pricetag-outline"
+                    size={18}
+                  />
                   <Text style={styles.codeLinkButtonText}>
                     I have a coaching code
                   </Text>
@@ -3565,15 +3571,21 @@ function createAuthStyles(colors: AuthColors) {
   codeLinkButton: {
     alignItems: "center",
     alignSelf: "stretch",
+    backgroundColor: colors.isDark ? "rgba(255,90,20,0.14)" : "rgba(255,90,20,0.10)",
+    borderColor: colors.accent,
+    borderRadius: 4,
+    borderWidth: 1.5,
+    flexDirection: "row",
+    gap: 10,
     justifyContent: "center",
-    minHeight: 44,
-    paddingVertical: 6,
+    minHeight: 50,
+    paddingHorizontal: 16,
+    width: "100%",
   },
   codeLinkButtonText: {
-    color: colors.textMuted,
-    fontFamily: F.medium,
-    fontSize: 14,
-    textDecorationLine: "underline",
+    color: colors.accent,
+    fontFamily: F.bold,
+    fontSize: 15,
   },
   themeModalRoot: {
     flex: 1,
