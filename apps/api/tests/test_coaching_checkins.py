@@ -332,13 +332,16 @@ class CheckinServiceTests(unittest.TestCase):
                 ),
             )
 
-    def test_weekly_status_blocks_midweek_submit(self):
+    def test_weekly_status_stays_open_midweek(self):
+        """Missing Monday must not lock the member out of this week's check-in."""
         from app.services import coaching_checkins as svc
 
         out = self._run(_db(), lambda: svc.get_status("prof-1", "coach-1", today=TODAY))
-        self.assertFalse(out["can_submit_new"])
-        self.assertFalse(out["full_checkin_open"])
-        self.assertTrue(out["full_checkin_monday_only"])
+        self.assertTrue(out["can_submit_new"])
+        self.assertTrue(out["full_checkin_open"])
+        self.assertFalse(out["full_checkin_monday_only"])
+        # Still anchored to this week's Monday — not next week's.
+        self.assertEqual(out["week_start_date"], WEEK_START.isoformat())
 
     def test_normalize_legacy_photo_urls(self):
         from app.services import coaching_checkins as svc
@@ -366,22 +369,24 @@ class CheckinServiceTests(unittest.TestCase):
         with self.assertRaises(svc.AlreadySubmittedTodayError):
             self._run(db, go)
 
-    def test_weekly_submit_blocked_midweek(self):
+    def test_weekly_submit_allowed_midweek_same_week(self):
+        """Tue–Sun submissions still tag this week's Monday, not next week's."""
         from app.services import coaching_checkins as svc
 
         db = _db()
-        with self.assertRaises(svc.CheckinNotOpenError):
-            self._run(
-                db,
-                lambda: svc.submit(
-                    "prof-1",
-                    "coach-1",
-                    weight=180,
-                    notes="",
-                    photo_urls=ANGLED_PHOTOS,
-                    today=TODAY,
-                ),
-            )
+        out = self._run(
+            db,
+            lambda: svc.submit(
+                "prof-1",
+                "coach-1",
+                weight=180,
+                notes="",
+                photo_urls=ANGLED_PHOTOS,
+                today=TODAY,
+            ),
+        )
+        self.assertEqual(out["week_start_date"], WEEK_START.isoformat())
+        self.assertEqual(len(db.tables["coaching_checkins"]), 1)
 
     def test_shorter_cadence_allows_midweek_submit(self):
         from app.services import coaching_checkins as svc

@@ -494,7 +494,11 @@ class AlreadySubmittedError(AlreadySubmittedTodayError):
 
 
 class CheckinNotOpenError(Exception):
-    """Full questionnaire + photos only open on Mondays (weekly cadence)."""
+    """Reserved for cadence windows that are not open yet.
+
+    Weekly check-ins stay open Mon–Sun of the current week so missing Monday
+    does not skip the member's week. Kept for API compatibility.
+    """
 
 
 def week_start(d: date) -> date:
@@ -503,10 +507,15 @@ def week_start(d: date) -> date:
 
 
 def _weekly_full_checkin_open(day: date, interval_days: int) -> bool:
-    """Weekly cadence: questionnaire + photos only on Mondays."""
-    if interval_days != DEFAULT_INTERVAL_DAYS:
-        return True
-    return day.weekday() == 0
+    """Whether the full questionnaire + photos can be submitted today.
+
+    Weekly cadence is Monday-anchored for ``week_start_date``, but the window
+    stays open the whole week. Locking to Monday only made late submissions
+    wait until the *next* Monday — which tagged a different week and skipped
+    the one the member was actually on.
+    """
+    del day, interval_days  # open every day for all cadences
+    return True
 
 
 def interval_label(interval_days: int) -> str:
@@ -665,29 +674,27 @@ def status_for_client(client_id: str, *, today: Optional[date] = None) -> Dict[s
     submitted_today = _submitted_on_day(client_id, day)
     submitted = latest_in_period is not None
     open_today = _weekly_full_checkin_open(day, interval_days)
-    next_monday = day if day.weekday() == 0 else day + timedelta(days=(7 - day.weekday()))
+    # After this week's check-in is in, the next window starts at due_at
+    # (next Monday for weekly cadence).
+    next_window = due_at
 
     return {
         "week_start_date": period_start.isoformat(),
         "submitted_this_week": submitted,
         "submitted_this_period": submitted,
         "submitted_today": submitted_today,
+        # Still open mid-week if they haven't used today's daily slot; the app
+        # hides "Start" once submitted_this_period is true and routes to edit.
         "can_submit_new": bool(not submitted_today and open_today),
         "full_checkin_open": open_today,
-        "full_checkin_monday_only": interval_days == DEFAULT_INTERVAL_DAYS,
-        "next_full_checkin_date": (
-            next_monday.isoformat()
-            if interval_days == DEFAULT_INTERVAL_DAYS
-            else day.isoformat()
-        ),
+        # Legacy flag — weekly is no longer Monday-locked. Clients may still
+        # read this; keep it false so they don't show "Opens Mondays".
+        "full_checkin_monday_only": False,
+        "next_full_checkin_date": next_window.isoformat(),
         "interval_days": interval_days,
         "frequency_label": interval_label(interval_days),
         "due_at": due_at.isoformat(),
-        "next_opens_at": (
-            next_monday.isoformat()
-            if interval_days == DEFAULT_INTERVAL_DAYS and not open_today
-            else due_at.isoformat()
-        ),
+        "next_opens_at": next_window.isoformat(),
         "days_left": max(0, (due_at - day).days),
         "last_checkin": last,
     }

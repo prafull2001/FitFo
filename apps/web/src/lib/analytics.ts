@@ -41,6 +41,8 @@ export type LaunchEvent =
   | "contact_captured"
   | "checkout_started"
   | "card_hold_payment_completed"
+  | "free_trial_started"
+  | "signed_up"
   | "app_opened"
   | "account_created"
   | "program_joined"
@@ -156,9 +158,46 @@ export function trackCardHoldPaymentCompleted(
   capture("card_hold_payment_completed", props);
   if (props.flow === "paid") {
     capture("purchase_completed", props);
+    // Canonical name for the 2:1 / trial funnel. Prefer this in new insights;
+    // purchase_completed stays as a legacy alias.
+    if (props.offer === "2on1" || props.page === "2on1_presale") {
+      capture("free_trial_started", props);
+    }
   } else {
     capture("payment_submitted", props);
   }
+}
+
+/**
+ * Bind the anonymous browser to a stable identity once contact is known, so
+ * page-view / click events and later checkout / trial events share one person.
+ * Without this, PostHog often splits one buyer across two person_ids and the
+ * ordered funnel undercounts trials.
+ */
+export function identifyCheckoutContact(props: {
+  email: string;
+  phone?: string | null;
+  name?: string | null;
+}): void {
+  if (typeof window === "undefined") return;
+  const email = props.email.trim().toLowerCase();
+  if (!email || !email.includes("@")) return;
+  try {
+    posthog.identify(email, {
+      email,
+      ...(props.phone ? { phone: props.phone } : {}),
+      ...(props.name ? { name: props.name } : {}),
+    });
+  } catch {
+    /* analytics must never break the page */
+  }
+}
+
+/** App account created / coaching access claimed after starting a trial. */
+export function trackSignedUp(
+  props: CreatorContext & Record<string, unknown> = {},
+): void {
+  capture("signed_up", props);
 }
 
 export function trackIosClicked(

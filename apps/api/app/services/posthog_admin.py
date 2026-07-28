@@ -165,19 +165,73 @@ def _fetch_autocapture_events(days: int) -> tuple[list[dict[str, Any]], bool]:
 #
 # Each PostHog event below is fired from TwoOnOnePresale.tsx with a `source`
 # property equal to the page slug, so we can measure the live funnel end to end:
-#   view → Join now click → contact captured → checkout opened → paid.
+#   view → contact → checkout → free trial → signed up.
+#
+# "Join now" clicks are shown in the admin UI as an intent signal, but they are
+# NOT a hard gate in the ordered chain. Many real buyers complete checkout
+# without a join click on the same person_id (sticky CTA paths, identity splits
+# before we identify on email), and gating on join made "Started free trial"
+# massively undercount.
 # ---------------------------------------------------------------------------
-# Each step maps to one canonical event plus any legacy aliases that mean the
-# same thing, so historical data isn't lost when event names are renamed. The
-# funnel is evaluated in strict order per person (see get_2on1_funnel_summary):
-# a later step only counts people who already completed every earlier step, in
-# order — so "contact captured" can never exceed "join now clicks".
-_FUNNEL_STEPS: list[tuple[str, str, list[str]]] = [
-    ("landing_page_opened", "Page views", ["landing_page_opened"]),
-    ("join_now_clicked", "“Join now” clicks", ["join_now_clicked", "checkout_cta_clicked"]),
-    ("contact_captured", "Contact captured", ["contact_captured", "email_phone_captured"]),
-    ("checkout_started", "Checkout started", ["checkout_started"]),
-    ("purchase_completed", "Started free trial", ["purchase_completed"]),
+# kind:
+#   "ordered" — participates in the strict chronological chain
+#   "intent"  — raw unique people (source-filtered); shown but not a gate
+# require_source:
+#   False for app signup events (account_created etc.), which usually lack the
+#   landing `source` property — those are joined onto trial people by person_id.
+_FUNNEL_STEPS: list[dict[str, Any]] = [
+    {
+        "event": "landing_page_opened",
+        "label": "Page views",
+        "aliases": ["landing_page_opened"],
+        "kind": "ordered",
+        "require_source": True,
+    },
+    {
+        "event": "join_now_clicked",
+        "label": "“Join now” clicks",
+        "aliases": ["join_now_clicked", "checkout_cta_clicked"],
+        "kind": "intent",
+        "require_source": True,
+    },
+    {
+        "event": "contact_captured",
+        "label": "Contact captured",
+        "aliases": ["contact_captured", "email_phone_captured"],
+        "kind": "ordered",
+        "require_source": True,
+    },
+    {
+        "event": "checkout_started",
+        "label": "Checkout started",
+        "aliases": ["checkout_started"],
+        "kind": "ordered",
+        "require_source": True,
+    },
+    {
+        "event": "free_trial_started",
+        "label": "Started free trial",
+        # purchase_completed is the legacy paid-checkout event; free_trial_started
+        # is the canonical name going forward. Do NOT also list
+        # card_hold_payment_completed — it fires alongside purchase_completed and
+        # would double the event readout.
+        "aliases": ["free_trial_started", "purchase_completed"],
+        "kind": "ordered",
+        "require_source": True,
+    },
+    {
+        "event": "signed_up",
+        "label": "Signed up",
+        "aliases": [
+            "signed_up",
+            "account_created",
+            "sign_up_completed",
+            "program_joined",
+            "community_joined",
+        ],
+        "kind": "ordered",
+        "require_source": False,
+    },
 ]
 
 
@@ -204,13 +258,14 @@ def _quote_names(names: list[str]) -> str:
 def get_2on1_funnel_summary(
     *, days: int, source: str = "jacob-and-nuno"
 ) -> dict[str, Any]:
-    """Strict ordered conversion funnel for the Jacob & Nuno landing page.
+    """Conversion funnel for the Jacob & Nuno landing page.
 
-    People are counted with **strict event order**: a person only counts toward
-    step N if they fired every earlier step first, in chronological order. This
-    is a true funnel — a later step can never exceed an earlier one (fixing the
-    old bug where independent per-event counts let "contacts" exceed "clicks").
-    Raw event totals are reported alongside for context.
+    Ordered steps (view → contact → checkout → trial → signup) use **strict
+    event order** per person so a later step can never exceed an earlier one.
+    "Join now" is an intent step counted as raw unique people (not a gate),
+    because requiring it dropped most real trial starts. Signup events are
+    joined by person_id without a source filter (app events rarely carry the
+    landing slug).
     """
     days_int = max(1, min(int(days), 365))
     # source is an app-controlled slug; keep it to a safe charset regardless.
@@ -218,29 +273,49 @@ def get_2on1_funnel_summary(
         ch for ch in str(source) if ch.isalnum() or ch in "-_"
     )[:64] or "jacob-and-nuno"
 
-    all_names = sorted({name for step in _FUNNEL_STEPS for name in step[2]})
-    in_list = _quote_names(all_names)
-    where = (
-        f"event IN ({in_list}) "
+    ordered_steps = [s for s in _FUNNEL_STEPS if s["kind"] == "ordered"]
+
+    sourced_aliases = sorted(
+        {
+            name
+            for step in _FUNNEL_STEPS
+            if step["require_source"]
+            for name in step["aliases"]
+        }
+    )
+    signup_aliases = sorted(
+        {
+            name
+            for step in _FUNNEL_STEPS
+            if not step["require_source"]
+            for name in step["aliases"]
+        }
+    )
+
+    sourced_where = (
+        f"event IN ({_quote_names(sourced_aliases)}) "
         f"AND properties.source = '{safe_source}' "
         f"AND timestamp >= now() - INTERVAL {days_int} DAY"
     )
 
-    # Per person, the earliest timestamp they hit each step (NULL if never).
+    # Per person: earliest timestamp for each ordered sourced step.
+    sourced_ordered = [s for s in ordered_steps if s["require_source"]]
     t_exprs = ", ".join(
-        f"min(if(event IN ({_quote_names(step[2])}), timestamp, NULL)) AS t{i}"
-        for i, step in enumerate(_FUNNEL_STEPS)
+        f"min(if(event IN ({_quote_names(step['aliases'])}), timestamp, NULL)) "
+        f"AS t{i}"
+        for i, step in enumerate(sourced_ordered)
     )
-    # Ordered funnel: step i requires t0..ti all present and non-decreasing.
+    # Strict chain over sourced ordered steps only (view→contact→checkout→trial).
     order_terms: list[str] = []
-    for i in range(len(_FUNNEL_STEPS)):
+    for i in range(len(sourced_ordered)):
         parts = ["t0 IS NOT NULL"]
         for j in range(1, i + 1):
             parts.append(f"t{j} IS NOT NULL AND t{j} >= t{j - 1}")
         order_terms.append(f"countIf({' AND '.join(parts)}) AS s{i}")
+
     people_query = (
         f"WITH per_person AS (SELECT person_id, {t_exprs} FROM events "
-        f"WHERE {where} GROUP BY person_id) "
+        f"WHERE {sourced_where} GROUP BY person_id) "
         f"SELECT {', '.join(order_terms)} FROM per_person"
     )
     people_rows = _run_hogql(people_query)
@@ -252,56 +327,185 @@ def get_2on1_funnel_summary(
         except (IndexError, TypeError, ValueError):
             return 0
 
-    # Raw event totals (not ordered) for the secondary "N events" readout.
-    events_rows = _run_hogql(
-        f"SELECT event, count() AS events FROM events WHERE {where} GROUP BY event"
+    # Raw unique people + event totals for sourced events.
+    raw_rows = _run_hogql(
+        f"SELECT event, count() AS events, uniq(person_id) AS people "
+        f"FROM events WHERE {sourced_where} GROUP BY event"
     )
     events_by_name: dict[str, int] = {}
-    for row in events_rows:
-        if len(row) < 2:
+    people_by_name: dict[str, int] = {}
+    for row in raw_rows:
+        if len(row) < 3:
             continue
+        name = str(row[0])
         try:
-            events_by_name[str(row[0])] = int(row[1])
+            events_by_name[name] = int(row[1])
+            people_by_name[name] = int(row[2])
         except (TypeError, ValueError):
-            events_by_name[str(row[0])] = 0
+            events_by_name[name] = 0
+            people_by_name[name] = 0
 
-    top_people = _people_at(0)
+    # Signup: people who completed the trial chain AND later fired a signup
+    # event (app events usually have no landing `source`).
+    trial_index = next(
+        (
+            i
+            for i, step in enumerate(sourced_ordered)
+            if step["event"] == "free_trial_started"
+        ),
+        len(sourced_ordered) - 1,
+    )
+    signup_people = 0
+    signup_events = 0
+    if signup_aliases:
+        trial_aliases = sourced_ordered[trial_index]["aliases"]
+        # People who have trial (with source) then a signup event after it.
+        signup_people_rows = _run_hogql(
+            f"WITH trials AS ("
+            f"  SELECT person_id, min(timestamp) AS t_trial FROM events "
+            f"  WHERE event IN ({_quote_names(trial_aliases)}) "
+            f"  AND properties.source = '{safe_source}' "
+            f"  AND timestamp >= now() - INTERVAL {days_int} DAY "
+            f"  GROUP BY person_id"
+            f"), signups AS ("
+            f"  SELECT person_id, min(timestamp) AS t_signup FROM events "
+            f"  WHERE event IN ({_quote_names(signup_aliases)}) "
+            f"  AND timestamp >= now() - INTERVAL {days_int} DAY "
+            f"  GROUP BY person_id"
+            f") "
+            f"SELECT count() FROM trials "
+            f"INNER JOIN signups ON trials.person_id = signups.person_id "
+            f"WHERE signups.t_signup >= trials.t_trial"
+        )
+        try:
+            signup_people = int(signup_people_rows[0][0]) if signup_people_rows else 0
+        except (IndexError, TypeError, ValueError):
+            signup_people = 0
+        signup_event_rows = _run_hogql(
+            f"SELECT count() FROM events "
+            f"WHERE event IN ({_quote_names(signup_aliases)}) "
+            f"AND timestamp >= now() - INTERVAL {days_int} DAY "
+            f"AND person_id IN ("
+            f"  SELECT person_id FROM events "
+            f"  WHERE event IN ({_quote_names(trial_aliases)}) "
+            f"  AND properties.source = '{safe_source}' "
+            f"  AND timestamp >= now() - INTERVAL {days_int} DAY"
+            f")"
+        )
+        try:
+            signup_events = int(signup_event_rows[0][0]) if signup_event_rows else 0
+        except (IndexError, TypeError, ValueError):
+            signup_events = 0
+
+    # Recent people who started a free trial (for the "who" list).
+    recent_trials: list[dict[str, Any]] = []
+    recent_rows = _run_hogql(
+        f"SELECT "
+        f"  max(timestamp) AS last_at, "
+        f"  any(person.properties.email) AS email, "
+        f"  any(person.properties.name) AS name, "
+        f"  any(distinct_id) AS distinct_id "
+        f"FROM events "
+        f"WHERE event IN ({_quote_names(sourced_ordered[trial_index]['aliases'])}) "
+        f"AND properties.source = '{safe_source}' "
+        f"AND timestamp >= now() - INTERVAL {days_int} DAY "
+        f"GROUP BY person_id "
+        f"ORDER BY last_at DESC "
+        f"LIMIT 25"
+    )
+    for row in recent_rows:
+        if len(row) < 4:
+            continue
+        recent_trials.append(
+            {
+                "at": str(row[0]) if row[0] is not None else None,
+                "email": str(row[1]) if row[1] else None,
+                "name": str(row[2]) if row[2] else None,
+                "distinct_id": str(row[3]) if row[3] else None,
+            }
+        )
+
+    # Build display steps in _FUNNEL_STEPS order.
+    ordered_people_by_event = {
+        step["event"]: _people_at(i) for i, step in enumerate(sourced_ordered)
+    }
+    # Signup is ordered after trial but counted via the join query above.
+    # Cap it so it can never exceed trial people in the display chain.
+    trial_people = ordered_people_by_event.get("free_trial_started", 0)
+    ordered_people_by_event["signed_up"] = min(signup_people, trial_people)
+
+    top_people = ordered_people_by_event.get("landing_page_opened", 0)
     steps: list[dict[str, Any]] = []
-    prev_people: int | None = None
-    for i, (event, label, aliases) in enumerate(_FUNNEL_STEPS):
-        people = _people_at(i)
-        events = sum(events_by_name.get(name, 0) for name in aliases)
+    prev_ordered_people: int | None = None
+    for step in _FUNNEL_STEPS:
+        aliases: list[str] = step["aliases"]
+        if step["kind"] == "intent":
+            people = sum(people_by_name.get(name, 0) for name in aliases)
+            # Intent steps can overlap aliases on the same person; prefer uniq
+            # across aliases via a dedicated query when more than one alias.
+            if len(aliases) > 1:
+                intent_rows = _run_hogql(
+                    f"SELECT uniq(person_id) FROM events "
+                    f"WHERE event IN ({_quote_names(aliases)}) "
+                    f"AND properties.source = '{safe_source}' "
+                    f"AND timestamp >= now() - INTERVAL {days_int} DAY"
+                )
+                try:
+                    people = int(intent_rows[0][0]) if intent_rows else people
+                except (IndexError, TypeError, ValueError):
+                    pass
+            events = sum(events_by_name.get(name, 0) for name in aliases)
+            from_top = round(people / top_people * 100, 1) if top_people else 0.0
+            steps.append(
+                {
+                    "event": step["event"],
+                    "label": step["label"],
+                    "events": events,
+                    "people": people,
+                    "conversion_from_top": from_top,
+                    "conversion_from_prev": from_top,
+                    "kind": "intent",
+                }
+            )
+            continue
+
+        people = ordered_people_by_event.get(step["event"], 0)
+        if step["require_source"]:
+            events = sum(events_by_name.get(name, 0) for name in aliases)
+        else:
+            events = signup_events
         from_top = round(people / top_people * 100, 1) if top_people else 0.0
-        # Ordered counts are already monotonic; min() is a defensive cap.
         from_prev = (
-            round(min(people / prev_people, 1.0) * 100, 1)
-            if prev_people
+            round(min(people / prev_ordered_people, 1.0) * 100, 1)
+            if prev_ordered_people
             else (100.0 if people else 0.0)
         )
         steps.append(
             {
-                "event": event,
-                "label": label,
+                "event": step["event"],
+                "label": step["label"],
                 "events": events,
                 "people": people,
                 "conversion_from_top": from_top,
                 "conversion_from_prev": from_prev,
+                "kind": "ordered",
             }
         )
-        prev_people = people
+        prev_ordered_people = people
 
-    paid_people = _people_at(len(_FUNNEL_STEPS) - 1)
     return {
         "configured": True,
         "days": days_int,
         "source": safe_source,
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "steps": steps,
+        "recent_trials": recent_trials,
         "totals": {
             "views": top_people,
-            "trials_started": paid_people,
+            "trials_started": trial_people,
+            "signed_up": ordered_people_by_event.get("signed_up", 0),
             "view_to_trial_pct": (
-                round(paid_people / top_people * 100, 1) if top_people else 0.0
+                round(trial_people / top_people * 100, 1) if top_people else 0.0
             ),
         },
         "missing_config": [],

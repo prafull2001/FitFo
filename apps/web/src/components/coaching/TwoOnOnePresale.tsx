@@ -20,6 +20,7 @@ import {
   CoachingApiError,
 } from "@/lib/coachingApi";
 import {
+  identifyCheckoutContact,
   trackCheckoutStarted,
   trackCardHoldPaymentCompleted,
   trackEmailPhoneCaptured,
@@ -561,18 +562,46 @@ export function TwoOnOnePresale({
   // poller after one attempt — fatal for Commas, where fulfillment is
   // webhook-driven and the first poll always answers "not ready yet".
   const [pollSessionId, setPollSessionId] = useState<string | null>(null);
+  // Fire free_trial_started / purchase_completed at most once per browser tab
+  // (and once per Stripe session_id across refreshes). Without this, returning
+  // to ?paid=1 or Strict Mode remounts inflate "Started free trial" events.
+  const paidTrackedRef = useRef(false);
 
   useEffect(() => {
     if (searchParams.get("paid") !== "1") return;
     setPaidSuccess(true);
-    trackCardHoldPaymentCompleted({
-      handle: source,
-      source,
-      offer: "2on1",
-      page: "2on1_presale",
-      flow: "paid",
-    });
     const sessionId = searchParams.get("session_id");
+    if (!paidTrackedRef.current) {
+      paidTrackedRef.current = true;
+      const storageKey = sessionId
+        ? `fitfo:2on1:trial-tracked:${sessionId}`
+        : null;
+      let alreadyTracked = false;
+      try {
+        alreadyTracked = Boolean(
+          storageKey && window.sessionStorage.getItem(storageKey),
+        );
+      } catch {
+        alreadyTracked = false;
+      }
+      if (!alreadyTracked) {
+        trackCardHoldPaymentCompleted({
+          handle: source,
+          source,
+          offer: "2on1",
+          page: "2on1_presale",
+          flow: "paid",
+          ...(sessionId ? { session_id: sessionId } : {}),
+        });
+        if (storageKey) {
+          try {
+            window.sessionStorage.setItem(storageKey, "1");
+          } catch {
+            /* private mode / quota — ref still blocks this mount */
+          }
+        }
+      }
+    }
     if (sessionId) setPollSessionId((prev) => prev ?? sessionId);
     const slug = source.replace(/^\/coaching\//, "").replace(/^\//, "") || "jacob-and-nuno";
     window.history.replaceState({}, "", `/coaching/${slug}`);
@@ -1239,6 +1268,13 @@ function PresaleModal({
       // it fires exactly once even if the buyer resubmits after a later error.
       if (!contactCapturedRef.current) {
         contactCapturedRef.current = true;
+        // Merge anonymous page-view / click identity into this email so the
+        // ordered funnel can attribute the later trial to the same person.
+        identifyCheckoutContact({
+          email: trimmedEmail,
+          phone: e164,
+          name: name.trim() || null,
+        });
         trackEmailPhoneCaptured({
           handle: source,
           source,

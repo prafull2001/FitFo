@@ -95,10 +95,13 @@ export async function trackFirstWorkoutViewedOnce(
 export function trackAccountCreated(properties: Props = {}) {
   capture(LAUNCH_EVENTS.ACCOUNT_CREATED, properties);
   capture("sign_up_completed", properties);
+  // Canonical end-of-funnel name used by the Jacob & Nuno admin funnel.
+  capture("signed_up", properties);
 }
 
 export function trackProgramJoined(properties: Props = {}) {
   capture(LAUNCH_EVENTS.PROGRAM_JOINED, properties);
+  capture("signed_up", properties);
 }
 
 export function trackCommunityJoined(properties: Props = {}) {

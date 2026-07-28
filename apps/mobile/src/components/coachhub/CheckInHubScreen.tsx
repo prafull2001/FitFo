@@ -46,7 +46,6 @@ export function CheckInHubScreen({
   const intervalDays = status?.interval_days ?? 7;
   const daysLeft = status?.days_left ?? null;
   const cadence = intervalDays === 7 ? "Weekly" : checkInFrequencyLabel(intervalDays);
-  const mondayOnly = status?.full_checkin_monday_only ?? intervalDays === 7;
   const openToday = status?.full_checkin_open ?? status?.can_submit_new ?? true;
   const canStart = !submitted && (status?.can_submit_new ?? openToday);
   const nextOpenRaw = status?.next_full_checkin_date || status?.next_opens_at || null;
@@ -60,11 +59,9 @@ export function CheckInHubScreen({
   const done = weeksIn(history);
   const kicker = submitted
     ? "ALL CAUGHT UP"
-    : !openToday && mondayOnly
-      ? "OPENS MONDAYS"
-      : done === 0
-        ? "YOUR FIRST CHECK-IN"
-        : `READY FOR WEEK ${done + 1}?`;
+    : done === 0
+      ? "YOUR FIRST CHECK-IN"
+      : `READY FOR WEEK ${done + 1}?`;
 
   const dueLabel = checkInBadgeLabel({
     submittedThisWeek: false,
@@ -75,9 +72,7 @@ export function CheckInHubScreen({
     ? daysLeft != null && daysLeft > 0
       ? `Checked in · next opens in ${daysLeft} ${daysLeft === 1 ? "day" : "days"}`
       : "Checked in for this period"
-    : !openToday && mondayOnly
-      ? "Full questionnaire + photos open on Mondays"
-      : `${dueLabel} · about a minute · photos + weight`;
+    : `${dueLabel} · about a minute · photos + weight`;
 
   const weight = latestWeight(history);
   const delta = sinceStartDelta(history);
@@ -120,11 +115,13 @@ export function CheckInHubScreen({
           <View style={[s.heroBtn, s.heroBtnDisabled]} accessibilityRole="text">
             <Text style={s.heroBtnTextDisabled}>
               {submitted
-                ? "Checked in"
-                : !openToday && mondayOnly
+                ? nextOpenLabel
+                  ? `Next check-in ${nextOpenLabel}`
+                  : "Checked in"
+                : !openToday
                   ? nextOpenLabel
                     ? `Opens ${nextOpenLabel}`
-                    : "Opens Mondays"
+                    : "Not available yet"
                   : "Not available yet"}
             </Text>
           </View>

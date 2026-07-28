@@ -51,6 +51,9 @@ export function CoachingCheckoutForm({
   useEffect(() => {
     trackCheckoutStarted({
       handle,
+      // Keep `source` in sync with landing attribution so the admin funnel's
+      // source filter doesn't drop embedded-checkout opens.
+      source: handle ?? undefined,
       coach_id: coachId,
       flow: cardHold ? "card_hold" : "paid",
     });

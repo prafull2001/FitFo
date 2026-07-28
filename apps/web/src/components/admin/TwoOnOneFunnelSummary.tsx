@@ -11,6 +11,14 @@ interface FunnelStep {
   people: number;
   conversion_from_top: number;
   conversion_from_prev: number;
+  kind?: "ordered" | "intent";
+}
+
+interface RecentTrial {
+  at: string | null;
+  email: string | null;
+  name: string | null;
+  distinct_id: string | null;
 }
 
 interface FunnelSummary {
@@ -19,9 +27,11 @@ interface FunnelSummary {
   source: string;
   generated_at: string;
   steps: FunnelStep[];
+  recent_trials?: RecentTrial[];
   totals: {
     views: number;
     trials_started: number;
+    signed_up?: number;
     view_to_trial_pct: number;
   };
   missing_config: string[];
@@ -132,7 +142,8 @@ export function TwoOnOneFunnelSummary({
               <code className="rounded bg-black/20 px-1.5 py-0.5 text-xs text-text-primary">
                 {LANDING_PATH}
               </code>
-              : page views → “Join now” clicks → contact captured → checkout → free trial started.
+              : page views → contact → checkout → free trial → signed up. “Join
+              now” is an intent signal (not a hard gate).
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -212,12 +223,13 @@ export function TwoOnOneFunnelSummary({
 
         {!error && (data?.configured || loading) ? (
           <>
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <Metric label="Page views (people)" value={data?.totals.views ?? 0} />
               <Metric
                 label="Free trials started"
                 value={data?.totals.trials_started ?? 0}
               />
+              <Metric label="Signed up" value={data?.totals.signed_up ?? 0} />
               <Metric
                 label="View → trial"
                 value={data?.totals.view_to_trial_pct ?? 0}
@@ -252,6 +264,11 @@ export function TwoOnOneFunnelSummary({
                         <span className="text-sm font-semibold text-text-primary">
                           {step.label}
                         </span>
+                        {step.kind === "intent" ? (
+                          <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-text-muted">
+                            Intent · not a gate
+                          </span>
+                        ) : null}
                         {collecting ? (
                           <span className="rounded-full border border-sky-400/30 bg-sky-400/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-sky-300">
                             New · collecting
@@ -280,6 +297,8 @@ export function TwoOnOneFunnelSummary({
                       <span>{step.conversion_from_top}% of views</span>
                       {collecting ? (
                         <span className="text-sky-300">Tracking just started</span>
+                      ) : step.kind === "intent" ? (
+                        <span>Intent signal · {step.conversion_from_top}% of views</span>
                       ) : index > 0 ? (
                         <span
                           className={
@@ -301,6 +320,53 @@ export function TwoOnOneFunnelSummary({
                 </p>
               ) : null}
             </div>
+
+            {(data?.recent_trials?.length ?? 0) > 0 ? (
+              <div className="mt-8">
+                <h3 className="text-sm font-semibold text-text-primary">
+                  Who started a free trial
+                </h3>
+                <p className="mt-1 text-xs text-text-muted">
+                  Most recent trial starts from this landing page. Email/name
+                  appear after contact identify merges the person.
+                </p>
+                <div className="mt-3 overflow-hidden rounded-xl border border-border-soft">
+                  <table className="w-full text-left text-sm">
+                    <thead className="bg-surface-muted/60 text-xs uppercase tracking-wide text-text-muted">
+                      <tr>
+                        <th className="px-3 py-2 font-semibold">When</th>
+                        <th className="px-3 py-2 font-semibold">Name</th>
+                        <th className="px-3 py-2 font-semibold">Email</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(data?.recent_trials ?? []).map((row, index) => (
+                        <tr
+                          key={`${row.distinct_id ?? "row"}-${index}`}
+                          className="border-t border-border-soft"
+                        >
+                          <td className="px-3 py-2 text-text-secondary">
+                            {formatDate(row.at)}
+                          </td>
+                          <td className="px-3 py-2 text-text-primary">
+                            {row.name || "—"}
+                          </td>
+                          <td className="px-3 py-2 text-text-primary">
+                            {row.email || (
+                              <span className="text-text-muted">
+                                {row.distinct_id
+                                  ? `${row.distinct_id.slice(0, 8)}…`
+                                  : "—"}
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ) : null}
 
             {data?.configured ? (
               <p className="mt-4 text-xs text-text-muted">
