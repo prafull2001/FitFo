@@ -1159,11 +1159,10 @@ function PresaleModal({
 }) {
   const [tier, setTier] = useState<TierId>(initialTier);
   const tierCfg = tierById(tier);
-  // VIP Community is one plan with two billing cadences (monthly $124.99 or the
-  // 3-month block $249.99). A toggle inside the VIP card flips between them.
-  const [vipCycle, setVipCycle] = useState<"monthly" | "quarterly">(
-    initialTier === "coaching" ? "monthly" : "quarterly",
-  );
+  // The plan step is a single decision — coaching vs community. Picking coaching
+  // opens a second view for the billing cadence (the 3-month discount only
+  // appears there, never up front), so the first screen stays a clean choice.
+  const [planView, setPlanView] = useState<"choose" | "coaching">("choose");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [countryCode, setCountryCode] = useState("US");
@@ -1297,92 +1296,71 @@ function PresaleModal({
             ✕
           </button>
 
-          {step === "plan" ? (
+          {step === "plan" && planView === "choose" ? (
             <div className="text-left">
               <h2
                 className="pr-8 text-[clamp(22px,5vw,26px)] font-bold leading-tight tracking-[-0.02em] text-[#f5f5f4]"
                 style={{ fontFamily: DISPLAY_FONT }}
               >
-                Choose your plan
+                What level of support do you want?
               </h2>
-              <p className="mt-2 text-sm leading-relaxed text-[#a1a1aa]">
-                Pick how you want to work with Jacob and Nuno. First {FREE_TRIAL_DAYS} days free. Cancel anytime.
-              </p>
-              <div className="mt-5 grid gap-3">
-                {/* VIP Community — full coaching, monthly or the 3-month block */}
-                <div className="relative rounded-2xl border border-[#ff6a2c]/55 bg-[#140f0c] p-4 text-left">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[15px] font-bold text-[#f5f5f4]">VIP Community</span>
-                    <div className="inline-flex items-center gap-1 rounded-full border border-white/[0.1] bg-white/[0.03] p-0.5">
-                      <button
-                        type="button"
-                        onClick={() => setVipCycle("monthly")}
-                        className={`rounded-full px-2.5 py-1 text-[11.5px] font-semibold transition ${
-                          vipCycle === "monthly"
-                            ? "bg-white/[0.08] text-[#f5f5f4]"
-                            : "text-[#a1a1aa] hover:text-[#f5f5f4]"
-                        }`}
-                      >
-                        Monthly
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setVipCycle("quarterly")}
-                        className={`rounded-full px-2.5 py-1 text-[11.5px] font-semibold transition ${
-                          vipCycle === "quarterly"
-                            ? "bg-[#ff5a14] text-white"
-                            : "text-[#a1a1aa] hover:text-[#f5f5f4]"
-                        }`}
-                      >
-                        3 months · save $125
-                      </button>
-                    </div>
-                  </div>
-                  <div className="mt-3 flex items-baseline gap-2">
-                    {vipCycle === "quarterly" ? (
-                      <span className="text-[15px] font-semibold text-[#71717a] line-through">$375</span>
-                    ) : null}
-                    <span className="text-[22px] font-bold text-[#f5f5f4]">
-                      {vipCycle === "quarterly" ? "$249.99" : "$124.99"}
-                    </span>
-                    <span className="text-[13px] font-semibold text-[#a1a1aa]">
-                      {vipCycle === "quarterly" ? "every 3 months" : "/mo"}
-                    </span>
-                  </div>
-                  <p className="mt-1 text-[12px] font-bold text-[#ff8a4c]">
-                    {FREE_TRIAL_DAYS} days free, then{" "}
-                    {vipCycle === "quarterly" ? "about $3 a day." : "about $4 a day."}
-                  </p>
-                  <p className="mt-2 text-[12.5px] leading-snug text-[#a1a1aa]">
-                    Both coaches write your training and nutrition, weekly 1:1
-                    time, and group calls.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTier(vipCycle === "quarterly" ? "bundle" : "coaching");
-                      setStep("contact");
-                    }}
-                    className="mt-3 flex h-11 w-full items-center justify-center rounded-xl bg-primary text-[14px] font-semibold text-white transition hover:brightness-110"
-                  >
-                    {vipCycle === "quarterly" ? "Start free · $249.99 / 3 mo" : "Start free · $124.99/mo"}
-                  </button>
-                </div>
 
-                {/* The Community — self-guided, coach-built program */}
-                <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 text-left">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="text-[15px] font-bold text-[#f5f5f4]">The Community</span>
-                    <span className="text-[18px] font-bold text-[#f5f5f4]">
-                      $29.99<span className="text-[13px] font-semibold text-[#a1a1aa]">/mo</span>
-                    </span>
+              {/* Personal Coaching — the recommended, prominent choice */}
+              <div className="relative mt-6 rounded-2xl border border-[#ff6a2c]/55 bg-[#140f0c] p-5 text-left">
+                <span className="absolute -top-2.5 left-4 inline-flex rounded-full bg-[#ff5a14] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.1em] text-white">
+                  Recommended for the best results
+                </span>
+                <div className="mt-1 text-[16px] font-bold text-[#f5f5f4]">
+                  Personal Coaching from Jacob &amp; Nuno
+                </div>
+                <ul className="mt-3.5 space-y-2">
+                  {[
+                    "Custom training and nutrition",
+                    "Weekly adjustments and 1:1 time",
+                    "Direct coaching from both coaches",
+                  ].map((perk) => (
+                    <li key={perk} className="flex items-start gap-2 text-[13.5px] text-[#d4d4d8]">
+                      <span className="mt-0.5 text-[#ff8a4c]">✓</span>
+                      {perk}
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-4 text-[14px] font-bold text-[#f5f5f4]">
+                  $124.99/month{" "}
+                  <span className="font-semibold text-[#ff8a4c]">· {FREE_TRIAL_DAYS} days free</span>
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setPlanView("coaching")}
+                  className="mt-4 flex h-12 w-full items-center justify-center rounded-xl bg-primary text-[15px] font-semibold text-white transition hover:brightness-110"
+                >
+                  Start coaching free
+                </button>
+              </div>
+
+              {/* Community — visually minimized under a soft prompt */}
+              <div className="mt-7">
+                <p className="text-[11.5px] font-semibold uppercase tracking-[0.12em] text-[#71717a]">
+                  Just want the community?
+                </p>
+                <div className="mt-2 rounded-2xl border border-white/10 bg-white/[0.02] p-4 text-left">
+                  <div className="text-[14px] font-bold text-[#f5f5f4]">
+                    Community + structured plan
                   </div>
-                  <p className="mt-1 text-[12px] font-bold text-[#ff8a4c]">
-                    {FREE_TRIAL_DAYS} days free, then about $0.99 a day.
-                  </p>
-                  <p className="mt-2 text-[12.5px] leading-snug text-[#a1a1aa]">
-                    Coach-built plan, macros set for you, and both coaches in the
-                    members room.
+                  <ul className="mt-2.5 space-y-1.5">
+                    {[
+                      "Weekly targets set for you",
+                      "Member community with both coaches",
+                      "Coach posts and tips",
+                    ].map((perk) => (
+                      <li key={perk} className="flex items-start gap-2 text-[12.5px] text-[#a1a1aa]">
+                        <span className="mt-0.5 text-[#52525b]">•</span>
+                        {perk}
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-2.5 text-[12.5px] font-semibold text-[#a1a1aa]">
+                    $29.99/month · {FREE_TRIAL_DAYS} days free
                   </p>
                   <button
                     type="button"
@@ -1390,9 +1368,77 @@ function PresaleModal({
                       setTier("starter");
                       setStep("contact");
                     }}
+                    className="mt-3 flex h-10 w-full items-center justify-center rounded-xl border border-white/12 bg-transparent text-[13.5px] font-semibold text-[#d4d4d8] transition hover:border-white/25 hover:text-white"
+                  >
+                    Join the community
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : step === "plan" ? (
+            /* Billing cadence for Personal Coaching — the 3-month discount only
+               appears here, after the coaching choice is made. */
+            <div className="text-left">
+              <button
+                type="button"
+                onClick={() => setPlanView("choose")}
+                className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/[0.06] px-3.5 py-1.5 text-[12.5px] font-bold text-[#f5f5f4] transition hover:border-[#ff6a2c]/70 hover:bg-[#ff5a14]/15 hover:text-white"
+              >
+                ← Back
+              </button>
+              <h2
+                className="mt-3 pr-8 text-[clamp(22px,5vw,26px)] font-bold leading-tight tracking-[-0.02em] text-[#f5f5f4]"
+                style={{ fontFamily: DISPLAY_FONT }}
+              >
+                Personal Coaching from Jacob &amp; Nuno
+              </h2>
+              <p className="mt-2 text-sm leading-relaxed text-[#a1a1aa]">
+                Pick your billing. {FREE_TRIAL_DAYS} days free either way, cancel anytime.
+              </p>
+              <div className="mt-5 grid gap-3">
+                {/* 3-month block — best value, discount shown only here */}
+                <div className="relative rounded-2xl border border-[#ff6a2c]/55 bg-[#140f0c] p-4 text-left">
+                  <span className="absolute -top-2.5 left-4 inline-flex rounded-full bg-[#ff5a14] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.1em] text-white">
+                    Best value · save $125
+                  </span>
+                  <div className="mt-2 flex items-baseline gap-2">
+                    <span className="text-[15px] font-semibold text-[#71717a] line-through">$375</span>
+                    <span className="text-[22px] font-bold text-[#f5f5f4]">$249.99</span>
+                    <span className="text-[13px] font-semibold text-[#a1a1aa]">every 3 months</span>
+                  </div>
+                  <p className="mt-1 text-[12.5px] leading-snug text-[#a1a1aa]">
+                    {FREE_TRIAL_DAYS} days free, then billed once every 3 months.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTier("bundle");
+                      setStep("contact");
+                    }}
+                    className="mt-3 flex h-11 w-full items-center justify-center rounded-xl bg-primary text-[14px] font-semibold text-white transition hover:brightness-110"
+                  >
+                    Start 3 months free
+                  </button>
+                </div>
+
+                {/* Monthly */}
+                <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 text-left">
+                  <div className="flex items-baseline gap-2">
+                    <span className="text-[20px] font-bold text-[#f5f5f4]">$124.99</span>
+                    <span className="text-[13px] font-semibold text-[#a1a1aa]">/mo</span>
+                  </div>
+                  <p className="mt-1 text-[12.5px] leading-snug text-[#a1a1aa]">
+                    {FREE_TRIAL_DAYS} days free, then billed monthly.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTier("coaching");
+                      setStep("contact");
+                    }}
                     className="mt-3 flex h-11 w-full items-center justify-center rounded-xl border border-white/15 bg-white/[0.04] text-[14px] font-semibold text-[#f5f5f4] transition hover:border-[#ff6a2c]/55 hover:bg-white/[0.08]"
                   >
-                    Start free · $29.99/mo
+                    Start monthly free
                   </button>
                 </div>
               </div>
@@ -1441,7 +1487,10 @@ function PresaleModal({
               <div className="flex flex-wrap items-center gap-2.5">
                 <button
                   type="button"
-                  onClick={() => setStep("plan")}
+                  onClick={() => {
+                    setPlanView("choose");
+                    setStep("plan");
+                  }}
                   className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/[0.06] px-3.5 py-1.5 text-[12.5px] font-bold text-[#f5f5f4] transition hover:border-[#ff6a2c]/70 hover:bg-[#ff5a14]/15 hover:text-white"
                 >
                   ← Change plan

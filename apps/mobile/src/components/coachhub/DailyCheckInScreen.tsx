@@ -309,7 +309,16 @@ export function DailyCheckInScreen({
 
   return (
     <View style={[s.root, { backgroundColor: theme.colors.background }]}>
-      <HubScreenHeader themeMode={themeMode} title="Daily check-in" onBack={onBack} />
+      <HubScreenHeader
+        themeMode={themeMode}
+        title="Daily check-in"
+        onBack={onBack}
+        rightAction={
+          phase === "vitals" && !hasCheckin
+            ? { label: "Skip", onPress: onBack, accessibilityLabel: "Skip today's check-in" }
+            : undefined
+        }
+      />
 
       {loading ? (
         <View style={s.centered}>
@@ -405,6 +414,9 @@ export function DailyCheckInScreen({
           <View style={s.headerGroup}>
             <Text style={s.stepMeta}>Today</Text>
             <Text style={s.prompt}>Daily log</Text>
+            <Text style={s.optionalHint}>
+              Optional. Log it in 20 seconds, or skip for today.
+            </Text>
           </View>
 
           <View style={s.fieldRow}>
@@ -508,16 +520,13 @@ export function DailyCheckInScreen({
           >
             <Text style={s.primaryBtnText}>{saving ? "Saving…" : "Save"}</Text>
           </Pressable>
-          {hasCheckin ? (
-            <Pressable
-              onPress={() => setPhase("summary")}
-              hitSlop={12}
-              disabled={saving}
-              style={{ alignSelf: "center", marginTop: 4 }}
-            >
-              <Text style={s.skipText}>Cancel</Text>
-            </Pressable>
-          ) : null}
+          <Pressable
+            onPress={() => (hasCheckin ? setPhase("summary") : onBack())}
+            disabled={saving}
+            style={s.skipBtn}
+          >
+            <Text style={s.skipBtnText}>{hasCheckin ? "Cancel" : "Skip for today"}</Text>
+          </Pressable>
         </ScrollView>
       ) : !current ? (
         <View style={s.centered}>
@@ -887,6 +896,26 @@ function createStyles(themeMode: ThemeMode) {
       fontFamily: F.semiBold,
       fontSize: 15,
       color: c.textMuted,
+    },
+    optionalHint: {
+      fontFamily: F.regular,
+      fontSize: 13,
+      lineHeight: 18,
+      color: c.textMuted,
+      marginTop: 4,
+    },
+    skipBtn: {
+      marginTop: 8,
+      alignSelf: "stretch",
+      minHeight: 44,
+      alignItems: "center",
+      justifyContent: "center",
+      paddingVertical: 10,
+    },
+    skipBtnText: {
+      fontFamily: F.semiBold,
+      fontSize: 15,
+      color: c.textSecondary,
     },
     centered: {
       flex: 1,
