@@ -3470,9 +3470,12 @@ def create_access_code(
 def export_clients(
     coach: Dict[str, Any] = Depends(require_coach),
 ) -> Response:
-    """Download the coach's roster contacts as Excel (name, phone, email)."""
+    """Download the coach's roster contacts as CSV (name, phone, email).
+
+    Opens directly in Excel. Uses stdlib csv — no openpyxl in the API image.
+    """
     try:
-        payload, filename = coaching_cohort.export_roster_contacts_xlsx(coach)
+        payload, filename = coaching_cohort.export_roster_contacts_csv(coach)
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
@@ -3481,7 +3484,7 @@ def export_clients(
 
     return Response(
         content=payload,
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        media_type="text/csv; charset=utf-8",
         headers={
             "Content-Disposition": f'attachment; filename="{filename}"',
             "Cache-Control": "no-store",

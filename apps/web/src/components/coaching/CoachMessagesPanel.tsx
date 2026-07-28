@@ -1748,42 +1748,9 @@ function DirectClientChat({
         ) : null}
 
         <div
-          className="flex min-h-[52px] flex-1 shrink-0 items-stretch gap-2.5 rounded-[11px] border border-white/10 px-3 py-2"
+          className="flex min-h-[52px] flex-1 shrink-0 flex-col gap-1.5 rounded-[11px] border border-white/10 px-3 py-2"
           style={{ background: DASHBOARD.card }}
         >
-          <div className="flex shrink-0 gap-1 self-end pb-0.5">
-            {onOpenProgram ? (
-              <button
-                type="button"
-                title="Open program"
-                onClick={onOpenProgram}
-                className="flex h-8 w-8 items-center justify-center rounded-lg transition hover:bg-[#1f1f22]"
-                style={{ color: DASHBOARD.textMuted }}
-              >
-                <Dumbbell size={17} />
-              </button>
-            ) : null}
-            {onOpenCheckIns ? (
-              <button
-                type="button"
-                title="View check-ins"
-                onClick={onOpenCheckIns}
-                className="flex h-8 w-8 items-center justify-center rounded-lg transition hover:bg-[#1f1f22]"
-                style={{ color: DASHBOARD.textMuted }}
-              >
-                <ListChecks size={17} />
-              </button>
-            ) : null}
-            <button
-              type="button"
-              title="Attach (coming soon)"
-              disabled
-              className="flex h-8 w-8 items-center justify-center rounded-lg opacity-40"
-              style={{ color: DASHBOARD.textMuted }}
-            >
-              <Paperclip size={17} />
-            </button>
-          </div>
           <textarea
             ref={draftRef}
             rows={1}
@@ -1796,19 +1763,54 @@ function DirectClientChat({
               }
             }}
             placeholder={`Message ${clientName.split(" ")[0] || clientName}…`}
-            className="min-h-[32px] flex-1 resize-none overflow-y-auto bg-transparent py-1.5 text-[13.5px] outline-none"
+            className="min-h-[32px] w-full flex-1 resize-none overflow-y-auto bg-transparent py-1 text-left text-[13.5px] outline-none placeholder:text-left"
             style={{ color: DASHBOARD.text }}
           />
-          <button
-            type="button"
-            disabled={!prepareChatContent(draft) || sending}
-            onClick={() => void send()}
-            className="inline-flex shrink-0 items-center gap-1.5 self-end rounded-lg px-4 py-2 text-[13px] font-bold text-black transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
-            style={{ background: DASHBOARD.accent }}
-          >
-            {sending ? <Loader2 className="animate-spin" size={14} /> : null}
-            Send
-          </button>
+          <div className="flex shrink-0 items-center justify-between gap-2">
+            <div className="flex shrink-0 gap-1">
+              {onOpenProgram ? (
+                <button
+                  type="button"
+                  title="Open program"
+                  onClick={onOpenProgram}
+                  className="flex h-8 w-8 items-center justify-center rounded-lg transition hover:bg-[#1f1f22]"
+                  style={{ color: DASHBOARD.textMuted }}
+                >
+                  <Dumbbell size={17} />
+                </button>
+              ) : null}
+              {onOpenCheckIns ? (
+                <button
+                  type="button"
+                  title="View check-ins"
+                  onClick={onOpenCheckIns}
+                  className="flex h-8 w-8 items-center justify-center rounded-lg transition hover:bg-[#1f1f22]"
+                  style={{ color: DASHBOARD.textMuted }}
+                >
+                  <ListChecks size={17} />
+                </button>
+              ) : null}
+              <button
+                type="button"
+                title="Attach (coming soon)"
+                disabled
+                className="flex h-8 w-8 items-center justify-center rounded-lg opacity-40"
+                style={{ color: DASHBOARD.textMuted }}
+              >
+                <Paperclip size={17} />
+              </button>
+            </div>
+            <button
+              type="button"
+              disabled={!prepareChatContent(draft) || sending}
+              onClick={() => void send()}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-4 py-2 text-[13px] font-bold text-black transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+              style={{ background: DASHBOARD.accent }}
+            >
+              {sending ? <Loader2 className="animate-spin" size={14} /> : null}
+              Send
+            </button>
+          </div>
         </div>
         </div>
       </ResizableChatComposer>

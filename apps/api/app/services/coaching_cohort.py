@@ -2600,16 +2600,17 @@ def _linked_mobile_profile(profile_id: Optional[str]) -> Optional[Dict[str, Any]
 _RELEASED_EMAIL_SUFFIX = "@released.fitfo.local"
 
 
-def export_roster_contacts_xlsx(coach: Dict[str, Any]) -> tuple[bytes, str]:
-    """Build an .xlsx of the coach's visible roster: Name, Phone, Email.
+def export_roster_contacts_csv(coach: Dict[str, Any]) -> tuple[bytes, str]:
+    """Build a CSV of the coach's visible roster: Name, Phone, Email.
 
-    Uses the same roster rules as the Clients dashboard (active/waitlist/paused,
-    Jacob & Nuno shared + deduped). Phone/email coalesce from the roster row and
-    the linked FitFo profile.
+    Excel-friendly (UTF-8 BOM). Uses the same roster rules as the Clients
+    dashboard (active/waitlist/paused, Jacob & Nuno shared + deduped).
+    Phone/email coalesce from the roster row and the linked FitFo profile.
+
+    Stdlib only — no openpyxl required in the API image.
     """
+    import csv
     import io
-
-    from openpyxl import Workbook
 
     supa = get_coaching_supabase()
     coach_full = _full_coach(coach["id"], coach)
@@ -2643,10 +2644,9 @@ def export_roster_contacts_xlsx(coach: Dict[str, Any]) -> tuple[bytes, str]:
             if pid:
                 profiles[pid] = p
 
-    wb = Workbook()
-    ws = wb.active
-    ws.title = "Clients"
-    ws.append(["Name", "Phone", "Email"])
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["Name", "Phone", "Email"])
 
     for c in clients:
         prof = profiles.get(str(c.get("profile_id") or "")) or {}
@@ -2655,12 +2655,15 @@ def export_roster_contacts_xlsx(coach: Dict[str, Any]) -> tuple[bytes, str]:
         email = str(c.get("email") or "").strip() or str(prof.get("email") or "").strip()
         if email.lower().endswith(_RELEASED_EMAIL_SUFFIX):
             email = str(prof.get("email") or "").strip()
-        ws.append([name, phone, email])
+        writer.writerow([name, phone, email])
 
-    buf = io.BytesIO()
-    wb.save(buf)
     handle = str(coach_full.get("handle") or "coach").strip().lower() or "coach"
     safe_handle = "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in handle)
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    filename = f"fitfo-clients-{safe_handle}-{stamp}.xlsx"
-    return buf.getvalue(), filename
+    filename = f"fitfo-clients-{safe_handle}-{stamp}.csv"
+    # BOM so Excel opens UTF-8 names correctly.
+    return ("\ufeff" + buf.getvalue()).encode("utf-8"), filename
+
+
+# Back-compat alias for older imports / tests.
+export_roster_contacts_xlsx = export_roster_contacts_csv

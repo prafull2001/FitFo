@@ -21,22 +21,19 @@ class ClientsExportTests(unittest.TestCase):
     def tearDown(self):
         app.dependency_overrides.pop(require_coach, None)
 
-    def test_export_returns_xlsx_attachment(self):
-        payload = b"PK\x03\x04fake-xlsx"
+    def test_export_returns_csv_attachment(self):
+        payload = b"\xef\xbb\xbfName,Phone,Email\nJoe,+15551212,joe@example.com\n"
         with patch(
-            "app.routers.coaching_coach.coaching_cohort.export_roster_contacts_xlsx",
-            return_value=(payload, "fitfo-clients-nunoliftz-2026-07-28.xlsx"),
+            "app.routers.coaching_coach.coaching_cohort.export_roster_contacts_csv",
+            return_value=(payload, "fitfo-clients-nunoliftz-2026-07-28.csv"),
         ):
             resp = self.client.get("/coaching/clients/export")
 
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.content, payload)
+        self.assertIn("text/csv", resp.headers.get("content-type", ""))
         self.assertIn(
-            "spreadsheetml.sheet",
-            resp.headers.get("content-type", ""),
-        )
-        self.assertIn(
-            "fitfo-clients-nunoliftz-2026-07-28.xlsx",
+            "fitfo-clients-nunoliftz-2026-07-28.csv",
             resp.headers.get("content-disposition", ""),
         )
 

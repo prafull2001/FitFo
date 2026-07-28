@@ -5063,7 +5063,76 @@ export interface ClientAccessCodeResult {
 /** Which product a client is on — drives the roster's 1:1 / community filters. */
 export type CoachingClientType = "one_on_one" | "community";
 
-/** Download the coach's full roster contacts (name, phone, email) as .xlsx. */
+function triggerBrowserDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}
+
+function csvEscape(value: string): string {
+  if (/[",\n\r]/.test(value)) return `"${value.replace(/"/g, '""')}"`;
+  return value;
+}
+
+/** Excel-friendly CSV of roster contacts (opens in Excel). */
+export function downloadClientsContactsCsv(
+  clients: Array<{
+    name?: string | null;
+    preferred_name?: string | null;
+    phone?: string | null;
+    email?: string | null;
+  }>,
+  filenamePrefix = "fitfo-clients",
+): void {
+  const rows = [["Name", "Phone", "Email"]];
+  for (const c of clients) {
+    const name =
+      (c.name || "").trim() || (c.preferred_name || "").trim() || "";
+    let email = (c.email || "").trim();
+    if (email.toLowerCase().endsWith("@released.fitfo.local")) email = "";
+    rows.push([name, (c.phone || "").trim(), email]);
+  }
+  const body = rows.map((r) => r.map(csvEscape).join(",")).join("\n");
+  const blob = new Blob([`\uFEFF${body}`], { type: "text/csv;charset=utf-8;" });
+  const date = new Date().toISOString().slice(0, 10);
+  triggerBrowserDownload(blob, `${filenamePrefix}-${date}.csv`);
+}
+
+async function fetchAllRosterClientsForExport(): Promise<CohortClient[]> {
+  const pageSize = 100;
+  const merged: CohortClient[] = [];
+  const seen = new Set<string>();
+  let offset = 0;
+  let hasMore = true;
+  let guard = 0;
+  while (hasMore && guard < 50) {
+    guard += 1;
+    const page = await fetchCohort({
+      limit: pageSize,
+      offset,
+      with_leads: false,
+    });
+    for (const client of page.clients ?? []) {
+      if (seen.has(client.id)) continue;
+      seen.add(client.id);
+      merged.push(client);
+    }
+    hasMore = Boolean(page.clients_pagination?.has_more);
+    offset = merged.length;
+    if ((page.clients?.length ?? 0) < pageSize) hasMore = false;
+  }
+  return merged;
+}
+
+/**
+ * Download the coach's full roster contacts (name, phone, email) as CSV.
+ * Prefers the server export; on any failure, pages the roster client-side.
+ */
 export async function downloadClientsExport(): Promise<void> {
   const headers: Record<string, string> = {};
   const token = getCoachToken();
@@ -5074,40 +5143,32 @@ export async function downloadClientsExport(): Promise<void> {
     if (passcode) headers["X-Coach-Passcode"] = passcode;
   }
 
-  const res = await fetchWithTimeout(
-    coachingRequestUrl("/clients/export"),
-    { method: "GET", credentials: "include", headers },
-    60_000,
-  );
+  try {
+    const res = await fetchWithTimeout(
+      coachingRequestUrl("/clients/export"),
+      { method: "GET", credentials: "include", headers },
+      60_000,
+    );
 
-  if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    let message = `HTTP ${res.status}`;
-    try {
-      const parsed = JSON.parse(text) as unknown;
-      const detail = extractApiErrorDetail(parsed);
-      if (detail) message = detail;
-    } catch {
-      if (text) message = text;
+    if (res.ok) {
+      const blob = await res.blob();
+      const disposition = res.headers.get("Content-Disposition") || "";
+      const match = /filename="?([^";]+)"?/i.exec(disposition);
+      const filename =
+        match?.[1]?.trim() ||
+        `fitfo-clients-${new Date().toISOString().slice(0, 10)}.csv`;
+      triggerBrowserDownload(blob, filename);
+      return;
     }
-    throw new CoachingApiError(res.status, message);
+  } catch {
+    // Network / timeout — fall through to client-side CSV.
   }
 
-  const blob = await res.blob();
-  const disposition = res.headers.get("Content-Disposition") || "";
-  const match = /filename="?([^";]+)"?/i.exec(disposition);
-  const filename =
-    match?.[1]?.trim() ||
-    `fitfo-clients-${new Date().toISOString().slice(0, 10)}.xlsx`;
-
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  URL.revokeObjectURL(url);
+  const clients = await fetchAllRosterClientsForExport();
+  if (clients.length === 0) {
+    throw new CoachingApiError(404, "No clients to export");
+  }
+  downloadClientsContactsCsv(clients);
 }
 
 /** One-shot: create a roster slot (optional name/email) + mint a shareable access code. */

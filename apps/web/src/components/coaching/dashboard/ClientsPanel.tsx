@@ -179,10 +179,11 @@ export function ClientsPanel({
               type="button"
               onClick={onExportClients}
               disabled={exportingClients}
+              title="Download all clients (name, phone, email)"
               className={`${dash.btnGhost} gap-1.5 disabled:opacity-50`}
             >
               <Download size={14} />
-              {exportingClients ? "Exporting…" : "Export Excel"}
+              {exportingClients ? "Exporting…" : "Export"}
             </button>
           ) : null}
           {onGenerateAccessCode ? (
@@ -387,27 +388,46 @@ export function ClientsPanel({
         ) : null}
       </div>
 
-      <div className="mt-3.5 flex items-center justify-between px-0.5">
+      <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 px-0.5">
         <p className="text-[12.5px]" style={{ color: DASHBOARD.textFaint }}>
           {hasMoreClients
             ? `Showing ${clients.length} of ${totalClients} · sorted by urgency`
             : `${rows.length} of ${clients.length} shown · sorted by urgency`}
         </p>
-        {hasMoreClients ? (
-          <button
-            type="button"
-            onClick={onLoadMoreClients}
-            disabled={loadingMoreClients}
-            className="rounded-[9px] border px-3.5 py-2 text-[12.5px] font-bold disabled:opacity-60"
-            style={{
-              borderColor: DASHBOARD.borderStrong,
-              background: DASHBOARD.elevated,
-              color: DASHBOARD.text,
-            }}
-          >
-            {loadingMoreClients ? "Loading…" : "Load more"}
-          </button>
-        ) : null}
+        <div className="flex items-center gap-2">
+          {onExportClients ? (
+            <button
+              type="button"
+              onClick={onExportClients}
+              disabled={exportingClients}
+              title="Download all clients (name, phone, email)"
+              className="inline-flex items-center gap-1.5 rounded-[9px] border px-3.5 py-2 text-[12.5px] font-bold disabled:opacity-60"
+              style={{
+                borderColor: DASHBOARD.borderStrong,
+                background: DASHBOARD.elevated,
+                color: DASHBOARD.text,
+              }}
+            >
+              <Download size={13} />
+              {exportingClients ? "Exporting…" : "Export"}
+            </button>
+          ) : null}
+          {hasMoreClients ? (
+            <button
+              type="button"
+              onClick={onLoadMoreClients}
+              disabled={loadingMoreClients}
+              className="rounded-[9px] border px-3.5 py-2 text-[12.5px] font-bold disabled:opacity-60"
+              style={{
+                borderColor: DASHBOARD.borderStrong,
+                background: DASHBOARD.elevated,
+                color: DASHBOARD.text,
+              }}
+            >
+              {loadingMoreClients ? "Loading…" : "Load more"}
+            </button>
+          ) : null}
+        </div>
       </div>
     </div>
   );
