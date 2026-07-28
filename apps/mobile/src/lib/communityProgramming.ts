@@ -265,6 +265,7 @@ export function communityLogsFromSession(
     const notes = workingSets
       .map((set) => set.notes?.trim())
       .filter((note): note is string => Boolean(note));
+    const note = notes.length ? notes.join(" · ").slice(0, 500) : null;
 
     return {
       exercise_assignment_id: assignment.assignmentId,
@@ -276,10 +277,25 @@ export function communityLogsFromSession(
       set_2_reps: repsFor(1),
       pain_reported: false,
       pain_region: null,
-      note: notes.length ? notes.join(" · ") : null,
+      note,
     };
   });
 }
+
+/** Server already advanced this session (e.g. retry after a slow first success). */
+export function isCommunityProgressionAlreadyAppliedError(
+  error: unknown,
+): boolean {
+  const message =
+    error instanceof Error ? error.message.trim().toLowerCase() : "";
+  return (
+    message.includes("workout_not_next_in_sequence") ||
+    message.includes("already completed")
+  );
+}
+
+export const COMMUNITY_PROGRESSION_FAILED_MESSAGE =
+  "Your workout is in FitFo history, but automatic progression could not update. Open Programming and try again when your connection is stable.";
 
 export function communityWeekdayLabel(day: string): string {
   return day.length ? `${day[0].toUpperCase()}${day.slice(1)}` : day;
@@ -310,7 +326,8 @@ export function communityProgrammingErrorMessage(
   if (
     !message ||
     message.startsWith("community_") ||
-    message.startsWith("Database migration required.")
+    message.startsWith("Database migration required.") ||
+    /^[a-z][a-z0-9_]+$/.test(message)
   ) {
     return fallback;
   }

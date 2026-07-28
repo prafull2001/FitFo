@@ -1459,12 +1459,18 @@ def ensure_client_for_coach(
     ).strip().lower()
     if not resolved_email:
         resolved_email = f"{profile_id}@app.fitfo"
-    display_name = (
-        str(name or "").strip()
-        or str((prof or {}).get("full_name") or "").strip()
-        or str((sibling or {}).get("name") or "").strip()
-        or "FitFo member"
+    display_name = coaching_programs._client_display_name(
+        {
+            "name": name,
+            "email": resolved_email,
+            "username": (prof or {}).get("username"),
+        },
+        prof,
     )
+    if display_name == "Client":
+        sibling_name = str((sibling or {}).get("name") or "").strip()
+        if sibling_name and not coaching_programs._is_generic_client_name(sibling_name):
+            display_name = sibling_name
 
     ghost = _adoptable_ghost(get_client_by_coach_email(cid, resolved_email), profile_id)
     if ghost is None:
@@ -2824,11 +2830,19 @@ def attach_entitlement_to_profile(
                 and _profile_exists(str(existing_profile))
             ):
                 raise PermissionError("email_already_linked")
+            roster_name = coaching_programs._client_display_name(
+                {
+                    "name": ghost.get("name"),
+                    "email": normalized_email,
+                    "username": (prof or {}).get("username"),
+                },
+                prof,
+            )
             patch = {
                 "coach_id": coach_id,
                 "profile_id": profile_id,
                 "email": normalized_email,
-                "name": (prof or {}).get("full_name") or ghost.get("name") or "Fitfo client",
+                "name": roster_name,
                 "status": "active",
                 "linked_at": now,
             }
@@ -2841,7 +2855,13 @@ def attach_entitlement_to_profile(
                 "coach_id": coach_id,
                 "profile_id": profile_id,
                 "email": normalized_email,
-                "name": (prof or {}).get("full_name") or "Fitfo client",
+                "name": coaching_programs._client_display_name(
+                    {
+                        "email": normalized_email,
+                        "username": (prof or {}).get("username"),
+                    },
+                    prof,
+                ),
                 "status": "active",
                 "linked_at": now,
             }
@@ -3009,11 +3029,18 @@ def link_profile_to_client(
     from app.services.supabase_db import get_profile_by_id
 
     profile = get_profile_by_id(resolved_id)
-    profile_name = (profile or {}).get("full_name") or resolved_username
+    display_name = coaching_programs._client_display_name(
+        {
+            "name": None,
+            "email": (profile or {}).get("email"),
+            "username": resolved_username or (profile or {}).get("username"),
+        },
+        profile,
+    )
 
     patch: Dict[str, Any] = {"profile_id": resolved_id, "linked_at": "now()"}
-    if profile_name:
-        patch["name"] = str(profile_name).strip()
+    if display_name and display_name != "Client":
+        patch["name"] = display_name
 
     res = (
         get_coaching_supabase()
@@ -3081,7 +3108,13 @@ def create_client_for_coach(
         "coach_id": coach_id,
         "profile_id": resolved_id,
         "email": str(email).strip().lower(),
-        "name": (prof or {}).get("full_name") or resolved_username or "FitFo client",
+        "name": coaching_programs._client_display_name(
+            {
+                "email": email,
+                "username": resolved_username or (prof or {}).get("username"),
+            },
+            prof,
+        ),
         "status": "active",
         "linked_at": datetime.now(timezone.utc).isoformat(),
     }

@@ -24,7 +24,7 @@ export interface PlansPanelProps {
  */
 export function PlansPanel(props: PlansPanelProps) {
   return (
-    <div className="mx-auto w-full max-w-[1180px] pb-16">
+    <div className="mx-auto w-full max-w-[1180px] pb-4 md:pb-6">
       <ProgramsPanel {...props} />
     </div>
   );

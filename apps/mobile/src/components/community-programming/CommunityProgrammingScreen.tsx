@@ -103,6 +103,48 @@ const DEFAULT_DAYS: Record<number, CommunityWeekday[]> = {
 const intakeQuestionLabel = (question: number) =>
   `Question ${question} of ${COMMUNITY_PROGRAMMING_INTAKE_QUESTION_COUNT}`;
 
+type CommunityProgramAdjustmentItem = CommunityProgram["recent_adjustments"][number];
+
+function adjustmentPresentation(adjustment: CommunityProgramAdjustmentItem): {
+  icon: keyof typeof Ionicons.glyphMap;
+  label: string;
+} {
+  const type = adjustment.adjustment_type.toLowerCase();
+  const reason = adjustment.reason_code.toLowerCase();
+  if (
+    type.includes("split") ||
+    type.includes("schedule") ||
+    reason.includes("schedule")
+  ) {
+    return { icon: "calendar-outline", label: "Schedule" };
+  }
+  if (type.includes("deload") || reason.includes("deload") || reason.includes("recovery")) {
+    return { icon: "leaf-outline", label: "Recovery" };
+  }
+  if (
+    type.includes("substitution") ||
+    type.includes("disabled") ||
+    reason.includes("pain")
+  ) {
+    return { icon: "swap-horizontal-outline", label: "Exercise" };
+  }
+  if (type.includes("weight") || type.includes("rep") || type.includes("hold")) {
+    return { icon: "trending-up-outline", label: "Progression" };
+  }
+  return { icon: "sparkles-outline", label: "Update" };
+}
+
+function formatAdjustmentWhen(iso: string): string | null {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return null;
+  const days = Math.floor((Date.now() - ms) / 86_400_000);
+  if (days <= 0) return "Today";
+  if (days === 1) return "Yesterday";
+  if (days < 7) return `${days}d ago`;
+  if (days < 30) return `${Math.floor(days / 7)}w ago`;
+  return null;
+}
+
 interface Props {
   accessToken: string;
   active?: boolean;
@@ -889,14 +931,56 @@ export function CommunityProgrammingScreen({
         </Text>
       </View>
       {program?.recent_adjustments?.length ? (
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Recent adjustments</Text>
-          {program.recent_adjustments.slice(0, 3).map((adjustment) => (
-            <View key={adjustment.id} style={styles.adjustmentRow}>
-              <Ionicons name="sparkles-outline" color={theme.colors.primary} size={17} />
-              <Text style={styles.adjustmentText}>{adjustment.explanation}</Text>
+        <View style={styles.adjustmentsCard}>
+          <View style={styles.adjustmentsHeader}>
+            <View style={styles.adjustmentsIconBadge}>
+              <Ionicons
+                name="sparkles"
+                color={theme.colors.primary}
+                size={16}
+              />
             </View>
-          ))}
+            <View style={styles.adjustmentsHeaderCopy}>
+              <Text style={styles.adjustmentsEyebrow}>AUTO UPDATES</Text>
+              <Text style={styles.adjustmentsTitle}>Recent adjustments</Text>
+            </View>
+          </View>
+          <View style={styles.adjustmentsList}>
+            {program.recent_adjustments.slice(0, 3).map((adjustment, index, list) => {
+              const presentation = adjustmentPresentation(adjustment);
+              const when = formatAdjustmentWhen(adjustment.created_at);
+              return (
+                <View
+                  key={adjustment.id}
+                  style={[
+                    styles.adjustmentItem,
+                    index < list.length - 1 ? styles.adjustmentItemBorder : null,
+                  ]}
+                >
+                  <View style={styles.adjustmentItemIcon}>
+                    <Ionicons
+                      name={presentation.icon}
+                      color={theme.colors.primary}
+                      size={16}
+                    />
+                  </View>
+                  <View style={styles.adjustmentItemCopy}>
+                    <View style={styles.adjustmentItemMeta}>
+                      <Text style={styles.adjustmentItemLabel}>
+                        {presentation.label}
+                      </Text>
+                      {when ? (
+                        <Text style={styles.adjustmentItemWhen}>{when}</Text>
+                      ) : null}
+                    </View>
+                    <Text style={styles.adjustmentItemText}>
+                      {adjustment.explanation}
+                    </Text>
+                  </View>
+                </View>
+              );
+            })}
+          </View>
         </View>
       ) : null}
       {error ? <Text style={styles.error}>{error}</Text> : null}
@@ -1929,6 +2013,94 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     nextBody: { fontFamily: F.regular, fontSize: 13, lineHeight: 19, color: "#A9A9A9" },
     section: { gap: 9, marginTop: 5 },
     sectionTitle: { fontFamily: F.bold, fontSize: 17, color: theme.colors.textPrimary },
+    adjustmentsCard: {
+      borderRadius: 17,
+      padding: 16,
+      gap: 14,
+      backgroundColor: theme.colors.surface,
+      borderWidth: 1,
+      borderColor: "rgba(255,111,34,0.28)",
+    },
+    adjustmentsHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+    },
+    adjustmentsIconBadge: {
+      width: 36,
+      height: 36,
+      borderRadius: 12,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: "rgba(255,111,34,0.14)",
+      borderWidth: 1,
+      borderColor: "rgba(255,111,34,0.35)",
+    },
+    adjustmentsHeaderCopy: { flex: 1, gap: 2 },
+    adjustmentsEyebrow: {
+      fontFamily: F.bold,
+      fontSize: 10,
+      letterSpacing: 1.2,
+      color: theme.colors.primary,
+    },
+    adjustmentsTitle: {
+      fontFamily: F.black,
+      fontSize: 18,
+      letterSpacing: -0.3,
+      color: theme.colors.textPrimary,
+    },
+    adjustmentsList: {
+      borderRadius: 14,
+      overflow: "hidden",
+      backgroundColor: theme.colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: theme.colors.borderSoft,
+    },
+    adjustmentItem: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      gap: 11,
+      paddingHorizontal: 13,
+      paddingVertical: 13,
+    },
+    adjustmentItemBorder: {
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: theme.colors.borderSoft,
+    },
+    adjustmentItemIcon: {
+      width: 30,
+      height: 30,
+      borderRadius: 10,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: "rgba(255,111,34,0.12)",
+      marginTop: 1,
+    },
+    adjustmentItemCopy: { flex: 1, gap: 4 },
+    adjustmentItemMeta: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 8,
+    },
+    adjustmentItemLabel: {
+      fontFamily: F.bold,
+      fontSize: 11,
+      letterSpacing: 0.7,
+      textTransform: "uppercase",
+      color: theme.colors.primary,
+    },
+    adjustmentItemWhen: {
+      fontFamily: F.medium,
+      fontSize: 11,
+      color: theme.colors.textMuted,
+    },
+    adjustmentItemText: {
+      fontFamily: F.medium,
+      fontSize: 14,
+      lineHeight: 20,
+      color: theme.colors.textPrimary,
+    },
     adjustmentRow: {
       flexDirection: "row",
       alignItems: "flex-start",

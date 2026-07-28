@@ -11,6 +11,7 @@ import {
   type GestureResponderEvent,
   type LayoutChangeEvent,
 } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { Text, TextInput } from "../LocalizedText";
 import type { ActiveExercisePreview } from "../../types";
 import { darkColors } from "../../theme";
@@ -163,18 +164,32 @@ export default function WorkoutFinishModal({
           <View style={styles.secondaryActions}>
             {onAddExercise ? (
               <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Add exercise"
                 disabled={isSubmitting}
                 onPress={onAddExercise}
-                style={({ pressed }) => [pressed ? styles.pressed : null]}
+                style={({ pressed }) => [
+                  styles.secondaryBtn,
+                  pressed && !isSubmitting ? styles.secondaryBtnPressed : null,
+                  isSubmitting ? styles.confirmBtnDisabled : null,
+                ]}
               >
-                <Text style={styles.secondaryLink}>Add exercise</Text>
+                <Ionicons color={C.textPrimary} name="add" size={16} />
+                <Text style={styles.secondaryBtnText}>Add exercise</Text>
               </Pressable>
             ) : null}
             <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Keep going"
               onPress={onCancel}
-              style={({ pressed }) => [pressed ? styles.pressed : null]}
+              style={({ pressed }) => [
+                styles.secondaryBtn,
+                styles.secondaryBtnMuted,
+                pressed ? styles.secondaryBtnPressed : null,
+              ]}
             >
-              <Text style={styles.secondaryLinkMuted}>Keep going</Text>
+              <Ionicons color={C.textMuted} name="play-outline" size={15} />
+              <Text style={styles.secondaryBtnTextMuted}>Keep going</Text>
             </Pressable>
           </View>
             </ScrollView>
@@ -446,20 +461,42 @@ const styles = StyleSheet.create({
   },
   secondaryActions: {
     flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 20,
+    alignItems: "stretch",
+    gap: 8,
     paddingTop: 2,
   },
-  secondaryLink: {
-    fontFamily: F.medium,
-    fontSize: 13,
-    color: C.textSecondary,
+  secondaryBtn: {
+    flex: 1,
+    minHeight: 44,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    backgroundColor: "rgba(255,255,255,0.06)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.12)",
   },
-  secondaryLinkMuted: {
-    fontFamily: F.medium,
+  secondaryBtnMuted: {
+    backgroundColor: "transparent",
+    borderColor: "rgba(255,255,255,0.1)",
+  },
+  secondaryBtnPressed: {
+    opacity: 0.85,
+    transform: [{ scale: 0.985 }],
+  },
+  secondaryBtnText: {
+    fontFamily: F.bold,
     fontSize: 13,
-    color: "rgba(255,255,255,0.35)",
+    letterSpacing: -0.1,
+    color: C.textPrimary,
+  },
+  secondaryBtnTextMuted: {
+    fontFamily: F.bold,
+    fontSize: 13,
+    letterSpacing: -0.1,
+    color: C.textMuted,
   },
   pressed: {
     opacity: 0.72,

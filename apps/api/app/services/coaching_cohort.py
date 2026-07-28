@@ -20,6 +20,7 @@ from typing import Any, Dict, List, Mapping, Optional
 from app.services import coaching_chat_store, coaching_public, supabase_db
 from app.services.coaching_analytics import build_coach_analytics
 from app.services.coaching_db import get_coaching_supabase
+from app.services.coaching_programs import _client_display_name
 
 _LOG = logging.getLogger(__name__)
 
@@ -1186,6 +1187,51 @@ def _unclaimed_access_code_client_ids(client_ids: List[str]) -> set[str]:
     return {str(row["client_id"]) for row in rows if row.get("client_id")}
 
 
+def _profiles_for_roster(clients: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """Batch-load FitFo profiles so roster labels can prefer @username."""
+    profile_ids = sorted(
+        {
+            str(client.get("profile_id") or "").strip()
+            for client in clients
+            if str(client.get("profile_id") or "").strip()
+        }
+    )
+    if not profile_ids:
+        return {}
+    out: Dict[str, Dict[str, Any]] = {}
+    chunk_size = 100
+    for i in range(0, len(profile_ids), chunk_size):
+        chunk = profile_ids[i : i + chunk_size]
+        rows = _safe_rows(
+            lambda ids=chunk: get_coaching_supabase()
+            .table("profiles")
+            .select("id, username, full_name, email")
+            .in_("id", ids)
+            .execute()
+        )
+        for row in rows:
+            pid = str(row.get("id") or "").strip()
+            if pid:
+                out[pid] = row
+    return out
+
+
+def _with_roster_display_fields(
+    client: Dict[str, Any],
+    profiles_by_id: Mapping[str, Dict[str, Any]],
+) -> Dict[str, Any]:
+    """Attach username and never surface OAuth placeholders like 'Fitfo User'."""
+    pid = str(client.get("profile_id") or "").strip()
+    profile = profiles_by_id.get(pid) if pid else None
+    username = str((profile or {}).get("username") or "").strip().lstrip("@") or None
+    display = _client_display_name(client, profile)
+    return {
+        **client,
+        "username": username,
+        "name": display,
+    }
+
+
 def _merge_client_enrichment(
     client: Dict[str, Any],
     *,
@@ -1795,6 +1841,18 @@ def get_cohort_overview(
     ]
     unclaimed_code_ids = _unclaimed_access_code_client_ids(unlinked_ids)
 
+    roster_for_labels = all_clients if not paginated else clients
+    profiles_by_id = _profiles_for_roster(roster_for_labels)
+    labeled_clients = [
+        _with_roster_display_fields(c, profiles_by_id) for c in clients
+    ]
+    labeled_by_id = {str(c["id"]): c for c in labeled_clients if c.get("id")}
+    # Inactive preview may scan the full roster; reuse the same label map.
+    for c in roster_for_labels:
+        cid = str(c.get("id") or "")
+        if cid and cid not in labeled_by_id:
+            labeled_by_id[cid] = _with_roster_display_fields(c, profiles_by_id)
+
     enriched = [
         _merge_client_enrichment(
             c,
@@ -1812,11 +1870,11 @@ def get_cohort_overview(
             unclaimed_code_ids=unclaimed_code_ids,
             daily_log_today_by=daily_log_today_by,
         )
-        for c in clients
+        for c in labeled_clients
     ]
 
     inactive_all = _inactive_preview_clients(
-        all_clients if not paginated else clients,
+        list(labeled_by_id.values()) if not paginated else labeled_clients,
         workouts_by=workouts_by,
         last_activity_by=last_activity_by,
         unread_message_by=unread_message_by,

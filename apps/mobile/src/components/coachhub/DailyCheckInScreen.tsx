@@ -22,6 +22,12 @@ import {
 } from "../../lib/api";
 import { buildWeightTrendSeries, formatWeightLbs } from "../../lib/bodyProgress";
 import {
+  applyHealthPrefillToVitals,
+  fetchDailyCheckInHealthPrefill,
+  healthPrefillSourceLabel,
+  type DailyCheckInHealthSource,
+} from "../../lib/dailyCheckInHealthPrefill";
+import {
   ProgressPhotoSlots,
   PROGRESS_PHOTO_ANGLES,
   angledPhotosList,
@@ -101,6 +107,8 @@ export function DailyCheckInScreen({
     { recordedAt: string; value: number }[]
   >([]);
   const [weightDelta30d, setWeightDelta30d] = useState<number | null>(null);
+  const [healthPrefillSource, setHealthPrefillSource] =
+    useState<DailyCheckInHealthSource | null>(null);
 
   const applyCheckinPhotos = useCallback((row: Record<string, unknown> | null) => {
     if (!row) {
@@ -139,16 +147,20 @@ export function DailyCheckInScreen({
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setHealthPrefillSource(null);
     try {
       const data = await getDailyCheckinToday(accessToken);
       setQuestions(data.questions ?? []);
       setAnswers(data.answers ?? {});
       const row = data.checkin;
+      let nextWeight = "";
+      let nextSteps = "";
+      let nextSleep = "";
       if (row) {
         setHasCheckin(true);
-        if (row.weight != null) setWeight(String(row.weight));
-        if (row.daily_steps != null) setSteps(String(row.daily_steps));
-        if (row.sleep_hours != null) setSleepHours(String(row.sleep_hours));
+        if (row.weight != null) nextWeight = String(row.weight);
+        if (row.daily_steps != null) nextSteps = String(row.daily_steps);
+        if (row.sleep_hours != null) nextSleep = String(row.sleep_hours);
         if (typeof row.hunger === "number") setHunger(row.hunger);
         if (typeof row.soreness === "number") setSoreness(row.soreness);
         applyCheckinPhotos(row as Record<string, unknown>);
@@ -157,6 +169,34 @@ export function DailyCheckInScreen({
         setHasCheckin(false);
         setPhase("vitals");
       }
+
+      // Prefill blank vitals from Apple Health (never overwrites saved/typed values).
+      try {
+        const health = await fetchDailyCheckInHealthPrefill();
+        if (health) {
+          const filled = applyHealthPrefillToVitals(
+            { weight: nextWeight, steps: nextSteps, sleepHours: nextSleep },
+            health,
+          );
+          const usedHealth =
+            filled.weight !== nextWeight ||
+            filled.steps !== nextSteps ||
+            filled.sleepHours !== nextSleep;
+          nextWeight = filled.weight;
+          nextSteps = filled.steps;
+          nextSleep = filled.sleepHours;
+          if (usedHealth) {
+            setHealthPrefillSource(health.source);
+          }
+        }
+      } catch {
+        // Health prefill is best-effort — check-in still works manually.
+      }
+
+      setWeight(nextWeight);
+      setSteps(nextSteps);
+      setSleepHours(nextSleep);
+
       if (community) {
         try {
           const entries = await listBodyWeightEntries(accessToken);
@@ -417,6 +457,12 @@ export function DailyCheckInScreen({
             <Text style={s.optionalHint}>
               Optional. Log it in 20 seconds, or skip for today.
             </Text>
+            {healthPrefillSource ? (
+              <Text style={s.healthPrefillHint}>
+                Prefilled from {healthPrefillSourceLabel(healthPrefillSource)} —
+                edit anything that looks off.
+              </Text>
+            ) : null}
           </View>
 
           <View style={s.fieldRow}>
@@ -903,6 +949,13 @@ function createStyles(themeMode: ThemeMode) {
       lineHeight: 18,
       color: c.textMuted,
       marginTop: 4,
+    },
+    healthPrefillHint: {
+      fontFamily: F.medium,
+      fontSize: 12.5,
+      lineHeight: 17,
+      color: c.primaryBright,
+      marginTop: 8,
     },
     skipBtn: {
       marginTop: 8,

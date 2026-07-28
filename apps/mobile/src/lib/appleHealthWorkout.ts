@@ -11,6 +11,46 @@ export interface AppleHealthDailySummary {
   distanceMeters: number;
   /** Average bpm across today's samples; null when there is no data yet. */
   averageHeartRateBpm: number | null;
+  /** Most recent body mass sample, converted to lb when present. */
+  weightLbs: number | null;
+  /** Asleep hours from last night's sleep analysis samples. */
+  sleepHours: number | null;
+}
+
+/** HealthKit sleep analysis values that count as time asleep (not in-bed/awake). */
+export const APPLE_HEALTH_ASLEEP_VALUES = new Set([1, 3, 4, 5]);
+
+const KG_PER_LB = 1 / 2.2046226218;
+
+/** Convert a HealthKit body-mass quantity (kg) to pounds for FitFo check-ins. */
+export function kgToLbs(kg: number): number {
+  return kg / KG_PER_LB;
+}
+
+/**
+ * Sum asleep intervals from HealthKit sleep analysis samples.
+ * Ignores in-bed / awake segments so the check-in gets actual sleep hours.
+ */
+export function sleepHoursFromAnalysisSamples(
+  samples: ReadonlyArray<{ value: number; startDate: Date | string; endDate: Date | string }>,
+): number | null {
+  let asleepMs = 0;
+  for (const sample of samples) {
+    if (!APPLE_HEALTH_ASLEEP_VALUES.has(sample.value)) {
+      continue;
+    }
+    const start = new Date(sample.startDate).getTime();
+    const end = new Date(sample.endDate).getTime();
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
+      continue;
+    }
+    asleepMs += end - start;
+  }
+  if (asleepMs <= 0) {
+    return null;
+  }
+  // One decimal place matches the check-in placeholder ("7.5").
+  return Math.round((asleepMs / 3_600_000) * 10) / 10;
 }
 
 /** A workout read back from Apple Health (any app, not just Fitfo). */

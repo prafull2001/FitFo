@@ -2599,6 +2599,8 @@ export interface CohortClient {
   preferred_name: string | null;
   email: string | null;
   phone?: string | null;
+  /** Linked FitFo @username when the roster row has a profile_id. */
+  username?: string | null;
   profile_id?: string | null;
   /** True when a claim code was minted but the athlete has not unlocked yet. */
   has_unclaimed_access_code?: boolean;

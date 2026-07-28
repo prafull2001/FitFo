@@ -5,6 +5,8 @@ import {
   daysAgo,
   describeWorkoutActivityType,
   estimateStrengthWorkoutCaloriesKcal,
+  kgToLbs,
+  sleepHoursFromAnalysisSamples,
   startOfLocalDay,
 } from "./appleHealthWorkout";
 
@@ -80,5 +82,57 @@ describe("describeWorkoutActivityType", () => {
 
   it("falls back to a generic label for unknown raw values", () => {
     expect(describeWorkoutActivityType(999999)).toBe("Workout");
+  });
+});
+
+describe("kgToLbs", () => {
+  it("converts HealthKit kilograms to pounds", () => {
+    expect(kgToLbs(100)).toBeCloseTo(220.46, 1);
+  });
+});
+
+describe("sleepHoursFromAnalysisSamples", () => {
+  it("sums asleep segments and ignores in-bed / awake", () => {
+    const night = sleepHoursFromAnalysisSamples([
+      {
+        value: 0, // inBed
+        startDate: "2026-07-27T22:00:00.000Z",
+        endDate: "2026-07-28T06:30:00.000Z",
+      },
+      {
+        value: 3, // core
+        startDate: "2026-07-27T23:00:00.000Z",
+        endDate: "2026-07-28T02:00:00.000Z",
+      },
+      {
+        value: 4, // deep
+        startDate: "2026-07-28T02:00:00.000Z",
+        endDate: "2026-07-28T03:00:00.000Z",
+      },
+      {
+        value: 2, // awake
+        startDate: "2026-07-28T03:00:00.000Z",
+        endDate: "2026-07-28T03:15:00.000Z",
+      },
+      {
+        value: 5, // rem
+        startDate: "2026-07-28T03:15:00.000Z",
+        endDate: "2026-07-28T06:00:00.000Z",
+      },
+    ]);
+    // 3h core + 1h deep + 2.75h rem = 6.75h
+    expect(night).toBe(6.8);
+  });
+
+  it("returns null when there is no asleep data", () => {
+    expect(
+      sleepHoursFromAnalysisSamples([
+        {
+          value: 0,
+          startDate: "2026-07-27T22:00:00.000Z",
+          endDate: "2026-07-28T06:00:00.000Z",
+        },
+      ]),
+    ).toBeNull();
   });
 });

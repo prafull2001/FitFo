@@ -361,8 +361,22 @@ def _is_phone_like_label(value: str) -> bool:
     return compact.isdigit() and (len(digits) / max(1, len(text.replace(" ", "")))) >= 0.7
 
 
+_GENERIC_CLIENT_NAMES = frozenset(
+    {
+        "fitfo user",
+        "fitfo client",
+        "fitfo member",
+        "apple user",
+        "icloud user",
+        "client",
+        "member",
+        "user",
+    }
+)
+
+
 def _is_generic_client_name(value: str) -> bool:
-    return value.strip().lower() in {"fitfo user", "apple user", "icloud user"}
+    return value.strip().lower() in _GENERIC_CLIENT_NAMES
 
 
 def _client_display_name(
@@ -377,11 +391,16 @@ def _client_display_name(
     full_name = str(profile.get("full_name") or "").strip()
     if full_name and not _is_generic_client_name(full_name):
         return full_name
-    username = str(profile.get("username") or "").strip().lstrip("@")
-    if username:
+    username = str(
+        profile.get("username") or row.get("username") or ""
+    ).strip().lstrip("@")
+    if username and not _is_generic_client_name(username):
         return username
-    email = str(row.get("email") or "").strip()
+    email = str(row.get("email") or profile.get("email") or "").strip()
     if email:
+        domain = email.split("@", 1)[-1].lower() if "@" in email else ""
+        if domain in {"app.fitfo"} or domain.endswith("privaterelay.appleid.com"):
+            return "Client"
         local = email.split("@", 1)[0].strip()
         if local and not _is_phone_like_label(local):
             return local.replace(".", " ").replace("_", " ").replace("+", " ")

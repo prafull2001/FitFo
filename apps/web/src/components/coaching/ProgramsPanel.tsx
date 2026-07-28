@@ -427,6 +427,7 @@ function clientDisplayName(c: {
   name?: string | null;
   email?: string | null;
   phone?: string | null;
+  username?: string | null;
 }): string {
   return normalizeClientDisplayName(c);
 }
@@ -4043,8 +4044,9 @@ function BuildStep(props: {
   const canSendReview = isPlanReview && mealPlanReady && !saving;
 
   return (
-    <div className={`space-y-3 ${isNutritionEditor ? "" : "pb-4"}`}>
-      <div className="flex flex-wrap items-center gap-3 rounded-[14px] border border-border-soft/70 bg-surface-muted/25 px-4 py-3">
+    <div className="flex min-h-[calc(100dvh-3.5rem)] flex-col">
+      <div className={`flex-1 space-y-3 ${isNutritionEditor ? "pb-4" : "pb-6"}`}>
+        <div className="flex flex-wrap items-center gap-3 rounded-[14px] border border-border-soft/70 bg-surface-muted/25 px-4 py-3">
         {(
           [
             { id: "workout" as const, n: 1, label: "Program" },
@@ -4671,115 +4673,10 @@ function BuildStep(props: {
         </div>
       ) : null}
 
-      <div className="flex items-center justify-between gap-3 pt-2">
-        <button
-          type="button"
-          onClick={() => {
-            if (isNutritionEditor) {
-              onEditorTabChange("cardio");
-              return;
-            }
-            if (isCardioEditor) {
-              onEditorTabChange("workout");
-              return;
-            }
-            onBack();
-          }}
-          className={ghostBtn}
-        >
-          <ArrowLeft size={16} />{" "}
-          {isNutritionEditor
-            ? "Back to Cardio"
-            : isCardioEditor
-              ? "Back to Program"
-              : isPlanReview || isExistingProgram
-                ? "Back"
-                : "Back to brief"}
-        </button>
-        {editorTab === "workout" ? (
-          <button
-            type="button"
-            onClick={() => onEditorTabChange("cardio")}
-            className={primaryBtn}
-          >
-            Next: Cardio
-            <ArrowRight size={18} strokeWidth={2.2} />
-          </button>
-        ) : editorTab === "cardio" && showNutritionTab ? (
-          <button
-            type="button"
-            onClick={() => onEditorTabChange("nutrition")}
-            className={primaryBtn}
-          >
-            Next: Nutrition
-            <ArrowRight size={18} strokeWidth={2.2} />
-          </button>
-        ) : editorTab === "cardio" && !showNutritionTab ? (
-          isExistingProgram && onSaveExisting ? (
-            <button type="button" onClick={onSaveExisting} className={primaryBtn} disabled={saving}>
-              {saving ? (
-                <>
-                  <Loader2 size={18} className="animate-spin" />
-                  {savingPhase || "Saving…"}
-                </>
-              ) : (
-                "Save program"
-              )}
-            </button>
-          ) : (
-            <button type="button" onClick={onReview} className={primaryBtn}>
-              Continue
-              <ArrowRight size={18} strokeWidth={2.2} />
-            </button>
-          )
-        ) : isPlanReview ? (
-          <button
-            type="button"
-            disabled={!canSendReview}
-            onClick={onSendReview}
-            className={`${primaryBtn} disabled:cursor-not-allowed disabled:opacity-45`}
-            title={
-              mealPlanReady
-                ? undefined
-                : "Wait for meal recipes to finish generating before sending"
-            }
-          >
-            {saving ? (
-              <>
-                <Loader2 size={18} className="animate-spin" />
-                {savingPhase || "Sending…"}
-              </>
-            ) : (
-              <>
-                {sendLabel || "Send Week 1"}
-                <ArrowRight size={18} strokeWidth={2.2} />
-              </>
-            )}
-          </button>
-        ) : isExistingProgram ? (
-          <button
-            type="button"
-            disabled={saving}
-            onClick={onSaveExisting}
-            className={primaryBtn}
-          >
-            {saving ? (
-              <>
-                <Loader2 size={18} className="animate-spin" /> Saving…
-              </>
-            ) : (
-              <>Save changes</>
-            )}
-          </button>
-        ) : (
-          <button type="button" onClick={onReview} className={primaryBtn}>
-            Review <ArrowRight size={18} strokeWidth={2.2} />
-          </button>
-        )}
       </div>
 
-      {!isNutritionEditor && !isCardioEditor ? (
-        <div className="sticky bottom-0 z-30 -mx-1 border-t border-border-soft bg-bg/95 px-1 pt-3 backdrop-blur supports-[backdrop-filter]:bg-bg/85">
+      <div className="sticky bottom-0 z-30 mt-auto -mx-1 space-y-3 border-t border-border-soft bg-bg/95 px-1 py-3 backdrop-blur supports-[backdrop-filter]:bg-bg/85">
+        {!isNutritionEditor && !isCardioEditor ? (
           <AiProgramEditBox
             variant="dock"
             source={{
@@ -4790,8 +4687,115 @@ function BuildStep(props: {
             }}
             onApply={onApplyAiWeeks}
           />
+        ) : null}
+
+        <div className="flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              if (isNutritionEditor) {
+                onEditorTabChange("cardio");
+                return;
+              }
+              if (isCardioEditor) {
+                onEditorTabChange("workout");
+                return;
+              }
+              onBack();
+            }}
+            className={ghostBtn}
+          >
+            <ArrowLeft size={16} />{" "}
+            {isNutritionEditor
+              ? "Back to Cardio"
+              : isCardioEditor
+                ? "Back to Program"
+                : isPlanReview || isExistingProgram
+                  ? "Back"
+                  : "Back to brief"}
+          </button>
+          {editorTab === "workout" ? (
+            <button
+              type="button"
+              onClick={() => onEditorTabChange("cardio")}
+              className={primaryBtn}
+            >
+              Next: Cardio
+              <ArrowRight size={18} strokeWidth={2.2} />
+            </button>
+          ) : editorTab === "cardio" && showNutritionTab ? (
+            <button
+              type="button"
+              onClick={() => onEditorTabChange("nutrition")}
+              className={primaryBtn}
+            >
+              Next: Nutrition
+              <ArrowRight size={18} strokeWidth={2.2} />
+            </button>
+          ) : editorTab === "cardio" && !showNutritionTab ? (
+            isExistingProgram && onSaveExisting ? (
+              <button type="button" onClick={onSaveExisting} className={primaryBtn} disabled={saving}>
+                {saving ? (
+                  <>
+                    <Loader2 size={18} className="animate-spin" />
+                    {savingPhase || "Saving…"}
+                  </>
+                ) : (
+                  "Save program"
+                )}
+              </button>
+            ) : (
+              <button type="button" onClick={onReview} className={primaryBtn}>
+                Continue
+                <ArrowRight size={18} strokeWidth={2.2} />
+              </button>
+            )
+          ) : isPlanReview ? (
+            <button
+              type="button"
+              disabled={!canSendReview}
+              onClick={onSendReview}
+              className={`${primaryBtn} disabled:cursor-not-allowed disabled:opacity-45`}
+              title={
+                mealPlanReady
+                  ? undefined
+                  : "Wait for meal recipes to finish generating before sending"
+              }
+            >
+              {saving ? (
+                <>
+                  <Loader2 size={18} className="animate-spin" />
+                  {savingPhase || "Sending…"}
+                </>
+              ) : (
+                <>
+                  {sendLabel || "Send Week 1"}
+                  <ArrowRight size={18} strokeWidth={2.2} />
+                </>
+              )}
+            </button>
+          ) : isExistingProgram ? (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={onSaveExisting}
+              className={primaryBtn}
+            >
+              {saving ? (
+                <>
+                  <Loader2 size={18} className="animate-spin" /> Saving…
+                </>
+              ) : (
+                <>Save changes</>
+              )}
+            </button>
+          ) : (
+            <button type="button" onClick={onReview} className={primaryBtn}>
+              Review <ArrowRight size={18} strokeWidth={2.2} />
+            </button>
+          )}
         </div>
-      ) : null}
+      </div>
     </div>
   );
 }

@@ -3,6 +3,7 @@ import {
   View,
   Pressable,
   StyleSheet,
+  Image,
 } from "react-native";
 import { Text } from "../LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
@@ -16,6 +17,7 @@ import { F } from "../../lib/fonts";
 import { formatClock } from "./workoutUtils";
 
 const C = darkColors;
+const COACH_LOGO = require("../../../assets/coach.png");
 
 interface WorkoutTopBarProps {
   title: string;
@@ -100,12 +102,20 @@ export default function WorkoutTopBar({
           {onOpenCoach ? (
             <Pressable
               onPress={onOpenCoach}
-              style={styles.iconBtn}
+              style={({ pressed }) => [
+                styles.coachBtn,
+                pressed ? styles.btnPressed : null,
+              ]}
               hitSlop={6}
               accessibilityRole="button"
               accessibilityLabel="Ask your coach"
             >
-              <Ionicons name="chatbubble-ellipses-outline" size={16} color={C.primary} />
+              <Image
+                accessibilityIgnoresInvertColors
+                resizeMode="contain"
+                source={COACH_LOGO}
+                style={styles.coachLogo}
+              />
             </Pressable>
           ) : null}
 
@@ -204,6 +214,22 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,
+  },
+  coachBtn: {
+    width: ICON_SIZE,
+    height: ICON_SIZE,
+    borderRadius: ICON_SIZE / 2,
+    backgroundColor: "rgba(255, 111, 34, 0.12)",
+    borderWidth: 2,
+    borderColor: C.primary,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+    overflow: "hidden",
+  },
+  coachLogo: {
+    width: 18,
+    height: 18,
   },
   finishBtn: {
     height: ICON_SIZE,

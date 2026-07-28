@@ -998,7 +998,7 @@ export const APP_TRANSLATION_SOURCES = [
   "Scheduled for",
   "Scheduling...",
   "Scroll down",
-  "Scroll Jacob, Nuno, and Jesse — TikTok workouts are rolling in soon.",
+  "Your creators",
   "Scroll the feed, then Share → Fitfo to turn any workout video into a real routine.",
   "Scroll through your exercises until you see Finish Workout at the bottom.",
   "Search exercises",

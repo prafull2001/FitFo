@@ -174,7 +174,7 @@ class ExerciseLogInput(BaseModel):
 class WorkoutCompletionInput(BaseModel):
     program_id: str = Field(min_length=1)
     day_index: int = Field(ge=0, le=5)
-    exercises: list[ExerciseLogInput] = Field(min_length=1, max_length=8)
+    exercises: list[ExerciseLogInput] = Field(min_length=1, max_length=16)
 
 
 class WeeklyCheckInInput(BaseModel):

@@ -115,6 +115,7 @@ import { InvitePeopleModal } from "./src/components/InvitePeopleModal";
 import { WelcomeBackModal } from "./src/components/WelcomeBackModal";
 import { ServerUnavailableModal } from "./src/components/ServerUnavailableModal";
 import { VoiceWorkoutCreatedModal } from "./src/components/VoiceWorkoutCreatedModal";
+import { WorkoutProgressionNoticeModal } from "./src/components/WorkoutProgressionNoticeModal";
 import {
   SavedWorkoutsCoachmark,
   type CoachmarkPlacement,
@@ -184,9 +185,12 @@ import {
   shouldOpenDmInCommunityInbox,
 } from "./src/lib/coachHub";
 import {
+  COMMUNITY_PROGRESSION_FAILED_MESSAGE,
   communityLogsFromSession,
+  communityProgrammingErrorMessage,
   communityWorkoutToPlan,
   isCommunityProgrammingGateActive,
+  isCommunityProgressionAlreadyAppliedError,
   type CommunityNextWorkoutResponse,
 } from "./src/lib/communityProgramming";
 import type { CommunityTab } from "./src/screens/CommunityScreen";
@@ -1100,6 +1104,10 @@ export default function App() {
   const [signupOnboardingFromLogin, setSignupOnboardingFromLogin] =
     useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [workoutProgressionNotice, setWorkoutProgressionNotice] = useState<
+    string | null
+  >(null);
+  const [pendingOpenProgramming, setPendingOpenProgramming] = useState(false);
   const [isServerUnavailableModalVisible, setIsServerUnavailableModalVisible] =
     useState(false);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
@@ -7953,22 +7961,39 @@ export default function App() {
         );
         const communityContext = session.communityProgrammingContext;
         if (communityContext) {
-          try {
-            await completeCommunityWorkout(accessToken, {
-              workoutId: communityContext.workoutId,
-              programId: communityContext.programId,
-              dayIndex: communityContext.dayIndex,
-              exercises: communityLogsFromSession(session),
-            });
-          } catch (communityError) {
+          const progressionLogs = communityLogsFromSession(session);
+          if (progressionLogs.length === 0) {
             console.warn(
-              "[community-programming] progression update failed",
-              communityError,
+              "[community-programming] progression skipped — empty exercise logs",
             );
-            Alert.alert(
-              "Workout saved",
-              "Your workout is in FitFo history, but automatic progression could not update. Open Programming and try again when your connection is stable.",
-            );
+            setWorkoutProgressionNotice(COMMUNITY_PROGRESSION_FAILED_MESSAGE);
+          } else {
+            try {
+              await completeCommunityWorkout(accessToken, {
+                workoutId: communityContext.workoutId,
+                programId: communityContext.programId,
+                dayIndex: communityContext.dayIndex,
+                exercises: progressionLogs,
+              });
+            } catch (communityError) {
+              if (isCommunityProgressionAlreadyAppliedError(communityError)) {
+                console.warn(
+                  "[community-programming] progression already applied",
+                  communityError,
+                );
+              } else {
+                console.warn(
+                  "[community-programming] progression update failed",
+                  communityError,
+                );
+                setWorkoutProgressionNotice(
+                  communityProgrammingErrorMessage(
+                    communityError,
+                    COMMUNITY_PROGRESSION_FAILED_MESSAGE,
+                  ),
+                );
+              }
+            }
           }
         }
         setCompletedWorkouts((current) =>
@@ -9820,6 +9845,9 @@ export default function App() {
         if (!current) {
           return current;
         }
+        if (current.exercises === exercises) {
+          return current;
+        }
         const next = { ...current, exercises };
         // Keep the AppState flush ref current before React re-renders.
         activeSessionRef.current = next;
@@ -9836,6 +9864,12 @@ export default function App() {
     }) => {
       setActiveSession((current) => {
         if (!current) {
+          return current;
+        }
+        if (
+          current.workoutPausedAtWallMs === state.workoutPausedAtWallMs &&
+          current.workoutPausedAccumulatorMs === state.workoutPausedAccumulatorMs
+        ) {
           return current;
         }
         const next = {
@@ -11278,6 +11312,10 @@ export default function App() {
             onPendingCoachingChatHandled={() => setPendingCoachingChat(null)}
             pendingOpenLive={pendingOpenLive}
             onPendingOpenLiveHandled={() => setPendingOpenLive(false)}
+            pendingOpenProgramming={pendingOpenProgramming}
+            onPendingOpenProgrammingHandled={() =>
+              setPendingOpenProgramming(false)
+            }
             onOpenPublicLives={openPublicLives}
             onSaveUsername={handleUpdateUsername}
             username={currentUser.username ?? null}
@@ -13174,6 +13212,20 @@ export default function App() {
         themeMode={themeMode}
         visible={isServerUnavailableModalVisible}
         onDismiss={() => setIsServerUnavailableModalVisible(false)}
+      />
+
+      <WorkoutProgressionNoticeModal
+        themeMode={themeMode}
+        visible={workoutProgressionNotice != null}
+        message={
+          workoutProgressionNotice ?? COMMUNITY_PROGRESSION_FAILED_MESSAGE
+        }
+        onDismiss={() => setWorkoutProgressionNotice(null)}
+        onOpenProgramming={() => {
+          setWorkoutProgressionNotice(null);
+          setActiveTab("coaching");
+          setPendingOpenProgramming(true);
+        }}
       />
 
       <CoachProUnlockedModal

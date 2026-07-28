@@ -14,12 +14,15 @@ const MS_DAY = MS_HOUR * 24;
 
 export function clientDisplayName(
   c: Pick<CohortClient, "preferred_name" | "name"> &
-    Partial<Pick<CohortClient, "email" | "phone">>,
+    Partial<Pick<CohortClient, "email" | "phone" | "username">>,
 ): string {
   return normalizeClientDisplayName(c);
 }
 
-export function clientInitials(c: Pick<CohortClient, "preferred_name" | "name">): string {
+export function clientInitials(
+  c: Pick<CohortClient, "preferred_name" | "name"> &
+    Partial<Pick<CohortClient, "email" | "phone" | "username">>,
+): string {
   const name = clientDisplayName(c);
   const parts = name.split(/\s+/).filter(Boolean);
   if (parts.length >= 2) return `${parts[0]![0]}${parts[1]![0]}`.toUpperCase();

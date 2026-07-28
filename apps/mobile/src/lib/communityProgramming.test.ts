@@ -7,6 +7,7 @@ import {
   communityProgrammingErrorMessage,
   communityWorkoutToPlan,
   isCommunityProgrammingGateActive,
+  isCommunityProgressionAlreadyAppliedError,
   type CommunityNextWorkoutResponse,
 } from "./communityProgramming";
 import type { ActiveSessionPreview } from "../types";
@@ -173,6 +174,12 @@ describe("community programming errors", () => {
         fallback,
       ),
     ).toBe(fallback);
+    expect(
+      communityProgrammingErrorMessage(
+        new Error("workout_not_next_in_sequence"),
+        fallback,
+      ),
+    ).toBe(fallback);
   });
 
   it("keeps useful member-facing errors", () => {
@@ -182,5 +189,16 @@ describe("community programming errors", () => {
         "Fallback",
       ),
     ).toBe("Choose three training days.");
+  });
+
+  it("treats sequence mismatches as already-applied progression", () => {
+    expect(
+      isCommunityProgressionAlreadyAppliedError(
+        new Error("workout_not_next_in_sequence"),
+      ),
+    ).toBe(true);
+    expect(
+      isCommunityProgressionAlreadyAppliedError(new Error("network down")),
+    ).toBe(false);
   });
 });

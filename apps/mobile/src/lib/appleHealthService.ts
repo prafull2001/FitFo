@@ -22,6 +22,8 @@ import {
   daysAgo,
   describeWorkoutActivityType,
   estimateStrengthWorkoutCaloriesKcal,
+  kgToLbs,
+  sleepHoursFromAnalysisSamples,
   startOfLocalDay,
   type AppleHealthDailySummary,
   type AppleHealthWorkoutSummary,
@@ -53,6 +55,8 @@ const READ_TYPES = [
   "HKQuantityTypeIdentifierActiveEnergyBurned",
   "HKQuantityTypeIdentifierDistanceWalkingRunning",
   "HKQuantityTypeIdentifierHeartRate",
+  "HKQuantityTypeIdentifierBodyMass",
+  "HKCategoryTypeIdentifierSleepAnalysis",
   "HKWorkoutTypeIdentifier",
 ] as const;
 
@@ -231,6 +235,78 @@ async function sumQuantityToday<T extends SummableQuantityIdentifier>(
 }
 
 /**
+ * Re-request authorization so athletes who connected before weight/sleep were
+ * added get a prompt for the new types. No-op when HealthKit is unavailable or
+ * the athlete never opted in.
+ */
+export async function ensureAppleHealthCheckInPermissions(): Promise<void> {
+  const healthKit = getHealthKit();
+  if (!healthKit || !isAppleHealthSupported()) {
+    return;
+  }
+  if (!(await getStoredConnectedFlag())) {
+    return;
+  }
+  try {
+    await healthKit.requestAuthorization({
+      toShare: [...WRITE_TYPES],
+      toRead: [...READ_TYPES],
+    });
+  } catch (error) {
+    console.warn("[appleHealth] ensureCheckInPermissions failed:", error);
+  }
+}
+
+async function fetchLatestWeightLbs(
+  healthKit: HealthKitModule,
+): Promise<number | null> {
+  try {
+    const sample = await healthKit.getMostRecentQuantitySample(
+      "HKQuantityTypeIdentifierBodyMass",
+      "kg",
+    );
+    const kg = sample?.quantity;
+    if (kg == null || !(kg > 0) || !(kg < 500)) {
+      return null;
+    }
+    return Math.round(kgToLbs(kg) * 10) / 10;
+  } catch (error) {
+    console.warn("[appleHealth] fetchLatestWeightLbs failed:", error);
+    return null;
+  }
+}
+
+async function fetchLastNightSleepHours(
+  healthKit: HealthKitModule,
+  now: Date,
+): Promise<number | null> {
+  try {
+    // Window covers a typical overnight sleep ending this morning.
+    const windowStart = new Date(now);
+    windowStart.setDate(windowStart.getDate() - 1);
+    windowStart.setHours(12, 0, 0, 0);
+    const samples = await healthKit.queryCategorySamples(
+      "HKCategoryTypeIdentifierSleepAnalysis",
+      {
+        filter: { date: { startDate: windowStart, endDate: now } },
+        limit: 200,
+        ascending: false,
+      },
+    );
+    return sleepHoursFromAnalysisSamples(
+      samples.map((sample) => ({
+        value: Number(sample.value),
+        startDate: sample.startDate,
+        endDate: sample.endDate,
+      })),
+    );
+  } catch (error) {
+    console.warn("[appleHealth] fetchLastNightSleepHours failed:", error);
+    return null;
+  }
+}
+
+/**
  * Today's steps / active calories / distance (and average heart rate), from
  * local midnight to now. Types the athlete declined simply read as zero —
  * HealthKit does not distinguish "denied" from "no data yet".
@@ -242,30 +318,38 @@ export async function fetchTodayHealthSummary(): Promise<AppleHealthDailySummary
   }
   try {
     const now = new Date();
-    const [steps, activeCaloriesKcal, distanceMeters, heartRateStats] =
-      await Promise.all([
-        sumQuantityToday(healthKit, "HKQuantityTypeIdentifierStepCount", "count", now),
-        sumQuantityToday(
-          healthKit,
-          "HKQuantityTypeIdentifierActiveEnergyBurned",
-          "kcal",
-          now,
-        ),
-        sumQuantityToday(
-          healthKit,
-          "HKQuantityTypeIdentifierDistanceWalkingRunning",
-          "m",
-          now,
-        ),
-        healthKit.queryStatisticsForQuantity(
-          "HKQuantityTypeIdentifierHeartRate",
-          ["discreteAverage"],
-          {
-            filter: { date: { startDate: startOfLocalDay(now), endDate: now } },
-            unit: "count/min",
-          },
-        ),
-      ]);
+    const [
+      steps,
+      activeCaloriesKcal,
+      distanceMeters,
+      heartRateStats,
+      weightLbs,
+      sleepHours,
+    ] = await Promise.all([
+      sumQuantityToday(healthKit, "HKQuantityTypeIdentifierStepCount", "count", now),
+      sumQuantityToday(
+        healthKit,
+        "HKQuantityTypeIdentifierActiveEnergyBurned",
+        "kcal",
+        now,
+      ),
+      sumQuantityToday(
+        healthKit,
+        "HKQuantityTypeIdentifierDistanceWalkingRunning",
+        "m",
+        now,
+      ),
+      healthKit.queryStatisticsForQuantity(
+        "HKQuantityTypeIdentifierHeartRate",
+        ["discreteAverage"],
+        {
+          filter: { date: { startDate: startOfLocalDay(now), endDate: now } },
+          unit: "count/min",
+        },
+      ),
+      fetchLatestWeightLbs(healthKit),
+      fetchLastNightSleepHours(healthKit, now),
+    ]);
     const averageHeartRate = heartRateStats.averageQuantity?.quantity;
     return {
       steps: Math.round(steps),
@@ -273,6 +357,8 @@ export async function fetchTodayHealthSummary(): Promise<AppleHealthDailySummary
       distanceMeters: Math.round(distanceMeters),
       averageHeartRateBpm:
         averageHeartRate != null ? Math.round(averageHeartRate) : null,
+      weightLbs,
+      sleepHours,
     };
   } catch (error) {
     console.warn("[appleHealth] fetchTodayHealthSummary failed:", error);

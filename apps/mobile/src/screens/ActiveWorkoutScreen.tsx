@@ -424,6 +424,14 @@ export function ActiveWorkoutScreen({
     promptUpgrade("exercise_limit");
   }, [promptUpgrade]);
   const [restState, setRestState] = useState<RestState | null>(null);
+  /**
+   * After a local rest write we publish to the parent session. The parent→local
+   * sync effect must ignore that echo — otherwise it still sees the *previous*
+   * restEndAtMs in the same commit and clears/recreates the overlay (timer
+   * flicker + "Maximum update depth exceeded").
+   */
+  const skipParentRestSyncRef = useRef(false);
+  const restPublishHydratedRef = useRef(false);
   const [restCoachTip, setRestCoachTip] = useState<RestCoachTipPayload | null>(null);
   const [hideFullScreenRestOverlay, setHideFullScreenRestOverlay] = useState(false);
   const [globalRestSeconds, setGlobalRestSeconds] = useState(
@@ -596,6 +604,13 @@ export function ActiveWorkoutScreen({
   }, [onTimerStateChange, pausedAtWallMs, pausedAccumulatorMs]);
 
   useEffect(() => {
+    // First paint: allow parent→local sync to hydrate a restored rest deadline
+    // before we publish a local null and wipe it.
+    if (!restPublishHydratedRef.current) {
+      restPublishHydratedRef.current = true;
+      return;
+    }
+    skipParentRestSyncRef.current = true;
     onRestTimerChange?.(restState?.endAtMs ?? null);
   }, [onRestTimerChange, restState?.endAtMs]);
 
@@ -611,13 +626,8 @@ export function ActiveWorkoutScreen({
     };
   }, []);
 
-  const handleDontShowRestOverlayAgain = useCallback(() => {
-    setHideFullScreenRestOverlay(true);
-    void persistHideFullScreenRestOverlay(true);
-  }, []);
-
   // Let members bring the full-screen rest timer back after hiding it — the
-  // "Don't show again" preference is global, so without this it was stuck off.
+  // preference can still be set from older builds, so without this it was stuck off.
   const handleShowRestOverlayAgain = useCallback(() => {
     setHideFullScreenRestOverlay(false);
     void persistHideFullScreenRestOverlay(false);
@@ -625,7 +635,7 @@ export function ActiveWorkoutScreen({
 
   useEffect(() => {
     if (!restState || hideRestCoachPromo) {
-      setRestCoachTip(null);
+      setRestCoachTip((current) => (current == null ? current : null));
       return;
     }
     let cancelled = false;
@@ -671,13 +681,17 @@ export function ActiveWorkoutScreen({
   // Watch-side ±15/skip commands update the parent session first; reconcile
   // that absolute deadline into the local overlay without restarting it.
   useEffect(() => {
+    if (skipParentRestSyncRef.current) {
+      skipParentRestSyncRef.current = false;
+      return;
+    }
     const endAtMs = session.restEndAtMs ?? null;
     const pauseOptions = {
       isPaused: pausedAtWallMs != null,
       pausedAtWallMs,
     };
     if (!isRestTimerActive(endAtMs, monotonicNowMs(), pauseOptions)) {
-      setRestState(null);
+      setRestState((current) => (current == null ? current : null));
       return;
     }
     const nextCursor = findCursor(exercisesRef.current);
@@ -689,15 +703,19 @@ export function ActiveWorkoutScreen({
         current?.targetSeconds ??
         Math.max(1, computeRestRemainingSeconds(endAtMs, effectiveNow));
       const startedAt = deriveRestStartedAtMs(endAtMs, targetSeconds);
-      restPeriodIdRef.current += 1;
       const cursorForRest = current?.nextCursor ?? nextCursor;
       const exerciseNameAtRest =
         exercisesRef.current[cursorForRest.exerciseIndex]?.name ?? "";
+      // Keep the overlay mounted across Watch ±15 adjustments — remounting
+      // (new key/id) is what made the countdown appear to glitch in and out.
+      if (!current) {
+        restPeriodIdRef.current += 1;
+      }
       return {
         targetSeconds,
         startedAt,
         endAtMs,
-        id: restPeriodIdRef.current,
+        id: current?.id ?? restPeriodIdRef.current,
         nextCursor: cursorForRest,
         nextExerciseNameAtRestStart:
           current?.nextExerciseNameAtRestStart ?? exerciseNameAtRest,
@@ -1913,7 +1931,6 @@ export function ActiveWorkoutScreen({
           }
           restCoachTip={hideRestCoachPromo ? null : restCoachTip}
           onRestTipJoin={handleRestTipJoin}
-          onDontShowAgain={handleDontShowRestOverlayAgain}
         />
       ) : null}
 

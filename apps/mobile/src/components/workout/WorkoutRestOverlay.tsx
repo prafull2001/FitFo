@@ -56,8 +56,6 @@ interface WorkoutRestOverlayProps {
   /** Internal ad — daily coach tip + join CTA (hidden for community members). */
   restCoachTip?: RestCoachTipPayload | null;
   onRestTipJoin?: () => void;
-  /** Hides the full-screen overlay for future rests (compact bar instead). */
-  onDontShowAgain?: () => void;
 }
 
 export default function WorkoutRestOverlay({
@@ -77,7 +75,6 @@ export default function WorkoutRestOverlay({
   onAdjustRest,
   restCoachTip = null,
   onRestTipJoin,
-  onDontShowAgain,
 }: WorkoutRestOverlayProps) {
   const insets = useDeviceInsets();
   const onDoneRef = useRef(onDone);
@@ -288,18 +285,6 @@ export default function WorkoutRestOverlay({
       <Pressable onPress={onDone} style={styles.continueBtn}>
         <Text style={styles.continueBtnText}>I'm ready to continue</Text>
       </Pressable>
-
-      {onDontShowAgain ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Don't show this rest screen again"
-          hitSlop={8}
-          onPress={onDontShowAgain}
-          style={styles.dontShowAgainBtn}
-        >
-          <Text style={styles.dontShowAgainText}>Don't show this again</Text>
-        </Pressable>
-      ) : null}
     </View>
   );
 }
@@ -497,16 +482,5 @@ const styles = StyleSheet.create({
     fontSize: 15,
     letterSpacing: 0.2,
     color: C.background,
-  },
-  dontShowAgainBtn: {
-    alignItems: "center",
-    paddingVertical: 10,
-    marginTop: 4,
-  },
-  dontShowAgainText: {
-    fontFamily: F.medium,
-    fontSize: 13,
-    color: C.textMuted,
-    textDecorationLine: "underline",
   },
 });

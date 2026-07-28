@@ -97,44 +97,44 @@ function CustomBottomSheet({
     }
   }, [dragY, visible]);
 
-  if (!visible) {
-    return null;
-  }
-
   const clampedFraction = Math.min(Math.max(sheetHeightFraction, 0.5), 0.96);
 
+  // Always render the Modal with visible={false} on dismiss. Returning null
+  // while a nested child Modal is still open orphans a touch-blocking layer.
   return (
     <FitFoModal animationType="slide" onRequestClose={onClose} transparent visible={visible}>
-      <View style={styles.customOuter}>
-        <Pressable
-          accessibilityLabel="Close"
-          accessibilityRole="button"
-          onPress={onClose}
-          style={styles.customBackdrop}
-        />
-        <Animated.View
-          style={[
-            styles.customSheet,
-            {
-              backgroundColor: theme.colors.background,
-              borderColor: theme.colors.borderSoft,
-              height: `${clampedFraction * 100}%`,
-              transform: [{ translateY: dragY }],
-            },
-          ]}
-        >
-          <View {...panResponder.panHandlers} style={styles.customHandleArea}>
-            <View style={[styles.handle, { backgroundColor: theme.colors.borderSoft }]} />
-          </View>
-          <SafeAreaView edges={["left", "right", "bottom"]} style={styles.customBody}>
-            <HubModalSheetContext.Provider value>
-              <BottomSheetDragContext.Provider value={{ panHandlers: panResponder.panHandlers }}>
-                {children}
-              </BottomSheetDragContext.Provider>
-            </HubModalSheetContext.Provider>
-          </SafeAreaView>
-        </Animated.View>
-      </View>
+      {visible ? (
+        <View style={styles.customOuter}>
+          <Pressable
+            accessibilityLabel="Close"
+            accessibilityRole="button"
+            onPress={onClose}
+            style={styles.customBackdrop}
+          />
+          <Animated.View
+            style={[
+              styles.customSheet,
+              {
+                backgroundColor: theme.colors.background,
+                borderColor: theme.colors.borderSoft,
+                height: `${clampedFraction * 100}%`,
+                transform: [{ translateY: dragY }],
+              },
+            ]}
+          >
+            <View {...panResponder.panHandlers} style={styles.customHandleArea}>
+              <View style={[styles.handle, { backgroundColor: theme.colors.borderSoft }]} />
+            </View>
+            <SafeAreaView edges={["left", "right", "bottom"]} style={styles.customBody}>
+              <HubModalSheetContext.Provider value>
+                <BottomSheetDragContext.Provider value={{ panHandlers: panResponder.panHandlers }}>
+                  {children}
+                </BottomSheetDragContext.Provider>
+              </HubModalSheetContext.Provider>
+            </SafeAreaView>
+          </Animated.View>
+        </View>
+      ) : null}
     </FitFoModal>
   );
 }

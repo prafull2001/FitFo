@@ -74,7 +74,7 @@ export function AppleHealthCard({
   const handleManage = () => {
     Alert.alert(
       "Apple Health",
-      "Fitfo saves finished workouts to Apple Health. Permissions are managed in the Health app under Sharing.",
+      "Fitfo reads steps, weight, and sleep to autofill daily check-ins, and saves finished workouts to Apple Health. Permissions are managed in the Health app under Sharing.",
       [
         {
           text: "Open Health App",

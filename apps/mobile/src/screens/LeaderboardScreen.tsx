@@ -1223,7 +1223,6 @@ function LiveUserSheet({
   elapsedSeconds?: number;
 }) {
   const styles = createStyles(theme);
-  const visible = entry != null;
   const canOpenProfile = Boolean(entry && !entry.is_current_user && onOpenProfile);
   const [hopInBusy, setHopInBusy] = useState(false);
   const [hopInError, setHopInError] = useState<string | null>(null);
@@ -1235,6 +1234,7 @@ function LiveUserSheet({
     }
     setHopInBusy(true);
     setHopInError(null);
+    let dismissedLiveUi = false;
     try {
       const preview = await resolveLiveHopInPreview(
         accessToken,
@@ -1245,153 +1245,160 @@ function LiveUserSheet({
         setHopInError("We couldn't match their workout yet. Try again in a moment.");
         return;
       }
-      await onHopInWorkout(preview);
-      // Dismiss the whole live board (not just this detail sheet) so the
-      // now-active workout screen isn't left behind a touch-blocking modal.
+      // Close the live board *before* starting the workout. Hop-in closes the
+      // hub sheet (unmounting this tree); if nested Modals are still
+      // visible={true} at unmount time, iOS leaves a touch-blocking orphan.
       if (onHopInStarted) {
         onHopInStarted();
       } else {
         onClose();
       }
+      dismissedLiveUi = true;
+      // Let React commit liveOpen=false before the hub unmounts this tree.
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
+      });
+      await onHopInWorkout(preview);
     } catch (error) {
-      setHopInError(
-        error instanceof Error ? error.message : "Unable to hop in right now.",
-      );
+      const message =
+        error instanceof Error ? error.message : "Unable to hop in right now.";
+      if (dismissedLiveUi) {
+        Alert.alert("Couldn't hop in", message);
+      } else {
+        setHopInError(message);
+      }
     } finally {
       setHopInBusy(false);
     }
   };
 
-  return (
-    <FitFoModal
-      animationType="slide"
-      onRequestClose={onClose}
-      transparent
-      visible={visible}
-    >
-      <View style={styles.sheetBackdrop}>
-        <Pressable
-          accessibilityLabel="Close profile"
-          onPress={onClose}
-          style={StyleSheet.absoluteFill}
-        />
-        {entry ? (
-          <View style={styles.sheetCard}>
-            <View style={styles.sheetHandle} />
-            <View style={styles.sheetHeader}>
-              <Pressable
-                accessibilityLabel="View full profile"
-                accessibilityRole="button"
-                disabled={!canOpenProfile}
-                onPress={() => onOpenProfile?.(entry)}
-                style={({ pressed }) => [
-                  styles.sheetHeaderMain,
-                  pressed && canOpenProfile ? styles.pressed : null,
-                ]}
-              >
-                <Avatar entry={entry} size={56} theme={theme} />
-                <View style={styles.sheetHeaderInfo}>
-                  <View style={styles.rowTitleLine}>
-                    <Text numberOfLines={1} style={styles.sheetName} translate={false}>
-                      {displayName(entry)}
-                      {entry.is_current_user ? " · You" : ""}
-                    </Text>
-                    <LiveBadge paused={entry.is_paused} />
-                  </View>
-                  <Text numberOfLines={1} style={styles.sheetRank} translate={false}>
-                    Rank #{entry.rank} ·{" "}
-                    {formatElapsedDuration(elapsedSeconds ?? entry.elapsed_seconds ?? 0)} in session
-                  </Text>
-                </View>
-                {canOpenProfile ? (
-                  <Ionicons
-                    color={theme.colors.textMuted}
-                    name="chevron-forward"
-                    size={16}
-                  />
-                ) : null}
-              </Pressable>
-              <Pressable
-                accessibilityLabel="Close"
-                accessibilityRole="button"
-                hitSlop={8}
-                onPress={onClose}
-                style={({ pressed }) => [
-                  styles.sheetCloseButton,
-                  pressed ? styles.pressed : null,
-                ]}
-              >
-                <Ionicons
-                  color={theme.colors.textSecondary}
-                  name="close"
-                  size={20}
-                />
-              </Pressable>
-            </View>
+  // Rendered inside the live-board modal as an overlay (not a nested RN Modal).
+  // Sibling Modals don't present on iOS; nested Modals often swallow button presses.
+  if (!entry) {
+    return null;
+  }
 
-            <View style={styles.sheetSection}>
-              <Text style={styles.sheetSectionTitle}>Workout in progress</Text>
-              <View style={styles.lastWorkoutCard}>
-                <View style={styles.lastWorkoutIconWrap}>
-                  <Ionicons color={accent} name="barbell-outline" size={18} />
-                </View>
-                <View style={styles.lastWorkoutInfo}>
-                  <Text numberOfLines={2} style={styles.lastWorkoutTitle} translate={false}>
-                    {entry.workout_title}
-                  </Text>
-                  <Text style={styles.lastWorkoutMeta} translate={false}>
-                    Started {formatCompletedAt(entry.started_at)}
-                  </Text>
-                  {(entry.total_set_count ?? 0) > 0 ? (
-                    <Text style={styles.lastWorkoutMeta} translate={false}>
-                      {entry.completed_set_count ?? 0}/{entry.total_set_count} sets
-                      complete
-                    </Text>
-                  ) : null}
-                  {(entry.exercise_count ?? 0) > 0 ? (
-                    <Text style={styles.lastWorkoutMeta} translate={false}>
-                      {entry.exercise_count} exercise
-                      {entry.exercise_count === 1 ? "" : "s"}
-                    </Text>
-                  ) : null}
-                  {exerciseDetail ? (
-                    <Text style={styles.lastWorkoutMeta} translate={false}>
-                      Now: {exerciseDetail}
-                    </Text>
-                  ) : null}
-                </View>
+  return (
+    <View pointerEvents="box-none" style={[StyleSheet.absoluteFillObject, styles.sheetBackdrop]}>
+      <Pressable
+        accessibilityLabel="Close profile"
+        onPress={onClose}
+        style={StyleSheet.absoluteFill}
+      />
+      <View style={styles.sheetCard}>
+        <View style={styles.sheetHandle} />
+        <View style={styles.sheetHeader}>
+          <Pressable
+            accessibilityLabel="View full profile"
+            accessibilityRole="button"
+            disabled={!canOpenProfile}
+            onPress={() => onOpenProfile?.(entry)}
+            style={({ pressed }) => [
+              styles.sheetHeaderMain,
+              pressed && canOpenProfile ? styles.pressed : null,
+            ]}
+          >
+            <Avatar entry={entry} size={56} theme={theme} />
+            <View style={styles.sheetHeaderInfo}>
+              <View style={styles.rowTitleLine}>
+                <Text numberOfLines={1} style={styles.sheetName} translate={false}>
+                  {displayName(entry)}
+                  {entry.is_current_user ? " · You" : ""}
+                </Text>
+                <LiveBadge paused={entry.is_paused} />
               </View>
-              {!entry.is_current_user && accessToken && onHopInWorkout ? (
-                <>
-                  <Pressable
-                    accessibilityRole="button"
-                    disabled={hopInBusy}
-                    onPress={() => void handleHopIn()}
-                    style={({ pressed }) => [
-                      styles.hopInButton,
-                      pressed ? styles.pressed : null,
-                      hopInBusy ? styles.pressed : null,
-                    ]}
-                  >
-                    <Ionicons color="#FFFFFF" name="flash-outline" size={16} />
-                    <Text style={styles.hopInButtonText}>
-                      {hopInBusy ? "Loading workout..." : "Hop in"}
-                    </Text>
-                  </Pressable>
-                  {hopInError ? (
-                    <Text style={styles.hopInMeta}>{hopInError}</Text>
-                  ) : (
-                    <Text style={styles.hopInMeta}>
-                      Start the same workout they're doing right now.
-                    </Text>
-                  )}
-                </>
+              <Text numberOfLines={1} style={styles.sheetRank} translate={false}>
+                Rank #{entry.rank} ·{" "}
+                {formatElapsedDuration(elapsedSeconds ?? entry.elapsed_seconds ?? 0)} in session
+              </Text>
+            </View>
+            {canOpenProfile ? (
+              <Ionicons
+                color={theme.colors.textMuted}
+                name="chevron-forward"
+                size={16}
+              />
+            ) : null}
+          </Pressable>
+          <Pressable
+            accessibilityLabel="Close"
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={onClose}
+            style={({ pressed }) => [
+              styles.sheetCloseButton,
+              pressed ? styles.pressed : null,
+            ]}
+          >
+            <Ionicons
+              color={theme.colors.textSecondary}
+              name="close"
+              size={20}
+            />
+          </Pressable>
+        </View>
+
+        <View style={styles.sheetSection}>
+          <Text style={styles.sheetSectionTitle}>Workout in progress</Text>
+          <View style={styles.lastWorkoutCard}>
+            <View style={styles.lastWorkoutIconWrap}>
+              <Ionicons color={accent} name="barbell-outline" size={18} />
+            </View>
+            <View style={styles.lastWorkoutInfo}>
+              <Text numberOfLines={2} style={styles.lastWorkoutTitle} translate={false}>
+                {entry.workout_title}
+              </Text>
+              <Text style={styles.lastWorkoutMeta} translate={false}>
+                Started {formatCompletedAt(entry.started_at)}
+              </Text>
+              {(entry.total_set_count ?? 0) > 0 ? (
+                <Text style={styles.lastWorkoutMeta} translate={false}>
+                  {entry.completed_set_count ?? 0}/{entry.total_set_count} sets
+                  complete
+                </Text>
+              ) : null}
+              {(entry.exercise_count ?? 0) > 0 ? (
+                <Text style={styles.lastWorkoutMeta} translate={false}>
+                  {entry.exercise_count} exercise
+                  {entry.exercise_count === 1 ? "" : "s"}
+                </Text>
+              ) : null}
+              {exerciseDetail ? (
+                <Text style={styles.lastWorkoutMeta} translate={false}>
+                  Now: {exerciseDetail}
+                </Text>
               ) : null}
             </View>
           </View>
-        ) : null}
+          {!entry.is_current_user && accessToken && onHopInWorkout ? (
+            <>
+              <Pressable
+                accessibilityRole="button"
+                disabled={hopInBusy}
+                onPress={() => void handleHopIn()}
+                style={({ pressed }) => [
+                  styles.hopInButton,
+                  pressed ? styles.pressed : null,
+                  hopInBusy ? styles.pressed : null,
+                ]}
+              >
+                <Ionicons color="#FFFFFF" name="flash-outline" size={16} />
+                <Text style={styles.hopInButtonText}>
+                  {hopInBusy ? "Loading workout..." : "Hop in"}
+                </Text>
+              </Pressable>
+              {hopInError ? (
+                <Text style={styles.hopInMeta}>{hopInError}</Text>
+              ) : (
+                <Text style={styles.hopInMeta}>
+                  Start the same workout they're doing right now.
+                </Text>
+              )}
+            </>
+          ) : null}
+        </View>
       </View>
-    </FitFoModal>
+    </View>
   );
 }
 

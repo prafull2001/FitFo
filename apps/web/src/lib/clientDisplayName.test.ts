@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   formatPhoneLabel,
+  isGenericClientName,
   isPhoneLikeLabel,
   normalizeClientDisplayName,
 } from "./clientDisplayName";
@@ -17,6 +18,19 @@ describe("isPhoneLikeLabel", () => {
     expect(isPhoneLikeLabel("Kevin Rivas")).toBe(false);
     expect(isPhoneLikeLabel("Fitfo User")).toBe(false);
     expect(isPhoneLikeLabel("do")).toBe(false);
+  });
+});
+
+describe("isGenericClientName", () => {
+  it("flags oauth placeholders", () => {
+    expect(isGenericClientName("Fitfo User")).toBe(true);
+    expect(isGenericClientName("Apple User")).toBe(true);
+    expect(isGenericClientName("FitFo client")).toBe(true);
+  });
+
+  it("allows real names", () => {
+    expect(isGenericClientName("Kevin Rivas")).toBe(false);
+    expect(isGenericClientName("huddie")).toBe(false);
   });
 });
 
@@ -37,6 +51,23 @@ describe("normalizeClientDisplayName", () => {
         name: "9568737064",
       }),
     ).toBe("Kev");
+  });
+
+  it("never surfaces Fitfo User — uses username then email", () => {
+    expect(
+      normalizeClientDisplayName({
+        name: "Fitfo User",
+        username: "arjun",
+      }),
+    ).toBe("arjun");
+    expect(
+      normalizeClientDisplayName({
+        preferred_name: "Fitfo User",
+        name: "Fitfo User",
+        email: "alex@gmail.com",
+      }),
+    ).toBe("alex");
+    expect(normalizeClientDisplayName({ name: "Fitfo User" })).toBe("Client");
   });
 
   it("falls back to Client when only a phone name exists", () => {

@@ -4960,6 +4960,9 @@ export async function completeCommunityWorkout(
     {
       method: "POST",
       accessToken,
+      // One retry covers flaky mobile networks without double-applying when the
+      // first attempt already succeeded (server returns sequence mismatch).
+      retries: 1,
       body: JSON.stringify({
         program_id: input.programId,
         day_index: input.dayIndex,

@@ -82,6 +82,8 @@ type LowTierCoachingScreenProps = Omit<
   onStartCommunityWorkout: (
     workout: CommunityNextWorkoutResponse,
   ) => void;
+  pendingOpenProgramming?: boolean;
+  onPendingOpenProgrammingHandled?: () => void;
 };
 
 export function LowTierCoachingScreen({
@@ -117,6 +119,8 @@ export function LowTierCoachingScreen({
   onBackToWorkouts,
   onCommunityProgramReady,
   onStartCommunityWorkout,
+  pendingOpenProgramming = false,
+  onPendingOpenProgrammingHandled,
 }: LowTierCoachingScreenProps) {
   const theme = getTheme(themeMode);
   const styles = useMemo(() => createStyles(theme), [theme]);
@@ -232,6 +236,12 @@ export function LowTierCoachingScreen({
     setCommunityProgramReady(true);
     onCommunityProgramReady?.();
   }, [onCommunityProgramReady]);
+
+  useEffect(() => {
+    if (!pendingOpenProgramming) return;
+    setSection("programming");
+    onPendingOpenProgrammingHandled?.();
+  }, [onPendingOpenProgrammingHandled, pendingOpenProgramming]);
 
   const handleQuizSubmit = useCallback(
     async (answers: QuizAnswers) => {
