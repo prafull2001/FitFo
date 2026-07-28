@@ -5063,6 +5063,53 @@ export interface ClientAccessCodeResult {
 /** Which product a client is on — drives the roster's 1:1 / community filters. */
 export type CoachingClientType = "one_on_one" | "community";
 
+/** Download the coach's full roster contacts (name, phone, email) as .xlsx. */
+export async function downloadClientsExport(): Promise<void> {
+  const headers: Record<string, string> = {};
+  const token = getCoachToken();
+  if (token) {
+    headers["X-Coach-Token"] = token;
+  } else {
+    const passcode = getCoachPasscode();
+    if (passcode) headers["X-Coach-Passcode"] = passcode;
+  }
+
+  const res = await fetchWithTimeout(
+    coachingRequestUrl("/clients/export"),
+    { method: "GET", credentials: "include", headers },
+    60_000,
+  );
+
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    let message = `HTTP ${res.status}`;
+    try {
+      const parsed = JSON.parse(text) as unknown;
+      const detail = extractApiErrorDetail(parsed);
+      if (detail) message = detail;
+    } catch {
+      if (text) message = text;
+    }
+    throw new CoachingApiError(res.status, message);
+  }
+
+  const blob = await res.blob();
+  const disposition = res.headers.get("Content-Disposition") || "";
+  const match = /filename="?([^";]+)"?/i.exec(disposition);
+  const filename =
+    match?.[1]?.trim() ||
+    `fitfo-clients-${new Date().toISOString().slice(0, 10)}.xlsx`;
+
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}
+
 /** One-shot: create a roster slot (optional name/email) + mint a shareable access code. */
 export function createClientAccessCode(input?: {
   name?: string;

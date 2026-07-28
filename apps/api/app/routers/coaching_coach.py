@@ -22,6 +22,7 @@ from fastapi import (
     UploadFile,
     status,
 )
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from app.services import (
@@ -3463,6 +3464,29 @@ def create_access_code(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except SupabaseNotConfiguredError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.get("/clients/export")
+def export_clients(
+    coach: Dict[str, Any] = Depends(require_coach),
+) -> Response:
+    """Download the coach's roster contacts as Excel (name, phone, email)."""
+    try:
+        payload, filename = coaching_cohort.export_roster_contacts_xlsx(coach)
+    except SupabaseNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        _LOG.exception("clients export failed coach_id=%s", coach.get("id"))
+        raise HTTPException(status_code=400, detail=f"Could not export clients: {exc}") from exc
+
+    return Response(
+        content=payload,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 @router.post("/clients/{client_id}/access-code")

@@ -2595,3 +2595,72 @@ def _linked_mobile_profile(profile_id: Optional[str]) -> Optional[Dict[str, Any]
             lambda: supabase_db.fetch_lift_set_logs_latest_snapshot(profile_id), []
         ),
     }
+
+
+_RELEASED_EMAIL_SUFFIX = "@released.fitfo.local"
+
+
+def export_roster_contacts_xlsx(coach: Dict[str, Any]) -> tuple[bytes, str]:
+    """Build an .xlsx of the coach's visible roster: Name, Phone, Email.
+
+    Uses the same roster rules as the Clients dashboard (active/waitlist/paused,
+    Jacob & Nuno shared + deduped). Phone/email coalesce from the roster row and
+    the linked FitFo profile.
+    """
+    import io
+
+    from openpyxl import Workbook
+
+    supa = get_coaching_supabase()
+    coach_full = _full_coach(coach["id"], coach)
+    jn_coach = _is_jacob_nuno_coach(coach_full)
+    jn_coach_ids = _jacob_nuno_coach_ids() if jn_coach else frozenset()
+
+    clients = _fetch_roster_clients(
+        supa,
+        coach_id=str(coach["id"]),
+        jn_coach_ids=jn_coach_ids if jn_coach else frozenset(),
+        q=None,
+    )
+    clients = [c for c in clients if c.get("status") in ("waitlist", "active", "paused")]
+    if jn_coach:
+        clients = _dedupe_jacob_nuno_clients(clients, prefer_coach_id=str(coach["id"]))
+
+    profile_ids = [str(c["profile_id"]) for c in clients if c.get("profile_id")]
+    profiles: Dict[str, Dict[str, Any]] = {}
+    for i in range(0, len(profile_ids), 200):
+        batch = profile_ids[i : i + 200]
+        prows = _safe_rows(
+            lambda b=batch: (
+                supa.table("profiles")
+                .select("id, full_name, phone, email")
+                .in_("id", b)
+                .execute()
+            )
+        )
+        for p in prows:
+            pid = str(p.get("id") or "")
+            if pid:
+                profiles[pid] = p
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Clients"
+    ws.append(["Name", "Phone", "Email"])
+
+    for c in clients:
+        prof = profiles.get(str(c.get("profile_id") or "")) or {}
+        name = _client_display_name(c, prof)
+        phone = str(c.get("phone") or "").strip() or str(prof.get("phone") or "").strip()
+        email = str(c.get("email") or "").strip() or str(prof.get("email") or "").strip()
+        if email.lower().endswith(_RELEASED_EMAIL_SUFFIX):
+            email = str(prof.get("email") or "").strip()
+        ws.append([name, phone, email])
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    handle = str(coach_full.get("handle") or "coach").strip().lower() or "coach"
+    safe_handle = "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in handle)
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    filename = f"fitfo-clients-{safe_handle}-{stamp}.xlsx"
+    return buf.getvalue(), filename

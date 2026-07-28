@@ -1619,7 +1619,71 @@ export function ProgramsPanel({
             onNutritionPlanCreated={onNutritionPlanCreated}
           />
         ) : (
-        <div className="space-y-8">
+        <div className="space-y-6">
+          <div className="flex flex-wrap items-start justify-between gap-3 px-0.5">
+            <div className="min-w-0">
+              <h2 className="text-[17px] font-semibold tracking-[-0.2px] text-text-primary">
+                Coaching plans
+              </h2>
+              <p className="mt-1 max-w-xl text-[13px] leading-relaxed text-text-muted">
+                Workout + nutrition for each client. Templates live under
+                Community.
+              </p>
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+              <input
+                ref={importInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/heic,application/pdf"
+                multiple
+                className="hidden"
+                onChange={(e) => {
+                  const files = e.target.files ? Array.from(e.target.files) : [];
+                  e.target.value = "";
+                  if (files.length) void importFromPhotos(files);
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => importInputRef.current?.click()}
+                disabled={importing}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border-soft bg-surface px-3 py-2 text-[12.5px] font-semibold text-text-primary transition hover:border-primary/40 disabled:opacity-50"
+              >
+                {importing ? (
+                  <Loader2 size={14} className="animate-spin" />
+                ) : (
+                  <ImagePlus size={14} />
+                )}
+                {importing ? "Importing…" : "Import"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  resetFlow();
+                  setShowScratch(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border-soft bg-surface px-3 py-2 text-[12.5px] font-semibold text-text-primary transition hover:border-primary/40"
+              >
+                Draft with FitFo
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  resetFlow();
+                  setDraft(blankManualDraft());
+                  setActiveWeek(0);
+                  setEditorTab("workout");
+                  setShowScratch(true);
+                  setStep("build");
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-[12.5px] font-bold text-black transition hover:bg-primary-bright"
+              >
+                <Plus size={14} strokeWidth={2.5} />
+                Build
+              </button>
+            </div>
+          </div>
+
           <PlanReviewQueue
             reviews={reviews}
             loading={reviewsLoading}
@@ -1628,15 +1692,7 @@ export function ProgramsPanel({
             onRegenerate={(jobId) => void regenerateReview(jobId)}
             onDismiss={(jobId) => void dismissReview(jobId)}
           />
-          {(reviewsLoading || reviews.length > 0) ? (
-            <div className="flex items-center gap-3 px-1" aria-hidden>
-              <div className="h-px flex-1 bg-border-soft" />
-              <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-text-muted">
-                Then manage plans
-              </span>
-              <div className="h-px flex-1 bg-border-soft" />
-            </div>
-          ) : null}
+
           <CoachingPlansLibrary
             error={libraryError}
             library={library}
@@ -1648,60 +1704,6 @@ export function ProgramsPanel({
             }
             onDeleteProgram={(programId, programName) => void deleteProgram(programId, programName)}
             onRemoveClient={(clientId, clientName) => void removeClient(clientId, clientName)}
-            headerActions={
-              <>
-                <input
-                  ref={importInputRef}
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp,image/heic,application/pdf"
-                  multiple
-                  className="hidden"
-                  onChange={(e) => {
-                    const files = e.target.files ? Array.from(e.target.files) : [];
-                    e.target.value = "";
-                    if (files.length) void importFromPhotos(files);
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={() => importInputRef.current?.click()}
-                  disabled={importing}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-border-soft bg-surface px-3 py-2 text-[12.5px] font-semibold text-text-primary transition hover:border-primary/40 disabled:opacity-50"
-                >
-                  {importing ? (
-                    <Loader2 size={14} className="animate-spin" />
-                  ) : (
-                    <ImagePlus size={14} />
-                  )}
-                  {importing ? "Importing…" : "Import"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    resetFlow();
-                    setShowScratch(true);
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-border-soft bg-surface px-3 py-2 text-[12.5px] font-semibold text-text-primary transition hover:border-primary/40"
-                >
-                  Draft with FitFo
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    resetFlow();
-                    setDraft(blankManualDraft());
-                    setActiveWeek(0);
-                    setEditorTab("workout");
-                    setShowScratch(true);
-                    setStep("build");
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-[12.5px] font-bold text-black transition hover:bg-primary-bright"
-                >
-                  <Plus size={14} strokeWidth={2.5} />
-                  Build
-                </button>
-              </>
-            }
           />
         </div>
         )
@@ -2117,7 +2119,6 @@ function CoachingPlansLibrary({
   onOpenNutrition,
   onDeleteProgram,
   onRemoveClient,
-  headerActions,
 }: {
   library: CoachProgramLibrary | null;
   loading: boolean;
@@ -2127,7 +2128,6 @@ function CoachingPlansLibrary({
   onOpenNutrition: (clientId: string, clientName: string) => void;
   onDeleteProgram: (programId: string, programName: string) => void;
   onRemoveClient: (clientId: string, clientName: string) => void;
-  headerActions?: ReactNode;
 }) {
   const [scope, setScope] = useState<"all" | "community" | "client">("all");
   const [query, setQuery] = useState("");
@@ -2152,28 +2152,14 @@ function CoachingPlansLibrary({
 
   return (
     <section className="overflow-hidden rounded-2xl border border-border-soft bg-surface">
-      <div className="border-b border-border-soft px-4 py-4 sm:px-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full border border-border-soft bg-surface-muted px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.12em] text-text-muted">
-                Library
-              </span>
-              <h2 className="text-[15px] font-semibold text-text-primary">
-                Coaching plans
-              </h2>
-            </div>
-            <p className="mt-1.5 max-w-xl text-[13px] leading-relaxed text-text-muted">
-              Saved programs for your clients. Open one to edit, or use{" "}
-              <span className="font-semibold text-text-secondary">Build</span> to
-              create a new plan. Templates live under Community.
-            </p>
-          </div>
-          {headerActions ? (
-            <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-              {headerActions}
-            </div>
-          ) : null}
+      <div className="border-b border-border-soft px-4 py-3 sm:px-5">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-full border border-border-soft bg-surface-muted px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.12em] text-text-muted">
+            Library
+          </span>
+          <h3 className="text-[13px] font-semibold text-text-primary">
+            Saved programs
+          </h3>
         </div>
       </div>
 

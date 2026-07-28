@@ -49,7 +49,8 @@ function gatewayTimeoutMs(pathname: string): number {
     path === "me-cohort" ||
     path.startsWith("me-cohort?") ||
     path === "me/2on1-launch" ||
-    path.startsWith("me/2on1-launch")
+    path.startsWith("me/2on1-launch") ||
+    path === "clients/export"
   ) {
     return COHORT_GATEWAY_TIMEOUT_MS;
   }
@@ -100,16 +101,21 @@ async function proxy(request: NextRequest, path: string[]): Promise<NextResponse
   } finally {
     clearTimeout(timer);
   }
-  const text = await upstream.text();
+  // arrayBuffer preserves binary downloads (xlsx) and still works for JSON.
+  const buf = await upstream.arrayBuffer();
   const hasBody =
-    text.length > 0 && upstream.status !== 204 && upstream.status !== 304;
+    buf.byteLength > 0 && upstream.status !== 204 && upstream.status !== 304;
 
-  return new NextResponse(hasBody ? text : null, {
+  const headers: Record<string, string> = {
+    "Cache-Control": "no-store",
+    "Content-Type": upstream.headers.get("content-type") || "application/json",
+  };
+  const disposition = upstream.headers.get("content-disposition");
+  if (disposition) headers["Content-Disposition"] = disposition;
+
+  return new NextResponse(hasBody ? buf : null, {
     status: upstream.status,
-    headers: {
-      "Cache-Control": "no-store",
-      "Content-Type": upstream.headers.get("content-type") || "application/json",
-    },
+    headers,
   });
 }
 

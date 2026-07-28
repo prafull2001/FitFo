@@ -49,6 +49,7 @@ import {
   getCoachToken,
   syncCoachSessionCookie,
   deletePresaleLead,
+  downloadClientsExport,
   markCoachNotificationsRead,
   type CoachNotification,
   type CohortClient,
@@ -245,6 +246,25 @@ export function CoachDashboard() {
     setAddClientMethod(method);
     setShowAddClient(true);
   }, []);
+  const [exportingClients, setExportingClients] = useState(false);
+  const handleExportClients = useCallback(async () => {
+    if (exportingClients) return;
+    setExportingClients(true);
+    setError(null);
+    try {
+      await downloadClientsExport();
+    } catch (err) {
+      setError(
+        err instanceof CoachingApiError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : "Could not export clients",
+      );
+    } finally {
+      setExportingClients(false);
+    }
+  }, [exportingClients]);
   const [showImportClients, setShowImportClients] = useState(false);
   const [programClientId, setProgramClientId] = useState<string | null>(null);
   const [programReviewClientId, setProgramReviewClientId] = useState<string | null>(null);
@@ -1283,6 +1303,8 @@ export function CoachDashboard() {
               onSearchChange={setSearch}
               onAddClient={() => openAddClient("hub")}
               onGenerateAccessCode={() => openAddClient("code")}
+              onExportClients={() => void handleExportClients()}
+              exportingClients={exportingClients}
             />
           </div>
         ) : view === "checkins" ? (

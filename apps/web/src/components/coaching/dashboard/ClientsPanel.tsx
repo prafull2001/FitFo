@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { KeyRound, Search } from "lucide-react";
+import { Download, KeyRound, Search } from "lucide-react";
 
 import type { CohortClient } from "@/lib/coachingApi";
 
@@ -89,6 +89,8 @@ export interface ClientsPanelProps {
   onSearchChange?: (value: string) => void;
   onAddClient?: () => void;
   onGenerateAccessCode?: () => void;
+  onExportClients?: () => void;
+  exportingClients?: boolean;
 }
 
 export function ClientsPanel({
@@ -103,6 +105,8 @@ export function ClientsPanel({
   onSearchChange,
   onAddClient,
   onGenerateAccessCode,
+  onExportClients,
+  exportingClients = false,
 }: ClientsPanelProps) {
   const [tab, setTab] = useState<TabKey>("all");
   const [typeFilter, setTypeFilter] = useState<TypeKey>("all");
@@ -170,6 +174,17 @@ export function ClientsPanel({
           />
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          {onExportClients ? (
+            <button
+              type="button"
+              onClick={onExportClients}
+              disabled={exportingClients}
+              className={`${dash.btnGhost} gap-1.5 disabled:opacity-50`}
+            >
+              <Download size={14} />
+              {exportingClients ? "Exporting…" : "Export Excel"}
+            </button>
+          ) : null}
           {onGenerateAccessCode ? (
             <button
               type="button"
