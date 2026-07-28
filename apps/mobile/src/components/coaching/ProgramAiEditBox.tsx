@@ -143,6 +143,7 @@ export function ProgramLogicPanel({
 }) {
   const theme = getTheme(themeMode);
   const styles = makeStyles(theme);
+  const [open, setOpen] = useState(false);
   const summary = (key: string) => {
     const v = logic[key];
     return Array.isArray(v) ? v.map(String) : [];
@@ -166,51 +167,87 @@ export function ProgramLogicPanel({
   const push = (label: string, value: string | null) => {
     if (value) rows.push({ label, value });
   };
-  push("Base template", str("base_template_name"));
-  push("Selected split", str("selected_split_label") || pretty(str("selected_split")));
-  push("Goal overlay", str("goal_overlay_label") || str("goal_overlay"));
-  push("Why this split", str("why_this_split") || str("match_reason"));
+  push("Split", str("selected_split_label") || pretty(str("selected_split")));
+  push("Goal", str("goal_overlay_label") || str("goal_overlay"));
+  push("Why", str("why_this_split") || str("match_reason"));
   push("Progression", pretty(str("progression_model")));
-  push("Cardio plan", str("cardio_guidance_summary"));
-  push("Nutrition pairing", str("nutrition_pairing_summary"));
+  push("Cardio", str("cardio_guidance_summary"));
+  push("Nutrition", str("nutrition_pairing_summary"));
   push("Deload", pretty(str("deload_strategy")));
+  push("Template", str("base_template_name"));
 
   const bullets = [
     ...summary("injury_modifications"),
     ...substitutions,
     ...summary("adaptation_summary"),
     ...summary("personalization_summary"),
-  ].slice(0, 8);
+  ].slice(0, 6);
   const warnings = summary("warnings");
+  const headline =
+    rows.find((r) => r.label === "Split")?.value ||
+    rows.find((r) => r.label === "Goal")?.value ||
+    "How this plan was built";
 
   return (
-    <View style={[styles.card, { marginBottom: 12 }]}>
-      <Text style={styles.headerTitle} translate={false}>
-        Program logic
-      </Text>
-      {rows.map((r) => (
-        <View key={r.label} style={styles.ctxRow}>
-          <Text style={styles.ctxLabel} translate={false}>
-            {r.label.toUpperCase()}
-          </Text>
-          <Text style={styles.ctxValue}>{r.value}</Text>
+    <View style={styles.card}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        onPress={() => setOpen((v) => !v)}
+        style={styles.logicHeader}
+      >
+        <View style={styles.headerIcon}>
+          <Ionicons color={theme.colors.primary} name="git-branch-outline" size={15} />
         </View>
-      ))}
-      {bullets.map((line, i) => (
-        <Text key={`a-${i}`} style={styles.noteText}>
-          • {line}
-        </Text>
-      ))}
-      {warnings.length ? (
-        <View style={styles.warnBox}>
-          <Text style={styles.warnLabel} translate={false}>
-            WARNINGS
+        <View style={styles.headerTextWrap}>
+          <Text style={styles.headerTitle} translate={false}>
+            Program logic
           </Text>
-          {warnings.slice(0, 5).map((w, i) => (
-            <Text key={`w-${i}`} style={styles.warnBody}>
-              {w}
+          <Text numberOfLines={1} style={styles.headerSub}>
+            {headline}
+          </Text>
+        </View>
+        {warnings.length ? (
+          <View style={styles.warnPill}>
+            <Text translate={false} style={styles.warnPillText}>
+              {warnings.length}
+            </Text>
+          </View>
+        ) : null}
+        <Ionicons
+          color={theme.colors.textMuted}
+          name={open ? "chevron-up" : "chevron-down"}
+          size={16}
+        />
+      </Pressable>
+
+      {open ? (
+        <View style={styles.logicBody}>
+          {rows.map((r) => (
+            <View key={r.label} style={styles.ctxRow}>
+              <Text style={styles.ctxLabel} translate={false}>
+                {r.label}
+              </Text>
+              <Text style={styles.ctxValue}>{r.value}</Text>
+            </View>
+          ))}
+          {bullets.map((line, i) => (
+            <Text key={`a-${i}`} style={styles.noteText}>
+              {line}
             </Text>
           ))}
+          {warnings.length ? (
+            <View style={styles.warnBox}>
+              <Text style={styles.warnLabel} translate={false}>
+                Needs a look
+              </Text>
+              {warnings.slice(0, 5).map((w, i) => (
+                <Text key={`w-${i}`} style={styles.warnBody}>
+                  {w}
+                </Text>
+              ))}
+            </View>
+          ) : null}
         </View>
       ) : null}
     </View>
@@ -257,7 +294,7 @@ export function ClientContextPanel({
       {ctx.rows.map((r) => (
         <View key={r.label} style={styles.ctxRow}>
           <Text style={styles.ctxLabel} translate={false}>
-            {r.label.toUpperCase()}
+            {r.label}
           </Text>
           <Text style={styles.ctxValue}>{r.value}</Text>
         </View>
@@ -266,7 +303,7 @@ export function ClientContextPanel({
       {ctx.injuries ? (
         <View style={styles.warnBox}>
           <Text style={styles.warnLabel} translate={false}>
-            INJURIES / LIMITS
+            Injuries / limits
           </Text>
           <Text style={styles.warnBody}>{ctx.injuries}</Text>
         </View>
@@ -447,13 +484,11 @@ export function ProgramAiEditBox({
     <View style={styles.card}>
       <View style={styles.header}>
         <View style={styles.headerIcon}>
-          <Ionicons color={theme.colors.primary} name="sparkles-outline" size={16} />
+          <Ionicons color={theme.colors.primary} name="sparkles" size={15} />
         </View>
         <View style={styles.headerTextWrap}>
           <Text style={styles.headerTitle}>Edit with FitFo</Text>
-          <Text style={styles.headerSub}>
-            Describe the change in plain English, or upload photos of a plan to import it.
-          </Text>
+          <Text style={styles.headerSub}>Plain English or photo import</Text>
         </View>
       </View>
 
@@ -461,7 +496,7 @@ export function ProgramAiEditBox({
         <View style={styles.previewWrap}>
           <View style={styles.summaryBox}>
             <Text style={styles.summaryEyebrow} translate={false}>
-              PROPOSED CHANGES
+              Proposed changes
             </Text>
             <Text style={styles.summaryText}>{preview.summary}</Text>
           </View>
@@ -483,11 +518,11 @@ export function ProgramAiEditBox({
           {preview.warnings.length ? (
             <View style={styles.warnBox}>
               <Text style={styles.warnLabel} translate={false}>
-                COACHING CAUTIONS
+                Coaching notes
               </Text>
               {preview.warnings.map((w, i) => (
                 <Text key={i} style={styles.warnBody}>
-                  • {w}
+                  {w}
                 </Text>
               ))}
             </View>
@@ -528,8 +563,8 @@ export function ProgramAiEditBox({
               onChangeText={setInstruction}
               placeholder={
                 photos.length > 0
-                  ? "Optional: how should FitFo apply these photos? Leave blank to import the whole plan."
-                  : "Ask FitFo to change this program… e.g. squat twice a week, one heavy day 3-5 reps and one light recovery day 12-15, and add hip hinges 3x a week."
+                  ? "Optional note for how to apply these photos…"
+                  : "e.g. squat twice a week — one heavy, one light"
               }
               placeholderTextColor={theme.colors.textMuted}
               style={styles.input}
@@ -619,140 +654,198 @@ export function ProgramAiEditBox({
 
 function makeStyles(theme: ReturnType<typeof getTheme>) {
   const { colors } = theme;
+  const GAP = 16;
   return StyleSheet.create({
     card: {
-      borderRadius: 20,
-      borderWidth: 1,
-      borderColor: colors.borderSoft,
       backgroundColor: colors.surface,
-      padding: 16,
-      gap: 12,
-      marginBottom: 12,
-    },
-    rowCenter: { flexDirection: "row", alignItems: "center", gap: 10 },
-    mutedText: { color: colors.textMuted, fontFamily: F.medium, fontSize: 14 },
-    header: { flexDirection: "row", alignItems: "center", gap: 10 },
-    headerTextWrap: { flex: 1 },
-    headerIcon: {
-      width: 32,
-      height: 32,
-      borderRadius: 16,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: "rgba(255,111,34,0.15)",
-    },
-    headerTitle: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 15 },
-    headerSub: { color: colors.textMuted, fontFamily: F.medium, fontSize: 12, marginTop: 1 },
-    ctxRow: { gap: 2 },
-    ctxLabel: { color: colors.textMuted, fontFamily: F.bold, fontSize: 10.5, letterSpacing: 0.6 },
-    ctxValue: { color: colors.textSecondary, fontFamily: F.medium, fontSize: 13.5, lineHeight: 18 },
-    noteText: { color: colors.textSecondary, fontFamily: F.medium, fontSize: 13, lineHeight: 18 },
-    warnBox: {
-      borderRadius: 12,
-      borderWidth: 1,
-      borderColor: "rgba(239,68,68,0.35)",
-      backgroundColor: "rgba(239,68,68,0.1)",
-      padding: 10,
-      gap: 3,
-    },
-    warnLabel: { color: "#FCA5A5", fontFamily: F.bold, fontSize: 10.5, letterSpacing: 0.6 },
-    warnBody: { color: "#FECACA", fontFamily: F.medium, fontSize: 13, lineHeight: 18 },
-    inputWrap: { position: "relative" },
-    input: {
-      minHeight: 96,
-      borderRadius: 12,
-      borderWidth: 1,
       borderColor: colors.borderSoft,
-      backgroundColor: colors.background,
+      borderRadius: 22,
+      borderWidth: StyleSheet.hairlineWidth,
+      gap: GAP,
+      marginBottom: 0,
+      padding: GAP,
+    },
+    rowCenter: { alignItems: "center", flexDirection: "row", gap: 10 },
+    mutedText: { color: colors.textMuted, fontFamily: F.medium, fontSize: 14 },
+    header: { alignItems: "center", flexDirection: "row", gap: 10 },
+    logicHeader: { alignItems: "center", flexDirection: "row", gap: 10 },
+    logicBody: { gap: 12 },
+    headerTextWrap: { flex: 1, gap: 2, minWidth: 0 },
+    headerIcon: {
+      alignItems: "center",
+      backgroundColor: "rgba(255,111,34,0.14)",
+      borderRadius: 9,
+      height: 26,
+      justifyContent: "center",
+      width: 26,
+    },
+    headerTitle: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 16 },
+    headerSub: { color: colors.textMuted, fontFamily: F.medium, fontSize: 13 },
+    ctxRow: { gap: 3 },
+    ctxLabel: { color: colors.textMuted, fontFamily: F.medium, fontSize: 12 },
+    ctxValue: {
       color: colors.textPrimary,
       fontFamily: F.medium,
       fontSize: 14,
       lineHeight: 20,
-      paddingTop: 12,
+    },
+    noteText: {
+      color: colors.textSecondary,
+      fontFamily: F.medium,
+      fontSize: 13,
+      lineHeight: 18,
+    },
+    warnPill: {
+      alignItems: "center",
+      backgroundColor: "rgba(245,158,11,0.2)",
+      borderRadius: 10,
+      height: 20,
+      justifyContent: "center",
+      minWidth: 20,
+      paddingHorizontal: 6,
+    },
+    warnPillText: {
+      color: "#FBBF24",
+      fontFamily: F.bold,
+      fontSize: 11,
+    },
+    warnBox: {
+      backgroundColor: "rgba(245,158,11,0.1)",
+      borderColor: "rgba(245,158,11,0.28)",
+      borderRadius: 14,
+      borderWidth: StyleSheet.hairlineWidth,
+      gap: 4,
+      padding: 12,
+    },
+    warnLabel: {
+      color: "#FBBF24",
+      fontFamily: F.bold,
+      fontSize: 12,
+    },
+    warnBody: {
+      color: colors.textSecondary,
+      fontFamily: F.medium,
+      fontSize: 13,
+      lineHeight: 18,
+    },
+    inputWrap: { position: "relative" },
+    input: {
+      backgroundColor: colors.background,
+      borderColor: colors.borderSoft,
+      borderRadius: 16,
+      borderWidth: StyleSheet.hairlineWidth,
+      color: colors.textPrimary,
+      fontFamily: F.medium,
+      fontSize: 15,
+      lineHeight: 21,
+      minHeight: 88,
       paddingBottom: 12,
-      paddingLeft: 12,
+      paddingLeft: 14,
       paddingRight: 48,
+      paddingTop: 12,
       textAlignVertical: "top",
     },
     micBtn: {
-      position: "absolute",
-      right: 8,
-      top: 8,
-      width: 36,
-      height: 36,
-      borderRadius: 18,
       alignItems: "center",
-      justifyContent: "center",
-      borderWidth: 1,
-      borderColor: colors.borderSoft,
       backgroundColor: colors.surfaceMuted,
+      borderRadius: 16,
+      height: 32,
+      justifyContent: "center",
+      position: "absolute",
+      right: 10,
+      top: 10,
+      width: 32,
     },
     micBtnActive: {
-      borderColor: "rgba(239,68,68,0.4)",
       backgroundColor: "rgba(239,68,68,0.15)",
     },
     errorText: { color: colors.error, fontFamily: F.medium, fontSize: 13 },
     photoChips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
     photoChip: {
-      flexDirection: "row",
       alignItems: "center",
-      gap: 6,
-      borderRadius: 999,
-      borderWidth: 1,
-      borderColor: colors.borderSoft,
       backgroundColor: colors.surfaceMuted,
+      borderRadius: 999,
+      flexDirection: "row",
+      gap: 6,
+      maxWidth: "100%",
       paddingHorizontal: 10,
       paddingVertical: 6,
-      maxWidth: "100%",
     },
-    photoChipText: { color: colors.textSecondary, fontFamily: F.medium, fontSize: 12, maxWidth: 120 },
-    attachBtn: { flexDirection: "row", gap: 6 },
-    footerRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
-    footerHint: { color: colors.textMuted, fontFamily: F.medium, fontSize: 12, flex: 1 },
-    primaryBtn: {
-      flexDirection: "row",
+    photoChipText: {
+      color: colors.textSecondary,
+      fontFamily: F.medium,
+      fontSize: 12,
+      maxWidth: 120,
+    },
+    attachBtn: { flex: 1, flexDirection: "row", gap: 6 },
+    footerRow: {
       alignItems: "center",
-      justifyContent: "center",
-      gap: 6,
-      backgroundColor: colors.primary,
-      paddingHorizontal: 16,
-      paddingVertical: 11,
-      borderRadius: 13,
+      flexDirection: "row",
+      gap: 10,
     },
-    primaryBtnText: { color: "#000", fontFamily: F.bold, fontSize: 14 },
+    footerHint: { color: colors.textMuted, flex: 1, fontFamily: F.medium, fontSize: 12 },
+    primaryBtn: {
+      alignItems: "center",
+      backgroundColor: colors.primary,
+      borderRadius: 14,
+      flex: 1.2,
+      flexDirection: "row",
+      gap: 6,
+      justifyContent: "center",
+      minHeight: 46,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+    },
+    primaryBtnText: { color: colors.background, fontFamily: F.bold, fontSize: 14 },
     btnDisabled: { opacity: 0.5 },
     flex1: { flex: 1 },
     ghostBtn: {
-      paddingHorizontal: 14,
-      paddingVertical: 11,
-      borderRadius: 13,
-      borderWidth: 1,
-      borderColor: colors.borderSoft,
       alignItems: "center",
+      borderColor: colors.borderSoft,
+      borderRadius: 14,
+      borderWidth: StyleSheet.hairlineWidth,
+      flex: 1,
       justifyContent: "center",
+      minHeight: 46,
+      paddingHorizontal: 12,
+      paddingVertical: 12,
     },
     ghostBtnText: { color: colors.textSecondary, fontFamily: F.medium, fontSize: 13 },
     previewWrap: { gap: 10 },
     summaryBox: {
-      borderRadius: 12,
-      borderWidth: 1,
-      borderColor: "rgba(255,111,34,0.25)",
       backgroundColor: "rgba(255,111,34,0.1)",
-      padding: 12,
+      borderColor: "rgba(255,111,34,0.25)",
+      borderRadius: 14,
+      borderWidth: StyleSheet.hairlineWidth,
       gap: 4,
-    },
-    summaryEyebrow: { color: colors.primary, fontFamily: F.bold, fontSize: 10.5, letterSpacing: 1 },
-    summaryText: { color: colors.textPrimary, fontFamily: F.medium, fontSize: 14, lineHeight: 20 },
-    diffBox: {
-      borderRadius: 12,
-      borderWidth: 1,
-      borderColor: colors.borderSoft,
-      backgroundColor: colors.background,
       padding: 12,
-      gap: 3,
     },
-    diffHead: { color: colors.textSecondary, fontFamily: F.bold, fontSize: 12.5 },
-    diffLine: { color: colors.textPrimary, fontFamily: F.medium, fontSize: 13.5, lineHeight: 19 },
-    actionRow: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 2 },
+    summaryEyebrow: {
+      color: colors.primary,
+      fontFamily: F.bold,
+      fontSize: 12,
+    },
+    summaryText: {
+      color: colors.textPrimary,
+      fontFamily: F.medium,
+      fontSize: 14,
+      lineHeight: 20,
+    },
+    diffBox: {
+      backgroundColor: colors.background,
+      borderColor: colors.borderSoft,
+      borderRadius: 14,
+      borderWidth: StyleSheet.hairlineWidth,
+      gap: 3,
+      padding: 12,
+    },
+    diffHead: { color: colors.textSecondary, fontFamily: F.bold, fontSize: 12 },
+    diffLine: {
+      color: colors.textPrimary,
+      fontFamily: F.medium,
+      fontSize: 13,
+      lineHeight: 19,
+    },
+    actionRow: { alignItems: "center", flexDirection: "row", gap: 8, marginTop: 2 },
   });
 }

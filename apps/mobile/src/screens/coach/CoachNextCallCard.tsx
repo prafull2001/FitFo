@@ -61,9 +61,11 @@ function defaultStart(): Date {
 export function CoachNextCallCard({
   token,
   themeMode = "dark",
+  hideHeader = false,
 }: {
   token: string;
   themeMode?: ThemeMode;
+  hideHeader?: boolean;
 }) {
   const theme = getTheme(themeMode);
   const s = createStyles(themeMode);
@@ -194,12 +196,14 @@ export function CoachNextCallCard({
   if (loading) {
     return (
       <View style={s.section}>
-        <View style={s.sectionTitleRow}>
-          <View style={s.sectionIcon}>
-            <Ionicons color={theme.colors.primary} name="calendar" size={14} />
+        {!hideHeader ? (
+          <View style={s.sectionTitleRow}>
+            <View style={s.sectionIcon}>
+              <Ionicons color={theme.colors.primary} name="calendar" size={14} />
+            </View>
+            <Text style={s.sectionTitle}>Schedule</Text>
           </View>
-          <Text style={s.sectionTitle}>Schedule</Text>
-        </View>
+        ) : null}
         <View style={s.empty}>
           <ActivityIndicator color={theme.colors.primary} />
         </View>
@@ -209,16 +213,18 @@ export function CoachNextCallCard({
 
   return (
     <View style={s.section}>
-      <View style={s.sectionTitleRow}>
-        <View style={[s.sectionIcon, isScheduledView ? s.sectionIconScheduled : null]}>
-          <Ionicons
-            color={isScheduledView ? theme.colors.success : theme.colors.primary}
-            name={isScheduledView ? "calendar" : "megaphone"}
-            size={14}
-          />
+      {!hideHeader ? (
+        <View style={s.sectionTitleRow}>
+          <View style={[s.sectionIcon, isScheduledView ? s.sectionIconScheduled : null]}>
+            <Ionicons
+              color={isScheduledView ? theme.colors.success : theme.colors.primary}
+              name={isScheduledView ? "calendar" : "megaphone"}
+              size={14}
+            />
+          </View>
+          <Text style={s.sectionTitle}>{isScheduledView ? "Next" : "Schedule"}</Text>
         </View>
-        <Text style={s.sectionTitle}>{isScheduledView ? "Next" : "Schedule"}</Text>
-      </View>
+      ) : null}
 
       {error ? <Text style={s.error}>{error}</Text> : null}
 

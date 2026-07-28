@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -60,6 +60,13 @@ export function CoachClientsScreen({
   const [addOpen, setAddOpen] = useState(false);
   const hasLoadedOnce = useRef(false);
   const requestGen = useRef(0);
+  const existingProfileIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const c of clients) {
+      if (c.profile_id) ids.add(c.profile_id);
+    }
+    return ids;
+  }, [clients]);
 
   useEffect(() => {
     const id = setTimeout(() => setDebouncedQuery(query.trim()), 280);
@@ -147,11 +154,6 @@ export function CoachClientsScreen({
   const renderItem = useCallback(
     ({ item }: { item: CohortClient }) => {
       const name = clientDisplayName(item);
-      const subtitle =
-        item.tier?.trim() ||
-        item.goal_statement?.trim() ||
-        item.email?.trim() ||
-        "Client";
       return (
         <Pressable
           onPress={() => onOpenClient(item)}
@@ -162,14 +164,9 @@ export function CoachClientsScreen({
               {name.charAt(0).toUpperCase() || "?"}
             </Text>
           </View>
-          <View style={styles.rowBody}>
-            <Text numberOfLines={1} translate={false} style={styles.rowName}>
-              {name}
-            </Text>
-            <Text numberOfLines={1} translate={false} style={styles.rowSub}>
-              {subtitle}
-            </Text>
-          </View>
+          <Text numberOfLines={1} translate={false} style={styles.rowName}>
+            {name}
+          </Text>
           {item.unread_message_count > 0 ? (
             <View style={styles.unreadBadge}>
               <Text translate={false} style={styles.unreadBadgeText}>
@@ -180,7 +177,7 @@ export function CoachClientsScreen({
           <Ionicons
             color={theme.colors.textMuted}
             name="chevron-forward"
-            size={17}
+            size={16}
           />
         </Pressable>
       );
@@ -296,6 +293,7 @@ export function CoachClientsScreen({
       )}
 
       <AddClientModal
+        existingProfileIds={existingProfileIds}
         onAdded={() => void loadPage("refresh")}
         onClose={() => setAddOpen(false)}
         themeMode={themeMode}
@@ -379,41 +377,33 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       alignItems: "center",
       backgroundColor: colors.surface,
       borderColor: colors.borderSoft,
-      borderRadius: 16,
+      borderRadius: 14,
       borderWidth: StyleSheet.hairlineWidth,
       flexDirection: "row",
       gap: 12,
-      marginBottom: 10,
-      paddingHorizontal: 14,
-      paddingVertical: 13,
+      marginBottom: 8,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
     },
     avatar: {
       alignItems: "center",
       backgroundColor: colors.surfaceMuted,
-      borderRadius: 18,
-      height: 36,
+      borderRadius: 16,
+      height: 32,
       justifyContent: "center",
-      width: 36,
+      width: 32,
     },
     avatarText: {
       color: colors.textPrimary,
       fontFamily: F.bold,
-      fontSize: 14,
-    },
-    rowBody: {
-      flex: 1,
-      gap: 2,
-      minWidth: 0,
+      fontSize: 13,
     },
     rowName: {
       color: colors.textPrimary,
-      fontFamily: F.bold,
-      fontSize: 15,
-    },
-    rowSub: {
-      color: colors.textMuted,
+      flex: 1,
       fontFamily: F.medium,
-      fontSize: 12,
+      fontSize: 15,
+      minWidth: 0,
     },
     unreadBadge: {
       alignItems: "center",

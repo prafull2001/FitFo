@@ -632,13 +632,91 @@ export function CoachProgramsScreen({
           setBrief={setBrief}
           theme={theme}
         />
+      ) : step === "build" ? (
+        <BuildStep
+          activeWeek={activeWeek}
+          draft={draft}
+          mutate={mutateDraft}
+          token={session.token}
+          clientDeep={clientDeep}
+          clientDeepLoading={clientDeepLoading}
+          reviewingJobId={reviewingJobId}
+          editingProgramId={editingProgramId}
+          reviewEditorStep={reviewEditorStep}
+          reviewProgramLogic={reviewProgramLogic}
+          reviewClientName={reviewClientName}
+          nutritionPlan={nutritionPlan}
+          onChangeNutrition={(key, value) =>
+            setNutritionPlan((current) => ({ ...(current ?? {}), [key]: value }))
+          }
+          mealPlan={mealPlan}
+          mealPlanDirty={mealPlanDirty}
+          generatingMeals={generatingMeals || saving}
+          selectedClientId={selectedClientId}
+          onApplyAiWeeks={applyAiWeeks}
+          themeMode={themeMode}
+          error={error}
+          onBack={() => {
+            if ((reviewingJobId || editingProgramId) && reviewEditorStep === "nutrition") {
+              setReviewEditorStep("cardio");
+              return;
+            }
+            if ((reviewingJobId || editingProgramId) && reviewEditorStep === "cardio") {
+              setReviewEditorStep("program");
+              return;
+            }
+            if (reviewingJobId) {
+              setReviewingJobId(null);
+              setReviewEditorStep("program");
+              setShowScratch(false);
+            }
+            setEditingProgramId(null);
+            setStep("start");
+          }}
+          onNextCardio={() => {
+            if (!draft.name.trim()) {
+              setError("Give the program a name.");
+              return;
+            }
+            setError(null);
+            setReviewEditorStep("cardio");
+          }}
+          onNextNutrition={() => {
+            if (!draft.name.trim()) {
+              setError("Give the program a name.");
+              return;
+            }
+            setError(null);
+            setReviewEditorStep("nutrition");
+            if (reviewingJobId && (mealPlanDirty || !mealPlan?.days?.length)) {
+              void ensureMealPlan(reviewingJobId).catch((err) => {
+                setError(planReviewErrorMessage(err));
+              });
+            }
+          }}
+          onSendReview={() => void approveReview()}
+          onSaveExisting={() => void publish()}
+          onReview={() => {
+            if (!draft.name.trim()) {
+              setError("Give the program a name.");
+              return;
+            }
+            setError(null);
+            setStep("review");
+          }}
+          setActiveWeek={setActiveWeek}
+          theme={theme}
+          warnings={genWarnings}
+        />
       ) : (
         <ScrollView
           contentContainerStyle={[styles.scroll, { paddingBottom: scrollBottomPad }]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          {step === "build" || step === "review" ? <FlowStepper step={step} theme={theme} /> : null}
+          {step === "review" ? (
+            <FlowStepper step={step} theme={theme} />
+          ) : null}
 
           {error ? (
             <View style={styles.errorBanner}>
@@ -647,173 +725,104 @@ export function CoachProgramsScreen({
           ) : null}
 
           {step === "start" && !showScratch ? (
-          <View style={styles.startStack}>
-            <PlanReviewSection
-              loading={reviewsLoading}
-              onRegenerate={(jobId) => {
-                void regeneratePlanReview(session.token, jobId).then(() => loadReviews());
-              }}
-              onReview={(jobId) => void openReview(jobId)}
-              reviews={reviews}
-              theme={theme}
-            />
-            <ProgramLibrarySection
-              error={libraryError}
-              library={library}
-              loading={libraryLoading}
-              onRetry={() => void loadLibrary()}
-              theme={theme}
-            />
-            <View style={styles.createPanel}>
-              <Pressable
-                accessibilityLabel="New program"
-                onPress={() => {
-                  resetFlow();
-                  setShowScratch(true);
+            <View style={styles.startStack}>
+              <PlanReviewSection
+                loading={reviewsLoading}
+                onRegenerate={(jobId) => {
+                  void regeneratePlanReview(session.token, jobId).then(() => loadReviews());
                 }}
-                style={({ pressed }) => [
-                  styles.createTile,
-                  styles.createTilePrimary,
-                  pressed ? styles.pressed : null,
-                ]}
-              >
-                <View style={styles.createTileIcon}>
-                  <Ionicons color={theme.colors.background} name="add" size={22} />
-                </View>
-                <Text style={styles.createTileLabelOnPrimary}>New</Text>
-              </Pressable>
-              <Pressable
-                accessibilityLabel="Import from photos"
-                disabled={importing}
-                onPress={() => void importFromPhotos()}
-                style={({ pressed }) => [
-                  styles.createTile,
-                  styles.createTileSecondary,
-                  pressed || importing ? styles.pressed : null,
-                ]}
-              >
-                <View style={styles.createTileIconSecondary}>
-                  {importing ? (
-                    <ActivityIndicator color={theme.colors.primary} size="small" />
-                  ) : (
-                    <Ionicons color={theme.colors.primary} name="images" size={20} />
-                  )}
-                </View>
-                <Text style={styles.createTileLabel}>
-                  {importing ? "…" : "Import"}
-                </Text>
-              </Pressable>
+                onReview={(jobId) => void openReview(jobId)}
+                reviews={reviews}
+                theme={theme}
+              />
+              <ProgramLibrarySection
+                error={libraryError}
+                library={library}
+                loading={libraryLoading}
+                onRetry={() => void loadLibrary()}
+                theme={theme}
+              />
+              <View style={styles.createPanel}>
+                <Pressable
+                  accessibilityLabel="New program"
+                  onPress={() => {
+                    resetFlow();
+                    setShowScratch(true);
+                  }}
+                  style={({ pressed }) => [
+                    styles.createTile,
+                    styles.createTilePrimary,
+                    pressed ? styles.pressed : null,
+                  ]}
+                >
+                  <View style={styles.createTileIcon}>
+                    <Ionicons color={theme.colors.background} name="add" size={22} />
+                  </View>
+                  <Text style={styles.createTileLabelOnPrimary}>New</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityLabel="Import from photos"
+                  disabled={importing}
+                  onPress={() => void importFromPhotos()}
+                  style={({ pressed }) => [
+                    styles.createTile,
+                    styles.createTileSecondary,
+                    pressed || importing ? styles.pressed : null,
+                  ]}
+                >
+                  <View style={styles.createTileIconSecondary}>
+                    {importing ? (
+                      <ActivityIndicator color={theme.colors.primary} size="small" />
+                    ) : (
+                      <Ionicons color={theme.colors.primary} name="images" size={20} />
+                    )}
+                  </View>
+                  <Text style={styles.createTileLabel}>
+                    {importing ? "…" : "Import"}
+                  </Text>
+                </Pressable>
+              </View>
             </View>
-          </View>
-        ) : null}
+          ) : null}
 
-          {step === "build" ? (
-          <BuildStep
-            activeWeek={activeWeek}
-            draft={draft}
-            mutate={mutateDraft}
-            token={session.token}
-            clientDeep={clientDeep}
-            clientDeepLoading={clientDeepLoading}
-            reviewingJobId={reviewingJobId}
-            editingProgramId={editingProgramId}
-            reviewEditorStep={reviewEditorStep}
-            reviewProgramLogic={reviewProgramLogic}
-            reviewClientName={reviewClientName}
-            nutritionPlan={nutritionPlan}
-            onChangeNutrition={(key, value) =>
-              setNutritionPlan((current) => ({ ...(current ?? {}), [key]: value }))
-            }
-            mealPlan={mealPlan}
-            mealPlanDirty={mealPlanDirty}
-            generatingMeals={generatingMeals || saving}
-            selectedClientId={selectedClientId}
-            onApplyAiWeeks={applyAiWeeks}
-            themeMode={themeMode}
-            onBack={() => {
-              if ((reviewingJobId || editingProgramId) && reviewEditorStep === "nutrition") {
-                setReviewEditorStep("cardio");
-                return;
-              }
-              if ((reviewingJobId || editingProgramId) && reviewEditorStep === "cardio") {
-                setReviewEditorStep("program");
-                return;
-              }
-              if (reviewingJobId) {
-                setReviewingJobId(null);
-                setReviewEditorStep("program");
-                setShowScratch(false);
-              }
-              setEditingProgramId(null);
-              setStep("start");
-            }}
-            onNextCardio={() => {
-              if (!draft.name.trim()) {
-                setError("Give the program a name.");
-                return;
-              }
-              setError(null);
-              setReviewEditorStep("cardio");
-            }}
-            onNextNutrition={() => {
-              if (!draft.name.trim()) {
-                setError("Give the program a name.");
-                return;
-              }
-              setError(null);
-              setReviewEditorStep("nutrition");
-              if (reviewingJobId && (mealPlanDirty || !mealPlan?.days?.length)) {
-                void ensureMealPlan(reviewingJobId).catch((err) => {
-                  setError(planReviewErrorMessage(err));
-                });
-              }
-            }}
-            onSendReview={() => void approveReview()}
-            onSaveExisting={() => void publish()}
-            onReview={() => {
-              if (!draft.name.trim()) {
-                setError("Give the program a name.");
-                return;
-              }
-              setError(null);
-              setStep("review");
-            }}
-            setActiveWeek={setActiveWeek}
-            theme={theme}
-            warnings={genWarnings}
-          />
-        ) : null}
+          {step === "review" && !reviewingJobId ? (
+            <ReviewStep
+              draft={draft}
+              onBack={() => setStep("build")}
+              onPublish={() => void publish()}
+              publishLabel={publishLabel}
+              saving={saving}
+              theme={theme}
+              totals={totals}
+            />
+          ) : null}
 
-        {step === "review" && !reviewingJobId ? (
-          <ReviewStep
-            draft={draft}
-            onBack={() => setStep("build")}
-            onPublish={() => void publish()}
-            publishLabel={publishLabel}
-            saving={saving}
-            theme={theme}
-            totals={totals}
-          />
-        ) : null}
-
-        {step === "done" ? (
-          <DoneStep
-            bulkResult={bulkResult}
-            clientName={selectedClient ? clientDisplayName(selectedClient) : null}
-            communitySize={communitySize}
-            name={draft.name}
-            onDone={resetFlow}
-            theme={theme}
-            updatedExisting={Boolean(editingProgramId)}
-          />
-        ) : null}
+          {step === "done" ? (
+            <DoneStep
+              bulkResult={bulkResult}
+              clientName={selectedClient ? clientDisplayName(selectedClient) : null}
+              communitySize={communitySize}
+              name={draft.name}
+              onDone={resetFlow}
+              theme={theme}
+              updatedExisting={Boolean(editingProgramId)}
+            />
+          ) : null}
         </ScrollView>
       )}
     </KeyboardAvoidingView>
   );
 }
 
-function FlowStepper({ step, theme }: { step: ProgramsStep; theme: Theme }) {
+function FlowStepper({
+  step,
+  theme,
+  editorPhase,
+}: {
+  step: ProgramsStep;
+  theme: Theme;
+  editorPhase?: "program" | "cardio" | "nutrition" | null;
+}) {
   const styles = createStyles(theme);
   const steps = [
     { key: "start" as const, label: "Brief" },
@@ -822,29 +831,56 @@ function FlowStepper({ step, theme }: { step: ProgramsStep; theme: Theme }) {
   ];
   const order: ProgramsStep[] = ["start", "build", "review", "done"];
   const idx = order.indexOf(step);
+  const phaseLabel =
+    editorPhase === "cardio"
+      ? "Cardio"
+      : editorPhase === "nutrition"
+        ? "Nutrition"
+        : editorPhase === "program"
+          ? "Plan"
+          : null;
 
   return (
-    <View style={styles.stepper}>
-      {steps.map((s, i) => {
-        const sIdx = order.indexOf(s.key);
-        const done = idx > sIdx;
-        const active = step === s.key;
-        return (
-          <View key={s.key} style={styles.stepperItem}>
-            <View style={[styles.stepDot, active ? styles.stepDotActive : done ? styles.stepDotDone : null]}>
-              {done ? (
-                <Ionicons color={theme.colors.primary} name="checkmark" size={13} />
-              ) : (
-                <Text style={[styles.stepDotText, active ? styles.stepDotTextActive : null]}>{i + 1}</Text>
-              )}
+    <View style={styles.stepperWrap}>
+      <View style={styles.stepper}>
+        {steps.map((s, i) => {
+          const sIdx = order.indexOf(s.key);
+          const done = idx > sIdx;
+          const active = step === s.key;
+          return (
+            <View key={s.key} style={styles.stepperItem}>
+              <View
+                style={[
+                  styles.stepDot,
+                  active ? styles.stepDotActive : done ? styles.stepDotDone : null,
+                ]}
+              >
+                {done ? (
+                  <Ionicons color={theme.colors.primary} name="checkmark" size={12} />
+                ) : (
+                  <Text
+                    style={[styles.stepDotText, active ? styles.stepDotTextActive : null]}
+                  >
+                    {i + 1}
+                  </Text>
+                )}
+              </View>
+              <Text
+                style={[
+                  styles.stepLabel,
+                  active ? styles.stepLabelActive : done ? styles.stepLabelDone : null,
+                ]}
+              >
+                {s.label}
+              </Text>
+              {i < steps.length - 1 ? <View style={styles.stepSepLine} /> : null}
             </View>
-            <Text style={[styles.stepLabel, active ? styles.stepLabelActive : done ? styles.stepLabelDone : null]}>
-              {s.label}
-            </Text>
-            {i < steps.length - 1 ? <Text style={styles.stepSep}>·</Text> : null}
-          </View>
-        );
-      })}
+          );
+        })}
+      </View>
+      {phaseLabel ? (
+        <Text style={styles.stepPhase}>{phaseLabel}</Text>
+      ) : null}
     </View>
   );
 }
@@ -900,53 +936,42 @@ function PlanReviewSection({
       ) : (
         <View style={styles.reviewList}>
           {reviews.map((review, index) => (
-            <View
+            <Pressable
               key={review.job_id}
-              style={[styles.reviewItem, index > 0 ? styles.reviewItemBorder : null]}
+              accessibilityLabel={`Review ${review.client_name}`}
+              onPress={() => onReview(review.job_id)}
+              style={({ pressed }) => [
+                styles.reviewRow,
+                index > 0 ? styles.reviewRowBorder : null,
+                pressed ? styles.pressed : null,
+              ]}
             >
-              <View style={styles.reviewCardTop}>
-                <View style={styles.reviewAvatar}>
-                  <Text translate={false} style={styles.reviewAvatarText}>
-                    {(review.client_name || "?").trim().charAt(0).toUpperCase()}
-                  </Text>
-                </View>
-                <View style={styles.reviewCardCopy}>
-                  <Text numberOfLines={1} style={styles.cardTitle}>
-                    {review.client_name}
-                  </Text>
-                  <View style={styles.metaChipRow}>
-                    <View style={styles.metaChip}>
-                      <Ionicons color={theme.colors.textMuted} name="calendar-outline" size={12} />
-                      <Text style={styles.metaChipText}>{review.weeks}w</Text>
-                    </View>
-                    <View style={styles.metaChip}>
-                      <Ionicons color={theme.colors.textMuted} name="barbell-outline" size={12} />
-                      <Text style={styles.metaChipText}>{review.workouts}</Text>
-                    </View>
-                  </View>
-                </View>
+              <View style={styles.reviewAvatar}>
+                <Text translate={false} style={styles.reviewAvatarText}>
+                  {(review.client_name || "?").trim().charAt(0).toUpperCase()}
+                </Text>
               </View>
-              <View style={styles.rowActions}>
-                <Pressable
-                  accessibilityLabel="Regenerate"
-                  onPress={() => onRegenerate(review.job_id)}
-                  style={({ pressed }) => [styles.iconBtn, pressed ? styles.pressed : null]}
-                >
-                  <Ionicons color={theme.colors.textPrimary} name="refresh" size={18} />
-                </Pressable>
-                <Pressable
-                  accessibilityLabel="Review"
-                  onPress={() => onReview(review.job_id)}
-                  style={({ pressed }) => [
-                    styles.iconBtnPrimary,
-                    pressed ? styles.pressed : null,
-                  ]}
-                >
-                  <Ionicons color={theme.colors.background} name="create" size={16} />
-                  <Text style={styles.iconBtnPrimaryText}>Edit</Text>
-                </Pressable>
+              <View style={styles.reviewCardCopy}>
+                <Text numberOfLines={1} style={styles.reviewName}>
+                  {review.client_name}
+                </Text>
+                <Text numberOfLines={1} style={styles.reviewMeta}>
+                  {review.weeks}w · {review.workouts} workouts
+                </Text>
               </View>
-            </View>
+              <Pressable
+                accessibilityLabel="Regenerate"
+                hitSlop={8}
+                onPress={() => onRegenerate(review.job_id)}
+                style={({ pressed }) => [
+                  styles.reviewRegenBtn,
+                  pressed ? styles.pressed : null,
+                ]}
+              >
+                <Ionicons color={theme.colors.textMuted} name="refresh" size={18} />
+              </Pressable>
+              <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={16} />
+            </Pressable>
           ))}
         </View>
       )}
@@ -1508,6 +1533,7 @@ function BuildStep({
   selectedClientId,
   onApplyAiWeeks,
   themeMode,
+  error,
   onBack,
   onReview,
   onNextCardio,
@@ -1537,6 +1563,7 @@ function BuildStep({
   selectedClientId: string | null;
   onApplyAiWeeks: (weeks: ProgramWeek[]) => void;
   themeMode: ThemeMode;
+  error: string | null;
   onBack: () => void;
   onReview: () => void;
   onNextCardio: () => void;
@@ -1546,6 +1573,9 @@ function BuildStep({
   theme: Theme;
 }) {
   const styles = createStyles(theme);
+  const insets = useSafeAreaInsets();
+  const footerBottom = Math.max(insets.bottom, 8) + 12;
+  const BUILD_NAV_HEIGHT = 68;
   const [programPane, setProgramPane] = useState<"workout" | "cardio">("workout");
   const wi = Math.min(activeWeek, Math.max(0, draft.weeks.length - 1));
   const week = draft.weeks[wi];
@@ -1565,102 +1595,152 @@ function BuildStep({
     return "—";
   };
 
+  const stickyNav = isNutrition ? (
+    <View style={styles.wizardNav}>
+      <Pressable onPress={onBack} style={styles.ghostBtn}>
+        <Text style={styles.ghostBtnText}>Back to Cardio</Text>
+      </Pressable>
+      <Pressable
+        disabled={generatingMeals && isPlanReview}
+        onPress={isExistingEdit ? onSaveExisting : onSendReview}
+        style={[styles.primaryBtn, generatingMeals ? styles.btnDisabled : null]}
+      >
+        {generatingMeals ? (
+          <ActivityIndicator color={theme.colors.background} size="small" />
+        ) : (
+          <Text style={styles.primaryBtnText}>
+            {isExistingEdit
+              ? "Save plan, cardio & nutrition"
+              : `${mealReady ? "Send Week 1" : "Generate meals & send"}${
+                  reviewClientName ? ` to ${reviewClientName}` : ""
+                }`}
+          </Text>
+        )}
+      </Pressable>
+    </View>
+  ) : (
+    <View style={styles.wizardNav}>
+      <Pressable onPress={onBack} style={styles.ghostBtn}>
+        <Text style={styles.ghostBtnText}>
+          {isCardio ? "Back to Plan" : "Back"}
+        </Text>
+      </Pressable>
+      {isThreeStepEditor ? (
+        <Pressable
+          onPress={isCardio ? onNextNutrition : onNextCardio}
+          style={styles.primaryBtn}
+        >
+          <Text style={styles.primaryBtnText}>
+            {isCardio ? "Next: Nutrition" : "Next: Cardio"}
+          </Text>
+        </Pressable>
+      ) : (
+        <Pressable onPress={onReview} style={styles.primaryBtn}>
+          <Text style={styles.primaryBtnText}>Review & send</Text>
+        </Pressable>
+      )}
+    </View>
+  );
+
   if (isNutrition) {
     return (
-      <View style={styles.sectionBlock}>
-        <View style={styles.reviewBanner}>
-          <Text style={styles.reviewBannerText}>
-            Step 3 of 3 · Nutrition for {reviewClientName || "client"}
-          </Text>
-        </View>
-        {goalTier === "cut" || goalTier === "maintain" || goalTier === "bulk" ? (
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>{goalTier.toUpperCase()}</Text>
-            <Text style={styles.mutedText}>
-              Maintenance {macro("maintenance_calories")} → {macro("calories")} kcal
-            </Text>
-            {goalReason ? <Text style={styles.mutedText}>{goalReason}</Text> : null}
-          </View>
-        ) : null}
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>Daily targets</Text>
-          <View style={styles.cardioFieldRow}>
-            {([
-              ["calories", "CALORIES", "kcal"],
-              ["protein_g", "PROTEIN", "g"],
-              ["carbs_g", "CARBS", "g"],
-              ["fat_g", "FAT", "g"],
-            ] as const).map(([key, label, unit]) => (
-              <View key={key} style={{ flex: 1, minWidth: 125 }}>
-                <Text style={styles.exerciseMetaLabel}>{label}</Text>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                  <TextInput
-                    keyboardType="number-pad"
-                    onChangeText={(value) => onChangeNutrition(key, value.replace(/[^0-9]/g, ""))}
-                    placeholder="0"
-                    placeholderTextColor={theme.colors.textMuted}
-                    style={[styles.input, { flex: 1 }]}
-                    value={macro(key) === "—" ? "" : macro(key)}
-                  />
-                  <Text style={styles.mutedText}>{unit}</Text>
-                </View>
-              </View>
-            ))}
-          </View>
-          <Text style={[styles.mutedText, { marginTop: 8 }]}>
-            {isExistingEdit
-              ? "Recipes will refresh from these targets after you save."
-              : generatingMeals
-              ? "Generating suggested meals…"
-              : mealReady
-                ? "Suggested meals ready"
-                : "Meals will generate before you send"}
-          </Text>
-        </View>
-        <View style={styles.wizardNav}>
-          <Pressable onPress={onBack} style={styles.ghostBtn}>
-            <Text style={styles.ghostBtnText}>Back to Cardio</Text>
-          </Pressable>
-          <Pressable
-            disabled={generatingMeals && isPlanReview}
-            onPress={isExistingEdit ? onSaveExisting : onSendReview}
-            style={[styles.primaryBtn, generatingMeals ? styles.btnDisabled : null]}
-          >
-            {generatingMeals ? (
-              <ActivityIndicator color={theme.colors.background} size="small" />
-            ) : (
-              <Text style={styles.primaryBtnText}>
-                {isExistingEdit
-                  ? "Save plan, cardio & nutrition"
-                  : `${mealReady ? "Send Week 1" : "Generate meals & send"}${
-                      reviewClientName ? ` to ${reviewClientName}` : ""
-                    }`}
+      <View style={styles.wizardShell}>
+        <ScrollView
+          contentContainerStyle={[
+            styles.scroll,
+            styles.sectionBlock,
+            { paddingBottom: footerBottom + BUILD_NAV_HEIGHT + 16 },
+          ]}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          <FlowStepper
+            editorPhase="nutrition"
+            step="build"
+            theme={theme}
+          />
+          {error ? (
+            <View style={styles.errorBanner}>
+              <Text style={styles.errorText}>{error}</Text>
+            </View>
+          ) : null}
+          {reviewClientName ? (
+            <Text style={styles.editorClientLabel}>{reviewClientName}</Text>
+          ) : null}
+          {goalTier === "cut" || goalTier === "maintain" || goalTier === "bulk" ? (
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>{goalTier.toUpperCase()}</Text>
+              <Text style={styles.mutedText}>
+                Maintenance {macro("maintenance_calories")} → {macro("calories")} kcal
               </Text>
-            )}
-          </Pressable>
-        </View>
+              {goalReason ? <Text style={styles.mutedText}>{goalReason}</Text> : null}
+            </View>
+          ) : null}
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Daily targets</Text>
+            <View style={styles.cardioFieldRow}>
+              {([
+                ["calories", "CALORIES", "kcal"],
+                ["protein_g", "PROTEIN", "g"],
+                ["carbs_g", "CARBS", "g"],
+                ["fat_g", "FAT", "g"],
+              ] as const).map(([key, label, unit]) => (
+                <View key={key} style={{ flex: 1, minWidth: 125 }}>
+                  <Text style={styles.exerciseMetaLabel}>{label}</Text>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                    <TextInput
+                      keyboardType="number-pad"
+                      onChangeText={(value) => onChangeNutrition(key, value.replace(/[^0-9]/g, ""))}
+                      placeholder="0"
+                      placeholderTextColor={theme.colors.textMuted}
+                      style={[styles.input, { flex: 1 }]}
+                      value={macro(key) === "—" ? "" : macro(key)}
+                    />
+                    <Text style={styles.mutedText}>{unit}</Text>
+                  </View>
+                </View>
+              ))}
+            </View>
+            <Text style={[styles.mutedText, { marginTop: 8 }]}>
+              {isExistingEdit
+                ? "Recipes will refresh from these targets after you save."
+                : generatingMeals
+                ? "Generating suggested meals…"
+                : mealReady
+                  ? "Suggested meals ready"
+                  : "Meals will generate before you send"}
+            </Text>
+          </View>
+        </ScrollView>
+        <View style={[styles.wizardNavBar, { bottom: footerBottom }]}>{stickyNav}</View>
       </View>
     );
   }
 
   return (
-    <View style={styles.sectionBlock}>
-      {isThreeStepEditor ? (
-        <View style={styles.reviewBanner}>
-          <Text style={styles.reviewBannerText}>
-            {isCardio
-              ? `Step 2 of 3 · Cardio for ${reviewClientName || "client"}`
-              : "Step 1 of 3 · Plan"}
-          </Text>
-        </View>
-      ) : (
-        <View style={styles.reviewBanner}>
-          <Ionicons color="#fbbf24" name="sparkles-outline" size={18} style={styles.reviewBannerIcon} />
-          <Text style={styles.reviewBannerText}>
-            FitFo drafted this from your brief. Review and edit anything, then approve it.
-          </Text>
-        </View>
-      )}
+    <View style={styles.wizardShell}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.scroll,
+          styles.sectionBlock,
+          { paddingBottom: footerBottom + BUILD_NAV_HEIGHT + 16 },
+        ]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        <FlowStepper
+          editorPhase={isThreeStepEditor ? (isCardio ? "cardio" : "program") : null}
+          step="build"
+          theme={theme}
+        />
+        {error ? (
+          <View style={styles.errorBanner}>
+            <Text style={styles.errorText}>{error}</Text>
+          </View>
+        ) : null}
+      {isThreeStepEditor && reviewClientName ? (
+        <Text style={styles.editorClientLabel}>{reviewClientName}</Text>
+      ) : null}
 
       {!isCardio && reviewingJobId && reviewProgramLogic ? (
         <ProgramLogicPanel logic={reviewProgramLogic} themeMode={themeMode} />
@@ -1972,27 +2052,8 @@ function BuildStep({
           </>}
         </View>
       ) : null}
-      <View style={styles.wizardNav}>
-        <Pressable onPress={onBack} style={styles.ghostBtn}>
-          <Text style={styles.ghostBtnText}>
-            {isCardio ? "Back to Plan" : "Back"}
-          </Text>
-        </Pressable>
-        {isThreeStepEditor ? (
-          <Pressable
-            onPress={isCardio ? onNextNutrition : onNextCardio}
-            style={styles.primaryBtn}
-          >
-            <Text style={styles.primaryBtnText}>
-              {isCardio ? "Next: Nutrition" : "Next: Cardio"}
-            </Text>
-          </Pressable>
-        ) : (
-          <Pressable onPress={onReview} style={styles.primaryBtn}>
-            <Text style={styles.primaryBtnText}>Review & send</Text>
-          </Pressable>
-        )}
-      </View>
+      </ScrollView>
+      <View style={[styles.wizardNavBar, { bottom: footerBottom }]}>{stickyNav}</View>
     </View>
   );
 }
@@ -2327,9 +2388,9 @@ function createStyles(theme: Theme) {
     headerBack: { alignItems: "center", flexDirection: "row", gap: 2 },
     headerBackText: { color: colors.textPrimary, fontFamily: F.semiBold, fontSize: 17, letterSpacing: -0.2 },
     title: { color: colors.textPrimary, fontFamily: F.display, fontSize: 26, letterSpacing: -0.5 },
-    scroll: { gap: 0, paddingHorizontal: 20, paddingTop: 12 },
+    scroll: { gap: 20, paddingHorizontal: 20, paddingTop: 12 },
     startStack: { gap: 20 },
-    sectionBlock: { gap: GAP },
+    sectionBlock: { gap: 16 },
     sectionHeader: { gap: 4 },
     panel: {
       backgroundColor: colors.surface,
@@ -2402,36 +2463,52 @@ function createStyles(theme: Theme) {
       borderWidth: StyleSheet.hairlineWidth,
       overflow: "hidden",
     },
-    reviewItem: {
+    reviewRow: {
+      alignItems: "center",
       backgroundColor: colors.background,
+      flexDirection: "row",
       gap: 12,
-      padding: 12,
+      minHeight: 64,
+      paddingHorizontal: 12,
+      paddingVertical: 12,
     },
-    reviewItemBorder: {
+    reviewRowBorder: {
       borderTopColor: colors.borderSoft,
       borderTopWidth: StyleSheet.hairlineWidth,
     },
-    reviewCardTop: {
-      alignItems: "center",
-      flexDirection: "row",
-      gap: 12,
-    },
     reviewAvatar: {
       alignItems: "center",
-      backgroundColor: "rgba(255,111,34,0.16)",
+      backgroundColor: "rgba(255,111,34,0.18)",
       borderRadius: 16,
-      height: 32,
+      height: 36,
       justifyContent: "center",
-      width: 32,
+      width: 36,
     },
     reviewAvatarText: {
       color: colors.primary,
       fontFamily: F.bold,
-      fontSize: 13,
+      fontSize: 14,
     },
     reviewCardCopy: {
       flex: 1,
+      gap: 2,
       minWidth: 0,
+    },
+    reviewName: {
+      color: colors.textPrimary,
+      fontFamily: F.bold,
+      fontSize: 15,
+    },
+    reviewMeta: {
+      color: colors.textMuted,
+      fontFamily: F.medium,
+      fontSize: 12,
+    },
+    reviewRegenBtn: {
+      alignItems: "center",
+      height: 32,
+      justifyContent: "center",
+      width: 32,
     },
     emptyState: {
       alignItems: "center",
@@ -2450,22 +2527,6 @@ function createStyles(theme: Theme) {
       height: 42,
       justifyContent: "center",
       width: 42,
-    },
-    iconBtnPrimary: {
-      alignItems: "center",
-      backgroundColor: colors.primary,
-      borderRadius: 12,
-      flex: 1,
-      flexDirection: "row",
-      gap: 6,
-      justifyContent: "center",
-      minHeight: 42,
-      paddingHorizontal: 14,
-    },
-    iconBtnPrimaryText: {
-      color: colors.background,
-      fontFamily: F.bold,
-      fontSize: 14,
     },
     libraryList: {
       borderColor: colors.borderSoft,
@@ -2592,7 +2653,7 @@ function createStyles(theme: Theme) {
       left: 0,
       paddingBottom: 4,
       paddingHorizontal: 20,
-      paddingTop: 10,
+      paddingTop: 12,
       position: "absolute",
       right: 0,
     },
@@ -2669,26 +2730,50 @@ function createStyles(theme: Theme) {
       padding: 12,
     },
     errorText: { color: colors.error, fontFamily: F.medium, fontSize: 14 },
-    stepper: { alignItems: "center", flexDirection: "row", flexWrap: "wrap", gap: 8, justifyContent: "center", marginBottom: 4 },
+    stepperWrap: {
+      alignItems: "center",
+      gap: 8,
+      marginBottom: 8,
+    },
+    stepper: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 8,
+      justifyContent: "center",
+    },
     stepperItem: { alignItems: "center", flexDirection: "row", gap: 6 },
     stepDot: {
       alignItems: "center",
       backgroundColor: colors.surfaceMuted,
-      borderColor: colors.borderSoft,
-      borderRadius: 13,
-      borderWidth: 1,
-      height: 26,
+      borderRadius: 11,
+      height: 22,
       justifyContent: "center",
-      width: 26,
+      width: 22,
     },
-    stepDotActive: { backgroundColor: colors.primary, borderColor: colors.primary },
-    stepDotDone: { backgroundColor: "rgba(255,111,34,0.15)", borderColor: "rgba(255,111,34,0.3)" },
-    stepDotText: { color: colors.textMuted, fontFamily: F.bold, fontSize: 13 },
+    stepDotActive: { backgroundColor: colors.primary },
+    stepDotDone: { backgroundColor: "rgba(255,111,34,0.18)" },
+    stepDotText: { color: colors.textMuted, fontFamily: F.bold, fontSize: 11 },
     stepDotTextActive: { color: colors.background },
-    stepLabel: { color: colors.textMuted, fontFamily: F.medium, fontSize: 14 },
+    stepLabel: { color: colors.textMuted, fontFamily: F.medium, fontSize: 13 },
     stepLabelActive: { color: colors.textPrimary, fontFamily: F.bold },
     stepLabelDone: { color: colors.textSecondary },
-    stepSep: { color: colors.textMuted, fontSize: 16, marginHorizontal: 2 },
+    stepSepLine: {
+      backgroundColor: colors.borderSoft,
+      height: StyleSheet.hairlineWidth,
+      marginHorizontal: 2,
+      width: 18,
+    },
+    stepPhase: {
+      color: colors.textMuted,
+      fontFamily: F.medium,
+      fontSize: 13,
+    },
+    editorClientLabel: {
+      color: colors.textPrimary,
+      fontFamily: F.bold,
+      fontSize: 17,
+      letterSpacing: -0.2,
+    },
     wizard: { gap: 10 },
     progressRow: { flexDirection: "row", gap: 6 },
     progressItem: { flex: 1, gap: 4 },

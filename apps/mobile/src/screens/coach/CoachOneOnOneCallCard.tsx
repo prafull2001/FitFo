@@ -38,9 +38,11 @@ function clientLabel(c: CohortClient): string {
 export function CoachOneOnOneCallCard({
   session,
   themeMode = "dark",
+  hideHeader = false,
 }: {
   session: CoachSession;
   themeMode?: ThemeMode;
+  hideHeader?: boolean;
 }) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
@@ -98,12 +100,14 @@ export function CoachOneOnOneCallCard({
 
   return (
     <View style={styles.section}>
-      <View style={styles.sectionTitleRow}>
-        <View style={styles.sectionIcon}>
-          <Ionicons color={theme.colors.primary} name="call" size={14} />
+      {!hideHeader ? (
+        <View style={styles.sectionTitleRow}>
+          <View style={styles.sectionIcon}>
+            <Ionicons color={theme.colors.primary} name="call" size={14} />
+          </View>
+          <Text style={styles.sectionTitle}>1:1</Text>
         </View>
-        <Text style={styles.sectionTitle}>1:1</Text>
-      </View>
+      ) : null}
 
       {loading ? (
         <View style={styles.empty}>

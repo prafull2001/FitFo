@@ -28,8 +28,15 @@ import { CoachNextCallCard } from "./CoachNextCallCard";
 import { CoachOneOnOneCallCard } from "./CoachOneOnOneCallCard";
 
 type Theme = ReturnType<typeof getTheme>;
+type CallsTab = "live" | "one_on_one" | "schedule";
 
 const PAGE_GAP = 16;
+
+const CALLS_TABS: { id: CallsTab; label: string }[] = [
+  { id: "live", label: "Live" },
+  { id: "one_on_one", label: "1:1" },
+  { id: "schedule", label: "Schedule" },
+];
 
 interface CoachCallsScreenProps {
   session: CoachSession;
@@ -37,7 +44,7 @@ interface CoachCallsScreenProps {
 }
 
 /**
- * Calls — go live, 1:1, or schedule. Minimal hub matching the More page system.
+ * Calls — Live / 1:1 / Schedule tabs so only one mode is on screen at a time.
  */
 export function CoachCallsScreen({ session, themeMode = "dark" }: CoachCallsScreenProps) {
   const theme = getTheme(themeMode);
@@ -46,6 +53,7 @@ export function CoachCallsScreen({ session, themeMode = "dark" }: CoachCallsScre
   const coachTabBarPad = useCoachTabBarFooterInset();
   const scrollBottomPad = Math.max(tabBarScrollPad, coachTabBarPad);
 
+  const [tab, setTab] = useState<CallsTab>("live");
   const [current, setCurrent] = useState<CoachLiveCurrent | null>(null);
   const [live, setLive] = useState<CoachLiveStart | null>(null);
   const [isPublic, setIsPublic] = useState(false);
@@ -113,6 +121,31 @@ export function CoachCallsScreen({ session, themeMode = "dark" }: CoachCallsScre
         <Text style={styles.title}>Calls</Text>
       </View>
 
+      {!live && !loading ? (
+        <View style={styles.tabRow}>
+          {CALLS_TABS.map((item) => {
+            const active = tab === item.id;
+            return (
+              <Pressable
+                key={item.id}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+                onPress={() => setTab(item.id)}
+                style={({ pressed }) => [
+                  styles.tabBtn,
+                  active ? styles.tabBtnOn : null,
+                  pressed ? styles.pressed : null,
+                ]}
+              >
+                <Text style={[styles.tabLabel, active ? styles.tabLabelOn : null]}>
+                  {item.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
+
       <ScrollView
         contentContainerStyle={[styles.scroll, { paddingBottom: scrollBottomPad }]}
         keyboardShouldPersistTaps="handled"
@@ -141,132 +174,147 @@ export function CoachCallsScreen({ session, themeMode = "dark" }: CoachCallsScre
           </>
         ) : (
           <View style={styles.stack}>
-            {serverLive ? (
-              <View style={styles.reconnectCard}>
-                <View style={styles.livePill}>
-                  <View style={styles.liveDot} />
-                  <Text style={styles.livePillText}>Live</Text>
+            {tab === "live" ? (
+              serverLive ? (
+                <View style={styles.reconnectCard}>
+                  <View style={styles.livePill}>
+                    <View style={styles.liveDot} />
+                    <Text style={styles.livePillText}>Live</Text>
+                  </View>
+                  <Text numberOfLines={1} style={styles.reconnectTitle}>
+                    {current?.title || "Live coaching"}
+                  </Text>
+                  <View style={styles.reconnectActions}>
+                    <Pressable
+                      disabled={busy}
+                      onPress={() => void goLive()}
+                      style={({ pressed }) => [
+                        styles.joinBtn,
+                        busy ? styles.disabled : null,
+                        pressed ? styles.pressed : null,
+                      ]}
+                    >
+                      {busy ? (
+                        <ActivityIndicator color={theme.colors.background} size="small" />
+                      ) : (
+                        <>
+                          <Ionicons color={theme.colors.background} name="videocam" size={18} />
+                          <Text style={styles.joinBtnText}>Join</Text>
+                        </>
+                      )}
+                    </Pressable>
+                    <Pressable
+                      disabled={busy}
+                      onPress={() => void stopLive()}
+                      style={({ pressed }) => [
+                        styles.endBtn,
+                        busy ? styles.disabled : null,
+                        pressed ? styles.pressed : null,
+                      ]}
+                    >
+                      <Text style={styles.endBtnText}>End</Text>
+                    </Pressable>
+                  </View>
                 </View>
-                <Text numberOfLines={1} style={styles.reconnectTitle}>
-                  {current?.title || "Live coaching"}
-                </Text>
-                <View style={styles.reconnectActions}>
+              ) : (
+                <View style={styles.liveBlock}>
                   <Pressable
                     disabled={busy}
                     onPress={() => void goLive()}
                     style={({ pressed }) => [
-                      styles.joinBtn,
+                      styles.heroCard,
                       busy ? styles.disabled : null,
                       pressed ? styles.pressed : null,
                     ]}
                   >
-                    {busy ? (
-                      <ActivityIndicator color={theme.colors.background} size="small" />
-                    ) : (
-                      <>
-                        <Ionicons color={theme.colors.background} name="videocam" size={18} />
-                        <Text style={styles.joinBtnText}>Join</Text>
-                      </>
-                    )}
+                    <View style={styles.heroIcon}>
+                      {busy ? (
+                        <ActivityIndicator color={theme.colors.background} size="small" />
+                      ) : (
+                        <Ionicons color={theme.colors.background} name="videocam" size={22} />
+                      )}
+                    </View>
+                    <View style={styles.heroCopy}>
+                      <Text style={styles.heroTitle}>Go live</Text>
+                      <Text style={styles.heroSub}>
+                        {isPublic ? "Visible to everyone" : "Clients only"}
+                      </Text>
+                    </View>
+                    <Ionicons color={theme.colors.background} name="chevron-forward" size={20} />
                   </Pressable>
-                  <Pressable
-                    disabled={busy}
-                    onPress={() => void stopLive()}
-                    style={({ pressed }) => [
-                      styles.endBtn,
-                      busy ? styles.disabled : null,
-                      pressed ? styles.pressed : null,
-                    ]}
-                  >
-                    <Text style={styles.endBtnText}>End</Text>
-                  </Pressable>
-                </View>
-              </View>
-            ) : (
-              <View style={styles.liveBlock}>
-                <Pressable
-                  disabled={busy}
-                  onPress={() => void goLive()}
-                  style={({ pressed }) => [
-                    styles.heroCard,
-                    busy ? styles.disabled : null,
-                    pressed ? styles.pressed : null,
-                  ]}
-                >
-                  <View style={styles.heroIcon}>
-                    {busy ? (
-                      <ActivityIndicator color={theme.colors.background} size="small" />
-                    ) : (
-                      <Ionicons color={theme.colors.background} name="videocam" size={22} />
-                    )}
-                  </View>
-                  <View style={styles.heroCopy}>
-                    <Text style={styles.heroTitle}>Go live</Text>
-                    <Text style={styles.heroSub}>
-                      {isPublic ? "Visible to everyone" : "Clients only"}
-                    </Text>
-                  </View>
-                  <Ionicons color={theme.colors.background} name="chevron-forward" size={20} />
-                </Pressable>
 
-                <View style={styles.audienceBlock}>
-                  <Text style={styles.audienceHint}>Who can watch</Text>
-                  <View style={styles.audienceRow}>
-                    {(
-                      [
-                        {
-                          id: "community" as const,
-                          label: "Clients",
-                          icon: "people" as const,
-                          public: false,
-                        },
-                        {
-                          id: "app" as const,
-                          label: "Everyone",
-                          icon: "globe-outline" as const,
-                          public: true,
-                        },
-                      ] as const
-                    ).map((opt) => {
-                      const active = isPublic === opt.public;
-                      return (
-                        <Pressable
-                          key={opt.id}
-                          accessibilityLabel={`Watch audience: ${opt.label}`}
-                          accessibilityRole="button"
-                          accessibilityState={{ selected: active }}
-                          onPress={() => setIsPublic(opt.public)}
-                          style={({ pressed }) => [
-                            styles.audienceBtn,
-                            active ? styles.audienceBtnOn : null,
-                            pressed ? styles.pressed : null,
-                          ]}
-                        >
-                          <Ionicons
-                            color={active ? theme.colors.primary : theme.colors.textMuted}
-                            name={opt.icon}
-                            size={16}
-                          />
-                          <Text
-                            style={[
-                              styles.audienceLabel,
-                              active ? styles.audienceLabelOn : null,
+                  <View style={styles.audienceBlock}>
+                    <Text style={styles.audienceHint}>Who can watch</Text>
+                    <View style={styles.audienceRow}>
+                      {(
+                        [
+                          {
+                            id: "community" as const,
+                            label: "Clients",
+                            icon: "people" as const,
+                            public: false,
+                          },
+                          {
+                            id: "app" as const,
+                            label: "Everyone",
+                            icon: "globe-outline" as const,
+                            public: true,
+                          },
+                        ] as const
+                      ).map((opt) => {
+                        const active = isPublic === opt.public;
+                        return (
+                          <Pressable
+                            key={opt.id}
+                            accessibilityLabel={`Watch audience: ${opt.label}`}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: active }}
+                            onPress={() => setIsPublic(opt.public)}
+                            style={({ pressed }) => [
+                              styles.audienceBtn,
+                              active ? styles.audienceBtnOn : null,
+                              pressed ? styles.pressed : null,
                             ]}
                           >
-                            {opt.label}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
+                            <Ionicons
+                              color={active ? theme.colors.primary : theme.colors.textMuted}
+                              name={opt.icon}
+                              size={16}
+                            />
+                            <Text
+                              style={[
+                                styles.audienceLabel,
+                                active ? styles.audienceLabelOn : null,
+                              ]}
+                            >
+                              {opt.label}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
                   </View>
                 </View>
-              </View>
-            )}
+              )
+            ) : null}
+
+            {tab === "one_on_one" ? (
+              <CoachOneOnOneCallCard
+                hideHeader
+                session={session}
+                themeMode={themeMode}
+              />
+            ) : null}
+
+            {tab === "schedule" ? (
+              <CoachNextCallCard
+                hideHeader
+                themeMode={themeMode}
+                token={session.token}
+              />
+            ) : null}
 
             {error ? <Text style={styles.errorText}>{error}</Text> : null}
-
-            <CoachOneOnOneCallCard session={session} themeMode={themeMode} />
-            <CoachNextCallCard token={session.token} themeMode={themeMode} />
           </View>
         )}
       </ScrollView>
@@ -289,12 +337,42 @@ function createStyles(theme: Theme) {
       fontSize: 26,
       letterSpacing: -0.5,
     },
+    tabRow: {
+      backgroundColor: colors.surfaceMuted,
+      borderRadius: 14,
+      flexDirection: "row",
+      gap: 4,
+      marginBottom: 4,
+      marginHorizontal: 20,
+      marginTop: 10,
+      padding: 4,
+    },
+    tabBtn: {
+      alignItems: "center",
+      borderRadius: 11,
+      flex: 1,
+      justifyContent: "center",
+      minHeight: 36,
+      paddingHorizontal: 8,
+      paddingVertical: 8,
+    },
+    tabBtnOn: {
+      backgroundColor: colors.primary,
+    },
+    tabLabel: {
+      color: colors.textMuted,
+      fontFamily: F.bold,
+      fontSize: 14,
+    },
+    tabLabelOn: {
+      color: colors.background,
+    },
     scroll: {
       paddingHorizontal: 20,
-      paddingTop: 10,
+      paddingTop: 14,
     },
     stack: {
-      gap: 28,
+      gap: PAGE_GAP,
     },
     centered: {
       alignItems: "center",

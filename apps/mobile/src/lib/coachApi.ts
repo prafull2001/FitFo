@@ -398,12 +398,30 @@ export function updateClientSettings(
   });
 }
 
-/** Manually add a client to the coach's roster. */
+export interface ProfileSearchResult {
+  id: string;
+  username: string | null;
+  full_name: string | null;
+  avatar_url: string | null;
+}
+
+/** Typeahead over FitFo profiles by username or full name. */
+export function searchFitfoProfiles(
+  token: string,
+  q: string,
+): Promise<{ results: ProfileSearchResult[] }> {
+  return coachRequest<{ results: ProfileSearchResult[] }>(
+    `/profiles/search?q=${encodeURIComponent(q)}`,
+    { token },
+  );
+}
+
+/** Add a FitFo user to the coach's roster by profile id or @username. */
 export function addClient(
   token: string,
-  body: { name: string; email?: string; phone?: string },
-): Promise<Row> {
-  return coachRequest<Row>("/clients", { method: "POST", token, body });
+  body: { profile_id?: string; username?: string },
+): Promise<{ id: string; profile_id: string; linked_username: string | null }> {
+  return coachRequest("/clients", { method: "POST", token, body });
 }
 
 // ─── Profile ──────────────────────────────────────────────────────────────

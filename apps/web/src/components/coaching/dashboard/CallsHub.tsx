@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Check,
   ChevronRight,
-  Link2,
   Loader2,
   Megaphone,
   Plus,
@@ -139,16 +138,6 @@ function pickUpcomingScheduled(sessions: CoachLiveSession[]): CoachLiveSession[]
     .map((x) => x.s);
 }
 
-/** Extract a live session UUID from raw paste (UUID or URL containing one). */
-export function parseLiveSessionId(raw: string): string | null {
-  const t = raw.trim();
-  if (!t) return null;
-  const m = t.match(
-    /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i,
-  );
-  return m?.[0] ?? null;
-}
-
 function notesStatusLabel(status: string | null | undefined): string {
   switch (status) {
     case "queued":
@@ -169,29 +158,16 @@ function notesStatusLabel(status: string | null | undefined): string {
 type Props = {
   coachId: string;
   notesRefreshKey: number;
-  /** Currently live community room the coach can join as co-host. */
-  liveRoomId: string | null;
-  liveTitle?: string | null;
-  joinBusy?: boolean;
   /** Open live studio (title / public / HD) without going live yet. */
   onOpenCommunityStudio: (opts?: { title?: string; isPublic?: boolean }) => void;
-  onJoinCurrentLive: () => void;
-  onJoinSessionById: (sessionId: string) => void;
 };
 
 export function CallsHub({
   coachId: _coachId,
   notesRefreshKey,
-  liveRoomId,
-  liveTitle,
-  joinBusy = false,
   onOpenCommunityStudio,
-  onJoinCurrentLive,
-  onJoinSessionById,
 }: Props) {
   const [modal, setModal] = useState<Modal>(null);
-  const [joinCode, setJoinCode] = useState("");
-  const [joinError, setJoinError] = useState<string | null>(null);
 
   const [scheduled, setScheduled] = useState<CoachLiveSession[]>([]);
   const [scheduledLoading, setScheduledLoading] = useState(true);
@@ -304,20 +280,6 @@ export function CallsHub({
     setPrivateClient(client);
     setModal(null);
     setPickQuery("");
-  };
-
-  const handleJoinSubmit = () => {
-    setJoinError(null);
-    if (liveRoomId) {
-      onJoinCurrentLive();
-      return;
-    }
-    const id = parseLiveSessionId(joinCode);
-    if (!id) {
-      setJoinError("Paste a live session link or ID.");
-      return;
-    }
-    onJoinSessionById(id);
   };
 
   const openScheduleCreate = () => {
@@ -444,91 +406,39 @@ export function CallsHub({
         />
       ) : null}
 
-      {/* Hero + Join */}
-      <div className="mb-8 flex flex-wrap gap-5">
-        <div
-          className="relative min-w-[280px] flex-1 overflow-hidden rounded-2xl border p-7 sm:p-8"
-          style={{
-            ...cardStyle,
-            backgroundImage:
-              "radial-gradient(115% 120% at 100% 0%, rgba(255,90,20,0.16) 0%, rgba(255,90,20,0) 48%)",
-          }}
+      {/* Hero */}
+      <div
+        className="relative mb-8 overflow-hidden rounded-2xl border p-7 sm:p-8"
+        style={{
+          ...cardStyle,
+          backgroundImage:
+            "radial-gradient(115% 120% at 100% 0%, rgba(255,90,20,0.16) 0%, rgba(255,90,20,0) 48%)",
+        }}
+      >
+        <p className={eyebrow} style={{ color: DASHBOARD.textFaint }}>
+          Ready when you are
+        </p>
+        <h1
+          className="m-0 mb-2.5 text-[28px] font-bold leading-tight tracking-tight sm:text-[32px]"
+          style={{ color: DASHBOARD.text }}
         >
-          <p className={eyebrow} style={{ color: DASHBOARD.textFaint }}>
-            Ready when you are
-          </p>
-          <h1
-            className="m-0 mb-2.5 text-[28px] font-bold leading-tight tracking-tight sm:text-[32px]"
-            style={{ color: DASHBOARD.text }}
-          >
-            Start a call
-          </h1>
-          <p
-            className="mb-6 max-w-[340px] text-[14px] leading-relaxed"
-            style={{ color: DASHBOARD.textSecondary }}
-          >
-            One-on-one with a client, or live with your whole community.
-          </p>
-          <button
-            type="button"
-            onClick={() => setModal("start")}
-            className={btnPrimary}
-            style={{ background: DASHBOARD.accent }}
-          >
-            <Video size={16} />
-            Start a call
-          </button>
-        </div>
-
-        <div
-          className="flex min-w-[260px] flex-1 flex-col rounded-2xl border p-6 sm:p-7"
-          style={cardStyle}
+          Start a call
+        </h1>
+        <p
+          className="mb-6 max-w-[340px] text-[14px] leading-relaxed"
+          style={{ color: DASHBOARD.textSecondary }}
         >
-          <div
-            className="mb-auto flex h-10 w-10 items-center justify-center rounded-xl"
-            style={iconChipStyle}
-          >
-            <Link2 size={18} />
-          </div>
-          <h2 className="mt-5 mb-1 text-[18px] font-bold tracking-tight" style={{ color: DASHBOARD.text }}>
-            Join a call
-          </h2>
-          <p className="mb-4 text-[13.5px] leading-snug" style={{ color: DASHBOARD.textSecondary }}>
-            {liveRoomId
-              ? liveTitle
-                ? `“${liveTitle}” is live — join as co-host.`
-                : "A community live is in progress — join as co-host."
-              : "Have a session link or ID?"}
-          </p>
-          {liveRoomId ? (
-            <button
-              type="button"
-              disabled={joinBusy}
-              onClick={() => onJoinCurrentLive()}
-              className={`${btnPrimary} self-start`}
-              style={{ background: DASHBOARD.accent }}
-            >
-              {joinBusy ? <Loader2 size={16} className="animate-spin" /> : <Video size={16} />}
-              Join live
-            </button>
-          ) : (
-            <input
-              value={joinCode}
-              onChange={(e) => {
-                setJoinCode(e.target.value);
-                setJoinError(null);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") handleJoinSubmit();
-              }}
-              placeholder="Enter code"
-              disabled={joinBusy}
-              className="h-11 w-full rounded-[9px] border px-3.5 text-[14px] outline-none placeholder:text-[#71717a] disabled:opacity-50"
-              style={inputStyle}
-            />
-          )}
-          {joinError ? <p className="mt-2 text-[13px] text-red-300">{joinError}</p> : null}
-        </div>
+          One-on-one with a client, or live with your whole community.
+        </p>
+        <button
+          type="button"
+          onClick={() => setModal("start")}
+          className={btnPrimary}
+          style={{ background: DASHBOARD.accent }}
+        >
+          <Video size={16} />
+          Start a call
+        </button>
       </div>
 
       {/* Up next */}

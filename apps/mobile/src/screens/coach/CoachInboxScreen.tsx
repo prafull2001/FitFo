@@ -613,9 +613,8 @@ function createStyles(theme: Theme) {
       backgroundColor: colors.background,
       flexDirection: "row",
       gap: 12,
-      minHeight: 56,
       paddingHorizontal: 12,
-      paddingVertical: 12,
+      paddingVertical: 10,
     },
     dmRowBorder: {
       borderTopColor: colors.borderSoft,
@@ -640,10 +639,9 @@ function createStyles(theme: Theme) {
     dmBody: { flex: 1, gap: 2, minWidth: 0 },
     dmName: {
       color: colors.textPrimary,
-      flex: 1,
+      flexShrink: 1,
       fontFamily: F.medium,
       fontSize: 15,
-      minWidth: 0,
     },
     dmNameUnread: { fontFamily: F.bold },
     dmPreview: {

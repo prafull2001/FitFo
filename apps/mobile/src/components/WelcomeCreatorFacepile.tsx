@@ -97,7 +97,7 @@ export function WelcomeCreatorFacepile({
   const baseBorder = isDark ? "#111111" : "#FFFFFF";
 
   return (
-    <View style={[styles.wrap, !isDark && styles.wrapLight]}>
+    <View style={styles.wrap}>
       <View style={[styles.row, { width: rowWidth, height: size + 12 }]}>
         {creators.map((creator, index) => {
           const focused = index === focusIndex;
@@ -144,18 +144,9 @@ export function WelcomeCreatorFacepile({
 const styles = StyleSheet.create({
   wrap: {
     alignItems: "center",
-    backgroundColor: "rgba(255,255,255,0.04)",
-    borderColor: "rgba(255,255,255,0.10)",
-    borderRadius: 12,
-    borderWidth: 1,
     justifyContent: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 16,
+    paddingVertical: 8,
     width: "100%",
-  },
-  wrapLight: {
-    backgroundColor: "rgba(22,40,103,0.04)",
-    borderColor: "rgba(22,40,103,0.12)",
   },
   row: {
     alignItems: "center",

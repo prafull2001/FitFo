@@ -475,23 +475,6 @@ export function CallsPanel({ coachId }: { coachId: string }) {
     });
   };
 
-  const joinSessionById = async (sessionId: string) => {
-    await openStudio(async () => {
-      const payload = await joinCoachLiveAsHost(sessionId);
-      setCurrent({
-        id: payload.session_id,
-        coach_id: coachId,
-        title: payload.title ?? title.trim() ?? "Live coaching",
-        status: "live",
-        provider: payload.provider,
-        provider_channel_id: payload.channel,
-        started_at: new Date().toISOString(),
-      });
-      if (payload.title) setTitle(payload.title);
-      return payload;
-    });
-  };
-
   const openCommunityStudio = (opts?: { title?: string; isPublic?: boolean }) => {
     if (opts?.title) setTitle(opts.title.trim() || "Live coaching");
     if (opts?.isPublic != null) setIsPublicLive(opts.isPublic);
@@ -601,11 +584,7 @@ export function CallsPanel({ coachId }: { coachId: string }) {
       <CallsHub
         coachId={coachId}
         notesRefreshKey={notesRefreshKey}
-        liveRoomId={liveRoomId}
-        liveTitle={current?.title}
         onOpenCommunityStudio={openCommunityStudio}
-        onJoinCurrentLive={() => void joinCurrentLive()}
-        onJoinSessionById={(sessionId) => void joinSessionById(sessionId)}
       />
     );
   }
