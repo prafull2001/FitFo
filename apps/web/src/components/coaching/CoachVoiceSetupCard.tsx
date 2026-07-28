@@ -1,0 +1,452 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Loader2, Mic, Play, Square, Trash2, Upload } from "lucide-react";
+
+import {
+  createCoachVoiceClone,
+  deleteCoachVoiceClone,
+  fetchCoachVoice,
+  previewCoachVoice,
+  type CoachVoiceStatus,
+} from "@/lib/coachingApi";
+
+import { DASHBOARD } from "./dashboard/dashboardTheme";
+
+/** Script the coach reads so the clone hears varied pitch and pacing. */
+const SAMPLE_SCRIPT =
+  "Hey, it's your coach. Great work this week — I looked through your logs and " +
+  "your squat depth is looking much better. Let's keep the same weights on " +
+  "Monday, then push a little heavier on Thursday. If anything feels off in " +
+  "your knees, message me and we'll adjust the plan.";
+
+const PREVIEW_TEXT =
+  "Hey! This is what your voice messages will sound like to your clients.";
+
+/** Recording longer than this rarely improves an instant clone. */
+const MAX_RECORD_SECONDS = 90;
+const MIN_RECORD_SECONDS = 5;
+
+const VOICE_ERRORS: Record<string, string> = {
+  voice_not_configured:
+    "Voice messages aren't enabled on this server yet. Ask an admin to set ELEVENLABS_API_KEY.",
+  elevenlabs_unauthorized:
+    "The ElevenLabs API key was rejected. Ask an admin to check the key.",
+  elevenlabs_rate_limited: "ElevenLabs is rate limiting right now — try again shortly.",
+  no_samples: "Record or upload at least one clip first.",
+  too_many_samples: "Use 5 clips or fewer.",
+  sample_too_large: "One of those clips is too big. Keep each under 10 MB.",
+  samples_too_large: "Those clips are too big together. Keep the total under 25 MB.",
+  unsupported_sample_type: "Use an MP3, M4A, WAV, or MP4 file.",
+  no_voice_clone: "Set up your voice first.",
+  text_too_long: "That message is too long to send as audio.",
+};
+
+export function formatVoiceError(error: unknown): string {
+  const raw =
+    error instanceof Error && error.message.trim()
+      ? error.message.trim()
+      : "Something went wrong.";
+  if (VOICE_ERRORS[raw]) return VOICE_ERRORS[raw];
+  if (raw.startsWith("elevenlabs_quota")) {
+    return "Your ElevenLabs plan is out of credits, or voice cloning isn't included in it. Instant voice cloning needs a paid ElevenLabs plan.";
+  }
+  if (raw.startsWith("elevenlabs_")) {
+    return "ElevenLabs couldn't process that. Try again in a moment.";
+  }
+  return raw;
+}
+
+function formatSeconds(total: number): string {
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  return `${mins}:${String(secs).padStart(2, "0")}`;
+}
+
+type Sample = { file: File; label: string; seconds: number | null };
+
+/**
+ * One-time voice-clone setup: record (or upload) a couple of clips, send them
+ * to ElevenLabs, then preview the result before using it with clients.
+ */
+export function CoachVoiceSetupCard() {
+  const [status, setStatus] = useState<CoachVoiceStatus | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [samples, setSamples] = useState<Sample[]>([]);
+  const [recording, setRecording] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
+  const [busy, setBusy] = useState<"clone" | "preview" | "delete" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+  const timerRef = useRef<number | null>(null);
+  const startedAtRef = useRef(0);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
+  const previewUrlRef = useRef<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setStatus(await fetchCoachVoice());
+    } catch (err) {
+      setError(formatVoiceError(err));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const stopTimer = useCallback(() => {
+    if (timerRef.current != null) {
+      window.clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+  }, []);
+
+  // Release the mic, the tick timer, and any object URL if the card unmounts
+  // mid-recording (e.g. the coach closes the settings row).
+  useEffect(() => {
+    return () => {
+      stopTimer();
+      const recorder = recorderRef.current;
+      if (recorder && recorder.state !== "inactive") recorder.stop();
+      recorder?.stream.getTracks().forEach((track) => track.stop());
+      if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+    };
+  }, [stopTimer]);
+
+  const stopRecording = useCallback(() => {
+    const recorder = recorderRef.current;
+    if (recorder && recorder.state !== "inactive") recorder.stop();
+  }, []);
+
+  const startRecording = useCallback(async () => {
+    setError(null);
+    setNotice(null);
+    if (typeof MediaRecorder === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+      setError("This browser can't record audio. Upload a clip instead.");
+      return;
+    }
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch {
+      setError("Microphone access was blocked. Allow it, or upload a clip instead.");
+      return;
+    }
+
+    const recorder = new MediaRecorder(stream);
+    recorderRef.current = recorder;
+    chunksRef.current = [];
+    startedAtRef.current = Date.now();
+
+    recorder.ondataavailable = (event) => {
+      if (event.data.size > 0) chunksRef.current.push(event.data);
+    };
+    recorder.onstop = () => {
+      stopTimer();
+      setRecording(false);
+      stream.getTracks().forEach((track) => track.stop());
+      const seconds = Math.round((Date.now() - startedAtRef.current) / 1000);
+      const blob = new Blob(chunksRef.current, {
+        type: recorder.mimeType || "audio/webm",
+      });
+      chunksRef.current = [];
+      if (seconds < MIN_RECORD_SECONDS) {
+        setError(`That clip was too short — read for at least ${MIN_RECORD_SECONDS} seconds.`);
+        return;
+      }
+      const extension = blob.type.includes("mp4") ? "mp4" : "webm";
+      const file = new File([blob], `voice-sample-${Date.now()}.${extension}`, {
+        type: blob.type,
+      });
+      setSamples((prev) => [
+        ...prev,
+        { file, label: `Recording ${prev.length + 1}`, seconds },
+      ]);
+    };
+
+    recorder.start();
+    setRecording(true);
+    setElapsed(0);
+    timerRef.current = window.setInterval(() => {
+      const seconds = Math.round((Date.now() - startedAtRef.current) / 1000);
+      setElapsed(seconds);
+      if (seconds >= MAX_RECORD_SECONDS) stopRecording();
+    }, 250);
+  }, [stopRecording, stopTimer]);
+
+  const addFiles = useCallback(
+    (fileList: FileList | null) => {
+      if (!fileList?.length) return;
+      setError(null);
+      const max = status?.max_samples ?? 5;
+      setSamples((prev) => {
+        const next = [...prev];
+        for (const file of Array.from(fileList)) {
+          if (next.length >= max) break;
+          next.push({ file, label: file.name, seconds: null });
+        }
+        return next;
+      });
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    },
+    [status?.max_samples],
+  );
+
+  const submitClone = useCallback(async () => {
+    if (!samples.length) {
+      setError("Record or upload at least one clip first.");
+      return;
+    }
+    setBusy("clone");
+    setError(null);
+    setNotice(null);
+    try {
+      const next = await createCoachVoiceClone(samples.map((s) => s.file));
+      setStatus(next);
+      setSamples([]);
+      setNotice(
+        next.needs_verification
+          ? "Voice created. ElevenLabs still needs to verify it before you can send messages."
+          : "Your voice is ready. Preview it below, then start sending voice messages.",
+      );
+    } catch (err) {
+      setError(formatVoiceError(err));
+    } finally {
+      setBusy(null);
+    }
+  }, [samples]);
+
+  const playPreview = useCallback(async () => {
+    setBusy("preview");
+    setError(null);
+    try {
+      const blob = await previewCoachVoice(PREVIEW_TEXT);
+      if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+      const url = URL.createObjectURL(blob);
+      previewUrlRef.current = url;
+      const audio = previewAudioRef.current ?? new Audio();
+      previewAudioRef.current = audio;
+      audio.src = url;
+      await audio.play();
+    } catch (err) {
+      setError(formatVoiceError(err));
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const removeVoice = useCallback(async () => {
+    if (!window.confirm("Delete your cloned voice? You can record a new one anytime.")) {
+      return;
+    }
+    setBusy("delete");
+    setError(null);
+    setNotice(null);
+    try {
+      setStatus(await deleteCoachVoiceClone());
+      setNotice("Voice deleted.");
+    } catch (err) {
+      setError(formatVoiceError(err));
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  if (loading) {
+    return (
+      <p className="text-[12.5px]" style={{ color: DASHBOARD.textMuted }}>
+        Loading voice settings…
+      </p>
+    );
+  }
+
+  if (status && !status.configured) {
+    return (
+      <p className="text-[12.5px] leading-snug" style={{ color: DASHBOARD.textMuted }}>
+        Voice messages aren&apos;t enabled on this server yet. An admin needs to set{" "}
+        <code className="rounded bg-white/10 px-1 py-0.5">ELEVENLABS_API_KEY</code> before
+        you can clone your voice.
+      </p>
+    );
+  }
+
+  const maxSamples = status?.max_samples ?? 5;
+  const atSampleLimit = samples.length >= maxSamples;
+
+  return (
+    <div className="space-y-4">
+      {status?.has_voice ? (
+        <div
+          className="rounded-lg border px-4 py-3.5"
+          style={{ borderColor: DASHBOARD.borderStrong, background: DASHBOARD.elevated }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[14px] font-bold" style={{ color: DASHBOARD.text }}>
+                {status.voice_name || "Your voice"}
+              </p>
+              <p className="mt-0.5 text-[12.5px]" style={{ color: DASHBOARD.textMuted }}>
+                {status.needs_verification
+                  ? "Pending verification at ElevenLabs"
+                  : "Ready — use the mic button in any client thread"}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={playPreview}
+                disabled={busy !== null}
+                className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-[12.5px] font-semibold transition hover:bg-white/5 disabled:opacity-50"
+                style={{ borderColor: DASHBOARD.borderStrong, color: DASHBOARD.text }}
+              >
+                {busy === "preview" ? (
+                  <Loader2 size={14} className="animate-spin" />
+                ) : (
+                  <Play size={14} />
+                )}
+                Preview
+              </button>
+              <button
+                type="button"
+                onClick={removeVoice}
+                disabled={busy !== null}
+                className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-[12.5px] font-semibold text-red-400 transition hover:bg-red-500/10 disabled:opacity-50"
+                style={{ borderColor: DASHBOARD.borderStrong }}
+              >
+                {busy === "delete" ? (
+                  <Loader2 size={14} className="animate-spin" />
+                ) : (
+                  <Trash2 size={14} />
+                )}
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      <div className="space-y-3">
+        <div>
+          <p className="text-[13px] font-bold" style={{ color: DASHBOARD.text }}>
+            {status?.has_voice ? "Re-record your voice" : "Record your voice"}
+          </p>
+          <p className="mt-1 text-[12.5px] leading-snug" style={{ color: DASHBOARD.textMuted }}>
+            Read the script below in a quiet room, in the tone you&apos;d use with a
+            client. 30–90 seconds is plenty. One clean clip beats several noisy ones.
+          </p>
+        </div>
+
+        <p
+          className="rounded-lg border px-3.5 py-3 text-[13px] italic leading-relaxed"
+          style={{
+            borderColor: DASHBOARD.borderStrong,
+            background: DASHBOARD.elevated,
+            color: DASHBOARD.textSecondary,
+          }}
+        >
+          {SAMPLE_SCRIPT}
+        </p>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={recording ? stopRecording : startRecording}
+            disabled={busy !== null || (atSampleLimit && !recording)}
+            className="inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-[13px] font-bold text-white transition disabled:opacity-50"
+            style={{ background: recording ? "#dc2626" : DASHBOARD.blue }}
+          >
+            {recording ? <Square size={15} /> : <Mic size={15} />}
+            {recording ? `Stop (${formatSeconds(elapsed)})` : "Record"}
+          </button>
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="audio/*,video/mp4,.m4a,.mp3,.wav"
+            multiple
+            className="hidden"
+            onChange={(event) => addFiles(event.target.files)}
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={busy !== null || recording || atSampleLimit}
+            className="inline-flex items-center gap-2 rounded-lg border px-4 py-2.5 text-[13px] font-semibold transition hover:bg-white/5 disabled:opacity-50"
+            style={{ borderColor: DASHBOARD.borderStrong, color: DASHBOARD.text }}
+          >
+            <Upload size={15} />
+            Upload clip
+          </button>
+
+          <span className="text-[12px]" style={{ color: DASHBOARD.textMuted }}>
+            {samples.length}/{maxSamples} clips
+          </span>
+        </div>
+
+        {samples.length > 0 ? (
+          <ul className="space-y-1.5">
+            {samples.map((sample, index) => (
+              <li
+                key={`${sample.label}-${index}`}
+                className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2"
+                style={{ borderColor: DASHBOARD.borderStrong }}
+              >
+                <span
+                  className="min-w-0 truncate text-[12.5px]"
+                  style={{ color: DASHBOARD.textSecondary }}
+                >
+                  {sample.label}
+                  {sample.seconds != null ? ` · ${formatSeconds(sample.seconds)}` : ""}
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSamples((prev) => prev.filter((_, i) => i !== index))
+                  }
+                  disabled={busy !== null}
+                  className="shrink-0 text-[12px] font-semibold text-red-400 transition hover:underline disabled:opacity-50"
+                >
+                  Remove
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+
+        <button
+          type="button"
+          onClick={submitClone}
+          disabled={busy !== null || recording || samples.length === 0}
+          className="inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-[13px] font-bold text-white transition disabled:opacity-50"
+          style={{ background: DASHBOARD.blue }}
+        >
+          {busy === "clone" ? <Loader2 size={15} className="animate-spin" /> : null}
+          {busy === "clone"
+            ? "Cloning your voice…"
+            : status?.has_voice
+              ? "Replace my voice"
+              : "Create my voice"}
+        </button>
+      </div>
+
+      {error ? <p className="text-[12.5px] leading-snug text-red-400">{error}</p> : null}
+      {notice ? (
+        <p className="text-[12.5px] leading-snug" style={{ color: DASHBOARD.accentSoft }}>
+          {notice}
+        </p>
+      ) : null}
+
+      <p className="text-[11.5px] leading-snug" style={{ color: DASHBOARD.textMuted }}>
+        Only clone your own voice. Clips are sent to ElevenLabs to build the model and
+        aren&apos;t stored by FitFo.
+      </p>
+    </div>
+  );
+}

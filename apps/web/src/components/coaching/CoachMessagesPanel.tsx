@@ -23,6 +23,7 @@ import {
   Volume2,
   VolumeX,
   Bell,
+  Mic,
   Paperclip,
   Video,
   X,
@@ -47,12 +48,15 @@ import {
   editRoomMessage,
   fetchChatConfig,
   fetchChatToken,
+  fetchCoachVoice,
   getClientDirectMessages,
   getRoomMessages,
   listChatRooms,
   sendClientDirectMessage,
+  sendClientsVoiceMessage,
   sendRoomMessage,
   sendRoomMessageWithMedia,
+  sendRoomVoiceMessage,
   setMemberMute,
   suggestClientNudges,
   suggestClientReply,
@@ -62,8 +66,10 @@ import {
   type CoachMuteDuration,
   type CoachNudgeOption,
   type CoachRoomChatMessage,
+  type CoachVoiceStatus,
   type CohortClient,
 } from "@/lib/coachingApi";
+import { formatVoiceError } from "./CoachVoiceSetupCard";
 import {
   buildLocalNudgeOptions,
   getInactiveClients,
@@ -88,6 +94,7 @@ import {
 import { hideWhopChatEmptyState, whopChatHasMessages } from "@/lib/whopChatDom";
 import {
   formatMessageDayDivider,
+  isChatAudioAttachment,
   isChatImageAttachment,
   isChatVideoAttachment,
   messageDayKey,
@@ -962,6 +969,17 @@ function ChatMessageAttachments({
   messageType?: string;
 }) {
   return attachments.map((a) => {
+    if (isChatAudioAttachment(a, messageType)) {
+      return (
+        <audio
+          key={a.id}
+          src={a.url}
+          controls
+          preload="metadata"
+          className="mt-1.5 w-full max-w-[280px]"
+        />
+      );
+    }
     if (isChatVideoAttachment(a, messageType)) {
       return (
         <video
@@ -1140,6 +1158,8 @@ function DirectClientChat({
   const [draft, setDraft] = useState("");
   const [replyingTo, setReplyingTo] = useState<CoachRoomChatMessage | null>(null);
   const [sending, setSending] = useState(false);
+  const [sendingVoice, setSendingVoice] = useState(false);
+  const [voice, setVoice] = useState<CoachVoiceStatus | null>(null);
   const [suggestion, setSuggestion] = useState<{ forId: string; text: string } | null>(null);
   const [suggestBusy, setSuggestBusy] = useState(false);
   const [suggestError, setSuggestError] = useState(false);
@@ -1367,6 +1387,47 @@ function DirectClientChat({
       setSending(false);
     }
   }, [clientId, draft, onMessageActivity, replyingTo, sending]);
+
+  // Voice-clone availability decides whether the mic button shows at all.
+  useEffect(() => {
+    let active = true;
+    fetchCoachVoice()
+      .then((status) => {
+        if (active) setVoice(status);
+      })
+      .catch(() => {
+        if (active) setVoice(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  /** Send the typed draft to this client as audio in the coach's own voice. */
+  const sendVoice = useCallback(async () => {
+    const text = prepareChatContent(draft);
+    if (!text || sending || sendingVoice) return;
+    setSendingVoice(true);
+    setDraft("");
+    setReplyingTo(null);
+    try {
+      const result = await sendClientsVoiceMessage([clientId], text);
+      const message = result.messages[0];
+      if (message) setMessages((prev) => [...prev, message]);
+      setError(null);
+      setNudgesHidden(true);
+      onMessageActivity?.(clientId);
+    } catch (e) {
+      setDraft(text);
+      setError(
+        e instanceof CoachingApiError
+          ? formatVoiceError(e)
+          : "Couldn't send that as a voice message.",
+      );
+    } finally {
+      setSendingVoice(false);
+    }
+  }, [clientId, draft, onMessageActivity, sending, sendingVoice]);
 
   const startReply = useCallback((message: CoachRoomChatMessage) => {
     setReplyingTo(message);
@@ -1799,10 +1860,27 @@ function DirectClientChat({
               >
                 <Paperclip size={17} />
               </button>
+              {voice?.configured && voice.has_voice ? (
+                <button
+                  type="button"
+                  title="Send as a voice message in your voice"
+                  aria-label="Send as voice message"
+                  disabled={!prepareChatContent(draft) || sending || sendingVoice}
+                  onClick={() => void sendVoice()}
+                  className="flex h-8 w-8 items-center justify-center rounded-lg transition hover:bg-[#1f1f22] disabled:cursor-not-allowed disabled:opacity-40"
+                  style={{ color: DASHBOARD.textMuted }}
+                >
+                  {sendingVoice ? (
+                    <Loader2 className="animate-spin" size={17} />
+                  ) : (
+                    <Mic size={17} />
+                  )}
+                </button>
+              ) : null}
             </div>
             <button
               type="button"
-              disabled={!prepareChatContent(draft) || sending}
+              disabled={!prepareChatContent(draft) || sending || sendingVoice}
               onClick={() => void send()}
               className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-4 py-2 text-[13px] font-bold text-black transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
               style={{ background: DASHBOARD.accent }}
@@ -1845,6 +1923,8 @@ function NativeRoomChat({ room }: { room: CoachChatRoom }) {
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [pendingPreviewUrl, setPendingPreviewUrl] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [sendingVoice, setSendingVoice] = useState(false);
+  const [voice, setVoice] = useState<CoachVoiceStatus | null>(null);
   const [muteMenuFor, setMuteMenuFor] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -1973,6 +2053,45 @@ function NativeRoomChat({ room }: { room: CoachChatRoom }) {
       setSending(false);
     }
   }, [clearPendingFile, draft, pendingFile, replyingTo, room.id, sending]);
+
+  // Voice-clone availability decides whether the mic button shows at all.
+  useEffect(() => {
+    let active = true;
+    fetchCoachVoice()
+      .then((status) => {
+        if (active) setVoice(status);
+      })
+      .catch(() => {
+        if (active) setVoice(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  /** Send the typed draft as an audio note in the coach's cloned voice. */
+  const sendVoice = useCallback(async () => {
+    const text = prepareChatContent(draft);
+    if (!text || sending || sendingVoice) return;
+    setSendingVoice(true);
+    const savedDraft = draft;
+    setDraft("");
+    setReplyingTo(null);
+    try {
+      const message = await sendRoomVoiceMessage(room.id, text);
+      setMessages((prev) => [...prev, message]);
+      setError(null);
+    } catch (e) {
+      setDraft(savedDraft);
+      setError(
+        e instanceof CoachingApiError
+          ? formatVoiceError(e)
+          : "Couldn’t send that as a voice message.",
+      );
+    } finally {
+      setSendingVoice(false);
+    }
+  }, [draft, room.id, sending, sendingVoice]);
 
   const startReply = useCallback((message: CoachRoomChatMessage) => {
     setReplyingTo(message);
@@ -2288,9 +2407,25 @@ function NativeRoomChat({ room }: { room: CoachChatRoom }) {
           }
           className="min-h-[42px] flex-1 resize-none overflow-y-auto rounded-xl border border-border-soft bg-surface-muted px-3.5 py-2.5 text-[14px] text-text-primary outline-none focus:border-primary"
         />
+        {voice?.configured && voice.has_voice ? (
+          <button
+            type="button"
+            disabled={!prepareChatContent(draft) || sending || sendingVoice}
+            onClick={() => void sendVoice()}
+            title="Send this as a voice message in your voice"
+            aria-label="Send as voice message"
+            className="inline-flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-xl border border-border-soft text-text-secondary transition hover:border-primary/40 hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {sendingVoice ? (
+              <Loader2 className="animate-spin" size={18} />
+            ) : (
+              <Mic size={18} />
+            )}
+          </button>
+        ) : null}
         <button
           type="button"
-          disabled={(!prepareChatContent(draft) && !pendingFile) || sending}
+          disabled={(!prepareChatContent(draft) && !pendingFile) || sending || sendingVoice}
           onClick={() => void send()}
           className="inline-flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-xl bg-primary text-black transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
         >

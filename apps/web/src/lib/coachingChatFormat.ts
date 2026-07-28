@@ -69,3 +69,15 @@ export function isChatImageAttachment(
     /\.(jpe?g|png|webp|gif|heic|heif)(\?|$)/i.test(attachment.url)
   );
 }
+
+/** Voice notes — coach messages synthesized in their cloned voice. */
+export function isChatAudioAttachment(
+  attachment: { url: string; content_type?: string },
+  messageType?: string,
+): boolean {
+  return (
+    messageType === "audio" ||
+    (attachment.content_type?.startsWith("audio/") ?? false) ||
+    /\.(mp3|m4a|wav|ogg|webm)(\?|$)/i.test(attachment.url)
+  );
+}

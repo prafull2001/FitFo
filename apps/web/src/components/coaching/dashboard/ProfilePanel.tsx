@@ -20,6 +20,7 @@ import {
   Landmark,
   Lock,
   Megaphone,
+  Mic,
   Phone,
   Plus,
   Store,
@@ -32,6 +33,7 @@ import {
 
 import { AvatarCropper } from "../AvatarCropper";
 import { CoachShareLink } from "../CoachShareLink";
+import { CoachVoiceSetupCard } from "../CoachVoiceSetupCard";
 import { CoachCommunityDuoPanel, type DuoPanelCoach } from "../CoachCommunityDuoPanel";
 import {
   CoachingClientPreview,
@@ -177,7 +179,13 @@ function applyCreatorFallbacks(
   };
 }
 
-type ProfileEditSection = "page" | "pricing" | "payouts" | "community" | "password";
+type ProfileEditSection =
+  | "page"
+  | "pricing"
+  | "payouts"
+  | "community"
+  | "voice"
+  | "password";
 
 function payoutsRowValue(billing: CoachBillingStatus | null): string {
   if (!billing) return "Loading…";
@@ -920,6 +928,16 @@ export function ProfilePanel({
                 support if you want to launch a 2-on-1.
               </p>
             )}
+          </SettingsRow>
+
+          <SettingsRow
+            icon={Mic}
+            label="Voice messages"
+            value="Clone your voice so typed messages send as audio"
+            expanded={editSection === "voice"}
+            onToggle={() => openSection("voice")}
+          >
+            <CoachVoiceSetupCard />
           </SettingsRow>
 
           <SettingsRow
