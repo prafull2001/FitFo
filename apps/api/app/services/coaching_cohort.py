@@ -252,6 +252,24 @@ def _safe_rows(build) -> List[Dict[str, Any]]:
         return []
 
 
+def _is_daily_checkin_eligible(client: Mapping[str, Any]) -> bool:
+    """True when this roster row should count toward daily check-in stats.
+
+    Requires a linked FitFo profile (can submit a log) and must be on the 1:1
+    product — coaching-community members are a different surface.
+    Paused clients are not expected to check in.
+    """
+    if not str(client.get("profile_id") or "").strip():
+        return False
+    status = str(client.get("status") or "").strip().lower()
+    if status == "paused":
+        return False
+    client_type = str(client.get("client_type") or "one_on_one").strip().lower()
+    if client_type == "community":
+        return False
+    return True
+
+
 def _jacob_nuno_coach_ids() -> frozenset[str]:
     """Coach row ids for Jacob & Nuno (cached). Used when handle/email drift."""
     global _jacob_nuno_coach_ids_cache
@@ -1985,10 +2003,10 @@ def get_cohort_overview(
 
     active_count = sum(1 for c in all_clients if c.get("status") == "active")
     hit_yesterday_count = sum(1 for c in all_clients if hit_yesterday_by.get(c["id"]))
-    # Match Check-ins panel: only linked FitFo profiles can submit a daily log.
-    checkin_eligible = [
-        c for c in all_clients if str(c.get("profile_id") or "").strip()
-    ]
+    # Match Check-ins panel: linked 1:1 clients only. Community members have a
+    # separate product (no private daily-log expectation) and must not inflate
+    # the missing-check-in badge.
+    checkin_eligible = [c for c in all_clients if _is_daily_checkin_eligible(c)]
     checked_in_today_count = sum(
         1 for c in checkin_eligible if checked_in_today_by.get(c["id"])
     )

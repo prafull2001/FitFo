@@ -442,10 +442,14 @@ export interface CheckInsPanelProps {
   onSearchChange?: (value: string) => void;
 }
 
-function clientCanCheckIn(client: CohortClient): boolean {
+export function clientCanCheckIn(client: CohortClient): boolean {
   // No linked FitFo profile → not a real app client yet (waitlist / code-sent).
-  // They can't submit a daily log, so don't surface them as missing check-ins.
-  return Boolean(String(client.profile_id || "").trim());
+  // Community product members have a separate surface — don't count them as
+  // missing private daily check-ins. Paused clients aren't expected to log.
+  if (!String(client.profile_id || "").trim()) return false;
+  if ((client.status || "").toLowerCase() === "paused") return false;
+  if ((client.client_type || "one_on_one") === "community") return false;
+  return true;
 }
 
 export function CheckInsPanel({

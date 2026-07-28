@@ -77,7 +77,7 @@ import { LandingEditorPanel } from "./dashboard/LandingEditorPanel";
 import { ProfilePanel } from "./dashboard/ProfilePanel";
 import { TodayPanel } from "./dashboard/TodayPanel";
 import { ClientsPanel } from "./dashboard/ClientsPanel";
-import { CheckInsPanel } from "./dashboard/CheckInsPanel";
+import { CheckInsPanel, clientCanCheckIn } from "./dashboard/CheckInsPanel";
 import { PlansPanel } from "./dashboard/PlansPanel";
 import { InboxPanel } from "./dashboard/InboxPanel";
 import { CallsPanel } from "./dashboard/CallsPanel";
@@ -922,6 +922,17 @@ export function CoachDashboard() {
   }, [overview?.clients, search]);
 
   const clientCount = overview?.clients_pagination?.total ?? overview?.clients.length ?? 0;
+  /** 1:1 check-in eligible total (excludes community / paused / unlinked). */
+  const checkinEligibleCount = useMemo(() => {
+    const stats = overview?.stats;
+    if (
+      typeof stats?.missing_checkins_today === "number" &&
+      typeof stats?.checked_in_today === "number"
+    ) {
+      return Math.max(0, stats.missing_checkins_today + stats.checked_in_today);
+    }
+    return (overview?.clients ?? []).filter(clientCanCheckIn).length;
+  }, [overview?.stats, overview?.clients]);
 
   const linkedProfileIds = useMemo(() => {
     const ids = new Set<string>();
@@ -937,7 +948,7 @@ export function CoachDashboard() {
     [overview?.clients],
   );
 
-  // Same rule as CheckInsPanel: linked FitFo profiles only (not waitlist codes).
+  // Same rule as CheckInsPanel: linked 1:1 clients only (not community / paused).
   const missingDailyLogs = useMemo(() => {
     const stats = overview?.stats;
     if (typeof stats?.missing_checkins_today === "number") {
@@ -949,6 +960,8 @@ export function CoachDashboard() {
       return roster.filter(
         (c) =>
           Boolean(String(c.profile_id || "").trim()) &&
+          (c.status || "").toLowerCase() !== "paused" &&
+          (c.client_type || "one_on_one") !== "community" &&
           !(c.daily_log_today || c.checked_in_today),
       ).length;
     }
@@ -1310,7 +1323,7 @@ export function CoachDashboard() {
         ) : view === "checkins" ? (
           <CheckInsPanel
             clients={filteredClients}
-            totalClients={clientCount}
+            totalClients={checkinEligibleCount}
             hasMoreClients={overview.clients_pagination?.has_more ?? false}
             loadingMoreClients={loadingMoreClients}
             onLoadMoreClients={() => void loadMoreClients()}

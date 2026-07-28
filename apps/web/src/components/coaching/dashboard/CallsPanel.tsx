@@ -46,8 +46,8 @@ import {
 } from "@/lib/liveCallRecorder";
 import { liveChatAuthorLabel } from "@/lib/liveChatDisplay";
 import { ToggleField } from "../coachOnboardingUi";
+import { CallsHub } from "./CallsHub";
 import { DASHBOARD } from "./dashboardTheme";
-import { NextCallAnnounce } from "./NextCallAnnounce";
 
 type AgoraClient = import("agora-rtc-sdk-ng").IAgoraRTCClient;
 type AgoraLocalTrack = import("agora-rtc-sdk-ng").ILocalTrack;
@@ -55,10 +55,10 @@ type AgoraCameraTrack = import("agora-rtc-sdk-ng").ICameraVideoTrack;
 type AgoraRemoteUser = import("agora-rtc-sdk-ng").IAgoraRTCRemoteUser;
 
 /**
- * Calls page — go-live studio, settings, and live chat moderation.
- * Agora go-live wiring (unchanged): camera acquisition, room create/join,
- * publish/subscribe, and live chat moderation all still flow through
- * `@/lib/agoraCoachLive` + `coachingApi` exactly as before.
+ * Calls page — idle hub (start 1:1 / community, schedule, recent, people)
+ * switches into the Agora go-live studio once this coach joins or starts.
+ * Studio wiring is unchanged: camera, room create/join, publish/subscribe,
+ * and live chat still flow through `@/lib/agoraCoachLive` + `coachingApi`.
  */
 export function CallsPanel({ coachId }: { coachId: string }) {
   const [current, setCurrent] = useState<CoachLiveSession | null>(null);
@@ -83,6 +83,8 @@ export function CallsPanel({ coachId }: { coachId: string }) {
   const [recordingActive, setRecordingActive] = useState(false);
   const [savingLibrary, setSavingLibrary] = useState(false);
   const [notesRefreshKey, setNotesRefreshKey] = useState(0);
+  /** Open the live studio offline so title / public / HD can be set before Go live. */
+  const [studioPrep, setStudioPrep] = useState(false);
 
   /** Server source of truth for the one community room that is live. */
   const liveRoomId =
@@ -430,7 +432,11 @@ export function CallsPanel({ coachId }: { coachId: string }) {
     }
   };
 
-  const start = async () => {
+  const start = async (opts?: { title?: string; isPublic?: boolean }) => {
+    const liveTitle = (opts?.title ?? title).trim() || "Live coaching";
+    const livePublic = opts?.isPublic ?? isPublicLive;
+    if (opts?.title) setTitle(liveTitle);
+    if (opts?.isPublic != null) setIsPublicLive(livePublic);
     await openStudio(
       async () => {
         // Prefer joining the currently live community room over creating another.
@@ -440,11 +446,11 @@ export function CallsPanel({ coachId }: { coachId: string }) {
           setTitle(latest.title || "Live coaching");
           return joinCoachLiveAsHost(latest.id);
         }
-        const payload = await startCoachLive(title.trim() || undefined, isPublicLive);
+        const payload = await startCoachLive(liveTitle, livePublic);
         setCurrent({
           id: payload.session_id,
           coach_id: coachId,
-          title: payload.title ?? title.trim() ?? "Live coaching",
+          title: payload.title ?? liveTitle,
           status: "live",
           provider: payload.provider,
           provider_channel_id: payload.channel,
@@ -468,6 +474,41 @@ export function CallsPanel({ coachId }: { coachId: string }) {
       return joinCoachLiveAsHost(latest.id);
     });
   };
+
+  const joinSessionById = async (sessionId: string) => {
+    await openStudio(async () => {
+      const payload = await joinCoachLiveAsHost(sessionId);
+      setCurrent({
+        id: payload.session_id,
+        coach_id: coachId,
+        title: payload.title ?? title.trim() ?? "Live coaching",
+        status: "live",
+        provider: payload.provider,
+        provider_channel_id: payload.channel,
+        started_at: new Date().toISOString(),
+      });
+      if (payload.title) setTitle(payload.title);
+      return payload;
+    });
+  };
+
+  const openCommunityStudio = (opts?: { title?: string; isPublic?: boolean }) => {
+    if (opts?.title) setTitle(opts.title.trim() || "Live coaching");
+    if (opts?.isPublic != null) setIsPublicLive(opts.isPublic);
+    setStudioPrep(true);
+  };
+
+  /**
+   * Studio when prep, this coach is in/joining a room, or a community live
+   * already exists (Join live / End without joining).
+   */
+  const showStudio =
+    studioPrep ||
+    hasServerLive ||
+    isLive ||
+    phase === "starting" ||
+    phase === "ending" ||
+    Boolean(join);
 
   const end = async () => {
     if (!liveRoomId || phase === "ending") return;
@@ -536,6 +577,7 @@ export function CallsPanel({ coachId }: { coachId: string }) {
 
       setJoin(null);
       setCurrent(null);
+      setStudioPrep(false);
       setPhase("idle");
       void loadLiveState();
     } catch (err) {
@@ -547,8 +589,48 @@ export function CallsPanel({ coachId }: { coachId: string }) {
   const sharedCommunityLive =
     hasServerLive && !!current?.coach_id && current.coach_id !== coachId;
 
+  const backToHub = () => {
+    if (phase === "starting" || phase === "ending" || isLive) return;
+    setStudioPrep(false);
+    setError(null);
+    setErrorInfo(null);
+  };
+
+  if (!showStudio) {
+    return (
+      <CallsHub
+        coachId={coachId}
+        notesRefreshKey={notesRefreshKey}
+        liveRoomId={liveRoomId}
+        liveTitle={current?.title}
+        onOpenCommunityStudio={openCommunityStudio}
+        onJoinCurrentLive={() => void joinCurrentLive()}
+        onJoinSessionById={(sessionId) => void joinSessionById(sessionId)}
+      />
+    );
+  }
+
   return (
     <div className="mx-auto w-full max-w-[1180px] pb-16">
+      {studioPrep &&
+      !hasServerLive &&
+      !isLive &&
+      phase !== "starting" &&
+      phase !== "ending" &&
+      !join ? (
+        <button
+          type="button"
+          onClick={backToHub}
+          className="mb-4 inline-flex items-center rounded-[9px] border px-3 py-1.5 text-[13px] font-bold transition hover:bg-white/[0.03]"
+          style={{
+            borderColor: DASHBOARD.borderStrong,
+            background: DASHBOARD.elevated,
+            color: DASHBOARD.textSecondary,
+          }}
+        >
+          ← Back to Calls
+        </button>
+      ) : null}
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] lg:items-stretch">
         {/* Studio card */}
         <div className="flex min-h-0 flex-col">
@@ -822,8 +904,6 @@ export function CallsPanel({ coachId }: { coachId: string }) {
           ) : null}
         </div>
       </div>
-
-      {!hasServerLive ? <NextCallAnnounce /> : null}
 
       <PastCallNotes refreshKey={notesRefreshKey} />
     </div>

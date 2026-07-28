@@ -39,6 +39,30 @@ class ClientsExportTests(unittest.TestCase):
         )
 
 
+class CheckinEligibleTests(unittest.TestCase):
+    def test_excludes_community_and_paused(self):
+        self.assertTrue(
+            coaching_cohort._is_daily_checkin_eligible(
+                {"profile_id": "p1", "client_type": "one_on_one", "status": "active"}
+            )
+        )
+        self.assertFalse(
+            coaching_cohort._is_daily_checkin_eligible(
+                {"profile_id": "p1", "client_type": "community", "status": "active"}
+            )
+        )
+        self.assertFalse(
+            coaching_cohort._is_daily_checkin_eligible(
+                {"profile_id": "p1", "client_type": "one_on_one", "status": "paused"}
+            )
+        )
+        self.assertFalse(
+            coaching_cohort._is_daily_checkin_eligible(
+                {"profile_id": None, "client_type": "one_on_one", "status": "active"}
+            )
+        )
+
+
 class PhoneResolveTests(unittest.TestCase):
     def test_as_phone_text_rejects_object_and_null_literals(self):
         self.assertEqual(coaching_cohort._as_phone_text(None), "")
