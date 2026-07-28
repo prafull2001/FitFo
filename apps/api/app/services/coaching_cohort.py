@@ -2620,8 +2620,13 @@ def _as_phone_text(value: Any) -> str:
         return ""
     if isinstance(value, (int, float)):
         try:
-            digits = re.sub(r"\D", "", str(int(value)) if float(value).is_integer() else str(value))
-        except (TypeError, ValueError):
+            # Avoid scientific notation from float phones (e.g. 4.47544E+11).
+            digits = re.sub(
+                r"\D",
+                "",
+                f"{int(value)}" if float(value).is_integer() else f"{value:.0f}",
+            )
+        except (TypeError, ValueError, OverflowError):
             return ""
         return digits if len(digits) >= 7 else ""
     if isinstance(value, Mapping):
@@ -2630,6 +2635,22 @@ def _as_phone_text(value: Any) -> str:
             if found:
                 return found
     return ""
+
+
+def excel_force_text(value: str) -> str:
+    """Force Excel to keep a cell as text (no scientific notation for phones).
+
+    Writes as a formula ``="…"`` so opening the CSV in Excel displays the
+    full phone string instead of ``4.47544E+11``.
+    """
+    s = (value or "").strip()
+    if not s:
+        return ""
+    # Undo a previously wrapped value if we re-export.
+    if s.startswith('="') and s.endswith('"') and len(s) >= 3:
+        s = s[2:-1]
+    s = s.replace('"', '""')
+    return f'="{s}"'
 
 
 def _remember_phone(store: Dict[str, str], key: Optional[str], phone: str) -> None:
@@ -2821,7 +2842,8 @@ def export_roster_contacts_csv(coach: Dict[str, Any]) -> tuple[bytes, str]:
         )
         if email.lower().endswith(_RELEASED_EMAIL_SUFFIX):
             email = str(prof.get("email") or "").strip()
-        writer.writerow([name, phone, email])
+        # Phone must be forced as Excel text or long numbers become 4.47E+11.
+        writer.writerow([name, excel_force_text(phone), email])
 
         # Persist Stripe/web-flow phone onto the roster when it was blank.
         if phone and not _as_phone_text(c.get("phone")) and c.get("id"):

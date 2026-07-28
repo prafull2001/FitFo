@@ -5094,10 +5094,19 @@ export function asExportPhone(value: unknown): string {
     ) {
       return "";
     }
+    // Undo scientific notation if Excel already mangled it somehow in-memory.
+    if (/e\+/i.test(s)) {
+      const n = Number(s);
+      if (Number.isFinite(n)) {
+        const digits = Math.round(n).toString();
+        return digits.length >= 7 ? digits : "";
+      }
+    }
     return s;
   }
   if (typeof value === "number" && Number.isFinite(value)) {
-    const digits = String(Math.trunc(value)).replace(/\D/g, "");
+    // Never String(4.47e11) → keep full digits.
+    const digits = Math.round(value).toString().replace(/\D/g, "");
     return digits.length >= 7 ? digits : "";
   }
   if (typeof value === "object") {
@@ -5108,6 +5117,16 @@ export function asExportPhone(value: unknown): string {
     }
   }
   return "";
+}
+
+/** Force Excel to treat the phone as text (prevents 4.47544E+11). */
+export function excelForceText(value: string): string {
+  let s = (value || "").trim();
+  if (!s) return "";
+  if (s.startsWith('="') && s.endsWith('"') && s.length >= 3) {
+    s = s.slice(2, -1);
+  }
+  return `="${s.replace(/"/g, '""')}"`;
 }
 
 /** Excel-friendly CSV of roster contacts (opens in Excel). */
@@ -5126,7 +5145,7 @@ export function downloadClientsContactsCsv(
       (c.name || "").trim() || (c.preferred_name || "").trim() || "";
     let email = (c.email || "").trim();
     if (email.toLowerCase().endsWith("@released.fitfo.local")) email = "";
-    rows.push([name, asExportPhone(c.phone), email]);
+    rows.push([name, excelForceText(asExportPhone(c.phone)), email]);
   }
   const body = rows.map((r) => r.map(csvEscape).join(",")).join("\n");
   const blob = new Blob([`\uFEFF${body}`], { type: "text/csv;charset=utf-8;" });

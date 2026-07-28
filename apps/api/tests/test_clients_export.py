@@ -70,6 +70,24 @@ class PhoneResolveTests(unittest.TestCase):
         )
         self.assertEqual(phone, "+15550001111")
 
+    def test_excel_force_text_prevents_scientific_notation(self):
+        # UK-length numbers get mangled to 4.47E+11 when Excel treats them as nums.
+        forced = coaching_cohort.excel_force_text("447544123456")
+        self.assertEqual(forced, '="447544123456"')
+        self.assertEqual(coaching_cohort.excel_force_text(""), "")
+        # Idempotent if already wrapped.
+        self.assertEqual(
+            coaching_cohort.excel_force_text('="447544123456"'),
+            '="447544123456"',
+        )
+
+    def test_as_phone_text_from_float_keeps_full_digits(self):
+        # Simulate a float that would print as 4.47544E+11
+        self.assertEqual(
+            coaching_cohort._as_phone_text(4.47544123456e11),
+            "447544123456",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
