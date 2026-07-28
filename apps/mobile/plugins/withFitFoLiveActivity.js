@@ -5,9 +5,26 @@
  * It defers the heavy Xcode work to `scripts/setup-live-activity.js` so the
  * exact same code paths run during prebuild and from `pnpm run setup:live-activity`.
  * It also makes sure the host Info.plist advertises Live Activity support.
+ *
+ * Important: the setup script writes `project.pbxproj` on disk. Expo's
+ * `withXcodeProject` later serializes `cfg.modResults` back to that same file,
+ * so we must reload the on-disk project into `modResults` after the script runs.
+ * Otherwise prebuild silently wipes the Live Activity target/bridge — which is
+ * exactly how workout Live Activities disappeared after a native regen.
  */
+const fs = require("fs");
 const path = require("path");
+const xcode = require("xcode");
 const { withInfoPlist, withXcodeProject } = require("@expo/config-plugins");
+
+function resolvePbxprojPath() {
+  const iosDir = path.join(__dirname, "..", "ios");
+  for (const projectName of ["FitFo.xcodeproj", "Fitfo.xcodeproj"]) {
+    const candidate = path.join(iosDir, projectName, "project.pbxproj");
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return path.join(iosDir, "FitFo.xcodeproj", "project.pbxproj");
+}
 
 function withLiveActivityInfoPlist(config) {
   return withInfoPlist(config, (cfg) => {
@@ -19,20 +36,15 @@ function withLiveActivityInfoPlist(config) {
 
 function withLiveActivityXcodeTarget(config) {
   return withXcodeProject(config, (cfg) => {
-    // Reuse the standalone script so we have one source of truth for the
-    // pbxproj edits. The script writes the file back itself; we just trigger
-    // it after Expo finishes the rest of its iOS mods.
     const scriptPath = path.join(__dirname, "..", "scripts", "setup-live-activity.js");
-    try {
-      // Load and invoke the script which performs idempotent edits.
-      delete require.cache[require.resolve(scriptPath)];
-      require(scriptPath)();
-    } catch (error) {
-      console.warn(
-        "[withFitFoLiveActivity] Failed to register widget target via setup script:",
-        error,
-      );
-    }
+    delete require.cache[require.resolve(scriptPath)];
+    require(scriptPath)();
+
+    // Pick up the pbxproj the setup script just wrote so Expo doesn't overwrite it.
+    const projectPath = resolvePbxprojPath();
+    const fresh = xcode.project(projectPath);
+    fresh.parseSync();
+    cfg.modResults = fresh;
     return cfg;
   });
 }
