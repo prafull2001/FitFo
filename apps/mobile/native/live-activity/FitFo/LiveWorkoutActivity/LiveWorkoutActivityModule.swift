@@ -42,12 +42,17 @@ final class LiveWorkoutActivityModule: NSObject {
       let attributes = FitFoWorkoutAttributes()
       let content = ActivityContent(state: state, staleDate: nil)
 
-      // Re-use an existing activity for this app session — avoids stacking multiple Live
-      // Activities if JS calls `start` again without first ending the previous one.
-      if let existingID = activeActivityID,
-         let existing = Activity<FitFoWorkoutAttributes>.activities.first(where: { $0.id == existingID }) {
+      // ActivityKit outlives the React Native process. Always adopt an existing
+      // Fitfo activity after a reload/relaunch, then remove any historical duplicates.
+      // Looking only at the in-memory ID can create a second island for one workout.
+      let existingActivities = Activity<FitFoWorkoutAttributes>.activities
+      if let existing = existingActivities.first {
+        activeActivityID = existing.id
         Task {
           await existing.update(content)
+          for duplicate in existingActivities.dropFirst() {
+            await duplicate.end(nil, dismissalPolicy: .immediate)
+          }
           resolve(["ok": true, "activityId": existing.id, "reused": true])
         }
         return
@@ -105,7 +110,8 @@ final class LiveWorkoutActivityModule: NSObject {
   ) {
     #if canImport(ActivityKit)
     if #available(iOS 16.2, *) {
-      guard let activity = currentActivity() else {
+      let activities = Activity<FitFoWorkoutAttributes>.activities
+      guard let activity = activities.first else {
         activeActivityID = nil
         resolve(["ok": false, "reason": "no_active_activity"])
         return
@@ -115,7 +121,11 @@ final class LiveWorkoutActivityModule: NSObject {
       activeActivityID = nil
 
       Task {
-        await activity.end(nil, dismissalPolicy: .immediate)
+        // End every Fitfo activity so an older duplicate can never remain stuck
+        // on the Lock Screen after finishing or discarding a workout.
+        for activity in activities {
+          await activity.end(nil, dismissalPolicy: .immediate)
+        }
         resolve(["ok": true, "activityId": dismissedID])
       }
       return

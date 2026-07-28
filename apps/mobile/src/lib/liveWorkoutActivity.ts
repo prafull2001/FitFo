@@ -41,6 +41,21 @@ const NATIVE: LiveWorkoutActivityNativeModule | undefined =
     ? (NativeModules.LiveWorkoutActivityModule as LiveWorkoutActivityNativeModule | undefined)
     : undefined;
 
+// React can publish several workout transitions in consecutive renders (log set,
+// start rest, move exercise). ActivityKit updates are asynchronous, so issuing
+// them concurrently can let an older state finish last and overwrite the newest
+// one. Keep all start/update/end operations strictly ordered.
+let operationChain: Promise<void> = Promise.resolve();
+
+function enqueue<T>(invoke: () => Promise<T>): Promise<T> {
+  const result = operationChain.then(invoke, invoke);
+  operationChain = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
+}
+
 function toEpochMs(value: Date | number | null | undefined): number | null {
   if (value == null) return null;
   if (value instanceof Date) {
@@ -93,13 +108,17 @@ async function safeCall(
  */
 export const LiveWorkoutActivity = {
   async start(payload: LiveWorkoutActivityPayload): Promise<LiveWorkoutActivityResult> {
-    return safeCall("unsupported_platform", () => NATIVE!.start(normalizePayload(payload)));
+    return enqueue(() =>
+      safeCall("unsupported_platform", () => NATIVE!.start(normalizePayload(payload))),
+    );
   },
   async update(payload: LiveWorkoutActivityPayload): Promise<LiveWorkoutActivityResult> {
-    return safeCall("unsupported_platform", () => NATIVE!.update(normalizePayload(payload)));
+    return enqueue(() =>
+      safeCall("unsupported_platform", () => NATIVE!.update(normalizePayload(payload))),
+    );
   },
   async end(): Promise<LiveWorkoutActivityResult> {
-    return safeCall("unsupported_platform", () => NATIVE!.end());
+    return enqueue(() => safeCall("unsupported_platform", () => NATIVE!.end()));
   },
   /** True when the native module is wired up and the OS is iOS. */
   isAvailable(): boolean {

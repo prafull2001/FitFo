@@ -45,6 +45,7 @@ import {
 } from "../lib/activeSessionStorage";
 import { getWorkoutElapsedSeconds } from "../lib/workoutTimer";
 import { LiveWorkoutActivity } from "../lib/liveWorkoutActivity";
+import { deriveLiveWorkoutProgress } from "../lib/liveWorkoutProgress";
 import { hapticSelection, hapticSetLogged } from "../lib/haptics";
 import { validateLoggedLiftWeight } from "../lib/liftWeightLimits";
 import {
@@ -160,15 +161,6 @@ import {
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-interface LiveActivityProgress {
-  exerciseName: string;
-  currentSet: number;
-  totalSets: number;
-  phase: "active" | "rest" | "ready";
-  restEndAt: number | null;
-  nextSet: number | null;
-}
-
 interface RestState {
   targetSeconds: number;
   startedAt: number;
@@ -256,51 +248,6 @@ interface ActiveWorkoutScreenProps {
 }
 
 // ─── Helper functions ─────────────────────────────────────────────────────────
-
-function deriveLiveActivityProgress(
-  exercises: ActiveExercisePreview[],
-  restEndAtMs: number | null,
-  isPaused: boolean,
-  pausedAtWallMs: number | null,
-): LiveActivityProgress | null {
-  if (!exercises.length) return null;
-
-  let active: ActiveExercisePreview | null = null;
-  for (const exercise of exercises) {
-    if (exercise.sets.length === 0) continue;
-    const hasIncomplete = exercise.sets.some((s) => !s.completed);
-    if (hasIncomplete) {
-      active = exercise;
-      break;
-    }
-  }
-  if (!active) active = exercises[exercises.length - 1];
-
-  const totalSets = active.sets.length || 1;
-  const incompleteIndex = active.sets.findIndex((s) => !s.completed);
-  const currentSetIndex = incompleteIndex >= 0 ? incompleteIndex : totalSets - 1;
-  const currentSet = currentSetIndex + 1;
-  const nextSetCandidate = currentSetIndex + 1;
-  const nextSet = nextSetCandidate < totalSets ? nextSetCandidate + 1 : null;
-
-  const isResting = isRestTimerActive(restEndAtMs, monotonicNowMs(), {
-    isPaused,
-    pausedAtWallMs,
-  });
-  // A Live Activity counts down to a fixed wall-clock deadline and cannot be
-  // frozen, so while the workout is paused we ship no deadline — otherwise the
-  // OS would keep ticking toward a now-stale timestamp and show 00:00/negative.
-  const restEndAt = isResting && !isPaused ? restEndAtMs : null;
-
-  return {
-    exerciseName: active.name,
-    currentSet,
-    totalSets,
-    phase: isResting ? "rest" : "active",
-    restEndAt,
-    nextSet,
-  };
-}
 
 function formatPreviousWeightText(
   snapshot: LiftLatestSetSnapshot | null,
@@ -943,11 +890,12 @@ export function ActiveWorkoutScreen({
   // ── Live Activity ───────────────────────────────────────────────────────────
   const liveActivityProgress = useMemo(
     () =>
-      deriveLiveActivityProgress(
+      deriveLiveWorkoutProgress(
         exercises,
         restState?.endAtMs ?? null,
         isPaused,
         pausedAtWallMs,
+        monotonicNowMs(),
       ),
     [exercises, isPaused, pausedAtWallMs, restState?.endAtMs],
   );

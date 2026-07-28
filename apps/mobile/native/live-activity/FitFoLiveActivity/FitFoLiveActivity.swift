@@ -75,6 +75,13 @@ private struct LockScreenView: View {
         SetPill(current: state.currentSet, total: state.totalSets)
       }
 
+      if state.phase == "rest" {
+        Text("Up next")
+          .font(.system(size: 11, weight: .heavy))
+          .foregroundColor(.orange)
+          .textCase(.uppercase)
+      }
+
       Text(state.exerciseName)
         .font(.system(size: 20, weight: .bold))
         .foregroundColor(.white)
@@ -107,7 +114,7 @@ private struct RestCountdownBlock: View {
         .foregroundColor(.orange)
         .textCase(.uppercase)
 
-      Text(timerInterval: Date()...endsAt, countsDown: true)
+      Text(timerInterval: safeTimerInterval(endingAt: endsAt), countsDown: true)
         .font(.system(size: 26, weight: .heavy, design: .rounded))
         .monospacedDigit()
         .foregroundColor(.white)
@@ -115,7 +122,7 @@ private struct RestCountdownBlock: View {
       Spacer(minLength: 0)
 
       if let next = nextSet {
-        Text("Next: Set \(next)/\(totalSets)")
+        Text("Up next: Set \(next)/\(totalSets)")
           .font(.system(size: 12, weight: .semibold))
           .foregroundColor(.white.opacity(0.7))
       }
@@ -146,7 +153,7 @@ private struct CompactTrailing: View {
 
   var body: some View {
     if state.phase == "rest", let endsAt = state.restEndAt {
-      Text(timerInterval: Date()...endsAt, countsDown: true)
+      Text(timerInterval: safeTimerInterval(endingAt: endsAt), countsDown: true)
         .monospacedDigit()
         .frame(width: 52)
         .foregroundColor(.orange)
@@ -165,7 +172,7 @@ private struct ExpandedLeading: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 2) {
-      Text("Exercise")
+      Text(state.phase == "rest" ? "Up next" : "Exercise")
         .font(.system(size: 10, weight: .heavy))
         .foregroundColor(.white.opacity(0.6))
         .textCase(.uppercase)
@@ -209,13 +216,13 @@ private struct ExpandedBottom: View {
           .font(.system(size: 12, weight: .heavy))
           .foregroundColor(.orange)
           .textCase(.uppercase)
-        Text(timerInterval: Date()...endsAt, countsDown: true)
+        Text(timerInterval: safeTimerInterval(endingAt: endsAt), countsDown: true)
           .font(.system(size: 22, weight: .heavy, design: .rounded))
           .monospacedDigit()
           .foregroundColor(.white)
         Spacer()
         if let next = state.nextSet {
-          Text("Next: Set \(next)")
+          Text("Up next: Set \(next)")
             .font(.system(size: 12, weight: .semibold))
             .foregroundColor(.white.opacity(0.65))
         }
@@ -241,5 +248,12 @@ private func callout(for state: FitFoWorkoutAttributes.ContentState) -> String {
   default:
     return "Log your set in Fitfo to start the rest timer."
   }
+}
+
+/// A widget can be rendered after its deadline has passed. Constructing
+/// `Date()...endsAt` in that state traps because the range is backwards.
+private func safeTimerInterval(endingAt endsAt: Date) -> ClosedRange<Date> {
+  let now = Date()
+  return now...max(now, endsAt)
 }
 #endif
