@@ -2290,8 +2290,9 @@ function CoachWebinarSettings({
   const labelStyle = { color: DASHBOARD.textSecondary } as const;
 
   return (
-    <section
-      className={embedded ? undefined : "overflow-hidden rounded-md border"}
+    <details
+      open
+      className={`group${embedded ? "" : " overflow-hidden rounded-md border"}`}
       style={
         embedded
           ? undefined
@@ -2301,9 +2302,9 @@ function CoachWebinarSettings({
             }
       }
     >
-      <div className="flex flex-wrap items-start gap-3 px-4 py-3.5">
+      <summary className="flex cursor-pointer list-none flex-wrap items-start gap-3 px-4 py-3.5 [&::-webkit-details-marker]:hidden">
         <Video size={16} className="mt-0.5 shrink-0" style={{ color: DASHBOARD.textMuted }} />
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <h3 className="text-[13.5px] font-semibold" style={{ color: DASHBOARD.text }}>
             Live RSVP page
           </h3>
@@ -2314,7 +2315,12 @@ function CoachWebinarSettings({
             Always live. Put the link in your bio. Fans RSVP with their phone.
           </p>
         </div>
-      </div>
+        <ChevronDown
+          size={16}
+          className="mt-0.5 shrink-0 transition group-open:rotate-180"
+          style={{ color: DASHBOARD.textMuted }}
+        />
+      </summary>
 
       <div
         className="space-y-5 border-t px-4 py-4"
@@ -2520,7 +2526,7 @@ function CoachWebinarSettings({
       {error ? (
         <p className="px-4 pb-4 text-[13px] text-red-400">{error}</p>
       ) : null}
-    </section>
+    </details>
   );
 }
 

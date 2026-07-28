@@ -101,6 +101,12 @@ export function CoachVoiceSetupCard() {
     void load();
   }, [load]);
 
+  // Key lives on the API only — /me/voice.configured is the client-side signal.
+  useEffect(() => {
+    if (loading) return;
+    console.log({ elevenLabsConfigured: Boolean(status?.configured) });
+  }, [loading, status?.configured]);
+
   const stopTimer = useCallback(() => {
     if (timerRef.current != null) {
       window.clearInterval(timerRef.current);
