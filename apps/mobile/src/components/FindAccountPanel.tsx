@@ -263,41 +263,23 @@ export function FindAccountPanel({
 
           {(isAppleAvailable || (isGoogleAvailable && onGoogleSignIn)) && (
             <View style={styles.socialBlock}>
-              <Text style={styles.socialLabel}>Or jump straight back in</Text>
-              <View style={styles.socialRow}>
+              <View style={styles.socialDivider}>
+                <View style={styles.socialLine} />
+                <Text style={styles.socialLabel}>Or jump straight back in</Text>
+                <View style={styles.socialLine} />
+              </View>
+              <View style={styles.socialButtons}>
                 {isAppleAvailable ? (
-                  <Pressable
-                    accessibilityRole="button"
+                  <AppleSignInButton
                     onPress={onAppleSignIn}
-                    style={({ pressed }) => [
-                      styles.socialBtn,
-                      pressed && styles.pressed,
-                    ]}
-                  >
-                    <Ionicons
-                      color={theme.colors.textPrimary}
-                      name="logo-apple"
-                      size={18}
-                    />
-                    <Text style={styles.socialBtnText}>Apple</Text>
-                  </Pressable>
+                    themeMode={themeMode}
+                  />
                 ) : null}
                 {isGoogleAvailable && onGoogleSignIn ? (
-                  <Pressable
-                    accessibilityRole="button"
+                  <GoogleSignInButton
                     onPress={onGoogleSignIn}
-                    style={({ pressed }) => [
-                      styles.socialBtn,
-                      pressed && styles.pressed,
-                    ]}
-                  >
-                    <Ionicons
-                      color={theme.colors.textPrimary}
-                      name="logo-google"
-                      size={16}
-                    />
-                    <Text style={styles.socialBtnText}>Google</Text>
-                  </Pressable>
+                    themeMode={themeMode}
+                  />
                 ) : null}
               </View>
             </View>
@@ -543,15 +525,17 @@ export function FindAccountPanel({
       <View style={styles.footer}>
         <Pressable
           accessibilityRole="button"
+          hitSlop={8}
           onPress={onBack}
-          style={({ pressed }) => [pressed && styles.pressed]}
+          style={({ pressed }) => [styles.footerHit, pressed && styles.pressed]}
         >
           <Text style={styles.footerLink}>Back to sign in</Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
+          hitSlop={8}
           onPress={() => openHelpEmail()}
-          style={({ pressed }) => [pressed && styles.pressed]}
+          style={({ pressed }) => [styles.footerHit, pressed && styles.pressed]}
         >
           <Text translate={false} style={styles.footerMuted}>
             Stuck? {FITFO_HELP_EMAILS[0]}
@@ -608,34 +592,31 @@ function createStyles(mode: ThemeMode) {
       lineHeight: 16,
     },
     socialBlock: {
-      gap: 10,
-      marginTop: 4,
+      gap: 14,
+      marginTop: 10,
+      width: "100%",
+    },
+    socialDivider: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 12,
+    },
+    socialLine: {
+      backgroundColor: isDark ? "rgba(255,255,255,0.10)" : theme.colors.border,
+      flex: 1,
+      height: StyleSheet.hairlineWidth,
     },
     socialLabel: {
       color: theme.colors.textMuted,
+      flexShrink: 0,
       fontFamily: F.medium,
       fontSize: 11,
-      letterSpacing: 1,
+      letterSpacing: 0.6,
       textTransform: "uppercase",
     },
-    socialRow: {
-      flexDirection: "row",
-      gap: 8,
-    },
-    socialBtn: {
-      alignItems: "center",
-      borderColor: theme.colors.borderSoft,
-      borderWidth: StyleSheet.hairlineWidth,
-      flex: 1,
-      flexDirection: "row",
-      gap: 8,
-      justifyContent: "center",
-      paddingVertical: 12,
-    },
-    socialBtnText: {
-      color: theme.colors.textPrimary,
-      fontFamily: F.medium,
-      fontSize: 14,
+    socialButtons: {
+      gap: 10,
+      width: "100%",
     },
     inlineBack: {
       alignItems: "center",
@@ -797,11 +778,19 @@ function createStyles(mode: ThemeMode) {
     },
     footer: {
       alignItems: "center",
-      gap: 10,
-      marginTop: 4,
+      gap: 6,
+      marginTop: 18,
+      paddingTop: 4,
+      width: "100%",
+    },
+    footerHit: {
+      alignItems: "center",
+      justifyContent: "center",
+      minHeight: 36,
+      paddingHorizontal: 12,
     },
     footerLink: {
-      color: theme.colors.primary,
+      color: theme.colors.textMuted,
       fontFamily: F.medium,
       fontSize: 14,
     },
@@ -809,6 +798,7 @@ function createStyles(mode: ThemeMode) {
       color: theme.colors.textMuted,
       fontFamily: F.regular,
       fontSize: 12,
+      opacity: 0.85,
       textAlign: "center",
     },
     pressed: {

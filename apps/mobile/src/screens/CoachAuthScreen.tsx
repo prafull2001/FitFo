@@ -87,7 +87,14 @@ export function CoachAuthScreen({ onBack, onAuthed, themeMode = "dark" }: CoachA
           <Text style={styles.title}>
             Coach sign in<Text style={styles.titleDot}>.</Text>
           </Text>
-          <Text style={styles.subtitle}>Manage your roster, programs, and check-ins.</Text>
+          <Text
+            adjustsFontSizeToFit
+            minimumFontScale={0.85}
+            numberOfLines={1}
+            style={styles.subtitle}
+          >
+            Manage your roster, programs, and check-ins.
+          </Text>
 
           {error ? (
             <View style={styles.errorCard}>
@@ -219,10 +226,10 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       color: colors.textSecondary,
       fontFamily: F.medium,
       fontSize: 15,
-      lineHeight: 22,
+      lineHeight: 20,
       marginBottom: 28,
       marginTop: 10,
-      maxWidth: 300,
+      width: "100%",
     },
     fields: {
       gap: 16,

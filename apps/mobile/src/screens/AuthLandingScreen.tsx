@@ -41,6 +41,7 @@ import { AppleSignInButton } from "../components/AppleSignInButton";
 import { GoogleSignInButton } from "../components/GoogleSignInButton";
 import { FindAccountPanel } from "../components/FindAccountPanel";
 import { PhoneNumberField } from "../components/PhoneNumberField";
+import { WelcomeLandingCopy } from "../components/WelcomeAppInfo";
 import { isGoogleSignInAvailable } from "../lib/googleAuth";
 import { checkUsernameAvailability, fetchAppCommunityStats } from "../lib/api";
 import { isAppleSignInAvailable } from "../lib/appleAuth";
@@ -1327,52 +1328,10 @@ export function AuthLandingScreen({
                 compactWelcome ? styles.welcomeBodyCompact : null,
               ]}
             >
-              <Text
-                style={[
-                  styles.welcomeHeadline,
-                  compactWelcome ? styles.welcomeHeadlineCompact : null,
-                ]}
-              >
-                Join your creators’{"\n"}communities
-                <Text style={styles.welcomeAccent}>.</Text>
-              </Text>
-              <Text
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.85}
-                style={[
-                  styles.welcomeSub,
-                  compactWelcome ? styles.welcomeSubCompact : null,
-                ]}
-              >
-                Their programs, coaching, and check-ins in one app.
-              </Text>
-
-              <View
-                style={[
-                  styles.specCard,
-                  compactWelcome ? styles.specCardCompact : null,
-                ]}
-              >
-                {[
-                  { k: "COMMUNITY", v: "Your creator + their crew" },
-                  { k: "PROGRAMS", v: "Their exact training, weekly" },
-                  { k: "COACHING", v: "Check-ins, chat, guidance" },
-                ].map((row) => (
-                  <View
-                    key={row.k}
-                    style={[
-                      styles.specRow,
-                      compactWelcome ? styles.specRowCompact : null,
-                    ]}
-                  >
-                    <Text translate={false} style={styles.specKey}>
-                      {row.k}
-                    </Text>
-                    <Text style={styles.specVal}>{row.v}</Text>
-                  </View>
-                ))}
-              </View>
+              <WelcomeLandingCopy
+                compact={compactWelcome}
+                isDark={colors.isDark}
+              />
             </View>
 
             <View
@@ -3424,19 +3383,22 @@ function createAuthStyles(colors: AuthColors) {
   },
   welcomeHeader: {
     alignItems: "center",
+    paddingTop: 8,
     width: "100%",
   },
   welcomeBody: {
-    alignItems: "flex-start",
+    alignItems: "stretch",
     flex: 1,
     flexShrink: 1,
-    gap: 16,
-    justifyContent: "center",
+    justifyContent: "flex-start",
     minHeight: 0,
+    paddingBottom: 16,
+    paddingTop: 12,
     width: "100%",
   },
   welcomeBodyCompact: {
-    gap: 10,
+    paddingBottom: 10,
+    paddingTop: 8,
   },
   wordmarkRow: {
     alignItems: "center",
@@ -3470,62 +3432,35 @@ function createAuthStyles(colors: AuthColors) {
   welcomeHeadline: {
     color: colors.text,
     fontFamily: F.display,
-    fontSize: 32,
-    letterSpacing: -0.9,
-    lineHeight: 34,
+    fontSize: 28,
+    letterSpacing: -0.6,
+    lineHeight: 32,
     textAlign: "left",
     width: "100%",
   },
   welcomeHeadlineCompact: {
-    fontSize: 28,
-    letterSpacing: -0.8,
+    fontSize: 26,
+    letterSpacing: -0.5,
     lineHeight: 30,
+  },
+  welcomeSubBlock: {
+    gap: 4,
+    maxWidth: 320,
+    width: "100%",
+  },
+  welcomeSubBlockCompact: {
+    gap: 2,
   },
   welcomeSub: {
     color: colors.textSecondary,
     fontFamily: F.medium,
-    fontSize: 13,
-    lineHeight: 16,
+    fontSize: 15,
+    lineHeight: 22,
     width: "100%",
   },
   welcomeSubCompact: {
-    fontSize: 12,
-    lineHeight: 15,
-  },
-  specCard: {
-    borderColor: colors.isDark ? "rgba(255,255,255,0.10)" : colors.border,
-    borderRadius: 4,
-    borderWidth: 1,
-    marginTop: 2,
-    width: "100%",
-  },
-  specCardCompact: {
-    marginTop: 0,
-  },
-  specRow: {
-    alignItems: "center",
-    borderTopColor: colors.isDark ? "rgba(255,255,255,0.06)" : colors.border,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-  },
-  specRowCompact: {
-    paddingVertical: 9,
-  },
-  specKey: {
-    color: colors.textMuted,
-    fontFamily: MONO,
-    fontSize: 11,
-    letterSpacing: 1,
-  },
-  specVal: {
-    color: colors.text,
-    flexShrink: 1,
-    fontFamily: F.semiBold,
-    fontSize: 13,
-    textAlign: "right",
+    fontSize: 14,
+    lineHeight: 20,
   },
   welcomeAccent: {
     color: colors.accent,
@@ -5800,12 +5735,13 @@ function createAuthStyles(colors: AuthColors) {
     marginTop: -4,
   },
   forgotPasswordText: {
-    color: colors.textMuted,
-    fontFamily: F.medium,
+    color: colors.accent,
+    fontFamily: F.semiBold,
     fontSize: 13,
   },
   forgotPasswordTextDisabled: {
-    opacity: 0.55,
+    color: colors.textMuted,
+    opacity: 0.7,
   },
   backToSignInBtn: {
     alignItems: "center",
