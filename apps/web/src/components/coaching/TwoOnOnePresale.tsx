@@ -699,11 +699,8 @@ export function TwoOnOnePresale({
         />
         <div className="relative mx-auto grid max-w-[1100px] gap-10 px-5 pb-16 pt-10 sm:px-8 lg:grid-cols-[1.05fr_0.95fr] lg:items-center lg:gap-14 lg:pt-16">
           <div className="text-center sm:text-left">
-            <div className="flex flex-col items-center gap-2.5 sm:items-start">
-              <Eyebrow>Jacob &amp; Nuno Coaching</Eyebrow>
-            </div>
             <h1
-              className="mt-4 text-[clamp(1.55rem,4.6vw,3.4rem)] font-bold leading-[1.1] tracking-[-0.03em]"
+              className="text-[clamp(1.55rem,4.6vw,3.4rem)] font-bold leading-[1.1] tracking-[-0.03em]"
               style={{ fontFamily: DISPLAY_FONT }}
             >
               Train directly with Jacob &amp; Nuno
@@ -712,9 +709,6 @@ export function TwoOnOnePresale({
               A program built for you, weekly check-ins, group calls, and direct
               accountability from both coaches. Start with a {FREE_TRIAL_DAYS}-day
               free trial.
-            </p>
-            <p className="mx-auto mt-2 max-w-[520px] text-[15.5px] font-bold leading-relaxed text-[#f5f5f4] sm:mx-0">
-              Cancel anytime.
             </p>
             <ul className="mx-auto mt-5 flex max-w-[520px] flex-col gap-2 text-left sm:mx-0">
               {[
@@ -1360,9 +1354,8 @@ function PresaleModal({
                     {vipCycle === "quarterly" ? "about $3 a day." : "about $4 a day."}
                   </p>
                   <p className="mt-2 text-[12.5px] leading-snug text-[#a1a1aa]">
-                    {vipCycle === "quarterly"
-                      ? "The full arc, coached end to end. After your free trial, three months for $249.99 (reg $375), about $3 a day. Your training and your nutrition authored by both coaches, then rebuilt around what your results actually do."
-                      : "Coaching built around you. Jacob and Nuno write your training and your nutrition themselves, revise both as your results move, and coach you live every week."}
+                    Both coaches write your training and nutrition, weekly 1:1
+                    time, and group calls.
                   </p>
                   <button
                     type="button"
@@ -1388,8 +1381,8 @@ function PresaleModal({
                     {FREE_TRIAL_DAYS} days free, then about $0.99 a day.
                   </p>
                   <p className="mt-2 text-[12.5px] leading-snug text-[#a1a1aa]">
-                    Start free, then under a dollar a day. A plan that moves with your week, your
-                    targets set for you, and both coaches posting in the members room.
+                    Coach-built plan, macros set for you, and both coaches in the
+                    members room.
                   </p>
                   <button
                     type="button"
