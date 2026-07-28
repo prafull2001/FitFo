@@ -143,13 +143,21 @@ final class LiveWorkoutActivityModule: NSObject {
   }
 
   @available(iOS 16.2, *)
+  private static func intValue(_ payload: NSDictionary, _ key: String) -> Int? {
+    // RN bridges numbers as NSNumber; plain `as? Int` is unreliable on NSDictionary.
+    if let n = payload[key] as? NSNumber { return n.intValue }
+    if let i = payload[key] as? Int { return i }
+    return nil
+  }
+
+  @available(iOS 16.2, *)
   private static func parseState(_ payload: NSDictionary) -> FitFoWorkoutAttributes.ContentState {
     let workoutName = (payload["workoutName"] as? String) ?? "Workout"
     let exerciseName = (payload["exerciseName"] as? String) ?? "Get ready"
-    let currentSet = (payload["currentSet"] as? Int) ?? 1
-    let totalSets = (payload["totalSets"] as? Int) ?? max(currentSet, 1)
+    let currentSet = max(1, intValue(payload, "currentSet") ?? 1)
+    let totalSets = max(currentSet, intValue(payload, "totalSets") ?? currentSet)
     let phase = (payload["phase"] as? String) ?? "active"
-    let nextSet = payload["nextSet"] as? Int
+    let nextSet = intValue(payload, "nextSet").map { max(1, $0) }
 
     var restEndAt: Date?
     // JS sends epoch ms; ObjC bridge surfaces as NSNumber or Double depending on the wrapper.

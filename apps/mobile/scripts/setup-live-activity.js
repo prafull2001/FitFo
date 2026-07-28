@@ -25,11 +25,20 @@ const pbxFile = require("xcode/lib/pbxFile");
 
 const IOS_DIR = path.resolve(__dirname, "..", "ios");
 const NATIVE_TEMPLATE_DIR = path.resolve(__dirname, "..", "native", "live-activity");
-const PROJECT_PATH = path.join(IOS_DIR, "Fitfo.xcodeproj", "project.pbxproj");
 const MAIN_TARGET_NAME = "FitFo";
 const WIDGET_TARGET_NAME = "FitFoLiveActivity";
 const WIDGET_DIR_NAME = "FitFoLiveActivity";
 const WIDGET_GROUP_PATH = "FitFoLiveActivity";
+
+function resolveProjectPath() {
+  for (const projectName of ["FitFo.xcodeproj", "Fitfo.xcodeproj"]) {
+    const candidate = path.join(IOS_DIR, projectName, "project.pbxproj");
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return path.join(IOS_DIR, "FitFo.xcodeproj", "project.pbxproj");
+}
+
+const PROJECT_PATH = resolveProjectPath();
 
 const HOST_MODULE_DIR = "LiveWorkoutActivity"; // ios/FitFo/LiveWorkoutActivity
 const HOST_MODULE_SOURCES = [
@@ -192,7 +201,13 @@ function readHostInfoPlistString(hostAppDir, key, fallback) {
   const match = xml.match(
     new RegExp(`<key>${key}</key>\\s*<string>([^<]+)</string>`, "m"),
   );
-  return match?.[1] || fallback;
+  const value = match?.[1]?.trim();
+  // Expo/Xcode often leave these as build-setting placeholders — don't bake
+  // a circular `MARKETING_VERSION = $(MARKETING_VERSION)` into the widget.
+  if (!value || value.startsWith("$(")) {
+    return fallback;
+  }
+  return value;
 }
 
 function findTargetByName(project, name) {
