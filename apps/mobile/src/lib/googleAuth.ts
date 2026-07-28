@@ -71,7 +71,9 @@ export function isGoogleSignInAvailable(): boolean {
     return false;
   }
   if (Platform.OS === "ios") {
-    return getExpoWebBrowser() != null;
+    // Avoid touching expo-web-browser at module load / first paint — native module
+    // may not be linked yet in stale dev builds; sign-in still validates at call time.
+    return true;
   }
   if (Platform.OS === "android") {
     return hasNativeGoogleSignInModule();

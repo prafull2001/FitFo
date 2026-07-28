@@ -2,21 +2,23 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleDisplayName</key>
-  <string>FitFo</string>
-  <key>CFBundleName</key>
-  <string>FitFo Watch</string>
-  <key>CFBundleShortVersionString</key>
-  <string>$(MARKETING_VERSION)</string>
-  <key>CFBundleVersion</key>
-  <string>$(CURRENT_PROJECT_VERSION)</string>
-  <key>NSHealthShareUsageDescription</key>
-  <string>FitFo reads heart rate and active energy during workouts on Apple Watch.</string>
-  <key>NSHealthUpdateUsageDescription</key>
-  <string>FitFo saves workouts and active energy recorded by Apple Watch to Apple Health.</string>
-  <key>WKApplication</key>
-  <true/>
-  <key>WKCompanionAppBundleIdentifier</key>
-  <string>$(FITFO_COMPANION_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleDisplayName</key>
+	<string>FitFo</string>
+	<key>CFBundleName</key>
+	<string>FitFo Watch</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>NSHealthShareUsageDescription</key>
+	<string>FitFo reads heart rate and active energy during workouts on Apple Watch.</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>FitFo saves workouts and active energy recorded by Apple Watch to Apple Health.</string>
+	<key>RCTNewArchEnabled</key>
+	<true/>
+	<key>WKApplication</key>
+	<true/>
+	<key>WKCompanionAppBundleIdentifier</key>
+	<string>$(FITFO_COMPANION_BUNDLE_IDENTIFIER)</string>
 </dict>
 </plist>

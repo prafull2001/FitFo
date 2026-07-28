@@ -131,7 +131,8 @@ async function main() {
       (index > 0 && args[index - 1] === "--scheme"),
   );
   if (!hasScheme) {
-    args.unshift("--scheme", "Fitfo");
+    // apps/mobile/ios scheme is "FitFo" (not repo-root "Fitfo").
+    args.unshift("--scheme", "FitFo");
   }
 
   const hasNoBundler = args.includes("--no-bundler");
