@@ -4614,7 +4614,7 @@ export interface CoachingChatMessage {
   id: string;
   content: string;
   created_at: string | null;
-  message_type?: "text" | "image" | "video";
+  message_type?: "text" | "image" | "video" | "audio";
   attachments?: CoachingChatAttachment[];
   author: {
     id: string;

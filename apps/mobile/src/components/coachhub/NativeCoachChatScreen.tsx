@@ -13,6 +13,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { VideoView, useVideoPlayer } from "expo-video";
+import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
 import * as Clipboard from "expo-clipboard";
 
 import { Text, TextInput } from "../LocalizedText";
@@ -98,6 +99,7 @@ function sameGroup(
 function replyPreviewText(message: CoachingChatMessage): string {
   const raw = (message.content || "").trim().replace(/\s+/g, " ");
   if (raw) return raw.length > 140 ? `${raw.slice(0, 139)}…` : raw;
+  if (message.message_type === "audio") return "Voice message";
   if (message.attachments?.length) return "Attachment";
   return "Message";
 }
@@ -190,12 +192,80 @@ function thumbSize(aspect: number | null): { width: number; height: number } {
   return { width: Math.round(width), height: Math.round(height) };
 }
 
+function formatClock(seconds: number): string {
+  const safe = Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0;
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${mins}:${String(secs).padStart(2, "0")}`;
+}
+
+/** Voice note from the coach — tap to play, with a progress bar and clock. */
+function ChatVoiceNote({ uri, tint }: { uri: string; tint: string }) {
+  const player = useAudioPlayer({ uri });
+  const status = useAudioPlayerStatus(player);
+
+  const duration = status.duration || 0;
+  const position = status.currentTime || 0;
+  const progress = duration > 0 ? Math.min(1, position / duration) : 0;
+
+  const toggle = useCallback(() => {
+    if (status.playing) {
+      player.pause();
+      return;
+    }
+    // Replaying after the end needs an explicit rewind — the player keeps its
+    // final position once it finishes.
+    if (status.didJustFinish || (duration > 0 && position >= duration - 0.15)) {
+      player.seekTo(0);
+    }
+    player.play();
+  }, [duration, player, position, status.didJustFinish, status.playing]);
+
+  return (
+    <View style={voiceNoteStyles.row}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={status.playing ? "Pause voice message" : "Play voice message"}
+        onPress={toggle}
+        hitSlop={8}
+        style={[voiceNoteStyles.playBtn, { backgroundColor: tint }]}
+      >
+        {status.isLoaded ? (
+          <Ionicons
+            name={status.playing ? "pause" : "play"}
+            size={16}
+            color="#fff"
+            style={status.playing ? undefined : voiceNoteStyles.playIcon}
+          />
+        ) : (
+          <ActivityIndicator size="small" color="#fff" />
+        )}
+      </Pressable>
+      <View style={voiceNoteStyles.meta}>
+        <View style={voiceNoteStyles.track}>
+          <View
+            style={[
+              voiceNoteStyles.trackFill,
+              { width: `${Math.round(progress * 100)}%`, backgroundColor: tint },
+            ]}
+          />
+        </View>
+        <Text style={voiceNoteStyles.clock}>
+          {duration > 0 ? formatClock(position) + " / " + formatClock(duration) : "Voice message"}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
 function MessageMedia({
   message,
   onOpenImage,
+  audioTint,
 }: {
   message: CoachingChatMessage;
   onOpenImage: (url: string) => void;
+  audioTint: string;
 }) {
   const attachment = message.attachments?.[0];
   const url = attachment?.url ?? null;
@@ -205,10 +275,20 @@ function MessageMedia({
         attachment?.content_type?.startsWith("video/") ||
         /\.(mp4|mov|m4v)(\?|$)/i.test(url)),
   );
+  const isAudio = Boolean(
+    url &&
+      !isVideo &&
+      (message.message_type === "audio" ||
+        attachment?.content_type?.startsWith("audio/") ||
+        /\.(mp3|m4a|wav|ogg)(\?|$)/i.test(url)),
+  );
   // Only fetch dimensions for still images (hook must run every render).
-  const aspect = useImageAspect(isVideo ? null : url);
+  const aspect = useImageAspect(isVideo || isAudio ? null : url);
 
   if (!url) return null;
+  if (isAudio) {
+    return <ChatVoiceNote uri={url} tint={audioTint} />;
+  }
   if (isVideo) {
     return <ChatVideoAttachment uri={url} style={messageMediaStyles.video} />;
   }
@@ -268,6 +348,38 @@ function ChatImageLightbox({ url, onClose }: { url: string | null; onClose: () =
     </FitFoModal>
   );
 }
+
+const voiceNoteStyles = StyleSheet.create({
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginBottom: 6,
+    minWidth: 200,
+  },
+  playBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  // Nudge the play triangle so it reads as centered inside the circle.
+  playIcon: { marginLeft: 2 },
+  meta: { flex: 1, gap: 5 },
+  track: {
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: "rgba(127,127,127,0.35)",
+    overflow: "hidden",
+  },
+  trackFill: { height: 4, borderRadius: 2 },
+  clock: {
+    fontFamily: F.medium,
+    fontSize: 11,
+    color: "rgba(127,127,127,0.95)",
+  },
+});
 
 const messageMediaStyles = StyleSheet.create({
   image: {
@@ -697,7 +809,11 @@ export function NativeCoachChatScreen({
                     delayLongPress={220}
                     style={[s.bubble, mine ? s.bubbleMine : s.bubbleOther]}
                   >
-                    <MessageMedia message={message} onOpenImage={setFullscreenImageUrl} />
+                    <MessageMedia
+                      message={message}
+                      onOpenImage={setFullscreenImageUrl}
+                      audioTint={theme.colors.primary}
+                    />
                     {message.content.trim() ? (
                       standaloneUrl && !(hideMeetingLinks && isMeetingUrl(standaloneUrl)) ? (
                         <ChatMeetingButton

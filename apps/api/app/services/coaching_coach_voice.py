@@ -25,22 +25,54 @@ _COACH_VOICE_SELECT = (
     "voice_clone_created_at, voice_clone_needs_verification"
 )
 
+# Flipped once if sql/209_coaching_coach_voice.sql hasn't been applied yet, so a
+# deploy that lands ahead of the migration degrades to "no voice" instead of
+# 500ing the whole profile panel.
+_VOICE_COLUMNS_MISSING = False
+
+
+def _is_missing_voice_columns(exc: BaseException) -> bool:
+    text = str(exc).lower()
+    return "voice_clone" in text and (
+        "column" in text or "schema cache" in text or "42703" in text
+    )
+
+
+def _mark_voice_columns_missing(exc: BaseException) -> None:
+    global _VOICE_COLUMNS_MISSING
+    if _VOICE_COLUMNS_MISSING:
+        return
+    _VOICE_COLUMNS_MISSING = True
+    _LOG.warning(
+        "coaching_coaches voice columns are missing; coach voice messages are "
+        "disabled until apps/api/sql/209_coaching_coach_voice.sql is applied: %s",
+        exc,
+    )
+
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
 def _coach_row(coach_id: str) -> Dict[str, Any]:
-    rows = (
-        get_coaching_supabase()
-        .table("coaching_coaches")
-        .select(_COACH_VOICE_SELECT)
-        .eq("id", coach_id)
-        .limit(1)
-        .execute()
-        .data
-        or []
-    )
+    if _VOICE_COLUMNS_MISSING:
+        return {}
+    try:
+        rows = (
+            get_coaching_supabase()
+            .table("coaching_coaches")
+            .select(_COACH_VOICE_SELECT)
+            .eq("id", coach_id)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+    except Exception as exc:  # noqa: BLE001
+        if _is_missing_voice_columns(exc):
+            _mark_voice_columns_missing(exc)
+            return {}
+        raise
     return rows[0] if rows else {}
 
 
@@ -57,7 +89,9 @@ def voice_status(coach_id: str) -> Dict[str, Any]:
     coach = _coach_row(coach_id)
     voice_id = (coach.get("voice_clone_id") or "").strip()
     return {
-        "configured": elevenlabs_voice.is_configured(),
+        # Both halves must be in place: the provider key and the schema that
+        # stores the resulting voice id.
+        "configured": elevenlabs_voice.is_configured() and not _VOICE_COLUMNS_MISSING,
         "has_voice": bool(voice_id),
         "voice_name": (coach.get("voice_clone_name") or "").strip() or None,
         "created_at": coach.get("voice_clone_created_at"),

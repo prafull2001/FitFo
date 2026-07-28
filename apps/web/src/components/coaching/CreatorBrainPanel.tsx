@@ -413,7 +413,7 @@ function SetupPhase({
 
   if (mode === "pending") {
     return (
-      <div className="relative w-full max-w-4xl py-8">
+      <div className="relative mx-auto w-full max-w-2xl py-8">
         <div className="h-24 rounded-2xl bg-surface/40" aria-hidden />
       </div>
     );
@@ -423,7 +423,7 @@ function SetupPhase({
     <div className="relative w-full">
       <CreatorBrainMotionStyles />
 
-      <div className="relative w-full max-w-4xl space-y-8">
+      <div className="relative mx-auto w-full max-w-2xl space-y-8">
         {animateIntro && beat < 1 ? <TypingDots /> : null}
 
         {beat >= 1 ? (
@@ -1206,7 +1206,11 @@ export function CreatorBrainPanel() {
   }
 
   return (
-    <div className="space-y-8 px-1 py-2 sm:px-2 sm:py-3">
+    <div
+      className={`space-y-8 px-1 py-2 sm:px-2 sm:py-3 ${
+        flowPhase === "setup" ? "mx-auto w-full max-w-2xl" : ""
+      }`}
+    >
       <CreatorBrainMotionStyles />
       <header className="space-y-2.5">
         <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-primary">

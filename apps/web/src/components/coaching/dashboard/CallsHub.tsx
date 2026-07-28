@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  CalendarDays,
   Check,
+  ChevronLeft,
   ChevronRight,
   Loader2,
   Megaphone,
@@ -75,6 +77,56 @@ function defaultStartLocal(): string {
   d.setHours(18, 0, 0, 0);
   return toLocalInputValue(d);
 }
+
+/** Split a `datetime-local` value into its date and time halves. */
+export function splitLocalInputValue(value: string): { date: string; time: string } {
+  const [date = "", time = ""] = (value || "").split("T");
+  return { date, time };
+}
+
+export function joinLocalInputValue(date: string, time: string): string {
+  return `${date}T${time || "18:00"}`;
+}
+
+export function dateKeyOf(d: Date): string {
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** Parse a `YYYY-MM-DD` key as a *local* midnight date (not UTC). */
+export function dateFromKey(key: string): Date {
+  const [y, m, d] = key.split("-").map(Number);
+  return new Date(y || 1970, (m || 1) - 1, d || 1);
+}
+
+/**
+ * Six weeks of days covering `monthStart`, Sunday-first, so the calendar grid
+ * never changes height between months.
+ */
+export function buildMonthGrid(monthStart: Date): Date[] {
+  const first = new Date(monthStart.getFullYear(), monthStart.getMonth(), 1);
+  const start = new Date(first);
+  start.setDate(first.getDate() - first.getDay());
+  return Array.from({ length: 42 }, (_, i) => {
+    const day = new Date(start);
+    day.setDate(start.getDate() + i);
+    return day;
+  });
+}
+
+/** Selectable times, every 30 minutes across a realistic coaching day. */
+export const TIME_SLOTS: string[] = Array.from({ length: 36 }, (_, i) => {
+  const minutes = 5 * 60 + i * 30; // 05:00 → 22:30
+  return `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
+});
+
+function formatTimeLabel(time: string): string {
+  const [h = 0, m = 0] = time.split(":").map(Number);
+  const d = new Date();
+  d.setHours(h, m, 0, 0);
+  return d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+}
+
+const WEEKDAY_LABELS = ["S", "M", "T", "W", "T", "F", "S"] as const;
 
 function formatWhen(iso: string | null | undefined): string {
   if (!iso) return "—";
@@ -192,6 +244,11 @@ export function CallsHub({
   const [schedAudience, setSchedAudience] = useState<AnnounceAudience>("community");
   const [schedSaving, setSchedSaving] = useState(false);
   const [schedError, setSchedError] = useState<string | null>(null);
+  /** First of the month the calendar grid is showing. */
+  const [calMonth, setCalMonth] = useState(() => {
+    const d = new Date();
+    return new Date(d.getFullYear(), d.getMonth(), 1);
+  });
 
   const loadScheduled = useCallback(async () => {
     try {
@@ -274,6 +331,60 @@ export function CallsHub({
 
   const peoplePreview = useMemo(() => people.slice(0, 9), [people]);
 
+  // ── schedule modal: calendar derivations ──────────────────────────────────
+  const { date: schedDateKey, time: schedTime } = useMemo(
+    () => splitLocalInputValue(schedWhen),
+    [schedWhen],
+  );
+
+  const monthDays = useMemo(() => buildMonthGrid(calMonth), [calMonth]);
+
+  /** Existing upcoming calls bucketed by day, so busy days show a marker. */
+  const scheduledByDay = useMemo(() => {
+    const map = new Map<string, CoachLiveSession[]>();
+    for (const item of scheduled) {
+      if (!item.scheduled_start_at) continue;
+      const when = new Date(item.scheduled_start_at);
+      if (Number.isNaN(when.getTime())) continue;
+      const key = dateKeyOf(when);
+      map.set(key, [...(map.get(key) ?? []), item]);
+    }
+    return map;
+  }, [scheduled]);
+
+  /** Other calls already on the chosen day — excludes the one being edited. */
+  const callsOnSelectedDay = useMemo(
+    () =>
+      (scheduledByDay.get(schedDateKey) ?? []).filter(
+        (item) => item.id !== editingSessionId,
+      ),
+    [editingSessionId, schedDateKey, scheduledByDay],
+  );
+
+  const selectedDateLabel = useMemo(() => {
+    if (!schedDateKey) return "";
+    return dateFromKey(schedDateKey).toLocaleDateString(undefined, {
+      weekday: "long",
+      month: "long",
+      day: "numeric",
+    });
+  }, [schedDateKey]);
+
+  const todayKey = dateKeyOf(new Date());
+
+  const setSchedDate = (key: string) => {
+    setSchedWhen(joinLocalInputValue(key, schedTime));
+    setSchedError(null);
+  };
+
+  const setSchedTime = (time: string) => {
+    setSchedWhen(joinLocalInputValue(schedDateKey, time));
+    setSchedError(null);
+  };
+
+  const shiftMonth = (delta: number) =>
+    setCalMonth((prev) => new Date(prev.getFullYear(), prev.getMonth() + delta, 1));
+
   const closeModal = () => setModal(null);
 
   const openPrivateCall = (client: CohortClient) => {
@@ -282,25 +393,35 @@ export function CallsHub({
     setPickQuery("");
   };
 
+  /** Jump the grid to the month holding `value` so the selection is visible. */
+  const focusMonthFor = (value: string) => {
+    const { date } = splitLocalInputValue(value);
+    if (!date) return;
+    const d = dateFromKey(date);
+    setCalMonth(new Date(d.getFullYear(), d.getMonth(), 1));
+  };
+
   const openScheduleCreate = () => {
+    const when = defaultStartLocal();
     setEditingSessionId(null);
     setSchedTitle("Community call");
-    setSchedWhen(defaultStartLocal());
+    setSchedWhen(when);
     setSchedAudience("community");
     setSchedError(null);
+    focusMonthFor(when);
     setModal("schedule");
   };
 
   const openScheduleEdit = (item: CoachLiveSession) => {
+    const when = item.scheduled_start_at
+      ? toLocalInputValue(new Date(item.scheduled_start_at))
+      : defaultStartLocal();
     setEditingSessionId(item.id);
     setSchedTitle(item.title?.trim() || "Community call");
-    setSchedWhen(
-      item.scheduled_start_at
-        ? toLocalInputValue(new Date(item.scheduled_start_at))
-        : defaultStartLocal(),
-    );
+    setSchedWhen(when);
     setSchedAudience(item.is_public ? "app" : "community");
     setSchedError(null);
+    focusMonthFor(when);
     setModal("schedule");
   };
 
@@ -842,7 +963,11 @@ export function CallsHub({
           <div
             role="dialog"
             aria-modal="true"
-            className="w-full max-w-[440px] rounded-2xl border p-6 shadow-2xl"
+            className={`w-full rounded-2xl border shadow-2xl ${
+              modal === "schedule"
+                ? "max-h-[92vh] max-w-[880px] overflow-y-auto p-0"
+                : "max-w-[440px] p-6"
+            }`}
             style={{ ...cardStyle, color: DASHBOARD.text }}
           >
             {modal === "start" ? (
@@ -980,10 +1105,18 @@ export function CallsHub({
 
             {modal === "schedule" ? (
               <>
-                <div className="mb-5 flex items-start justify-between gap-3">
-                  <h2 className="m-0 text-[18px] font-bold tracking-tight">
-                    {editingSessionId ? "Change call" : "Schedule a call"}
-                  </h2>
+                <div
+                  className="flex items-start justify-between gap-3 border-b px-6 py-5"
+                  style={{ borderColor: DASHBOARD.border }}
+                >
+                  <div>
+                    <h2 className="m-0 text-[19px] font-bold tracking-tight">
+                      {editingSessionId ? "Change call" : "Schedule a call"}
+                    </h2>
+                    <p className="mt-1 text-[13.5px]" style={{ color: DASHBOARD.textSecondary }}>
+                      Pick a date and time, then choose who gets the announcement.
+                    </p>
+                  </div>
                   <button
                     type="button"
                     onClick={closeModal}
@@ -994,73 +1127,302 @@ export function CallsHub({
                     <X size={18} />
                   </button>
                 </div>
-                {schedError ? <p className="mb-3 text-sm text-red-300">{schedError}</p> : null}
-                <label className={fieldLabel} style={{ color: DASHBOARD.textFaint }}>
-                  Title
-                </label>
-                <input
-                  value={schedTitle}
-                  onChange={(e) => setSchedTitle(e.target.value)}
-                  placeholder="e.g. Sunday reset"
-                  maxLength={200}
-                  className="mb-4 h-11 w-full rounded-[9px] border px-3.5 text-[14px] outline-none placeholder:text-[#71717a]"
-                  style={inputStyle}
-                />
-                <label className={fieldLabel} style={{ color: DASHBOARD.textFaint }}>
-                  When
-                </label>
-                <input
-                  type="datetime-local"
-                  value={schedWhen}
-                  onChange={(e) => setSchedWhen(e.target.value)}
-                  className="mb-4 h-11 w-full rounded-[9px] border px-3.5 text-[14px] outline-none"
-                  style={{ ...inputStyle, colorScheme: "dark" }}
-                />
-                <p className={fieldLabel} style={{ color: DASHBOARD.textFaint }}>
-                  Announce to
-                </p>
-                <div className="mb-5 grid grid-cols-2 gap-2">
-                  {(
-                    [
-                      { id: "community" as const, label: "Community", hint: "Your clients only" },
-                      { id: "app" as const, label: "Whole app", hint: "Everyone on FitFo" },
-                    ] as const
-                  ).map((opt) => {
-                    const active = schedAudience === opt.id;
-                    return (
+
+                <div className="grid gap-0 md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+                  {/* ── Calendar ── */}
+                  <div
+                    className="border-b px-6 py-5 md:border-b-0 md:border-r"
+                    style={{ borderColor: DASHBOARD.border }}
+                  >
+                    <div className="mb-4 flex items-center justify-between gap-2">
                       <button
-                        key={opt.id}
                         type="button"
-                        onClick={() => setSchedAudience(opt.id)}
-                        className="rounded-xl border px-3.5 py-3 text-left transition"
+                        onClick={() => shiftMonth(-1)}
+                        className={btnIcon}
+                        style={{ background: DASHBOARD.grayBg, color: DASHBOARD.textSecondary }}
+                        aria-label="Previous month"
+                      >
+                        <ChevronLeft size={18} />
+                      </button>
+                      <p className="m-0 text-[15px] font-bold">
+                        {calMonth.toLocaleDateString(undefined, {
+                          month: "long",
+                          year: "numeric",
+                        })}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => shiftMonth(1)}
+                        className={btnIcon}
+                        style={{ background: DASHBOARD.grayBg, color: DASHBOARD.textSecondary }}
+                        aria-label="Next month"
+                      >
+                        <ChevronRight size={18} />
+                      </button>
+                    </div>
+
+                    <div
+                      className="mb-1.5 grid grid-cols-7 gap-1 text-center text-[11px] font-bold uppercase tracking-[0.08em]"
+                      style={{ color: DASHBOARD.textFaint }}
+                    >
+                      {WEEKDAY_LABELS.map((label, i) => (
+                        <span key={`${label}-${i}`} className="py-1">
+                          {label}
+                        </span>
+                      ))}
+                    </div>
+
+                    <div className="grid grid-cols-7 gap-1">
+                      {monthDays.map((day) => {
+                        const key = dateKeyOf(day);
+                        const inMonth = day.getMonth() === calMonth.getMonth();
+                        const isSelected = key === schedDateKey;
+                        const isToday = key === todayKey;
+                        const isPast = key < todayKey;
+                        const busy = (scheduledByDay.get(key) ?? []).length > 0;
+                        return (
+                          <button
+                            key={key}
+                            type="button"
+                            disabled={isPast}
+                            onClick={() => setSchedDate(key)}
+                            aria-label={day.toLocaleDateString(undefined, {
+                              weekday: "long",
+                              month: "long",
+                              day: "numeric",
+                            })}
+                            aria-pressed={isSelected}
+                            className="relative flex h-11 flex-col items-center justify-center rounded-[10px] border text-[13.5px] font-bold transition disabled:cursor-not-allowed"
+                            style={{
+                              borderColor: isSelected
+                                ? "rgba(255,90,20,0.55)"
+                                : isToday
+                                  ? DASHBOARD.borderStrong
+                                  : "transparent",
+                              background: isSelected
+                                ? DASHBOARD.accentMutedBg
+                                : busy && inMonth
+                                  ? DASHBOARD.cardAlt
+                                  : "transparent",
+                              color: isPast
+                                ? DASHBOARD.textFaint
+                                : inMonth
+                                  ? DASHBOARD.text
+                                  : DASHBOARD.textMuted,
+                              opacity: isPast ? 0.4 : 1,
+                            }}
+                          >
+                            {day.getDate()}
+                            {/* Dot marks a day that already has a call booked. */}
+                            {busy ? (
+                              <span
+                                className="absolute bottom-1.5 h-1 w-1 rounded-full"
+                                style={{
+                                  background: isSelected
+                                    ? DASHBOARD.accentSoft
+                                    : DASHBOARD.textMuted,
+                                }}
+                              />
+                            ) : null}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <p className={`mt-5 ${fieldLabel}`} style={{ color: DASHBOARD.textFaint }}>
+                      Time
+                    </p>
+                    <div className="grid max-h-[168px] grid-cols-4 gap-1.5 overflow-y-auto pr-1">
+                      {TIME_SLOTS.map((slot) => {
+                        const active = slot === schedTime;
+                        return (
+                          <button
+                            key={slot}
+                            type="button"
+                            onClick={() => setSchedTime(slot)}
+                            className="rounded-[9px] border py-2 text-[12.5px] font-bold transition"
+                            style={{
+                              borderColor: active
+                                ? "rgba(255,90,20,0.55)"
+                                : DASHBOARD.borderStrong,
+                              background: active ? DASHBOARD.accentMutedBg : DASHBOARD.cardAlt,
+                              color: active ? DASHBOARD.text : DASHBOARD.textSecondary,
+                            }}
+                          >
+                            {formatTimeLabel(slot)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <label
+                      className="mt-2.5 flex items-center gap-2 text-[12px]"
+                      style={{ color: DASHBOARD.textMuted }}
+                    >
+                      Or set exactly
+                      <input
+                        type="time"
+                        value={schedTime}
+                        onChange={(e) => setSchedTime(e.target.value)}
+                        className="h-9 flex-1 rounded-[9px] border px-3 text-[13px] outline-none"
+                        style={{ ...inputStyle, colorScheme: "dark" }}
+                      />
+                    </label>
+                  </div>
+
+                  {/* ── Details ── */}
+                  <div className="flex flex-col px-6 py-5">
+                    <label className={fieldLabel} style={{ color: DASHBOARD.textFaint }}>
+                      Title
+                    </label>
+                    <input
+                      value={schedTitle}
+                      onChange={(e) => setSchedTitle(e.target.value)}
+                      placeholder="e.g. Sunday reset"
+                      maxLength={200}
+                      className="mb-4 h-11 w-full rounded-[9px] border px-3.5 text-[14px] outline-none placeholder:text-[#71717a]"
+                      style={inputStyle}
+                    />
+
+                    <p className={fieldLabel} style={{ color: DASHBOARD.textFaint }}>
+                      Announce to
+                    </p>
+                    <div className="mb-4 grid grid-cols-2 gap-2">
+                      {(
+                        [
+                          {
+                            id: "community" as const,
+                            label: "Community",
+                            hint: "Your clients only",
+                          },
+                          { id: "app" as const, label: "Whole app", hint: "Everyone on FitFo" },
+                        ] as const
+                      ).map((opt) => {
+                        const active = schedAudience === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setSchedAudience(opt.id)}
+                            className="rounded-xl border px-3.5 py-3 text-left transition"
+                            style={{
+                              borderColor: active
+                                ? "rgba(255,90,20,0.55)"
+                                : DASHBOARD.borderStrong,
+                              background: active ? DASHBOARD.accentMutedBg : DASHBOARD.cardAlt,
+                              color: DASHBOARD.text,
+                            }}
+                          >
+                            <span className="block text-[14px] font-bold">{opt.label}</span>
+                            <span
+                              className="mt-0.5 block text-[11.5px]"
+                              style={{ color: DASHBOARD.textMuted }}
+                            >
+                              {opt.hint}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Chosen slot, spelled out so there's no am/pm guesswork. */}
+                    <div
+                      className="mb-4 rounded-xl border px-4 py-3.5"
+                      style={{
+                        borderColor: DASHBOARD.borderStrong,
+                        background: DASHBOARD.cardAlt,
+                      }}
+                    >
+                      <p
+                        className="m-0 text-[11px] font-bold uppercase tracking-[0.1em]"
+                        style={{ color: DASHBOARD.textFaint }}
+                      >
+                        Selected
+                      </p>
+                      <p className="mt-1.5 m-0 text-[15px] font-bold">
+                        {selectedDateLabel || "Pick a date"}
+                      </p>
+                      <p
+                        className="mt-0.5 m-0 text-[13.5px]"
+                        style={{ color: DASHBOARD.textSecondary }}
+                      >
+                        {schedTime ? formatTimeLabel(schedTime) : "Pick a time"}
+                      </p>
+                    </div>
+
+                    {callsOnSelectedDay.length > 0 ? (
+                      <div className="mb-4">
+                        <p
+                          className="mb-2 text-[11px] font-bold uppercase tracking-[0.1em]"
+                          style={{ color: DASHBOARD.textFaint }}
+                        >
+                          Already on this day
+                        </p>
+                        <div className="flex flex-col gap-1.5">
+                          {callsOnSelectedDay.map((item) => (
+                            <div
+                              key={item.id}
+                              className="flex items-center gap-2.5 rounded-[9px] border px-3 py-2"
+                              style={{
+                                borderColor: DASHBOARD.borderStrong,
+                                background: DASHBOARD.cardAlt,
+                              }}
+                            >
+                              <CalendarDays
+                                size={14}
+                                style={{ color: DASHBOARD.textMuted }}
+                                className="shrink-0"
+                              />
+                              <span className="min-w-0 flex-1 truncate text-[13px] font-bold">
+                                {item.title?.trim() || "Community call"}
+                              </span>
+                              <span
+                                className="shrink-0 text-[12px]"
+                                style={{ color: DASHBOARD.textMuted }}
+                              >
+                                {new Date(item.scheduled_start_at as string).toLocaleTimeString(
+                                  undefined,
+                                  { hour: "numeric", minute: "2-digit" },
+                                )}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {schedError ? (
+                      <p className="mb-3 text-sm text-red-300">{schedError}</p>
+                    ) : null}
+
+                    <div className="mt-auto flex flex-col gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={schedSaving}
+                        onClick={() => void scheduleCall()}
+                        className={`${btnPrimary} w-full`}
+                        style={{ background: DASHBOARD.accent }}
+                      >
+                        {schedSaving ? (
+                          <Loader2 size={16} className="animate-spin" />
+                        ) : (
+                          <Check size={16} />
+                        )}
+                        {editingSessionId ? "Update call" : "Schedule call"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={closeModal}
+                        className={`${btnGhost} w-full`}
                         style={{
-                          borderColor: active ? "rgba(255,90,20,0.55)" : DASHBOARD.borderStrong,
-                          background: active ? DASHBOARD.accentMutedBg : DASHBOARD.cardAlt,
-                          color: DASHBOARD.text,
+                          borderColor: DASHBOARD.borderStrong,
+                          color: DASHBOARD.textSecondary,
                         }}
                       >
-                        <span className="block text-[14px] font-bold">{opt.label}</span>
-                        <span className="mt-0.5 block text-[11.5px]" style={{ color: DASHBOARD.textMuted }}>
-                          {opt.hint}
-                        </span>
+                        Cancel
                       </button>
-                    );
-                  })}
+                    </div>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  disabled={schedSaving}
-                  onClick={() => void scheduleCall()}
-                  className={`${btnPrimary} w-full`}
-                  style={{ background: DASHBOARD.accent }}
-                >
-                  {schedSaving ? (
-                    <Loader2 size={16} className="animate-spin" />
-                  ) : (
-                    <Check size={16} />
-                  )}
-                  {editingSessionId ? "Update call" : "Schedule call"}
-                </button>
               </>
             ) : null}
           </div>
