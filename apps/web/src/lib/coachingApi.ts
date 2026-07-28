@@ -3679,8 +3679,7 @@ export function fetchCoachLiveSessionNotes(
 function uploadCoachBinaryDirect<T>(
   path: string,
   form: FormData,
-  *,
-  timeoutMs: number,
+  { timeoutMs }: { timeoutMs: number },
 ): Promise<T> {
   const token = getCoachToken();
   if (!token) {
