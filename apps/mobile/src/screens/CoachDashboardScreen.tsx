@@ -6,8 +6,6 @@ import {
   ScrollView,
   StyleSheet,
   View,
-  type NativeScrollEvent,
-  type NativeSyntheticEvent,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -35,27 +33,27 @@ import { LaunchChecklistCard } from "./coach/LaunchChecklistCard";
 
 interface CoachDashboardScreenProps {
   session: CoachSession;
-  onOpenClient?: (client: CohortClient) => void;
   onOpenClientById?: (clientId: string, tab?: "intake" | "about" | "program" | "logs" | "checkins") => void;
   onOpenPlanReview?: (clientId: string) => void;
   onOpenClientChat?: (client: CohortClient) => void;
   onGoLive?: () => void;
   onOpenInbox?: () => void;
   onOpenPrograms?: () => void;
+  onOpenClients?: () => void;
+  onOpenProfile?: () => void;
   themeMode?: ThemeMode;
 }
 
 const CLIENTS_PAGE_SIZE = 10;
-const UNREAD_PREVIEW_COUNT = 3;
-const REVIEW_PREVIEW_COUNT = 3;
-// Home stays mounted while the coach uses other tabs — re-poll so the live
+const RESPOND_PREVIEW_COUNT = 5;
+const PAGE_GAP = 16;
+// More stays mounted while the coach uses other tabs — re-poll so the live
 // card and approval badge don't go stale between pull-to-refreshes.
 const STATUS_POLL_MS = 60_000;
 
 /**
- * Coach home — the three things a coach actually does, one glance each:
- * go live, reply to unread messages, approve generated programs. Everything
- * else lives in its own tab; this screen just launches into them.
+ * Coach More hub — shortcuts (live, clients, messages, programs) plus
+ * the top clients waiting on a reply.
  */
 function handleCoachNotificationPress(
   notification: CoachNotification,
@@ -88,13 +86,14 @@ function handleCoachNotificationPress(
 
 export function CoachDashboardScreen({
   session,
-  onOpenClient,
   onOpenClientById,
   onOpenPlanReview,
   onOpenClientChat,
   onGoLive,
   onOpenInbox,
   onOpenPrograms,
+  onOpenClients,
+  onOpenProfile,
   themeMode = "dark",
 }: CoachDashboardScreenProps) {
   const theme = getTheme(themeMode);
@@ -107,11 +106,9 @@ export function CoachDashboardScreen({
   const [reviews, setReviews] = useState<PlanReviewCard[]>([]);
   const [live, setLive] = useState<CoachLiveCurrent | null>(null);
   const [loading, setLoading] = useState(true);
-  const [loadingMoreClients, setLoadingMoreClients] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const [clientsOpen, setClientsOpen] = useState(false);
   const hasLoadedOnce = useRef(false);
 
   // Live status + pending reviews are best-effort: the dashboard still works
@@ -201,35 +198,6 @@ export function CoachDashboardScreen({
     [session.token, loadStatus],
   );
 
-  const loadMoreClients = useCallback(async () => {
-    if (loadingMoreClients || !overview?.clients_pagination?.has_more) return;
-    setLoadingMoreClients(true);
-    try {
-      const nextOffset = overview.clients.length;
-      const page = await getCohort(session.token, {
-        limit: CLIENTS_PAGE_SIZE,
-        offset: nextOffset,
-      });
-      setOverview((prev) => {
-        if (!prev) return page;
-        const seen = new Set(prev.clients.map((c) => c.id));
-        const merged = [...prev.clients];
-        for (const client of page.clients) {
-          if (!seen.has(client.id)) merged.push(client);
-        }
-        return {
-          ...prev,
-          clients: merged,
-          clients_pagination: page.clients_pagination ?? prev.clients_pagination,
-        };
-      });
-    } catch {
-      /* keep current list */
-    } finally {
-      setLoadingMoreClients(false);
-    }
-  }, [loadingMoreClients, overview, session.token]);
-
   useEffect(() => {
     void load("initial");
   }, [load]);
@@ -257,7 +225,7 @@ export function CoachDashboardScreen({
 
   const clients = overview?.clients ?? [];
   const totalClients = overview?.clients_pagination?.total ?? clients.length;
-  const hasMoreClients = overview?.clients_pagination?.has_more ?? false;
+  const previewClients = clients.slice(0, 3);
 
   const unreadClients = useMemo(
     () =>
@@ -271,25 +239,13 @@ export function CoachDashboardScreen({
     unreadClients.reduce((sum, client) => sum + client.unread_message_count, 0);
   const isLive = Boolean(live?.id && live.status === "live");
 
-  const handleScroll = useCallback(
-    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      const { layoutMeasurement, contentOffset, contentSize } = event.nativeEvent;
-      const distanceFromBottom =
-        contentSize.height - layoutMeasurement.height - contentOffset.y;
-
-      if (clientsOpen && hasMoreClients && distanceFromBottom < 360) {
-        void loadMoreClients();
-      }
-    },
-    [clientsOpen, hasMoreClients, loadMoreClients],
-  );
-
   return (
     <View style={[styles.container, { paddingTop: 8 }]}>
       <View style={styles.header}>
         <Text style={styles.title}>Overview</Text>
         <View style={styles.headerActions}>
           <Pressable
+            accessibilityLabel="Notifications"
             hitSlop={8}
             onPress={() => {
               setNotificationsOpen((open) => {
@@ -317,6 +273,14 @@ export function CoachDashboardScreen({
           >
             <Ionicons color={theme.colors.textMuted} name="notifications-outline" size={19} />
             {(overview?.notifications_unread ?? 0) > 0 ? <View style={styles.notifDot} /> : null}
+          </Pressable>
+          <Pressable
+            accessibilityLabel="Profile"
+            hitSlop={8}
+            onPress={onOpenProfile}
+            style={styles.iconBtn}
+          >
+            <Ionicons color={theme.colors.textMuted} name="person-outline" size={19} />
           </Pressable>
         </View>
       </View>
@@ -360,8 +324,6 @@ export function CoachDashboardScreen({
             tintColor={theme.colors.textMuted}
           />
         }
-        onScroll={handleScroll}
-        scrollEventThrottle={16}
         showsVerticalScrollIndicator={false}
       >
         {loading ? (
@@ -388,194 +350,201 @@ export function CoachDashboardScreen({
               />
             ) : null}
 
-            <Pressable
-              onPress={onGoLive}
-              style={({ pressed }) => [styles.heroCard, pressed ? styles.pressed : null]}
-            >
-              <View style={styles.heroIcon}>
-                <Ionicons color={theme.colors.background} name="videocam" size={22} />
-              </View>
-              <View style={styles.heroCopy}>
-                <Text style={styles.heroTitle}>{isLive ? "You're live" : "Go live"}</Text>
-                <Text translate={!isLive} style={styles.heroSub}>
-                  {isLive
-                    ? `${live?.audience_count ?? 0} watching · Tap to return`
-                    : "Start a live session for your clients"}
-                </Text>
-              </View>
-              <Ionicons color={theme.colors.background} name="chevron-forward" size={20} />
-            </Pressable>
-
-            <View style={styles.card}>
+            <View style={styles.hubBlock}>
               <Pressable
-                onPress={onOpenInbox}
-                style={({ pressed }) => [styles.cardHeader, pressed ? styles.pressed : null]}
+                onPress={onGoLive}
+                style={({ pressed }) => [styles.heroCard, pressed ? styles.pressed : null]}
               >
-                <View style={styles.cardHeaderLeft}>
-                  <Text style={styles.cardTitle}>Messages</Text>
-                  {unreadTotal > 0 ? (
-                    <View style={styles.countBadge}>
-                      <Text translate={false} style={styles.countBadgeText}>
-                        {unreadTotal}
-                      </Text>
-                    </View>
-                  ) : null}
+                <View style={styles.heroIcon}>
+                  <Ionicons color={theme.colors.background} name="videocam" size={22} />
                 </View>
-                <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={17} />
-              </Pressable>
-              {unreadClients.length === 0 ? (
-                <Text style={styles.cardEmpty}>You're all caught up.</Text>
-              ) : (
-                unreadClients.slice(0, UNREAD_PREVIEW_COUNT).map((client) => {
-                  const name = client.preferred_name || client.name || "Client";
-                  return (
-                    <Pressable
-                      key={client.id}
-                      onPress={onOpenClientChat ? () => onOpenClientChat(client) : undefined}
-                      style={({ pressed }) => [styles.cardRow, pressed ? styles.pressed : null]}
-                    >
-                      <View style={styles.avatar}>
-                        <Text translate={false} style={styles.avatarText}>
-                          {name.trim().charAt(0).toUpperCase() || "?"}
-                        </Text>
-                      </View>
-                      <View style={styles.rowBody}>
-                        <Text numberOfLines={1} translate={false} style={styles.rowName}>
-                          {name}
-                        </Text>
-                        {client.pending_message_preview ? (
-                          <Text numberOfLines={1} translate={false} style={styles.rowSub}>
-                            {client.pending_message_preview}
-                          </Text>
-                        ) : null}
-                      </View>
-                      <View style={styles.countBadge}>
-                        <Text translate={false} style={styles.countBadgeText}>
-                          {client.unread_message_count}
-                        </Text>
-                      </View>
-                    </Pressable>
-                  );
-                })
-              )}
-            </View>
-
-            <View style={styles.card}>
-              <Pressable
-                onPress={onOpenPrograms}
-                style={({ pressed }) => [styles.cardHeader, pressed ? styles.pressed : null]}
-              >
-                <View style={styles.cardHeaderLeft}>
-                  <Text style={styles.cardTitle}>Approve programs</Text>
-                  {reviews.length > 0 ? (
-                    <View style={styles.countBadge}>
-                      <Text translate={false} style={styles.countBadgeText}>
-                        {reviews.length}
-                      </Text>
-                    </View>
-                  ) : null}
+                <View style={styles.heroCopy}>
+                  <Text style={styles.heroTitle}>{isLive ? "You're live" : "Go live"}</Text>
+                  <Text translate={!isLive} style={styles.heroSub}>
+                    {isLive
+                      ? `${live?.audience_count ?? 0} watching`
+                      : "Start a session"}
+                  </Text>
                 </View>
-                <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={17} />
+                <Ionicons color={theme.colors.background} name="chevron-forward" size={20} />
               </Pressable>
-              {reviews.length === 0 ? (
-                <Text style={styles.cardEmpty}>Nothing waiting for approval.</Text>
-              ) : (
-                <>
-                  {reviews.slice(0, REVIEW_PREVIEW_COUNT).map((review) => (
-                    <Pressable
-                      key={review.job_id}
-                      onPress={
-                        onOpenPlanReview ? () => onOpenPlanReview(review.client_id) : undefined
-                      }
-                      style={({ pressed }) => [styles.cardRow, pressed ? styles.pressed : null]}
-                    >
-                      <View style={styles.rowBody}>
-                        <Text numberOfLines={1} translate={false} style={styles.rowName}>
-                          {review.client_name}
-                        </Text>
-                        <Text numberOfLines={1} translate={false} style={styles.rowSub}>
-                          {review.program_name} · {review.weeks} wk
-                        </Text>
-                      </View>
-                      <View style={styles.reviewPill}>
-                        <Text style={styles.reviewPillText}>Review</Text>
-                      </View>
-                    </Pressable>
-                  ))}
-                  {reviews.length > REVIEW_PREVIEW_COUNT ? (
-                    <Pressable
-                      onPress={onOpenPrograms}
-                      style={({ pressed }) => [styles.cardRow, pressed ? styles.pressed : null]}
-                    >
-                      <Text translate={false} style={styles.viewAllText}>
-                        View all {reviews.length}
-                      </Text>
-                    </Pressable>
-                  ) : null}
-                </>
-              )}
-            </View>
 
-            <View style={styles.card}>
               <Pressable
-                onPress={() => setClientsOpen((open) => !open)}
-                style={({ pressed }) => [styles.cardHeader, pressed ? styles.pressed : null]}
+                onPress={onOpenClients}
+                style={({ pressed }) => [styles.clientsCta, pressed ? styles.pressed : null]}
               >
-                <View style={styles.cardHeaderLeft}>
-                  <Text style={styles.cardTitle}>Clients</Text>
-                  <View style={styles.countPill}>
-                    <Text translate={false} style={styles.countPillText}>
-                      {totalClients}
+                <View style={styles.clientsCtaLeft}>
+                  <View style={styles.clientsIcon}>
+                    <Ionicons color={theme.colors.primary} name="people" size={20} />
+                  </View>
+                  <View style={styles.clientsCopy}>
+                    <Text style={styles.clientsTitle}>Clients</Text>
+                    <Text translate={false} style={styles.clientsSub}>
+                      {totalClients === 0 ? "Add your first" : `${totalClients} on roster`}
                     </Text>
                   </View>
                 </View>
-                <Ionicons
-                  color={theme.colors.textMuted}
-                  name={clientsOpen ? "chevron-up" : "chevron-down"}
-                  size={17}
-                />
-              </Pressable>
-              {!clientsOpen ? null : clients.length === 0 ? (
-                <Text style={styles.cardEmpty}>No clients yet.</Text>
-              ) : (
-                <>
-                  {clients.map((client) => {
-                    const name = client.preferred_name || client.name || "Client";
-                    return (
-                      <Pressable
-                        key={client.id}
-                        onPress={onOpenClient ? () => onOpenClient(client) : undefined}
-                        style={({ pressed }) => [styles.cardRow, pressed ? styles.pressed : null]}
-                      >
-                        <View style={styles.avatar}>
-                          <Text translate={false} style={styles.avatarText}>
+                {previewClients.length > 0 ? (
+                  <View style={styles.facepile}>
+                    {previewClients.map((client, index) => {
+                      const name = client.preferred_name || client.name || "?";
+                      return (
+                        <View
+                          key={client.id}
+                          style={[
+                            styles.face,
+                            index > 0 ? styles.faceOverlap : null,
+                            { zIndex: previewClients.length - index },
+                          ]}
+                        >
+                          <Text translate={false} style={styles.faceText}>
                             {name.trim().charAt(0).toUpperCase() || "?"}
                           </Text>
                         </View>
-                        <Text numberOfLines={1} translate={false} style={styles.clientName}>
-                          {name}
+                      );
+                    })}
+                  </View>
+                ) : null}
+                <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
+              </Pressable>
+
+              <View style={styles.actionGrid}>
+                <Pressable
+                  onPress={onOpenInbox}
+                  style={({ pressed }) => [
+                    styles.actionTile,
+                    styles.messagesTile,
+                    pressed ? styles.pressed : null,
+                  ]}
+                >
+                  <View style={styles.actionTileTop}>
+                    <View style={styles.messagesIcon}>
+                      <Ionicons color="#FFFFFF" name="chatbubble" size={16} />
+                    </View>
+                    {unreadTotal > 0 ? (
+                      <View style={styles.countBadge}>
+                        <Text translate={false} style={styles.countBadgeText}>
+                          {unreadTotal}
                         </Text>
-                        {client.unread_message_count > 0 ? (
-                          <View style={styles.countBadge}>
-                            <Text translate={false} style={styles.countBadgeText}>
-                              {client.unread_message_count}
+                      </View>
+                    ) : null}
+                  </View>
+                  <Text style={styles.actionTileTitle}>Messages</Text>
+                  <Text style={styles.actionTileSub}>
+                    {unreadTotal > 0 ? "Needs reply" : "All clear"}
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={onOpenPrograms}
+                  style={({ pressed }) => [
+                    styles.actionTile,
+                    styles.programsTile,
+                    pressed ? styles.pressed : null,
+                  ]}
+                >
+                  <View style={styles.actionTileTop}>
+                    <View style={styles.programsIcon}>
+                      <Ionicons color={theme.colors.primary} name="document-text" size={16} />
+                    </View>
+                    {reviews.length > 0 ? (
+                      <View style={styles.countBadge}>
+                        <Text translate={false} style={styles.countBadgeText}>
+                          {reviews.length}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                  <Text style={styles.actionTileTitle}>Programs</Text>
+                  <Text style={styles.actionTileSub}>
+                    {reviews.length > 0 ? "Ready to review" : "All clear"}
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+
+            <View style={styles.respondBlock}>
+              <View style={styles.sectionTitleRow}>
+                <View style={styles.sectionIcon}>
+                  <Ionicons color={theme.colors.primary} name="flash" size={14} />
+                </View>
+                <Text style={styles.sectionTitle}>Respond</Text>
+                {unreadClients.length > 0 ? (
+                  <View style={styles.countBadge}>
+                    <Text translate={false} style={styles.countBadgeText}>
+                      {unreadClients.length}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+
+              {unreadClients.length === 0 ? (
+                <View style={styles.respondEmpty}>
+                  <Ionicons
+                    color={theme.colors.textMuted}
+                    name="checkmark-circle"
+                    size={26}
+                  />
+                  <Text style={styles.respondEmptyText}>Caught up</Text>
+                </View>
+              ) : (
+                <View style={styles.respondList}>
+                  {unreadClients.slice(0, RESPOND_PREVIEW_COUNT).map((client) => {
+                    const name = client.preferred_name || client.name || "Client";
+                    const preview = client.pending_message_preview?.trim() || null;
+                    return (
+                      <Pressable
+                        key={client.id}
+                        onPress={
+                          onOpenClientChat ? () => onOpenClientChat(client) : undefined
+                        }
+                        style={({ pressed }) => [
+                          styles.respondRow,
+                          pressed ? styles.pressed : null,
+                        ]}
+                      >
+                        <View style={styles.respondAvatar}>
+                          <Text translate={false} style={styles.respondAvatarText}>
+                            {name.trim().charAt(0).toUpperCase() || "?"}
+                          </Text>
+                        </View>
+                        <View style={styles.respondCopy}>
+                          <Text numberOfLines={1} style={styles.respondName}>
+                            {name}
+                          </Text>
+                          {preview ? (
+                            <Text numberOfLines={1} style={styles.respondPreview}>
+                              {preview}
                             </Text>
-                          </View>
-                        ) : null}
-                        <Ionicons
-                          color={theme.colors.textMuted}
-                          name="chevron-forward"
-                          size={17}
-                        />
+                          ) : (
+                            <Text style={styles.respondPreview}>Needs a reply</Text>
+                          )}
+                        </View>
+                        <View style={styles.countBadge}>
+                          <Text translate={false} style={styles.countBadgeText}>
+                            {client.unread_message_count}
+                          </Text>
+                        </View>
                       </Pressable>
                     );
                   })}
-                  {hasMoreClients && loadingMoreClients ? (
-                    <View style={styles.loadMoreFooter}>
-                      <ActivityIndicator color={theme.colors.textMuted} size="small" />
-                    </View>
+                  {unreadClients.length > RESPOND_PREVIEW_COUNT ? (
+                    <Pressable
+                      onPress={onOpenInbox}
+                      style={({ pressed }) => [
+                        styles.respondMore,
+                        pressed ? styles.pressed : null,
+                      ]}
+                    >
+                      <Text style={styles.respondMoreText}>Inbox</Text>
+                      <Ionicons
+                        color={theme.colors.primary}
+                        name="chevron-forward"
+                        size={16}
+                      />
+                    </Pressable>
                   ) : null}
-                </>
+                </View>
               )}
             </View>
           </>
@@ -721,9 +690,12 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     },
     scroll: {
       flexGrow: 1,
-      gap: 14,
+      gap: 28,
       paddingHorizontal: 20,
-      paddingTop: 16,
+      paddingTop: 18,
+    },
+    hubBlock: {
+      gap: PAGE_GAP,
     },
     centered: {
       alignItems: "center",
@@ -736,10 +708,12 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
     heroCard: {
       alignItems: "center",
       backgroundColor: colors.primary,
-      borderRadius: 18,
+      borderRadius: 20,
       flexDirection: "row",
       gap: 14,
-      padding: 18,
+      minHeight: 76,
+      paddingHorizontal: 16,
+      paddingVertical: 16,
       ...theme.shadows.primary,
     },
     heroIcon: {
@@ -765,73 +739,212 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       fontSize: 13,
       opacity: 0.75,
     },
-    card: {
+    clientsCta: {
+      alignItems: "center",
       backgroundColor: colors.surface,
       borderColor: colors.borderSoft,
-      borderRadius: 18,
-      borderWidth: 1,
-      overflow: "hidden",
+      borderRadius: 20,
+      borderWidth: StyleSheet.hairlineWidth,
+      flexDirection: "row",
+      gap: 10,
+      minHeight: 76,
+      paddingHorizontal: 14,
+      paddingVertical: 16,
     },
-    cardHeader: {
+    clientsCtaLeft: {
+      alignItems: "center",
+      flex: 1,
+      flexDirection: "row",
+      gap: 12,
+      minWidth: 0,
+    },
+    clientsIcon: {
+      alignItems: "center",
+      backgroundColor: "rgba(255, 111, 34, 0.14)",
+      borderRadius: 14,
+      height: 42,
+      justifyContent: "center",
+      width: 42,
+    },
+    clientsCopy: {
+      flex: 1,
+      gap: 2,
+      minWidth: 0,
+    },
+    clientsTitle: {
+      color: colors.textPrimary,
+      fontFamily: F.bold,
+      fontSize: 16,
+    },
+    clientsSub: {
+      color: colors.textMuted,
+      fontFamily: F.medium,
+      fontSize: 13,
+    },
+    facepile: {
+      flexDirection: "row",
+      marginRight: 2,
+    },
+    face: {
+      alignItems: "center",
+      backgroundColor: colors.surfaceMuted,
+      borderColor: colors.surface,
+      borderRadius: 12,
+      borderWidth: 2,
+      height: 28,
+      justifyContent: "center",
+      width: 28,
+    },
+    faceOverlap: {
+      marginLeft: -8,
+    },
+    faceText: {
+      color: colors.textPrimary,
+      fontFamily: F.bold,
+      fontSize: 11,
+    },
+    actionGrid: {
+      flexDirection: "row",
+      gap: PAGE_GAP,
+    },
+    actionTile: {
+      borderRadius: 20,
+      flex: 1,
+      gap: 8,
+      minHeight: 112,
+      minWidth: 0,
+      padding: 16,
+    },
+    messagesTile: {
+      backgroundColor: colors.surface,
+      borderColor: "rgba(255, 111, 34, 0.28)",
+      borderWidth: 1,
+    },
+    programsTile: {
+      backgroundColor: colors.surfaceMuted,
+      borderColor: colors.borderSoft,
+      borderWidth: 1,
+    },
+    actionTileTop: {
       alignItems: "center",
       flexDirection: "row",
       justifyContent: "space-between",
-      paddingHorizontal: 16,
-      paddingVertical: 14,
     },
-    cardHeaderLeft: {
+    messagesIcon: {
       alignItems: "center",
-      flexDirection: "row",
-      gap: 8,
+      backgroundColor: colors.primary,
+      borderRadius: 10,
+      height: 28,
+      justifyContent: "center",
+      width: 28,
     },
-    cardTitle: {
+    programsIcon: {
+      alignItems: "center",
+      backgroundColor: "rgba(255, 111, 34, 0.12)",
+      borderRadius: 10,
+      height: 28,
+      justifyContent: "center",
+      width: 28,
+    },
+    actionTileTitle: {
       color: colors.textPrimary,
       fontFamily: F.bold,
       fontSize: 15,
     },
-    cardEmpty: {
+    actionTileSub: {
+      color: colors.textMuted,
+      fontFamily: F.medium,
+      fontSize: 12,
+      lineHeight: 16,
+    },
+    respondBlock: {
+      gap: PAGE_GAP,
+    },
+    sectionTitleRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 8,
+    },
+    sectionIcon: {
+      alignItems: "center",
+      backgroundColor: "rgba(255,111,34,0.14)",
+      borderRadius: 9,
+      height: 26,
+      justifyContent: "center",
+      width: 26,
+    },
+    sectionTitle: {
+      color: colors.textPrimary,
+      flex: 1,
+      fontFamily: F.bold,
+      fontSize: 16,
+    },
+    respondEmpty: {
+      alignItems: "center",
+      backgroundColor: colors.surfaceMuted,
+      borderRadius: 18,
+      gap: 6,
+      paddingVertical: 28,
+    },
+    respondEmptyText: {
       color: colors.textMuted,
       fontFamily: F.medium,
       fontSize: 13,
-      paddingBottom: 14,
-      paddingHorizontal: 16,
     },
-    cardRow: {
-      alignItems: "center",
-      borderTopColor: colors.borderSoft,
-      borderTopWidth: StyleSheet.hairlineWidth,
-      flexDirection: "row",
+    respondList: {
       gap: 10,
-      paddingHorizontal: 16,
-      paddingVertical: 11,
     },
-    avatar: {
+    respondRow: {
       alignItems: "center",
-      backgroundColor: colors.surfaceMuted,
-      borderRadius: 17,
-      height: 34,
+      backgroundColor: colors.surface,
+      borderColor: colors.borderSoft,
+      borderRadius: 16,
+      borderWidth: StyleSheet.hairlineWidth,
+      flexDirection: "row",
+      gap: 12,
+      minHeight: 64,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+    },
+    respondAvatar: {
+      alignItems: "center",
+      backgroundColor: "rgba(255,111,34,0.16)",
+      borderRadius: 18,
+      height: 36,
       justifyContent: "center",
-      width: 34,
+      width: 36,
     },
-    avatarText: {
-      color: colors.textPrimary,
-      fontFamily: F.bold,
-      fontSize: 13,
-    },
-    rowBody: {
-      flex: 1,
-      gap: 1,
-      minWidth: 0,
-    },
-    rowName: {
-      color: colors.textPrimary,
+    respondAvatarText: {
+      color: colors.primary,
       fontFamily: F.bold,
       fontSize: 14,
     },
-    rowSub: {
-      color: colors.textSecondary,
+    respondCopy: {
+      flex: 1,
+      gap: 2,
+      minWidth: 0,
+    },
+    respondName: {
+      color: colors.textPrimary,
+      fontFamily: F.bold,
+      fontSize: 15,
+    },
+    respondPreview: {
+      color: colors.textMuted,
       fontFamily: F.medium,
       fontSize: 12,
+    },
+    respondMore: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 4,
+      justifyContent: "center",
+      paddingVertical: 8,
+    },
+    respondMoreText: {
+      color: colors.primary,
+      fontFamily: F.bold,
+      fontSize: 13,
     },
     countBadge: {
       alignItems: "center",
@@ -846,48 +959,6 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       color: colors.background,
       fontFamily: F.bold,
       fontSize: 11,
-    },
-    reviewPill: {
-      backgroundColor: colors.primary,
-      borderRadius: 999,
-      paddingHorizontal: 12,
-      paddingVertical: 6,
-    },
-    reviewPillText: {
-      color: colors.background,
-      fontFamily: F.bold,
-      fontSize: 11,
-    },
-    viewAllText: {
-      color: colors.primaryBright,
-      flex: 1,
-      fontFamily: F.bold,
-      fontSize: 13,
-      textAlign: "center",
-    },
-    countPill: {
-      alignItems: "center",
-      backgroundColor: colors.surfaceMuted,
-      borderRadius: 10,
-      height: 20,
-      justifyContent: "center",
-      minWidth: 20,
-      paddingHorizontal: 6,
-    },
-    countPillText: {
-      color: colors.textSecondary,
-      fontFamily: F.bold,
-      fontSize: 11,
-    },
-    clientName: {
-      color: colors.textPrimary,
-      flex: 1,
-      fontFamily: F.bold,
-      fontSize: 14,
-    },
-    loadMoreFooter: {
-      alignItems: "center",
-      paddingVertical: 16,
     },
     errorText: {
       color: colors.error,

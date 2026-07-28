@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+} from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
-import { Text, TextInput } from "../../components/LocalizedText";
+import { Text } from "../../components/LocalizedText";
 import { F } from "../../lib/fonts";
-import { useTabBarScrollPadding } from "../../lib/tabBarLayout";
+import { useCoachTabBarFooterInset, useTabBarScrollPadding } from "../../lib/tabBarLayout";
 import { getTheme, type ThemeMode } from "../../theme";
 import {
   CoachApiError,
@@ -23,38 +29,38 @@ import { CoachOneOnOneCallCard } from "./CoachOneOnOneCallCard";
 
 type Theme = ReturnType<typeof getTheme>;
 
+const PAGE_GAP = 16;
+
 interface CoachCallsScreenProps {
   session: CoachSession;
   themeMode?: ThemeMode;
 }
 
 /**
- * Calls — the coach live-session control (web CoachLiveControl). Starts/ends an
- * Agora-backed live room via `/live/start` + `/live-sessions/{id}/end`. The host
- * payload (app_id/channel/token) is surfaced so the broadcaster stage can attach
- * to it; this screen owns the session lifecycle.
+ * Calls — go live, 1:1, or schedule. Minimal hub matching the More page system.
  */
 export function CoachCallsScreen({ session, themeMode = "dark" }: CoachCallsScreenProps) {
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const tabBarScrollPad = useTabBarScrollPadding();
+  const coachTabBarPad = useCoachTabBarFooterInset();
+  const scrollBottomPad = Math.max(tabBarScrollPad, coachTabBarPad);
 
   const [current, setCurrent] = useState<CoachLiveCurrent | null>(null);
   const [live, setLive] = useState<CoachLiveStart | null>(null);
-  const [title, setTitle] = useState("Live coaching");
   const [isPublic, setIsPublic] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const isLive = (current?.status && current.status !== "none") || Boolean(live);
+  const serverLive = Boolean(current?.status && current.status !== "none");
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
       setCurrent(await getCurrentLive(session.token));
     } catch {
-      // non-fatal — treat as offline
+      /* offline */
     } finally {
       setLoading(false);
     }
@@ -71,11 +77,11 @@ export function CoachCallsScreen({ session, themeMode = "dark" }: CoachCallsScre
       const payload =
         current?.id && current.status === "live"
           ? await joinLiveAsHost(session.token, current.id)
-          : await startLive(session.token, title.trim() || "Live coaching", isPublic);
+          : await startLive(session.token, "Live coaching", isPublic);
       setLive(payload);
       await load();
     } catch (err) {
-      setError(err instanceof CoachApiError ? err.message : "Couldn’t start your live.");
+      setError(err instanceof CoachApiError ? err.message : "Couldn’t start live.");
     } finally {
       setBusy(false);
     }
@@ -95,7 +101,7 @@ export function CoachCallsScreen({ session, themeMode = "dark" }: CoachCallsScre
       setLive(null);
       await load();
     } catch (err) {
-      setError(err instanceof CoachApiError ? err.message : "Couldn’t end your live.");
+      setError(err instanceof CoachApiError ? err.message : "Couldn’t end live.");
     } finally {
       setBusy(false);
     }
@@ -103,15 +109,13 @@ export function CoachCallsScreen({ session, themeMode = "dark" }: CoachCallsScre
 
   return (
     <View style={styles.container}>
-      <View style={[styles.header, { paddingTop: 8 }]}>
+      <View style={styles.header}>
         <Text style={styles.title}>Calls</Text>
-        <Text style={styles.sub}>
-          Call one client 1:1, or go live with your community.
-        </Text>
       </View>
 
       <ScrollView
-        contentContainerStyle={[styles.scroll, { paddingBottom: tabBarScrollPad }]}
+        contentContainerStyle={[styles.scroll, { paddingBottom: scrollBottomPad }]}
+        keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
         {loading ? (
@@ -133,100 +137,138 @@ export function CoachCallsScreen({ session, themeMode = "dark" }: CoachCallsScre
               themeMode={themeMode}
               token={session.token}
             />
-            {error ? <Text style={[styles.errorText, { marginTop: 12 }]}>{error}</Text> : null}
+            {error ? <Text style={styles.errorText}>{error}</Text> : null}
           </>
         ) : (
-          <View style={styles.card}>
-            <View style={styles.statusRow}>
-              <View style={[styles.statusDot, isLive ? styles.statusDotLive : null]} />
-              <Text style={styles.statusText}>{isLive ? "You’re live" : "Offline"}</Text>
-            </View>
-
-            {!isLive ? (
-              <>
-                <Text style={styles.fieldLabel}>Session title</Text>
-                <TextInput
-                  keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
-                  onChangeText={setTitle}
-                  placeholder="Live coaching"
-                  placeholderTextColor={theme.colors.textMuted}
-                  style={styles.input}
-                  value={title}
-                />
+          <View style={styles.stack}>
+            {serverLive ? (
+              <View style={styles.reconnectCard}>
+                <View style={styles.livePill}>
+                  <View style={styles.liveDot} />
+                  <Text style={styles.livePillText}>Live</Text>
+                </View>
+                <Text numberOfLines={1} style={styles.reconnectTitle}>
+                  {current?.title || "Live coaching"}
+                </Text>
+                <View style={styles.reconnectActions}>
+                  <Pressable
+                    disabled={busy}
+                    onPress={() => void goLive()}
+                    style={({ pressed }) => [
+                      styles.joinBtn,
+                      busy ? styles.disabled : null,
+                      pressed ? styles.pressed : null,
+                    ]}
+                  >
+                    {busy ? (
+                      <ActivityIndicator color={theme.colors.background} size="small" />
+                    ) : (
+                      <>
+                        <Ionicons color={theme.colors.background} name="videocam" size={18} />
+                        <Text style={styles.joinBtnText}>Join</Text>
+                      </>
+                    )}
+                  </Pressable>
+                  <Pressable
+                    disabled={busy}
+                    onPress={() => void stopLive()}
+                    style={({ pressed }) => [
+                      styles.endBtn,
+                      busy ? styles.disabled : null,
+                      pressed ? styles.pressed : null,
+                    ]}
+                  >
+                    <Text style={styles.endBtnText}>End</Text>
+                  </Pressable>
+                </View>
+              </View>
+            ) : (
+              <View style={styles.liveBlock}>
                 <Pressable
-                  onPress={() => setIsPublic((v) => !v)}
-                  style={styles.toggleRow}
-                  accessibilityRole="switch"
-                  accessibilityState={{ checked: isPublic }}
+                  disabled={busy}
+                  onPress={() => void goLive()}
+                  style={({ pressed }) => [
+                    styles.heroCard,
+                    busy ? styles.disabled : null,
+                    pressed ? styles.pressed : null,
+                  ]}
                 >
-                  <View style={[styles.checkbox, isPublic ? styles.checkboxOn : null]}>
-                    {isPublic ? (
-                      <Ionicons color={theme.colors.background} name="checkmark" size={15} />
-                    ) : null}
+                  <View style={styles.heroIcon}>
+                    {busy ? (
+                      <ActivityIndicator color={theme.colors.background} size="small" />
+                    ) : (
+                      <Ionicons color={theme.colors.background} name="videocam" size={22} />
+                    )}
                   </View>
-                  <View style={styles.toggleTextWrap}>
-                    <Text style={styles.toggleTitle}>Public live (free)</Text>
-                    <Text style={styles.toggleSub}>
-                      Anyone in the app can join — no coaching subscription needed.
+                  <View style={styles.heroCopy}>
+                    <Text style={styles.heroTitle}>Go live</Text>
+                    <Text style={styles.heroSub}>
+                      {isPublic ? "Visible to everyone" : "Clients only"}
                     </Text>
                   </View>
+                  <Ionicons color={theme.colors.background} name="chevron-forward" size={20} />
                 </Pressable>
-                <Pressable
-                  disabled={busy}
-                  onPress={goLive}
-                  style={({ pressed }) => [styles.goBtn, busy ? styles.disabled : null, pressed ? styles.pressed : null]}
-                >
-                  {busy ? (
-                    <ActivityIndicator color={theme.colors.background} size="small" />
-                  ) : (
-                    <>
-                      <Ionicons color={theme.colors.background} name="radio" size={18} />
-                      <Text style={styles.goBtnText}>Go live</Text>
-                    </>
-                  )}
-                </Pressable>
-              </>
-            ) : (
-              // Server reports an active session but we don't hold the host token
-              // (e.g. the app was relaunched). Re-acquire it or end the session.
-              <>
-                <Text style={styles.liveTitle}>{current?.title || "Live coaching"}</Text>
-                <Text style={styles.liveMeta}>
-                  {current?.id
-                    ? "Join as co-host or end the community live."
-                    : "You have an active live session."}
-                </Text>
-                <Pressable
-                  disabled={busy}
-                  onPress={goLive}
-                  style={({ pressed }) => [styles.goBtn, busy ? styles.disabled : null, pressed ? styles.pressed : null]}
-                >
-                  {busy ? (
-                    <ActivityIndicator color={theme.colors.background} size="small" />
-                  ) : (
-                    <Text style={styles.goBtnText}>Join as co-host</Text>
-                  )}
-                </Pressable>
-                <Pressable
-                  disabled={busy}
-                  onPress={stopLive}
-                  style={({ pressed }) => [styles.endBtn, busy ? styles.disabled : null, pressed ? styles.pressed : null]}
-                >
-                  <Text style={styles.endBtnText}>End live</Text>
-                </Pressable>
-              </>
+
+                <View style={styles.audienceBlock}>
+                  <Text style={styles.audienceHint}>Who can watch</Text>
+                  <View style={styles.audienceRow}>
+                    {(
+                      [
+                        {
+                          id: "community" as const,
+                          label: "Clients",
+                          icon: "people" as const,
+                          public: false,
+                        },
+                        {
+                          id: "app" as const,
+                          label: "Everyone",
+                          icon: "globe-outline" as const,
+                          public: true,
+                        },
+                      ] as const
+                    ).map((opt) => {
+                      const active = isPublic === opt.public;
+                      return (
+                        <Pressable
+                          key={opt.id}
+                          accessibilityLabel={`Watch audience: ${opt.label}`}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: active }}
+                          onPress={() => setIsPublic(opt.public)}
+                          style={({ pressed }) => [
+                            styles.audienceBtn,
+                            active ? styles.audienceBtnOn : null,
+                            pressed ? styles.pressed : null,
+                          ]}
+                        >
+                          <Ionicons
+                            color={active ? theme.colors.primary : theme.colors.textMuted}
+                            name={opt.icon}
+                            size={16}
+                          />
+                          <Text
+                            style={[
+                              styles.audienceLabel,
+                              active ? styles.audienceLabelOn : null,
+                            ]}
+                          >
+                            {opt.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+              </View>
             )}
 
             {error ? <Text style={styles.errorText}>{error}</Text> : null}
-          </View>
-        )}
 
-        {!live ? (
-          <>
             <CoachOneOnOneCallCard session={session} themeMode={themeMode} />
             <CoachNextCallCard token={session.token} themeMode={themeMode} />
-          </>
-        ) : null}
+          </View>
+        )}
       </ScrollView>
     </View>
   );
@@ -234,73 +276,178 @@ export function CoachCallsScreen({ session, themeMode = "dark" }: CoachCallsScre
 
 function createStyles(theme: Theme) {
   const { colors } = theme;
-  const MONO = Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" });
   return StyleSheet.create({
     container: { backgroundColor: colors.background, flex: 1 },
-    header: { gap: 4, paddingBottom: 8, paddingHorizontal: 20, paddingTop: 4 },
-    title: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 26, letterSpacing: -0.5 },
-    sub: { color: colors.textSecondary, fontFamily: F.regular, fontSize: 15, lineHeight: 22 },
-    scroll: { paddingHorizontal: 20, paddingTop: 8 },
-    centered: { alignItems: "center", paddingTop: 56 },
-    card: {
-      backgroundColor: colors.surface,
-      borderColor: colors.borderSoft,
-      borderRadius: 4,
-      borderWidth: 1,
-      gap: 12,
-      padding: 18,
+    header: {
+      paddingBottom: 8,
+      paddingHorizontal: 20,
+      paddingTop: 8,
     },
-    statusRow: { alignItems: "center", flexDirection: "row", gap: 8 },
-    statusDot: { backgroundColor: colors.textMuted, borderRadius: 5, height: 10, width: 10 },
-    statusDotLive: { backgroundColor: colors.error },
-    statusText: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 15 },
-    fieldLabel: { color: colors.textSecondary, fontFamily: F.bold, fontSize: 12, letterSpacing: 0.3 },
-    input: {
-      backgroundColor: colors.surfaceMuted,
-      borderRadius: 4,
+    title: {
       color: colors.textPrimary,
-      fontFamily: F.medium,
-      fontSize: 15,
-      minHeight: 46,
-      paddingHorizontal: 12,
+      fontFamily: F.display,
+      fontSize: 26,
+      letterSpacing: -0.5,
     },
-    toggleRow: { alignItems: "center", flexDirection: "row", gap: 12 },
-    checkbox: {
+    scroll: {
+      paddingHorizontal: 20,
+      paddingTop: 10,
+    },
+    stack: {
+      gap: 28,
+    },
+    centered: {
       alignItems: "center",
-      borderColor: colors.border,
-      borderRadius: 5,
-      borderWidth: 1.5,
-      height: 24,
-      justifyContent: "center",
-      width: 24,
+      paddingTop: 56,
     },
-    checkboxOn: { backgroundColor: colors.primary, borderColor: colors.primary },
-    toggleTextWrap: { flex: 1, gap: 2 },
-    toggleTitle: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 14 },
-    toggleSub: { color: colors.textSecondary, fontFamily: F.regular, fontSize: 12, lineHeight: 16 },
-    goBtn: {
+    liveBlock: {
+      gap: PAGE_GAP,
+    },
+    heroCard: {
       alignItems: "center",
       backgroundColor: colors.primary,
-      borderRadius: 4,
+      borderRadius: 20,
+      flexDirection: "row",
+      gap: 14,
+      minHeight: 76,
+      paddingHorizontal: 16,
+      paddingVertical: 16,
+      ...theme.shadows.primary,
+    },
+    heroIcon: {
+      alignItems: "center",
+      backgroundColor: `${colors.background}2E`,
+      borderRadius: 22,
+      height: 44,
+      justifyContent: "center",
+      width: 44,
+    },
+    heroCopy: {
+      flex: 1,
+      gap: 2,
+    },
+    heroTitle: {
+      color: colors.background,
+      fontFamily: F.bold,
+      fontSize: 17,
+    },
+    heroSub: {
+      color: colors.background,
+      fontFamily: F.medium,
+      fontSize: 13,
+      opacity: 0.75,
+    },
+    audienceBlock: {
+      gap: 8,
+    },
+    audienceHint: {
+      color: colors.textMuted,
+      fontFamily: F.medium,
+      fontSize: 13,
+    },
+    audienceRow: {
+      flexDirection: "row",
+      gap: 8,
+    },
+    audienceBtn: {
+      alignItems: "center",
+      backgroundColor: colors.surface,
+      borderColor: colors.borderSoft,
+      borderRadius: 14,
+      borderWidth: 1,
+      flex: 1,
       flexDirection: "row",
       gap: 8,
       justifyContent: "center",
-      minHeight: 52,
+      minHeight: 48,
+      paddingHorizontal: 12,
+      paddingVertical: 12,
     },
-    goBtnText: { color: colors.background, fontFamily: F.black, fontSize: 16 },
-    liveTitle: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 16 },
-    liveMeta: { color: colors.textSecondary, fontFamily: MONO, fontSize: 12 },
+    audienceBtnOn: {
+      backgroundColor: "rgba(255,111,34,0.12)",
+      borderColor: "rgba(255,111,34,0.4)",
+    },
+    audienceLabel: {
+      color: colors.textMuted,
+      fontFamily: F.bold,
+      fontSize: 14,
+    },
+    audienceLabelOn: {
+      color: colors.primary,
+    },
+    reconnectCard: {
+      backgroundColor: colors.surface,
+      borderColor: "rgba(255,111,34,0.35)",
+      borderRadius: 20,
+      borderWidth: 1,
+      gap: 12,
+      padding: 16,
+    },
+    livePill: {
+      alignItems: "center",
+      alignSelf: "flex-start",
+      backgroundColor: "rgba(255,59,48,0.14)",
+      borderRadius: 999,
+      flexDirection: "row",
+      gap: 6,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+    },
+    liveDot: {
+      backgroundColor: colors.error,
+      borderRadius: 4,
+      height: 8,
+      width: 8,
+    },
+    livePillText: {
+      color: colors.error,
+      fontFamily: F.bold,
+      fontSize: 12,
+    },
+    reconnectTitle: {
+      color: colors.textPrimary,
+      fontFamily: F.bold,
+      fontSize: 16,
+    },
+    reconnectActions: {
+      flexDirection: "row",
+      gap: 10,
+    },
+    joinBtn: {
+      alignItems: "center",
+      backgroundColor: colors.primary,
+      borderRadius: 14,
+      flex: 1,
+      flexDirection: "row",
+      gap: 8,
+      justifyContent: "center",
+      minHeight: 48,
+    },
+    joinBtnText: {
+      color: colors.background,
+      fontFamily: F.bold,
+      fontSize: 15,
+    },
     endBtn: {
       alignItems: "center",
       borderColor: colors.error,
-      borderRadius: 4,
+      borderRadius: 14,
       borderWidth: 1,
       justifyContent: "center",
-      minHeight: 50,
+      minHeight: 48,
+      paddingHorizontal: 18,
     },
-    endBtnText: { color: colors.error, fontFamily: F.bold, fontSize: 15 },
+    endBtnText: {
+      color: colors.error,
+      fontFamily: F.bold,
+      fontSize: 15,
+    },
     disabled: { opacity: 0.5 },
     pressed: { opacity: 0.88 },
-    errorText: { color: colors.error, fontFamily: F.medium, fontSize: 14 },
+    errorText: {
+      color: colors.error,
+      fontFamily: F.medium,
+      fontSize: 14,
+    },
   });
 }

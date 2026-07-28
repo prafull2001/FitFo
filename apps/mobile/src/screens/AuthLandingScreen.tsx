@@ -2936,19 +2936,32 @@ function StepSlide({
             {subtitle}
           </Text>
         </View>
-        <ScrollView
-          contentContainerStyle={[
-            styles.stepBodyScrollContent,
-            compact && styles.stepBodyScrollContentCompact,
-            !bodyScrollEnabled && styles.stepBodyScrollContentFill,
-          ]}
-          keyboardShouldPersistTaps="handled"
-          scrollEnabled={bodyScrollEnabled}
-          showsVerticalScrollIndicator={false}
-          style={styles.stepBodyScroll}
-        >
-          {children}
-        </ScrollView>
+        {bodyScrollEnabled ? (
+          <ScrollView
+            contentContainerStyle={[
+              styles.stepBodyScrollContent,
+              compact && styles.stepBodyScrollContentCompact,
+            ]}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            style={styles.stepBodyScroll}
+          >
+            {children}
+          </ScrollView>
+        ) : (
+          <View
+            style={[
+              styles.stepBodyScroll,
+              styles.stepBodyScrollContent,
+              styles.stepBodyScrollContentFill,
+              compact
+                ? styles.stepBodyScrollContentCompact
+                : styles.stepBodyScrollContentCentered,
+            ]}
+          >
+            {children}
+          </View>
+        )}
         {overlay}
         <View style={styles.footer}>
           <Pressable
@@ -3786,7 +3799,10 @@ function createAuthStyles(colors: AuthColors) {
   },
   stepBodyScrollContentFill: {
     flex: 1,
-    minHeight: "100%",
+    minHeight: 0,
+  },
+  stepBodyScrollContentCentered: {
+    justifyContent: "center",
   },
   milestoneBodyScrollContent: {
     flexGrow: 1,

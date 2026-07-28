@@ -33,7 +33,7 @@ function clientLabel(c: CohortClient): string {
 }
 
 /**
- * 1:1 call picker on the Calls tab — pick a linked client and ring them.
+ * Compact 1:1 call picker — name + call button only.
  */
 export function CoachOneOnOneCallCard({
   session,
@@ -68,13 +68,13 @@ export function CoachOneOnOneCallCard({
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return clients.slice(0, 12);
+    if (!q) return clients.slice(0, 8);
     return clients
       .filter((c) => {
         const hay = `${clientLabel(c)} ${c.email || ""}`.toLowerCase();
         return hay.includes(q);
       })
-      .slice(0, 12);
+      .slice(0, 8);
   }, [clients, query]);
 
   const privateCall = useCoachPrivateCall({
@@ -93,69 +93,64 @@ export function CoachOneOnOneCallCard({
     if (!pendingCallId || !selected || selected.id !== pendingCallId) return;
     setPendingCallId(null);
     void privateCall.start("video");
-    // Start once after the selected client id is wired into the call hook.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingCallId, selected?.id]);
 
   return (
-    <View style={styles.card}>
-      <View style={styles.head}>
-        <Ionicons color={theme.colors.primary} name="call-outline" size={18} />
-        <View style={styles.headCopy}>
-          <Text style={styles.title}>1:1 call</Text>
-          <Text style={styles.sub}>Ring one client — they get a push to answer in FitFo.</Text>
+    <View style={styles.section}>
+      <View style={styles.sectionTitleRow}>
+        <View style={styles.sectionIcon}>
+          <Ionicons color={theme.colors.primary} name="call" size={14} />
         </View>
+        <Text style={styles.sectionTitle}>1:1</Text>
       </View>
 
       {loading ? (
-        <ActivityIndicator color={theme.colors.primary} style={{ marginTop: 12 }} />
+        <View style={styles.empty}>
+          <ActivityIndicator color={theme.colors.primary} />
+        </View>
       ) : clients.length === 0 ? (
-        <Text style={styles.empty}>
-          No linked clients yet. Once someone joins with an access code, you can call them here.
-        </Text>
+        <View style={styles.empty}>
+          <Text style={styles.emptyText}>No clients</Text>
+        </View>
       ) : (
         <>
-          <TextInput
-            keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
-            onChangeText={setQuery}
-            placeholder="Search client…"
-            placeholderTextColor={theme.colors.textMuted}
-            style={styles.search}
-            value={query}
-          />
+          <View style={styles.searchShell}>
+            <Ionicons color={theme.colors.textMuted} name="search-outline" size={16} />
+            <TextInput
+              keyboardAppearance={theme.mode === "dark" ? "dark" : "light"}
+              onChangeText={setQuery}
+              placeholder="Search"
+              placeholderTextColor={theme.colors.textMuted}
+              style={styles.search}
+              value={query}
+            />
+          </View>
           <View style={styles.list}>
             {filtered.map((c) => {
               const name = clientLabel(c);
               return (
                 <Pressable
                   key={c.id}
-                  accessibilityRole="button"
                   accessibilityLabel={`Call ${name}`}
+                  accessibilityRole="button"
                   disabled={privateCall.busy}
                   onPress={() => {
                     setSelected(c);
                     setPendingCallId(c.id);
                   }}
-                  style={({ pressed }) => [styles.row, pressed ? styles.rowPressed : null]}
+                  style={({ pressed }) => [styles.row, pressed ? styles.pressed : null]}
                 >
                   <View style={styles.avatar}>
                     <Text style={styles.avatarText}>
                       {name.charAt(0).toUpperCase() || "?"}
                     </Text>
                   </View>
-                  <View style={styles.rowCopy}>
-                    <Text numberOfLines={1} style={styles.rowName}>
-                      {name}
-                    </Text>
-                    {c.email ? (
-                      <Text numberOfLines={1} style={styles.rowMeta}>
-                        {c.email}
-                      </Text>
-                    ) : null}
-                  </View>
-                  <View style={styles.callChip}>
-                    <Ionicons color={theme.colors.background} name="videocam" size={14} />
-                    <Text style={styles.callChipText}>Call</Text>
+                  <Text numberOfLines={1} style={styles.rowName}>
+                    {name}
+                  </Text>
+                  <View style={styles.callBtn}>
+                    <Ionicons color={theme.colors.background} name="videocam" size={16} />
                   </View>
                 </Pressable>
               );
@@ -188,69 +183,95 @@ export function CoachOneOnOneCallCard({
 function createStyles(theme: Theme) {
   const { colors } = theme;
   return StyleSheet.create({
-    card: {
-      backgroundColor: colors.surface,
-      borderColor: colors.borderSoft,
-      borderRadius: 16,
-      borderWidth: 1,
-      marginTop: 14,
-      padding: 16,
+    section: { gap: 12 },
+    sectionTitleRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 8,
     },
-    head: { alignItems: "flex-start", flexDirection: "row", gap: 10 },
-    headCopy: { flex: 1, gap: 2 },
-    title: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 16 },
-    sub: { color: colors.textMuted, fontFamily: F.regular, fontSize: 13, lineHeight: 18 },
+    sectionIcon: {
+      alignItems: "center",
+      backgroundColor: "rgba(255,111,34,0.14)",
+      borderRadius: 9,
+      height: 26,
+      justifyContent: "center",
+      width: 26,
+    },
+    sectionTitle: {
+      color: colors.textPrimary,
+      fontFamily: F.bold,
+      fontSize: 16,
+    },
     empty: {
+      alignItems: "center",
+      backgroundColor: colors.surfaceMuted,
+      borderRadius: 18,
+      paddingVertical: 24,
+    },
+    emptyText: {
       color: colors.textMuted,
       fontFamily: F.medium,
       fontSize: 13,
-      lineHeight: 19,
-      marginTop: 12,
+    },
+    searchShell: {
+      alignItems: "center",
+      backgroundColor: colors.surface,
+      borderColor: colors.borderSoft,
+      borderRadius: 14,
+      borderWidth: StyleSheet.hairlineWidth,
+      flexDirection: "row",
+      gap: 8,
+      paddingHorizontal: 12,
     },
     search: {
-      backgroundColor: colors.surfaceMuted,
-      borderColor: colors.borderSoft,
-      borderRadius: 10,
-      borderWidth: 1,
       color: colors.textPrimary,
+      flex: 1,
       fontFamily: F.medium,
-      fontSize: 14,
-      marginTop: 12,
-      paddingHorizontal: 12,
+      fontSize: 15,
+      minHeight: 44,
       paddingVertical: 10,
     },
-    list: { gap: 8, marginTop: 12 },
+    list: { gap: 10 },
     row: {
       alignItems: "center",
-      backgroundColor: colors.surfaceMuted,
-      borderRadius: 12,
+      backgroundColor: colors.surface,
+      borderColor: colors.borderSoft,
+      borderRadius: 16,
+      borderWidth: StyleSheet.hairlineWidth,
       flexDirection: "row",
-      gap: 10,
+      gap: 12,
+      minHeight: 56,
       paddingHorizontal: 12,
       paddingVertical: 10,
     },
-    rowPressed: { opacity: 0.88 },
+    pressed: { opacity: 0.88 },
     avatar: {
       alignItems: "center",
-      backgroundColor: colors.background,
-      borderRadius: 18,
-      height: 36,
+      backgroundColor: "rgba(255,111,34,0.14)",
+      borderRadius: 16,
+      height: 32,
       justifyContent: "center",
-      width: 36,
+      width: 32,
     },
-    avatarText: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 14 },
-    rowCopy: { flex: 1, gap: 1, minWidth: 0 },
-    rowName: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 14 },
-    rowMeta: { color: colors.textMuted, fontFamily: F.medium, fontSize: 11 },
-    callChip: {
+    avatarText: {
+      color: colors.primary,
+      fontFamily: F.bold,
+      fontSize: 13,
+    },
+    rowName: {
+      color: colors.textPrimary,
+      flex: 1,
+      fontFamily: F.bold,
+      fontSize: 15,
+      minWidth: 0,
+    },
+    callBtn: {
       alignItems: "center",
       backgroundColor: colors.primary,
-      borderRadius: 999,
-      flexDirection: "row",
-      gap: 4,
-      paddingHorizontal: 10,
-      paddingVertical: 6,
+      borderRadius: 14,
+      height: 34,
+      justifyContent: "center",
+      width: 34,
     },
-    callChipText: { color: colors.background, fontFamily: F.bold, fontSize: 12 },
   });
 }

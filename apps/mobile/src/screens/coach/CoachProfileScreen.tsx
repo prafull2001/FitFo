@@ -163,11 +163,15 @@ export function CoachProfileScreen({ session, onSignOut, themeMode = "dark" }: C
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
       <View style={styles.header}>
-        <View>
-          <Text style={styles.title}>Profile</Text>
-        </View>
-        <Pressable onPress={onSignOut} hitSlop={8} style={styles.signOut}>
-          <Ionicons color={theme.colors.textMuted} name="log-out-outline" size={20} />
+        <Text style={styles.title}>Profile</Text>
+        <Pressable
+          accessibilityLabel="Log out"
+          accessibilityRole="button"
+          onPress={onSignOut}
+          style={({ pressed }) => [styles.signOutBtn, pressed ? styles.pressed : null]}
+        >
+          <Ionicons color="#FF6B6B" name="log-out-outline" size={18} />
+          <Text style={styles.signOutText}>Log out</Text>
         </Pressable>
       </View>
 
@@ -191,7 +195,7 @@ export function CoachProfileScreen({ session, onSignOut, themeMode = "dark" }: C
             theme={theme}
           />
 
-          <Section title="Identity" theme={theme}>
+          <Section icon="person" title="Identity" theme={theme}>
             <Field label="Name" value={form.name} onChange={(v) => set("name", v)} theme={theme} />
             <Field label="Brand" value={form.brand_name} onChange={(v) => set("brand_name", v)} theme={theme} />
             <Field
@@ -202,16 +206,23 @@ export function CoachProfileScreen({ session, onSignOut, themeMode = "dark" }: C
               prefix="@"
               theme={theme}
             />
-            <Field label="Email" value={form.email} onChange={(v) => set("email", v)} keyboardType="email-address" autoCapitalize="none" theme={theme} />
+            <Field
+              label="Email"
+              value={form.email}
+              onChange={(v) => set("email", v)}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              theme={theme}
+            />
           </Section>
 
-          <Section title="Pitch" theme={theme}>
+          <Section icon="sparkles" title="Pitch" theme={theme}>
             <Field label="One-liner" value={form.pitch} onChange={(v) => set("pitch", v)} theme={theme} />
             <Field label="Bio" value={form.bio} onChange={(v) => set("bio", v)} multiline theme={theme} />
-            <Field label="Proof line" value={form.proof_line} onChange={(v) => set("proof_line", v)} theme={theme} />
+            <Field label="Proof" value={form.proof_line} onChange={(v) => set("proof_line", v)} theme={theme} />
           </Section>
 
-          <Section title="Links" theme={theme}>
+          <Section icon="link" title="Links" theme={theme}>
             <Field label="Instagram" value={form.instagram_url} onChange={(v) => set("instagram_url", v)} autoCapitalize="none" theme={theme} />
             <Field label="TikTok" value={form.tiktok_url} onChange={(v) => set("tiktok_url", v)} autoCapitalize="none" theme={theme} />
             <Field label="YouTube" value={form.youtube_url} onChange={(v) => set("youtube_url", v)} autoCapitalize="none" theme={theme} />
@@ -236,7 +247,14 @@ export function CoachProfileScreen({ session, onSignOut, themeMode = "dark" }: C
             {saving ? (
               <ActivityIndicator color={theme.colors.background} size="small" />
             ) : (
-              <Text style={styles.saveBtnText}>{saved ? "Saved ✓" : "Save changes"}</Text>
+              <>
+                <Ionicons
+                  color={theme.colors.background}
+                  name={saved ? "checkmark" : "save-outline"}
+                  size={18}
+                />
+                <Text style={styles.saveBtnText}>{saved ? "Saved" : "Save"}</Text>
+              </>
             )}
           </Pressable>
         </View>
@@ -281,21 +299,28 @@ function ProfilePhoto({
         onPress={onPress}
         style={({ pressed }) => [styles.photoTap, pressed && !busy ? styles.pressed : null]}
       >
-        <View style={styles.photoRing}>
-          <View style={styles.photoInner}>
-            {photoUrl ? (
-              <Image source={{ uri: photoUrl }} style={styles.photoImage} />
-            ) : (
-              <View style={styles.photoFallback}>
-                <Text style={styles.photoInitials}>{initials}</Text>
-              </View>
-            )}
-            {busy ? (
-              <View style={styles.photoOverlay}>
-                <ActivityIndicator color={theme.colors.primary} size="small" />
-              </View>
-            ) : null}
+        <View style={styles.photoWrap}>
+          <View style={styles.photoRing}>
+            <View style={styles.photoInner}>
+              {photoUrl ? (
+                <Image source={{ uri: photoUrl }} style={styles.photoImage} />
+              ) : (
+                <View style={styles.photoFallback}>
+                  <Text style={styles.photoInitials}>{initials}</Text>
+                </View>
+              )}
+              {busy ? (
+                <View style={styles.photoOverlay}>
+                  <ActivityIndicator color={theme.colors.primary} size="small" />
+                </View>
+              ) : null}
+            </View>
           </View>
+          {!busy ? (
+            <View style={styles.cameraBadge}>
+              <Ionicons color={theme.colors.background} name="camera" size={14} />
+            </View>
+          ) : null}
         </View>
       </Pressable>
 
@@ -309,21 +334,6 @@ function ProfilePhoto({
           </Text>
         ) : null}
       </View>
-
-      <Pressable
-        accessibilityLabel="Change profile photo"
-        accessibilityRole="button"
-        disabled={busy}
-        onPress={onPress}
-        style={({ pressed }) => [
-          styles.changePhotoBtn,
-          busy ? styles.changePhotoBtnDisabled : null,
-          pressed && !busy ? styles.pressed : null,
-        ]}
-      >
-        <Ionicons color={theme.colors.textSecondary} name="camera-outline" size={15} />
-        <Text style={styles.changePhotoText}>{busy ? "Uploading…" : "Change photo"}</Text>
-      </Pressable>
     </View>
   );
 }
@@ -359,13 +369,26 @@ function normalize(form: CoachProfilePatch): CoachProfilePatch {
   return out;
 }
 
-function Section({ title, children, theme }: { title: string; children: React.ReactNode; theme: Theme }) {
+function Section({
+  title,
+  icon,
+  children,
+  theme,
+}: {
+  title: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  children: React.ReactNode;
+  theme: Theme;
+}) {
   const styles = createStyles(theme);
   return (
     <View style={styles.section}>
-      <Text translate={false} style={styles.sectionLabel}>
-        {title.toUpperCase()}
-      </Text>
+      <View style={styles.sectionTitleRow}>
+        <View style={styles.sectionIcon}>
+          <Ionicons color={theme.colors.primary} name={icon} size={14} />
+        </View>
+        <Text style={styles.sectionTitle}>{title}</Text>
+      </View>
       <View style={styles.sectionBody}>{children}</View>
     </View>
   );
@@ -414,9 +437,8 @@ function Field({
 
 function createStyles(theme: Theme) {
   const { colors, mode } = theme;
-  const MONO = Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" });
   const photoRingColor =
-    mode === "dark" ? "rgba(255, 111, 34, 0.28)" : "rgba(71, 88, 240, 0.22)";
+    mode === "dark" ? "rgba(255, 111, 34, 0.35)" : "rgba(71, 88, 240, 0.22)";
   return StyleSheet.create({
     container: { backgroundColor: colors.background, flex: 1 },
     header: {
@@ -427,21 +449,39 @@ function createStyles(theme: Theme) {
       paddingHorizontal: 20,
       paddingTop: 4,
     },
-    title: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 26, letterSpacing: -0.5 },
-    signOut: { padding: 4 },
+    title: {
+      color: colors.textPrimary,
+      fontFamily: F.display,
+      fontSize: 26,
+      letterSpacing: -0.5,
+    },
+    signOutBtn: {
+      alignItems: "center",
+      backgroundColor: "rgba(255, 107, 107, 0.12)",
+      borderColor: "rgba(255, 107, 107, 0.35)",
+      borderRadius: 999,
+      borderWidth: 1,
+      flexDirection: "row",
+      gap: 6,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+    },
+    signOutText: {
+      color: "#FF6B6B",
+      fontFamily: F.bold,
+      fontSize: 13,
+    },
     centered: { alignItems: "center", flex: 1, justifyContent: "center" },
-    scroll: { gap: 18, paddingBottom: 12, paddingHorizontal: 20, paddingTop: 8 },
+    scroll: { gap: 22, paddingBottom: 12, paddingHorizontal: 20, paddingTop: 8 },
     photoCard: {
       alignItems: "center",
-      backgroundColor: colors.surface,
-      borderColor: colors.borderSoft,
-      borderRadius: 4,
-      borderWidth: 1,
-      gap: 14,
-      paddingHorizontal: 18,
-      paddingVertical: 22,
+      gap: 12,
+      paddingVertical: 8,
     },
     photoTap: { alignItems: "center" },
+    photoWrap: {
+      position: "relative",
+    },
     photoRing: {
       borderColor: photoRingColor,
       borderRadius: 52,
@@ -459,8 +499,6 @@ function createStyles(theme: Theme) {
     photoFallback: {
       alignItems: "center",
       backgroundColor: colors.surfaceMuted,
-      borderColor: colors.borderSoft,
-      borderWidth: 1,
       height: "100%",
       justifyContent: "center",
       width: "100%",
@@ -477,6 +515,19 @@ function createStyles(theme: Theme) {
       backgroundColor: colors.overlay,
       justifyContent: "center",
     },
+    cameraBadge: {
+      alignItems: "center",
+      backgroundColor: colors.primary,
+      borderColor: colors.background,
+      borderRadius: 14,
+      borderWidth: 2,
+      bottom: 2,
+      height: 30,
+      justifyContent: "center",
+      position: "absolute",
+      right: 2,
+      width: 30,
+    },
     photoMeta: { alignItems: "center", gap: 2, maxWidth: "100%" },
     photoName: {
       color: colors.textPrimary,
@@ -491,41 +542,43 @@ function createStyles(theme: Theme) {
       fontSize: 14,
       textAlign: "center",
     },
-    changePhotoBtn: {
+    section: { gap: 10 },
+    sectionTitleRow: {
       alignItems: "center",
-      backgroundColor: colors.surfaceMuted,
-      borderColor: colors.borderSoft,
-      borderRadius: 999,
-      borderWidth: 1,
       flexDirection: "row",
-      gap: 6,
-      paddingHorizontal: 14,
-      paddingVertical: 9,
+      gap: 8,
     },
-    changePhotoBtnDisabled: { opacity: 0.65 },
-    changePhotoText: {
-      color: colors.textSecondary,
-      fontFamily: F.semiBold,
-      fontSize: 13,
+    sectionIcon: {
+      alignItems: "center",
+      backgroundColor: "rgba(255,111,34,0.14)",
+      borderRadius: 9,
+      height: 26,
+      justifyContent: "center",
+      width: 26,
     },
-    section: { gap: 8 },
-    sectionLabel: { color: colors.textMuted, fontFamily: MONO, fontSize: 11, letterSpacing: 1 },
+    sectionTitle: {
+      color: colors.textPrimary,
+      fontFamily: F.bold,
+      fontSize: 16,
+    },
     sectionBody: {
-      backgroundColor: colors.surface,
-      borderColor: colors.borderSoft,
-      borderRadius: 4,
-      borderWidth: 1,
-      gap: 14,
-      padding: 14,
+      gap: 10,
     },
     field: { gap: 6 },
-    fieldLabel: { color: colors.textSecondary, fontFamily: F.bold, fontSize: 12, letterSpacing: 0.3 },
+    fieldLabel: {
+      color: colors.textMuted,
+      fontFamily: F.medium,
+      fontSize: 12,
+      paddingHorizontal: 2,
+    },
     inputShell: {
       alignItems: "center",
-      backgroundColor: colors.surfaceMuted,
-      borderRadius: 4,
+      backgroundColor: colors.surface,
+      borderColor: colors.borderSoft,
+      borderRadius: 14,
+      borderWidth: StyleSheet.hairlineWidth,
       flexDirection: "row",
-      paddingHorizontal: 12,
+      paddingHorizontal: 14,
     },
     prefix: { color: colors.textMuted, fontFamily: F.medium, fontSize: 15 },
     input: {
@@ -533,27 +586,27 @@ function createStyles(theme: Theme) {
       flex: 1,
       fontFamily: F.medium,
       fontSize: 15,
-      minHeight: 46,
-      paddingVertical: 10,
+      minHeight: 48,
+      paddingVertical: 12,
     },
-    inputMultiline: { minHeight: 92, textAlignVertical: "top" },
+    inputMultiline: { minHeight: 96, textAlignVertical: "top" },
     errorText: { color: colors.error, fontFamily: F.medium, fontSize: 14 },
     footer: {
       backgroundColor: colors.background,
-      borderTopColor: colors.borderSoft,
-      borderTopWidth: 1,
       paddingHorizontal: 16,
-      paddingTop: 12,
+      paddingTop: 10,
     },
     saveBtn: {
       alignItems: "center",
       backgroundColor: colors.primary,
-      borderRadius: 4,
+      borderRadius: 16,
+      flexDirection: "row",
+      gap: 8,
       justifyContent: "center",
       minHeight: 52,
     },
     saveBtnDisabled: { opacity: 0.5 },
-    saveBtnText: { color: colors.background, fontFamily: F.black, fontSize: 16 },
+    saveBtnText: { color: colors.background, fontFamily: F.bold, fontSize: 16 },
     pressed: { opacity: 0.88 },
   });
 }

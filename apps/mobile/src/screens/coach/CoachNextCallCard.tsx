@@ -193,59 +193,44 @@ export function CoachNextCallCard({
 
   if (loading) {
     return (
-      <View style={[s.card, s.cardNeedsAction]}>
-        <ActivityIndicator color={theme.colors.primary} />
+      <View style={s.section}>
+        <View style={s.sectionTitleRow}>
+          <View style={s.sectionIcon}>
+            <Ionicons color={theme.colors.primary} name="calendar" size={14} />
+          </View>
+          <Text style={s.sectionTitle}>Schedule</Text>
+        </View>
+        <View style={s.empty}>
+          <ActivityIndicator color={theme.colors.primary} />
+        </View>
       </View>
     );
   }
 
   return (
-    <View style={[s.card, isScheduledView ? s.cardScheduled : s.cardNeedsAction]}>
-      <View style={s.headRow}>
-        <View style={[s.iconBadge, isScheduledView ? s.iconBadgeScheduled : null]}>
+    <View style={s.section}>
+      <View style={s.sectionTitleRow}>
+        <View style={[s.sectionIcon, isScheduledView ? s.sectionIconScheduled : null]}>
           <Ionicons
             color={isScheduledView ? theme.colors.success : theme.colors.primary}
             name={isScheduledView ? "calendar" : "megaphone"}
-            size={20}
+            size={14}
           />
         </View>
-        <View style={s.headCopy}>
-          <View style={s.badgeRow}>
-            <Text style={[s.eyebrow, isScheduledView ? s.eyebrowScheduled : null]}>
-              {isScheduledView ? "SCHEDULED" : "ACTION NEEDED"}
-            </Text>
-            {!isScheduledView ? (
-              <View style={s.waitingPill}>
-                <Text style={s.waitingPillText}>CLIENTS WAITING</Text>
-              </View>
-            ) : null}
-          </View>
-          <Text style={s.headTitle}>
-            {isScheduledView ? "Next call" : "Announce your next call"}
-          </Text>
-          <Text style={s.sub}>
-            {isScheduledView
-              ? next?.is_public
-                ? "Shown app-wide. Anyone on FitFo can see this time."
-                : "Shown to your community on Coach Hub and Live sessions."
-              : "Pick a time and who should see it."}
-          </Text>
-        </View>
+        <Text style={s.sectionTitle}>{isScheduledView ? "Next" : "Schedule"}</Text>
       </View>
 
       {error ? <Text style={s.error}>{error}</Text> : null}
 
       {isScheduledView && next ? (
-        <>
-          <View style={s.scheduledBox}>
-            <Text style={s.title}>{next.title?.trim() || "Community call"}</Text>
-            <Text style={s.whenScheduled}>{whenLabel}</Text>
-            <Text style={s.audienceMeta}>
-              {next.is_public ? "Whole app" : "Community only"}
-            </Text>
-          </View>
-          <View style={s.row}>
+        <View style={s.scheduledCard}>
+          <Text numberOfLines={1} style={s.scheduledTitle}>
+            {next.title?.trim() || "Community call"}
+          </Text>
+          <Text style={s.scheduledWhen}>{whenLabel}</Text>
+          <View style={s.iconActions}>
             <Pressable
+              accessibilityLabel="Edit"
               onPress={() => {
                 setTitle(next.title?.trim() || "Community call");
                 setWhen(
@@ -255,41 +240,48 @@ export function CoachNextCallCard({
                 setEditing(true);
                 setShowPicker(false);
               }}
-              style={s.secondaryBtn}
+              style={s.iconBtn}
             >
-              <Text style={s.secondaryText}>Change</Text>
+              <Ionicons color={theme.colors.textPrimary} name="create-outline" size={18} />
             </Pressable>
             <Pressable
+              accessibilityLabel="Reannounce"
               disabled={saving}
               onPress={() => void reannounce()}
-              style={s.reannounceBtn}
+              style={[s.iconBtn, s.iconBtnAccent]}
             >
-              <Text style={s.reannounceText}>
-                {reannounced ? reannounceNote || "Sent" : "Reannounce"}
-              </Text>
+              <Ionicons
+                color={theme.colors.primary}
+                name={reannounced ? "checkmark" : "megaphone-outline"}
+                size={18}
+              />
             </Pressable>
-            <Pressable disabled={saving} onPress={cancel} style={s.dangerBtn}>
-              <Text style={s.dangerText}>Cancel call</Text>
+            <Pressable
+              accessibilityLabel="Cancel"
+              disabled={saving}
+              onPress={cancel}
+              style={[s.iconBtn, s.iconBtnDanger]}
+            >
+              <Ionicons color={theme.colors.error} name="close" size={18} />
             </Pressable>
           </View>
-        </>
+          {reannounceNote ? <Text style={s.note}>{reannounceNote}</Text> : null}
+        </View>
       ) : (
-        <>
-          <Text style={s.label}>TITLE</Text>
+        <View style={s.formCard}>
           <TextInput
             value={title}
             onChangeText={setTitle}
-            placeholder="Community call"
+            placeholder="Title"
             placeholderTextColor={theme.colors.textMuted}
             style={s.input}
           />
 
-          <Text style={s.label}>ANNOUNCE TO</Text>
           <View style={s.audienceRow}>
             {(
               [
-                { id: "community" as const, label: "Community", hint: "Clients only" },
-                { id: "app" as const, label: "Whole app", hint: "Everyone on FitFo" },
+                { id: "community" as const, label: "Community", icon: "people" as const },
+                { id: "app" as const, label: "App", icon: "globe-outline" as const },
               ] as const
             ).map((opt) => {
               const active = audience === opt.id;
@@ -299,20 +291,20 @@ export function CoachNextCallCard({
                   onPress={() => setAudience(opt.id)}
                   style={[s.audienceBtn, active ? s.audienceBtnActive : null]}
                 >
+                  <Ionicons
+                    color={active ? theme.colors.primary : theme.colors.textMuted}
+                    name={opt.icon}
+                    size={16}
+                  />
                   <Text style={[s.audienceLabel, active ? s.audienceLabelActive : null]}>
                     {opt.label}
                   </Text>
-                  <Text style={s.audienceHint}>{opt.hint}</Text>
                 </Pressable>
               );
             })}
           </View>
 
-          <Text style={s.label}>WHEN</Text>
-          <Pressable
-            onPress={() => setShowPicker((open) => !open)}
-            style={s.input}
-          >
+          <Pressable onPress={() => setShowPicker((open) => !open)} style={s.input}>
             <Text style={s.whenPick}>{formatWhen(when.toISOString())}</Text>
           </Pressable>
           {showPicker ? (
@@ -340,7 +332,10 @@ export function CoachNextCallCard({
             {saving ? (
               <ActivityIndicator color={theme.colors.background} />
             ) : (
-              <Text style={s.primaryText}>{next ? "Update call" : "Announce call"}</Text>
+              <>
+                <Ionicons color={theme.colors.background} name="megaphone" size={16} />
+                <Text style={s.primaryText}>{next ? "Update" : "Announce"}</Text>
+              </>
             )}
           </Pressable>
           {editing ? (
@@ -348,7 +343,7 @@ export function CoachNextCallCard({
               <Text style={s.secondaryText}>Back</Text>
             </Pressable>
           ) : null}
-        </>
+        </View>
       )}
     </View>
   );
@@ -358,139 +353,134 @@ function createStyles(mode: ThemeMode) {
   const theme = getTheme(mode);
   const c = theme.colors;
   return StyleSheet.create({
-    card: {
-      borderRadius: 16,
-      borderWidth: 1.5,
-      gap: 12,
-      marginTop: 16,
-      padding: 18,
-    },
-    cardNeedsAction: {
-      backgroundColor: "rgba(255, 90, 20, 0.10)",
-      borderColor: "rgba(255, 90, 20, 0.45)",
-    },
-    cardScheduled: {
-      backgroundColor: "rgba(52, 211, 153, 0.08)",
-      borderColor: "rgba(52, 211, 153, 0.35)",
-    },
-    headRow: { alignItems: "flex-start", flexDirection: "row", gap: 12 },
-    iconBadge: {
+    section: { gap: 12 },
+    sectionTitleRow: {
       alignItems: "center",
-      backgroundColor: "rgba(255, 90, 20, 0.16)",
-      borderRadius: 12,
-      height: 44,
-      justifyContent: "center",
-      width: 44,
+      flexDirection: "row",
+      gap: 8,
     },
-    iconBadgeScheduled: {
+    sectionIcon: {
+      alignItems: "center",
+      backgroundColor: "rgba(255,111,34,0.14)",
+      borderRadius: 9,
+      height: 26,
+      justifyContent: "center",
+      width: 26,
+    },
+    sectionIconScheduled: {
       backgroundColor: "rgba(52, 211, 153, 0.16)",
     },
-    headCopy: { flex: 1, gap: 4, minWidth: 0 },
-    badgeRow: { alignItems: "center", flexDirection: "row", flexWrap: "wrap", gap: 6 },
-    eyebrow: {
-      color: c.primary,
-      fontFamily: F.bold,
-      fontSize: 11,
-      letterSpacing: 0.8,
-    },
-    eyebrowScheduled: {
-      color: c.success,
-    },
-    waitingPill: {
-      backgroundColor: "rgba(255, 90, 20, 0.18)",
-      borderRadius: 999,
-      paddingHorizontal: 8,
-      paddingVertical: 2,
-    },
-    waitingPillText: {
-      color: c.primaryBright ?? c.primary,
-      fontFamily: F.bold,
-      fontSize: 10,
-      letterSpacing: 0.5,
-    },
-    headTitle: {
+    sectionTitle: {
       color: c.textPrimary,
       fontFamily: F.bold,
-      fontSize: 18,
-      letterSpacing: -0.3,
-      lineHeight: 22,
+      fontSize: 16,
     },
-    sub: { color: c.textSecondary, fontFamily: F.regular, fontSize: 13, lineHeight: 18 },
-    scheduledBox: {
-      backgroundColor: "rgba(0,0,0,0.28)",
-      borderColor: "rgba(52, 211, 153, 0.22)",
+    empty: {
+      alignItems: "center",
+      backgroundColor: c.surfaceMuted,
+      borderRadius: 18,
+      paddingVertical: 24,
+    },
+    scheduledCard: {
+      backgroundColor: c.surface,
+      borderColor: "rgba(52, 211, 153, 0.28)",
+      borderRadius: 18,
+      borderWidth: 1,
+      gap: 8,
+      padding: 16,
+    },
+    scheduledTitle: {
+      color: c.textPrimary,
+      fontFamily: F.bold,
+      fontSize: 16,
+    },
+    scheduledWhen: {
+      color: c.success,
+      fontFamily: F.medium,
+      fontSize: 13,
+    },
+    iconActions: {
+      flexDirection: "row",
+      gap: 8,
+      marginTop: 4,
+    },
+    iconBtn: {
+      alignItems: "center",
+      borderColor: c.borderSoft,
       borderRadius: 12,
       borderWidth: 1,
-      gap: 4,
-      padding: 14,
+      height: 40,
+      justifyContent: "center",
+      width: 40,
     },
-    title: { color: c.textPrimary, fontFamily: F.bold, fontSize: 17 },
-    whenScheduled: { color: c.success, fontFamily: F.bold, fontSize: 15 },
-    audienceMeta: {
-      color: c.textSecondary,
+    iconBtnAccent: {
+      backgroundColor: "rgba(255,111,34,0.12)",
+      borderColor: "rgba(255,111,34,0.3)",
+    },
+    iconBtnDanger: {
+      borderColor: "rgba(255,59,48,0.35)",
+    },
+    note: {
+      color: c.textMuted,
       fontFamily: F.medium,
       fontSize: 12,
-      marginTop: 2,
+    },
+    formCard: {
+      backgroundColor: c.surface,
+      borderColor: c.borderSoft,
+      borderRadius: 18,
+      borderWidth: StyleSheet.hairlineWidth,
+      gap: 12,
+      padding: 14,
     },
     audienceRow: { flexDirection: "row", gap: 8 },
     audienceBtn: {
-      backgroundColor: "rgba(0,0,0,0.28)",
+      alignItems: "center",
+      backgroundColor: c.surfaceMuted,
       borderColor: c.borderSoft,
       borderRadius: 12,
       borderWidth: 1,
       flex: 1,
-      gap: 2,
-      paddingHorizontal: 12,
+      flexDirection: "row",
+      gap: 6,
+      justifyContent: "center",
       paddingVertical: 12,
     },
     audienceBtnActive: {
-      backgroundColor: "rgba(255, 90, 20, 0.14)",
-      borderColor: "rgba(255, 90, 20, 0.55)",
+      backgroundColor: "rgba(255,111,34,0.12)",
+      borderColor: "rgba(255,111,34,0.4)",
     },
     audienceLabel: {
-      color: c.textPrimary,
+      color: c.textMuted,
       fontFamily: F.bold,
-      fontSize: 14,
+      fontSize: 13,
     },
     audienceLabelActive: {
-      color: c.primaryBright ?? c.primary,
-    },
-    audienceHint: {
-      color: c.textMuted,
-      fontFamily: F.regular,
-      fontSize: 11,
-      marginTop: 2,
-    },
-    label: {
-      color: c.textSecondary,
-      fontFamily: F.bold,
-      fontSize: 11,
-      letterSpacing: 0.6,
-      marginTop: 2,
+      color: c.primary,
     },
     input: {
-      backgroundColor: "rgba(0,0,0,0.35)",
-      borderColor: "rgba(255, 90, 20, 0.28)",
+      backgroundColor: c.surfaceMuted,
+      borderColor: c.borderSoft,
       borderRadius: 12,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       color: c.textPrimary,
       fontFamily: F.medium,
       fontSize: 15,
-      minHeight: 48,
       justifyContent: "center",
+      minHeight: 48,
       paddingHorizontal: 14,
     },
     whenPick: { color: c.textPrimary, fontFamily: F.medium, fontSize: 15 },
-    row: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 2 },
     primaryBtn: {
       alignItems: "center",
       backgroundColor: c.primary,
-      borderRadius: 12,
+      borderRadius: 14,
+      flexDirection: "row",
+      gap: 8,
       justifyContent: "center",
-      minHeight: 52,
-      marginTop: 4,
+      minHeight: 48,
     },
-    primaryText: { color: c.background, fontFamily: F.black, fontSize: 15 },
+    primaryText: { color: c.background, fontFamily: F.bold, fontSize: 15 },
     secondaryBtn: {
       alignItems: "center",
       borderColor: c.borderSoft,
@@ -498,34 +488,8 @@ function createStyles(mode: ThemeMode) {
       borderWidth: 1,
       justifyContent: "center",
       minHeight: 44,
-      paddingHorizontal: 14,
     },
     secondaryText: { color: c.textPrimary, fontFamily: F.bold, fontSize: 13 },
-    reannounceBtn: {
-      alignItems: "center",
-      backgroundColor: "rgba(255, 90, 20, 0.12)",
-      borderColor: "rgba(255, 90, 20, 0.45)",
-      borderRadius: 12,
-      borderWidth: 1,
-      justifyContent: "center",
-      minHeight: 44,
-      paddingHorizontal: 14,
-    },
-    reannounceText: {
-      color: c.primaryBright ?? c.primary,
-      fontFamily: F.bold,
-      fontSize: 13,
-    },
-    dangerBtn: {
-      alignItems: "center",
-      borderColor: c.error,
-      borderRadius: 12,
-      borderWidth: 1,
-      justifyContent: "center",
-      minHeight: 44,
-      paddingHorizontal: 14,
-    },
-    dangerText: { color: c.error, fontFamily: F.bold, fontSize: 13 },
     error: { color: c.error, fontFamily: F.medium, fontSize: 13 },
     disabled: { opacity: 0.5 },
   });

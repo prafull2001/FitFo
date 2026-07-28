@@ -30,6 +30,7 @@ import {
 import { CoachDashboardScreen } from "../CoachDashboardScreen";
 import { CoachClientScreen } from "../CoachClientScreen";
 import { CoachChatScreen } from "./CoachChatScreen";
+import { CoachClientsScreen } from "./CoachClientsScreen";
 import { CoachProgramsScreen } from "./CoachProgramsScreen";
 import { CoachCallsScreen } from "./CoachCallsScreen";
 import { CoachInboxScreen } from "./CoachInboxScreen";
@@ -37,7 +38,7 @@ import { CoachOnboardingGateScreen } from "./CoachOnboardingGateScreen";
 import { CoachProfileScreen } from "./CoachProfileScreen";
 import { CoachRoomChatScreen } from "./CoachRoomChatScreen";
 
-type CoachTab = "home" | "programs" | "calls" | "inbox" | "profile";
+type CoachTab = "home" | "clients" | "programs" | "calls" | "inbox" | "profile";
 type ClientTab = "intake" | "about" | "program" | "logs" | "checkins";
 
 function TabPanel({
@@ -57,17 +58,17 @@ function TabPanel({
   );
 }
 
+/** Primary tabs only — Calls via Overview “Go live”, Profile via Overview header. */
 const TABS: {
-  key: CoachTab;
+  key: Exclude<CoachTab, "calls" | "profile">;
   label: string;
   icon: keyof typeof Ionicons.glyphMap;
   activeIcon: keyof typeof Ionicons.glyphMap;
 }[] = [
-  { key: "home", label: "Home", icon: "grid-outline", activeIcon: "grid" },
+  { key: "home", label: "Overview", icon: "grid-outline", activeIcon: "grid" },
+  { key: "clients", label: "Clients", icon: "people-outline", activeIcon: "people" },
   { key: "programs", label: "Programs", icon: "barbell-outline", activeIcon: "barbell" },
-  { key: "calls", label: "Calls", icon: "videocam-outline", activeIcon: "videocam" },
   { key: "inbox", label: "Inbox", icon: "chatbubble-outline", activeIcon: "chatbubble" },
-  { key: "profile", label: "Profile", icon: "person-outline", activeIcon: "person" },
 ];
 
 interface CoachShellProps {
@@ -77,10 +78,8 @@ interface CoachShellProps {
 }
 
 /**
- * The coach app shell — bottom-tab navigation across every coach surface
- * (Home/roster, Programs, Calls, Inbox, Profile) plus the client drill-down,
- * mirroring the six views of the web coach dashboard. Owns all coach-side
- * navigation so App.tsx only needs to mount this once a coach is signed in.
+ * Coach app shell — 4 primary tabs (Home, Clients, Programs, Inbox).
+ * Calls and Profile open from Overview as secondary surfaces.
  */
 export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShellProps) {
   const theme = getTheme(themeMode);
@@ -103,6 +102,7 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
   const [tab, setTab] = useState<CoachTab>("home");
   const [mountedTabs, setMountedTabs] = useState<Record<CoachTab, boolean>>({
     home: true,
+    clients: false,
     programs: false,
     calls: false,
     inbox: false,
@@ -172,6 +172,10 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
       setChatRoom(null);
       return true;
     }
+    if (tab === "calls" || tab === "profile") {
+      setTab("home");
+      return true;
+    }
     return false;
   });
 
@@ -188,7 +192,7 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
         }
         setClientInitialTab(initialTab);
         setClient(match);
-        setTab("home");
+        setTab("clients");
       } catch {
         /* best-effort deep link */
       }
@@ -311,10 +315,6 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
           <TabPanel active={tab === "home"}>
             <CoachDashboardScreen
               session={session}
-              onOpenClient={(row) => {
-                setClientInitialTab("intake");
-                setClient(row);
-              }}
               onOpenClientById={(clientId, initialTab = "intake") => {
                 void openClientById(clientId, initialTab);
               }}
@@ -323,6 +323,20 @@ export function CoachShell({ session, onSignOut, themeMode = "dark" }: CoachShel
               onGoLive={() => setTab("calls")}
               onOpenInbox={() => setTab("inbox")}
               onOpenPrograms={() => setTab("programs")}
+              onOpenClients={() => setTab("clients")}
+              onOpenProfile={() => setTab("profile")}
+              themeMode={themeMode}
+            />
+          </TabPanel>
+        ) : null}
+        {mountedTabs.clients ? (
+          <TabPanel active={tab === "clients"}>
+            <CoachClientsScreen
+              session={session}
+              onOpenClient={(row) => {
+                setClientInitialTab("intake");
+                setClient(row);
+              }}
               themeMode={themeMode}
             />
           </TabPanel>

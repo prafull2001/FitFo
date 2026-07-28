@@ -27,7 +27,6 @@ import {
   emptyDraftExercise,
   emptyProgramBrief,
   emptyProgramDraft,
-  formatProgramCreatedAt,
   generatedToDraft,
   parseProgramHeadline,
   prefillBriefFromIntake,
@@ -39,7 +38,7 @@ import {
   type ProgramTarget,
   type ProgramsStep,
 } from "../../lib/coachProgramsShared";
-import { useTabBarScrollPadding } from "../../lib/tabBarLayout";
+import { useCoachTabBarFooterInset, useTabBarScrollPadding } from "../../lib/tabBarLayout";
 import { getTheme, type ThemeMode } from "../../theme";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -109,6 +108,8 @@ export function CoachProgramsScreen({
   const theme = getTheme(themeMode);
   const styles = createStyles(theme);
   const tabBarScrollPad = useTabBarScrollPadding();
+  const coachTabBarPad = useCoachTabBarFooterInset();
+  const scrollBottomPad = Math.max(tabBarScrollPad, coachTabBarPad);
 
   const [step, setStep] = useState<ProgramsStep>("start");
   const [showScratch, setShowScratch] = useState(false);
@@ -633,7 +634,7 @@ export function CoachProgramsScreen({
         />
       ) : (
         <ScrollView
-          contentContainerStyle={[styles.scroll, { paddingBottom: tabBarScrollPad }]}
+          contentContainerStyle={[styles.scroll, { paddingBottom: scrollBottomPad }]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
@@ -663,33 +664,43 @@ export function CoachProgramsScreen({
               onRetry={() => void loadLibrary()}
               theme={theme}
             />
-            <View style={styles.scratchBtnWrap}>
+            <View style={styles.createPanel}>
               <Pressable
+                accessibilityLabel="New program"
                 onPress={() => {
                   resetFlow();
                   setShowScratch(true);
                 }}
-                style={({ pressed }) => [styles.scratchBtn, pressed ? styles.pressed : null]}
+                style={({ pressed }) => [
+                  styles.createTile,
+                  styles.createTilePrimary,
+                  pressed ? styles.pressed : null,
+                ]}
               >
-                <Ionicons color={theme.colors.textPrimary} name="add" size={18} />
-                <Text style={styles.scratchBtnText}>Build from scratch</Text>
+                <View style={styles.createTileIcon}>
+                  <Ionicons color={theme.colors.background} name="add" size={22} />
+                </View>
+                <Text style={styles.createTileLabelOnPrimary}>New</Text>
               </Pressable>
               <Pressable
+                accessibilityLabel="Import from photos"
                 disabled={importing}
                 onPress={() => void importFromPhotos()}
                 style={({ pressed }) => [
-                  styles.scratchBtn,
-                  pressed ? styles.pressed : null,
-                  importing ? styles.pressed : null,
+                  styles.createTile,
+                  styles.createTileSecondary,
+                  pressed || importing ? styles.pressed : null,
                 ]}
               >
-                {importing ? (
-                  <ActivityIndicator color={theme.colors.textPrimary} size="small" />
-                ) : (
-                  <Ionicons color={theme.colors.textPrimary} name="image-outline" size={18} />
-                )}
-                <Text style={styles.scratchBtnText}>
-                  {importing ? "Importing…" : "Import from photos"}
+                <View style={styles.createTileIconSecondary}>
+                  {importing ? (
+                    <ActivityIndicator color={theme.colors.primary} size="small" />
+                  ) : (
+                    <Ionicons color={theme.colors.primary} name="images" size={20} />
+                  )}
+                </View>
+                <Text style={styles.createTileLabel}>
+                  {importing ? "…" : "Import"}
                 </Text>
               </Pressable>
             </View>
@@ -853,59 +864,91 @@ function PlanReviewSection({
 }) {
   const styles = createStyles(theme);
   return (
-    <View style={styles.sectionBlock}>
-      <View style={styles.sectionHeader}>
-        <View style={styles.sectionTitleRow}>
-          <Text style={styles.sectionTitle}>Needs review</Text>
-          {!loading ? (
-            <View
+    <View style={styles.panel}>
+      <View style={styles.sectionTitleRow}>
+        <View style={styles.sectionIcon}>
+          <Ionicons color={theme.colors.primary} name="eye" size={14} />
+        </View>
+        <Text style={styles.sectionTitle}>Review</Text>
+        {!loading ? (
+          <View
+            style={[
+              styles.countBadge,
+              reviews.length > 0 ? styles.countBadgeActive : null,
+            ]}
+          >
+            <Text
               style={[
-                styles.reviewCountBadge,
-                reviews.length > 0 ? styles.reviewCountBadgeActive : null,
+                styles.countBadgeText,
+                reviews.length > 0 ? styles.countBadgeTextActive : null,
               ]}
             >
-              <Text
-                style={[
-                  styles.reviewCountText,
-                  reviews.length > 0 ? styles.reviewCountTextActive : null,
-                ]}
-              >
-                {reviews.length}
-              </Text>
-            </View>
-          ) : (
-            <View style={styles.reviewCountBadge}>
-              <Text style={styles.reviewCountText}>…</Text>
-            </View>
-          )}
-        </View>
+              {reviews.length}
+            </Text>
+          </View>
+        ) : null}
       </View>
       {loading && reviews.length === 0 ? (
-        <View style={[styles.card, styles.emptyCard]}>
+        <View style={styles.emptyState}>
           <ActivityIndicator color={theme.colors.primary} />
-          <Text style={styles.mutedText}>Loading review queue…</Text>
         </View>
       ) : reviews.length === 0 ? (
-        <View style={styles.card}>
-          <Text style={styles.mutedText}>No plans waiting for review right now.</Text>
+        <View style={styles.emptyState}>
+          <Ionicons color={theme.colors.textMuted} name="checkmark-circle" size={26} />
+          <Text style={styles.emptyStateText}>All clear</Text>
         </View>
       ) : (
-        reviews.map((review) => (
-          <View key={review.job_id} style={styles.card}>
-            <Text style={styles.cardTitle}>{review.client_name}</Text>
-            <Text style={styles.mutedText}>
-              {review.program_name} · {review.weeks} weeks · {review.workouts} workouts
-            </Text>
-            <View style={styles.rowActions}>
-              <Pressable onPress={() => onRegenerate(review.job_id)} style={styles.ghostBtn}>
-                <Text style={styles.ghostBtnText}>Regenerate</Text>
-              </Pressable>
-              <Pressable onPress={() => onReview(review.job_id)} style={styles.primaryBtn}>
-                <Text style={styles.primaryBtnText}>Review & edit</Text>
-              </Pressable>
+        <View style={styles.reviewList}>
+          {reviews.map((review, index) => (
+            <View
+              key={review.job_id}
+              style={[styles.reviewItem, index > 0 ? styles.reviewItemBorder : null]}
+            >
+              <View style={styles.reviewCardTop}>
+                <View style={styles.reviewAvatar}>
+                  <Text translate={false} style={styles.reviewAvatarText}>
+                    {(review.client_name || "?").trim().charAt(0).toUpperCase()}
+                  </Text>
+                </View>
+                <View style={styles.reviewCardCopy}>
+                  <Text numberOfLines={1} style={styles.cardTitle}>
+                    {review.client_name}
+                  </Text>
+                  <View style={styles.metaChipRow}>
+                    <View style={styles.metaChip}>
+                      <Ionicons color={theme.colors.textMuted} name="calendar-outline" size={12} />
+                      <Text style={styles.metaChipText}>{review.weeks}w</Text>
+                    </View>
+                    <View style={styles.metaChip}>
+                      <Ionicons color={theme.colors.textMuted} name="barbell-outline" size={12} />
+                      <Text style={styles.metaChipText}>{review.workouts}</Text>
+                    </View>
+                  </View>
+                </View>
+              </View>
+              <View style={styles.rowActions}>
+                <Pressable
+                  accessibilityLabel="Regenerate"
+                  onPress={() => onRegenerate(review.job_id)}
+                  style={({ pressed }) => [styles.iconBtn, pressed ? styles.pressed : null]}
+                >
+                  <Ionicons color={theme.colors.textPrimary} name="refresh" size={18} />
+                </Pressable>
+                <Pressable
+                  accessibilityLabel="Review"
+                  onPress={() => onReview(review.job_id)}
+                  style={({ pressed }) => [
+                    styles.iconBtnPrimary,
+                    pressed ? styles.pressed : null,
+                  ]}
+                >
+                  <Ionicons color={theme.colors.background} name="create" size={16} />
+                  <Text style={styles.iconBtnPrimaryText}>Edit</Text>
+                </Pressable>
+              </View>
             </View>
-          </View>
-        ))
+          ))}
+        </View>
       )}
     </View>
   );
@@ -934,38 +977,46 @@ function ProgramLibrarySection({
     setOpenGroupId((prev) => (prev === id ? null : id));
 
   return (
-    <View style={[styles.sectionBlock, styles.libraryBlock]}>
-      <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>Your programs</Text>
+    <View style={styles.panel}>
+      <View style={styles.sectionTitleRow}>
+        <View style={[styles.sectionIcon, styles.sectionIconMuted]}>
+          <Ionicons color={theme.colors.textSecondary} name="folder" size={14} />
+        </View>
+        <Text style={styles.sectionTitle}>Library</Text>
       </View>
       {loading && !library ? (
-        <View style={[styles.card, styles.emptyCard]}>
+        <View style={styles.emptyState}>
           <ActivityIndicator color={theme.colors.primary} />
-          <Text style={styles.mutedText}>Loading your programs…</Text>
         </View>
       ) : error ? (
-        <View style={styles.card}>
+        <View style={styles.emptyState}>
           <Text style={styles.errorText}>{error}</Text>
-          <Pressable onPress={onRetry} style={styles.ghostBtn}>
-            <Text style={styles.ghostBtnText}>Try again</Text>
+          <Pressable
+            accessibilityLabel="Retry"
+            onPress={onRetry}
+            style={({ pressed }) => [styles.iconBtn, pressed ? styles.pressed : null]}
+          >
+            <Ionicons color={theme.colors.textPrimary} name="refresh" size={18} />
           </Pressable>
         </View>
       ) : !hasPrograms ? (
-        <View style={styles.card}>
-          <Text style={styles.mutedText}>No programs yet. Build your first one below and it will show up here.</Text>
+        <View style={styles.emptyState}>
+          <Ionicons color={theme.colors.textMuted} name="folder-open-outline" size={26} />
+          <Text style={styles.emptyStateText}>Empty</Text>
         </View>
       ) : (
-        <>
+        <View style={styles.libraryList}>
           <LibraryGroup
-            subtitle={`${community.length} program${community.length === 1 ? "" : "s"}`}
+            count={community.length}
             open={openGroupId === "community"}
             onToggle={() => toggleGroup("community")}
             theme={theme}
-            title="By community"
+            title="Community"
             variant="community"
+            first
           >
             {community.length === 0 ? (
-              <Text style={styles.mutedText}>No community programs yet.</Text>
+              <Text style={styles.mutedText}>None yet</Text>
             ) : (
               community.map((p) => (
                 <ProgramRow key={p.id} program={p} theme={theme} variant="community" />
@@ -973,7 +1024,7 @@ function ProgramLibrarySection({
             )}
           </LibraryGroup>
           <LibraryGroup
-            subtitle={`${clientSections.length} client${clientSections.length === 1 ? "" : "s"}`}
+            count={clientSections.length}
             open={openGroupId === "clients"}
             onToggle={() => toggleGroup("clients")}
             theme={theme}
@@ -981,12 +1032,12 @@ function ProgramLibrarySection({
             variant="client"
           >
             {clientSections.length === 0 ? (
-              <Text style={styles.mutedText}>No client programs yet.</Text>
+              <Text style={styles.mutedText}>None yet</Text>
             ) : (
               clientSections.map((section) => {
                 const clientOpen = openClientId === section.client_id;
                 return (
-                  <View key={section.client_id}>
+                  <View key={section.client_id} style={styles.clientBlock}>
                     <Pressable
                       onPress={() =>
                         setOpenClientId((prev) =>
@@ -995,13 +1046,22 @@ function ProgramLibrarySection({
                       }
                       style={({ pressed }) => [
                         styles.clientToggle,
-                        pressed ? styles.libraryTogglePressed : null,
+                        pressed ? styles.pressed : null,
                       ]}
                     >
+                      <View style={styles.clientToggleAvatar}>
+                        <Text translate={false} style={styles.reviewAvatarText}>
+                          {(section.client_name || "?").trim().charAt(0).toUpperCase()}
+                        </Text>
+                      </View>
                       <Text numberOfLines={1} style={styles.clientToggleName}>
                         {section.client_name}
                       </Text>
-                      <Text style={styles.mutedText}>{section.programs.length}</Text>
+                      <View style={styles.countPill}>
+                        <Text translate={false} style={styles.countPillText}>
+                          {section.programs.length}
+                        </Text>
+                      </View>
                       <Ionicons
                         color={theme.colors.textMuted}
                         name={clientOpen ? "chevron-up" : "chevron-down"}
@@ -1018,7 +1078,7 @@ function ProgramLibrarySection({
               })
             )}
           </LibraryGroup>
-        </>
+        </View>
       )}
     </View>
   );
@@ -1027,46 +1087,60 @@ function ProgramLibrarySection({
 /** Collapsed-by-default dropdown card for one program group (community or all clients). */
 function LibraryGroup({
   title,
-  subtitle,
+  count,
   variant,
   open,
   onToggle,
   children,
   theme,
+  first = false,
 }: {
   title: string;
-  subtitle: string;
+  count: number;
   variant: "community" | "client";
   open: boolean;
   onToggle: () => void;
   children: ReactNode;
   theme: Theme;
+  first?: boolean;
 }) {
   const styles = createStyles(theme);
+  const isCommunity = variant === "community";
   return (
-    <View style={styles.card}>
+    <View>
       <Pressable
         onPress={onToggle}
-        style={({ pressed }) => [styles.libraryToggle, pressed ? styles.libraryTogglePressed : null]}
+        style={({ pressed }) => [
+          styles.libraryToggle,
+          !first ? styles.libraryToggleBorder : null,
+          pressed ? styles.pressed : null,
+        ]}
       >
-        <View style={[styles.libraryIcon, variant === "community" ? styles.libraryIconCommunity : null]}>
+        <View
+          style={[
+            styles.libraryIcon,
+            isCommunity ? styles.libraryIconCommunity : styles.libraryIconClient,
+          ]}
+        >
           <Ionicons
-            color={variant === "community" ? theme.colors.primary : theme.colors.textSecondary}
-            name={variant === "community" ? "people" : "person"}
-            size={17}
+            color={isCommunity ? theme.colors.primary : theme.colors.textSecondary}
+            name={isCommunity ? "people" : "person"}
+            size={16}
           />
         </View>
-        <View style={styles.libraryToggleCopy}>
-          <Text style={styles.cardTitle}>{title}</Text>
-          <Text style={styles.mutedText}>{subtitle}</Text>
+        <Text style={styles.libraryGroupTitle}>{title}</Text>
+        <View style={styles.countPill}>
+          <Text translate={false} style={styles.countPillText}>
+            {count}
+          </Text>
         </View>
         <Ionicons
           color={theme.colors.textMuted}
           name={open ? "chevron-up" : "chevron-down"}
-          size={17}
+          size={16}
         />
       </Pressable>
-      {open ? children : null}
+      {open ? <View style={styles.libraryGroupBody}>{children}</View> : null}
     </View>
   );
 }
@@ -1082,29 +1156,35 @@ function ProgramRow({
 }) {
   const styles = createStyles(theme);
   const weekCount = program.weeks?.length ?? 0;
-  const createdLabel = formatProgramCreatedAt(program.created_at);
   const status = (program.status || "draft").toLowerCase();
-  const meta = [
-    `${weekCount} week${weekCount === 1 ? "" : "s"}`,
-    createdLabel,
-    variant === "community" && program.is_broadcast && program.client_count
-      ? `Sent to ${program.client_count} member${program.client_count === 1 ? "" : "s"}`
-      : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const active = status === "active";
 
   return (
     <View style={styles.programRow}>
-      <View style={{ flex: 1 }}>
-        <Text style={styles.programName}>{program.name}</Text>
-        <Text style={styles.mutedText}>{meta}</Text>
+      <View style={styles.programRowIcon}>
+        <Ionicons
+          color={theme.colors.textMuted}
+          name={variant === "community" ? "globe-outline" : "fitness-outline"}
+          size={16}
+        />
       </View>
-      <View style={[styles.statusBadge, status === "active" ? styles.statusBadgeActive : null]}>
-        <Text style={[styles.statusBadgeText, status === "active" ? styles.statusBadgeTextActive : null]}>
-          {status}
+      <View style={styles.programRowCopy}>
+        <Text numberOfLines={1} style={styles.programName}>
+          {program.name}
         </Text>
+        <View style={styles.metaChipRow}>
+          <View style={styles.metaChip}>
+            <Text style={styles.metaChipText}>{weekCount}w</Text>
+          </View>
+          {variant === "community" && program.is_broadcast && program.client_count ? (
+            <View style={styles.metaChip}>
+              <Ionicons color={theme.colors.textMuted} name="people-outline" size={11} />
+              <Text style={styles.metaChipText}>{program.client_count}</Text>
+            </View>
+          ) : null}
+        </View>
       </View>
+      <View style={[styles.statusDot, active ? styles.statusDotActive : null]} />
     </View>
   );
 }
@@ -2240,66 +2320,266 @@ function ClientPickerModal({
 
 function createStyles(theme: Theme) {
   const { colors } = theme;
+  const GAP = 16;
   return StyleSheet.create({
     container: { backgroundColor: colors.background, flex: 1 },
-    header: { paddingBottom: 8, paddingHorizontal: 20, paddingTop: 4 },
+    header: { paddingBottom: 8, paddingHorizontal: 20, paddingTop: 8 },
     headerBack: { alignItems: "center", flexDirection: "row", gap: 2 },
     headerBackText: { color: colors.textPrimary, fontFamily: F.semiBold, fontSize: 17, letterSpacing: -0.2 },
-    title: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 26, letterSpacing: -0.5 },
-    scroll: { gap: 0, paddingHorizontal: 20, paddingTop: 8 },
-    startStack: { gap: 28 },
-    sectionBlock: { gap: 12 },
+    title: { color: colors.textPrimary, fontFamily: F.display, fontSize: 26, letterSpacing: -0.5 },
+    scroll: { gap: 0, paddingHorizontal: 20, paddingTop: 12 },
+    startStack: { gap: 20 },
+    sectionBlock: { gap: GAP },
     sectionHeader: { gap: 4 },
-    sectionTitleRow: { alignItems: "center", flexDirection: "row", flexWrap: "wrap", gap: 8 },
-    reviewCountBadge: {
+    panel: {
+      backgroundColor: colors.surface,
+      borderColor: colors.borderSoft,
+      borderRadius: 22,
+      borderWidth: StyleSheet.hairlineWidth,
+      gap: GAP,
+      padding: GAP,
+    },
+    sectionTitleRow: { alignItems: "center", flexDirection: "row", gap: 8 },
+    sectionIcon: {
+      alignItems: "center",
+      backgroundColor: "rgba(255,111,34,0.14)",
+      borderRadius: 9,
+      height: 26,
+      justifyContent: "center",
+      width: 26,
+    },
+    sectionIconMuted: {
+      backgroundColor: colors.surfaceMuted,
+    },
+    countBadge: {
       alignItems: "center",
       backgroundColor: colors.surfaceMuted,
-      borderRadius: 999,
+      borderRadius: 10,
+      height: 20,
       justifyContent: "center",
-      minWidth: 28,
-      paddingHorizontal: 10,
-      paddingVertical: 3,
+      marginLeft: "auto",
+      minWidth: 20,
+      paddingHorizontal: 6,
     },
-    reviewCountBadgeActive: {
-      backgroundColor: `${colors.primary}22`,
+    countBadgeActive: {
+      backgroundColor: colors.primary,
     },
-    reviewCountText: {
+    countBadgeText: {
       color: colors.textMuted,
       fontFamily: F.bold,
-      fontSize: 13,
+      fontSize: 11,
     },
-    reviewCountTextActive: {
-      color: colors.primary,
-    },
-    libraryBlock: {
-      borderTopColor: colors.borderSoft,
-      borderTopWidth: StyleSheet.hairlineWidth,
-      marginTop: 4,
-      paddingTop: 28,
+    countBadgeTextActive: {
+      color: colors.background,
     },
     sectionTitle: {
       color: colors.textPrimary,
+      flex: 1,
       fontFamily: F.bold,
-      fontSize: 20,
-      letterSpacing: -0.35,
-      lineHeight: 26,
+      fontSize: 16,
     },
     heroTitle: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 22, letterSpacing: -0.35 },
     heroSub: { color: colors.textSecondary, fontFamily: F.regular, fontSize: 14, lineHeight: 20 },
-    metaChipRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 4 },
+    metaChipRow: { alignItems: "center", flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 4 },
     metaChip: {
-      borderColor: colors.borderSoft,
-      borderRadius: 999,
-      borderWidth: StyleSheet.hairlineWidth,
+      alignItems: "center",
       backgroundColor: colors.surfaceMuted,
-      paddingHorizontal: 10,
-      paddingVertical: 5,
+      borderRadius: 999,
+      flexDirection: "row",
+      gap: 4,
+      paddingHorizontal: 8,
+      paddingVertical: 4,
     },
     metaChipText: {
       color: colors.textSecondary,
       fontFamily: F.medium,
-      fontSize: 12,
+      fontSize: 11,
       lineHeight: 14,
+    },
+    reviewList: {
+      borderColor: colors.borderSoft,
+      borderRadius: 16,
+      borderWidth: StyleSheet.hairlineWidth,
+      overflow: "hidden",
+    },
+    reviewItem: {
+      backgroundColor: colors.background,
+      gap: 12,
+      padding: 12,
+    },
+    reviewItemBorder: {
+      borderTopColor: colors.borderSoft,
+      borderTopWidth: StyleSheet.hairlineWidth,
+    },
+    reviewCardTop: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 12,
+    },
+    reviewAvatar: {
+      alignItems: "center",
+      backgroundColor: "rgba(255,111,34,0.16)",
+      borderRadius: 16,
+      height: 32,
+      justifyContent: "center",
+      width: 32,
+    },
+    reviewAvatarText: {
+      color: colors.primary,
+      fontFamily: F.bold,
+      fontSize: 13,
+    },
+    reviewCardCopy: {
+      flex: 1,
+      minWidth: 0,
+    },
+    emptyState: {
+      alignItems: "center",
+      gap: 8,
+      paddingVertical: 18,
+    },
+    emptyStateText: {
+      color: colors.textMuted,
+      fontFamily: F.medium,
+      fontSize: 14,
+    },
+    iconBtn: {
+      alignItems: "center",
+      backgroundColor: colors.surfaceMuted,
+      borderRadius: 12,
+      height: 42,
+      justifyContent: "center",
+      width: 42,
+    },
+    iconBtnPrimary: {
+      alignItems: "center",
+      backgroundColor: colors.primary,
+      borderRadius: 12,
+      flex: 1,
+      flexDirection: "row",
+      gap: 6,
+      justifyContent: "center",
+      minHeight: 42,
+      paddingHorizontal: 14,
+    },
+    iconBtnPrimaryText: {
+      color: colors.background,
+      fontFamily: F.bold,
+      fontSize: 14,
+    },
+    libraryList: {
+      borderColor: colors.borderSoft,
+      borderRadius: 16,
+      borderWidth: StyleSheet.hairlineWidth,
+      overflow: "hidden",
+    },
+    libraryGroupTitle: {
+      color: colors.textPrimary,
+      flex: 1,
+      fontFamily: F.medium,
+      fontSize: 15,
+      minWidth: 0,
+    },
+    libraryGroupBody: {
+      backgroundColor: colors.background,
+      borderTopColor: colors.borderSoft,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      gap: 8,
+      padding: 12,
+    },
+    countPill: {
+      alignItems: "center",
+      backgroundColor: colors.surfaceMuted,
+      borderRadius: 10,
+      height: 20,
+      justifyContent: "center",
+      minWidth: 20,
+      paddingHorizontal: 6,
+    },
+    countPillText: {
+      color: colors.textSecondary,
+      fontFamily: F.bold,
+      fontSize: 11,
+    },
+    clientBlock: {
+      gap: 8,
+    },
+    clientToggleAvatar: {
+      alignItems: "center",
+      backgroundColor: colors.surfaceMuted,
+      borderRadius: 14,
+      height: 28,
+      justifyContent: "center",
+      width: 28,
+    },
+    createPanel: {
+      flexDirection: "row",
+      gap: GAP,
+    },
+    createTile: {
+      alignItems: "center",
+      borderRadius: 18,
+      flex: 1,
+      gap: 8,
+      justifyContent: "center",
+      minHeight: 96,
+      paddingVertical: 16,
+    },
+    createTilePrimary: {
+      backgroundColor: colors.primary,
+    },
+    createTileSecondary: {
+      backgroundColor: colors.surface,
+      borderColor: colors.borderSoft,
+      borderWidth: StyleSheet.hairlineWidth,
+    },
+    createTileIcon: {
+      alignItems: "center",
+      backgroundColor: "rgba(0,0,0,0.18)",
+      borderRadius: 14,
+      height: 36,
+      justifyContent: "center",
+      width: 36,
+    },
+    createTileIconSecondary: {
+      alignItems: "center",
+      backgroundColor: "rgba(255,111,34,0.14)",
+      borderRadius: 14,
+      height: 36,
+      justifyContent: "center",
+      width: 36,
+    },
+    createTileLabel: {
+      color: colors.textPrimary,
+      fontFamily: F.bold,
+      fontSize: 14,
+    },
+    createTileLabelOnPrimary: {
+      color: colors.background,
+      fontFamily: F.bold,
+      fontSize: 14,
+    },
+    programRowIcon: {
+      alignItems: "center",
+      backgroundColor: colors.surfaceMuted,
+      borderRadius: 12,
+      height: 32,
+      justifyContent: "center",
+      width: 32,
+    },
+    programRowCopy: {
+      flex: 1,
+      gap: 2,
+      minWidth: 0,
+    },
+    statusDot: {
+      backgroundColor: colors.textMuted,
+      borderRadius: 4,
+      height: 8,
+      width: 8,
+    },
+    statusDotActive: {
+      backgroundColor: colors.primary,
     },
     wizardShell: { flex: 1, position: "relative" },
     wizardScroll: { flex: 1 },
@@ -2389,23 +2669,6 @@ function createStyles(theme: Theme) {
       padding: 12,
     },
     errorText: { color: colors.error, fontFamily: F.medium, fontSize: 14 },
-    scratchBtnWrap: {
-      borderTopColor: colors.borderSoft,
-      borderTopWidth: StyleSheet.hairlineWidth,
-      gap: 10,
-      paddingTop: 20,
-    },
-    scratchBtn: {
-      alignItems: "center",
-      borderColor: colors.borderSoft,
-      borderRadius: 12,
-      borderWidth: StyleSheet.hairlineWidth,
-      flexDirection: "row",
-      gap: 8,
-      justifyContent: "center",
-      paddingVertical: 14,
-    },
-    scratchBtnText: { color: colors.textPrimary, fontFamily: F.semiBold, fontSize: 15, letterSpacing: -0.2 },
     stepper: { alignItems: "center", flexDirection: "row", flexWrap: "wrap", gap: 8, justifyContent: "center", marginBottom: 4 },
     stepperItem: { alignItems: "center", flexDirection: "row", gap: 6 },
     stepDot: {
@@ -2557,17 +2820,28 @@ function createStyles(theme: Theme) {
     ghostBtnText: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 14 },
     btnDisabled: { opacity: 0.5 },
     pressed: { opacity: 0.88 },
-    rowActions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-    libraryToggle: { alignItems: "center", flexDirection: "row", gap: 10 },
-    libraryTogglePressed: { opacity: 0.85 },
-    libraryToggleCopy: { flex: 1, minWidth: 0 },
-    clientToggle: {
+    rowActions: { flexDirection: "row", gap: 8 },
+    libraryToggle: {
       alignItems: "center",
+      backgroundColor: colors.background,
+      flexDirection: "row",
+      gap: 12,
+      minHeight: 56,
+      paddingHorizontal: 12,
+      paddingVertical: 12,
+    },
+    libraryToggleBorder: {
       borderTopColor: colors.borderSoft,
       borderTopWidth: StyleSheet.hairlineWidth,
+    },
+    clientToggle: {
+      alignItems: "center",
+      backgroundColor: colors.surfaceMuted,
+      borderRadius: 12,
       flexDirection: "row",
       gap: 8,
-      paddingVertical: 11,
+      paddingHorizontal: 10,
+      paddingVertical: 10,
     },
     clientToggleName: {
       color: colors.textPrimary,
@@ -2578,35 +2852,22 @@ function createStyles(theme: Theme) {
     libraryIcon: {
       alignItems: "center",
       backgroundColor: colors.surfaceMuted,
-      borderRadius: 18,
-      height: 36,
+      borderRadius: 12,
+      height: 32,
       justifyContent: "center",
-      width: 36,
+      width: 32,
     },
-    libraryIconCommunity: { backgroundColor: "rgba(255,111,34,0.15)" },
+    libraryIconCommunity: { backgroundColor: "rgba(255,111,34,0.18)" },
+    libraryIconClient: { backgroundColor: colors.surfaceMuted },
     programRow: {
       alignItems: "center",
-      backgroundColor: colors.background,
-      borderColor: colors.borderSoft,
+      backgroundColor: colors.surfaceMuted,
       borderRadius: 12,
-      borderWidth: 1,
       flexDirection: "row",
       gap: 10,
-      marginTop: 8,
       padding: 12,
     },
     programName: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 14 },
-    statusBadge: {
-      backgroundColor: colors.surfaceMuted,
-      borderColor: colors.borderSoft,
-      borderRadius: 999,
-      borderWidth: 1,
-      paddingHorizontal: 8,
-      paddingVertical: 3,
-    },
-    statusBadgeActive: { backgroundColor: "rgba(255,111,34,0.12)", borderColor: "rgba(255,111,34,0.35)" },
-    statusBadgeText: { color: colors.textSecondary, fontFamily: F.bold, fontSize: 11, textTransform: "capitalize" },
-    statusBadgeTextActive: { color: colors.primary },
     infoBanner: {
       backgroundColor: "rgba(255,111,34,0.1)",
       borderColor: "rgba(255,111,34,0.25)",

@@ -36,6 +36,9 @@ const ROOM_TYPE_ORDER: Record<CoachChatRoom["room_type"], number> = {
   group: 5,
 };
 
+const BENTO_TYPES = ["announcement", "general", "ask"] as const;
+type BentoRoomType = (typeof BENTO_TYPES)[number];
+
 function sortRooms(rooms: CoachChatRoom[]): CoachChatRoom[] {
   return [...rooms].sort((a, b) => {
     const orderDiff =
@@ -50,20 +53,19 @@ const INBOX_PAGE_SIZE = 100;
 const INBOX_MAX_PAGES = 50;
 
 function roomIcon(roomType: CoachChatRoom["room_type"]): IoniconName {
-  if (roomType === "announcement") return "megaphone-outline";
-  if (roomType === "ask") return "help-circle-outline";
-  if (roomType === "private") return "person-outline";
-  if (roomType === "community") return "people-outline";
-  return "chatbubbles-outline";
+  if (roomType === "announcement") return "megaphone";
+  if (roomType === "ask") return "help-circle";
+  if (roomType === "private") return "person";
+  if (roomType === "community") return "people";
+  if (roomType === "general") return "chatbubbles";
+  return "chatbubbles";
 }
 
-function roomSubtitle(room: CoachChatRoom): string {
-  if (room.room_type === "announcement") return "Broadcast to your community";
-  if (room.room_type === "ask") return "Member questions";
-  if (room.room_type === "general") return "General chat";
-  if (room.room_type === "community") return "Community channel";
-  if (room.room_type === "private") return "Direct message";
-  return "Group chat";
+function shortRoomLabel(room: CoachChatRoom): string {
+  if (room.room_type === "announcement") return "Announce";
+  if (room.room_type === "ask") return "Ask";
+  if (room.room_type === "general") return "General";
+  return room.name?.trim() || "Chat";
 }
 
 interface CoachInboxScreenProps {
@@ -74,9 +76,7 @@ interface CoachInboxScreenProps {
 }
 
 /**
- * Inbox — community channels, shared chat rooms, and 1:1 client threads.
- * Mirrors the web coach Messages panel: rooms from `/me/chat/rooms` plus
- * private DMs from the cohort roster.
+ * Inbox — community channels in a bento grid, plus 1:1 client threads.
  */
 export function CoachInboxScreen({
   session,
@@ -107,7 +107,6 @@ export function CoachInboxScreen({
       }
       setError(null);
 
-      // Rooms/config first so the inbox isn't blocked by a heavy roster call.
       const [chatConfig, chatRooms] = await Promise.all([
         fetchCoachChatConfig(session.token).catch(() => ({
           enabled: false,
@@ -123,8 +122,6 @@ export function CoachInboxScreen({
       hasLoadedOnce.current = true;
       setLoading(false);
 
-      // Page the roster like web inbox — a single unpaginated me-cohort often
-      // times out on Jacob/Nuno-scale lists and left this screen stuck/empty.
       try {
         const merged: CohortClient[] = [];
         const seen = new Set<string>();
@@ -148,11 +145,9 @@ export function CoachInboxScreen({
           if ((cohort.clients?.length ?? 0) < INBOX_PAGE_SIZE) {
             hasMore = false;
           }
-          // Paint progressively so DMs appear without waiting for every page.
           setClients([...merged]);
         }
       } catch (err) {
-        // Keep community rooms visible if the roster page fails.
         if (shared.length === 0) {
           setError(err instanceof CoachApiError ? err.message : "Couldn't load messages.");
         }
@@ -184,19 +179,48 @@ export function CoachInboxScreen({
     });
   }, [clients]);
 
+  const { bentoRooms, otherRooms } = useMemo(() => {
+    const byType = new Map<BentoRoomType, CoachChatRoom>();
+    const rest: CoachChatRoom[] = [];
+    for (const room of rooms) {
+      if ((BENTO_TYPES as readonly string[]).includes(room.room_type)) {
+        const key = room.room_type as BentoRoomType;
+        if (!byType.has(key)) byType.set(key, room);
+        else rest.push(room);
+      } else {
+        rest.push(room);
+      }
+    }
+    return {
+      bentoRooms: {
+        announcement: byType.get("announcement") ?? null,
+        general: byType.get("general") ?? null,
+        ask: byType.get("ask") ?? null,
+      },
+      otherRooms: rest,
+    };
+  }, [rooms]);
+
+  const hasBento = Boolean(
+    bentoRooms.announcement || bentoRooms.general || bentoRooms.ask,
+  );
   const totalUnread = useMemo(
     () => clients.reduce((sum, c) => sum + (c.unread_message_count || 0), 0),
     [clients],
   );
-
   const hasThreads = rooms.length > 0 || privateClients.length > 0;
 
   return (
     <View style={styles.container}>
       <View style={[styles.header, { paddingTop: 8 }]}>
-        <Text style={styles.title}>
-          Inbox{totalUnread > 0 ? <Text style={styles.titleCount}>{`  ${totalUnread}`}</Text> : null}
-        </Text>
+        <Text style={styles.title}>Inbox</Text>
+        {totalUnread > 0 ? (
+          <View style={styles.titleBadge}>
+            <Text translate={false} style={styles.titleBadgeText}>
+              {totalUnread}
+            </Text>
+          </View>
+        ) : null}
       </View>
 
       <ScrollView
@@ -220,78 +244,201 @@ export function CoachInboxScreen({
           </View>
         ) : !hasThreads ? (
           <View style={styles.centered}>
+            <Ionicons
+              color={theme.colors.textMuted}
+              name="chatbubble-ellipses-outline"
+              size={32}
+            />
             <Text style={styles.emptyText}>
-              {chatEnabled
-                ? "No conversations yet."
-                : "No conversations yet. Messaging will appear here once chat is enabled."}
+              {chatEnabled ? "No chats yet" : "Chat off"}
             </Text>
           </View>
         ) : (
           <>
-            {rooms.length > 0 ? (
-              <View style={styles.section}>
-                <Text translate={false} style={styles.sectionLabel}>
-                  COMMUNITY
-                </Text>
-                {rooms.map((room) => (
-                  <Pressable
-                    key={room.id}
-                    onPress={() => onOpenRoom(room)}
-                    style={({ pressed }) => [styles.row, pressed ? styles.rowPressed : null]}
-                  >
-                    <View style={styles.iconWrap}>
-                      <Ionicons color={theme.colors.primary} name={roomIcon(room.room_type)} size={18} />
-                    </View>
-                    <View style={styles.rowBody}>
-                      <Text numberOfLines={1} style={styles.rowName}>
+            {hasBento ? (
+              <View style={styles.panel}>
+                <View style={styles.sectionTitleRow}>
+                  <View style={styles.sectionIcon}>
+                    <Ionicons color={theme.colors.primary} name="people" size={14} />
+                  </View>
+                  <Text style={styles.sectionTitle}>Community</Text>
+                </View>
+                <View style={styles.bento}>
+                  {bentoRooms.announcement ? (
+                    <Pressable
+                      accessibilityLabel="Announcements"
+                      onPress={() => onOpenRoom(bentoRooms.announcement!)}
+                      style={({ pressed }) => [
+                        styles.bentoHero,
+                        pressed ? styles.pressed : null,
+                      ]}
+                    >
+                      <View style={styles.bentoHeroIcon}>
+                        <Ionicons
+                          color={theme.colors.background}
+                          name={roomIcon("announcement")}
+                          size={24}
+                        />
+                      </View>
+                      <Text style={styles.bentoHeroLabel}>
+                        {shortRoomLabel(bentoRooms.announcement)}
+                      </Text>
+                    </Pressable>
+                  ) : (
+                    <View style={[styles.bentoHero, styles.bentoPlaceholder]} />
+                  )}
+                  <View style={styles.bentoSide}>
+                    {bentoRooms.general ? (
+                      <Pressable
+                        accessibilityLabel="General"
+                        onPress={() => onOpenRoom(bentoRooms.general!)}
+                        style={({ pressed }) => [
+                          styles.bentoTile,
+                          styles.bentoTileGeneral,
+                          pressed ? styles.pressed : null,
+                        ]}
+                      >
+                        <View style={styles.bentoTileIcon}>
+                          <Ionicons
+                            color={theme.colors.background}
+                            name={roomIcon("general")}
+                            size={18}
+                          />
+                        </View>
+                        <Text style={styles.bentoTileLabel}>
+                          {shortRoomLabel(bentoRooms.general)}
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                    {bentoRooms.ask ? (
+                      <Pressable
+                        accessibilityLabel="Ask"
+                        onPress={() => onOpenRoom(bentoRooms.ask!)}
+                        style={({ pressed }) => [
+                          styles.bentoTile,
+                          styles.bentoTileAsk,
+                          pressed ? styles.pressed : null,
+                        ]}
+                      >
+                        <View style={styles.bentoTileIconAsk}>
+                          <Ionicons
+                            color={theme.colors.primary}
+                            name={roomIcon("ask")}
+                            size={18}
+                          />
+                        </View>
+                        <Text style={styles.bentoTileLabel}>
+                          {shortRoomLabel(bentoRooms.ask)}
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                </View>
+              </View>
+            ) : null}
+
+            {otherRooms.length > 0 ? (
+              <View style={styles.panel}>
+                <View style={styles.dmList}>
+                  {otherRooms.map((room, index) => (
+                    <Pressable
+                      key={room.id}
+                      onPress={() => onOpenRoom(room)}
+                      style={({ pressed }) => [
+                        styles.dmRow,
+                        index > 0 ? styles.dmRowBorder : null,
+                        pressed ? styles.pressed : null,
+                      ]}
+                    >
+                      <View style={styles.otherRoomIcon}>
+                        <Ionicons
+                          color={theme.colors.primary}
+                          name={roomIcon(room.room_type)}
+                          size={16}
+                        />
+                      </View>
+                      <Text numberOfLines={1} style={styles.dmName}>
                         {room.name}
                       </Text>
-                      <Text numberOfLines={1} style={styles.preview}>
-                        {roomSubtitle(room)}
-                      </Text>
-                    </View>
-                    <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
-                  </Pressable>
-                ))}
+                      <Ionicons
+                        color={theme.colors.textMuted}
+                        name="chevron-forward"
+                        size={16}
+                      />
+                    </Pressable>
+                  ))}
+                </View>
               </View>
             ) : null}
 
             {privateClients.length > 0 ? (
-              <View style={styles.section}>
-                <Text translate={false} style={styles.sectionLabel}>
-                  DIRECT MESSAGES
-                </Text>
-                {privateClients.map((c) => {
-                  const name = c.preferred_name || c.name || "Client";
-                  const preview = c.pending_message_preview || "No messages yet";
-                  const unread = c.unread_message_count > 0;
-                  return (
-                    <Pressable
-                      key={c.id}
-                      onPress={() => onOpenClient(c)}
-                      style={({ pressed }) => [styles.row, pressed ? styles.rowPressed : null]}
-                    >
-                      <View style={styles.avatar}>
-                        <Text style={styles.avatarText}>{name.trim().charAt(0).toUpperCase() || "?"}</Text>
-                      </View>
-                      <View style={styles.rowBody}>
-                        <Text numberOfLines={1} style={[styles.rowName, unread ? styles.rowNameUnread : null]}>
-                          {name}
-                        </Text>
-                        <Text numberOfLines={1} style={[styles.preview, unread ? styles.previewUnread : null]}>
-                          {preview}
-                        </Text>
-                      </View>
-                      {unread ? (
-                        <View style={styles.badge}>
-                          <Text style={styles.badgeText}>{c.unread_message_count}</Text>
+              <View style={styles.panel}>
+                <View style={styles.sectionTitleRow}>
+                  <View style={[styles.sectionIcon, styles.sectionIconMuted]}>
+                    <Ionicons
+                      color={theme.colors.textSecondary}
+                      name="chatbubble"
+                      size={13}
+                    />
+                  </View>
+                  <Text style={styles.sectionTitle}>DMs</Text>
+                </View>
+                <View style={styles.dmList}>
+                  {privateClients.map((c, index) => {
+                    const name = c.preferred_name || c.name || "Client";
+                    const preview = c.pending_message_preview?.trim() || null;
+                    const unread = c.unread_message_count > 0;
+                    return (
+                      <Pressable
+                        key={c.id}
+                        onPress={() => onOpenClient(c)}
+                        style={({ pressed }) => [
+                          styles.dmRow,
+                          index > 0 ? styles.dmRowBorder : null,
+                          pressed ? styles.pressed : null,
+                        ]}
+                      >
+                        <View style={[styles.avatar, unread ? styles.avatarUnread : null]}>
+                          <Text translate={false} style={styles.avatarText}>
+                            {name.trim().charAt(0).toUpperCase() || "?"}
+                          </Text>
                         </View>
-                      ) : (
-                        <Ionicons color={theme.colors.textMuted} name="chevron-forward" size={18} />
-                      )}
-                    </Pressable>
-                  );
-                })}
+                        <View style={styles.dmBody}>
+                          <Text
+                            numberOfLines={1}
+                            style={[styles.dmName, unread ? styles.dmNameUnread : null]}
+                          >
+                            {name}
+                          </Text>
+                          {preview ? (
+                            <Text
+                              numberOfLines={1}
+                              style={[
+                                styles.dmPreview,
+                                unread ? styles.dmPreviewUnread : null,
+                              ]}
+                            >
+                              {preview}
+                            </Text>
+                          ) : null}
+                        </View>
+                        {unread ? (
+                          <View style={styles.badge}>
+                            <Text translate={false} style={styles.badgeText}>
+                              {c.unread_message_count}
+                            </Text>
+                          </View>
+                        ) : (
+                          <Ionicons
+                            color={theme.colors.textMuted}
+                            name="chevron-forward"
+                            size={16}
+                          />
+                        )}
+                      </Pressable>
+                    );
+                  })}
+                </View>
               </View>
             ) : null}
           </>
@@ -303,72 +450,233 @@ export function CoachInboxScreen({
 
 function createStyles(theme: Theme) {
   const { colors } = theme;
+  const GAP = 16;
   return StyleSheet.create({
     container: { backgroundColor: colors.background, flex: 1 },
-    header: { gap: 4, paddingBottom: 8, paddingHorizontal: 20, paddingTop: 4 },
-    title: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 26, letterSpacing: -0.5 },
-    titleCount: { color: colors.primary, fontFamily: F.bold, fontSize: 20 },
-    scroll: { gap: 12, paddingHorizontal: 20, paddingTop: 8 },
-    section: { gap: 8 },
-    sectionLabel: {
-      color: colors.textMuted,
-      fontFamily: F.bold,
-      fontSize: 11,
-      letterSpacing: 1,
-      paddingHorizontal: 4,
-    },
-    centered: { alignItems: "center", paddingTop: 64 },
-    row: {
+    header: {
       alignItems: "center",
+      flexDirection: "row",
+      gap: 10,
+      paddingBottom: 8,
+      paddingHorizontal: 20,
+      paddingTop: 8,
+    },
+    title: {
+      color: colors.textPrimary,
+      fontFamily: F.display,
+      fontSize: 26,
+      letterSpacing: -0.5,
+    },
+    titleBadge: {
+      alignItems: "center",
+      backgroundColor: colors.primary,
+      borderRadius: 11,
+      height: 22,
+      justifyContent: "center",
+      minWidth: 22,
+      paddingHorizontal: 7,
+    },
+    titleBadgeText: {
+      color: colors.background,
+      fontFamily: F.bold,
+      fontSize: 12,
+    },
+    scroll: {
+      gap: 20,
+      paddingHorizontal: 20,
+      paddingTop: 12,
+    },
+    panel: {
       backgroundColor: colors.surface,
       borderColor: colors.borderSoft,
-      borderRadius: 4,
+      borderRadius: 22,
+      borderWidth: StyleSheet.hairlineWidth,
+      gap: GAP,
+      padding: GAP,
+    },
+    sectionTitleRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 8,
+    },
+    sectionIcon: {
+      alignItems: "center",
+      backgroundColor: "rgba(255,111,34,0.14)",
+      borderRadius: 9,
+      height: 26,
+      justifyContent: "center",
+      width: 26,
+    },
+    sectionIconMuted: {
+      backgroundColor: colors.surfaceMuted,
+    },
+    sectionTitle: {
+      color: colors.textPrimary,
+      fontFamily: F.bold,
+      fontSize: 16,
+    },
+    centered: {
+      alignItems: "center",
+      gap: 10,
+      paddingTop: 64,
+    },
+    pressed: { opacity: 0.86 },
+    bento: {
+      flexDirection: "row",
+      gap: GAP,
+      minHeight: 168,
+    },
+    bentoHero: {
+      backgroundColor: colors.primary,
+      borderRadius: 18,
+      flex: 1.1,
+      gap: 12,
+      justifyContent: "flex-end",
+      padding: 16,
+    },
+    bentoPlaceholder: {
+      backgroundColor: colors.surfaceMuted,
+      opacity: 0.35,
+    },
+    bentoHeroIcon: {
+      alignItems: "center",
+      backgroundColor: "rgba(0,0,0,0.2)",
+      borderRadius: 16,
+      height: 44,
+      justifyContent: "center",
+      width: 44,
+    },
+    bentoHeroLabel: {
+      color: colors.background,
+      fontFamily: F.bold,
+      fontSize: 17,
+      letterSpacing: -0.3,
+    },
+    bentoSide: {
+      flex: 1,
+      gap: GAP,
+    },
+    bentoTile: {
+      borderRadius: 18,
+      flex: 1,
+      gap: 8,
+      justifyContent: "flex-end",
+      padding: 14,
+    },
+    bentoTileGeneral: {
+      backgroundColor: "rgba(255,111,34,0.18)",
+      borderColor: "rgba(255,111,34,0.4)",
       borderWidth: 1,
+    },
+    bentoTileAsk: {
+      backgroundColor: colors.surfaceMuted,
+      borderColor: colors.borderSoft,
+      borderWidth: 1,
+    },
+    bentoTileIcon: {
+      alignItems: "center",
+      backgroundColor: colors.primary,
+      borderRadius: 12,
+      height: 32,
+      justifyContent: "center",
+      width: 32,
+    },
+    bentoTileIconAsk: {
+      alignItems: "center",
+      backgroundColor: "rgba(255,111,34,0.14)",
+      borderRadius: 12,
+      height: 32,
+      justifyContent: "center",
+      width: 32,
+    },
+    bentoTileLabel: {
+      color: colors.textPrimary,
+      fontFamily: F.bold,
+      fontSize: 15,
+    },
+    otherRoomIcon: {
+      alignItems: "center",
+      backgroundColor: "rgba(255,111,34,0.12)",
+      borderRadius: 14,
+      height: 32,
+      justifyContent: "center",
+      width: 32,
+    },
+    dmList: {
+      borderColor: colors.borderSoft,
+      borderRadius: 16,
+      borderWidth: StyleSheet.hairlineWidth,
+      overflow: "hidden",
+    },
+    dmRow: {
+      alignItems: "center",
+      backgroundColor: colors.background,
       flexDirection: "row",
       gap: 12,
-      paddingHorizontal: 14,
+      minHeight: 56,
+      paddingHorizontal: 12,
       paddingVertical: 12,
     },
-    rowPressed: { opacity: 0.85 },
-    iconWrap: {
-      alignItems: "center",
-      backgroundColor: colors.surfaceMuted,
-      borderRadius: 20,
-      height: 40,
-      justifyContent: "center",
-      width: 40,
+    dmRowBorder: {
+      borderTopColor: colors.borderSoft,
+      borderTopWidth: StyleSheet.hairlineWidth,
     },
     avatar: {
       alignItems: "center",
       backgroundColor: colors.surfaceMuted,
-      borderRadius: 20,
-      height: 40,
+      borderRadius: 16,
+      height: 32,
       justifyContent: "center",
-      width: 40,
+      width: 32,
     },
-    avatarText: { color: colors.textPrimary, fontFamily: F.bold, fontSize: 16 },
-    rowBody: { flex: 1, gap: 2 },
-    rowName: { color: colors.textPrimary, fontFamily: F.medium, fontSize: 15 },
-    rowNameUnread: { fontFamily: F.bold },
-    preview: { color: colors.textMuted, fontFamily: F.medium, fontSize: 13 },
-    previewUnread: { color: colors.textSecondary },
+    avatarUnread: {
+      backgroundColor: "rgba(255,111,34,0.18)",
+    },
+    avatarText: {
+      color: colors.textPrimary,
+      fontFamily: F.bold,
+      fontSize: 13,
+    },
+    dmBody: { flex: 1, gap: 2, minWidth: 0 },
+    dmName: {
+      color: colors.textPrimary,
+      flex: 1,
+      fontFamily: F.medium,
+      fontSize: 15,
+      minWidth: 0,
+    },
+    dmNameUnread: { fontFamily: F.bold },
+    dmPreview: {
+      color: colors.textMuted,
+      fontFamily: F.medium,
+      fontSize: 12,
+    },
+    dmPreviewUnread: { color: colors.textSecondary },
     badge: {
       alignItems: "center",
       backgroundColor: colors.primary,
       borderRadius: 10,
+      height: 20,
       justifyContent: "center",
       minWidth: 20,
       paddingHorizontal: 6,
-      paddingVertical: 2,
     },
-    badgeText: { color: colors.background, fontFamily: F.bold, fontSize: 11 },
+    badgeText: {
+      color: colors.background,
+      fontFamily: F.bold,
+      fontSize: 11,
+    },
     emptyText: {
-      color: colors.textSecondary,
+      color: colors.textMuted,
       fontFamily: F.medium,
-      fontSize: 15,
-      paddingHorizontal: 24,
+      fontSize: 14,
       textAlign: "center",
     },
-    errorText: { color: colors.error, fontFamily: F.medium, fontSize: 15, textAlign: "center" },
+    errorText: {
+      color: colors.error,
+      fontFamily: F.medium,
+      fontSize: 15,
+      textAlign: "center",
+    },
   });
 }

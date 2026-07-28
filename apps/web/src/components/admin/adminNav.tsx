@@ -7,6 +7,7 @@ import {
   KeyRound,
   Mail,
   Network,
+  Radar,
   Users,
   Dumbbell,
   type LucideIcon,
@@ -49,6 +50,13 @@ export const ADMIN_NAV: AdminNavItem[] = [
     icon: Users,
     description:
       "Accounts, subscriptions, power users, churn, cancellations, and community submissions.",
+    category: "Users & insights",
+  },
+  {
+    label: "Audience",
+    href: "/admin/audience",
+    icon: Radar,
+    description: "Who activates, who sticks, and what’s happening today.",
     category: "Users & insights",
   },
   {
