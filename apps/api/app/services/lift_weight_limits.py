@@ -36,9 +36,14 @@ _WORLD_RECORD_RULES: tuple[tuple[tuple[str, ...], float], ...] = (
     (("pushdown",), 200.0),
     (("lateral raise",), 100.0),
     (("front raise",), 100.0),
+    # Calf before chin/raise rules. Do not match the "chin" substring inside "machine".
+    (("calf",), 500.0),
     (("pull-up",), 104.0),
     (("pullup",), 104.0),
-    (("chin",), 104.0),
+    (("chin-up",), 104.0),
+    (("chinup",), 104.0),
+    (("chin up",), 104.0),
+    (("chin",), 104.0),  # word-boundary match via _matches_rule
     (("dip",), 120.0),
     (("row",), 250.0),
     (("pendlay",), 250.0),
@@ -46,7 +51,6 @@ _WORLD_RECORD_RULES: tuple[tuple[tuple[str, ...], float], ...] = (
     (("pull down",), 200.0),
     (("leg extension",), 300.0),
     (("leg curl",), 300.0),
-    (("calf",), 500.0),
     (("shrug",), 400.0),
     (("lunge",), 200.0),
 )
@@ -76,6 +80,9 @@ def _matches_rule(key: str, terms: tuple[str, ...]) -> bool:
             if "squat" not in key:
                 return False
         return not any(ex in key for ex in _SQUAT_EXCLUDES)
+    # Word-boundary "chin" so "machine" never matches the old chin-up rule.
+    if terms == ("chin",):
+        return bool(re.search(r"(^|[^a-z])chin([^a-z]|$)", key))
     return all(term in key for term in terms)
 
 

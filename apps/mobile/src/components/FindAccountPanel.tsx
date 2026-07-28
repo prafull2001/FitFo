@@ -7,6 +7,8 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
+import { AppleSignInButton } from "./AppleSignInButton";
+import { GoogleSignInButton } from "./GoogleSignInButton";
 import { Text, TextInput } from "./LocalizedText";
 import { PhoneNumberField } from "./PhoneNumberField";
 import { ProfileAvatarCircle } from "./ProfileAvatarCircle";

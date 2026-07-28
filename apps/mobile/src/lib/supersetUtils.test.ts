@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import { findCursor } from "../components/workout/workoutUtils";
-import { resolveRestSecondsAfterLoggedSet } from "../components/workout/workoutRestTimer";
+import {
+  resolveRestNextCursorAfterLoggedSet,
+  resolveRestSecondsAfterLoggedSet,
+} from "../components/workout/workoutRestTimer";
 import {
   buildWorkoutOrder,
   SUPERSET_TRANSITION_REST_SEC,
@@ -95,5 +98,27 @@ describe("superset workout order", () => {
     );
 
     expect(rest).toBe(120);
+  });
+
+  it("rests toward the next set of a peeked-ahead exercise, not an earlier incomplete one", () => {
+    const calf = makeExercise("Calf Raise", 3);
+    const legExt = {
+      ...makeExercise("Leg Extension", 3),
+      sets: [
+        { ...makeExercise("Leg Extension", 1).sets[0], completed: true },
+        makeExercise("Leg Extension", 3).sets[1],
+        makeExercise("Leg Extension", 3).sets[2],
+      ],
+    };
+    const exercises = [calf, legExt];
+
+    // Global cursor is still calf set 0, but the athlete just logged LE set 0.
+    expect(findCursor(exercises)).toEqual({ exerciseIndex: 0, setIndex: 0 });
+    expect(
+      resolveRestNextCursorAfterLoggedSet(exercises, {
+        exerciseIndex: 1,
+        setIndex: 0,
+      }),
+    ).toEqual({ exerciseIndex: 1, setIndex: 1 });
   });
 });

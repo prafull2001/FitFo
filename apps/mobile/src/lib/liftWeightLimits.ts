@@ -47,12 +47,22 @@ const WORLD_RECORD_KG: ReadonlyArray<{
     kg: 200,
   },
   { match: (k) => k.includes("lateral raise") || k.includes("front raise"), kg: 100 },
-  { match: (k) => k.includes("pull-up") || k.includes("pullup") || k.includes("chin"), kg: 104 },
+  // Calf before raise/chin rules — and never match the "chin" inside "machine".
+  { match: (k) => k.includes("calf"), kg: 500 },
+  {
+    match: (k) =>
+      k.includes("pull-up") ||
+      k.includes("pullup") ||
+      k.includes("chin-up") ||
+      k.includes("chinup") ||
+      k.includes("chin up") ||
+      /(^|[^a-z])chin([^a-z]|$)/.test(k),
+    kg: 104,
+  },
   { match: (k) => k.includes("dip") && !k.includes("hip"), kg: 120 },
   { match: (k) => k.includes("row") || k.includes("pendlay"), kg: 250 },
   { match: (k) => k.includes("pulldown") || k.includes("pull down"), kg: 200 },
   { match: (k) => k.includes("leg extension") || k.includes("leg curl"), kg: 300 },
-  { match: (k) => k.includes("calf"), kg: 500 },
   { match: (k) => k.includes("shrug"), kg: 400 },
   { match: (k) => k.includes("lunge"), kg: 200 },
 ];

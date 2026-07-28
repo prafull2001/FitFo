@@ -41,6 +41,22 @@ describe("liftWeightLimits", () => {
     expect(dbCurlMax).toBeLessThan(squatMax);
   });
 
+  it("does not treat machine lifts as chin-ups (substring false positive)", () => {
+    // Regression: "machine".includes("chin") was true → ~230 lb cap.
+    const smithCalfMax = getMaxAllowedLiftWeightLbs("Smith Machine Standing Calf Raise");
+    expect(smithCalfMax).toBeGreaterThan(500);
+    expect(validateLiftWeightLbs("Smith Machine Standing Calf Raise", 315).ok).toBe(
+      true,
+    );
+    expect(validateLiftWeightLbs("Machine Leg Press", 800).ok).toBe(true);
+  });
+
+  it("still caps real chin-ups tightly", () => {
+    const chinMax = getMaxAllowedLiftWeightLbs("Chin-Up");
+    expect(chinMax).toBeLessThan(250);
+    expect(validateLiftWeightLbs("Chin-Up", 400).ok).toBe(false);
+  });
+
   it("parses comma decimals for metric athletes", () => {
     expect(parseLiftWeightToLbs("92,5", "kg")).toBeCloseTo(92.5 * 2.2046226218, 1);
   });

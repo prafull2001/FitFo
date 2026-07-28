@@ -41,8 +41,6 @@ import { AppleSignInButton } from "../components/AppleSignInButton";
 import { GoogleSignInButton } from "../components/GoogleSignInButton";
 import { FindAccountPanel } from "../components/FindAccountPanel";
 import { PhoneNumberField } from "../components/PhoneNumberField";
-import { SmsMarketingConsentCheckbox } from "../components/SmsMarketingConsentCheckbox";
-import { SMS_PHONE_NUMBER_DISCLAIMER_TEXT } from "../lib/smsConsentCopy";
 import { isGoogleSignInAvailable } from "../lib/googleAuth";
 import { checkUsernameAvailability, fetchAppCommunityStats } from "../lib/api";
 import { isAppleSignInAvailable } from "../lib/appleAuth";
@@ -92,7 +90,19 @@ const SIGNUP_INTRO_SLIDE_INDEX = 1;
 const FIRST_ONBOARDING_SLIDE_INDEX = 2;
 const AUTH_SLIDE_INDEX = 12;
 const ONBOARDING_STEP_COUNT = 10;
+/** Equal breathing room above the step chrome and below the footer CTAs. */
+const ONBOARDING_EDGE_PAD = 24;
 const USERNAME_RE = /^[a-z0-9](?:[a-z0-9_]{1,18}[a-z0-9])$/;
+
+/** Shared top/bottom padding for every onboarding step (safe-area aware). */
+function getOnboardingStepEdgeStyle(insets: { top: number; bottom: number }) {
+  // Root already applies the iOS status-bar inset; Android needs it here.
+  const topSafe = Platform.OS === "android" ? insets.top : 0;
+  return {
+    paddingTop: ONBOARDING_EDGE_PAD + topSafe,
+    paddingBottom: ONBOARDING_EDGE_PAD + insets.bottom,
+  };
+}
 
 function normalizeUsernameInput(value: string): string {
   return value.replace(/^@+/, "").trim().toLowerCase().replace(/[^a-z0-9_]/g, "");
@@ -422,7 +432,8 @@ export function AuthLandingScreen({
   const [fullName, setFullName] = useState(initialFullName ?? "");
   const [phoneCountryCode, setPhoneCountryCode] = useState(initialPhone.countryCode);
   const [phoneNumber, setPhoneNumber] = useState(initialPhone.localNumber);
-  const [smsMarketingConsent, setSmsMarketingConsent] = useState(false);
+  /** Implied by submitting a phone number — copy lives in Privacy/Terms. */
+  const smsMarketingConsent = true;
   const [credentialMethod, setCredentialMethod] = useState<AuthCredentialMethod>(() =>
     onEmailLogin || onEmailSignup ? "email" : "phone",
   );
@@ -1283,12 +1294,7 @@ export function AuthLandingScreen({
         <View style={[styles.slide, { width }]}>
           <LinearGradient
             colors={colors.isDark ? ["#000000", "#070707", "#000000"] : [colors.background, colors.background]}
-            style={[
-              styles.welcome,
-              {
-                paddingBottom: Math.max(insets.bottom, 16) + 24,
-              },
-            ]}
+            style={styles.welcome}
           >
             <View
               style={[
@@ -1371,41 +1377,51 @@ export function AuthLandingScreen({
 
             <View
               style={[
-                styles.bottomStack,
-                compactWelcome ? styles.bottomStackCompact : null,
+                styles.ctaSheet,
+                compactWelcome ? styles.ctaSheetCompact : null,
+                {
+                  paddingBottom: Math.max(insets.bottom, 12) + 16,
+                },
               ]}
             >
-              <View style={styles.welcomeCtaRow}>
-                <PrimaryButton label="Begin" onPress={handleGetStarted} />
-                <SecondaryButton
-                  label="Log in"
-                  onPress={() => onSelectMode("login")}
-                  style={styles.welcomeCtaCol}
-                />
-              </View>
-              {onSelectCoachingCode ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="I have a coaching code"
-                  onPress={onSelectCoachingCode}
-                  style={({ pressed }) => [
-                    styles.codeLinkButton,
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <Ionicons
-                    color={colors.accent}
-                    name="pricetag-outline"
-                    size={18}
+              <View
+                style={[
+                  styles.bottomStack,
+                  compactWelcome ? styles.bottomStackCompact : null,
+                ]}
+              >
+                <View style={styles.welcomeCtaRow}>
+                  <PrimaryButton label="Begin" onPress={handleGetStarted} />
+                  <SecondaryButton
+                    label="Log in"
+                    onPress={() => onSelectMode("login")}
+                    style={styles.welcomeCtaCol}
                   />
-                  <Text style={styles.codeLinkButtonText}>
-                    I have a coaching code
-                  </Text>
-                </Pressable>
-              ) : null}
-              {onSelectCoach ? (
-                <CoachButton onPress={onSelectCoach} />
-              ) : null}
+                </View>
+                {onSelectCoachingCode ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="I have a coaching code"
+                    onPress={onSelectCoachingCode}
+                    style={({ pressed }) => [
+                      styles.secondaryFullButton,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Ionicons
+                      color="#0A0A0A"
+                      name="pricetag-outline"
+                      size={18}
+                    />
+                    <Text style={styles.secondaryFullButtonText}>
+                      I have a coaching code
+                    </Text>
+                  </Pressable>
+                ) : null}
+                {onSelectCoach ? (
+                  <CoachButton onPress={onSelectCoach} />
+                ) : null}
+              </View>
             </View>
           </LinearGradient>
         </View>
@@ -1744,14 +1760,14 @@ export function AuthLandingScreen({
             <Pressable
               accessibilityLabel="Back to welcome"
               accessibilityRole="button"
-              hitSlop={8}
+              hitSlop={12}
               onPress={handleAuthBack}
               style={({ pressed }) => [
                 styles.authSlideBackBtn,
                 pressed ? styles.pressed : null,
               ]}
             >
-              <Ionicons color={colors.textSecondary} name="chevron-back" size={22} />
+              <Ionicons color={colors.textSecondary} name="chevron-back" size={24} />
             </Pressable>
             <View style={styles.authSlideMain}>
               <View style={styles.authSlideHeader}>
@@ -2033,18 +2049,6 @@ export function AuthLandingScreen({
                       value={phoneNumber}
                       variant="auth"
                     />
-                    {authMode === "signup" ? (
-                      <SmsMarketingConsentCheckbox
-                        checked={smsMarketingConsent}
-                        disabled={isSubmitting}
-                        onToggle={setSmsMarketingConsent}
-                        themeMode={themeMode}
-                      />
-                    ) : (
-                      <Text style={styles.smsLoginDisclaimer} translate={false}>
-                        {SMS_PHONE_NUMBER_DISCLAIMER_TEXT}
-                      </Text>
-                    )}
                     {authMode === "login" ? (
                       <Pressable
                         accessibilityRole="button"
@@ -2100,7 +2104,7 @@ export function AuthLandingScreen({
                 >
                   {isSubmitting || isPasswordSubmitting || isPasswordResetSubmitting ? (
                     <>
-                      <ActivityIndicator color={colors.buttonText} size="small" />
+                      <ActivityIndicator color="#0A0A0A" size="small" />
                       <Text style={styles.submitBtnText}>
                         {showEmailReset
                           ? "Updating Password"
@@ -2126,7 +2130,7 @@ export function AuthLandingScreen({
                                 : "Sign In"
                               : "Send Code"}
                       </Text>
-                      <Ionicons color={colors.buttonText} name="arrow-forward" size={18} />
+                      <Ionicons color="#0A0A0A" name="arrow-forward" size={18} />
                     </>
                   )}
                 </Pressable>
@@ -2196,7 +2200,7 @@ export function AuthLandingScreen({
                           pressed && styles.pressed,
                         ]}
                       >
-                        <Ionicons color={colors.accent} name={option.icon} size={16} />
+                        <Ionicons color={colors.textMuted} name={option.icon} size={15} />
                         <Text numberOfLines={1} style={styles.credentialSwitchBtnText}>
                           {option.label}
                         </Text>
@@ -2211,7 +2215,7 @@ export function AuthLandingScreen({
               <Text
                 accessibilityRole="link"
                 onPress={() => void Linking.openURL(PRIVACY_URL)}
-                style={{ color: colors.accent, textDecorationLine: "underline" }}
+                style={styles.legalLink}
               >
                 Privacy Policy
               </Text>
@@ -2219,7 +2223,7 @@ export function AuthLandingScreen({
               <Text
                 accessibilityRole="link"
                 onPress={() => void Linking.openURL(TERMS_URL)}
-                style={{ color: colors.accent, textDecorationLine: "underline" }}
+                style={styles.legalLink}
               >
                 Terms
               </Text>
@@ -2474,12 +2478,7 @@ function OnboardingMilestoneSlide({
 
   return (
     <View style={[styles.slide, { width }]}>
-      <View
-        style={[
-          styles.stepSlide,
-          Platform.OS === "android" ? { paddingBottom: 16 + insets.bottom } : null,
-        ]}
-      >
+      <View style={[styles.stepSlide, getOnboardingStepEdgeStyle(insets)]}>
         <View style={styles.progressShell}>
           <View style={styles.progressEyebrowRow}>
             <Text translate={false} style={styles.progressText}>
@@ -2729,10 +2728,7 @@ function SignupOnboardingIntroSlide({
         <View
           style={[
             styles.signupIntroInner,
-            {
-              paddingBottom:
-                Platform.OS === "android" ? 24 : insets.bottom + 24,
-            },
+            getOnboardingStepEdgeStyle(insets),
           ]}
         >
         <Animated.View style={[styles.signupIntroLogoHeader, { opacity: logoOpacity }]}>
@@ -2857,9 +2853,7 @@ function StepSlide({
           styles.stepSlide,
           compact && styles.stepSlideCompact,
           onboardingTight && styles.stepSlideTight,
-          Platform.OS === "android"
-            ? { paddingBottom: (onboardingTight ? 12 : 16) + insets.bottom }
-            : null,
+          getOnboardingStepEdgeStyle(insets),
         ]}
       >
         <View style={styles.progressShell}>
@@ -2971,33 +2965,38 @@ function SecondaryButton({
   onPress: () => void;
   style?: StyleProp<ViewStyle>;
 }) {
-  const { colors, styles } = useAuthTheme();
+  const { styles } = useAuthTheme();
   return (
     <Pressable
       onPress={onPress}
-      style={({ pressed }) => [styles.secondaryButton, style, pressed && styles.pressed]}
+      style={({ pressed }) => [
+        styles.secondaryButton,
+        styles.secondaryButtonFilled,
+        style,
+        pressed && styles.pressed,
+      ]}
       accessibilityRole="button"
       accessibilityLabel={label}
     >
-      <Text style={styles.secondaryButtonText}>{label}</Text>
-      <Ionicons color={colors.text} name="log-in-outline" size={18} />
+      <Text style={[styles.secondaryButtonText, styles.secondaryButtonFilledText]}>
+        {label}
+      </Text>
+      <Ionicons color="#0A0A0A" name="log-in-outline" size={18} />
     </Pressable>
   );
 }
 
-/** Full-width coach entry — separate track from athlete onboarding. */
+/** Quiet coach entry — separate track from athlete onboarding. */
 function CoachButton({ onPress }: { onPress: () => void }) {
-  const { colors, styles } = useAuthTheme();
-  const iconColor = colors.isDark ? "#0A0A0A" : colors.text;
+  const { styles } = useAuthTheme();
   return (
     <Pressable
       onPress={onPress}
-      style={({ pressed }) => [styles.coachButton, pressed && styles.pressed]}
+      style={({ pressed }) => [styles.coachTextLink, pressed && styles.pressed]}
       accessibilityRole="button"
       accessibilityLabel="Coach sign in"
     >
-      <Ionicons color={iconColor} name="clipboard-outline" size={18} />
-      <Text style={styles.coachButtonText}>I’m a coach</Text>
+      <Text style={styles.coachTextLinkLabel}>I’m a coach</Text>
     </Pressable>
   );
 }
@@ -3539,10 +3538,22 @@ function createAuthStyles(colors: AuthColors) {
     lineHeight: 22,
     textAlign: "left",
   },
+  ctaSheet: {
+    backgroundColor: colors.isDark ? "#151517" : colors.surface,
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    flexShrink: 0,
+    marginHorizontal: -26,
+    marginTop: "auto",
+    paddingHorizontal: 26,
+    paddingTop: 18,
+  },
+  ctaSheetCompact: {
+    paddingTop: 14,
+  },
   bottomStack: {
     flexShrink: 0,
     gap: 8,
-    marginTop: "auto",
   },
   bottomStackCompact: {
     gap: 6,
@@ -3554,7 +3565,7 @@ function createAuthStyles(colors: AuthColors) {
   welcomeCtaCol: {
     flex: 1,
   },
-  coachButton: {
+  secondaryFullButton: {
     alignItems: "center",
     alignSelf: "stretch",
     backgroundColor: "#FFFFFF",
@@ -3568,29 +3579,22 @@ function createAuthStyles(colors: AuthColors) {
     paddingHorizontal: 16,
     width: "100%",
   },
-  coachButtonText: {
-    color: colors.isDark ? "#0A0A0A" : colors.text,
+  secondaryFullButtonText: {
+    color: "#0A0A0A",
     fontFamily: F.bold,
     fontSize: 15,
   },
-  codeLinkButton: {
+  coachTextLink: {
     alignItems: "center",
     alignSelf: "stretch",
-    backgroundColor: colors.isDark ? "rgba(255,90,20,0.14)" : "rgba(255,90,20,0.10)",
-    borderColor: colors.accent,
-    borderRadius: 4,
-    borderWidth: 1.5,
-    flexDirection: "row",
-    gap: 10,
     justifyContent: "center",
-    minHeight: 50,
-    paddingHorizontal: 16,
-    width: "100%",
+    minHeight: 40,
+    paddingVertical: 4,
   },
-  codeLinkButtonText: {
-    color: colors.accent,
-    fontFamily: F.bold,
-    fontSize: 15,
+  coachTextLinkLabel: {
+    color: colors.textMuted,
+    fontFamily: F.medium,
+    fontSize: 14,
   },
   themeModalRoot: {
     flex: 1,
@@ -3653,13 +3657,19 @@ function createAuthStyles(colors: AuthColors) {
     fontFamily: F.bold,
     fontSize: 15,
   },
+  secondaryButtonFilled: {
+    backgroundColor: "#FFFFFF",
+    borderColor: colors.isDark ? "transparent" : colors.border,
+    borderWidth: colors.isDark ? 0 : 1,
+  },
+  secondaryButtonFilledText: {
+    color: "#0A0A0A",
+  },
   stepSlide: {
     backgroundColor: colors.stepBackground,
     flex: 1,
     gap: 12,
-    paddingBottom: Platform.OS === "ios" ? 20 : 16,
     paddingHorizontal: 22,
-    paddingTop: 10,
     position: "relative",
   },
   stepSlideCompact: {
@@ -3667,7 +3677,6 @@ function createAuthStyles(colors: AuthColors) {
   },
   stepSlideTight: {
     gap: 6,
-    paddingBottom: Platform.OS === "ios" ? 14 : 12,
   },
   progressShell: {
     gap: 6,
@@ -5655,7 +5664,6 @@ function createAuthStyles(colors: AuthColors) {
     flex: 1,
     gap: 16,
     paddingHorizontal: 28,
-    paddingTop: 12,
   },
   signupIntroLogoHeader: {
     alignItems: "center",
@@ -5729,14 +5737,11 @@ function createAuthStyles(colors: AuthColors) {
   authSlideBackBtn: {
     alignItems: "center",
     alignSelf: "flex-start",
-    backgroundColor: "transparent",
-    borderColor: colors.isDark ? "rgba(255,255,255,0.10)" : colors.border,
-    borderRadius: 4,
-    borderWidth: 1,
-    height: 44,
+    height: 40,
     justifyContent: "center",
-    marginBottom: 16,
-    width: 44,
+    marginBottom: 12,
+    marginLeft: -6,
+    width: 40,
   },
   authSlideMain: {
     flexShrink: 0,
@@ -5795,12 +5800,12 @@ function createAuthStyles(colors: AuthColors) {
     marginTop: -4,
   },
   forgotPasswordText: {
-    color: colors.accent,
-    fontFamily: F.semiBold,
+    color: colors.textMuted,
+    fontFamily: F.medium,
     fontSize: 13,
   },
   forgotPasswordTextDisabled: {
-    opacity: 0.75,
+    opacity: 0.55,
   },
   backToSignInBtn: {
     alignItems: "center",
@@ -5813,38 +5818,39 @@ function createAuthStyles(colors: AuthColors) {
     fontSize: 14,
   },
   tabs: {
-    backgroundColor: colors.surfaceMuted,
-    borderRadius: 4,
+    borderBottomColor: colors.isDark ? "rgba(255,255,255,0.10)" : colors.border,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     flexDirection: "row",
-    marginTop: 12,
-    padding: 4,
+    marginTop: 22,
+    width: "100%",
   },
   tab: {
     alignItems: "center",
-    borderRadius: 4,
+    borderBottomColor: "transparent",
+    borderBottomWidth: 2,
     flex: 1,
     justifyContent: "center",
-    minHeight: 48,
+    marginBottom: -StyleSheet.hairlineWidth,
+    minHeight: 44,
+    paddingBottom: 12,
   },
   tabActive: {
-    backgroundColor: colors.accent,
+    borderBottomColor: colors.textPrimary,
   },
   tabText: {
     color: colors.textMuted,
-    fontFamily: F.extraBold,
+    fontFamily: F.bold,
     fontSize: 14,
   },
   tabTextActive: {
-    color: colors.onAccent,
+    color: colors.textPrimary,
   },
   authCard: {
-    backgroundColor: colors.surface,
-    borderRadius: 4,
-    borderColor: colors.border,
-    borderWidth: 1,
-    gap: 10,
-    marginTop: 12,
-    padding: 22,
+    backgroundColor: "transparent",
+    borderWidth: 0,
+    gap: 14,
+    marginTop: 20,
+    padding: 0,
   },
   socialButtons: {
     gap: 12,
@@ -5856,13 +5862,13 @@ function createAuthStyles(colors: AuthColors) {
     gap: 12,
   },
   orLine: {
-    backgroundColor: colors.border,
+    backgroundColor: colors.isDark ? "rgba(255,255,255,0.10)" : colors.border,
     flex: 1,
-    height: 1,
+    height: StyleSheet.hairlineWidth,
   },
   orText: {
     color: colors.textMuted,
-    fontFamily: F.extraBold,
+    fontFamily: F.bold,
     fontSize: 11,
     letterSpacing: 1.5,
     textTransform: "uppercase",
@@ -5872,7 +5878,7 @@ function createAuthStyles(colors: AuthColors) {
   },
   fieldShell: {
     alignItems: "center",
-    backgroundColor: colors.surfaceMuted,
+    backgroundColor: colors.isDark ? "#1A1A1A" : colors.surfaceMuted,
     borderRadius: 4,
     flexDirection: "row",
     gap: 10,
@@ -5884,6 +5890,7 @@ function createAuthStyles(colors: AuthColors) {
     flex: 1,
     fontFamily: F.bold,
     fontSize: 16,
+    letterSpacing: 0,
   },
   noticeCard: {
     backgroundColor: colors.noticeSoft,
@@ -5909,32 +5916,32 @@ function createAuthStyles(colors: AuthColors) {
   },
   submitBtn: {
     alignItems: "center",
-    backgroundColor: colors.accent,
+    backgroundColor: "#FFFFFF",
     borderRadius: 4,
     flexDirection: "row",
     gap: 10,
     justifyContent: "center",
-    minHeight: 56,
+    minHeight: 52,
     paddingHorizontal: 16,
   },
   submitBtnDisabled: {
-    opacity: 0.45,
+    opacity: 0.35,
   },
   submitBtnText: {
-    color: colors.buttonText,
-    fontFamily: F.black,
-    fontSize: 17,
-    letterSpacing: 0.3,
+    color: "#0A0A0A",
+    fontFamily: F.bold,
+    fontSize: 16,
   },
   credentialSwitchRow: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 8,
+    gap: 18,
+    justifyContent: "center",
   },
   credentialAltSection: {
-    gap: 12,
-    marginTop: 14,
-    paddingTop: 2,
+    gap: 14,
+    marginTop: 8,
+    paddingTop: 4,
     width: "100%",
   },
   credentialAltHeader: {
@@ -5952,42 +5959,32 @@ function createAuthStyles(colors: AuthColors) {
   },
   credentialSwitchBtn: {
     alignItems: "center",
-    backgroundColor: colors.accentSoft,
-    borderColor: colors.accentBorder,
-    borderRadius: 4,
-    borderWidth: 1,
+    backgroundColor: "transparent",
+    borderWidth: 0,
     flexDirection: "row",
-    flexGrow: 1,
-    flexShrink: 1,
     gap: 6,
     justifyContent: "center",
-    minHeight: 44,
-    minWidth: "46%",
-    paddingHorizontal: 10,
-    paddingVertical: 10,
+    minHeight: 36,
+    paddingHorizontal: 4,
+    paddingVertical: 6,
   },
   credentialSwitchBtnText: {
-    color: colors.accent,
+    color: colors.textMuted,
     flexShrink: 1,
-    fontFamily: F.bold,
-    fontSize: 13,
-    letterSpacing: 0.2,
+    fontFamily: F.medium,
+    fontSize: 14,
   },
   legal: {
     color: colors.textFaint,
-    fontFamily: F.bold,
-    fontSize: 11,
-    letterSpacing: 1.4,
-    marginTop: 16,
-    textAlign: "center",
-    textTransform: "uppercase",
-  },
-  smsLoginDisclaimer: {
-    color: colors.textSecondary,
     fontFamily: F.medium,
-    fontSize: 13,
-    lineHeight: 18,
-    marginTop: 4,
+    fontSize: 12,
+    letterSpacing: 0.2,
+    marginTop: 20,
+    textAlign: "center",
+  },
+  legalLink: {
+    color: colors.textMuted,
+    textDecorationLine: "underline",
   },
   });
 }

@@ -1,6 +1,8 @@
 import type { ActiveExercisePreview } from "../../types";
 import type { Cursor } from "./workoutUtils";
 import {
+  findCursorInWorkoutOrder,
+  findNextCursorInWorkoutOrder,
   getContiguousSupersetGroup,
   isSupersetRoundCompleteRest,
   isSupersetTransitionRest,
@@ -107,6 +109,21 @@ export function computeRestElapsedSeconds(
 ): number {
   const remaining = computeRestRemainingSeconds(endAtMs, nowMs);
   return Math.min(targetSeconds, Math.max(0, targetSeconds - remaining));
+}
+
+/**
+ * Next set to rest toward after logging.
+ * Prefer continuing forward from the logged set (peek-ahead / out-of-order),
+ * then fall back to the earliest incomplete set left in the workout.
+ */
+export function resolveRestNextCursorAfterLoggedSet(
+  exercises: ActiveExercisePreview[],
+  loggedCursor: Cursor,
+): Cursor | null {
+  return (
+    findNextCursorInWorkoutOrder(exercises, loggedCursor) ??
+    findCursorInWorkoutOrder(exercises)
+  );
 }
 
 export function resolveRestSecondsAfterLoggedSet(

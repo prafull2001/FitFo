@@ -132,6 +132,7 @@ import {
   computeRestTotalSeconds,
   deriveRestStartedAtMs,
   isRestTimerActive,
+  resolveRestNextCursorAfterLoggedSet,
   resolveRestSecondsAfterLoggedSet,
   resolveRestTimerNowMs,
   shiftRestTiming,
@@ -691,7 +692,17 @@ export function ActiveWorkoutScreen({
       pausedAtWallMs,
     };
     if (!isRestTimerActive(endAtMs, monotonicNowMs(), pauseOptions)) {
-      setRestState((current) => (current == null ? current : null));
+      // Ignore a stale parent null while a fresher local rest is still active
+      // (peek → clear → log races can publish null after a new rest starts).
+      setRestState((current) => {
+        if (
+          current &&
+          isRestTimerActive(current.endAtMs, monotonicNowMs(), pauseOptions)
+        ) {
+          return current;
+        }
+        return current == null ? current : null;
+      });
       return;
     }
     const nextCursor = findCursor(exercisesRef.current);
@@ -829,7 +840,12 @@ export function ActiveWorkoutScreen({
       nextExercises: ActiveExercisePreview[],
       loggedCursor: Cursor,
     ) => {
-      const nextCursor = findCursor(nextExercises);
+      // Prefer the next set after what was just logged (peek-ahead / out of order),
+      // then any earlier incomplete work still left in the session.
+      const nextCursor = resolveRestNextCursorAfterLoggedSet(
+        nextExercises,
+        loggedCursor,
+      );
       if (!nextCursor) {
         setRestState(null);
         return;
@@ -1295,7 +1311,6 @@ export function ActiveWorkoutScreen({
 
   const handleSelectExercise = useCallback(
     (exerciseIndex: number) => {
-      setRestState(null);
       setShowFinish(false);
 
       const progressCursor = findCursor(exercises);
@@ -1311,11 +1326,14 @@ export function ActiveWorkoutScreen({
       // Deliberately jumping back to an earlier, already-finished exercise
       // rewinds progress to that point.
       if (progressCursor && exerciseIndex < progressCursor.exerciseIndex) {
+        setRestState(null);
         setViewCursor(null);
         setExercises((prev) => applyExerciseJumpNavigation(prev, exerciseIndex));
         return;
       }
 
+      // Peek ahead at a later exercise — keep any active rest running so a
+      // quick peek + log does not race a parent null rest sync and kill the timer.
       const target = resolveExerciseViewCursor(exercises, exerciseIndex);
       if (!target) {
         return;

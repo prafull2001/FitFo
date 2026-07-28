@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -31,10 +31,11 @@ interface CoachAuthScreenProps {
  * App.tsx only needs to know when a coach is authenticated.
  */
 export function CoachAuthScreen({ onBack, onAuthed, themeMode = "dark" }: CoachAuthScreenProps) {
-  const theme = getTheme(themeMode);
-  const styles = createStyles(theme);
+  const theme = useMemo(() => getTheme(themeMode), [themeMode]);
+  const styles = useMemo(() => createStyles(theme), [theme]);
   const insets = useSafeAreaInsets();
-  const topInset = useScreenTopInset(8);
+  const topInset = useScreenTopInset();
+  const isDark = themeMode === "dark";
 
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
@@ -61,173 +62,202 @@ export function CoachAuthScreen({ onBack, onAuthed, themeMode = "dark" }: CoachA
 
   return (
     <KeyboardAvoidingView
-      style={styles.container}
-      behavior={Platform.OS === "ios" ? "padding" : "height"}
+      style={styles.root}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
+      <View style={[styles.header, { paddingTop: topInset + 4 }]}>
+        <Pressable
+          accessibilityLabel="Back"
+          accessibilityRole="button"
+          hitSlop={12}
+          onPress={onBack}
+          style={({ pressed }) => [styles.backHit, pressed && styles.pressed]}
+        >
+          <Ionicons color={theme.colors.textSecondary} name="chevron-back" size={24} />
+        </Pressable>
+      </View>
+
       <ScrollView
-        contentContainerStyle={[
-          styles.shell,
-          { paddingTop: topInset, paddingBottom: 28 + insets.bottom },
-        ]}
+        contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         bounces={false}
       >
-        <Pressable onPress={onBack} style={styles.backButton} hitSlop={8}>
-          <Ionicons color={theme.colors.textMuted} name="chevron-back" size={18} />
-          <Text style={styles.backText}>Back</Text>
-        </Pressable>
-
-        <View style={styles.hero}>
+        <View style={styles.content}>
           <Text style={styles.title}>
-            Coach{"\n"}sign in<Text style={styles.titleDot}>.</Text>
+            Coach sign in<Text style={styles.titleDot}>.</Text>
           </Text>
-          <Text style={styles.heroCopy}>Manage your roster, programs, and check-ins.</Text>
-        </View>
+          <Text style={styles.subtitle}>Manage your roster, programs, and check-ins.</Text>
 
-        <View style={styles.card}>
           {error ? (
             <View style={styles.errorCard}>
               <Text style={styles.errorText}>{error}</Text>
             </View>
           ) : null}
 
-          <View style={styles.field}>
-            <Text translate={false} style={styles.fieldLabel}>
-              Email or username
-            </Text>
-            <TextInput
-              autoCapitalize="none"
-              autoComplete="username"
-              autoCorrect={false}
-              keyboardAppearance={themeMode === "dark" ? "dark" : "light"}
-              keyboardType="default"
-              onChangeText={setIdentifier}
-              placeholder="you@example.com or jesse"
-              placeholderTextColor={theme.colors.textMuted}
-              returnKeyType="next"
-              style={styles.input}
-              textContentType="username"
-              value={identifier}
-            />
-          </View>
+          <View style={styles.fields}>
+            <View style={styles.field}>
+              <Text translate={false} style={styles.fieldLabel}>
+                Email or username
+              </Text>
+              <View style={styles.fieldShell}>
+                <Ionicons color={theme.colors.primary} name="person-outline" size={18} />
+                <TextInput
+                  autoCapitalize="none"
+                  autoComplete="username"
+                  autoCorrect={false}
+                  keyboardAppearance={isDark ? "dark" : "light"}
+                  keyboardType="default"
+                  onChangeText={setIdentifier}
+                  placeholder="you@example.com"
+                  placeholderTextColor={theme.colors.textMuted}
+                  returnKeyType="next"
+                  style={styles.fieldInput}
+                  textContentType="username"
+                  translatePlaceholder={false}
+                  value={identifier}
+                />
+              </View>
+            </View>
 
-          <View style={styles.field}>
-            <Text translate={false} style={styles.fieldLabel}>
-              Password
-            </Text>
-            <TextInput
-              autoCapitalize="none"
-              autoComplete="password"
-              autoCorrect={false}
-              keyboardAppearance={themeMode === "dark" ? "dark" : "light"}
-              onChangeText={setPassword}
-              onSubmitEditing={handleSubmit}
-              placeholder="••••••••"
-              placeholderTextColor={theme.colors.textMuted}
-              returnKeyType="go"
-              secureTextEntry
-              style={styles.input}
-              textContentType="password"
-              value={password}
-            />
+            <View style={styles.field}>
+              <Text translate={false} style={styles.fieldLabel}>
+                Password
+              </Text>
+              <View style={styles.fieldShell}>
+                <Ionicons color={theme.colors.primary} name="lock-closed-outline" size={18} />
+                <TextInput
+                  autoCapitalize="none"
+                  autoComplete="password"
+                  autoCorrect={false}
+                  keyboardAppearance={isDark ? "dark" : "light"}
+                  onChangeText={setPassword}
+                  onSubmitEditing={handleSubmit}
+                  placeholder="Your password"
+                  placeholderTextColor={theme.colors.textMuted}
+                  returnKeyType="go"
+                  secureTextEntry
+                  style={styles.fieldInput}
+                  textContentType="password"
+                  translatePlaceholder={false}
+                  value={password}
+                />
+              </View>
+            </View>
           </View>
-
-          <Pressable
-            disabled={!canSubmit}
-            onPress={handleSubmit}
-            style={({ pressed }) => [
-              styles.primaryButton,
-              !canSubmit ? styles.primaryButtonDisabled : null,
-              pressed ? styles.primaryButtonPressed : null,
-            ]}
-          >
-            {submitting ? (
-              <ActivityIndicator color={theme.colors.background} size="small" />
-            ) : (
-              <>
-                <Text style={styles.primaryButtonText}>Sign in</Text>
-                <Ionicons color={theme.colors.background} name="arrow-forward" size={18} />
-              </>
-            )}
-          </Pressable>
         </View>
       </ScrollView>
+
+      <View
+        style={[
+          styles.footerSheet,
+          { paddingBottom: Math.max(insets.bottom, 12) + 14 },
+        ]}
+      >
+        <Pressable
+          accessibilityRole="button"
+          disabled={!canSubmit}
+          onPress={handleSubmit}
+          style={({ pressed }) => [
+            styles.primaryButton,
+            !canSubmit && styles.primaryButtonDisabled,
+            pressed && canSubmit && styles.pressed,
+          ]}
+        >
+          {submitting ? (
+            <ActivityIndicator color="#0A0A0A" size="small" />
+          ) : (
+            <>
+              <Text style={styles.primaryButtonText}>Sign in</Text>
+              <Ionicons color="#0A0A0A" name="arrow-forward" size={18} />
+            </>
+          )}
+        </Pressable>
+      </View>
     </KeyboardAvoidingView>
   );
 }
 
 function createStyles(theme: ReturnType<typeof getTheme>) {
+  const isDark = theme.mode === "dark";
   const { colors } = theme;
+
   return StyleSheet.create({
-    container: {
-      backgroundColor: colors.background,
+    root: {
+      backgroundColor: isDark ? "#000000" : colors.background,
       flex: 1,
     },
-    shell: {
-      flexGrow: 1,
-      paddingHorizontal: 22,
+    header: {
+      paddingBottom: 8,
+      paddingHorizontal: 16,
     },
-    backButton: {
+    backHit: {
       alignItems: "center",
-      alignSelf: "flex-start",
-      flexDirection: "row",
-      gap: 2,
-      paddingVertical: 8,
+      height: 40,
+      justifyContent: "center",
+      width: 40,
     },
-    backText: {
-      color: colors.textMuted,
-      fontFamily: F.medium,
-      fontSize: 14,
+    scrollContent: {
+      flexGrow: 1,
+      paddingHorizontal: 28,
+      paddingTop: 12,
     },
-    hero: {
-      gap: 10,
-      marginTop: 24,
-      marginBottom: 28,
+    content: {
+      maxWidth: 400,
     },
     title: {
       color: colors.textPrimary,
-      fontFamily: F.bold,
-      fontSize: 40,
-      letterSpacing: -1,
-      lineHeight: 42,
+      fontFamily: F.display ?? F.bold,
+      fontSize: 32,
+      letterSpacing: -0.8,
+      lineHeight: 36,
     },
     titleDot: {
       color: colors.primary,
     },
-    heroCopy: {
+    subtitle: {
       color: colors.textSecondary,
       fontFamily: F.medium,
       fontSize: 15,
       lineHeight: 22,
+      marginBottom: 28,
+      marginTop: 10,
+      maxWidth: 300,
     },
-    card: {
+    fields: {
       gap: 16,
     },
     field: {
-      gap: 8,
+      gap: 7,
     },
     fieldLabel: {
-      color: colors.textSecondary,
+      color: colors.textMuted,
       fontFamily: F.bold,
-      fontSize: 12,
-      letterSpacing: 0.4,
+      fontSize: 11,
+      letterSpacing: 1.6,
       textTransform: "uppercase",
     },
-    input: {
-      backgroundColor: colors.surface,
-      borderColor: colors.borderSoft,
+    fieldShell: {
+      alignItems: "center",
+      backgroundColor: isDark ? "#1A1A1A" : colors.surfaceMuted,
       borderRadius: 4,
-      borderWidth: 1,
-      color: colors.textPrimary,
-      fontFamily: F.medium,
-      fontSize: 16,
-      minHeight: 52,
+      flexDirection: "row",
+      gap: 10,
+      minHeight: 56,
       paddingHorizontal: 16,
     },
+    fieldInput: {
+      color: colors.textPrimary,
+      flex: 1,
+      fontFamily: F.bold,
+      fontSize: 16,
+      letterSpacing: 0,
+      paddingVertical: 14,
+    },
     errorCard: {
-      backgroundColor: colors.error + "1A",
+      backgroundColor: colors.errorSoft,
       borderRadius: 4,
+      marginBottom: 16,
       paddingHorizontal: 14,
       paddingVertical: 12,
     },
@@ -236,27 +266,32 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       fontFamily: F.medium,
       fontSize: 14,
     },
+    footerSheet: {
+      backgroundColor: isDark ? "#151517" : colors.surface,
+      borderTopLeftRadius: 22,
+      borderTopRightRadius: 22,
+      paddingHorizontal: 28,
+      paddingTop: 18,
+    },
     primaryButton: {
       alignItems: "center",
-      backgroundColor: colors.primary,
+      backgroundColor: "#FFFFFF",
       borderRadius: 4,
       flexDirection: "row",
       gap: 10,
       justifyContent: "center",
-      marginTop: 4,
-      minHeight: 54,
+      minHeight: 52,
     },
     primaryButtonDisabled: {
-      opacity: 0.4,
-    },
-    primaryButtonPressed: {
-      opacity: 0.88,
-      transform: [{ scale: 0.99 }],
+      opacity: 0.35,
     },
     primaryButtonText: {
-      color: colors.background,
-      fontFamily: F.black,
+      color: "#0A0A0A",
+      fontFamily: F.bold,
       fontSize: 16,
+    },
+    pressed: {
+      opacity: 0.85,
     },
   });
 }

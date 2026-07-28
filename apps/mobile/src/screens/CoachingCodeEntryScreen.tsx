@@ -42,6 +42,7 @@ export function CoachingCodeEntryScreen({
   const topInset = useScreenTopInset();
 
   const [code, setCode] = useState("");
+  const [focused, setFocused] = useState(false);
   const normalized = normalizeCode(code);
   const canSubmit = normalized.length >= 4;
 
@@ -57,63 +58,61 @@ export function CoachingCodeEntryScreen({
       style={styles.root}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
-      <View style={[styles.header, { paddingTop: topInset + 8 }]}>
+      <View style={[styles.header, { paddingTop: topInset + 4 }]}>
         <Pressable
           accessibilityLabel="Back"
           accessibilityRole="button"
-          hitSlop={10}
+          hitSlop={12}
           onPress={onBack}
           style={({ pressed }) => [
-            styles.headerSide,
-            pressed && styles.headerSidePressed,
+            styles.backHit,
+            pressed && styles.pressed,
           ]}
         >
           <Ionicons
-            color={theme.colors.textPrimary}
+            color={theme.colors.textSecondary}
             name="chevron-back"
-            size={26}
+            size={24}
           />
         </Pressable>
-        <View style={styles.headerSide} />
       </View>
 
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
       >
         <View style={styles.content}>
-          <View style={styles.badge}>
-            <Ionicons
-              color={theme.colors.primary}
-              name="ticket-outline"
-              size={22}
-            />
-          </View>
-          <Text style={styles.title}>Enter your coaching code</Text>
+          <Text style={styles.eyebrow}>COACHING</Text>
+          <Text style={styles.title}>Enter your code</Text>
           <Text style={styles.subtitle}>
-            Your coach sent you a code. Enter it to skip setup and go straight to
-            your coach. You&apos;ll finish your intake once you&apos;re in.
+            Skip setup and go straight to your coach.
           </Text>
 
-          <View style={styles.codeInputShell}>
-            <TextInput
-              autoCapitalize="characters"
-              autoCorrect={false}
-              autoFocus
-              maxLength={16}
-              onChangeText={setCode}
-              onSubmitEditing={handleSubmit}
-              placeholder="ABCD-2345"
-              placeholderTextColor={theme.colors.textMuted}
-              returnKeyType="go"
-              style={styles.codeInput}
-              value={code}
-            />
-          </View>
+          <TextInput
+            autoCapitalize="characters"
+            autoCorrect={false}
+            autoFocus
+            maxLength={16}
+            onBlur={() => setFocused(false)}
+            onChangeText={setCode}
+            onFocus={() => setFocused(true)}
+            onSubmitEditing={handleSubmit}
+            placeholder="ABCD2345"
+            placeholderTextColor={theme.colors.textMuted}
+            returnKeyType="go"
+            style={[styles.codeInput, focused && styles.codeInputFocused]}
+            value={code}
+          />
         </View>
       </ScrollView>
 
-      <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
+      <View
+        style={[
+          styles.footerSheet,
+          { paddingBottom: Math.max(insets.bottom, 12) + 14 },
+        ]}
+      >
         <Pressable
           accessibilityRole="button"
           disabled={!canSubmit}
@@ -121,7 +120,7 @@ export function CoachingCodeEntryScreen({
           style={({ pressed }) => [
             styles.primaryButton,
             !canSubmit && styles.primaryButtonDisabled,
-            pressed && canSubmit && styles.primaryButtonPressed,
+            pressed && canSubmit && styles.pressed,
           ]}
         >
           <Text style={styles.primaryButtonText}>Continue</Text>
@@ -130,126 +129,114 @@ export function CoachingCodeEntryScreen({
           accessibilityRole="button"
           onPress={onBack}
           style={({ pressed }) => [
-            styles.secondaryButton,
-            pressed && styles.secondaryButtonPressed,
+            styles.textLink,
+            pressed && styles.pressed,
           ]}
         >
-          <Text style={styles.secondaryButtonText}>
-            I don&apos;t have a code
-          </Text>
+          <Text style={styles.textLinkLabel}>I don&apos;t have a code</Text>
         </Pressable>
       </View>
     </KeyboardAvoidingView>
   );
 }
 
-const createStyles = (theme: ReturnType<typeof getTheme>) =>
-  StyleSheet.create({
+const createStyles = (theme: ReturnType<typeof getTheme>) => {
+  const isDark = theme.mode === "dark";
+  return StyleSheet.create({
     root: {
-      backgroundColor: theme.colors.background,
+      backgroundColor: isDark ? "#000000" : theme.colors.background,
       flex: 1,
     },
     header: {
-      alignItems: "center",
-      flexDirection: "row",
-      justifyContent: "space-between",
-      paddingHorizontal: 20,
-      paddingBottom: 4,
+      paddingHorizontal: 16,
+      paddingBottom: 8,
     },
-    headerSide: {
+    backHit: {
       alignItems: "center",
+      height: 40,
       justifyContent: "center",
-      minHeight: 44,
-      minWidth: 44,
-    },
-    headerSidePressed: {
-      opacity: 0.65,
+      width: 40,
     },
     scrollContent: {
       flexGrow: 1,
-      paddingHorizontal: 24,
-      paddingTop: 12,
+      paddingHorizontal: 28,
+      paddingTop: 28,
     },
     content: {
-      gap: 12,
+      gap: 10,
+      maxWidth: 400,
     },
-    badge: {
-      alignItems: "center",
-      backgroundColor: theme.colors.surfaceStrong,
-      borderRadius: 24,
-      height: 48,
-      justifyContent: "center",
-      width: 48,
+    eyebrow: {
+      color: theme.colors.textMuted,
+      fontFamily: F.bold,
+      fontSize: 11,
+      letterSpacing: 1.6,
+      marginBottom: 4,
     },
     title: {
       color: theme.colors.textPrimary,
-      fontFamily: F.bold,
-      fontSize: 26,
-      letterSpacing: -0.4,
-      lineHeight: 30,
+      fontFamily: F.display ?? F.bold,
+      fontSize: 32,
+      letterSpacing: -0.8,
+      lineHeight: 36,
     },
     subtitle: {
-      color: theme.colors.textMuted,
-      fontFamily: F.regular,
+      color: theme.colors.textSecondary,
+      fontFamily: F.medium,
       fontSize: 15,
-      lineHeight: 21,
-      marginBottom: 8,
-    },
-    codeInputShell: {
-      alignItems: "center",
-      backgroundColor: theme.colors.surfaceStrong,
-      borderColor: theme.colors.border,
-      borderRadius: 14,
-      borderWidth: 1.5,
-      flexDirection: "row",
-      minHeight: 56,
-      paddingHorizontal: 16,
-      ...theme.shadows.softCard,
+      lineHeight: 22,
+      marginBottom: 28,
+      maxWidth: 280,
     },
     codeInput: {
+      borderBottomColor: isDark ? "rgba(255,255,255,0.14)" : theme.colors.border,
+      borderBottomWidth: 1,
       color: theme.colors.textPrimary,
-      flex: 1,
       fontFamily: F.bold,
-      fontSize: 20,
-      letterSpacing: 1.2,
-      minWidth: 0,
-      paddingVertical: 12,
+      fontSize: 28,
+      letterSpacing: 4,
+      paddingBottom: 14,
+      paddingTop: 4,
       textTransform: "uppercase",
     },
-    footer: {
-      gap: 10,
-      paddingHorizontal: 24,
-      paddingTop: 12,
+    codeInputFocused: {
+      borderBottomColor: isDark ? "rgba(255,255,255,0.45)" : theme.colors.textPrimary,
+    },
+    footerSheet: {
+      backgroundColor: isDark ? "#151517" : theme.colors.surface,
+      borderTopLeftRadius: 22,
+      borderTopRightRadius: 22,
+      gap: 12,
+      paddingHorizontal: 28,
+      paddingTop: 18,
     },
     primaryButton: {
       alignItems: "center",
-      backgroundColor: theme.colors.primary,
-      borderRadius: 14,
+      backgroundColor: "#FFFFFF",
+      borderRadius: 4,
       justifyContent: "center",
-      minHeight: 54,
+      minHeight: 52,
     },
     primaryButtonDisabled: {
-      opacity: 0.45,
-    },
-    primaryButtonPressed: {
-      opacity: 0.85,
+      opacity: 0.35,
     },
     primaryButtonText: {
-      color: theme.colors.surface,
+      color: "#0A0A0A",
       fontFamily: F.bold,
       fontSize: 16,
     },
-    secondaryButton: {
+    textLink: {
       alignItems: "center",
       justifyContent: "center",
-      minHeight: 44,
+      minHeight: 40,
     },
-    secondaryButtonPressed: {
-      opacity: 0.6,
-    },
-    secondaryButtonText: {
+    textLinkLabel: {
       color: theme.colors.textMuted,
       fontFamily: F.medium,
       fontSize: 14,
     },
+    pressed: {
+      opacity: 0.85,
+    },
   });
+};

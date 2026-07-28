@@ -512,30 +512,20 @@ export function CallsHub({
               Join live
             </button>
           ) : (
-            <div className="flex gap-2.5">
-              <input
-                value={joinCode}
-                onChange={(e) => {
-                  setJoinCode(e.target.value);
-                  setJoinError(null);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") handleJoinSubmit();
-                }}
-                placeholder="Enter code"
-                className="h-11 min-w-0 flex-1 rounded-[9px] border px-3.5 text-[14px] outline-none placeholder:text-[#71717a]"
-                style={inputStyle}
-              />
-              <button
-                type="button"
-                disabled={joinBusy || !joinCode.trim()}
-                onClick={handleJoinSubmit}
-                className={`${btnPrimary} shrink-0`}
-                style={{ background: DASHBOARD.accent }}
-              >
-                {joinBusy ? <Loader2 size={16} className="animate-spin" /> : "Join"}
-              </button>
-            </div>
+            <input
+              value={joinCode}
+              onChange={(e) => {
+                setJoinCode(e.target.value);
+                setJoinError(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") handleJoinSubmit();
+              }}
+              placeholder="Enter code"
+              disabled={joinBusy}
+              className="h-11 w-full rounded-[9px] border px-3.5 text-[14px] outline-none placeholder:text-[#71717a] disabled:opacity-50"
+              style={inputStyle}
+            />
           )}
           {joinError ? <p className="mt-2 text-[13px] text-red-300">{joinError}</p> : null}
         </div>
@@ -915,11 +905,11 @@ export function CallsHub({
                     setPickQuery("");
                     setModal("pickClient");
                   }}
-                  className={`${btnGhost} mt-5 w-full`}
+                  className={`${btnGhost} mt-5 h-11 w-full`}
                   style={{
                     borderColor: DASHBOARD.borderStrong,
-                    background: DASHBOARD.elevated,
-                    color: DASHBOARD.textSecondary,
+                    background: "rgba(255,255,255,0.06)",
+                    color: DASHBOARD.text,
                   }}
                 >
                   See all ({people.length})
