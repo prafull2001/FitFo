@@ -706,12 +706,15 @@ export function TwoOnOnePresale({
               className="mt-4 text-[clamp(2rem,4.6vw,3.4rem)] font-bold leading-[1.08] tracking-[-0.03em]"
               style={{ fontFamily: DISPLAY_FONT }}
             >
-              Train directly with Jacob &amp; Nuno for {HERO_TIER.price}/mo
+              Train directly with Jacob &amp; Nuno
             </h1>
             <p className="mx-auto mt-4 max-w-[520px] text-[15.5px] leading-relaxed text-[#a1a1aa] sm:mx-0">
               A program built for you, weekly check-ins, group calls, and direct
               accountability from both coaches. Start with a {FREE_TRIAL_DAYS}-day
-              free trial. Cancel anytime.
+              free trial.
+            </p>
+            <p className="mx-auto mt-2 max-w-[520px] text-[15.5px] font-bold leading-relaxed text-[#f5f5f4] sm:mx-0">
+              Cancel anytime.
             </p>
             <ul className="mx-auto mt-5 flex max-w-[520px] flex-col gap-2 text-left sm:mx-0">
               {[
