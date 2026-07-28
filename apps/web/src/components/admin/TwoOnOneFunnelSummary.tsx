@@ -327,8 +327,7 @@ export function TwoOnOneFunnelSummary({
                   Who started a free trial
                 </h3>
                 <p className="mt-1 text-xs text-text-muted">
-                  Most recent trial starts from this landing page. Email/name
-                  appear after contact identify merges the person.
+                  Identified buyers only — each row has both a name and email.
                 </p>
                 <div className="mt-3 overflow-hidden rounded-xl border border-border-soft">
                   <table className="w-full text-left text-sm">
@@ -349,16 +348,10 @@ export function TwoOnOneFunnelSummary({
                             {formatDate(row.at)}
                           </td>
                           <td className="px-3 py-2 text-text-primary">
-                            {row.name || "—"}
+                            {row.name}
                           </td>
                           <td className="px-3 py-2 text-text-primary">
-                            {row.email || (
-                              <span className="text-text-muted">
-                                {row.distinct_id
-                                  ? `${row.distinct_id.slice(0, 8)}…`
-                                  : "—"}
-                              </span>
-                            )}
+                            {row.email}
                           </td>
                         </tr>
                       ))}

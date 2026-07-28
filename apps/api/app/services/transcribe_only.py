@@ -21,7 +21,7 @@ from typing import Optional
 
 import httpx
 
-from app.services import apify_reel, apify_tiktok, whisper
+from app.services import apify_reel, apify_tiktok, tikwm, whisper
 from app.services.ingestion_pipeline import (
     IngestionPipelineError,
     has_audio_stream,
@@ -60,27 +60,38 @@ async def _download_to_file(url: str, dest: Path) -> None:
         raise TranscribeOnlyError("Downloaded file is empty")
 
 
+async def _resolve_tiktok_download_url(source_url: str) -> str:
+    """Prefer TikWM (seconds) and fall back to Apify (full actor run)."""
+    try:
+        tikwm_json = await tikwm.resolve_tiktok_url(source_url)
+        return tikwm.pick_download_url(tikwm_json)
+    except Exception as tikwm_exc:
+        _log.info("TikWM resolve failed for %s (%s); falling back to Apify", source_url, tikwm_exc)
+    try:
+        apify_item = await apify_tiktok.fetch_post(source_url)
+        return apify_tiktok.pick_download_url(apify_item)
+    except Exception as exc:
+        raise TranscribeOnlyError(f"TikTok resolve failed: {exc}") from exc
+
+
 async def transcribe_tiktok_url(source_url: str) -> TranscriptResult:
     """
-    Resolve a TikTok URL via Apify, download the video to a temp dir, extract
-    audio with ffmpeg, transcribe with OpenAI, and return the transcript.
+    Resolve a TikTok URL (TikWM first, Apify fallback), download the video to a
+    temp dir, extract audio with ffmpeg, transcribe with OpenAI, and return the
+    transcript.
 
     Returns audio_state='audio_missing' (with empty text) for silent videos
     rather than raising — silent videos are still legitimate content sources
     we just won't get a transcript for.
 
-    Raises TranscribeOnlyError on infrastructure failures (Apify resolve down,
+    Raises TranscribeOnlyError on infrastructure failures (resolve down,
     download fails, OpenAI key missing/HTTP errors, etc.).
     """
     cleaned = (source_url or "").strip()
     if not cleaned:
         raise TranscribeOnlyError("Empty source URL")
 
-    try:
-        apify_item = await apify_tiktok.fetch_post(cleaned)
-        download_url = apify_tiktok.pick_download_url(apify_item)
-    except Exception as exc:
-        raise TranscribeOnlyError(f"Apify resolve failed: {exc}") from exc
+    download_url = await _resolve_tiktok_download_url(cleaned)
 
     with tempfile.TemporaryDirectory(prefix="corpus_tx_") as d:
         tmp = Path(d)

@@ -35,6 +35,7 @@ _TRANSCRIPT_CHARS = 4000
 _STALE_RUNNING_MINUTES = 25
 _STALL_PROGRESS_MINUTES = 3
 _TRANSCRIBE_WALL_SEC = 480.0
+_TRANSCRIBE_CONCURRENCY = 3
 _MAX_INGESTED_IDS = 300
 _SYNC_INTERVAL_HOURS = 12
 _SYNC_BATCH_LIMIT = 3
@@ -205,6 +206,13 @@ def _transcribe_wall_sec() -> float:
         return max(120.0, float(os.environ.get("CREATOR_BRAIN_TRANSCRIBE_WALL_SEC") or _TRANSCRIBE_WALL_SEC))
     except ValueError:
         return _TRANSCRIBE_WALL_SEC
+
+
+def _transcribe_concurrency() -> int:
+    try:
+        return max(1, min(6, int(os.environ.get("CREATOR_BRAIN_TRANSCRIBE_CONCURRENCY") or _TRANSCRIBE_CONCURRENCY)))
+    except ValueError:
+        return _TRANSCRIBE_CONCURRENCY
 
 
 def _merge_source_stats(coach_id: str, stats: Mapping[str, Any]) -> Dict[str, Any]:
@@ -624,6 +632,99 @@ def _persist_corpus_stats(
     _patch_source_stats(coach_id, patch)
 
 
+async def _transcribe_urls(
+    coach_id: str,
+    urls: List[str],
+    *,
+    target: int,
+    initial: bool,
+    videos_found: int,
+    new_items: int,
+    captions: List[str],
+    new_video_ids: List[str],
+    transcribe_queue: List[str],
+    existing_transcripts: Optional[List[str]] = None,
+    existing_snippets: Optional[List[str]] = None,
+) -> tuple[List[str], List[str], int]:
+    """Transcribe up to ``target`` URLs with bounded concurrency + progress patches."""
+    transcripts: List[str] = list(existing_transcripts or [])
+    snippets: List[str] = list(existing_snippets or [])
+    remaining = [str(u).strip() for u in urls if str(u).strip()]
+    if len(transcripts) >= target or not remaining:
+        return transcripts, snippets, 0
+
+    timeout_sec = _transcribe_timeout_sec()
+    wall_deadline = asyncio.get_running_loop().time() + _transcribe_wall_sec()
+    lock = asyncio.Lock()
+    attempted = 0
+    cursor = 0
+
+    async def _worker() -> None:
+        nonlocal attempted, cursor
+        while True:
+            async with lock:
+                if len(transcripts) >= target:
+                    return
+                if asyncio.get_running_loop().time() >= wall_deadline:
+                    return
+                if cursor >= len(remaining):
+                    return
+                url = remaining[cursor]
+                cursor += 1
+                attempted += 1
+            try:
+                result = await asyncio.wait_for(
+                    transcribe_only.transcribe_tiktok_url(url),
+                    timeout=timeout_sec,
+                )
+            except asyncio.TimeoutError:
+                _LOG.info("creator brain transcript timed out after %ss for %s", timeout_sec, url)
+                continue
+            except transcribe_only.TranscribeOnlyError as exc:
+                _LOG.info("creator brain transcript failed for %s: %s", url, exc)
+                continue
+            text = result.text.strip()
+            if not text:
+                continue
+            clipped = text[:_TRANSCRIPT_CHARS]
+            async with lock:
+                if len(transcripts) >= target:
+                    return
+                transcripts.append(clipped)
+                snippets[:] = _append_snippet(clipped, snippets)
+                _patch_source_stats(
+                    coach_id,
+                    {
+                        "stage": "transcribing",
+                        "sync_mode": "initial" if initial else "incremental",
+                        "videos_found": videos_found,
+                        "new_items": new_items,
+                        "captions": len(captions),
+                        "transcribe_target": target,
+                        "transcribed": len(transcripts),
+                        "recent_snippets": snippets,
+                        "transcribe_queue": transcribe_queue,
+                        "corpus_captions": captions,
+                        "corpus_transcripts": transcripts,
+                        "corpus_video_ids": new_video_ids,
+                    },
+                )
+
+    workers = [
+        asyncio.create_task(_worker())
+        for _ in range(min(_transcribe_concurrency(), len(remaining)))
+    ]
+    await asyncio.gather(*workers)
+    if asyncio.get_running_loop().time() >= wall_deadline and len(transcripts) < target:
+        _LOG.info(
+            "creator brain transcribe wall reached with %s/%s for coach %s",
+            len(transcripts),
+            target,
+            coach_id,
+        )
+    return transcripts, snippets, attempted
+
+
 async def _gather_new_material(
     coach_id: str,
     handle: str,
@@ -659,47 +760,20 @@ async def _gather_new_material(
                         "corpus_video_ids": saved["new_video_ids"],
                     },
                 )
-                timeout_sec = _transcribe_timeout_sec()
-                wall_deadline = asyncio.get_running_loop().time() + _transcribe_wall_sec()
-                for url in queue[len(transcripts) :]:
-                    if len(transcripts) >= target:
-                        break
-                    if asyncio.get_running_loop().time() >= wall_deadline:
-                        break
-                    if not str(url).strip():
-                        continue
-                    try:
-                        result = await asyncio.wait_for(
-                            transcribe_only.transcribe_tiktok_url(str(url)),
-                            timeout=timeout_sec,
-                        )
-                    except asyncio.TimeoutError:
-                        _LOG.info("creator brain transcript timed out after %ss for %s", timeout_sec, url)
-                        continue
-                    except transcribe_only.TranscribeOnlyError as exc:
-                        _LOG.info("creator brain transcript failed for %s: %s", url, exc)
-                        continue
-                    if result.text.strip():
-                        text = result.text.strip()[:_TRANSCRIPT_CHARS]
-                        transcripts.append(text)
-                        snippets = _append_snippet(text, snippets)
-                        _patch_source_stats(
-                            coach_id,
-                            {
-                                "stage": "transcribing",
-                                "sync_mode": "initial" if initial else "incremental",
-                                "videos_found": saved["videos_found"],
-                                "new_items": saved["new_items"],
-                                "captions": len(resume_captions),
-                                "transcribe_target": target,
-                                "transcribed": len(transcripts),
-                                "recent_snippets": snippets,
-                                "transcribe_queue": queue,
-                                "corpus_captions": resume_captions,
-                                "corpus_transcripts": transcripts,
-                                "corpus_video_ids": saved["new_video_ids"],
-                            },
-                        )
+                resume_urls = [str(u) for u in queue[len(transcripts) :] if str(u).strip()]
+                transcripts, snippets, _ = await _transcribe_urls(
+                    coach_id,
+                    resume_urls,
+                    target=target,
+                    initial=initial,
+                    videos_found=saved["videos_found"],
+                    new_items=saved["new_items"],
+                    captions=resume_captions,
+                    new_video_ids=saved["new_video_ids"],
+                    transcribe_queue=[str(u) for u in queue],
+                    existing_transcripts=transcripts,
+                    existing_snippets=snippets,
+                )
             corpus = {
                 "videos_found": saved["videos_found"],
                 "new_items": saved["new_items"],
@@ -802,57 +876,18 @@ async def _gather_new_material(
         },
     )
 
-    transcripts: List[str] = []
-    attempted = 0
-    timeout_sec = _transcribe_timeout_sec()
-    wall_deadline = asyncio.get_running_loop().time() + _transcribe_wall_sec()
-    for item in ranked:
-        if len(transcripts) >= target or attempted >= target * 2:
-            break
-        if asyncio.get_running_loop().time() >= wall_deadline:
-            _LOG.info(
-                "creator brain transcribe wall reached with %s/%s for coach %s",
-                len(transcripts),
-                target,
-                coach_id,
-            )
-            break
-        url = apify_tiktok_profile.pick_video_url(item)
-        if not url:
-            continue
-        attempted += 1
-        try:
-            result = await asyncio.wait_for(
-                transcribe_only.transcribe_tiktok_url(url),
-                timeout=timeout_sec,
-            )
-        except asyncio.TimeoutError:
-            _LOG.info("creator brain transcript timed out after %ss for %s", timeout_sec, url)
-            continue
-        except transcribe_only.TranscribeOnlyError as exc:
-            _LOG.info("creator brain transcript failed for %s: %s", url, exc)
-            continue
-        if result.text.strip():
-            text = result.text.strip()[:_TRANSCRIPT_CHARS]
-            transcripts.append(text)
-            snippets = _append_snippet(text, snippets)
-            _patch_source_stats(
-                coach_id,
-                {
-                    "stage": "transcribing",
-                    "sync_mode": "initial" if initial else "incremental",
-                    "videos_found": len(videos),
-                    "new_items": len(pool),
-                    "captions": len(captions),
-                    "transcribe_target": target,
-                    "transcribed": len(transcripts),
-                    "recent_snippets": snippets,
-                    "transcribe_queue": transcribe_queue,
-                    "corpus_captions": captions,
-                    "corpus_transcripts": transcripts,
-                    "corpus_video_ids": new_video_ids,
-                },
-            )
+    transcripts, snippets, attempted = await _transcribe_urls(
+        coach_id,
+        transcribe_queue,
+        target=target,
+        initial=initial,
+        videos_found=len(videos),
+        new_items=len(pool),
+        captions=captions,
+        new_video_ids=new_video_ids,
+        transcribe_queue=transcribe_queue,
+        existing_snippets=snippets,
+    )
 
     if initial and not transcripts and captions:
         _LOG.info(

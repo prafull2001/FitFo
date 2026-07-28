@@ -90,7 +90,8 @@ class PostHogAdminSummaryTests(TestCase):
         signup_events = [[7]]
         recent = [
             ["2026-07-28T10:00:00Z", "a@example.com", "A", "id-a"],
-            ["2026-07-27T10:00:00Z", None, None, "id-b"],
+            ["2026-07-27T10:00:00Z", None, None, "019faa93-anon"],
+            ["2026-07-26T10:00:00Z", "b@example.com", None, "id-b"],
         ]
         intent_uniq = [[20]]  # uniq across join aliases
 
@@ -132,8 +133,10 @@ class PostHogAdminSummaryTests(TestCase):
         self.assertEqual(result["totals"]["trials_started"], 12)
         self.assertEqual(result["totals"]["signed_up"], 5)
         self.assertEqual(result["totals"]["view_to_trial_pct"], 12.0)
-        self.assertEqual(len(result["recent_trials"]), 2)
+        # Anonymous / email-only rows are dropped — name + email required.
+        self.assertEqual(len(result["recent_trials"]), 1)
         self.assertEqual(result["recent_trials"][0]["email"], "a@example.com")
+        self.assertEqual(result["recent_trials"][0]["name"], "A")
         for step in result["steps"]:
             self.assertLessEqual(step["conversion_from_prev"], 100.0)
             self.assertLessEqual(step["conversion_from_top"], 100.0)
@@ -153,3 +156,30 @@ class PostHogAdminSummaryTests(TestCase):
                 "POSTHOG_API_HOST",
             ],
         )
+
+
+class IdentifiedTrialRowTests(TestCase):
+    def test_requires_name_and_email(self) -> None:
+        self.assertIsNone(
+            posthog_admin._identified_trial_row(
+                ["2026-07-28T10:00:00Z", None, None, "019faa93-anon"]
+            )
+        )
+        self.assertIsNone(
+            posthog_admin._identified_trial_row(
+                ["2026-07-28T10:00:00Z", "a@example.com", None, "a@example.com"]
+            )
+        )
+        row = posthog_admin._identified_trial_row(
+            ["2026-07-28T10:00:00Z", "A@Example.com", "Jake", "anon-id"]
+        )
+        assert row is not None
+        self.assertEqual(row["email"], "a@example.com")
+        self.assertEqual(row["name"], "Jake")
+
+    def test_uses_email_distinct_id_when_person_email_missing(self) -> None:
+        row = posthog_admin._identified_trial_row(
+            ["2026-07-28T10:00:00Z", None, "Mario", "mario@example.com"]
+        )
+        assert row is not None
+        self.assertEqual(row["email"], "mario@example.com")

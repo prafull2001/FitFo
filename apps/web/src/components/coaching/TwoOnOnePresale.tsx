@@ -36,6 +36,7 @@ const DISPLAY_FONT = "var(--font-clash), var(--font-sans), sans-serif";
 // TWOON1_FREE_TRIAL_DAYS. Card is saved at checkout, $0 today, full price bills
 // when the trial ends unless the member cancels.
 const FREE_TRIAL_DAYS = 3;
+const CHECKOUT_CONTACT_KEY = "fitfo:2on1:checkout-contact";
 
 const MODAL_FIELD =
   "h-12 w-full rounded-xl border border-white/10 bg-white/[0.04] px-4 text-left text-[15px] text-[#f5f5f4] outline-none transition placeholder:text-[#71717a] focus:border-primary/60 focus:bg-white/[0.06]";
@@ -585,6 +586,20 @@ export function TwoOnOnePresale({
         alreadyTracked = false;
       }
       if (!alreadyTracked) {
+        let contact: { email?: string; name?: string; phone?: string } = {};
+        try {
+          const raw = window.sessionStorage.getItem(CHECKOUT_CONTACT_KEY);
+          if (raw) contact = JSON.parse(raw) as typeof contact;
+        } catch {
+          contact = {};
+        }
+        if (contact.email) {
+          identifyCheckoutContact({
+            email: contact.email,
+            name: contact.name || null,
+            phone: contact.phone || null,
+          });
+        }
         trackCardHoldPaymentCompleted({
           handle: source,
           source,
@@ -592,6 +607,8 @@ export function TwoOnOnePresale({
           page: "2on1_presale",
           flow: "paid",
           ...(sessionId ? { session_id: sessionId } : {}),
+          ...(contact.email ? { email: contact.email } : {}),
+          ...(contact.name ? { name: contact.name } : {}),
         });
         if (storageKey) {
           try {
@@ -1275,6 +1292,18 @@ function PresaleModal({
           phone: e164,
           name: name.trim() || null,
         });
+        try {
+          window.sessionStorage.setItem(
+            CHECKOUT_CONTACT_KEY,
+            JSON.stringify({
+              email: trimmedEmail,
+              name: name.trim() || undefined,
+              phone: e164,
+            }),
+          );
+        } catch {
+          /* private mode / quota */
+        }
         trackEmailPhoneCaptured({
           handle: source,
           source,
@@ -1283,6 +1312,8 @@ function PresaleModal({
           tier,
           has_email: true,
           has_phone: true,
+          email: trimmedEmail,
+          name: name.trim() || undefined,
         });
         trackCheckoutStarted({ handle: source, source, offer: "2on1", tier });
       }

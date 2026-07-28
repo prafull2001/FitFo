@@ -255,6 +255,42 @@ def _quote_names(names: list[str]) -> str:
     return ", ".join(f"'{n}'" for n in names)
 
 
+def _looks_like_email(value: Any) -> bool:
+    text = str(value or "").strip().lower()
+    return bool(text) and "@" in text and "." in text.split("@")[-1] and " " not in text
+
+
+def _clean_person_name(value: Any) -> str | None:
+    text = str(value or "").strip()
+    if not text or text in {"—", "-", "null", "None"}:
+        return None
+    # Distinct IDs / UUIDs occasionally land in name — never show those.
+    if "@" in text or (len(text) >= 8 and text.replace("-", "").isalnum() and text.count("-") >= 2):
+        return None
+    return text
+
+
+def _identified_trial_row(row: list[Any]) -> dict[str, Any] | None:
+    """Keep trial list rows that have both a real email and a display name."""
+    if len(row) < 4:
+        return None
+    email_raw = row[1]
+    name_raw = row[2]
+    distinct_id = str(row[3]).strip() if row[3] else None
+    email = str(email_raw).strip().lower() if _looks_like_email(email_raw) else None
+    if not email and _looks_like_email(distinct_id):
+        email = distinct_id.strip().lower()
+    name = _clean_person_name(name_raw)
+    if not email or not name:
+        return None
+    return {
+        "at": str(row[0]) if row[0] is not None else None,
+        "email": email,
+        "name": name,
+        "distinct_id": distinct_id,
+    }
+
+
 def get_2on1_funnel_summary(
     *, days: int, source: str = "jacob-and-nuno"
 ) -> dict[str, Any]:
@@ -398,12 +434,20 @@ def get_2on1_funnel_summary(
             signup_events = 0
 
     # Recent people who started a free trial (for the "who" list).
+    # Only identified buyers with both name + email — anonymous UUID distinct_ids
+    # are noise (identity splits before contact identify merges).
     recent_trials: list[dict[str, Any]] = []
     recent_rows = _run_hogql(
         f"SELECT "
         f"  max(timestamp) AS last_at, "
-        f"  any(person.properties.email) AS email, "
-        f"  any(person.properties.name) AS name, "
+        f"  any(coalesce("
+        f"    nullIf(toString(properties.email), ''), "
+        f"    nullIf(toString(person.properties.email), '')"
+        f"  )) AS email, "
+        f"  any(coalesce("
+        f"    nullIf(toString(properties.name), ''), "
+        f"    nullIf(toString(person.properties.name), '')"
+        f"  )) AS name, "
         f"  any(distinct_id) AS distinct_id "
         f"FROM events "
         f"WHERE event IN ({_quote_names(sourced_ordered[trial_index]['aliases'])}) "
@@ -411,19 +455,14 @@ def get_2on1_funnel_summary(
         f"AND timestamp >= now() - INTERVAL {days_int} DAY "
         f"GROUP BY person_id "
         f"ORDER BY last_at DESC "
-        f"LIMIT 25"
+        f"LIMIT 100"
     )
     for row in recent_rows:
-        if len(row) < 4:
-            continue
-        recent_trials.append(
-            {
-                "at": str(row[0]) if row[0] is not None else None,
-                "email": str(row[1]) if row[1] else None,
-                "name": str(row[2]) if row[2] else None,
-                "distinct_id": str(row[3]) if row[3] else None,
-            }
-        )
+        identified = _identified_trial_row(row)
+        if identified:
+            recent_trials.append(identified)
+        if len(recent_trials) >= 25:
+            break
 
     # Build display steps in _FUNNEL_STEPS order.
     ordered_people_by_event = {

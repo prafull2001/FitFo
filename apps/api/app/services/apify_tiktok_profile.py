@@ -7,10 +7,9 @@ import httpx
 
 from app.services.apify_http_errors import user_message_for_apify_http
 
-APIFY_ACTOR_ID = "clockworks~tiktok-scraper"
-APIFY_RUN_SYNC_URL = (
-    f"https://api.apify.com/v2/acts/{APIFY_ACTOR_ID}/run-sync-get-dataset-items"
-)
+# Purpose-built profile actor is faster/cheaper than the general tiktok-scraper
+# for "list N recent posts" (Creator Brain, corpus discover, etc.).
+_DEFAULT_ACTOR_ID = "clockworks~tiktok-profile-scraper"
 
 
 class ApifyTiktokProfileError(RuntimeError):
@@ -24,47 +23,95 @@ def _apify_token() -> str:
     return token
 
 
+def _actor_id() -> str:
+    return (
+        os.environ.get("APIFY_TIKTOK_PROFILE_ACTOR_ID") or _DEFAULT_ACTOR_ID
+    ).strip() or _DEFAULT_ACTOR_ID
+
+
+def _run_sync_url() -> str:
+    return f"https://api.apify.com/v2/acts/{_actor_id()}/run-sync-get-dataset-items"
+
+
+def _memory_mb() -> int:
+    try:
+        return max(256, min(4096, int(os.environ.get("APIFY_TIKTOK_PROFILE_MEMORY_MB") or 1024)))
+    except ValueError:
+        return 1024
+
+
+def _default_timeout_sec(results_per_page: int) -> float:
+    """Smaller fetches should fail fast instead of sitting on a 4-minute sync."""
+    try:
+        override = os.environ.get("APIFY_TIKTOK_PROFILE_TIMEOUT_SEC")
+        if override:
+            return max(30.0, float(override))
+    except ValueError:
+        pass
+    if results_per_page <= 12:
+        return 90.0
+    if results_per_page <= 40:
+        return 150.0
+    return 240.0
+
+
 async def fetch_profile_videos(
     handle: str,
     *,
     results_per_page: int = 100,
-    timeout_sec: float = 240.0,
+    timeout_sec: Optional[float] = None,
 ) -> list[dict[str, Any]]:
     """
-    Call Apify's clockworks/tiktok-scraper synchronously and return the list
-    of video items for one creator handle.
+    Call Apify's TikTok profile scraper synchronously and return video items
+    for one creator handle.
 
-    Every paid `($)` add-on is explicitly disabled. Cost stays at the base
-    rate (currently ~$3.70 / 1k results, so ~$0.37 per 100-video crawl).
+    Downloads and other paid add-ons stay off. ``maxItems`` matches the page
+    size so Apify can stop as soon as we have enough posts.
     """
     token = _apify_token()
     cleaned = handle.lstrip("@").strip()
     if not cleaned:
         raise ApifyTiktokProfileError("Empty TikTok handle")
 
+    limit = max(1, int(results_per_page))
+    effective_timeout = float(timeout_sec) if timeout_sec is not None else _default_timeout_sec(limit)
+
     payload: dict[str, Any] = {
         "profiles": [cleaned],
-        "resultsPerPage": int(results_per_page),
-        "profileScrapeSections": ["videos"],
-        "profileSorting": "latest",
+        "resultsPerPage": limit,
         "excludePinnedPosts": False,
         "shouldDownloadVideos": False,
         "shouldDownloadCovers": False,
         "shouldDownloadSlideshowImages": False,
         "shouldDownloadAvatars": False,
+        "shouldDownloadSubtitles": False,
         "shouldDownloadMusicCovers": False,
-        "downloadSubtitlesOptions": "NEVER_DOWNLOAD_SUBTITLES",
-        "scrapeRelatedVideos": False,
-        "proxyCountryCode": "None",
     }
 
-    timeout = httpx.Timeout(timeout_sec, connect=15.0)
-    params = {"token": token}
+    # General scraper input keys (ignored harmlessly by the profile actor).
+    payload.update(
+        {
+            "profileScrapeSections": ["videos"],
+            "profileSorting": "latest",
+            "downloadSubtitlesOptions": "NEVER_DOWNLOAD_SUBTITLES",
+            "scrapeRelatedVideos": False,
+            "proxyCountryCode": "None",
+        }
+    )
+
+    timeout = httpx.Timeout(effective_timeout, connect=15.0)
+    # maxItems / timeout / memory are Apify platform knobs that cut cold-run wait.
+    params = {
+        "token": token,
+        "maxItems": str(limit),
+        "timeout": str(max(30, int(effective_timeout))),
+        "memory": str(_memory_mb()),
+    }
 
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
             resp = await client.post(
-                APIFY_RUN_SYNC_URL, params=params, json=payload
+                _run_sync_url(), params=params, json=payload
             )
     except httpx.TimeoutException as exc:
         raise ApifyTiktokProfileError("Apify request timed out") from exc
@@ -87,7 +134,7 @@ async def fetch_profile_videos(
     for item in data:
         if isinstance(item, dict):
             items.append(item)
-    return items
+    return items[:limit]
 
 
 def pick_video_url(item: dict[str, Any]) -> Optional[str]:

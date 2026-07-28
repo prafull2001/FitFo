@@ -535,11 +535,21 @@ function SetupPhase({
   );
 }
 
+function formatCaptionSample(raw: string): string {
+  return raw
+    .replace(/[\r\n]+/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/^["'`“”‘’]+|["'`“”‘’]+$/g, "")
+    .trim();
+}
+
 function SyncProgressCard({ brain }: { brain: CreatorBrain | null }) {
   const steps = buildSteps(brain);
   const snippets = brain?.source_stats?.recent_snippets ?? [];
   const captions = brain?.source_stats?.captions ?? 0;
-  const scraped = brain?.source_stats?.scraped_samples ?? [];
+  const scraped = (brain?.source_stats?.scraped_samples ?? [])
+    .map(formatCaptionSample)
+    .filter(Boolean);
 
   return (
     <div className="space-y-4 rounded-2xl border border-primary/20 bg-primary/4 px-5 py-5 sm:px-6 sm:py-6">
@@ -592,15 +602,17 @@ function SyncProgressCard({ brain }: { brain: CreatorBrain | null }) {
                 : ""}
             </p>
           </div>
-          <ul className="mt-2 max-h-40 space-y-2 overflow-y-auto">
+          <ul className="mt-2.5 max-h-44 space-y-2 overflow-y-auto">
             {scraped.map((caption, index) => (
               <li
                 key={`${index}-${caption.slice(0, 24)}`}
-                className="text-[13px] leading-relaxed text-text-secondary"
+                className="rounded-xl border border-border-soft/60 bg-black/20 px-3 py-2.5"
               >
-                <span className="text-text-muted">“</span>
-                <span className="line-clamp-2">{caption}</span>
-                <span className="text-text-muted">”</span>
+                <p className="line-clamp-2 text-[13px] leading-relaxed text-text-secondary">
+                  <span className="text-text-muted">&ldquo;</span>
+                  {caption}
+                  <span className="text-text-muted">&rdquo;</span>
+                </p>
               </li>
             ))}
           </ul>
@@ -620,11 +632,18 @@ function SyncProgressCard({ brain }: { brain: CreatorBrain | null }) {
           ) : null}
           {snippets.length ? (
             <div className="mt-2 space-y-1.5">
-              {snippets.slice(-2).map((snippet) => (
-                <p key={snippet} className="text-[13px] italic leading-relaxed text-text-secondary">
-                  &ldquo;{snippet}&rdquo;
-                </p>
-              ))}
+              {snippets.slice(-2).map((snippet) => {
+                const text = formatCaptionSample(snippet);
+                if (!text) return null;
+                return (
+                  <p
+                    key={snippet}
+                    className="line-clamp-2 text-[13px] italic leading-relaxed text-text-secondary"
+                  >
+                    &ldquo;{text}&rdquo;
+                  </p>
+                );
+              })}
             </div>
           ) : null}
         </div>
@@ -637,7 +656,7 @@ function BuildingPhase({ brain }: { brain: CreatorBrain | null }) {
   return (
     <div className="relative w-full space-y-6 py-4 sm:py-5">
       <CreatorBrainMotionStyles />
-      <div className="relative w-full max-w-4xl space-y-6">
+      <div className="relative mx-auto w-full max-w-2xl space-y-6">
         <AgentMessage busy>
           <p className="text-[18px] font-semibold tracking-[-0.03em] text-text-primary">
             On it{brain?.source_handle ? ` (@${brain.source_handle})` : ""}.
@@ -1208,7 +1227,9 @@ export function CreatorBrainPanel() {
   return (
     <div
       className={`space-y-8 px-1 py-2 sm:px-2 sm:py-3 ${
-        flowPhase === "setup" ? "mx-auto w-full max-w-2xl" : ""
+        flowPhase === "setup" || flowPhase === "building"
+          ? "mx-auto w-full max-w-2xl"
+          : ""
       }`}
     >
       <CreatorBrainMotionStyles />
