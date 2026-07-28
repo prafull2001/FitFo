@@ -3669,39 +3669,74 @@ export function fetchCoachLiveSessionNotes(
   );
 }
 
+/**
+ * POST a binary FormData body straight to the FastAPI host (not the Next.js
+ * gateway). Vercel serverless rejects bodies over ~4.5 MB, which is why live
+ * notes audio / video-library uploads were failing after a call ends.
+ */
+function uploadCoachBinaryDirect<T>(
+  path: string,
+  form: FormData,
+  *,
+  timeoutMs: number,
+): Promise<T> {
+  const token = getCoachToken();
+  if (!token) {
+    return Promise.reject(
+      new CoachingApiError(401, "Sign in again to upload this recording."),
+    );
+  }
+  const url = coachingBinaryUploadUrl(path);
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", url);
+    xhr.setRequestHeader("X-Coach-Token", token);
+    xhr.timeout = timeoutMs;
+    xhr.onload = () => {
+      const text = xhr.responseText || "";
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          resolve(JSON.parse(text) as T);
+        } catch {
+          reject(new CoachingApiError(xhr.status, "Invalid upload response."));
+        }
+        return;
+      }
+      let message = `HTTP ${xhr.status}`;
+      try {
+        message = JSON.parse(text).detail || message;
+      } catch {
+        if (text) message = text;
+      }
+      reject(new CoachingApiError(xhr.status, message));
+    };
+    xhr.ontimeout = () =>
+      reject(
+        new CoachingApiError(
+          0,
+          "Upload timed out. Try again on a faster connection.",
+        ),
+      );
+    xhr.onerror = () =>
+      reject(new CoachingApiError(0, "Upload failed. Check your connection."));
+    xhr.send(form);
+  });
+}
+
 /** Upload coach-side live audio; server queues Whisper + LLM cleanup. */
 export async function uploadCoachLiveRecording(
   sessionId: string,
   blob: Blob,
   filename = "live-recording.webm",
 ): Promise<{ session_id: string; recording_url: string; transcript_status: string }> {
-  const token = getCoachToken();
   const form = new FormData();
   form.append("file", blob, filename);
-  const res = await fetch(
-    coachingRequestUrl(`/live-sessions/${encodeURIComponent(sessionId)}/recording`),
-    {
-      method: "POST",
-      credentials: "include",
-      headers: token ? { "X-Coach-Token": token } : {},
-      body: form,
-    },
+  return uploadCoachBinaryDirect(
+    `/live-sessions/${encodeURIComponent(sessionId)}/recording`,
+    form,
+    // Notes audio is capped at 25 MB server-side; give slow links room.
+    { timeoutMs: 5 * 60 * 1000 },
   );
-  if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    let message = `HTTP ${res.status}`;
-    try {
-      message = JSON.parse(text).detail || message;
-    } catch {
-      if (text) message = text;
-    }
-    throw new CoachingApiError(res.status, message);
-  }
-  return (await res.json()) as {
-    session_id: string;
-    recording_url: string;
-    transcript_status: string;
-  };
 }
 
 /** Upload the live-stream video for the member Video library (replay_url). */
@@ -3710,32 +3745,14 @@ export async function uploadCoachLiveReplay(
   blob: Blob,
   filename = "live-replay.webm",
 ): Promise<{ session_id: string; replay_url: string }> {
-  const token = getCoachToken();
   const form = new FormData();
   form.append("file", blob, filename);
-  const res = await fetch(
-    coachingRequestUrl(`/live-sessions/${encodeURIComponent(sessionId)}/replay`),
-    {
-      method: "POST",
-      credentials: "include",
-      headers: token ? { "X-Coach-Token": token } : {},
-      body: form,
-    },
+  return uploadCoachBinaryDirect(
+    `/live-sessions/${encodeURIComponent(sessionId)}/replay`,
+    form,
+    // Replays can be up to 200 MB — long timeout for mobile hotspots.
+    { timeoutMs: 15 * 60 * 1000 },
   );
-  if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    let message = `HTTP ${res.status}`;
-    try {
-      message = JSON.parse(text).detail || message;
-    } catch {
-      if (text) message = text;
-    }
-    throw new CoachingApiError(res.status, message);
-  }
-  return (await res.json()) as {
-    session_id: string;
-    replay_url: string;
-  };
 }
 
 export function processCoachLiveNotes(
