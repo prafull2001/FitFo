@@ -1889,12 +1889,121 @@ def _coach_community_client_ids(coach_id: str, client_ids: Iterable[str]) -> set
     return valid
 
 
+def profile_has_active_plan(profile_id: str) -> bool:
+    """True when this member already has a live program on any coach roster row."""
+    pid = str(profile_id or "").strip()
+    return bool(pid and _active_program_by_profile([pid]))
+
+
+def _active_programs_for_clients(
+    client_ids: Iterable[str],
+) -> Dict[str, Dict[str, Any]]:
+    """Map client_id → active non-template program (at most one per client)."""
+    ids = sorted({str(cid).strip() for cid in client_ids if str(cid or "").strip()})
+    if not ids:
+        return {}
+    programs = (
+        get_coaching_supabase()
+        .table("coaching_programs")
+        .select("id, client_id, name, coach_id, status")
+        .in_("client_id", ids)
+        .eq("status", "active")
+        .eq("is_template", False)
+        .execute()
+        .data
+        or []
+    )
+    out: Dict[str, Dict[str, Any]] = {}
+    for program in programs:
+        cid = str(program.get("client_id") or "").strip()
+        if cid and cid not in out:
+            out[cid] = program
+    return out
+
+
+def _active_program_by_profile(
+    profile_ids: Iterable[str],
+) -> Dict[str, Dict[str, Any]]:
+    """Map profile_id → one active coaching_programs row across any roster client.
+
+    Used for 2:1 (Jacob & Nuno): the same member has two coaching_clients rows,
+    so a plan sent by one coach must clear Needs-review for the other.
+    """
+    ids = sorted({str(pid).strip() for pid in profile_ids if str(pid or "").strip()})
+    if not ids:
+        return {}
+    clients = (
+        get_coaching_supabase()
+        .table("coaching_clients")
+        .select("id, profile_id")
+        .in_("profile_id", ids)
+        .execute()
+        .data
+        or []
+    )
+    client_to_profile: Dict[str, str] = {}
+    for row in clients:
+        cid = str(row.get("id") or "").strip()
+        pid = str(row.get("profile_id") or "").strip()
+        if cid and pid:
+            client_to_profile[cid] = pid
+    if not client_to_profile:
+        return {}
+    active_by_client = _active_programs_for_clients(client_to_profile.keys())
+    out: Dict[str, Dict[str, Any]] = {}
+    for client_id, program in active_by_client.items():
+        pid = client_to_profile.get(client_id)
+        if pid and pid not in out:
+            out[pid] = program
+    return out
+
+
+def _clear_pending_review_already_live(
+    job: Mapping[str, Any],
+    *,
+    coach_id: str,
+    reason: str = "already_has_active_plan",
+    now: Optional[datetime] = None,
+) -> None:
+    """Archive an unused draft and drop it from Needs review — member already trains."""
+    current = _now(now)
+    supa = get_coaching_supabase()
+    job_id = str(job.get("id") or "")
+    if not job_id:
+        return
+    program_id = job.get("program_id")
+    if program_id:
+        try:
+            supa.table("coaching_programs").update({"status": "archived"}).eq(
+                "id", program_id
+            ).eq("status", "draft").execute()
+        except Exception:  # noqa: BLE001
+            _LOG.exception("failed to archive duplicate draft program=%s", program_id)
+    supa.table("coaching_plan_jobs").update(
+        {
+            "status": "failed",
+            "error_message": reason,
+            "delivered_at": current.isoformat(),
+        }
+    ).eq("id", job_id).eq("status", "pending_review").execute()
+    client_id = job.get("client_id")
+    if coach_id and client_id:
+        try:
+            from app.services import coaching_notifications
+
+            coaching_notifications.mark_plan_needs_review_read(
+                coach_id=coach_id, client_id=str(client_id)
+            )
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def list_plan_reviews(coach_id: str) -> List[Dict[str, Any]]:
     from app.services import coaching_programs
 
     jobs = (
         get_coaching_supabase().table("coaching_plan_jobs")
-        .select("id, client_id, program_id, created_at, input_snapshot")
+        .select("id, client_id, profile_id, program_id, created_at, input_snapshot")
         .eq("coach_id", coach_id).eq("status", "pending_review")
         .order("created_at", desc=True).execute().data or []
     )
@@ -1904,6 +2013,19 @@ def list_plan_reviews(coach_id: str) -> List[Dict[str, Any]]:
     community_ids = _coach_community_client_ids(
         coach_id, (job.get("client_id") for job in jobs)
     )
+    community_jobs = [
+        job for job in jobs if str(job.get("client_id") or "") in community_ids
+    ]
+    profile_ids = [
+        str(job.get("profile_id") or "").strip()
+        for job in community_jobs
+        if str(job.get("profile_id") or "").strip()
+    ]
+    active_by_profile = _active_program_by_profile(profile_ids)
+    active_by_client = _active_programs_for_clients(
+        str(job.get("client_id") or "") for job in community_jobs
+    )
+
     out: List[Dict[str, Any]] = []
     seen_clients: set[str] = set()
     for job in jobs:
@@ -1926,6 +2048,29 @@ def list_plan_reviews(coach_id: str) -> List[Dict[str, Any]]:
                     program.get("id"),
                 )
             continue
+
+        profile_id = str(job.get("profile_id") or "").strip()
+        live = active_by_profile.get(profile_id) if profile_id else None
+        if not live:
+            # Same roster row may already have a different active program
+            # (manual assign) even when profile_id is missing on older jobs.
+            live = active_by_client.get(client_id)
+        if live and str(live.get("id") or "") != str(program.get("id") or ""):
+            partner_sent = str(live.get("coach_id") or "") not in ("", str(coach_id))
+            reason = (
+                "already_sent_by_partner" if partner_sent else "already_has_active_plan"
+            )
+            try:
+                _clear_pending_review_already_live(
+                    job, coach_id=coach_id, reason=reason
+                )
+            except Exception:  # noqa: BLE001
+                _LOG.exception(
+                    "failed to clear pending_review already-live job=%s",
+                    job.get("id"),
+                )
+            continue
+
         seen_clients.add(client_id)
         weeks, workouts, exercises = _program_counts(program)
         match = (job.get("input_snapshot") or {}).get("template_match") or {}

@@ -325,6 +325,125 @@ class SupersedePlanJobsTests(unittest.TestCase):
         stuck = next(r for r in db.tables["coaching_plan_jobs"] if r["id"] == "job-stuck")
         self.assertEqual(stuck["status"], "ready")
 
+    def test_list_plan_reviews_clears_when_2on1_partner_already_sent(self):
+        """Jacob already activated — Nuno's pending draft must leave Needs review."""
+        from tests.coaching_fakes import FakeSupabase
+
+        db = FakeSupabase(
+            {
+                "coaching_plan_jobs": [
+                    {
+                        "id": "job-nuno",
+                        "client_id": "client-nuno",
+                        "profile_id": "profile-1",
+                        "coach_id": "coach-nuno",
+                        "status": "pending_review",
+                        "program_id": "prog-nuno-draft",
+                        "created_at": "2026-07-05T00:00:00+00:00",
+                        "input_snapshot": {},
+                    },
+                    {
+                        "id": "job-fresh",
+                        "client_id": "client-other",
+                        "profile_id": "profile-2",
+                        "coach_id": "coach-nuno",
+                        "status": "pending_review",
+                        "program_id": "prog-other",
+                        "created_at": "2026-07-05T00:00:00+00:00",
+                        "input_snapshot": {},
+                    },
+                ],
+                "coaching_programs": [
+                    {
+                        "id": "prog-jacob-live",
+                        "coach_id": "coach-jacob",
+                        "client_id": "client-jacob",
+                        "status": "active",
+                        "is_template": False,
+                        "name": "Strength & Size",
+                        "weeks": [{"workouts": [{"exercises": [{"name": "Squat"}]}]}],
+                    },
+                    {
+                        "id": "prog-nuno-draft",
+                        "coach_id": "coach-nuno",
+                        "client_id": "client-nuno",
+                        "status": "draft",
+                        "is_template": False,
+                        "name": "Duplicate Draft",
+                        "weeks": [{"workouts": [{"exercises": [{"name": "Bench"}]}]}],
+                    },
+                    {
+                        "id": "prog-other",
+                        "coach_id": "coach-nuno",
+                        "client_id": "client-other",
+                        "status": "draft",
+                        "is_template": False,
+                        "name": "Needs Review",
+                        "weeks": [{"workouts": [{"exercises": [{"name": "Row"}]}]}],
+                    },
+                ],
+                "coaching_clients": [
+                    {
+                        "id": "client-nuno",
+                        "coach_id": "coach-nuno",
+                        "profile_id": "profile-1",
+                        "status": "active",
+                        "name": "Tav",
+                        "preferred_name": None,
+                        "email": "tav@x.com",
+                        "intake_completed_at": "2026-06-01T00:00:00+00:00",
+                    },
+                    {
+                        "id": "client-jacob",
+                        "coach_id": "coach-jacob",
+                        "profile_id": "profile-1",
+                        "status": "active",
+                        "name": "Tav",
+                        "preferred_name": None,
+                        "email": "tav@x.com",
+                        "intake_completed_at": "2026-06-01T00:00:00+00:00",
+                    },
+                    {
+                        "id": "client-other",
+                        "coach_id": "coach-nuno",
+                        "profile_id": "profile-2",
+                        "status": "active",
+                        "name": "Alex",
+                        "preferred_name": None,
+                        "email": "a@x.com",
+                        "intake_completed_at": "2026-06-01T00:00:00+00:00",
+                    },
+                ],
+            }
+        )
+
+        with (
+            mock.patch.object(cpd, "get_coaching_supabase", return_value=db),
+            mock.patch(
+                "app.services.coaching_programs.get_program",
+                side_effect=lambda pid: next(
+                    (p for p in db.tables["coaching_programs"] if p["id"] == pid), None
+                ),
+            ),
+            mock.patch(
+                "app.services.coaching_programs.get_coaching_supabase",
+                return_value=db,
+            ),
+            mock.patch(
+                "app.services.coaching_cohort._jacob_nuno_coach_ids",
+                return_value=frozenset({"coach-jacob", "coach-nuno"}),
+            ),
+        ):
+            reviews = cpd.list_plan_reviews("coach-nuno")
+
+        self.assertEqual(len(reviews), 1)
+        self.assertEqual(reviews[0]["job_id"], "job-fresh")
+        cleared = next(r for r in db.tables["coaching_plan_jobs"] if r["id"] == "job-nuno")
+        self.assertEqual(cleared["status"], "failed")
+        self.assertEqual(cleared["error_message"], "already_sent_by_partner")
+        draft = next(p for p in db.tables["coaching_programs"] if p["id"] == "prog-nuno-draft")
+        self.assertEqual(draft["status"], "archived")
+
 
 class TwoOnOneApprovalMirrorTests(unittest.TestCase):
     """2:1 coaching (Jacob & Nuno): one coach's approval releases the plan for both."""

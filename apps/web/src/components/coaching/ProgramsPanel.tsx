@@ -1904,7 +1904,9 @@ function PlanReviewQueue({
         <p className="mt-1.5 max-w-xl text-[13px] leading-relaxed text-text-secondary">
           Open each plan, edit Week 1, then hit{" "}
           <span className="font-semibold text-text-primary">Review & send</span>.
-          Later weeks unlock after the client checks in.
+          Later weeks unlock after the client checks in. Clients who already
+          have a live plan (including ones your 2:1 partner sent) are cleared
+          automatically.
         </p>
       </div>
 

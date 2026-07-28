@@ -23,6 +23,26 @@ class EnsureInitialPlanTests(unittest.TestCase):
         self.assertIsNone(out)
         queue.assert_not_called()
 
+    def test_skips_when_2on1_partner_already_has_active_plan(self):
+        client = {
+            "id": "c1",
+            "profile_id": "p1",
+            "status": "active",
+            "intake_completed_at": "2026-06-01T00:00:00Z",
+            "baseline": {},
+            "schedule": {},
+        }
+        with (
+            mock.patch.object(cc.coaching_programs, "_active_program", return_value=None),
+            mock.patch.object(
+                cc.coaching_plan_delivery, "profile_has_active_plan", return_value=True
+            ),
+            mock.patch.object(cc.coaching_plan_delivery, "queue_plan") as queue,
+        ):
+            out = cc.ensure_initial_plan_queued("p1", client)
+        self.assertIsNone(out)
+        queue.assert_not_called()
+
     def test_queues_when_no_program_and_linked(self):
         client = {
             "id": "c1",
@@ -35,6 +55,9 @@ class EnsureInitialPlanTests(unittest.TestCase):
         }
         with (
             mock.patch.object(cc.coaching_programs, "_active_program", return_value=None),
+            mock.patch.object(
+                cc.coaching_plan_delivery, "profile_has_active_plan", return_value=False
+            ),
             mock.patch.object(cc.coaching_plan_delivery, "has_open_plan_job", return_value=False),
             mock.patch.object(
                 cc.coaching_plan_delivery,
@@ -83,6 +106,9 @@ class EnsureInitialPlanTests(unittest.TestCase):
         stored = {"id": "intake-1", "primary_goal": "strength"}
         with (
             mock.patch.object(cc.coaching_programs, "_active_program", return_value=None),
+            mock.patch.object(
+                cc.coaching_plan_delivery, "profile_has_active_plan", return_value=False
+            ),
             mock.patch.object(cc.coaching_plan_delivery, "has_open_plan_job", return_value=False),
             mock.patch.object(
                 cc.coaching_plan_delivery,

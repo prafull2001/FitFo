@@ -761,6 +761,9 @@ def ensure_initial_plan_queued(
         return None
     if coaching_programs._active_program(client_id):
         return None
+    # 2:1: partner coach may already have sent — don't queue a second draft.
+    if coaching_plan_delivery.profile_has_active_plan(str(profile_id)):
+        return None
     if coaching_plan_delivery.has_open_plan_job(client_id):
         return None
 

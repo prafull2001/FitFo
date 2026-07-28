@@ -780,6 +780,7 @@ function SectionDetail({
           dirty={dirty}
           draftPoints={draftPoints}
           draftSummary={draftSummary}
+          exercisePicker={sectionKey === "exercise_preferences"}
           newPoint={newPoint}
           onSave={() => void save()}
           placeholder={SECTION_META[sectionKey].placeholder}
@@ -836,6 +837,7 @@ function ManualSectionEditor({
   dirty,
   draftPoints,
   draftSummary,
+  exercisePicker = false,
   newPoint,
   onSave,
   placeholder,
@@ -849,6 +851,7 @@ function ManualSectionEditor({
   dirty: boolean;
   draftPoints: string[];
   draftSummary: string;
+  exercisePicker?: boolean;
   newPoint: string;
   onSave: () => void;
   placeholder: string;
@@ -859,6 +862,11 @@ function ManualSectionEditor({
   setNewPoint: (value: string) => void;
 }) {
   const atLimit = draftPoints.length >= 12;
+  const inputPlaceholder = atLimit
+    ? "12 rules max. Remove one to add another"
+    : placeholder;
+  const inputClassName =
+    "w-full rounded-lg border border-border-soft bg-surface px-3 py-2 text-[14px] text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary/50 disabled:opacity-60";
 
   return (
     <div className="mt-6 rounded-xl border border-border-soft bg-surface-muted/30 p-4">
@@ -907,18 +915,32 @@ function ManualSectionEditor({
       ) : null}
 
       <div className="mt-3 flex gap-2">
-        <ExerciseCombobox
-          value={newPoint}
-          disabled={atLimit}
-          wrapperClassName="flex-1"
-          placeholder={
-            atLimit ? "12 rules max. Remove one to add another" : placeholder
-          }
-          className="rounded-lg border border-border-soft bg-surface px-3 py-2 text-[14px] text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary/50 disabled:opacity-60"
-          onChangeText={setNewPoint}
-          onSelectExercise={(ex) => setNewPoint(ex.name)}
-          onSubmit={addPoint}
-        />
+        {exercisePicker ? (
+          <ExerciseCombobox
+            value={newPoint}
+            disabled={atLimit}
+            wrapperClassName="flex-1"
+            placeholder={inputPlaceholder}
+            className={inputClassName}
+            onChangeText={setNewPoint}
+            onSelectExercise={(ex) => setNewPoint(ex.name)}
+            onSubmit={addPoint}
+          />
+        ) : (
+          <input
+            value={newPoint}
+            disabled={atLimit}
+            placeholder={inputPlaceholder}
+            className={`flex-1 ${inputClassName}`}
+            onChange={(e) => setNewPoint(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                addPoint();
+              }
+            }}
+          />
+        )}
         <button
           type="button"
           onClick={addPoint}
