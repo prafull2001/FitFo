@@ -8,10 +8,10 @@
  * that redirect; we read `status` to know the outcome.
  */
 
-import * as WebBrowser from "expo-web-browser";
 import { Platform } from "react-native";
 
 import { ApiError, getWhoopConnectUrl } from "./api";
+import { requireExpoWebBrowser } from "./expoWebBrowser";
 
 export type WhoopConnectResult = "connected" | "cancelled" | "error";
 
@@ -24,9 +24,6 @@ export class WhoopConnectError extends Error {
 
 // Must match the backend callback's redirect target (routers/whoop.py).
 const RETURN_URL = "fitfo://whoop-connected";
-
-// Completes the auth session when the redirect returns; harmless if unused.
-WebBrowser.maybeCompleteAuthSession();
 
 /** Read a query param from a custom-scheme deep link without a URL polyfill. */
 function queryParam(url: string, key: string): string | null {
@@ -71,7 +68,7 @@ export async function startWhoopConnect(
     );
   }
 
-  const result = await WebBrowser.openAuthSessionAsync(
+  const result = await requireExpoWebBrowser().openAuthSessionAsync(
     authorizeUrl,
     RETURN_URL,
     Platform.OS === "ios" ? { preferEphemeralSession: true } : undefined,

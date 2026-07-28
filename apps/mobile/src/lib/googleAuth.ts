@@ -1,7 +1,8 @@
 import Constants, { ExecutionEnvironment } from "expo-constants";
 import * as Crypto from "expo-crypto";
-import * as WebBrowser from "expo-web-browser";
 import { NativeModules, Platform } from "react-native";
+
+import { getExpoWebBrowser, requireExpoWebBrowser } from "./expoWebBrowser";
 
 /**
  * Flip to `false` to hide "Continue with Google" everywhere (kill switch).
@@ -47,9 +48,6 @@ export interface GoogleCredentialPayload {
   idToken: string;
 }
 
-// Completes the auth session when the redirect returns on web; harmless on native.
-WebBrowser.maybeCompleteAuthSession();
-
 /** True when the native RNGoogleSignin module is linked in this binary. */
 function hasNativeGoogleSignInModule(): boolean {
   try {
@@ -73,7 +71,7 @@ export function isGoogleSignInAvailable(): boolean {
     return false;
   }
   if (Platform.OS === "ios") {
-    return true;
+    return getExpoWebBrowser() != null;
   }
   if (Platform.OS === "android") {
     return hasNativeGoogleSignInModule();
@@ -173,9 +171,13 @@ async function signInWithGoogleBrowserIos(): Promise<GoogleCredentialPayload | n
       "prompt=select_account",
     ].join("&");
 
-  const result = await WebBrowser.openAuthSessionAsync(authUrl, IOS_REDIRECT_URI, {
-    preferEphemeralSession: true,
-  });
+  const result = await requireExpoWebBrowser().openAuthSessionAsync(
+    authUrl,
+    IOS_REDIRECT_URI,
+    {
+      preferEphemeralSession: true,
+    },
+  );
 
   if (result.type !== "success" || !("url" in result) || !result.url) {
     if (result.type === "cancel" || result.type === "dismiss") {

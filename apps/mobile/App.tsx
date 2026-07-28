@@ -345,6 +345,7 @@ import {
   type WorkoutEnergySummary,
 } from "./src/lib/workoutEnergyEstimate";
 import { signInWithApple } from "./src/lib/appleAuth";
+import { completeOAuthBrowserSessionIfNeeded } from "./src/lib/expoWebBrowser";
 import {
   GOOGLE_SIGN_IN_UNAVAILABLE_MESSAGE,
   signInWithGoogle,
@@ -1080,6 +1081,9 @@ export default function App() {
     "ClashDisplay-Bold": require("./assets/fonts/ClashDisplay-Bold.ttf"),
   });
   const fontsReady = fontsLoaded || Boolean(fontError);
+  useEffect(() => {
+    completeOAuthBrowserSessionIfNeeded();
+  }, []);
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
   const [authMode, setAuthMode] = useState<AuthMode>("signup");
