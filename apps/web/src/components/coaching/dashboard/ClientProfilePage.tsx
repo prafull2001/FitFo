@@ -12,6 +12,7 @@ import {
   Camera,
   ChevronDown,
   ChevronLeft,
+  Dumbbell,
   KeyRound,
   Lock,
   MessageSquare,
@@ -449,6 +450,16 @@ export function ClientProfilePage({
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {onBuildProgram ? (
+            <button
+              type="button"
+              onClick={onBuildProgram}
+              className="inline-flex items-center gap-1.5 rounded-[10px] border border-border-soft bg-surface-muted px-3.5 py-2 text-sm font-bold text-text-primary transition hover:border-primary/40"
+            >
+              <Dumbbell size={15} />
+              {data ? (data.program ? "Edit program" : "Build program") : "Program"}
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={() => onOpenMessage?.(localClient.id)}
@@ -520,19 +531,6 @@ export function ClientProfilePage({
                   >
                     <Pencil size={14} /> Edit info
                   </button>
-                  {onBuildProgram ? (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setMoreOpen(false);
-                        onBuildProgram();
-                      }}
-                      className="flex w-full items-center gap-2 px-3.5 py-2.5 text-left text-sm font-semibold text-text-primary hover:bg-surface-muted"
-                    >
-                      Edit plan
-                    </button>
-                  ) : null}
                   <button
                     type="button"
                     role="menuitem"
@@ -587,7 +585,7 @@ export function ClientProfilePage({
         </div>
       ) : null}
 
-      {action.active ? (
+      {action.active && tab !== "overview" ? (
         <button
           type="button"
           onClick={() => {
@@ -840,11 +838,11 @@ function OverviewTab({
     if (waitingOnYou(client)) {
       const unread = client.unread_message_count ?? 0;
       items.push({
-        tag: "MESSAGE",
+        tag: "REPLY",
         title:
           unread > 0
             ? `${unread} unread message${unread === 1 ? "" : "s"}`
-            : "Message needs a reply",
+            : "Open conversation",
         meta:
           client.awaiting_coach_reply_preview?.trim() ||
           client.pending_message_preview?.trim() ||
