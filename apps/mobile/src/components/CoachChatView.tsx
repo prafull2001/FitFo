@@ -426,23 +426,29 @@ export default function CoachChatView({
           : [...prev, newUser, ...nextMessages];
       });
     } catch (exc) {
+      const rawMessage =
+        exc instanceof Error && typeof exc.message === "string"
+          ? exc.message.trim()
+          : "";
+      const safeMessage =
+        rawMessage && rawMessage !== "[object Object]"
+          ? rawMessage
+          : "Coach is unavailable right now. Try again in a bit.";
       if (exc instanceof ChatApiError) {
         if (exc.status === 402 || exc.status === 403) {
           setError(
-            exc.message ||
+            safeMessage ||
               "FitFo Pro is required for AI Coach. Upgrade to keep chatting.",
           );
           return;
         }
         if (exc.status === 504) {
-          setError(exc.message || "Coach is taking too long. Try again.");
+          setError(safeMessage || "Coach is taking too long. Try again.");
           return;
         }
-        setError(exc.message);
-      } else if (exc instanceof Error && exc.message) {
-        setError(exc.message);
+        setError(safeMessage);
       } else {
-        setError("Coach is unavailable right now. Try again in a bit.");
+        setError(safeMessage);
       }
     } finally {
       setPending(false);

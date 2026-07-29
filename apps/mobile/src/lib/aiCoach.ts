@@ -3,6 +3,8 @@
  * Selection locks for 30 days before switching.
  */
 
+import { formatApiDetail } from "./formatApiDetail";
+
 const API_BASE = process.env.EXPO_PUBLIC_API_URL || "http://localhost:8000";
 
 export interface AiCoachOption {
@@ -47,8 +49,8 @@ async function parseError(res: Response): Promise<string> {
   const raw = await res.text().catch(() => "");
   let message = `HTTP ${res.status}`;
   try {
-    const parsed = JSON.parse(raw);
-    message = parsed.detail || message;
+    const parsed = JSON.parse(raw) as { detail?: unknown };
+    message = formatApiDetail(parsed.detail, message);
   } catch {
     if (raw) message = raw;
   }

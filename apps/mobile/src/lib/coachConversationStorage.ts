@@ -86,7 +86,14 @@ export function generateConversationTitle(
   return `Chat - ${now.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
 }
 
-export function sanitizeCoachText(text: string): string {
+export function sanitizeCoachText(text: unknown): string {
+  if (typeof text !== "string") {
+    if (text == null) return "";
+    if (typeof text === "number" || typeof text === "boolean") {
+      return replaceEmDashes(String(text));
+    }
+    return "";
+  }
   return replaceEmDashes(text);
 }
 
