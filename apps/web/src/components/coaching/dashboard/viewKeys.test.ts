@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildDashboardSearch,
+  intentForView,
   normalizeViewParam,
   readDashboardLocation,
   viewToSearchParam,
@@ -11,6 +12,7 @@ describe("viewKeys", () => {
   it("maps legacy and new query params to DashboardView", () => {
     expect(normalizeViewParam("overview")).toBe("today");
     expect(normalizeViewParam("today")).toBe("today");
+    expect(normalizeViewParam("hub")).toBe("today");
     expect(normalizeViewParam("messages")).toBe("inbox");
     expect(normalizeViewParam("inbox")).toBe("inbox");
     expect(normalizeViewParam("programs")).toBe("plans");
@@ -35,9 +37,11 @@ describe("viewKeys", () => {
       "checkins",
       "plans",
       "calls",
+      "webinars",
       "brain",
       "growth",
       "materials",
+      "payouts",
       "profile",
       "landing",
     ];
@@ -45,6 +49,19 @@ describe("viewKeys", () => {
     expect(normalizeViewParam("marketing")).toBe("materials");
     for (const v of views) {
       expect(viewToSearchParam(v)).toBe(v);
+    }
+  });
+
+  it("groups every canonical view into a presentation-only workspace", () => {
+    expect(intentForView("today")).toBe("hub");
+    for (const view of ["inbox", "clients", "checkins", "plans", "calls"] as const) {
+      expect(intentForView(view)).toBe("coaching");
+    }
+    for (const view of ["webinars", "brain", "growth", "materials"] as const) {
+      expect(intentForView(view)).toBe("business");
+    }
+    for (const view of ["payouts", "profile", "landing"] as const) {
+      expect(intentForView(view)).toBe("settings");
     }
   });
 
@@ -59,6 +76,8 @@ describe("viewKeys", () => {
       view: "clients",
       clientId: "c1",
       tab: "plan",
+      section: null,
+      stripe: null,
       reviewClientId: null,
     });
 
@@ -72,6 +91,22 @@ describe("viewKeys", () => {
       clientId: null,
       tab: "overview",
       reviewClientId: "c2",
+      section: null,
+      stripe: null,
+    });
+  });
+
+  it("preserves Profile Stripe return state when normalizing the URL", () => {
+    const qs = buildDashboardSearch({
+      view: "profile",
+      section: "payouts",
+      stripe: "refresh",
+    });
+    expect(qs).toBe("view=profile&section=payouts&stripe=refresh");
+    expect(readDashboardLocation(`?${qs}`)).toMatchObject({
+      view: "profile",
+      section: "payouts",
+      stripe: "refresh",
     });
   });
 });

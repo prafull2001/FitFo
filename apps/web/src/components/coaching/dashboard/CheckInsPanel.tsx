@@ -334,6 +334,7 @@ function DailyCheckInModal({
                       <button
                         key={opt.id}
                         type="button"
+                        aria-pressed={active}
                         onClick={() => setStrength(opt.id)}
                         className="rounded-full border px-3 py-1.5 text-[12.5px] font-semibold"
                         style={{
@@ -380,7 +381,11 @@ function DailyCheckInModal({
                 </label>
               ) : null}
               {error ? (
-                <p className="text-[13px]" style={{ color: DASHBOARD.red }}>
+                <p
+                  aria-live="polite"
+                  className="text-[13px]"
+                  style={{ color: DASHBOARD.red }}
+                >
                   {error}
                 </p>
               ) : null}
@@ -513,13 +518,14 @@ export function CheckInsPanel({
   return (
     <div className="mx-auto w-full max-w-[1360px] pb-16">
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex h-[38px] min-w-0 flex-1 items-center gap-2 rounded-[10px] border border-white/[0.08] bg-[#151517] px-3 sm:max-w-[320px]">
-          <Search size={15} className="shrink-0 text-[#71717a]" />
+        <div className="flex h-[38px] min-w-0 flex-1 items-center gap-2 rounded-[10px] border border-white/[0.12] bg-[#151517] px-3 transition focus-within:border-[#ff5a14]/70 focus-within:ring-2 focus-within:ring-[#ff5a14]/20 sm:max-w-[320px]">
+          <Search size={15} className="shrink-0 text-[#9a9aa4]" />
           <input
+            aria-label="Search clients"
             value={search}
             onChange={(e) => onSearchChange?.(e.target.value)}
             placeholder="Search clients"
-            className="min-w-0 flex-1 bg-transparent text-[13px] text-[#f5f5f4] outline-none placeholder:text-[#71717a]"
+            className="min-w-0 flex-1 bg-transparent text-[13px] text-[#f5f5f4] outline-none placeholder:text-[#8a8a94]"
           />
         </div>
         <p className="text-[12.5px]" style={{ color: DASHBOARD.textFaint }}>
@@ -534,7 +540,7 @@ export function CheckInsPanel({
       ) : null}
 
       <div
-        className="mb-4 flex gap-1 overflow-x-auto border-b"
+        className="mb-4 flex flex-wrap items-center gap-2 border-b pb-3"
         style={{ borderColor: DASHBOARD.border }}
       >
         {filters.map((t) => {
@@ -543,13 +549,14 @@ export function CheckInsPanel({
             <button
               key={t.key}
               type="button"
+              aria-pressed={active}
               onClick={() => setFilter(t.key)}
-              className="-mb-px flex shrink-0 items-center gap-1.5 px-1 py-2.5 text-[13.5px]"
+              className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-[13px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ff8a4c]/60"
               style={{
-                borderBottom: `2px solid ${active ? DASHBOARD.accent : "transparent"}`,
+                borderColor: active ? DASHBOARD.accent : DASHBOARD.border,
+                background: active ? DASHBOARD.accentMutedBg : DASHBOARD.cardAlt,
                 color: active ? DASHBOARD.text : DASHBOARD.textMuted,
                 fontWeight: active ? 700 : 500,
-                marginRight: 18,
               }}
             >
               <span>{t.label}</span>
@@ -567,20 +574,16 @@ export function CheckInsPanel({
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {rows.map((client) => {
           const logged = hasLoggedToday(client);
-          const metrics = dailyLogMetrics(client.daily_log_today);
+          const dailyLogSummary = formatDailyLogSummary(client.daily_log_today);
+          const summary = logged
+            ? dailyLogSummary === "—"
+              ? "Logged today"
+              : dailyLogSummary
+            : "No check-in today";
           return (
-            <div
+            <article
               key={client.id}
-              role="button"
-              tabIndex={0}
-              onClick={() => setSelected(client)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  setSelected(client);
-                }
-              }}
-              className="cursor-pointer rounded-xl border p-4 text-left transition hover:bg-white/[0.03]"
+              className="rounded-xl border p-4 text-left"
               style={{ borderColor: DASHBOARD.border, background: DASHBOARD.cardDeep }}
             >
               <div className="mb-3 flex items-start justify-between gap-2">
@@ -598,9 +601,6 @@ export function CheckInsPanel({
                     >
                       {clientDisplayName(client)}
                     </p>
-                    <p className="text-[11.5px]" style={{ color: DASHBOARD.textFaint }}>
-                      Tap to view / edit
-                    </p>
                   </div>
                 </div>
                 <span
@@ -617,25 +617,32 @@ export function CheckInsPanel({
                   {logged ? "Logged" : "Missing"}
                 </span>
               </div>
-              <MetricGrid metrics={metrics} />
-              <div className="mt-3 flex justify-end">
+              <p
+                className="line-clamp-2 min-h-10 text-[13px] leading-5"
+                style={{
+                  color: logged ? DASHBOARD.textSecondary : DASHBOARD.textMuted,
+                }}
+                title={summary}
+              >
+                {summary}
+              </p>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                 <button
                   type="button"
-                  className="rounded-[9px] border px-3 py-1.5 text-[12px] font-bold"
-                  style={{
-                    borderColor: DASHBOARD.borderStrong,
-                    background: DASHBOARD.elevated,
-                    color: DASHBOARD.text,
-                  }}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onOpenProfile(client);
-                  }}
+                  className={dash.btnGhost}
+                  onClick={() => onOpenProfile(client)}
                 >
                   Profile
                 </button>
+                <button
+                  type="button"
+                  className={dash.btnAccent}
+                  onClick={() => setSelected(client)}
+                >
+                  {logged ? "View check-in" : "Log check-in"}
+                </button>
               </div>
-            </div>
+            </article>
           );
         })}
       </div>

@@ -55,16 +55,10 @@ function overview(partial: Partial<CohortOverview>): CohortOverview {
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
 
 describe("buildAttentionItems", () => {
-  it("ranks items by priority: billing > message > flag > plan reviews > inactive", () => {
+  it("ranks items by priority: billing > message > flag > plan reviews", () => {
     const items = buildAttentionItems(
       overview({
         clients: [
-          client({
-            id: "inactive-1",
-            last_activity_at: daysAgo(20),
-            workouts_this_week: 0,
-            weekly_check_ins: [],
-          }),
           client({
             id: "flag-1",
             review_flags: [{ flag_kind: "injury", flag_reason: "Knee pain", severity: 2 }],
@@ -90,7 +84,6 @@ describe("buildAttentionItems", () => {
       "reply_message",
       "review_flag",
       "review_plan",
-      "send_nudge",
     ]);
   });
 
@@ -162,7 +155,32 @@ describe("buildAttentionItems", () => {
     });
   });
 
-  it("surfaces an inactive client as a send_nudge item", () => {
+  it("keeps a read-but-unanswered message in the reply queue", () => {
+    const items = buildAttentionItems(
+      overview({
+        clients: [
+          client({
+            id: "c-read",
+            awaiting_coach_reply: true,
+            awaiting_coach_reply_preview: "Can we swap this exercise?",
+            awaiting_coach_reply_at: daysAgo(0),
+            unread_message_count: 0,
+          }),
+        ],
+      }),
+      { pendingPlanReviews: 0 },
+    );
+
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      actionKind: "reply_message",
+      clientId: "c-read",
+      reason: "needs a reply",
+      context: "Can we swap this exercise?",
+    });
+  });
+
+  it("keeps inactive-only clients out of the daily queue", () => {
     const items = buildAttentionItems(
       overview({
         clients: [
@@ -177,13 +195,7 @@ describe("buildAttentionItems", () => {
       { pendingPlanReviews: 0 },
     );
 
-    expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({
-      actionKind: "send_nudge",
-      tagTone: "red",
-      tag: "AT RISK",
-      clientId: "c2",
-    });
+    expect(items).toHaveLength(0);
   });
 
   it("surfaces pending plan reviews as a single aggregate item", () => {

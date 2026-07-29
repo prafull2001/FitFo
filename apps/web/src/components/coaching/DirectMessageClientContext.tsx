@@ -1,7 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Loader2 } from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type Ref,
+} from "react";
+import { Loader2, X } from "lucide-react";
 
 import {
   CoachingApiError,
@@ -31,6 +37,8 @@ import { DASHBOARD } from "./dashboard/dashboardTheme";
 import { relativeAgo } from "./dashboard/clientCells";
 
 const CALORIE_MODE_STORAGE_PREFIX = "fitfo.dm.calorieMode.";
+const HIDDEN_REQUEST_STORAGE_PREFIX = "fitfo.dm.hiddenRequest.";
+const HIDDEN_REQUEST_EVENT = "fitfo:dm-hidden-request-changed";
 
 function readStoredCalorieMode(clientId: string): CalorieTargetMode | null {
   if (typeof window === "undefined") return null;
@@ -45,6 +53,31 @@ function readStoredCalorieMode(clientId: string): CalorieTargetMode | null {
 function writeStoredCalorieMode(clientId: string, mode: CalorieTargetMode) {
   try {
     window.localStorage.setItem(`${CALORIE_MODE_STORAGE_PREFIX}${clientId}`, mode);
+  } catch {
+    /* ignore */
+  }
+}
+
+function readHiddenRequestKey(clientId: string): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.sessionStorage.getItem(`${HIDDEN_REQUEST_STORAGE_PREFIX}${clientId}`);
+  } catch {
+    return null;
+  }
+}
+
+function writeHiddenRequestKey(clientId: string, requestKey: string) {
+  try {
+    window.sessionStorage.setItem(
+      `${HIDDEN_REQUEST_STORAGE_PREFIX}${clientId}`,
+      requestKey,
+    );
+    window.dispatchEvent(
+      new CustomEvent(HIDDEN_REQUEST_EVENT, {
+        detail: { clientId, requestKey },
+      }),
+    );
   } catch {
     /* ignore */
   }
@@ -86,7 +119,7 @@ function Row({
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
     <p
-      className="mb-2 text-[10.5px] font-semibold uppercase tracking-[0.1em]"
+      className="mb-2 text-[11px] font-bold uppercase tracking-[0.1em]"
       style={{ color: DASHBOARD.textFaint }}
     >
       {children}
@@ -122,7 +155,7 @@ function StatTile({ label, value }: { label: string; value: string | null | unde
       }}
     >
       <p
-        className="text-[9px] font-semibold uppercase tracking-[0.08em]"
+        className="text-[10px] font-semibold uppercase tracking-[0.08em]"
         style={{ color: DASHBOARD.textFaint }}
       >
         {label}
@@ -375,6 +408,10 @@ export function DirectMessageClientContext({
   onOpenProgram,
   onOpenProfile,
   onOpenCheckIns,
+  id,
+  className = "",
+  onClose,
+  panelRef,
 }: {
   clientId: string;
   cohortClient?: CohortClient | null;
@@ -383,18 +420,40 @@ export function DirectMessageClientContext({
   onOpenProgram?: () => void;
   onOpenProfile?: () => void;
   onOpenCheckIns?: () => void;
+  id?: string;
+  className?: string;
+  onClose?: () => void;
+  panelRef?: Ref<HTMLElement>;
 }) {
   const [deep, setDeep] = useState<ClientDeepDive | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [requestResolved, setRequestResolved] = useState(false);
+  const [hiddenRequestKey, setHiddenRequestKey] = useState<string | null>(() =>
+    readHiddenRequestKey(clientId),
+  );
   const [calorieMode, setCalorieMode] = useState<CalorieTargetMode | null>(() =>
     readStoredCalorieMode(clientId),
   );
 
   useEffect(() => {
     setCalorieMode(readStoredCalorieMode(clientId));
-    setRequestResolved(false);
+  }, [clientId]);
+
+  useEffect(() => {
+    setHiddenRequestKey(readHiddenRequestKey(clientId));
+    const onHiddenRequestChanged = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{ clientId?: string; requestKey?: string }>
+      ).detail;
+      if (detail?.clientId !== clientId || typeof detail.requestKey !== "string") {
+        return;
+      }
+      setHiddenRequestKey(detail.requestKey);
+    };
+    window.addEventListener(HIDDEN_REQUEST_EVENT, onHiddenRequestChanged);
+    return () => {
+      window.removeEventListener(HIDDEN_REQUEST_EVENT, onHiddenRequestChanged);
+    };
   }, [clientId]);
 
   useEffect(() => {
@@ -441,38 +500,101 @@ export function DirectMessageClientContext({
   );
   const lastCheckIn = useMemo(() => latestWeeklyCheckIn(deep), [deep]);
 
-  const openRequest = useMemo(() => {
-    if (requestResolved) return null;
-    const topic = analysis.topics[0];
-    const highlight = analysis.highlights.find((h) => h.body) ?? analysis.highlights[0];
-    if (topic) {
+  const latestMessage = messages[messages.length - 1] ?? null;
+  const latestMessageIsClient = Boolean(
+    latestMessage &&
+      !latestMessage.author.is_coach &&
+      (!meId || latestMessage.author.id !== meId),
+  );
+  // Loaded thread order is authoritative. The cohort flag is the fallback while
+  // a thread has no local messages yet.
+  const messageNeedsReply = latestMessage
+    ? latestMessageIsClient
+    : cohortClient?.awaiting_coach_reply === true;
+
+  const openRequestCandidate = useMemo(() => {
+    if (messageNeedsReply) {
+      const highlight = latestMessage
+        ? analysis.highlights.find((item) => item.id === latestMessage.id)
+        : analysis.highlights[0];
+      const topic = highlight?.topics[0];
+      const rawBody =
+        highlight?.body ||
+        cohortClient?.awaiting_coach_reply_preview?.trim() ||
+        "";
+      const when =
+        highlight?.created_at ||
+        cohortClient?.awaiting_coach_reply_at ||
+        latestMessage?.created_at ||
+        null;
+      const key = `message:${clientId}:${
+        latestMessage?.created_at ||
+        cohortClient?.awaiting_coach_reply_at ||
+        latestMessage?.id ||
+        "awaiting"
+      }`;
+
+      if (topic) {
+        return {
+          key,
+          source: "message" as const,
+          title: topic.label,
+          body: topic.hint || `Client is asking about ${topic.label.toLowerCase()}.`,
+          quote: rawBody || null,
+          when,
+        };
+      }
+
+      if (rawBody) {
+        const clipped = rawBody.length > 160 ? `${rawBody.slice(0, 157)}…` : rawBody;
+        return {
+          key,
+          source: "message" as const,
+          title: "Needs a reply",
+          body: clipped,
+          quote: null,
+          when,
+        };
+      }
+
       return {
-        title: topic.label,
-        body: topic.hint || `Client is asking about ${topic.label.toLowerCase()}.`,
-        quote: highlight?.body || null,
-        when: highlight?.created_at || null,
+        key,
+        source: "message" as const,
+        title: "Needs a reply",
+        body: "This client sent a message that still needs a response.",
+        quote: null,
+        when,
       };
     }
+
     if (planStatus.tone === "warn") {
       return {
+        key: `plan:${clientId}:${planStatus.headline}:${planStatus.detail}`,
+        source: "plan" as const,
         title: planStatus.headline,
         body: planStatus.detail,
         quote: null,
         when: null,
       };
     }
-    if (highlight?.body) {
-      const clipped =
-        highlight.body.length > 160 ? `${highlight.body.slice(0, 157)}…` : highlight.body;
-      return {
-        title: "Needs a reply",
-        body: clipped,
-        quote: null,
-        when: highlight.created_at,
-      };
-    }
     return null;
-  }, [analysis, planStatus, requestResolved]);
+  }, [
+    analysis.highlights,
+    clientId,
+    cohortClient?.awaiting_coach_reply_at,
+    cohortClient?.awaiting_coach_reply_preview,
+    latestMessage,
+    messageNeedsReply,
+    planStatus,
+  ]);
+  // A hidden card stays hidden only for that exact request. A new inbound
+  // message or changed plan warning gets a new key and becomes visible.
+  const openRequest =
+    openRequestCandidate?.key === hiddenRequestKey ? null : openRequestCandidate;
+  const showOpenRequest = Boolean(
+    openRequest &&
+      (openRequest.source === "message" || (!loading && !error)),
+  );
 
   const workoutsLabel = useMemo(() => {
     const n = cohortClient?.workouts_this_week;
@@ -536,6 +658,23 @@ export function DirectMessageClientContext({
     return `${program.name || "Plan"} · ${weeks} wk`;
   }, [deep?.program]);
 
+  const hasStats = Boolean(
+    profile.age ||
+      profile.height ||
+      profile.weight ||
+      profile.gender,
+  );
+  const hasMoreDetails =
+    hasStats ||
+    targets != null ||
+    constraints.length > 0 ||
+    analysis.topics.length > 1;
+  const hasClientActions = Boolean(
+    onOpenCheckIns ||
+      onOpenProgram ||
+      onOpenProfile,
+  );
+
   const handleModeChange = useCallback(
     (next: CalorieTargetMode) => {
       setCalorieMode(next);
@@ -544,14 +683,156 @@ export function DirectMessageClientContext({
     [clientId],
   );
 
-  const actionBtn =
-    "rounded-md border border-white/[0.08] bg-transparent px-2 py-2 text-[12px] font-medium text-[#a1a1aa] transition hover:border-white/15 hover:bg-white/[0.03] hover:text-[#f5f5f4]";
-
   return (
     <aside
-      className="scrollarea flex w-[312px] shrink-0 flex-col overflow-y-auto border-l border-white/[0.08] px-[18px] py-[18px]"
+      ref={panelRef}
+      id={id}
+      tabIndex={-1}
+      className={`scrollarea flex w-[min(312px,92vw)] shrink-0 flex-col overflow-y-auto border-l border-white/[0.12] px-[18px] py-[18px] xl:w-[312px] ${className}`}
       style={{ background: DASHBOARD.sidebarBg }}
     >
+      {onClose ? (
+        <div
+          className="mb-4 flex items-center justify-between border-b pb-3 xl:hidden"
+          style={{ borderColor: DASHBOARD.border }}
+        >
+          <p className="text-[13px] font-bold" style={{ color: DASHBOARD.text }}>
+            Client details
+          </p>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1.5 transition hover:bg-white/[0.06]"
+            style={{ color: DASHBOARD.textSecondary }}
+            aria-label="Close client details"
+          >
+            <X size={17} />
+          </button>
+        </div>
+      ) : null}
+
+      {showOpenRequest && openRequest ? (
+        <div
+          className="mb-4 rounded-lg border px-3.5 py-3"
+          style={{
+            borderColor: DASHBOARD.borderStrong,
+            borderLeftColor: DASHBOARD.accent,
+            borderLeftWidth: 3,
+            background: DASHBOARD.cardAlt,
+          }}
+        >
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <p
+              className="text-[10.5px] font-semibold uppercase tracking-[0.1em]"
+              style={{ color: DASHBOARD.accentSoft }}
+            >
+              Open request
+            </p>
+            {openRequest.when ? (
+              <span className="text-[10.5px]" style={{ color: DASHBOARD.textFaint }}>
+                {relativeAgo(openRequest.when) || ""}
+              </span>
+            ) : null}
+          </div>
+          <p className="text-[12.5px] font-medium" style={{ color: DASHBOARD.text }}>
+            {openRequest.title}
+          </p>
+          <p
+            className="mt-1 text-[12.5px] leading-relaxed"
+            style={{ color: DASHBOARD.textSecondary }}
+          >
+            {openRequest.body}
+          </p>
+          {openRequest.quote && openRequest.quote !== openRequest.body ? (
+            <p
+              className="mt-2 border-l pl-2.5 text-[11.5px] leading-relaxed"
+              style={{ borderColor: DASHBOARD.border, color: DASHBOARD.textFaint }}
+            >
+              “{openRequest.quote.length > 120
+                ? `${openRequest.quote.slice(0, 117)}…`
+                : openRequest.quote}
+              ”
+            </p>
+          ) : null}
+          <div className="mt-3 flex gap-2">
+            {onOpenProgram ? (
+              <button
+                type="button"
+                onClick={onOpenProgram}
+                className="flex-1 rounded-md border py-2 text-[12px] font-semibold transition hover:bg-white/[0.04]"
+                style={{
+                  borderColor: DASHBOARD.borderStrong,
+                  color: DASHBOARD.text,
+                  background: "rgba(255,255,255,0.06)",
+                }}
+              >
+                Update program
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => {
+                setHiddenRequestKey(openRequest.key);
+                writeHiddenRequestKey(clientId, openRequest.key);
+              }}
+              title="Hide this card until the request changes"
+              className="flex-1 rounded-md border py-2 text-[12px] font-medium transition hover:bg-white/[0.03]"
+              style={{
+                borderColor: DASHBOARD.border,
+                color: DASHBOARD.textSecondary,
+                background: "transparent",
+              }}
+            >
+              Hide for now
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {hasClientActions ? (
+        <div
+          className="mb-5 flex overflow-hidden rounded-lg border"
+          style={{ borderColor: DASHBOARD.border, background: DASHBOARD.cardAlt }}
+          role="group"
+          aria-label="Client actions"
+        >
+          {onOpenCheckIns ? (
+            <button
+              type="button"
+              onClick={onOpenCheckIns}
+              className="min-w-0 flex-1 px-2 py-2.5 text-[11.5px] font-semibold transition hover:bg-white/[0.05]"
+              style={{ color: DASHBOARD.textSecondary }}
+            >
+              Check-ins
+            </button>
+          ) : null}
+          {onOpenProgram ? (
+            <button
+              type="button"
+              onClick={onOpenProgram}
+              className={`min-w-0 flex-1 px-2 py-2.5 text-[11.5px] font-semibold transition hover:bg-white/[0.05] ${
+                onOpenCheckIns ? "border-l" : ""
+              }`}
+              style={{ borderColor: DASHBOARD.border, color: DASHBOARD.textSecondary }}
+            >
+              Program
+            </button>
+          ) : null}
+          {onOpenProfile ? (
+            <button
+              type="button"
+              onClick={onOpenProfile}
+              className={`min-w-0 flex-1 px-2 py-2.5 text-[11.5px] font-semibold transition hover:bg-white/[0.05] ${
+                onOpenCheckIns || onOpenProgram ? "border-l" : ""
+              }`}
+              style={{ borderColor: DASHBOARD.border, color: DASHBOARD.textSecondary }}
+            >
+              Profile
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
       {loading ? (
         <div className="flex items-center gap-2 py-8 text-[13px]" style={{ color: DASHBOARD.textMuted }}>
           <Loader2 className="animate-spin" size={16} />
@@ -563,232 +844,169 @@ export function DirectMessageClientContext({
         </p>
       ) : (
         <>
-          {openRequest ? (
-            <div
-              className="mb-5 rounded-lg border px-3.5 py-3"
-              style={{
-                borderColor: DASHBOARD.borderStrong,
-                background: DASHBOARD.cardAlt,
-              }}
-            >
-              <div className="mb-1.5 flex items-center justify-between gap-2">
+          <SectionLabel>Client snapshot</SectionLabel>
+          <div
+            className="mb-5 overflow-hidden rounded-lg border"
+            style={{ borderColor: DASHBOARD.border, background: DASHBOARD.cardAlt }}
+          >
+            {goalStatement ? (
+              <div className="border-b px-3.5 py-3" style={{ borderColor: DASHBOARD.border }}>
                 <p
-                  className="text-[10.5px] font-semibold uppercase tracking-[0.1em]"
-                  style={{ color: DASHBOARD.textMuted }}
+                  className="text-[10.5px] font-semibold uppercase tracking-[0.08em]"
+                  style={{ color: DASHBOARD.textFaint }}
                 >
-                  Open request
+                  Why they&apos;re here
                 </p>
-                {openRequest.when ? (
-                  <span className="text-[10.5px]" style={{ color: DASHBOARD.textFaint }}>
-                    {relativeAgo(openRequest.when) || ""}
-                  </span>
-                ) : null}
+                <p
+                  className="mt-1 text-[12.5px] leading-relaxed"
+                  style={{ color: DASHBOARD.textSecondary }}
+                >
+                  {goalStatement.length > 220
+                    ? `${goalStatement.slice(0, 217)}…`
+                    : goalStatement}
+                </p>
               </div>
-              <p className="text-[12.5px] font-medium" style={{ color: DASHBOARD.text }}>
-                {openRequest.title}
-              </p>
-              <p
-                className="mt-1 text-[12.5px] leading-relaxed"
-                style={{ color: DASHBOARD.textSecondary }}
-              >
-                {openRequest.body}
-              </p>
-              {openRequest.quote && openRequest.quote !== openRequest.body ? (
-                <p
-                  className="mt-2 border-l pl-2.5 text-[11.5px] leading-relaxed"
-                  style={{ borderColor: "rgba(255,255,255,0.12)", color: DASHBOARD.textFaint }}
-                >
-                  “{openRequest.quote.length > 120
-                    ? `${openRequest.quote.slice(0, 117)}…`
-                    : openRequest.quote}
-                  ”
-                </p>
-              ) : null}
-              <div className="mt-3 flex gap-2">
-                {onOpenProgram ? (
-                  <button
-                    type="button"
-                    onClick={onOpenProgram}
-                    className="flex-1 rounded-md border py-2 text-[12px] font-semibold transition hover:bg-white/[0.04]"
-                    style={{
-                      borderColor: "rgba(255,255,255,0.16)",
-                      color: DASHBOARD.text,
-                      background: "rgba(255,255,255,0.06)",
-                    }}
-                  >
-                    Update program
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  onClick={() => setRequestResolved(true)}
-                  className="flex-1 rounded-md border py-2 text-[12px] font-medium transition hover:bg-white/[0.03]"
+            ) : null}
+
+            <div className="flex flex-col gap-2.5 px-3.5 py-3">
+              <Row label="Goal" value={profile.summary.goal || "—"} />
+              <Row label="Program" value={phaseWeek} hint={planStatus.detail} />
+              <div className="flex items-start justify-between gap-3">
+                <span className="text-[12px]" style={{ color: DASHBOARD.textMuted }}>
+                  Delivery
+                </span>
+                <span
+                  className="rounded px-1.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide"
+                  title={planStatus.detail}
                   style={{
-                    borderColor: DASHBOARD.border,
-                    color: DASHBOARD.textSecondary,
-                    background: "transparent",
+                    color:
+                      planStatus.tone === "ok"
+                        ? DASHBOARD.textSecondary
+                        : planStatus.tone === "warn"
+                          ? "#e4e4e7"
+                          : DASHBOARD.textFaint,
+                    background:
+                      planStatus.tone === "ok"
+                        ? "rgba(255,255,255,0.06)"
+                        : planStatus.tone === "warn"
+                          ? "rgba(255,255,255,0.1)"
+                          : "transparent",
+                    border: `1px solid ${DASHBOARD.border}`,
                   }}
                 >
-                  Mark resolved
-                </button>
+                  {planStatus.tone === "ok" ? "Sent" : "Not sent"}
+                </span>
               </div>
-            </div>
-          ) : null}
-
-          {goalStatement ? (
-            <>
-              <SectionLabel>Why they&apos;re here</SectionLabel>
-              <p
-                className="mb-5 text-[12.5px] leading-relaxed"
-                style={{ color: DASHBOARD.textSecondary }}
-              >
-                {goalStatement.length > 220
-                  ? `${goalStatement.slice(0, 217)}…`
-                  : goalStatement}
-              </p>
-            </>
-          ) : null}
-
-          <SectionLabel>Stats</SectionLabel>
-          <div className="mb-5 grid grid-cols-4 gap-1.5">
-            <StatTile label="Age" value={profile.age} />
-            <StatTile label="Height" value={profile.height} />
-            <StatTile label="Weight" value={profile.weight} />
-            <StatTile label="Gender" value={profile.gender} />
-          </div>
-          {rollingWeight ? (
-            <p className="-mt-3 mb-5 text-[11px]" style={{ color: DASHBOARD.textFaint }}>
-              7-day weight {rollingWeight}
-            </p>
-          ) : null}
-
-          <SectionLabel>Training</SectionLabel>
-          <div className="mb-5 flex flex-col gap-2.5">
-            <Row label="Goal" value={profile.summary.goal || "—"} />
-            <Row
-              label="Program"
-              value={phaseWeek}
-              hint={planStatus.detail}
-            />
-            <div className="flex items-start justify-between gap-3">
-              <span className="text-[12px]" style={{ color: DASHBOARD.textMuted }}>
-                Delivery
-              </span>
-              <span
-                className="rounded px-1.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide"
-                title={planStatus.detail}
-                style={{
-                  color:
-                    planStatus.tone === "ok"
-                      ? DASHBOARD.textSecondary
-                      : planStatus.tone === "warn"
-                        ? "#e4e4e7"
-                        : DASHBOARD.textFaint,
-                  background:
-                    planStatus.tone === "ok"
-                      ? "rgba(255,255,255,0.06)"
-                      : planStatus.tone === "warn"
-                        ? "rgba(255,255,255,0.1)"
-                        : "transparent",
-                  border: `1px solid ${DASHBOARD.border}`,
-                }}
-              >
-                {planStatus.tone === "ok" ? "Sent" : "Not sent"}
-              </span>
-            </div>
-            {nutritionApproach ? (
-              <Row label="Nutrition approach" value={nutritionApproach} />
-            ) : null}
-          </div>
-
-          <SectionLabel>Nutrition</SectionLabel>
-          <div className="mb-5">
-            <NutritionCard
-              targets={targets}
-              mode={calorieMode ?? "maintain"}
-              onModeChange={handleModeChange}
-            />
-          </div>
-
-          <SectionLabel>Activity</SectionLabel>
-          <div className="mb-5 flex flex-col gap-2.5">
-            <Row
-              label="Workouts this week"
-              value={workoutsLabel}
-              valueColor={
-                cohortClient?.workouts_this_week === 0 ? DASHBOARD.textSecondary : DASHBOARD.text
-              }
-            />
-            <Row
-              label="Last workout"
-              value={relativeAgo(cohortClient?.last_activity_at) || "—"}
-            />
-            <Row label="Adherence" value={adherenceLabel} />
-            {lastCheckIn ? (
+              {nutritionApproach ? (
+                <Row label="Nutrition approach" value={nutritionApproach} />
+              ) : null}
+              <div className="my-0.5 border-t" style={{ borderColor: DASHBOARD.border }} />
               <Row
-                label="Last check-in"
-                value={
-                  [
-                    relativeAgo(lastCheckIn.when) || null,
-                    lastCheckIn.weight,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ") || "—"
+                label="Workouts this week"
+                value={workoutsLabel}
+                valueColor={
+                  cohortClient?.workouts_this_week === 0
+                    ? DASHBOARD.textSecondary
+                    : DASHBOARD.text
                 }
-                hint={lastCheckIn.note}
               />
-            ) : (
-              <Row label="Last check-in" value="—" />
-            )}
+              <Row
+                label="Last activity"
+                value={relativeAgo(cohortClient?.last_activity_at) || "—"}
+              />
+              <Row label="Adherence" value={adherenceLabel} />
+              {lastCheckIn ? (
+                <Row
+                  label="Last check-in"
+                  value={
+                    [
+                      relativeAgo(lastCheckIn.when) || null,
+                      lastCheckIn.weight,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ") || "—"
+                  }
+                  hint={lastCheckIn.note}
+                />
+              ) : (
+                <Row label="Last check-in" value="—" />
+              )}
+            </div>
           </div>
 
-          {constraints.length > 0 ? (
-            <>
-              <SectionLabel>Context</SectionLabel>
-              <div className="mb-5 flex flex-wrap gap-1.5">
-                {constraints.map((c) => (
-                  <ConstraintChip key={c.label} label={c.label} danger={c.danger} />
-                ))}
+          {hasMoreDetails ? (
+            <details
+              className="overflow-hidden rounded-lg border"
+              style={{ borderColor: DASHBOARD.border, background: DASHBOARD.cardAlt }}
+            >
+              <summary className="cursor-pointer px-3.5 py-3 text-[12.5px] font-semibold">
+                <span style={{ color: DASHBOARD.text }}>More details</span>
+                <span
+                  className="ml-1.5 text-[11px] font-normal"
+                  style={{ color: DASHBOARD.textMuted }}
+                >
+                  Stats, nutrition &amp; context
+                </span>
+              </summary>
+              <div className="border-t px-3.5 py-4" style={{ borderColor: DASHBOARD.border }}>
+                {hasStats ? (
+                  <>
+                    <SectionLabel>Stats</SectionLabel>
+                    <div className="mb-5 grid grid-cols-4 gap-1.5">
+                      <StatTile label="Age" value={profile.age} />
+                      <StatTile label="Height" value={profile.height} />
+                      <StatTile label="Weight" value={profile.weight} />
+                      <StatTile label="Gender" value={profile.gender} />
+                    </div>
+                    {rollingWeight ? (
+                      <p className="-mt-3 mb-5 text-[11px]" style={{ color: DASHBOARD.textFaint }}>
+                        7-day weight {rollingWeight}
+                      </p>
+                    ) : null}
+                  </>
+                ) : null}
+
+                {targets ? (
+                  <>
+                    <SectionLabel>Nutrition</SectionLabel>
+                    <div className="mb-5">
+                      <NutritionCard
+                        targets={targets}
+                        mode={calorieMode ?? "maintain"}
+                        onModeChange={handleModeChange}
+                      />
+                    </div>
+                  </>
+                ) : null}
+
+                {constraints.length > 0 ? (
+                  <>
+                    <SectionLabel>Context</SectionLabel>
+                    <div className="mb-5 flex flex-wrap gap-1.5">
+                      {constraints.map((constraint) => (
+                        <ConstraintChip
+                          key={constraint.label}
+                          label={constraint.label}
+                          danger={constraint.danger}
+                        />
+                      ))}
+                    </div>
+                  </>
+                ) : null}
+
+                {analysis.topics.length > 1 ? (
+                  <>
+                    <SectionLabel>Recent topics</SectionLabel>
+                    <div className="flex flex-wrap gap-1.5">
+                      {analysis.topics.map((topic) => (
+                        <ConstraintChip key={topic.id} label={topic.label} />
+                      ))}
+                    </div>
+                  </>
+                ) : null}
               </div>
-            </>
+            </details>
           ) : null}
-
-          {analysis.topics.length > 1 ? (
-            <>
-              <SectionLabel>Recent topics</SectionLabel>
-              <div className="mb-5 flex flex-wrap gap-1.5">
-                {analysis.topics.map((t) => (
-                  <ConstraintChip key={t.id} label={t.label} />
-                ))}
-              </div>
-            </>
-          ) : null}
-
-          <SectionLabel>Coach notes</SectionLabel>
-          <p className="mb-5 text-[12px] leading-relaxed" style={{ color: DASHBOARD.textFaint }}>
-            No notes yet.
-          </p>
-
-          <div className="grid grid-cols-2 gap-1.5">
-            {onOpenCheckIns ? (
-              <button type="button" onClick={onOpenCheckIns} className={actionBtn}>
-                View check-ins
-              </button>
-            ) : null}
-            {onOpenProgram ? (
-              <button type="button" onClick={onOpenProgram} className={actionBtn}>
-                Open program
-              </button>
-            ) : null}
-            {onOpenProfile ? (
-              <button type="button" onClick={onOpenProfile} className={actionBtn}>
-                View profile
-              </button>
-            ) : null}
-            <button type="button" disabled className={`${actionBtn} opacity-40`} title="Coming soon">
-              Add note
-            </button>
-          </div>
         </>
       )}
     </aside>

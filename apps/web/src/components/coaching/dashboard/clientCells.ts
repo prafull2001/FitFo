@@ -4,6 +4,7 @@ import { normalizeClientDisplayName } from "@/lib/clientDisplayName";
 
 import { DASHBOARD } from "./dashboardTheme";
 import { clientHealth } from "./health";
+import { waitingOnYou } from "./inboxStatus";
 
 /** Neutral avatar background from the redesign (no fabricated per-client colors). */
 export const AVATAR_BG = "#2a2a30";
@@ -188,9 +189,9 @@ export interface NextAction {
  */
 export function nextAction(c: CohortClient): NextAction {
   if (c.launch_billing?.status === "lapsed") {
-    return { label: "Fix billing", kind: "billing", active: true };
+    return { label: "Review billing", kind: "billing", active: true };
   }
-  if ((c.unread_message_count ?? 0) > 0) {
+  if (waitingOnYou(c)) {
     return { label: "Reply", kind: "message", active: true };
   }
   if (c.review_flags.length > 0) {
@@ -207,7 +208,7 @@ export function nextAction(c: CohortClient): NextAction {
     return { label: "Send nudge", kind: "nudge", active: true };
   }
   if (health === "new") {
-    return { label: "Review intake", kind: "intake", active: true };
+    return { label: "View profile", kind: "intake", active: false };
   }
   if (health === "paused") {
     return { label: "Resume", kind: "resume", active: false };

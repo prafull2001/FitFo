@@ -397,10 +397,17 @@ export interface GrowthPanelProps {
   onOpenLead: (lead: CohortLead) => void;
   onRefresh?: () => void | Promise<void>;
   initialTab?: GrowthTab;
+  onTabChange?: (tab: GrowthTab) => void;
 }
 
 /** Growth: launch metrics + leads table, with an Outreach tab for campaigns. */
-export function GrowthPanel({ overview, onOpenLead, onRefresh, initialTab = "leads" }: GrowthPanelProps) {
+export function GrowthPanel({
+  overview,
+  onOpenLead,
+  onRefresh,
+  initialTab = "leads",
+  onTabChange,
+}: GrowthPanelProps) {
   const [activeTab, setActiveTab] = useState<GrowthTab>(initialTab);
   const cards = buildStatCards(overview);
   const leads = useMemo(
@@ -735,7 +742,10 @@ export function GrowthPanel({ overview, onOpenLead, onRefresh, initialTab = "lea
             <button
               key={tab.key}
               type="button"
-              onClick={() => setActiveTab(tab.key)}
+              onClick={() => {
+                setActiveTab(tab.key);
+                onTabChange?.(tab.key);
+              }}
               className="relative px-3 pb-2.5 pt-1 text-[13.5px] font-semibold transition"
               style={{ color: active ? DASHBOARD.text : DASHBOARD.textMuted }}
             >

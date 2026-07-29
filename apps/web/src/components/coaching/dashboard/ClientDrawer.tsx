@@ -159,7 +159,7 @@ export function ClientDrawer({
               className="rounded-lg px-3.5 py-[7px] text-[12.5px] font-bold text-black"
               style={{ background: DASHBOARD.accent }}
             >
-              {action.active ? action.label : "Message"}
+              {action.active ? action.label : "Open profile"}
             </button>
           </div>
           <div className="flex items-center gap-3.5">

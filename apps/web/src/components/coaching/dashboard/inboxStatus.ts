@@ -9,6 +9,12 @@ export type InboxStatusTone = {
   bg: string;
 };
 
+export type DirectReplyState = {
+  awaiting: boolean;
+  preview: string | null;
+  at: string | null;
+};
+
 /** Derive a conversation status chip from real roster signals — omit when nothing fits. */
 export function inboxStatusForClient(client: CohortClient): InboxStatusTone | null {
   const billing = client.launch_billing?.status?.toLowerCase() ?? "";
@@ -31,7 +37,7 @@ export function inboxStatusForClient(client: CohortClient): InboxStatusTone | nu
   }
 
   if (waitingOnYou(client)) {
-    return { label: "WAITING ON YOU", color: DASHBOARD.accentSoft, bg: DASHBOARD.accentTagBg };
+    return { label: "NEEDS REPLY", color: DASHBOARD.accentSoft, bg: DASHBOARD.accentTagBg };
   }
 
   const checkins = client.weekly_check_ins ?? [];
@@ -58,7 +64,10 @@ export function inboxStatusForClient(client: CohortClient): InboxStatusTone | nu
 
 /** Direct thread needs a coach reply — client sent the latest message. */
 export function waitingOnYou(client: CohortClient): boolean {
-  if (client.awaiting_coach_reply) return true;
-  // Older API payloads only surfaced unread (read-but-unanswered threads were missing).
+  // Current API payloads explicitly provide the authoritative reply state.
+  if (typeof client.awaiting_coach_reply === "boolean") {
+    return client.awaiting_coach_reply;
+  }
+  // Older payloads only surfaced unread, so retain that compatibility fallback.
   return (client.unread_message_count ?? 0) > 0;
 }

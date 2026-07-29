@@ -1,6 +1,7 @@
 import type { CohortClient, CohortLead, CohortOverview } from "@/lib/coachingApi";
 import { leadDisplayName } from "@/lib/coaching2on1Launch";
-import { getInactiveClients } from "@/lib/coachClientActivity";
+
+import { waitingOnYou } from "./inboxStatus";
 
 /**
  * "Needs your attention" queue for the Today view.
@@ -9,14 +10,13 @@ import { getInactiveClients } from "@/lib/coachClientActivity";
  * urgent issue — so the queue doesn't repeat the same person):
  * 1. Billing failed (client `launch_billing.status === "lapsed"`) or a
  *    launch lead flagged `needs_help`.
- * 2. Unread messages waiting on a reply.
+ * 2. Direct messages waiting on a coach reply.
  * 3. Review flags (explicit coach-facing flags, e.g. injury / plan issues).
  * 4. Pending plan reviews — one aggregate row from `opts.pendingPlanReviews`.
- * 5. Inactive / slipping clients, via `coachClientActivity.getInactiveClients`
- *    (same signals used by the retention radar elsewhere in the dashboard).
  *
- * Count is simply `items.length` — no fixed target. Callers show an empty
- * state ("You're clear") when the list is empty.
+ * Count is simply `items.length` — no fixed target. Callers distinguish an
+ * empty urgent queue from broader engagement work. Inactivity is intentionally
+ * kept in the Clients risk filters instead of duplicated in this daily queue.
  */
 export type AttentionTagTone = "accent" | "yellow" | "red" | "gray";
 
@@ -77,7 +77,6 @@ const PRIORITY = {
   message: 1,
   flag: 2,
   plan_reviews: 3,
-  inactive: 4,
 } as const;
 
 function billingItem(client: CohortClient): AttentionItem | null {
@@ -90,7 +89,7 @@ function billingItem(client: CohortClient): AttentionItem | null {
     reason: "billing failed",
     context: "Card declined — access may be blocked until this is fixed.",
     time: relativeTime(client.launch_billing.current_period_end),
-    actionLabel: "Fix billing",
+    actionLabel: "Review billing",
     actionKind: "resolve_billing",
     clientId: client.id,
   };
@@ -112,15 +111,26 @@ function needsHelpLeadItem(lead: CohortLead): AttentionItem | null {
 }
 
 function messageItem(client: CohortClient): AttentionItem | null {
-  if (!client.unread_message_count || client.unread_message_count <= 0) return null;
+  if (!waitingOnYou(client)) return null;
+  const unread = client.unread_message_count ?? 0;
   return {
     id: `message-${client.id}`,
     tag: "MESSAGE",
     tagTone: "accent",
     name: clientLabel(client),
-    reason: `sent ${client.unread_message_count === 1 ? "a message" : `${client.unread_message_count} messages`}`,
-    context: truncate(client.pending_message_preview) || "Waiting on your reply.",
-    time: relativeTime(client.pending_message_at),
+    reason:
+      unread > 0
+        ? `sent ${unread === 1 ? "a message" : `${unread} messages`}`
+        : "needs a reply",
+    context:
+      truncate(
+        client.awaiting_coach_reply_preview ||
+          client.pending_message_preview,
+      ) || "Waiting on your reply.",
+    time: relativeTime(
+      client.awaiting_coach_reply_at ||
+        client.pending_message_at,
+    ),
     actionLabel: "Reply",
     actionKind: "reply_message",
     clientId: client.id,
@@ -140,32 +150,6 @@ function flagItem(client: CohortClient): AttentionItem | null {
     time: "-",
     actionLabel: "Review",
     actionKind: "review_flag",
-    clientId: client.id,
-  };
-}
-
-function inactiveItem(client: CohortClient): AttentionItem | null {
-  const [snapshot] = getInactiveClients([client]);
-  if (!snapshot) return null;
-  const atRisk = snapshot.reasons.includes("might_churn");
-  return {
-    id: `inactive-${client.id}`,
-    tag: atRisk ? "AT RISK" : "CHECK-IN",
-    tagTone: atRisk ? "red" : "yellow",
-    name: clientLabel(client),
-    reason:
-      snapshot.primaryReason === "no_check_in"
-        ? "missed a check-in"
-        : snapshot.primaryReason === "no_workouts"
-          ? "hasn't logged a workout"
-          : "has gone quiet",
-    context:
-      client.last_activity_at != null
-        ? `Last active ${relativeTime(client.last_activity_at)} ago`
-        : "No recorded activity yet.",
-    time: relativeTime(client.last_activity_at),
-    actionLabel: "Send nudge",
-    actionKind: "send_nudge",
     clientId: client.id,
   };
 }
@@ -210,7 +194,11 @@ export function buildAttentionItems(
 
     const message = messageItem(client);
     if (message) {
-      push(message, PRIORITY.message, client.pending_message_at);
+      push(
+        message,
+        PRIORITY.message,
+        client.awaiting_coach_reply_at || client.pending_message_at,
+      );
       continue;
     }
 
@@ -220,10 +208,6 @@ export function buildAttentionItems(
       continue;
     }
 
-    const inactive = inactiveItem(client);
-    if (inactive) {
-      push(inactive, PRIORITY.inactive, client.last_activity_at);
-    }
   }
 
   for (const lead of leads) {
