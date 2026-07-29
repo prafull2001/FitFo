@@ -3705,11 +3705,12 @@ function uploadCoachBinaryDirect<T>(
       }
       let message = `HTTP ${xhr.status}`;
       try {
-        message = JSON.parse(text).detail || message;
+        const detail = extractApiErrorDetail(JSON.parse(text) as unknown);
+        if (detail) message = detail;
       } catch {
         if (text) message = text;
       }
-      reject(new CoachingApiError(xhr.status, message));
+      reject(new CoachingApiError(xhr.status, String(message)));
     };
     xhr.ontimeout = () =>
       reject(
@@ -5772,19 +5773,100 @@ export async function fetchCoachVoice(): Promise<CoachVoiceStatus> {
   return request("/me/voice", { auth: "coach" });
 }
 
+function guessVoiceSampleMime(filename: string): string {
+  const lower = filename.toLowerCase();
+  if (lower.endsWith(".mp3")) return "audio/mpeg";
+  if (lower.endsWith(".m4a")) return "audio/m4a";
+  if (lower.endsWith(".mp4")) return "audio/mp4";
+  if (lower.endsWith(".wav")) return "audio/wav";
+  if (lower.endsWith(".webm")) return "audio/webm";
+  if (lower.endsWith(".ogg")) return "audio/ogg";
+  if (lower.endsWith(".mov")) return "video/quicktime";
+  return "application/octet-stream";
+}
+
+function voiceSampleForUpload(file: File, index: number): File {
+  const filename = (file.name || "").trim() || `sample-${index + 1}.m4a`;
+  if (file.type && file.type !== "application/octet-stream") {
+    return file.name === filename ? file : new File([file], filename, { type: file.type });
+  }
+  return new File([file], filename, { type: guessVoiceSampleMime(filename) });
+}
+
+function buildVoiceCloneForm(files: File[], name?: string): FormData {
+  const form = new FormData();
+  if (name?.trim()) form.append("name", name.trim());
+  files.forEach((file, index) => {
+    const prepared = voiceSampleForUpload(file, index);
+    form.append("files", prepared, prepared.name);
+  });
+  return form;
+}
+
+async function createCoachVoiceCloneViaGateway(
+  form: FormData,
+): Promise<CoachVoiceStatus> {
+  const token = getCoachToken();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 180_000);
+  let res: Response;
+  try {
+    res = await fetch(coachingRequestUrl("/me/voice/clone"), {
+      method: "POST",
+      credentials: "include",
+      headers: token ? { "X-Coach-Token": token } : {},
+      body: form,
+      signal: controller.signal,
+    });
+  } catch (err) {
+    clearTimeout(timer);
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new CoachingApiError(504, "Voice clone timed out. Try fewer or shorter clips.");
+    }
+    throw new CoachingApiError(0, "Network error. Check your connection and try again.");
+  }
+  clearTimeout(timer);
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    let message = `HTTP ${res.status}`;
+    try {
+      const detail = extractApiErrorDetail(JSON.parse(text) as unknown);
+      if (detail) message = detail;
+    } catch {
+      if (text) message = text;
+    }
+    throw new CoachingApiError(res.status, message);
+  }
+  return (await res.json()) as CoachVoiceStatus;
+}
+
 /** Clone the coach's voice from 1-5 recorded/uploaded samples. */
 export async function createCoachVoiceClone(
   files: File[],
   name?: string,
 ): Promise<CoachVoiceStatus> {
-  const form = new FormData();
-  if (name?.trim()) form.append("name", name.trim());
-  for (const file of files) form.append("files", file);
-  // Samples are audio blobs that can exceed Vercel's ~4.5 MB body cap, so this
-  // goes straight to the FastAPI host like other coach media uploads.
-  return uploadCoachBinaryDirect<CoachVoiceStatus>("/me/voice/clone", form, {
-    timeoutMs: 180_000,
-  });
+  const form = buildVoiceCloneForm(files, name);
+  const totalBytes = files.reduce((sum, file) => sum + (file.size || 0), 0);
+  // Prefer same-origin gateway (cookie session, no CORS). Fall back to the API
+  // host when the body would blow Vercel's ~4.5 MB serverless limit.
+  if (totalBytes <= 4 * 1024 * 1024) {
+    try {
+      return await createCoachVoiceCloneViaGateway(form);
+    } catch (err) {
+      const tooLarge =
+        err instanceof CoachingApiError &&
+        (err.status === 413 ||
+          /FUNCTION_PAYLOAD_TOO_LARGE|payload too large|entity too large/i.test(
+            err.message,
+          ));
+      if (!tooLarge) throw err;
+    }
+  }
+  return uploadCoachBinaryDirect<CoachVoiceStatus>(
+    "/me/voice/clone",
+    buildVoiceCloneForm(files, name),
+    { timeoutMs: 180_000 },
+  );
 }
 
 export async function deleteCoachVoiceClone(): Promise<CoachVoiceStatus> {
