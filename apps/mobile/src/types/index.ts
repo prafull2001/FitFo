@@ -266,6 +266,8 @@ export interface CoachingProgram {
   name: string;
   status: string;
   weeks: CoachingProgramWeek[];
+  /** ISO date (YYYY-MM-DD) when the program calendar started; used for week math. */
+  start_date?: string | null;
 }
 export interface CoachingCardioLog {
   id: string;

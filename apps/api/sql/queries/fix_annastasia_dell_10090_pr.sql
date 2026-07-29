@@ -1,6 +1,7 @@
 -- Ops: Annastasia Dell (@annastasiadell)
 -- user_id: 3024d45c-ee11-4750-b31c-e384d046a0d6
 -- Issues: (1) Upper B / Lower B show incomplete (2) Back squat PR at 10090 lb
+-- Later inverse ticket (week-2 A/B swap): see fix_annastasia_dell_week2_ab_swap.sql
 -- Run in Supabase SQL editor. Inspect first, then apply updates.
 
 -- ── 1. Inspect recent history ───────────────────────────────────────────────
