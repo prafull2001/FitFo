@@ -18,7 +18,7 @@ export default function ResetPasswordPage() {
   return (
     <Suspense
       fallback={
-        <main className="mx-auto flex min-h-[50dvh] max-w-md items-center justify-center px-6 py-16 text-text-muted">
+        <main className="flex min-h-dvh items-center justify-center bg-[#070608] px-6 text-text-muted">
           Loading…
         </main>
       }

@@ -54,16 +54,12 @@ export default function CoachSheet({
 }: CoachSheetProps) {
   const theme = getTheme(themeMode);
   const deviceInsets = useDeviceInsets();
-  /** Sheet owns home-indicator / nav-bar spacing; composer keeps a small visual gap only. */
-  const sheetBottomInset =
+  /** Composer dock paints to the screen edge; inset only pads the input row. */
+  const composerBottomInset =
     Platform.OS === "android"
-      ? 34 + deviceInsets.bottom
+      ? Math.max(deviceInsets.bottom, 12)
       : Math.max(deviceInsets.bottom, 8);
-  const composerBottomInset = 6;
-  const styles = useMemo(
-    () => createStyles(theme, sheetBottomInset),
-    [theme, sheetBottomInset],
-  );
+  const styles = useMemo(() => createStyles(theme), [theme]);
 
   const coachStatusBlink = useRef(new Animated.Value(1)).current;
   useEffect(() => {
@@ -152,10 +148,7 @@ export default function CoachSheet({
   );
 }
 
-function createStyles(
-  theme: ReturnType<typeof getTheme>,
-  sheetBottomInset: number,
-) {
+function createStyles(theme: ReturnType<typeof getTheme>) {
   const { colors } = theme;
   return StyleSheet.create({
     backdrop: {
@@ -173,9 +166,8 @@ function createStyles(
       backgroundColor: colors.surface,
       borderTopLeftRadius: 28,
       borderTopRightRadius: 28,
-      paddingBottom: sheetBottomInset,
       height: Math.round(Dimensions.get("window").height * 0.7),
-      maxHeight: "96%",
+      maxHeight: "100%",
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: colors.borderSoft,
       flexDirection: "column",
