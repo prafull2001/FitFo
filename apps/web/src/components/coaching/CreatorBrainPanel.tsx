@@ -1134,6 +1134,8 @@ function ActivePhase({
   );
 }
 
+type CreatorBrainTab = "brain" | "voice";
+
 export function CreatorBrainPanel() {
   const [state, setState] = useState<CreatorBrainState | null>(null);
   const [loading, setLoading] = useState(true);
@@ -1141,6 +1143,7 @@ export function CreatorBrainPanel() {
   const [handleTouched, setHandleTouched] = useState(false);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<CreatorBrainTab>("brain");
   const pollTimer = useRef<number | null>(null);
 
   const brain = state?.brain ?? null;
@@ -1248,76 +1251,113 @@ export function CreatorBrainPanel() {
     );
   }
 
+  const brainTitle =
+    flowPhase === "active"
+      ? "Your coaching brain"
+      : flowPhase === "building"
+        ? "Learning how you coach"
+        : "Meet your coaching agent";
+
   return (
-    <div
-      className={`space-y-8 px-1 py-2 sm:px-2 sm:py-3 ${
-        flowPhase === "setup" || flowPhase === "building"
-          ? "mx-auto w-full max-w-2xl"
-          : ""
-      }`}
-    >
+    <div className="w-full space-y-6 px-1 py-2 sm:px-2 sm:py-3">
       <CreatorBrainMotionStyles />
-      <header className="space-y-2.5">
+      <header className="space-y-3">
         <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-primary">
           Creator Brain
         </p>
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <h1
-            className="text-[22px] font-bold tracking-[-0.03em] text-text-primary sm:text-[26px]"
-            style={{ fontFamily: "var(--font-display)" }}
-          >
-            {flowPhase === "active"
-              ? "Your coaching brain"
-              : flowPhase === "building"
-                ? "Learning how you coach"
-                : "Meet your coaching agent"}
-          </h1>
+        <h1
+          className="text-[22px] font-bold tracking-[-0.03em] text-text-primary sm:text-[26px]"
+          style={{ fontFamily: "var(--font-display)" }}
+        >
+          {tab === "voice" ? "Voice messages" : brainTitle}
+        </h1>
+        <div
+          className="flex items-center gap-1 border-b"
+          style={{ borderColor: "rgba(255,255,255,0.08)" }}
+          role="tablist"
+          aria-label="Creator Brain sections"
+        >
+          {(
+            [
+              { key: "brain" as const, label: "Brain", icon: Brain },
+              { key: "voice" as const, label: "Voice", icon: Mic },
+            ] as const
+          ).map(({ key, label, icon: Icon }) => {
+            const active = tab === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setTab(key)}
+                className="relative flex items-center gap-1.5 px-3.5 pb-2.5 pt-1 text-[13.5px] font-semibold transition"
+                style={{ color: active ? "#f5f5f4" : "#71717a" }}
+              >
+                <Icon size={15} />
+                {label}
+                {active ? (
+                  <span className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-primary" />
+                ) : null}
+              </button>
+            );
+          })}
         </div>
       </header>
 
-      {flowPhase === "setup" ? (
-        <SetupPhase
-          brain={brain}
-          error={error}
-          handle={handle}
-          onBuild={() => void startBuild()}
-          onWriteManually={() => setManualRequested(true)}
-          running={running}
-          setHandle={setHandle}
-          setHandleTouched={setHandleTouched}
-          starting={starting}
-        />
-      ) : null}
+      {tab === "brain" ? (
+        <div
+          className={
+            flowPhase === "setup" || flowPhase === "building"
+              ? "mx-auto w-full max-w-2xl space-y-8"
+              : "w-full space-y-8"
+          }
+        >
+          {flowPhase === "setup" ? (
+            <SetupPhase
+              brain={brain}
+              error={error}
+              handle={handle}
+              onBuild={() => void startBuild()}
+              onWriteManually={() => setManualRequested(true)}
+              running={running}
+              setHandle={setHandle}
+              setHandleTouched={setHandleTouched}
+              starting={starting}
+            />
+          ) : null}
 
-      {syncing && !showPartialBrain ? <BuildingPhase brain={brain} /> : null}
+          {syncing && !showPartialBrain ? <BuildingPhase brain={brain} /> : null}
 
-      {showBrainContent ? (
-        <ActivePhase
-          brain={brain ?? { status: "idle" }}
-          entries={entries}
-          learningMore={starting}
-          onLearnMore={() => void startBuild()}
-          onSaveSection={saveSection}
-          stillBuilding={syncing}
-        />
-      ) : null}
-
-      <section className="mx-auto w-full max-w-2xl space-y-4 rounded-2xl border border-border-soft bg-surface px-5 py-5 sm:px-6">
-        <div className="flex items-start gap-3">
-          <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
-            <Mic size={18} />
-          </div>
-          <div className="min-w-0 space-y-1">
-            <h2 className="text-[16px] font-bold tracking-tight text-text-primary">
-              Voice messages
-            </h2>
-            <p className="text-[13px] leading-snug text-text-muted">
-              Clone your voice so typed chat replies can send as audio in your tone.
-            </p>
-          </div>
+          {showBrainContent ? (
+            <ActivePhase
+              brain={brain ?? { status: "idle" }}
+              entries={entries}
+              learningMore={starting}
+              onLearnMore={() => void startBuild()}
+              onSaveSection={saveSection}
+              stillBuilding={syncing}
+            />
+          ) : null}
         </div>
-        <CoachVoiceSetupCard />
-      </section>
+      ) : (
+        <section className="w-full space-y-5 rounded-2xl border border-border-soft bg-surface px-5 py-6 sm:px-8 sm:py-7">
+          <div className="flex items-start gap-3">
+            <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
+              <Mic size={18} />
+            </div>
+            <div className="min-w-0 space-y-1">
+              <h2 className="text-[16px] font-bold tracking-tight text-text-primary">
+                Clone your voice
+              </h2>
+              <p className="max-w-2xl text-[13px] leading-snug text-text-muted">
+                Record a short sample so typed chat replies can send as audio in your tone.
+              </p>
+            </div>
+          </div>
+          <CoachVoiceSetupCard />
+        </section>
+      )}
     </div>
   );
 }

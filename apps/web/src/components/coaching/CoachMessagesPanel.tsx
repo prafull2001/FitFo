@@ -1806,7 +1806,8 @@ function DirectClientChat({
         storageKey="fitfo.coach.directComposerHeight"
         style={{ background: DASHBOARD.sidebarBg }}
       >
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-[22px] py-3.5">
+        <div className="flex min-h-0 flex-1 flex-col">
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-[22px] pt-3.5">
         {waitingOnClient && !nudgesHidden ? (
           <div
             className="shrink-0 rounded-[10px] border px-3.5 py-[11px]"
@@ -1995,51 +1996,55 @@ function DirectClientChat({
             ) : null}
           </div>
         ) : null}
+        </div>
 
-        <div
-          className="flex min-h-[52px] flex-1 shrink-0 flex-col gap-1.5 rounded-[11px] border border-white/10 px-3 py-2"
-          style={{ background: DASHBOARD.card }}
-        >
-          <textarea
-            ref={draftRef}
-            rows={1}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                void send();
-              }
-            }}
-            placeholder={`Message ${clientName.split(" ")[0] || clientName}…`}
-            className="min-h-[32px] w-full flex-1 resize-none overflow-y-auto bg-transparent py-1 text-left text-[13.5px] outline-none placeholder:text-left"
-            style={{ color: DASHBOARD.text }}
-          />
-          <div className="flex shrink-0 items-center justify-between gap-2">
-            <div className="flex shrink-0 gap-1">
-              {voice?.configured && voice.has_voice ? (
-                <button
-                  type="button"
-                  title="Send as a voice message in your voice"
-                  aria-label="Send as voice message"
-                  disabled={!prepareChatContent(draft) || sending || sendingVoice}
-                  onClick={() => void sendVoice()}
-                  className="flex h-8 w-8 items-center justify-center rounded-lg transition hover:bg-[#1f1f22] disabled:cursor-not-allowed disabled:opacity-40"
-                  style={{ color: DASHBOARD.textMuted }}
-                >
-                  {sendingVoice ? (
-                    <Loader2 className="animate-spin" size={17} />
-                  ) : (
-                    <Mic size={17} />
-                  )}
-                </button>
-              ) : null}
-            </div>
+        <div className="shrink-0 px-[22px] pb-3.5 pt-2">
+          <div className="flex items-end gap-2">
+            {voice?.configured && voice.has_voice ? (
+              <button
+                type="button"
+                title="Send as a voice message in your voice"
+                aria-label="Send as voice message"
+                disabled={!prepareChatContent(draft) || sending || sendingVoice}
+                onClick={() => void sendVoice()}
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border transition hover:bg-white/[0.04] disabled:cursor-not-allowed disabled:opacity-40"
+                style={{
+                  borderColor: DASHBOARD.borderStrong,
+                  color: DASHBOARD.textMuted,
+                  background: DASHBOARD.card,
+                }}
+              >
+                {sendingVoice ? (
+                  <Loader2 className="animate-spin" size={17} />
+                ) : (
+                  <Mic size={17} />
+                )}
+              </button>
+            ) : null}
+            <textarea
+              ref={draftRef}
+              rows={1}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  void send();
+                }
+              }}
+              placeholder={`Message ${clientName.split(" ")[0] || clientName}…`}
+              className="min-h-11 max-h-32 w-full flex-1 resize-none overflow-y-auto rounded-xl border px-3.5 py-2.5 text-[13.5px] outline-none placeholder:text-text-muted"
+              style={{
+                color: DASHBOARD.text,
+                background: DASHBOARD.card,
+                borderColor: DASHBOARD.borderStrong,
+              }}
+            />
             <button
               type="button"
               disabled={!prepareChatContent(draft) || sending || sendingVoice}
               onClick={() => void send()}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-4 py-2 text-[13px] font-bold text-black transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex h-11 shrink-0 items-center justify-center rounded-xl px-4 text-[13px] font-bold text-black transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
               style={{ background: DASHBOARD.accent }}
             >
               {sending ? <Loader2 className="animate-spin" size={14} /> : null}
