@@ -55,8 +55,7 @@ def _now() -> str:
 
 
 def _coach_row(coach_id: str) -> Dict[str, Any]:
-    if _VOICE_COLUMNS_MISSING:
-        return {}
+    global _VOICE_COLUMNS_MISSING
     try:
         rows = (
             get_coaching_supabase()
@@ -73,6 +72,11 @@ def _coach_row(coach_id: str) -> Dict[str, Any]:
             _mark_voice_columns_missing(exc)
             return {}
         raise
+    # Migration may land after we first saw the missing columns — clear the
+    # sticky flag so the dashboard recovers without an API restart.
+    if _VOICE_COLUMNS_MISSING:
+        _VOICE_COLUMNS_MISSING = False
+        _LOG.info("coaching_coaches voice columns are available; voice setup re-enabled")
     return rows[0] if rows else {}
 
 
@@ -86,12 +90,19 @@ def _default_voice_name(coach: Dict[str, Any]) -> str:
 
 def voice_status(coach_id: str) -> Dict[str, Any]:
     """What the dashboard needs to render the voice-setup card."""
+    # Probe the schema on every status read until migration 209 is applied —
+    # otherwise a sticky _VOICE_COLUMNS_MISSING flag can keep the card dark
+    # after the SQL lands without an API restart.
     coach = _coach_row(coach_id)
+    provider_ok = elevenlabs_voice.is_configured()
+    schema_ok = not _VOICE_COLUMNS_MISSING
     voice_id = (coach.get("voice_clone_id") or "").strip()
     return {
         # Both halves must be in place: the provider key and the schema that
         # stores the resulting voice id.
-        "configured": elevenlabs_voice.is_configured() and not _VOICE_COLUMNS_MISSING,
+        "configured": provider_ok and schema_ok,
+        "provider_configured": provider_ok,
+        "schema_ready": schema_ok,
         "has_voice": bool(voice_id),
         "voice_name": (coach.get("voice_clone_name") or "").strip() or None,
         "created_at": coach.get("voice_clone_created_at"),

@@ -5753,8 +5753,12 @@ export async function respondPartnershipSplit(
 // ── coach voice clone (ElevenLabs) ──────────────────────────────────────────
 
 export interface CoachVoiceStatus {
-  /** False when the server has no ElevenLabs key — hide the feature entirely. */
+  /** True only when both the ElevenLabs key and voice_clone schema are ready. */
   configured: boolean;
+  /** ElevenLabs key present on the API host. */
+  provider_configured?: boolean;
+  /** sql/209_coaching_coach_voice.sql applied (voice_clone_* columns exist). */
+  schema_ready?: boolean;
   has_voice: boolean;
   voice_name: string | null;
   created_at: string | null;

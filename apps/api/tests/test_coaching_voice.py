@@ -283,6 +283,8 @@ class VoiceCloneLifecycleTests(unittest.TestCase):
             status = coaching_coach_voice.voice_status("coach-1")
 
         self.assertFalse(status["configured"])
+        self.assertTrue(status["provider_configured"])
+        self.assertFalse(status["schema_ready"])
         self.assertFalse(status["has_voice"])
         # Reset the module flag so later tests still see a healthy schema.
         coaching_coach_voice._VOICE_COLUMNS_MISSING = False

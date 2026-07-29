@@ -10,6 +10,7 @@ import {
   HeartPulse,
   Loader2,
   MessageCircle,
+  Mic,
   PencilLine,
   Plus,
   Salad,
@@ -29,6 +30,7 @@ import {
   type CreatorBrainSection,
   type CreatorBrainState,
 } from "@/lib/coachingApi";
+import { CoachVoiceSetupCard } from "./CoachVoiceSetupCard";
 import { ExerciseCombobox } from "./ExerciseCombobox";
 
 const POLL_MS = 1500;
@@ -1299,6 +1301,23 @@ export function CreatorBrainPanel() {
           stillBuilding={syncing}
         />
       ) : null}
+
+      <section className="mx-auto w-full max-w-2xl space-y-4 rounded-2xl border border-border-soft bg-surface px-5 py-5 sm:px-6">
+        <div className="flex items-start gap-3">
+          <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
+            <Mic size={18} />
+          </div>
+          <div className="min-w-0 space-y-1">
+            <h2 className="text-[16px] font-bold tracking-tight text-text-primary">
+              Voice messages
+            </h2>
+            <p className="text-[13px] leading-snug text-text-muted">
+              Clone your voice so typed chat replies can send as audio in your tone.
+            </p>
+          </div>
+        </div>
+        <CoachVoiceSetupCard />
+      </section>
     </div>
   );
 }
