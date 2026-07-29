@@ -223,42 +223,44 @@ export function FindAccountPanel({
     <View style={styles.root}>
       {!channel ? (
         <>
-          <Text style={styles.lead}>
-            Forgot if you used a username, phone, email, or Apple? Search any way
-            you still remember.
-          </Text>
-          <View style={styles.channelGrid}>
-            {CHANNELS.map((option) => (
-              <Pressable
-                key={option.key}
-                accessibilityRole="button"
-                onPress={() => {
-                  setChannel(option.key);
-                  resetResults();
-                }}
-                style={({ pressed }) => [
-                  styles.channelCard,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <View style={styles.channelIcon}>
+          <View style={styles.focusPanel}>
+            <Text style={styles.lead}>
+              Forgot if you used a username, phone, email, or Apple? Search any
+              way you still remember.
+            </Text>
+            <View style={styles.channelGrid}>
+              {CHANNELS.map((option) => (
+                <Pressable
+                  key={option.key}
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setChannel(option.key);
+                    resetResults();
+                  }}
+                  style={({ pressed }) => [
+                    styles.channelCard,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <View style={styles.channelIcon}>
+                    <Ionicons
+                      color={theme.colors.primary}
+                      name={option.icon}
+                      size={18}
+                    />
+                  </View>
+                  <View style={styles.channelCopy}>
+                    <Text style={styles.channelLabel}>{option.label}</Text>
+                    <Text style={styles.channelHint}>{option.hint}</Text>
+                  </View>
                   <Ionicons
-                    color={theme.colors.primary}
-                    name={option.icon}
-                    size={18}
+                    color={theme.colors.textMuted}
+                    name="chevron-forward"
+                    size={16}
                   />
-                </View>
-                <View style={styles.channelCopy}>
-                  <Text style={styles.channelLabel}>{option.label}</Text>
-                  <Text style={styles.channelHint}>{option.hint}</Text>
-                </View>
-                <Ionicons
-                  color={theme.colors.textMuted}
-                  name="chevron-forward"
-                  size={16}
-                />
-              </Pressable>
-            ))}
+                </Pressable>
+              ))}
+            </View>
           </View>
 
           {(isAppleAvailable || (isGoogleAvailable && onGoogleSignIn)) && (
@@ -305,84 +307,88 @@ export function FindAccountPanel({
             <Text style={styles.inlineBackText}>All search options</Text>
           </Pressable>
 
-          <Text style={styles.channelTitle}>
-            {CHANNELS.find((item) => item.key === channel)?.label}
-          </Text>
-          <Text style={styles.lead}>
-            {CHANNELS.find((item) => item.key === channel)?.hint}
-          </Text>
-
-          {channel === "phone" ? (
-            <PhoneNumberField
-              countryCode={countryCode}
-              onChangeText={setPhoneLocal}
-              onCountryCodeChange={setCountryCode}
-              themeMode={themeMode}
-              value={phoneLocal}
-              variant="auth"
-            />
-          ) : (
-            <View style={styles.inputShell}>
-              <Ionicons
-                color={theme.colors.textMuted}
-                name={
-                  channel === "email"
-                    ? "mail-outline"
-                    : channel === "username"
-                      ? "at-outline"
-                      : "person-outline"
-                }
-                size={18}
-              />
-              <TextInput
-                autoCapitalize={channel === "name" ? "words" : "none"}
-                autoCorrect={channel === "name"}
-                keyboardAppearance={isDark ? "dark" : "light"}
-                keyboardType={channel === "email" ? "email-address" : "default"}
-                onChangeText={setQuery}
-                placeholder={
-                  channel === "email"
-                    ? "you@example.com"
-                    : channel === "username"
-                      ? "yourhandle"
-                      : "Alex Rivera"
-                }
-                placeholderTextColor={theme.colors.textMuted}
-                style={styles.input}
-                value={query}
-              />
+          <View style={styles.focusPanel}>
+            <View style={styles.panelHeader}>
+              <Text style={styles.channelTitle}>
+                {CHANNELS.find((item) => item.key === channel)?.label}
+              </Text>
+              <Text style={styles.lead}>
+                {CHANNELS.find((item) => item.key === channel)?.hint}
+              </Text>
             </View>
-          )}
 
-          {error ? (
-            <View style={styles.errorCard}>
-              <Text style={styles.errorText}>{error}</Text>
-            </View>
-          ) : null}
-
-          <Pressable
-            accessibilityRole="button"
-            disabled={!canSearch}
-            onPress={() => void handleSearch()}
-            style={({ pressed }) => [
-              styles.searchBtn,
-              !canSearch && styles.searchBtnDisabled,
-              pressed && styles.pressed,
-            ]}
-          >
-            {searching ? (
-              <ActivityIndicator color={isDark ? "#080808" : "#FFFFFF"} />
+            {channel === "phone" ? (
+              <PhoneNumberField
+                countryCode={countryCode}
+                onChangeText={setPhoneLocal}
+                onCountryCodeChange={setCountryCode}
+                themeMode={themeMode}
+                value={phoneLocal}
+                variant="auth"
+              />
             ) : (
-              <>
-                <Text style={styles.searchBtnText}>Search</Text>
+              <View style={styles.inputShell}>
                 <Ionicons
-                  color={isDark ? "#080808" : "#FFFFFF"}
-                  name="search"
-                  size={16}
+                  color={theme.colors.textMuted}
+                  name={
+                    channel === "email"
+                      ? "mail-outline"
+                      : channel === "username"
+                        ? "at-outline"
+                        : "person-outline"
+                  }
+                  size={18}
                 />
-              </>
+                <TextInput
+                  autoCapitalize={channel === "name" ? "words" : "none"}
+                  autoCorrect={channel === "name"}
+                  keyboardAppearance={isDark ? "dark" : "light"}
+                  keyboardType={channel === "email" ? "email-address" : "default"}
+                  onChangeText={setQuery}
+                  placeholder={
+                    channel === "email"
+                      ? "you@example.com"
+                      : channel === "username"
+                        ? "yourhandle"
+                        : "Alex Rivera"
+                  }
+                  placeholderTextColor={theme.colors.textMuted}
+                  style={styles.input}
+                  value={query}
+                />
+              </View>
             )}
-          </Pressable>
+
+            {error ? (
+              <View style={styles.errorCard}>
+                <Text style={styles.errorText}>{error}</Text>
+              </View>
+            ) : null}
+
+            <Pressable
+              accessibilityRole="button"
+              disabled={!canSearch}
+              onPress={() => void handleSearch()}
+              style={({ pressed }) => [
+                styles.searchBtn,
+                !canSearch && styles.searchBtnDisabled,
+                pressed && styles.pressed,
+              ]}
+            >
+              {searching ? (
+                <ActivityIndicator color={isDark ? "#080808" : "#FFFFFF"} />
+              ) : (
+                <>
+                  <Text style={styles.searchBtnText}>Search</Text>
+                  <Ionicons
+                    color={isDark ? "#080808" : "#FFFFFF"}
+                    name="search"
+                    size={16}
+                  />
+                </>
+              )}
+            </Pressable>
+          </View>
         </>
       ) : (
         <>
@@ -399,126 +405,128 @@ export function FindAccountPanel({
             <Text style={styles.inlineBackText}>Search again</Text>
           </Pressable>
 
-          {message ? <Text style={styles.lead}>{message}</Text> : null}
+          <View style={styles.focusPanel}>
+            {message ? <Text style={styles.lead}>{message}</Text> : null}
 
-          {matches.length === 0 ? (
-            <View style={styles.emptyCard}>
-              <Text style={styles.emptyTitle}>No match yet</Text>
-              <Text style={styles.emptyBody}>
-                Try a different detail — people often remember a phone or @handle
-                even when the email is gone.
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  setChannel(null);
-                  resetResults();
-                }}
-                style={({ pressed }) => [
-                  styles.secondaryBtn,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Text style={styles.secondaryBtnText}>Try another way</Text>
-              </Pressable>
-            </View>
-          ) : (
-            matches.map((match, index) => (
-              <View
-                key={`${match.username || match.name_hint || "match"}-${index}`}
-                style={styles.matchCard}
-              >
-                <View style={styles.matchHeader}>
-                  <ProfileAvatarCircle
-                    diameter={44}
-                    fallbackInitials={initialsFrom(
-                      match.name_hint,
-                      match.username,
-                    )}
-                    initialsBackgroundColor={
-                      isDark ? "rgba(255,111,34,0.16)" : "rgba(71,88,240,0.12)"
-                    }
-                    initialsColor={theme.colors.primary}
-                    uri={match.avatar_url}
-                  />
-                  <View style={styles.matchCopy}>
-                    {match.username ? (
-                      <Text style={styles.matchUsername}>@{match.username}</Text>
-                    ) : null}
-                    {match.name_hint ? (
-                      <Text style={styles.matchName}>{match.name_hint}</Text>
-                    ) : null}
-                    <Text style={styles.matchVia}>
-                      Matched via {match.matched_via}
-                    </Text>
+            {matches.length === 0 ? (
+              <View style={styles.emptyCard}>
+                <Text style={styles.emptyTitle}>No match yet</Text>
+                <Text style={styles.emptyBody}>
+                  Try a different detail — people often remember a phone or
+                  @handle even when the email is gone.
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setChannel(null);
+                    resetResults();
+                  }}
+                  style={({ pressed }) => [
+                    styles.secondaryBtn,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Text style={styles.secondaryBtnText}>Try another way</Text>
+                </Pressable>
+              </View>
+            ) : (
+              matches.map((match, index) => (
+                <View
+                  key={`${match.username || match.name_hint || "match"}-${index}`}
+                  style={styles.matchCard}
+                >
+                  <View style={styles.matchHeader}>
+                    <ProfileAvatarCircle
+                      diameter={44}
+                      fallbackInitials={initialsFrom(
+                        match.name_hint,
+                        match.username,
+                      )}
+                      initialsBackgroundColor={
+                        isDark ? "rgba(255,111,34,0.16)" : "rgba(71,88,240,0.12)"
+                      }
+                      initialsColor={theme.colors.primary}
+                      uri={match.avatar_url}
+                    />
+                    <View style={styles.matchCopy}>
+                      {match.username ? (
+                        <Text style={styles.matchUsername}>@{match.username}</Text>
+                      ) : null}
+                      {match.name_hint ? (
+                        <Text style={styles.matchName}>{match.name_hint}</Text>
+                      ) : null}
+                      <Text style={styles.matchVia}>
+                        Matched via {match.matched_via}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.pathList}>
+                    {match.paths.map((path) => (
+                      <Pressable
+                        key={`${path.action}-${path.label}`}
+                        accessibilityRole="button"
+                        disabled={resetting && path.action === "password_reset"}
+                        onPress={() => void handlePath(match, path)}
+                        style={({ pressed }) => [
+                          styles.pathBtn,
+                          pressed && styles.pressed,
+                        ]}
+                      >
+                        <View style={styles.pathIcon}>
+                          <Ionicons
+                            color={theme.colors.primary}
+                            name={
+                              path.action === "phone_otp"
+                                ? "chatbubble-ellipses-outline"
+                                : path.action === "password_reset"
+                                  ? "key-outline"
+                                  : path.action === "apple"
+                                    ? "logo-apple"
+                                    : path.action === "google"
+                                      ? "logo-google"
+                                      : path.action === "support"
+                                        ? "help-circle-outline"
+                                        : path.action === "username_password"
+                                          ? "at-outline"
+                                          : "mail-outline"
+                            }
+                            size={16}
+                          />
+                        </View>
+                        <View style={styles.pathCopy}>
+                          <Text style={styles.pathLabel}>{path.label}</Text>
+                          {path.detail ? (
+                            <Text style={styles.pathDetail}>{path.detail}</Text>
+                          ) : null}
+                        </View>
+                        {resetting && path.action === "password_reset" ? (
+                          <ActivityIndicator color={theme.colors.primary} />
+                        ) : (
+                          <Ionicons
+                            color={theme.colors.textMuted}
+                            name="arrow-forward"
+                            size={16}
+                          />
+                        )}
+                      </Pressable>
+                    ))}
                   </View>
                 </View>
+              ))
+            )}
 
-                <View style={styles.pathList}>
-                  {match.paths.map((path) => (
-                    <Pressable
-                      key={`${path.action}-${path.label}`}
-                      accessibilityRole="button"
-                      disabled={resetting && path.action === "password_reset"}
-                      onPress={() => void handlePath(match, path)}
-                      style={({ pressed }) => [
-                        styles.pathBtn,
-                        pressed && styles.pressed,
-                      ]}
-                    >
-                      <View style={styles.pathIcon}>
-                        <Ionicons
-                          color={theme.colors.primary}
-                          name={
-                            path.action === "phone_otp"
-                              ? "chatbubble-ellipses-outline"
-                              : path.action === "password_reset"
-                                ? "key-outline"
-                                : path.action === "apple"
-                                  ? "logo-apple"
-                                  : path.action === "google"
-                                    ? "logo-google"
-                                    : path.action === "support"
-                                      ? "help-circle-outline"
-                                      : path.action === "username_password"
-                                        ? "at-outline"
-                                        : "mail-outline"
-                          }
-                          size={16}
-                        />
-                      </View>
-                      <View style={styles.pathCopy}>
-                        <Text style={styles.pathLabel}>{path.label}</Text>
-                        {path.detail ? (
-                          <Text style={styles.pathDetail}>{path.detail}</Text>
-                        ) : null}
-                      </View>
-                      {resetting && path.action === "password_reset" ? (
-                        <ActivityIndicator color={theme.colors.primary} />
-                      ) : (
-                        <Ionicons
-                          color={theme.colors.textMuted}
-                          name="arrow-forward"
-                          size={16}
-                        />
-                      )}
-                    </Pressable>
-                  ))}
-                </View>
+            {notice ? (
+              <View style={styles.noticeCard}>
+                <Text style={styles.noticeText}>{notice}</Text>
               </View>
-            ))
-          )}
-
-          {notice ? (
-            <View style={styles.noticeCard}>
-              <Text style={styles.noticeText}>{notice}</Text>
-            </View>
-          ) : null}
-          {error ? (
-            <View style={styles.errorCard}>
-              <Text style={styles.errorText}>{error}</Text>
-            </View>
-          ) : null}
+            ) : null}
+            {error ? (
+              <View style={styles.errorCard}>
+                <Text style={styles.errorText}>{error}</Text>
+              </View>
+            ) : null}
+          </View>
         </>
       )}
 
@@ -551,7 +559,19 @@ function createStyles(mode: ThemeMode) {
   const isDark = mode === "dark";
   return StyleSheet.create({
     root: {
+      gap: 16,
+    },
+    focusPanel: {
+      backgroundColor: isDark ? "#141414" : theme.colors.surfaceMuted,
+      borderColor: isDark ? "rgba(255,255,255,0.08)" : theme.colors.borderSoft,
+      borderRadius: 12,
+      borderWidth: StyleSheet.hairlineWidth,
       gap: 14,
+      padding: 16,
+      width: "100%",
+    },
+    panelHeader: {
+      gap: 4,
     },
     lead: {
       color: theme.colors.textSecondary,
@@ -564,10 +584,11 @@ function createStyles(mode: ThemeMode) {
     },
     channelCard: {
       alignItems: "center",
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: theme.colors.borderSoft,
+      backgroundColor: isDark ? "#1A1A1A" : theme.colors.surface,
+      borderRadius: 8,
       flexDirection: "row",
       gap: 12,
+      paddingHorizontal: 12,
       paddingVertical: 12,
     },
     channelIcon: {
@@ -593,7 +614,6 @@ function createStyles(mode: ThemeMode) {
     },
     socialBlock: {
       gap: 14,
-      marginTop: 10,
       width: "100%",
     },
     socialDivider: {
@@ -623,7 +643,7 @@ function createStyles(mode: ThemeMode) {
       alignSelf: "flex-start",
       flexDirection: "row",
       gap: 2,
-      marginBottom: -4,
+      marginBottom: -2,
     },
     inlineBackText: {
       color: theme.colors.textSecondary,
@@ -638,11 +658,12 @@ function createStyles(mode: ThemeMode) {
     },
     inputShell: {
       alignItems: "center",
-      borderBottomColor: theme.colors.border,
-      borderBottomWidth: StyleSheet.hairlineWidth,
+      backgroundColor: isDark ? "#1A1A1A" : theme.colors.surface,
+      borderRadius: 8,
       flexDirection: "row",
       gap: 10,
-      paddingVertical: 12,
+      minHeight: 56,
+      paddingHorizontal: 14,
     },
     input: {
       color: theme.colors.textPrimary,
@@ -654,9 +675,12 @@ function createStyles(mode: ThemeMode) {
     searchBtn: {
       alignItems: "center",
       backgroundColor: theme.colors.primary,
+      borderRadius: 8,
       flexDirection: "row",
       gap: 8,
       justifyContent: "center",
+      minHeight: 52,
+      paddingHorizontal: 16,
       paddingVertical: 14,
     },
     searchBtnDisabled: {
@@ -669,7 +693,7 @@ function createStyles(mode: ThemeMode) {
     },
     matchCard: {
       gap: 12,
-      paddingVertical: 4,
+      paddingVertical: 2,
     },
     matchHeader: {
       alignItems: "center",
@@ -697,14 +721,15 @@ function createStyles(mode: ThemeMode) {
       textTransform: "capitalize",
     },
     pathList: {
-      gap: 6,
+      gap: 8,
     },
     pathBtn: {
       alignItems: "center",
-      borderBottomColor: theme.colors.borderSoft,
-      borderBottomWidth: StyleSheet.hairlineWidth,
+      backgroundColor: isDark ? "#1A1A1A" : theme.colors.surface,
+      borderRadius: 8,
       flexDirection: "row",
       gap: 10,
+      paddingHorizontal: 12,
       paddingVertical: 12,
     },
     pathIcon: {
@@ -729,7 +754,6 @@ function createStyles(mode: ThemeMode) {
     },
     emptyCard: {
       gap: 8,
-      paddingVertical: 8,
     },
     emptyTitle: {
       color: theme.colors.textPrimary,
@@ -756,6 +780,7 @@ function createStyles(mode: ThemeMode) {
       backgroundColor: isDark
         ? "rgba(255, 111, 34, 0.12)"
         : "rgba(71, 88, 240, 0.10)",
+      borderRadius: 8,
       paddingHorizontal: 12,
       paddingVertical: 10,
     },
@@ -767,6 +792,7 @@ function createStyles(mode: ThemeMode) {
     },
     errorCard: {
       backgroundColor: theme.colors.errorSoft,
+      borderRadius: 8,
       paddingHorizontal: 12,
       paddingVertical: 10,
     },
@@ -779,7 +805,7 @@ function createStyles(mode: ThemeMode) {
     footer: {
       alignItems: "center",
       gap: 6,
-      marginTop: 18,
+      marginTop: 8,
       paddingTop: 4,
       width: "100%",
     },
