@@ -10,7 +10,7 @@
  * which is then saved through the normal PATCH / approve / publish paths.
  */
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
   Check,
@@ -36,6 +36,7 @@ import {
   type ProgramWeek,
 } from "@/lib/coachingApi";
 import {
+  collectIntakePhotos,
   formatIntakeChoice,
   formatIntakeDaysPerWeek,
   formatIntakeEquipment,
@@ -555,14 +556,20 @@ export function ClientContextPanel({
   loading,
   className,
   compact = false,
+  showPhotos = false,
 }: {
   deep: ClientDeepDive | null;
   review?: PlanReviewClientContext | null;
   loading?: boolean;
   className?: string;
   compact?: boolean;
+  showPhotos?: boolean;
 }) {
   const ctx = useMemo(() => deriveClientContext(deep, review), [deep, review]);
+  const photos = useMemo(
+    () => collectIntakePhotos(deep?.weekly_check_ins, deep?.progress_photos),
+    [deep?.progress_photos, deep?.weekly_check_ins],
+  );
   const profileFacts = useMemo(() => {
     if (!ctx) return [];
     const all = [
@@ -629,6 +636,37 @@ export function ClientContextPanel({
       ) : (
         <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">Client</p>
       )}
+
+      {!compact && showPhotos && photos.length ? (
+        <div>
+          <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+            Client photos
+          </p>
+          <div className="flex gap-2.5 overflow-x-auto pb-1">
+            {photos.map((photo) => (
+              <a
+                key={photo.url}
+                href={photo.url}
+                target="_blank"
+                rel="noreferrer"
+                className="group relative h-28 w-24 shrink-0 overflow-hidden rounded-xl border border-border-soft bg-bg"
+                aria-label={`Open ${photo.label}`}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={photo.url}
+                  alt={photo.label}
+                  className="h-full w-full object-cover transition group-hover:scale-[1.03]"
+                  referrerPolicy="no-referrer"
+                />
+                <span className="absolute inset-x-0 bottom-0 bg-black/75 px-2 py-1.5 text-[10px] leading-tight text-white">
+                  {photo.label}
+                </span>
+              </a>
+            ))}
+          </div>
+        </div>
+      ) : null}
 
       <ContextFactGrid facts={profileFacts} />
 
@@ -879,11 +917,22 @@ export function AiProgramEditBox({
   const [preview, setPreview] = useState<ProgramAiEditPreview | null>(null);
   const [listening, setListening] = useState(false);
   const [photos, setPhotos] = useState<File[]>([]);
+  const [dockOpen, setDockOpen] = useState(false);
 
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const baseTextRef = useRef("");
+  const dockRootRef = useRef<HTMLDivElement | null>(null);
+  const dockLauncherRef = useRef<HTMLButtonElement | null>(null);
+  const dockId = useId();
   const speechSupported = useMemo(() => getSpeechRecognition() !== null, []);
+
+  const closeDock = () => {
+    recognitionRef.current?.stop();
+    setListening(false);
+    setDockOpen(false);
+    window.requestAnimationFrame(() => dockLauncherRef.current?.focus());
+  };
 
   const addPhotos = (files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -900,6 +949,18 @@ export function AiProgramEditBox({
       recognitionRef.current?.stop();
     };
   }, []);
+
+  useEffect(() => {
+    if (variant !== "dock" || !dockOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (dockRootRef.current?.contains(event.target as Node)) return;
+      recognitionRef.current?.stop();
+      setListening(false);
+      setDockOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [dockOpen, variant]);
 
   const toggleMic = () => {
     if (listening) {
@@ -974,6 +1035,7 @@ export function AiProgramEditBox({
     setPreview(null);
     setInstruction("");
     setPhotos([]);
+    if (variant === "dock") setDockOpen(false);
   };
 
   const fileInput = (
@@ -1015,104 +1077,176 @@ export function AiProgramEditBox({
 
   if (variant === "dock") {
     return (
-      <div className="space-y-3">
-        {preview ? (
-          <div className="max-h-[40vh] space-y-3 overflow-y-auto rounded-2xl border border-border-soft bg-surface p-4">
-            <ProgramDiffPreview preview={preview} />
-            <div className="flex flex-wrap items-center gap-2">
-              <button type="button" onClick={apply} className={primaryBtn}>
-                <Check size={16} /> Apply changes
-              </button>
-              <button type="button" onClick={() => setPreview(null)} className={ghostBtn}>
-                <RotateCcw size={15} /> Try again
-              </button>
+      <div
+        ref={dockRootRef}
+        className="absolute bottom-[calc(100%+0.75rem)] right-1 z-40"
+      >
+        {dockOpen ? (
+          <div
+            id={dockId}
+            role="dialog"
+            aria-modal={false}
+            aria-labelledby={`${dockId}-title`}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") closeDock();
+            }}
+            className="absolute bottom-[calc(100%+0.5rem)] right-0 max-h-[min(70vh,40rem)] w-[min(28rem,calc(100vw-2rem))] space-y-4 overflow-y-auto rounded-2xl border border-border-soft bg-surface p-4 shadow-2xl shadow-black/50"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary-bright">
+                  <Sparkles size={17} />
+                </span>
+                <div className="min-w-0">
+                  <h3 id={`${dockId}-title`} className="text-[15px] font-semibold text-text-primary">
+                    Ask FitFo
+                  </h3>
+                  <p className="mt-0.5 text-[12px] leading-relaxed text-text-secondary">
+                    Describe a change or import a plan from photos.
+                  </p>
+                </div>
+              </div>
               <button
                 type="button"
-                onClick={() => {
-                  setPreview(null);
-                  setInstruction("");
-                  setPhotos([]);
-                }}
-                className={ghostBtn}
+                onClick={closeDock}
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-text-muted transition hover:bg-surface-muted hover:text-text-primary"
+                aria-label="Close FitFo editor"
               >
-                <X size={15} /> Cancel
+                <X size={16} />
               </button>
             </div>
-          </div>
-        ) : null}
 
-        {error ? (
-          <div className="flex items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
-            <span className="shrink-0 text-red-400">!</span>
-            {error}
-          </div>
-        ) : null}
-
-        {photoChips}
-
-        {fileInput}
-
-        <div className="flex items-end gap-2 rounded-2xl border border-border-soft bg-surface p-2 shadow-[0_-8px_30px_rgba(0,0,0,0.35)]">
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={loading || photos.length >= IMPORT_MAX_FILES}
-            className="mb-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border-soft text-text-muted transition hover:text-text-primary disabled:opacity-40"
-            aria-label="Upload photos"
-            title="Upload photos"
-          >
-            <ImagePlus size={16} />
-          </button>
-          <textarea
-            value={instruction}
-            onChange={(e) => setInstruction(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                void runPreview();
-              }
-            }}
-            placeholder={
-              photos.length > 0
-                ? "Optional note for these photos…"
-                : "Ask FitFo to change this program…"
-            }
-            rows={2}
-            className="min-h-[44px] max-h-28 flex-1 resize-none bg-transparent px-2 py-2.5 text-[14px] text-text-primary outline-none placeholder:text-text-muted/60"
-          />
-          {speechSupported ? (
-            <button
-              type="button"
-              onClick={toggleMic}
-              aria-label={listening ? "Stop dictation" : "Dictate"}
-              className={`mb-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition ${
-                listening
-                  ? "border-red-500/40 bg-red-500/15 text-red-300 animate-pulse"
-                  : "border-border-soft text-text-muted hover:text-text-primary"
-              }`}
-            >
-              <Mic size={16} />
-            </button>
-          ) : null}
-          <button
-            type="button"
-            onClick={() => void runPreview()}
-            disabled={loading || !canPreview}
-            className="mb-0.5 inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-primary px-3.5 text-[13px] font-semibold text-black transition hover:bg-primary-bright disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {loading ? (
-              <Loader2 size={15} className="animate-spin" />
+            {preview ? (
+              <>
+                <ProgramDiffPreview preview={preview} />
+                <div className="flex flex-wrap items-center gap-2">
+                  <button type="button" onClick={apply} className={primaryBtn}>
+                    <Check size={16} /> Apply changes
+                  </button>
+                  <button type="button" onClick={() => setPreview(null)} className={ghostBtn}>
+                    <RotateCcw size={15} /> Try again
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPreview(null);
+                      setInstruction("");
+                      setPhotos([]);
+                      closeDock();
+                    }}
+                    className={ghostBtn}
+                  >
+                    <X size={15} /> Cancel
+                  </button>
+                </div>
+              </>
             ) : (
-              <Sparkles size={15} />
+              <>
+                {error ? (
+                  <div
+                    role="alert"
+                    className="flex items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300"
+                  >
+                    <span className="shrink-0 text-red-400">!</span>
+                    {error}
+                  </div>
+                ) : null}
+
+                {photoChips}
+                {fileInput}
+
+                <textarea
+                  autoFocus
+                  value={instruction}
+                  onChange={(event) => setInstruction(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && !event.shiftKey) {
+                      event.preventDefault();
+                      void runPreview();
+                    }
+                  }}
+                  placeholder={
+                    photos.length > 0
+                      ? "Optional note for these photos…"
+                      : "e.g. Replace barbell squats with goblet squats"
+                  }
+                  rows={3}
+                  className={`${fieldInput} w-full resize-none`}
+                />
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={loading || photos.length >= IMPORT_MAX_FILES}
+                      className={ghostBtn}
+                    >
+                      <ImagePlus size={15} />
+                      {photos.length > 0 ? "Add more" : "Upload photos"}
+                    </button>
+                    {speechSupported ? (
+                      <button
+                        type="button"
+                        onClick={toggleMic}
+                        aria-label={listening ? "Stop dictation" : "Dictate"}
+                        className={`flex h-9 w-9 items-center justify-center rounded-lg border transition ${
+                          listening
+                            ? "animate-pulse border-red-500/40 bg-red-500/15 text-red-300"
+                            : "border-border-soft text-text-muted hover:text-text-primary"
+                        }`}
+                      >
+                        <Mic size={15} />
+                      </button>
+                    ) : null}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void runPreview()}
+                    disabled={loading || !canPreview}
+                    className={primaryBtn}
+                  >
+                    {loading ? (
+                      <Loader2 size={15} className="animate-spin" />
+                    ) : (
+                      <Sparkles size={15} />
+                    )}
+                    {loading
+                      ? "Working…"
+                      : photos.length > 0
+                        ? "Preview import"
+                        : "Preview changes"}
+                  </button>
+                </div>
+                {loading ? (
+                  <p aria-live="polite" className="text-[12px] text-text-secondary">
+                    FitFo is drafting the update. This can take up to a minute.
+                  </p>
+                ) : null}
+              </>
             )}
-            {loading ? "…" : photos.length > 0 ? "Import" : "Send"}
-          </button>
-        </div>
-        {loading ? (
-          <p className="text-center text-[12px] text-text-muted">
-            Working on it — this can take up to a minute.
-          </p>
+          </div>
         ) : null}
+
+        <button
+          ref={dockLauncherRef}
+          type="button"
+          onClick={() => {
+            if (dockOpen) {
+              closeDock();
+            } else {
+              setDockOpen(true);
+            }
+          }}
+          aria-expanded={dockOpen}
+          aria-controls={dockId}
+          aria-haspopup="dialog"
+          className="flex h-12 w-12 items-center justify-center rounded-full bg-primary text-black shadow-xl shadow-black/40 transition hover:scale-[1.04] hover:bg-primary-bright focus:outline-none focus:ring-2 focus:ring-primary/60 focus:ring-offset-2 focus:ring-offset-bg"
+          title="Ask FitFo"
+        >
+          <Sparkles size={20} />
+          <span className="sr-only">Ask FitFo</span>
+        </button>
       </div>
     );
   }
