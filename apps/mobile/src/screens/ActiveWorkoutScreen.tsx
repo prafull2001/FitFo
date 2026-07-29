@@ -994,8 +994,11 @@ export function ActiveWorkoutScreen({
           label: `Set ${base + k + 1}`,
           targetReps: last?.targetReps ?? null,
           targetDurationSec: last?.targetDurationSec ?? null,
-          loggedWeight: "",
-          loggedReps: "",
+          // Autofill: seed a newly added set from the previous set so the
+          // athlete can just tap Log instead of retyping the same load/reps.
+          loggedWeight: last?.loggedWeight ?? "",
+          loggedReps: last?.loggedReps ?? "",
+          weightUnit: last?.weightUnit,
           rir: "",
           completed: false,
           side,
@@ -1141,6 +1144,22 @@ export function ActiveWorkoutScreen({
         set.weightUnit = set.weightUnit ?? sessionWeightUnit;
       }
       set.completed = true;
+
+      // Autofill: carry this set's load/reps into the next unlogged set so the
+      // athlete just taps Log next time instead of retyping. Only fill blanks —
+      // never overwrite something the athlete already entered.
+      const carryWeight = String(finalWeight).trim();
+      const carryReps = String(finalReps).trim();
+      const nextSet = exercise.sets[cursor.setIndex + 1];
+      if (nextSet && !nextSet.completed && !nextSet.skipped) {
+        if (carryWeight && !String(nextSet.loggedWeight).trim()) {
+          nextSet.loggedWeight = finalWeight;
+          nextSet.weightUnit = set.weightUnit ?? sessionWeightUnit;
+        }
+        if (carryReps && !String(nextSet.loggedReps).trim()) {
+          nextSet.loggedReps = finalReps;
+        }
+      }
 
       loggedSetLabel =
         summarizeLoggedSet(set, sessionWeightUnit) ??

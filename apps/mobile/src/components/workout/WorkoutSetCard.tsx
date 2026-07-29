@@ -29,6 +29,12 @@ import { darkColors } from "../../theme";
 import { F } from "../../lib/fonts";
 import type { SuggestedNextSet } from "../../lib/suggestedNextSet";
 import { PlateCalculatorFloatingButton } from "./PlateCalculatorFloatingButton";
+import { BarbellPlatesIcon } from "./BarbellPlatesIcon";
+import {
+  calculatePlateLoadOptions,
+  getDefaultBarWeight,
+  isPlateLoadedExercise,
+} from "../../lib/plateCalculator";
 const C = darkColors;
 const SWIPE_THRESHOLD = 110;
 const CARD_BG = "#1c1815";
@@ -486,6 +492,102 @@ export default function WorkoutSetCard({
                         onFocusChange={setInputsFocused}
                       />
                     </View>
+                    {/* Quick weight nudges so the athlete never has to retype a
+                        2–3 digit load — tap instead of type for faster logging. */}
+                    <View style={styles.weightStepperRow}>
+                      {[-10, -5, 5, 10].map((delta) => (
+                        <Pressable
+                          key={delta}
+                          accessibilityRole="button"
+                          accessibilityLabel={`${delta > 0 ? "Add" : "Subtract"} ${Math.abs(delta)} ${displayWeightUnit}`}
+                          hitSlop={4}
+                          onPress={() => {
+                            const cur = parseFloat(
+                              String(set.loggedWeight).replace(/[^0-9.]/g, ""),
+                            );
+                            const fallback = parseFloat(
+                              String(suggestedWeightPlaceholder ?? "").replace(
+                                /[^0-9.]/g,
+                                "",
+                              ),
+                            );
+                            const base = Number.isFinite(cur)
+                              ? cur
+                              : Number.isFinite(fallback)
+                                ? fallback
+                                : 0;
+                            const nextVal = Math.max(
+                              0,
+                              Math.round((base + delta) * 100) / 100,
+                            );
+                            onWeightChange(sanitizeWeightInput(String(nextVal)));
+                          }}
+                          style={styles.weightStepBtn}
+                        >
+                          <Text style={styles.weightStepText} translate={false}>
+                            {delta > 0 ? `+${delta}` : `${delta}`}
+                          </Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                    {/* Barbell plate visual — shows plates per side for straight-bar
+                        lifts once the load reaches the bar weight (≥45 lb / 20 kg). */}
+                    {(() => {
+                      const pUnit = displayWeightUnit === "kg" ? "kg" : "lb";
+                      const barW = getDefaultBarWeight(pUnit);
+                      const totalW =
+                        parseFloat(
+                          String(set.loggedWeight).replace(/[^0-9.]/g, ""),
+                        ) ||
+                        parseFloat(
+                          String(suggestedWeightPlaceholder ?? "").replace(
+                            /[^0-9.]/g,
+                            "",
+                          ),
+                        ) ||
+                        0;
+                      if (!isPlateLoadedExercise(exercise) || totalW < barW) {
+                        return null;
+                      }
+                      const perSide =
+                        calculatePlateLoadOptions({
+                          totalWeight: totalW,
+                          barWeight: barW,
+                          unit: pUnit,
+                        }).options[0]?.platesPerSide ?? [];
+                      return (
+                        <View style={styles.plateVisualRow}>
+                          <BarbellPlatesIcon color={C.primary} size={15} />
+                          <View style={styles.plateChips}>
+                            {perSide.length > 0 ? (
+                              perSide.map((p, i) => (
+                                <View key={`${p}-${i}`} style={styles.plateChip}>
+                                  <Text
+                                    style={styles.plateChipText}
+                                    translate={false}
+                                  >
+                                    {p}
+                                  </Text>
+                                </View>
+                              ))
+                            ) : (
+                              <Text
+                                style={styles.plateBarOnly}
+                                translate={false}
+                              >
+                                Just the bar
+                              </Text>
+                            )}
+                          </View>
+                          <Text
+                            style={styles.platePerSideLabel}
+                            translate={false}
+                          >
+                            per side
+                          </Text>
+                        </View>
+                      );
+                    })()}
                   </View>
                 )}
                 <View style={styles.inputsSpacer} />
@@ -1436,11 +1538,11 @@ const styles = StyleSheet.create({
   bottomRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
+    gap: 12,
     marginTop: 0,
     paddingHorizontal: 20,
-    paddingTop: 10,
-    paddingBottom: 20,
+    paddingTop: 12,
+    paddingBottom: 32,
     backgroundColor: CARD_BG,
   },
   backChevronBtn: {
@@ -1456,8 +1558,8 @@ const styles = StyleSheet.create({
   },
   logBtn: {
     flex: 1,
-    height: 56,
-    borderRadius: 16,
+    height: 66,
+    borderRadius: 18,
     backgroundColor: C.primary,
     alignItems: "center",
     justifyContent: "center",
@@ -1474,9 +1576,71 @@ const styles = StyleSheet.create({
   },
   logBtnText: {
     fontFamily: F.bold,
-    fontSize: 17,
+    fontSize: 19,
     letterSpacing: 0.4,
     color: "#fff",
+  },
+  weightStepperRow: {
+    flexDirection: "row",
+    gap: 8,
+    marginTop: 10,
+  },
+  weightStepBtn: {
+    flex: 1,
+    height: 44,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: C.borderSoft,
+    backgroundColor: C.surfaceMuted,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  weightStepText: {
+    fontFamily: F.bold,
+    fontSize: 15,
+    color: C.textPrimary,
+  },
+  plateVisualRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 10,
+    flexWrap: "wrap",
+  },
+  plateChips: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    flex: 1,
+    flexWrap: "wrap",
+  },
+  plateChip: {
+    minWidth: 30,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: "rgba(255, 111, 34, 0.42)",
+    backgroundColor: "rgba(255, 111, 34, 0.14)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  plateChipText: {
+    fontFamily: F.bold,
+    fontSize: 13,
+    color: C.textPrimary,
+  },
+  plateBarOnly: {
+    fontFamily: F.bold,
+    fontSize: 13,
+    color: C.textPrimary,
+    opacity: 0.6,
+  },
+  platePerSideLabel: {
+    fontFamily: F.bold,
+    fontSize: 12,
+    color: C.textPrimary,
+    opacity: 0.55,
   },
   logBtnTextDisabled: {
     color: "#5b524b",
