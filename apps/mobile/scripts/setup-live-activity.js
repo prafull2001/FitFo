@@ -162,6 +162,21 @@ function getDevelopmentTeam(project) {
   return null;
 }
 
+function getMainTargetVersions(project, fallback) {
+  const configurations = project.pbxXCBuildConfigurationSection();
+  for (const entry of Object.values(configurations)) {
+    if (!entry || typeof entry !== "object" || !entry.buildSettings) continue;
+    if (unquote(entry.buildSettings.PRODUCT_NAME) !== MAIN_TARGET_NAME) continue;
+
+    const marketingVersion = unquote(entry.buildSettings.MARKETING_VERSION);
+    const buildNumber = unquote(entry.buildSettings.CURRENT_PROJECT_VERSION);
+    if (marketingVersion && buildNumber) {
+      return { marketingVersion, buildNumber };
+    }
+  }
+  return fallback;
+}
+
 function detectHostAppDir() {
   for (const dir of ["FitFo", "Fitfo"]) {
     if (fs.existsSync(path.join(IOS_DIR, dir, "AppDelegate.swift"))) {
@@ -511,10 +526,11 @@ function main() {
 
   const mainBundleId = getMainBundleIdentifier(project);
   const devTeam = getDevelopmentTeam(project);
-  const versions = {
+  const plistVersions = {
     marketingVersion: readHostInfoPlistString(hostAppDir, "CFBundleShortVersionString", "1.0"),
     buildNumber: readHostInfoPlistString(hostAppDir, "CFBundleVersion", "1"),
   };
+  const versions = getMainTargetVersions(project, plistVersions);
   log(`Main bundle id: ${mainBundleId}`);
   log(`Host app version: ${versions.marketingVersion} (${versions.buildNumber})`);
   if (devTeam) log(`Development team: ${devTeam}`);
