@@ -27,8 +27,6 @@ import {
   Paperclip,
   Video,
   X,
-  Dumbbell,
-  ListChecks,
   Search,
   ArrowLeft,
 } from "lucide-react";
@@ -84,7 +82,11 @@ import {
   clientInitials,
   relativeAgo,
 } from "./dashboard/clientCells";
-import { inboxStatusForClient, waitingOnYou } from "./dashboard/inboxStatus";
+import {
+  inboxStatusForClient,
+  waitingOnYou,
+  type DirectReplyState,
+} from "./dashboard/inboxStatus";
 import { DASHBOARD } from "./dashboard/dashboardTheme";
 import {
   ChatReplyComposeBar,
@@ -152,14 +154,18 @@ function directMessageRecency(
   client: CohortClient,
   roomUpdatedAtByClientId?: ReadonlyMap<string, string>,
 ): number {
-  const raw =
-    roomUpdatedAtByClientId?.get(client.id) ||
-    client.last_direct_message_at ||
-    client.pending_message_at ||
-    null;
-  if (!raw) return 0;
-  const t = new Date(raw).getTime();
-  return Number.isFinite(t) ? t : 0;
+  return Math.max(
+    0,
+    ...[
+      roomUpdatedAtByClientId?.get(client.id),
+      client.last_direct_message_at,
+      client.pending_message_at,
+    ].map((raw) => {
+      if (!raw) return 0;
+      const timestamp = new Date(raw).getTime();
+      return Number.isFinite(timestamp) ? timestamp : 0;
+    }),
+  );
 }
 
 function sortDirectClients(
@@ -174,6 +180,10 @@ function sortDirectClients(
     return true;
   });
   return [...unique].sort((a, b) => {
+    const replyDiff =
+      (waitingOnYou(b) ? 1 : 0) -
+      (waitingOnYou(a) ? 1 : 0);
+    if (replyDiff !== 0) return replyDiff;
     const unreadDiff =
       ((b.unread_message_count ?? 0) > 0 ? 1 : 0) -
       ((a.unread_message_count ?? 0) > 0 ? 1 : 0);
@@ -193,6 +203,23 @@ function roomIcon(roomType: CoachChatRoom["room_type"]) {
   return Hash;
 }
 
+function focusableElements(container: HTMLElement): HTMLElement[] {
+  return Array.from(
+    container.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), a[href], summary, [tabindex]:not([tabindex="-1"])',
+    ),
+  ).filter((element) => {
+    if (
+      element.hasAttribute("hidden") ||
+      element.getAttribute("aria-hidden") === "true"
+    ) {
+      return false;
+    }
+    const closedDetails = element.closest("details:not([open])");
+    return !closedDetails || closedDetails.querySelector("summary") === element;
+  });
+}
+
 export function CoachMessagesPanel({
   clients,
   onAddClient,
@@ -204,6 +231,7 @@ export function CoachMessagesPanel({
   onInitialRoomHandled,
   onClientUnreadCleared,
   onCoachRepliedToClient,
+  onClientReplyStateChanged,
   onOpenClientProgram,
   onOpenClientProfile,
   onOpenClientCheckIns,
@@ -223,6 +251,8 @@ export function CoachMessagesPanel({
   onClientUnreadCleared?: (clientId: string) => void;
   /** Coach sent a direct reply — thread no longer waits on them. */
   onCoachRepliedToClient?: (clientId: string) => void;
+  /** Keep the roster queue in sync with the latest message found by thread polling. */
+  onClientReplyStateChanged?: (clientId: string, state: DirectReplyState) => void;
   onOpenClientProgram?: (clientId: string) => void;
   onOpenClientProfile?: (clientId: string) => void;
   onOpenClientCheckIns?: (clientId: string) => void;
@@ -242,7 +272,7 @@ export function CoachMessagesPanel({
   const [showEmptyOverlay, setShowEmptyOverlay] = useState(true);
   const [openingDirectClientId, setOpeningDirectClientId] = useState<string | null>(null);
   const [localDmActivity, setLocalDmActivity] = useState<Map<string, string>>(() => new Map());
-  const [dmFilter, setDmFilter] = useState<"waiting" | "all">("all");
+  const [dmFilter, setDmFilter] = useState<"reply" | "reminders" | "all">("all");
   const [dmSearch, setDmSearch] = useState("");
   const dmFilterInitialized = useRef(false);
   const { hasReminder, toggleReminder } = useCoachingChatReminders();
@@ -431,21 +461,29 @@ export function CoachMessagesPanel({
     () => directClients.filter(waitingOnYou).length,
     [directClients],
   );
+  const reminderCount = useMemo(
+    () => directClients.filter((client) => hasReminder(client.id)).length,
+    [directClients, hasReminder],
+  );
 
-  // Default All; once clients are loaded, open on Waiting on you if anything needs a reply.
+  // Default All; once clients are loaded, focus the real reply queue when needed.
   useEffect(() => {
     if (dmFilterInitialized.current || loading) return;
     dmFilterInitialized.current = true;
-    if (waitingCount > 0) setDmFilter("waiting");
-  }, [loading, waitingCount]);
+    if (waitingCount > 0 && !initialClientId && !initialRoomId) {
+      setDmFilter("reply");
+      setActiveRoomId(null);
+    }
+  }, [initialClientId, initialRoomId, loading, waitingCount]);
 
   const dmSearchQuery = dmSearch.trim().toLowerCase();
 
   const visibleDirectClients = useMemo(() => {
-    // Searching looks across the full roster so Waiting-on-you doesn't hide matches.
-    const pool =
-      dmSearchQuery || dmFilter === "all"
-        ? directClients
+    // Searching looks across the full roster so the active queue never hides matches.
+    const pool = dmSearchQuery || dmFilter === "all"
+      ? directClients
+      : dmFilter === "reminders"
+        ? directClients.filter((client) => hasReminder(client.id))
         : directClients.filter(waitingOnYou);
     if (!dmSearchQuery) return pool;
     return pool.filter((client) => {
@@ -458,7 +496,7 @@ export function CoachMessagesPanel({
         phone.includes(dmSearchQuery)
       );
     });
-  }, [directClients, dmFilter, dmSearchQuery]);
+  }, [directClients, dmFilter, dmSearchQuery, hasReminder]);
 
   const visibleSharedRooms = useMemo(() => {
     if (!dmSearchQuery) return sharedRooms;
@@ -506,6 +544,21 @@ export function CoachMessagesPanel({
   const activeRoom = rooms.find((r) => r.id === activeRoomId) ?? null;
   const activeDirectClientId =
     activeRoom?.room_type === "private" ? activeRoom.client_id : null;
+  const selectDmFilter = (
+    next: "reply" | "reminders" | "all",
+  ) => {
+    setDmFilter(next);
+    if (next === "all" || !activeRoom) return;
+    const activeClient = activeDirectClientId
+      ? clients.find((client) => client.id === activeDirectClientId)
+      : null;
+    const staysVisible =
+      activeClient != null &&
+      (next === "reply"
+        ? waitingOnYou(activeClient)
+        : hasReminder(activeClient.id));
+    if (!staysVisible) setActiveRoomId(null);
+  };
 
   useEffect(() => {
     onActiveDirectClientChange?.(activeDirectClientId ?? null);
@@ -601,31 +654,49 @@ export function CoachMessagesPanel({
 
   return (
     <div className={containerClassName}>
-      {/* Conversation list — design: 320px, Waiting on you / All */}
+      {/* Conversation list — direct reply/reminder queues plus the full roster. */}
       <aside
-        className="scrollarea flex w-[320px] shrink-0 flex-col overflow-y-auto border-r border-white/[0.08]"
+        className={`scrollarea w-full shrink-0 flex-col overflow-y-auto border-r border-white/[0.12] lg:w-[320px] ${
+          activeRoom ? "hidden lg:flex" : "flex"
+        }`}
         style={{ background: DASHBOARD.sidebarBg }}
       >
         <div
-          className="sticky top-0 z-[1] border-b border-white/[0.06] px-4 py-3.5"
+          className="sticky top-0 z-[1] border-b border-white/[0.1] px-4 py-3.5"
           style={{ background: DASHBOARD.sidebarBg }}
         >
-          <div className="flex gap-1.5">
+          <div className="flex gap-1.5" role="group" aria-label="Inbox filters">
             <button
               type="button"
-              onClick={() => setDmFilter("waiting")}
-              className="inline-flex h-[26px] items-center rounded-[7px] px-3 text-[12.5px] font-bold"
+              onClick={() => selectDmFilter("reply")}
+              aria-pressed={dmFilter === "reply"}
+              className="inline-flex h-[26px] min-w-0 flex-1 items-center justify-center gap-1 rounded-[7px] px-2 text-[12px] font-bold"
               style={{
-                background: dmFilter === "waiting" ? DASHBOARD.elevated : "transparent",
-                color: dmFilter === "waiting" ? DASHBOARD.text : DASHBOARD.textMuted,
+                background: dmFilter === "reply" ? DASHBOARD.elevated : "transparent",
+                color: dmFilter === "reply" ? DASHBOARD.text : DASHBOARD.textMuted,
               }}
             >
-              Waiting on you{waitingCount > 0 ? ` · ${waitingCount}` : ""}
+              <span className="truncate">Needs reply</span>
+              {waitingCount > 0 ? <span className="shrink-0">{waitingCount}</span> : null}
             </button>
             <button
               type="button"
-              onClick={() => setDmFilter("all")}
-              className="inline-flex h-[26px] items-center rounded-[7px] px-3 text-[12.5px] font-semibold"
+              onClick={() => selectDmFilter("reminders")}
+              aria-pressed={dmFilter === "reminders"}
+              className="inline-flex h-[26px] min-w-0 flex-1 items-center justify-center gap-1 rounded-[7px] px-2 text-[12px] font-semibold"
+              style={{
+                background: dmFilter === "reminders" ? DASHBOARD.elevated : "transparent",
+                color: dmFilter === "reminders" ? DASHBOARD.text : DASHBOARD.textMuted,
+              }}
+            >
+              <span className="truncate">Reminders</span>
+              {reminderCount > 0 ? <span className="shrink-0">{reminderCount}</span> : null}
+            </button>
+            <button
+              type="button"
+              onClick={() => selectDmFilter("all")}
+              aria-pressed={dmFilter === "all"}
+              className="inline-flex h-[26px] items-center rounded-[7px] px-2.5 text-[12px] font-semibold"
               style={{
                 background: dmFilter === "all" ? DASHBOARD.elevated : "transparent",
                 color: dmFilter === "all" ? DASHBOARD.text : DASHBOARD.textMuted,
@@ -637,6 +708,7 @@ export function CoachMessagesPanel({
               type="button"
               onClick={() => setShowCreate(true)}
               disabled={!config?.can_create_rooms}
+              aria-label="Start a new chat"
               title={
                 config?.can_create_rooms
                   ? "Message a client"
@@ -649,17 +721,24 @@ export function CoachMessagesPanel({
             </button>
           </div>
           <label className="relative mt-3 block">
+            <span className="sr-only">Search clients</span>
             <Search
               size={14}
+              aria-hidden
               className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2"
               style={{ color: DASHBOARD.textFaint }}
             />
             <input
               type="search"
               value={dmSearch}
-              onChange={(e) => setDmSearch(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value;
+                setDmSearch(next);
+                if (next.trim()) setDmFilter("all");
+              }}
+              aria-label="Search clients"
               placeholder="Search clients…"
-              className="h-9 w-full rounded-lg border border-white/[0.08] bg-[#151517] py-2 pl-8 pr-8 text-[13px] outline-none placeholder:text-[#52525b] focus:border-white/20"
+              className="h-9 w-full rounded-lg border border-white/[0.12] bg-[#151517] py-2 pl-8 pr-8 text-[13px] outline-none placeholder:text-[#8a8a94] focus:border-white/25"
               style={{ color: DASHBOARD.text }}
             />
             {dmSearch.trim() ? (
@@ -678,18 +757,20 @@ export function CoachMessagesPanel({
 
         <div className="flex-1">
           {visibleDirectClients.length === 0 &&
-          (dmFilter === "waiting" || visibleSharedRooms.length === 0) ? (
+          (dmFilter !== "all" || visibleSharedRooms.length === 0) ? (
             <p className="px-4 py-8 text-center text-[13px]" style={{ color: DASHBOARD.textMuted }}>
               {dmSearchQuery
                 ? "No clients match that search."
-                : dmFilter === "waiting" && directClients.length > 0
-                  ? "You're caught up — nothing waiting on you."
+                : dmFilter === "reply" && directClients.length > 0
+                  ? "You're caught up — no replies needed."
+                  : dmFilter === "reminders" && directClients.length > 0
+                    ? "No reminders set."
                   : "Setting up your coaching chats…"}
             </p>
           ) : (
             <>
               {(dmFilter === "all" || dmSearchQuery) && visibleSharedRooms.length > 0 ? (
-                <div className="border-b border-white/[0.05] py-2">
+                <div className="border-b border-white/[0.08] py-2">
                   <p
                     className="px-4 pb-1.5 text-[11px] font-bold uppercase tracking-[0.08em]"
                     style={{ color: DASHBOARD.textFaint }}
@@ -701,41 +782,42 @@ export function CoachMessagesPanel({
                     const Icon = roomIcon(room.room_type);
                     const isStandard = STANDARD_SHARED_TYPES.has(room.room_type);
                     return (
-                      <button
+                      <div
                         key={room.id}
-                        type="button"
-                        onClick={() => setActiveRoomId(room.id)}
-                        className="group flex w-full items-center gap-3 border-l-2 px-4 py-3.5 text-left transition"
+                        className="group flex w-full items-center border-l-2 transition"
                         style={{
                           background: active ? DASHBOARD.card : "transparent",
                           borderLeftColor: active ? DASHBOARD.accent : "transparent",
                         }}
                       >
-                        <Icon
-                          size={15}
-                          style={{ color: active ? DASHBOARD.accent : DASHBOARD.textMuted }}
-                        />
-                        <span
-                          className="flex-1 truncate text-[13.5px] font-semibold"
-                          style={{ color: DASHBOARD.text }}
+                        <button
+                          type="button"
+                          onClick={() => setActiveRoomId(room.id)}
+                          aria-current={active ? "page" : undefined}
+                          className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3.5 text-left"
                         >
-                          {room.name}
-                        </span>
-                        {!isStandard ? (
+                          <Icon
+                            size={15}
+                            style={{ color: active ? DASHBOARD.accent : DASHBOARD.textMuted }}
+                          />
                           <span
-                            role="button"
-                            tabIndex={0}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void handleArchive(room.id);
-                            }}
-                            className="hidden text-[11px] group-hover:inline"
+                            className="flex-1 truncate text-[13.5px] font-semibold"
+                            style={{ color: DASHBOARD.text }}
+                          >
+                            {room.name}
+                          </span>
+                        </button>
+                        {!isStandard ? (
+                          <button
+                            type="button"
+                            onClick={() => void handleArchive(room.id)}
+                            className="mr-3 rounded-md px-2 py-1 text-[11px] opacity-100 transition hover:bg-white/[0.06] focus:opacity-100 lg:opacity-0 lg:group-focus-within:opacity-100 lg:group-hover:opacity-100"
                             style={{ color: DASHBOARD.textMuted }}
                           >
                             Archive
-                          </span>
+                          </button>
                         ) : null}
-                      </button>
+                      </div>
                     );
                   })}
                 </div>
@@ -775,7 +857,8 @@ export function CoachMessagesPanel({
                     type="button"
                     disabled={opening}
                     onClick={() => void openDirectClient(client.id)}
-                    className="flex w-full gap-3 border-b border-white/[0.05] border-l-2 px-4 py-3.5 text-left transition disabled:opacity-60"
+                    aria-current={active ? "page" : undefined}
+                    className="flex w-full gap-3 border-b border-white/[0.08] border-l-2 px-4 py-3.5 text-left transition disabled:opacity-60"
                     style={{
                       background: active ? DASHBOARD.card : "transparent",
                       borderLeftColor: active ? DASHBOARD.accent : "transparent",
@@ -882,6 +965,7 @@ export function CoachMessagesPanel({
                 : undefined
             }
             onThreadOpened={clearClientUnread}
+            onReplyStateChanged={onClientReplyStateChanged}
             onMessageActivity={bumpDirectMessageActivity}
             highlightMessageId={initialMessageId ?? null}
             onHighlightHandled={onInitialMessageHandled}
@@ -890,9 +974,21 @@ export function CoachMessagesPanel({
             onBack={() => setActiveRoomId(null)}
           />
         ) : activeRoom && activeRoomIsSharedNative ? (
-          <NativeRoomChat key={activeRoom.id} room={activeRoom} />
+          <NativeRoomChat
+            key={activeRoom.id}
+            room={activeRoom}
+            onBack={() => setActiveRoomId(null)}
+          />
         ) : activeRoom?.whop_channel_id && elements ? (
           <div className="relative min-h-0 flex-1">
+            <button
+              type="button"
+              onClick={() => setActiveRoomId(null)}
+              className="absolute left-3 top-3 z-10 inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-[#151517] text-text-secondary shadow-lg lg:hidden"
+              aria-label="Back to inbox"
+            >
+              <ArrowLeft size={18} />
+            </button>
             {showEmptyOverlay ? <FitfoChatEmptyState room={activeRoom} /> : null}
             <div ref={chatHostRef} className="fitfo-whop-chat-host relative z-[2] h-full min-h-0">
               <Elements
@@ -1130,6 +1226,7 @@ function DirectClientChat({
   onOpenProfile,
   onOpenCheckIns,
   onThreadOpened,
+  onReplyStateChanged,
   onMessageActivity,
   highlightMessageId = null,
   onHighlightHandled,
@@ -1144,6 +1241,7 @@ function DirectClientChat({
   onOpenProfile?: () => void;
   onOpenCheckIns?: () => void;
   onThreadOpened?: (clientId: string) => void;
+  onReplyStateChanged?: (clientId: string, state: DirectReplyState) => void;
   onMessageActivity?: (clientId: string) => void;
   highlightMessageId?: string | null;
   onHighlightHandled?: () => void;
@@ -1172,9 +1270,15 @@ function DirectClientChat({
   const nudgeReqFor = useRef<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const draftRef = useRef<HTMLTextAreaElement | null>(null);
+  const contextPanelRef = useRef<HTMLElement | null>(null);
+  const contextTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const messageMutationVersionRef = useRef(0);
+  const latestLoadRequestRef = useRef(0);
+  const lastOpenedMessageRef = useRef<string | null>(null);
   const [flashMessageId, setFlashMessageId] = useState<string | null>(null);
   const handledHighlightRef = useRef<string | null>(null);
   const [callOpen, setCallOpen] = useState(false);
+  const [contextOpen, setContextOpen] = useState(false);
 
   // The thread is "awaiting the coach" when its newest message is from the
   // client; that message id keys the auto-drafted suggestion.
@@ -1182,7 +1286,63 @@ function DirectClientChat({
   const awaitingReplyToId =
     lastMessage && !lastMessage.author.is_coach ? lastMessage.id : null;
   // Coach already messaged (or empty thread) — surface proactive nudge picks.
-  const waitingOnClient = !loading && !awaitingReplyToId;
+  const waitingOnClient = !loading && messages.length > 0 && !awaitingReplyToId;
+  const conversationStatus = loading
+    ? "Loading conversation…"
+    : messages.length === 0
+      ? "New conversation"
+      : awaitingReplyToId
+        ? "Needs reply"
+        : "Waiting for client";
+
+  const closeContext = useCallback(() => {
+    setContextOpen(false);
+    window.requestAnimationFrame(() => contextTriggerRef.current?.focus());
+  }, []);
+
+  useEffect(() => {
+    if (!contextOpen) return;
+    const overlayMedia = window.matchMedia("(max-width: 1279px)");
+    if (!overlayMedia.matches) return;
+    const frame = window.requestAnimationFrame(() => {
+      const target = contextPanelRef.current
+        ? focusableElements(contextPanelRef.current)[0]
+        : null;
+      target?.focus();
+    });
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        closeContext();
+        return;
+      }
+      if (event.key !== "Tab" || !contextPanelRef.current) return;
+      const focusable = focusableElements(contextPanelRef.current);
+      if (focusable.length === 0) {
+        event.preventDefault();
+        contextPanelRef.current.focus();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last?.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first?.focus();
+      }
+    };
+    const onBreakpointChange = (event: MediaQueryListEvent) => {
+      if (!event.matches) setContextOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    overlayMedia.addEventListener("change", onBreakpointChange);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener("keydown", onKeyDown);
+      overlayMedia.removeEventListener("change", onBreakpointChange);
+    };
+  }, [closeContext, contextOpen]);
 
   const nudgeReason = useMemo(() => {
     if (cohortClient) {
@@ -1299,9 +1459,11 @@ function DirectClientChat({
     if (!editingMessageId || editBusy) return;
     const text = prepareChatContent(editDraft);
     if (!text) return;
+    messageMutationVersionRef.current += 1;
     setEditBusy(true);
     try {
       const updated = await editClientDirectMessage(clientId, editingMessageId, text);
+      messageMutationVersionRef.current += 1;
       setMessages((prev) =>
         prev.map((item) => (item.id === updated.id ? { ...item, ...updated } : item)),
       );
@@ -1317,12 +1479,33 @@ function DirectClientChat({
   const load = useCallback(
     async (initial: boolean) => {
       if (initial) setLoading(true);
+      const mutationVersion = messageMutationVersionRef.current;
+      const requestId = ++latestLoadRequestRef.current;
       try {
         const thread = await getClientDirectMessages(clientId);
+        if (
+          mutationVersion !== messageMutationVersionRef.current ||
+          requestId !== latestLoadRequestRef.current
+        ) {
+          return;
+        }
         setMeId(thread.current_user_id);
         setMessages(thread.messages);
+        const latest = thread.messages[thread.messages.length - 1] ?? null;
+        onReplyStateChanged?.(clientId, {
+          awaiting: Boolean(latest && !latest.author.is_coach),
+          preview:
+            latest && !latest.author.is_coach
+              ? latest.content?.trim().slice(0, 240) || null
+              : null,
+          at: latest?.created_at ?? null,
+        });
         setError(null);
-        onThreadOpened?.(clientId);
+        const openedMessageKey = latest?.id ?? "__empty__";
+        if (lastOpenedMessageRef.current !== openedMessageKey) {
+          lastOpenedMessageRef.current = openedMessageKey;
+          onThreadOpened?.(clientId);
+        }
       } catch (e) {
         if (initial) {
           setError(e instanceof CoachingApiError ? e.message : "Couldn't load this chat.");
@@ -1331,7 +1514,7 @@ function DirectClientChat({
         if (initial) setLoading(false);
       }
     },
-    [clientId, onThreadOpened],
+    [clientId, onReplyStateChanged, onThreadOpened],
   );
 
   useEffect(() => {
@@ -1370,11 +1553,13 @@ function DirectClientChat({
     if (!text || sending) return;
     const replyToMessageId = replyingTo?.id;
     const savedReply = replyingTo;
+    messageMutationVersionRef.current += 1;
     setSending(true);
     setDraft("");
     setReplyingTo(null);
     try {
       const message = await sendClientDirectMessage(clientId, text, { replyToMessageId });
+      messageMutationVersionRef.current += 1;
       setMessages((prev) => [...prev, message]);
       setError(null);
       setNudgesHidden(true);
@@ -1407,13 +1592,17 @@ function DirectClientChat({
   const sendVoice = useCallback(async () => {
     const text = prepareChatContent(draft);
     if (!text || sending || sendingVoice) return;
+    messageMutationVersionRef.current += 1;
     setSendingVoice(true);
     setDraft("");
     setReplyingTo(null);
     try {
       const result = await sendClientsVoiceMessage([clientId], text);
       const message = result.messages[0];
-      if (message) setMessages((prev) => [...prev, message]);
+      if (message) {
+        messageMutationVersionRef.current += 1;
+        setMessages((prev) => [...prev, message]);
+      }
       setError(null);
       setNudgesHidden(true);
       onMessageActivity?.(clientId);
@@ -1435,7 +1624,7 @@ function DirectClientChat({
   }, []);
 
   return (
-    <div className="flex min-h-0 flex-1">
+    <div className="relative flex min-h-0 flex-1 overflow-hidden">
       <CoachPrivateCallOverlay
         clientId={clientId}
         open={callOpen}
@@ -1481,8 +1670,24 @@ function DirectClientChat({
           <p className="truncate text-[14.5px] font-bold" style={{ color: DASHBOARD.text }}>
             {clientName}
           </p>
+          <p className="mt-0.5 truncate text-[11.5px]" style={{ color: DASHBOARD.textMuted }}>
+            {conversationStatus}
+          </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          <button
+            ref={contextTriggerRef}
+            type="button"
+            onClick={() => setContextOpen(true)}
+            title="Client details"
+            aria-label={`Open ${clientName}'s details`}
+            aria-expanded={contextOpen}
+            aria-controls={`direct-client-context-${clientId}`}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-[#1f1f22] transition hover:text-white xl:hidden"
+            style={{ color: DASHBOARD.textMuted }}
+          >
+            <UserRound size={15} />
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -1490,6 +1695,7 @@ function DirectClientChat({
               setCallOpen(true);
             }}
             title="Start video call"
+            aria-label={`Start a video call with ${clientName}`}
             className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-[#1f1f22] transition hover:text-white"
             style={{ color: DASHBOARD.textMuted }}
           >
@@ -1499,6 +1705,7 @@ function DirectClientChat({
             type="button"
             onClick={onToggleReminder}
             title={hasReminder ? "Clear reminder" : "Remind me"}
+            aria-label={hasReminder ? `Clear reminder for ${clientName}` : `Set reminder for ${clientName}`}
             className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-[#1f1f22] transition"
             style={{
               color: hasReminder ? DASHBOARD.yellow : DASHBOARD.textMuted,
@@ -1506,25 +1713,6 @@ function DirectClientChat({
           >
             <Bell size={14} className={hasReminder ? "fill-current" : undefined} />
           </button>
-          {onOpenProfile ? (
-            <button
-              type="button"
-              onClick={onOpenProfile}
-              className="rounded-lg border border-white/10 bg-[#1f1f22] px-3.5 py-[7px] text-[12.5px] font-semibold transition hover:border-white/20"
-              style={{ color: DASHBOARD.text }}
-            >
-              View profile
-            </button>
-          ) : onOpenProgram ? (
-            <button
-              type="button"
-              onClick={onOpenProgram}
-              className="rounded-lg border border-white/10 bg-[#1f1f22] px-3.5 py-[7px] text-[12.5px] font-semibold transition hover:border-white/20"
-              style={{ color: DASHBOARD.text }}
-            >
-              Edit program
-            </button>
-          ) : null}
         </div>
       </div>
 
@@ -1829,37 +2017,6 @@ function DirectClientChat({
           />
           <div className="flex shrink-0 items-center justify-between gap-2">
             <div className="flex shrink-0 gap-1">
-              {onOpenProgram ? (
-                <button
-                  type="button"
-                  title="Open program"
-                  onClick={onOpenProgram}
-                  className="flex h-8 w-8 items-center justify-center rounded-lg transition hover:bg-[#1f1f22]"
-                  style={{ color: DASHBOARD.textMuted }}
-                >
-                  <Dumbbell size={17} />
-                </button>
-              ) : null}
-              {onOpenCheckIns ? (
-                <button
-                  type="button"
-                  title="View check-ins"
-                  onClick={onOpenCheckIns}
-                  className="flex h-8 w-8 items-center justify-center rounded-lg transition hover:bg-[#1f1f22]"
-                  style={{ color: DASHBOARD.textMuted }}
-                >
-                  <ListChecks size={17} />
-                </button>
-              ) : null}
-              <button
-                type="button"
-                title="Attach (coming soon)"
-                disabled
-                className="flex h-8 w-8 items-center justify-center rounded-lg opacity-40"
-                style={{ color: DASHBOARD.textMuted }}
-              >
-                <Paperclip size={17} />
-              </button>
               {voice?.configured && voice.has_voice ? (
                 <button
                   type="button"
@@ -1894,7 +2051,20 @@ function DirectClientChat({
       </ResizableChatComposer>
       </div>
 
+      {contextOpen ? (
+        <button
+          type="button"
+          onClick={closeContext}
+          aria-hidden
+          tabIndex={-1}
+          className="absolute inset-0 z-20 bg-black/55 xl:hidden"
+          aria-label="Close client details"
+        />
+      ) : null}
+
       <DirectMessageClientContext
+        panelRef={contextPanelRef}
+        id={`direct-client-context-${clientId}`}
         clientId={clientId}
         cohortClient={cohortClient}
         meId={meId}
@@ -1902,6 +2072,10 @@ function DirectClientChat({
         onOpenProgram={onOpenProgram}
         onOpenProfile={onOpenProfile}
         onOpenCheckIns={onOpenCheckIns}
+        onClose={closeContext}
+        className={`absolute inset-y-0 right-0 z-30 shadow-2xl xl:static xl:z-auto xl:shadow-none ${
+          contextOpen ? "" : "max-xl:hidden"
+        }`}
       />
     </div>
   );
@@ -1911,7 +2085,13 @@ function DirectClientChat({
  * Native chat surface for shared rooms (announcements/general/ask) with
  * coach moderation: delete any message, mute members on a timer.
  */
-function NativeRoomChat({ room }: { room: CoachChatRoom }) {
+function NativeRoomChat({
+  room,
+  onBack,
+}: {
+  room: CoachChatRoom;
+  onBack?: () => void;
+}) {
   const [messages, setMessages] = useState<CoachRoomChatMessage[]>([]);
   const [meId, setMeId] = useState("");
   const [mutes, setMutes] = useState<CoachMemberMute[]>([]);
@@ -2136,9 +2316,21 @@ function NativeRoomChat({ room }: { room: CoachChatRoom }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center justify-between border-b border-border-soft px-4 py-2.5">
-        <div>
+        <div className="flex min-w-0 items-center gap-2.5">
+          {onBack ? (
+            <button
+              type="button"
+              onClick={onBack}
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-text-muted transition hover:bg-surface-muted hover:text-text-primary lg:hidden"
+              aria-label="Back to inbox"
+            >
+              <ArrowLeft size={18} />
+            </button>
+          ) : null}
+          <div className="min-w-0">
           <p className="text-[14px] font-semibold text-text-primary">{room.name}</p>
           <p className="text-[12px] text-text-muted">{roomRules(room.room_type)}</p>
+          </div>
         </div>
         {mutes.length > 0 ? (
           <span className="text-[12px] text-text-muted">

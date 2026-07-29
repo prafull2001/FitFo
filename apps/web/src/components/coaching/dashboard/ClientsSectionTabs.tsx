@@ -36,7 +36,7 @@ export function ClientsSectionTabs({
 
   return (
     <div
-      className="sticky top-0 z-20 mb-4 flex items-center gap-1 border-b bg-black/95 pt-1 backdrop-blur-md"
+      className="sticky top-0 z-20 mb-4 flex items-center gap-1 border-b bg-[#070708]/95 pt-1 backdrop-blur-md"
       style={{ borderColor: DASHBOARD.border }}
     >
       {tabs.map((tab) => {

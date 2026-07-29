@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Loader2, RefreshCw, Send, Sparkles, X } from "lucide-react";
+import { ChevronDown, Loader2, RefreshCw, Send, X } from "lucide-react";
 
 import {
   dismissNurtureDraft,
@@ -160,8 +160,8 @@ export function ClientNurturePanel({ onSent }: { onSent?: (clientId: string) => 
   }
 
   return (
-    <section className="overflow-hidden rounded-xl border border-border-soft bg-surface">
-      <div className="flex items-start justify-between gap-4 border-b border-border-soft px-4 py-3.5 sm:px-5">
+    <details className="group overflow-hidden rounded-xl border border-border-soft bg-surface">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-4 py-3.5 transition hover:bg-surface-muted/40 group-open:border-b group-open:border-border-soft sm:px-5 [&::-webkit-details-marker]:hidden">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-sm font-semibold text-text-primary">{HEADLINE}</h3>
@@ -171,8 +171,15 @@ export function ClientNurturePanel({ onSent }: { onSent?: (clientId: string) => 
           </div>
           <p className="mt-1 text-xs text-text-muted">{NOTE}</p>
         </div>
-        <Sparkles size={16} className="mt-0.5 shrink-0 text-text-muted" aria-hidden />
-      </div>
+        <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-text-secondary">
+          Review drafts
+          <ChevronDown
+            size={15}
+            className="transition-transform group-open:rotate-180"
+            aria-hidden
+          />
+        </span>
+      </summary>
 
       {error ? (
         <p className="border-b border-border-soft px-4 py-2 text-xs text-red-400 sm:px-5">{error}</p>
@@ -288,6 +295,6 @@ export function ClientNurturePanel({ onSent }: { onSent?: (clientId: string) => 
           Nothing sends until you tap Send — edit freely first.
         </p>
       </div>
-    </section>
+    </details>
   );
 }

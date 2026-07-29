@@ -1,10 +1,15 @@
 "use client";
 
-import { X } from "lucide-react";
+import { useId, useState } from "react";
+import { ChevronDown, X } from "lucide-react";
 
 import { DASHBOARD, dash } from "./dashboardTheme";
 import type { NavSection } from "./navConfig";
-import type { DashboardView } from "./viewKeys";
+import {
+  intentForView,
+  type DashboardIntent,
+  type DashboardView,
+} from "./viewKeys";
 
 export type DashboardSidebarProps = {
   coachName: string;
@@ -23,24 +28,51 @@ export function DashboardSidebar({
   showClose = false,
   onClose,
 }: DashboardSidebarProps) {
+  const activeIntent = intentForView(view);
+  const navigationId = useId();
+  const [manualExpansion, setManualExpansion] = useState<{
+    view: DashboardView;
+    intent: DashboardIntent | null;
+  } | null>(null);
+  const expandedIntent =
+    manualExpansion?.view === view
+      ? manualExpansion.intent
+      : activeIntent === "hub"
+        ? null
+        : activeIntent;
+
   return (
     <div className={dash.sidebar}>
-      <div className="flex items-center justify-between gap-2 px-[18px] pt-5 pb-[18px]">
-        <div className="flex min-w-0 items-center gap-2.5">
+      <div className="flex items-start justify-between gap-2 px-4 pb-5 pt-5">
+        <button
+          type="button"
+          onClick={() => onNavigate("today")}
+          className="flex min-w-0 items-center gap-3 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ff8a4c]/70"
+          aria-label="Open Coach Hub"
+        >
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/vector-no-bg.png" alt="" className="h-6 w-6 shrink-0 object-contain opacity-95" />
-          <span
-            className="truncate text-[15px] font-bold tracking-[-0.01em] text-[#f5f5f4]"
-            title={coachName}
-          >
-            {coachName}
+          <img
+            src="/vector-no-bg.png"
+            alt=""
+            className="h-8 w-8 shrink-0 rounded-[10px] bg-[#ff5a14]/10 p-1 object-contain"
+          />
+          <span className="min-w-0">
+            <span className="block text-[16px] font-black tracking-[-0.02em] text-[#f5f5f4]">
+              FitFo
+            </span>
+            <span
+              className="block max-w-[170px] truncate text-[11px] font-medium text-[#b8b8c0]"
+              title={coachName}
+            >
+              {coachName}
+            </span>
           </span>
-        </div>
+        </button>
         {showClose ? (
           <button
             type="button"
             onClick={onClose}
-            className="shrink-0 rounded-md p-1.5 text-[#71717a] hover:text-[#f5f5f4]"
+            className="shrink-0 rounded-lg border border-white/[0.1] bg-white/[0.04] p-2 text-[#b8b8c0] transition hover:bg-white/[0.08] hover:text-[#f5f5f4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ff8a4c]/70"
             aria-label="Close menu"
           >
             <X size={18} />
@@ -48,51 +80,132 @@ export function DashboardSidebar({
         ) : null}
       </div>
 
-      <nav className="scrollarea flex flex-1 flex-col gap-5 overflow-y-auto px-3 pb-5">
-        {sections.map((section) => (
-          <div key={section.id} className="flex flex-col gap-0.5">
-            {section.label ? <p className={`mb-1 ${dash.sectionLabel}`}>{section.label}</p> : null}
-            {section.items.map((item) => {
-              const active =
-                view === item.key || (item.matchViews?.includes(view) ?? false);
-              const Icon = item.icon;
-              const count = item.count != null && item.count > 0 ? item.count : null;
-              const badgeStyle =
-                item.badgeTone === "danger"
-                  ? { background: DASHBOARD.redBg, color: DASHBOARD.red }
-                  : { background: DASHBOARD.accent, color: "#000" };
-              return (
+      <nav
+        className="scrollarea flex flex-1 flex-col gap-2 overflow-y-auto px-3 pb-5"
+        aria-label="Coach workspace"
+      >
+        <p className="px-2 pb-1 text-[10px] font-bold uppercase tracking-[0.16em] text-[#a0a0aa]">
+          Workspaces
+        </p>
+        {sections.map((section) => {
+          const sectionActive = section.id === activeIntent;
+          const expanded = section.id !== "hub" && expandedIntent === section.id;
+          const SectionIcon = section.icon;
+          const panelId = `${navigationId}-${section.id}`;
+
+          return (
+            <section
+              key={section.id}
+              className={`overflow-hidden rounded-2xl border transition ${
+                sectionActive
+                  ? "border-[#ff5a14]/35 bg-[#ff5a14]/[0.07]"
+                  : "border-transparent bg-transparent hover:border-white/[0.08] hover:bg-white/[0.025]"
+              }`}
+            >
+              <div className="flex min-h-[58px] items-center">
                 <button
-                  key={item.key}
                   type="button"
-                  aria-label={count ? `${item.label}, ${count}` : item.label}
-                  aria-current={active ? "page" : undefined}
-                  onClick={() => onNavigate(item.key)}
-                  className={`flex w-full items-center gap-3 rounded-[10px] px-2.5 py-2.5 text-[14px] transition ${
-                    active ? dash.navActive : dash.navIdle
-                  }`}
+                  onClick={() => onNavigate(section.defaultView)}
+                  aria-label={`Open ${section.label}`}
+                  aria-current={
+                    view === section.defaultView ? "page" : undefined
+                  }
+                  className="flex min-w-0 flex-1 items-center gap-3 self-stretch px-3 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#ff8a4c]/70"
                 >
-                  <Icon
-                    size={18}
-                    strokeWidth={active ? 2 : 1.75}
-                    className="shrink-0"
-                    style={{ color: active ? DASHBOARD.accent : DASHBOARD.textMuted }}
-                  />
-                  <span className="flex-1 truncate text-left">{item.label}</span>
-                  {count != null ? (
-                    <span
-                      className="inline-flex h-[19px] min-w-[19px] items-center justify-center rounded-[9px] px-1.5 text-[11px] font-bold"
-                      style={badgeStyle}
-                    >
-                      {count}
-                    </span>
-                  ) : null}
+                  <span
+                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${
+                      sectionActive
+                        ? "border-[#ff5a14]/30 bg-[#ff5a14]/15 text-[#ff8a4c]"
+                        : "border-white/[0.08] bg-white/[0.04] text-[#b8b8c0]"
+                    }`}
+                  >
+                    <SectionIcon size={19} strokeWidth={sectionActive ? 2.2 : 1.8} />
+                  </span>
+                  <span
+                    className={`min-w-0 flex-1 truncate text-[13.5px] font-bold ${
+                      sectionActive ? "text-[#f5f5f4]" : "text-[#d4d4d8]"
+                    }`}
+                  >
+                    {section.label}
+                  </span>
                 </button>
-              );
-            })}
-          </div>
-        ))}
+                {section.id !== "hub" ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setManualExpansion({
+                        view,
+                        intent: expandedIntent === section.id ? null : section.id,
+                      })
+                    }
+                    aria-label={`${expanded ? "Hide" : "Show"} ${section.label} links`}
+                    aria-expanded={expanded}
+                    aria-controls={panelId}
+                    className="mr-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[#a8a8b2] transition hover:bg-white/[0.06] hover:text-[#f5f5f4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ff8a4c]/70"
+                  >
+                    <ChevronDown
+                      size={16}
+                      className={`transition-transform ${expanded ? "rotate-180" : ""}`}
+                      aria-hidden
+                    />
+                  </button>
+                ) : null}
+              </div>
+
+              {section.id !== "hub" && expanded ? (
+                <div
+                  id={panelId}
+                  className="mx-3 mb-3 border-l border-white/[0.1] pl-3"
+                >
+                  {section.items.map((item) => {
+                    const active =
+                      view === item.key || (item.matchViews?.includes(view) ?? false);
+                    const Icon = item.icon;
+                    const count = item.count != null && item.count > 0 ? item.count : null;
+                    const badgeStyle =
+                      item.badgeTone === "danger"
+                        ? { background: DASHBOARD.redBg, color: DASHBOARD.red }
+                        : { background: DASHBOARD.accent, color: "#000" };
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        aria-label={count ? `${item.label}, ${count}` : item.label}
+                        aria-current={active ? "page" : undefined}
+                        onClick={() => onNavigate(item.key)}
+                        className={`flex min-h-10 w-full items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ff8a4c]/60 ${
+                          active
+                            ? "bg-white/[0.08] font-bold text-[#f5f5f4]"
+                            : "font-medium text-[#b8b8c0] hover:bg-white/[0.05] hover:text-[#f5f5f4]"
+                        }`}
+                      >
+                        <Icon
+                          size={16}
+                          strokeWidth={active ? 2.1 : 1.75}
+                          className="shrink-0"
+                          style={{
+                            color: active ? DASHBOARD.accentSoft : DASHBOARD.textFaint,
+                          }}
+                        />
+                        <span className="flex-1 truncate text-left">{item.label}</span>
+                        {count != null ? (
+                          <span
+                            className="inline-flex h-[19px] min-w-[19px] items-center justify-center rounded-full px-1.5 text-[10px] font-bold"
+                            style={badgeStyle}
+                          >
+                            {count}
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+            </section>
+          );
+        })}
       </nav>
+
     </div>
   );
 }

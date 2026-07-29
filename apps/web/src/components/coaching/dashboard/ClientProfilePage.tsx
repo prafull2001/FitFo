@@ -10,6 +10,7 @@ import {
 } from "react";
 import {
   Camera,
+  ChevronDown,
   ChevronLeft,
   KeyRound,
   Lock,
@@ -42,6 +43,7 @@ import { ClientIntakePanel } from "../ClientIntakePanel";
 import { ClientWorkoutLogDetail, WorkoutListRow } from "../ClientWorkoutLogDetail";
 import { clientHealth } from "./health";
 import { billingLabel, goalLabel, nextAction, planWeekLabel } from "./clientCells";
+import { waitingOnYou } from "./inboxStatus";
 import { EditClientModal } from "./EditClientModal";
 import { InviteClientAccessModal } from "./InviteClientAccessModal";
 import {
@@ -59,11 +61,14 @@ import {
 } from "./profileFormat";
 import type { ClientProfileTab } from "./viewKeys";
 
-const TABS: { key: ClientProfileTab; label: string }[] = [
+const PRIMARY_TABS: { key: ClientProfileTab; label: string }[] = [
   { key: "overview", label: "Overview" },
   { key: "checkins", label: "Check-ins" },
+  { key: "plan", label: "Program" },
   { key: "progress", label: "Progress" },
-  { key: "plan", label: "Plan" },
+];
+
+const MORE_TABS: { key: ClientProfileTab; label: string }[] = [
   { key: "workouts", label: "Workouts" },
   { key: "nutrition", label: "Nutrition" },
   { key: "messages", label: "Messages" },
@@ -232,6 +237,7 @@ export function ClientProfilePage({
   const [inviteOpen, setInviteOpen] = useState(false);
   const [callOpen, setCallOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const profileTabsMenuRef = useRef<HTMLDetailsElement>(null);
   const [localClient, setLocalClient] = useState(client);
   const isLinked = Boolean(localClient.profile_id);
 
@@ -376,8 +382,17 @@ export function ClientProfilePage({
     reload();
   };
 
+  const activeMoreTab = MORE_TABS.find((item) => item.key === tab) ?? null;
+  const closeProfileTabsMenu = (restoreFocus = false) => {
+    const menu = profileTabsMenuRef.current;
+    menu?.removeAttribute("open");
+    if (restoreFocus) {
+      (menu?.querySelector("summary") as HTMLElement | null)?.focus();
+    }
+  };
+
   return (
-    <div>
+    <div className="mx-auto w-full max-w-[1180px]">
       <CoachPrivateCallOverlay
         clientId={localClient.id}
         open={callOpen && isLinked}
@@ -388,7 +403,7 @@ export function ClientProfilePage({
         onClose={() => setCallOpen(false)}
       />
 
-      <div className="sticky top-0 z-10 -mx-1 mb-5 border-b border-border-soft bg-black/85 px-1 py-2.5 backdrop-blur">
+      <div className="sticky top-0 z-10 -mx-1 mb-5 border-b border-border-soft bg-[#070708]/85 px-1 py-2.5 backdrop-blur">
         <button
           type="button"
           onClick={onBack}
@@ -592,34 +607,37 @@ export function ClientProfilePage({
         </button>
       ) : null}
 
-      {/* clickable status strip */}
-      <div className="mt-5 grid grid-cols-2 overflow-hidden rounded-xl border border-border-soft bg-surface-muted sm:grid-cols-4">
-        {summary.map((cell, i) => (
-          <button
-            key={cell.label}
-            type="button"
-            onClick={() => setTab(cell.tab)}
-            className={`px-4 py-3.5 text-left transition hover:bg-surface sm:px-5 sm:py-4 ${
-              i > 0 ? "border-l border-border-soft" : ""
-            } ${i === 2 ? "border-t border-border-soft sm:border-t-0" : ""} ${
-              i === 3 ? "border-t border-border-soft sm:border-t-0" : ""
-            }`}
-          >
-            <p className="text-[11px] font-bold uppercase tracking-wide text-text-faint">
-              {cell.label}
-            </p>
-            <p className="mt-1.5 text-base font-bold text-text-primary">{cell.big}</p>
-            <p className="mt-0.5 text-xs text-text-muted">{cell.sub}</p>
-          </button>
-        ))}
-      </div>
+      {/* Summary is overview context, not repeated navigation chrome on every tab. */}
+      {tab === "overview" ? (
+        <div className="mt-5 grid grid-cols-2 overflow-hidden rounded-xl border border-border-soft bg-surface-muted sm:grid-cols-4">
+          {summary.map((cell, i) => (
+            <button
+              key={cell.label}
+              type="button"
+              onClick={() => setTab(cell.tab)}
+              className={`px-4 py-3.5 text-left transition hover:bg-surface sm:px-5 sm:py-4 ${
+                i > 0 ? "border-l border-border-soft" : ""
+              } ${i === 2 ? "border-t border-border-soft sm:border-t-0" : ""} ${
+                i === 3 ? "border-t border-border-soft sm:border-t-0" : ""
+              }`}
+            >
+              <p className="text-[11px] font-bold uppercase tracking-wide text-text-faint">
+                {cell.label}
+              </p>
+              <p className="mt-1.5 text-base font-bold text-text-primary">{cell.big}</p>
+              <p className="mt-0.5 text-xs text-text-muted">{cell.sub}</p>
+            </button>
+          ))}
+        </div>
+      ) : null}
 
-      <nav className="sticky top-12 z-[5] mt-6 flex gap-0.5 overflow-x-auto border-b border-border-soft bg-black/80 backdrop-blur">
-        {TABS.map((t) => (
+      <nav className="sticky top-12 z-[5] mt-6 flex flex-wrap items-end gap-0.5 border-b border-border-soft bg-[#070708]/90 backdrop-blur">
+        {PRIMARY_TABS.map((t) => (
           <button
             key={t.key}
             type="button"
             onClick={() => setTab(t.key)}
+            aria-current={tab === t.key ? "page" : undefined}
             className={`shrink-0 border-b-2 px-3.5 py-3 text-[13px] font-semibold transition ${
               tab === t.key
                 ? "border-primary text-text-primary"
@@ -629,6 +647,62 @@ export function ClientProfilePage({
             {t.label}
           </button>
         ))}
+        <details
+          ref={profileTabsMenuRef}
+          className="group relative ml-auto"
+          onBlur={(event) => {
+            const next = event.relatedTarget;
+            if (next instanceof Node && event.currentTarget.contains(next)) return;
+            closeProfileTabsMenu();
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape") return;
+            event.preventDefault();
+            closeProfileTabsMenu(true);
+          }}
+        >
+          <summary
+            className={`flex cursor-pointer list-none items-center gap-1 border-b-2 px-3.5 py-3 text-[13px] font-semibold transition [&::-webkit-details-marker]:hidden ${
+              activeMoreTab
+                ? "border-primary text-text-primary"
+                : "border-transparent text-text-muted hover:text-text-secondary"
+            }`}
+          >
+            {activeMoreTab?.label ?? "More"}
+            <ChevronDown
+              size={14}
+              className="transition-transform group-open:rotate-180"
+              aria-hidden
+            />
+          </summary>
+          <button
+            type="button"
+            aria-label="Close profile sections"
+            aria-hidden
+            tabIndex={-1}
+            className="fixed inset-0 z-20 cursor-default"
+            onClick={() => closeProfileTabsMenu(true)}
+          />
+          <div
+            className="absolute right-0 top-full z-30 mt-1.5 w-48 overflow-hidden rounded-xl border border-border-soft bg-surface py-1 shadow-2xl"
+          >
+            {MORE_TABS.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => {
+                  setTab(item.key);
+                  closeProfileTabsMenu(true);
+                }}
+                className={`flex w-full items-center px-3.5 py-2.5 text-left text-sm font-semibold transition hover:bg-surface-muted ${
+                  tab === item.key ? "text-primary" : "text-text-primary"
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </details>
       </nav>
 
       <div className="mt-6 pb-10">
@@ -763,13 +837,18 @@ function OverviewTab({
       meta: string;
       go: ClientProfileTab | "message";
     }[] = [];
-    if ((client.unread_message_count ?? 0) > 0) {
+    if (waitingOnYou(client)) {
+      const unread = client.unread_message_count ?? 0;
       items.push({
         tag: "MESSAGE",
-        title: `${client.unread_message_count} unread message${
-          client.unread_message_count === 1 ? "" : "s"
-        }`,
-        meta: client.pending_message_preview?.trim() || "Open the thread to reply",
+        title:
+          unread > 0
+            ? `${unread} unread message${unread === 1 ? "" : "s"}`
+            : "Message needs a reply",
+        meta:
+          client.awaiting_coach_reply_preview?.trim() ||
+          client.pending_message_preview?.trim() ||
+          "Open the thread to reply",
         go: "message",
       });
     }
@@ -1463,15 +1542,17 @@ function ProgressTab({ data }: { data: ClientDeepDive }) {
 
   const measurements = data.measurements ?? [];
   const prs = data.prs ?? [];
-  const cardioLogs = data.cardio_logs ?? [];
+  const cardioLogs = useMemo(() => data.cardio_logs ?? [], [data.cardio_logs]);
+  const [cardioWindowStart] = useState(
+    () => Date.now() - 7 * 24 * 60 * 60 * 1000,
+  );
   const cardioMinutes7d = useMemo(() => {
-    const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
     return cardioLogs.reduce((sum, row) => {
       const t = new Date(String(gv(row, "date") || gv(row, "created_at") || "")).getTime();
-      if (!Number.isFinite(t) || t < cutoff) return sum;
+      if (!Number.isFinite(t) || t < cardioWindowStart) return sum;
       return sum + (gnum(row, "duration_min") ?? 0);
     }, 0);
-  }, [cardioLogs]);
+  }, [cardioLogs, cardioWindowStart]);
 
   return (
     <div className="space-y-5">

@@ -7,6 +7,7 @@ import type { CoachRoomChatMessage } from "@/lib/coachingApi";
 import { formatMessageTime, messageDayKey } from "@/lib/coachingChatFormat";
 import { replyPreviewText, shouldStartMessageGroup } from "@/lib/coachingChatMessageLayout";
 import { toggleCoachChatMessageLike } from "@/lib/coachingApi";
+import { DASHBOARD } from "./dashboard/dashboardTheme";
 
 /** Strip U+FFFC placeholders (Genmoji/stickers → [OBJ] in some UIs). */
 function displayChatContent(content: string | null | undefined): string {
@@ -354,7 +355,7 @@ export function CoachingChatMessageRow({
         <div
           className={`mt-1 flex items-center gap-1.5 ${alignEnd ? "flex-row-reverse" : ""}`}
         >
-          <span className="text-[10.5px]" style={{ color: "#52525b" }}>
+          <span className="text-[10.5px]" style={{ color: DASHBOARD.textFaint }}>
             {formatMessageTime(message.created_at)}
             {message.edited_at ? " · edited" : ""}
           </span>

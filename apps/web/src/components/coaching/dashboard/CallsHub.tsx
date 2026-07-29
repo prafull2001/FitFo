@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CalendarDays,
   Check,
@@ -8,7 +8,6 @@ import {
   ChevronRight,
   Loader2,
   Megaphone,
-  Plus,
   RotateCcw,
   Users,
   User,
@@ -57,11 +56,11 @@ const btnGhost =
   "inline-flex items-center justify-center gap-1.5 rounded-[9px] border px-3.5 py-2 text-[13px] font-bold transition disabled:opacity-50";
 const btnIcon =
   "flex h-9 w-9 shrink-0 items-center justify-center rounded-[9px] transition hover:bg-white/10";
+const btnQuiet =
+  "inline-flex items-center justify-center gap-1.5 rounded-[8px] px-2.5 py-2 text-[12px] font-semibold transition hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ff8a4c]/60 disabled:opacity-50";
 const sectionHeading = "m-0 text-[15px] font-bold tracking-tight";
 const fieldLabel =
   "mb-2 block text-[12px] font-bold uppercase tracking-[0.1em]";
-const eyebrow =
-  "mb-3 text-[12px] font-bold uppercase tracking-[0.1em]";
 
 function pad(n: number): string {
   return String(n).padStart(2, "0");
@@ -215,11 +214,12 @@ type Props = {
 };
 
 export function CallsHub({
-  coachId: _coachId,
   notesRefreshKey,
   onOpenCommunityStudio,
 }: Props) {
   const [modal, setModal] = useState<Modal>(null);
+  const modalRef = useRef<HTMLDivElement>(null);
+  const modalTriggerRef = useRef<HTMLElement | null>(null);
 
   const [scheduled, setScheduled] = useState<CoachLiveSession[]>([]);
   const [scheduledLoading, setScheduledLoading] = useState(true);
@@ -304,13 +304,53 @@ export function CallsHub({
   }, [recent, loadRecent]);
 
   useEffect(() => {
-    if (!modal) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setModal(null);
+    if (!modal) {
+      if (privateClient) return;
+      modalTriggerRef.current?.focus();
+      modalTriggerRef.current = null;
+      return;
+    }
+    if (!modalTriggerRef.current && document.activeElement instanceof HTMLElement) {
+      modalTriggerRef.current = document.activeElement;
+    }
+    const frame = window.requestAnimationFrame(() => {
+      const target = modalRef.current?.querySelector<HTMLElement>(
+        "[data-modal-initial-focus], [autofocus], button:not([disabled]), input:not([disabled])",
+      );
+      target?.focus();
+    });
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setModal(null);
+        return;
+      }
+      if (event.key !== "Tab" || !modalRef.current) return;
+      const focusable = Array.from(
+        modalRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((element) => !element.hasAttribute("hidden"));
+      if (focusable.length === 0) {
+        event.preventDefault();
+        modalRef.current.focus();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last?.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first?.focus();
+      }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [modal]);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [modal, privateClient]);
 
   const filteredPeople = useMemo(() => {
     const q = pickQuery.trim().toLowerCase();
@@ -329,7 +369,7 @@ export function CallsHub({
     });
   }, [people, pickQuery]);
 
-  const peoplePreview = useMemo(() => people.slice(0, 9), [people]);
+  const peoplePreview = useMemo(() => people.slice(0, 6), [people]);
 
   // ── schedule modal: calendar derivations ──────────────────────────────────
   const { date: schedDateKey, time: schedTime } = useMemo(
@@ -523,51 +563,40 @@ export function CallsHub({
           open
           peerLabel={clientDisplayName(privateClient)}
           cohortClient={privateClient}
+          returnFocusTarget={modalTriggerRef.current}
           onClose={() => setPrivateClient(null)}
         />
       ) : null}
 
-      {/* Hero */}
+      {/* Primary call actions */}
       <div
-        className="relative mb-8 overflow-hidden rounded-2xl border p-7 sm:p-8"
-        style={{
-          ...cardStyle,
-          backgroundImage:
-            "radial-gradient(115% 120% at 100% 0%, rgba(255,90,20,0.16) 0%, rgba(255,90,20,0) 48%)",
-        }}
+        className="mb-8 flex flex-col gap-4 rounded-xl border p-5 sm:flex-row sm:items-center sm:justify-between"
+        style={cardStyle}
       >
-        <p className={eyebrow} style={{ color: DASHBOARD.textFaint }}>
-          Ready when you are
-        </p>
-        <h1
-          className="m-0 mb-2.5 text-[28px] font-bold leading-tight tracking-tight sm:text-[32px]"
-          style={{ color: DASHBOARD.text }}
-        >
-          Start a call
-        </h1>
-        <p
-          className="mb-6 max-w-[340px] text-[14px] leading-relaxed"
-          style={{ color: DASHBOARD.textSecondary }}
-        >
-          One-on-one with a client, or live with your whole community.
-        </p>
-        <button
-          type="button"
-          onClick={() => setModal("start")}
-          className={btnPrimary}
-          style={{ background: DASHBOARD.accent }}
-        >
-          <Video size={16} />
-          Start a call
-        </button>
-      </div>
-
-      {/* Up next */}
-      <section className="mb-8">
-        <div className="mb-3.5 flex items-center justify-between gap-3">
-          <h3 className={sectionHeading} style={{ color: DASHBOARD.text }}>
-            Up next
-          </h3>
+        <div>
+          <h2
+            className="m-0 text-[19px] font-bold leading-tight tracking-tight"
+            style={{ color: DASHBOARD.text }}
+          >
+            Start or schedule
+          </h2>
+          <p
+            className="mt-1 text-[13.5px] leading-relaxed"
+            style={{ color: DASHBOARD.textSecondary }}
+          >
+            Start any call now. Community calls can also be scheduled.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setModal("start")}
+            className={btnPrimary}
+            style={{ background: DASHBOARD.accent }}
+          >
+            <Video size={16} />
+            Start call
+          </button>
           <button
             type="button"
             onClick={openScheduleCreate}
@@ -575,16 +604,23 @@ export function CallsHub({
             style={{
               borderColor: DASHBOARD.borderStrong,
               background: DASHBOARD.elevated,
-              color: DASHBOARD.textSecondary,
+              color: DASHBOARD.text,
             }}
           >
-            <Plus size={15} />
-            Schedule
+            <CalendarDays size={15} />
+            Schedule community call
           </button>
         </div>
+      </div>
+
+      {/* Up next */}
+      <section className="mb-8">
+        <h3 className={`${sectionHeading} mb-3.5`} style={{ color: DASHBOARD.text }}>
+          Up next
+        </h3>
 
         {schedError && !modal ? (
-          <p className="mb-3 text-sm text-red-300">{schedError}</p>
+          <p role="alert" className="mb-3 text-sm text-red-300">{schedError}</p>
         ) : null}
         {reannounceNote ? (
           <p className="mb-3 text-sm font-semibold" style={{ color: DASHBOARD.green }}>
@@ -597,12 +633,9 @@ export function CallsHub({
             Loading upcoming…
           </p>
         ) : scheduled.length === 0 ? (
-          <div
-            className="rounded-2xl border px-5 py-6 text-sm"
-            style={{ ...cardStyle, color: DASHBOARD.textMuted }}
-          >
-            Nothing scheduled. Announce a community call so clients know when you&apos;re live.
-          </div>
+          <p className="py-1 text-sm" style={{ color: DASHBOARD.textMuted }}>
+            No calls scheduled.
+          </p>
         ) : (
           <div className="flex flex-wrap gap-3.5">
             {scheduled.map((item) => {
@@ -610,7 +643,7 @@ export function CallsHub({
               return (
                 <div
                   key={item.id}
-                  className="flex min-w-[230px] flex-1 flex-col gap-3.5 rounded-2xl border p-5"
+                  className="flex min-w-[230px] flex-1 flex-col gap-3.5 rounded-xl border p-5"
                   style={cardStyle}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -632,7 +665,7 @@ export function CallsHub({
                       {item.is_public ? "Whole app" : "Community"} · Live session
                     </div>
                   </div>
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() =>
@@ -650,35 +683,27 @@ export function CallsHub({
                     <button
                       type="button"
                       onClick={() => openScheduleEdit(item)}
-                      className={btnGhost}
-                      style={{
-                        borderColor: DASHBOARD.borderStrong,
-                        background: DASHBOARD.elevated,
-                        color: DASHBOARD.text,
-                      }}
+                      className={btnQuiet}
+                      style={{ color: DASHBOARD.textSecondary }}
                     >
-                      Change
+                      Edit
                     </button>
                     <button
                       type="button"
                       disabled={busy}
                       onClick={() => void reannounceScheduled(item)}
-                      className={btnGhost}
-                      style={{
-                        borderColor: "rgba(255,90,20,0.45)",
-                        background: DASHBOARD.accentMutedBg,
-                        color: DASHBOARD.accentSoft,
-                      }}
+                      className={btnQuiet}
+                      style={{ color: DASHBOARD.textSecondary }}
                     >
                       {busy ? <Loader2 size={14} className="animate-spin" /> : <Megaphone size={14} />}
-                      Reannounce
+                      Notify again
                     </button>
                     <button
                       type="button"
                       disabled={busy}
                       onClick={() => void cancelScheduled(item)}
-                      className={btnGhost}
-                      style={{ borderColor: DASHBOARD.borderStrong, color: DASHBOARD.red }}
+                      className={btnQuiet}
+                      style={{ color: DASHBOARD.red }}
                     >
                       <X size={14} />
                       Cancel
@@ -692,9 +717,9 @@ export function CallsHub({
       </section>
 
       {/* Recent + People */}
-      <div className="flex flex-wrap gap-5">
+      <div className="flex flex-wrap items-start gap-5">
         <section
-          className="min-w-[280px] flex-[1_1_470px] rounded-2xl border px-5 pb-2 pt-5 sm:px-6 sm:pt-6"
+          className="min-w-[280px] flex-[1_1_470px] rounded-xl border px-5 pb-2 pt-5 sm:px-6 sm:pt-6"
           style={cardStyle}
         >
           <div className="mb-1 flex items-center justify-between gap-2">
@@ -714,7 +739,7 @@ export function CallsHub({
             </button>
           </div>
           <p className="mb-3 text-[12.5px] leading-relaxed" style={{ color: DASHBOARD.textMuted }}>
-            Mic recording from live is transcribed and cleaned for a quick summary.
+            Call recordings and notes appear here after a live session.
           </p>
           {recentLoading && recent.length === 0 ? (
             <p className="py-6 text-sm" style={{ color: DASHBOARD.textMuted }}>
@@ -748,6 +773,7 @@ export function CallsHub({
                     <button
                       type="button"
                       onClick={() => setExpandedNoteId(open ? null : session.id)}
+                      aria-expanded={open}
                       className="min-w-0 flex-1 text-left"
                     >
                       <p className="truncate text-[14px] font-bold" style={{ color: DASHBOARD.text }}>
@@ -773,7 +799,7 @@ export function CallsHub({
                       }}
                     >
                       <RotateCcw size={13} />
-                      Again
+                      Start again
                     </button>
                   </div>
                   <div className="mt-2 flex flex-wrap gap-2 pl-[52px]">
@@ -890,11 +916,11 @@ export function CallsHub({
         </section>
 
         <section
-          className="min-w-[240px] flex-[1_1_300px] rounded-2xl border p-5 sm:p-6"
+          className="min-w-[240px] flex-[1_1_300px] rounded-xl border p-5 sm:p-6"
           style={cardStyle}
         >
           <h3 className={sectionHeading} style={{ color: DASHBOARD.text }}>
-            People
+            Call a client
           </h3>
           {peopleLoading ? (
             <p className="mt-5 text-sm" style={{ color: DASHBOARD.textMuted }}>
@@ -912,6 +938,7 @@ export function CallsHub({
                     key={c.id}
                     type="button"
                     onClick={() => openPrivateCall(c)}
+                    aria-label={`Call ${clientDisplayName(c)}`}
                     className="flex flex-col items-center gap-2 rounded-xl px-1 py-2 transition hover:bg-white/[0.04]"
                   >
                     <span
@@ -929,7 +956,7 @@ export function CallsHub({
                   </button>
                 ))}
               </div>
-              {people.length > 9 ? (
+              {people.length > 6 ? (
                 <button
                   type="button"
                   onClick={() => {
@@ -961,8 +988,11 @@ export function CallsHub({
           }}
         >
           <div
+            ref={modalRef}
             role="dialog"
             aria-modal="true"
+            aria-labelledby={`calls-${modal}-title`}
+            tabIndex={-1}
             className={`w-full rounded-2xl border shadow-2xl ${
               modal === "schedule"
                 ? "max-h-[92vh] max-w-[880px] overflow-y-auto p-0"
@@ -974,7 +1004,12 @@ export function CallsHub({
               <>
                 <div className="mb-5 flex items-start justify-between gap-3">
                   <div>
-                    <h2 className="m-0 text-[18px] font-bold tracking-tight">Start a call</h2>
+                    <h2
+                      id="calls-start-title"
+                      className="m-0 text-[18px] font-bold tracking-tight"
+                    >
+                      Start a call
+                    </h2>
                     <p className="mt-1 text-[13.5px]" style={{ color: DASHBOARD.textSecondary }}>
                       How do you want to connect?
                     </p>
@@ -992,6 +1027,7 @@ export function CallsHub({
                 <div className="flex flex-col gap-2">
                   <button
                     type="button"
+                    data-modal-initial-focus
                     onClick={() => {
                       setPickQuery("");
                       setModal("pickClient");
@@ -1044,7 +1080,12 @@ export function CallsHub({
               <>
                 <div className="mb-4 flex items-start justify-between gap-3">
                   <div>
-                    <h2 className="m-0 text-[18px] font-bold tracking-tight">Choose a client</h2>
+                    <h2
+                      id="calls-pickClient-title"
+                      className="m-0 text-[18px] font-bold tracking-tight"
+                    >
+                      Choose a client
+                    </h2>
                     <p className="mt-1 text-[13px]" style={{ color: DASHBOARD.textSecondary }}>
                       Start a 1-on-1 call now
                     </p>
@@ -1060,11 +1101,13 @@ export function CallsHub({
                   </button>
                 </div>
                 <input
+                  data-modal-initial-focus
                   value={pickQuery}
                   onChange={(e) => setPickQuery(e.target.value)}
+                  aria-label="Search clients"
                   placeholder="Search clients"
                   autoFocus
-                  className="mb-3 h-11 w-full rounded-[9px] border px-3.5 text-[14px] outline-none placeholder:text-[#71717a]"
+                  className="mb-3 h-11 w-full rounded-[9px] border px-3.5 text-[14px] outline-none placeholder:text-[#8a8a94] focus-visible:ring-2 focus-visible:ring-[#ff8a4c]/60"
                   style={inputStyle}
                 />
                 <div className="flex max-h-[352px] flex-col gap-0.5 overflow-auto">
@@ -1110,8 +1153,11 @@ export function CallsHub({
                   style={{ borderColor: DASHBOARD.border }}
                 >
                   <div>
-                    <h2 className="m-0 text-[19px] font-bold tracking-tight">
-                      {editingSessionId ? "Change call" : "Schedule a call"}
+                    <h2
+                      id="calls-schedule-title"
+                      className="m-0 text-[19px] font-bold tracking-tight"
+                    >
+                      {editingSessionId ? "Edit call" : "Schedule a community call"}
                     </h2>
                     <p className="mt-1 text-[13.5px]" style={{ color: DASHBOARD.textSecondary }}>
                       Pick a date and time, then choose who gets the announcement.
@@ -1119,6 +1165,7 @@ export function CallsHub({
                   </div>
                   <button
                     type="button"
+                    data-modal-initial-focus
                     onClick={closeModal}
                     className={btnIcon}
                     style={{ background: DASHBOARD.grayBg, color: DASHBOARD.textSecondary }}
@@ -1229,10 +1276,18 @@ export function CallsHub({
                       })}
                     </div>
 
-                    <p className={`mt-5 ${fieldLabel}`} style={{ color: DASHBOARD.textFaint }}>
+                    <p
+                      id="scheduled-call-time-label"
+                      className={`mt-5 ${fieldLabel}`}
+                      style={{ color: DASHBOARD.textFaint }}
+                    >
                       Time
                     </p>
-                    <div className="grid max-h-[168px] grid-cols-4 gap-1.5 overflow-y-auto pr-1">
+                    <div
+                      role="group"
+                      aria-labelledby="scheduled-call-time-label"
+                      className="grid max-h-[168px] grid-cols-4 gap-1.5 overflow-y-auto pr-1"
+                    >
                       {TIME_SLOTS.map((slot) => {
                         const active = slot === schedTime;
                         return (
@@ -1240,6 +1295,7 @@ export function CallsHub({
                             key={slot}
                             type="button"
                             onClick={() => setSchedTime(slot)}
+                            aria-pressed={active}
                             className="rounded-[9px] border py-2 text-[12.5px] font-bold transition"
                             style={{
                               borderColor: active
@@ -1271,22 +1327,35 @@ export function CallsHub({
 
                   {/* ── Details ── */}
                   <div className="flex flex-col px-6 py-5">
-                    <label className={fieldLabel} style={{ color: DASHBOARD.textFaint }}>
+                    <label
+                      htmlFor="scheduled-call-title"
+                      className={fieldLabel}
+                      style={{ color: DASHBOARD.textFaint }}
+                    >
                       Title
                     </label>
                     <input
+                      id="scheduled-call-title"
                       value={schedTitle}
                       onChange={(e) => setSchedTitle(e.target.value)}
                       placeholder="e.g. Sunday reset"
                       maxLength={200}
-                      className="mb-4 h-11 w-full rounded-[9px] border px-3.5 text-[14px] outline-none placeholder:text-[#71717a]"
+                      className="mb-4 h-11 w-full rounded-[9px] border px-3.5 text-[14px] outline-none placeholder:text-[#8a8a94] focus-visible:ring-2 focus-visible:ring-[#ff8a4c]/60"
                       style={inputStyle}
                     />
 
-                    <p className={fieldLabel} style={{ color: DASHBOARD.textFaint }}>
+                    <p
+                      id="scheduled-call-audience-label"
+                      className={fieldLabel}
+                      style={{ color: DASHBOARD.textFaint }}
+                    >
                       Announce to
                     </p>
-                    <div className="mb-4 grid grid-cols-2 gap-2">
+                    <div
+                      role="group"
+                      aria-labelledby="scheduled-call-audience-label"
+                      className="mb-4 grid grid-cols-2 gap-2"
+                    >
                       {(
                         [
                           {
@@ -1303,6 +1372,7 @@ export function CallsHub({
                             key={opt.id}
                             type="button"
                             onClick={() => setSchedAudience(opt.id)}
+                            aria-pressed={active}
                             className="rounded-xl border px-3.5 py-3 text-left transition"
                             style={{
                               borderColor: active
@@ -1391,7 +1461,7 @@ export function CallsHub({
                     ) : null}
 
                     {schedError ? (
-                      <p className="mb-3 text-sm text-red-300">{schedError}</p>
+                      <p role="alert" className="mb-3 text-sm text-red-300">{schedError}</p>
                     ) : null}
 
                     <div className="mt-auto flex flex-col gap-2 pt-1">

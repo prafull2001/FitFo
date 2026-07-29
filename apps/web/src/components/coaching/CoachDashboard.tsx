@@ -21,6 +21,7 @@ import {
   Mail,
   MessageSquare,
   Phone,
+  Settings2,
   Tag,
   Trash2,
   type LucideIcon,
@@ -80,6 +81,7 @@ import { ClientsPanel } from "./dashboard/ClientsPanel";
 import { CheckInsPanel, clientCanCheckIn } from "./dashboard/CheckInsPanel";
 import { PlansPanel } from "./dashboard/PlansPanel";
 import { InboxPanel } from "./dashboard/InboxPanel";
+import type { DirectReplyState } from "./dashboard/inboxStatus";
 import { CallsPanel } from "./dashboard/CallsPanel";
 import { ClientDrawer } from "./dashboard/ClientDrawer";
 import { clientHealth } from "./dashboard/health";
@@ -161,6 +163,13 @@ function sortClientsByLastActivity(clients: CohortClient[]): CohortClient[] {
 }
 
 function clearClientMessageUnread<T extends CohortClient>(client: T): T {
+  if (
+    (client.unread_message_count ?? 0) === 0 &&
+    client.pending_message_preview == null &&
+    client.pending_message_at == null
+  ) {
+    return client;
+  }
   return {
     ...client,
     unread_message_count: 0,
@@ -191,9 +200,110 @@ function mapClientMessageUnreadCleared<T extends CohortClient>(
   clients: T[],
   clientId: string,
 ): T[] {
-  return clients.map((client) =>
-    client.id === clientId ? clearClientMessageUnread(client) : client,
-  );
+  let changed = false;
+  const next = clients.map((client) => {
+    if (client.id !== clientId) return client;
+    const cleared = clearClientMessageUnread(client);
+    if (cleared !== client) changed = true;
+    return cleared;
+  });
+  return changed ? next : clients;
+}
+
+function mapClientReplyState<T extends CohortClient>(
+  clients: T[],
+  clientId: string,
+  state: DirectReplyState,
+): T[] {
+  let changed = false;
+  const next = clients.map((client) => {
+    if (client.id !== clientId) return client;
+    const preview = state.awaiting ? state.preview : null;
+    const at = state.awaiting ? state.at : null;
+    if (
+      client.awaiting_coach_reply === state.awaiting &&
+      (client.awaiting_coach_reply_preview ?? null) === preview &&
+      (client.awaiting_coach_reply_at ?? null) === at &&
+      (!state.at || client.last_direct_message_at === state.at)
+    ) {
+      return client;
+    }
+    changed = true;
+    return {
+      ...client,
+      awaiting_coach_reply: state.awaiting,
+      awaiting_coach_reply_preview: preview,
+      awaiting_coach_reply_at: at,
+      last_direct_message_at: state.at || client.last_direct_message_at,
+    };
+  });
+  return changed ? next : clients;
+}
+
+function mergeFreshInboxState<T extends CohortClient>(
+  clients: T[],
+  freshClients: CohortClient[],
+): T[] {
+  const freshById = new Map(freshClients.map((client) => [client.id, client]));
+  let changed = false;
+  const next = clients.map((client) => {
+    const fresh = freshById.get(client.id);
+    if (!fresh) return client;
+    const patch = {
+      unread_message_count: fresh.unread_message_count,
+      pending_message_preview: fresh.pending_message_preview,
+      pending_message_at: fresh.pending_message_at,
+      awaiting_coach_reply: fresh.awaiting_coach_reply,
+      awaiting_coach_reply_preview: fresh.awaiting_coach_reply_preview,
+      awaiting_coach_reply_at: fresh.awaiting_coach_reply_at,
+      last_direct_message_at: fresh.last_direct_message_at,
+    };
+    if (
+      client.unread_message_count === patch.unread_message_count &&
+      client.pending_message_preview === patch.pending_message_preview &&
+      client.pending_message_at === patch.pending_message_at &&
+      client.awaiting_coach_reply === patch.awaiting_coach_reply &&
+      client.awaiting_coach_reply_preview === patch.awaiting_coach_reply_preview &&
+      client.awaiting_coach_reply_at === patch.awaiting_coach_reply_at &&
+      client.last_direct_message_at === patch.last_direct_message_at
+    ) {
+      return client;
+    }
+    changed = true;
+    return { ...client, ...patch };
+  });
+  return changed ? next : clients;
+}
+
+type InboxStatePatch = Partial<
+  Pick<
+    CohortClient,
+    | "unread_message_count"
+    | "pending_message_preview"
+    | "pending_message_at"
+    | "awaiting_coach_reply"
+    | "awaiting_coach_reply_preview"
+    | "awaiting_coach_reply_at"
+    | "last_direct_message_at"
+  >
+>;
+
+function applyInboxStatePatches<T extends CohortClient>(
+  clients: T[],
+  patches: ReadonlyMap<
+    string,
+    { version: number; patch: InboxStatePatch }
+  >,
+  afterVersion: number,
+): T[] {
+  let changed = false;
+  const next = clients.map((client) => {
+    const entry = patches.get(client.id);
+    if (!entry || entry.version <= afterVersion) return client;
+    changed = true;
+    return { ...client, ...entry.patch };
+  });
+  return changed ? next : clients;
 }
 
 type AuthPhase = "checking" | "signed_in" | "signed_out" | "restore_failed";
@@ -212,6 +322,13 @@ export function CoachDashboard() {
   const [drawerClient, setDrawerClient] = useState<CohortClient | null>(null);
   const [fullRosterClients, setFullRosterClients] = useState<CohortClient[] | null>(null);
   const loadingAllClientsRef = useRef(false);
+  const refreshingInboxRosterRef = useRef(false);
+  const inboxRefreshOffsetRef = useRef(0);
+  const inboxStateVersionRef = useRef(0);
+  const inboxStatePatchesRef = useRef(
+    new Map<string, { version: number; patch: InboxStatePatch }>(),
+  );
+  const directReplyStateRef = useRef(new Map<string, string>());
   const backfillPlansRanRef = useRef(false);
   const [view, setView] = useState<DashboardView>("today");
   const [search, setSearch] = useState("");
@@ -276,6 +393,7 @@ export function CoachDashboard() {
   const [messageRoomId, setMessageRoomId] = useState<string | null>(null);
   const [messageHighlightId, setMessageHighlightId] = useState<string | null>(null);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const profileMenuRef = useRef<HTMLDivElement>(null);
   const [profileInitialTab, setProfileInitialTab] = useState<ClientProfileTab>("overview");
   /** Skip URL writes while applying browser Back/Forward. */
   const applyingHistoryRef = useRef(false);
@@ -516,6 +634,7 @@ export function CoachDashboard() {
       return;
     }
     loadingAllClientsRef.current = true;
+    const inboxStateVersion = inboxStateVersionRef.current;
     try {
       // Page through the roster instead of one giant unpaginated call (that
       // often timed out on large Jacob/Nuno launch lists and silently left
@@ -542,29 +661,20 @@ export function CoachDashboard() {
         offset = merged.length;
         if ((page.clients?.length ?? 0) < pageSize) hasMore = false;
       }
-      setFullRosterClients(merged);
+      const safeMerged = applyInboxStatePatches(
+        merged,
+        inboxStatePatchesRef.current,
+        inboxStateVersion,
+      );
+      setFullRosterClients(safeMerged);
       setOverview((prev) => {
         if (!prev) return prev;
-        const byId = new Map(merged.map((c) => [c.id, c]));
         return {
           ...prev,
-          clients: prev.clients.map((c) => {
-            const fresh = byId.get(c.id);
-            if (!fresh) return c;
-            return {
-              ...c,
-              unread_message_count: fresh.unread_message_count,
-              pending_message_preview: fresh.pending_message_preview,
-              pending_message_at: fresh.pending_message_at,
-              awaiting_coach_reply: fresh.awaiting_coach_reply,
-              awaiting_coach_reply_preview: fresh.awaiting_coach_reply_preview,
-              awaiting_coach_reply_at: fresh.awaiting_coach_reply_at,
-              last_direct_message_at: fresh.last_direct_message_at,
-            };
-          }),
+          clients: mergeFreshInboxState(prev.clients, safeMerged),
           clients_pagination: {
-            total: merged.length,
-            limit: merged.length,
+            total: safeMerged.length,
+            limit: safeMerged.length,
             offset: 0,
             has_more: false,
           },
@@ -607,6 +717,8 @@ export function CoachDashboard() {
         {
           view: loc.view,
           reviewClientId: loc.view === "plans" ? loc.reviewClientId : null,
+          section: loc.view === "profile" ? loc.section : null,
+          stripe: loc.view === "profile" ? loc.stripe : null,
         },
         "replace",
       );
@@ -692,6 +804,19 @@ export function CoachDashboard() {
 
   const rosterForPrograms = fullRosterClients ?? overview?.clients ?? [];
 
+  const recordInboxStatePatch = useCallback(
+    (clientId: string, patch: InboxStatePatch) => {
+      const version = inboxStateVersionRef.current + 1;
+      inboxStateVersionRef.current = version;
+      const previous = inboxStatePatchesRef.current.get(clientId);
+      inboxStatePatchesRef.current.set(clientId, {
+        version,
+        patch: { ...previous?.patch, ...patch },
+      });
+    },
+    [],
+  );
+
   const openClient = useCallback((client: CohortClient) => {
     setSelectedLead(null);
     setSelected(client);
@@ -706,14 +831,21 @@ export function CoachDashboard() {
   }, []);
 
   const markClientMessageRead = useCallback((clientId: string) => {
+    recordInboxStatePatch(clientId, {
+      unread_message_count: 0,
+      pending_message_preview: null,
+      pending_message_at: null,
+    });
     setOverview((prev) => {
       if (!prev) return prev;
       const cleared = prev.clients.find((client) => client.id === clientId);
       const clearedCount = cleared?.unread_message_count ?? 0;
       const nextUnread = Math.max(0, (prev.stats?.unread_messages ?? 0) - clearedCount);
+      const clients = mapClientMessageUnreadCleared(prev.clients, clientId);
+      if (clients === prev.clients && clearedCount === 0) return prev;
       return {
         ...prev,
-        clients: mapClientMessageUnreadCleared(prev.clients, clientId),
+        clients,
         stats: prev.stats
           ? {
               ...prev.stats,
@@ -725,9 +857,17 @@ export function CoachDashboard() {
     setFullRosterClients((prev) =>
       prev ? mapClientMessageUnreadCleared(prev, clientId) : prev,
     );
-  }, []);
+  }, [recordInboxStatePatch]);
 
   const markCoachRepliedToClient = useCallback((clientId: string) => {
+    recordInboxStatePatch(clientId, {
+      unread_message_count: 0,
+      pending_message_preview: null,
+      pending_message_at: null,
+      awaiting_coach_reply: false,
+      awaiting_coach_reply_preview: null,
+      awaiting_coach_reply_at: null,
+    });
     setOverview((prev) => {
       if (!prev) return prev;
       return {
@@ -738,7 +878,92 @@ export function CoachDashboard() {
     setFullRosterClients((prev) =>
       prev ? mapClientCoachReplied(prev, clientId) : prev,
     );
-  }, []);
+  }, [recordInboxStatePatch]);
+
+  const syncClientReplyState = useCallback(
+    (clientId: string, state: DirectReplyState) => {
+      const signature = JSON.stringify(state);
+      if (directReplyStateRef.current.get(clientId) !== signature) {
+        directReplyStateRef.current.set(clientId, signature);
+        recordInboxStatePatch(clientId, {
+          awaiting_coach_reply: state.awaiting,
+          awaiting_coach_reply_preview: state.awaiting ? state.preview : null,
+          awaiting_coach_reply_at: state.awaiting ? state.at : null,
+          ...(state.at ? { last_direct_message_at: state.at } : {}),
+        });
+      }
+      setOverview((prev) => {
+        if (!prev) return prev;
+        const clients = mapClientReplyState(prev.clients, clientId, state);
+        return clients === prev.clients ? prev : { ...prev, clients };
+      });
+      setFullRosterClients((prev) =>
+        prev ? mapClientReplyState(prev, clientId, state) : prev,
+      );
+    },
+    [recordInboxStatePatch],
+  );
+
+  const refreshInboxRosterState = useCallback(async () => {
+    if (refreshingInboxRosterRef.current || loadingAllClientsRef.current) return;
+    const rosterCount = fullRosterClients?.length ?? overview?.clients.length ?? 0;
+    if (rosterCount === 0) return;
+    refreshingInboxRosterRef.current = true;
+    const stateVersion = inboxStateVersionRef.current;
+    const pageSize = Math.min(100, Math.max(CLIENTS_PAGE_SIZE, rosterCount));
+    const offset =
+      inboxRefreshOffsetRef.current < rosterCount
+        ? inboxRefreshOffsetRef.current
+        : 0;
+    try {
+      const page = await fetchCohort({
+        limit: pageSize,
+        offset,
+        with_leads: false,
+      });
+      if (stateVersion !== inboxStateVersionRef.current) return;
+      setOverview((prev) => {
+        if (!prev) return prev;
+        const clients = mergeFreshInboxState(prev.clients, page.clients);
+        const refreshedWholeRoster =
+          offset === 0 && !page.clients_pagination?.has_more;
+        const unreadMessages = refreshedWholeRoster
+          ? page.stats?.unread_messages ?? prev.stats?.unread_messages
+          : prev.stats?.unread_messages;
+        const stats =
+          prev.stats && unreadMessages !== prev.stats.unread_messages
+            ? { ...prev.stats, unread_messages: unreadMessages }
+            : prev.stats;
+        return clients === prev.clients && stats === prev.stats
+          ? prev
+          : { ...prev, clients, stats };
+      });
+      setFullRosterClients((prev) =>
+        prev ? mergeFreshInboxState(prev, page.clients) : prev,
+      );
+      // Large rosters refresh one bounded page at a time so every client stays
+      // live without turning the inbox into a full-roster query every 30s.
+      inboxRefreshOffsetRef.current =
+        page.clients_pagination?.has_more && page.clients.length > 0
+          ? offset + page.clients.length
+          : 0;
+    } catch {
+      /* Keep the current queue; the next poll or window focus retries. */
+    } finally {
+      refreshingInboxRosterRef.current = false;
+    }
+  }, [fullRosterClients?.length, overview?.clients.length]);
+
+  useEffect(() => {
+    if (view !== "inbox" || !overview?.coach?.id) return;
+    const onFocus = () => void refreshInboxRosterState();
+    const timer = window.setInterval(onFocus, 30_000);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [overview?.coach?.id, refreshInboxRosterState, view]);
 
   const markPlanReviewCleared = useCallback(() => {
     setOverview((prev) => {
@@ -871,9 +1096,14 @@ export function CoachDashboard() {
           }
           return;
         case "reply_message":
-        case "resolve_billing":
           if (item.clientId) openClientMessage(item.clientId);
           return;
+        case "resolve_billing": {
+          if (!item.clientId) return;
+          const match = overview?.clients.find((client) => client.id === item.clientId);
+          if (match) openClient(match);
+          return;
+        }
         case "send_nudge": {
           // Open the inbox thread with nudge recommendations — not the profile.
           if (item.clientId) openClientMessage(item.clientId);
@@ -904,11 +1134,39 @@ export function CoachDashboard() {
 
   useEffect(() => {
     if (!profileMenuOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setProfileMenuOpen(false);
+    const menu = profileMenuRef.current;
+    const previouslyFocused =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const focusableSelector =
+      'button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    menu?.querySelector<HTMLElement>(focusableSelector)?.focus();
+
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setProfileMenuOpen(false);
+        return;
+      }
+      if (event.key !== "Tab" || !menu) return;
+      const focusable = Array.from(
+        menu.querySelectorAll<HTMLElement>(focusableSelector),
+      ).filter((element) => !element.hasAttribute("disabled"));
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      previouslyFocused?.focus();
+    };
   }, [profileMenuOpen]);
 
   const filteredClients = useMemo(() => {
@@ -1085,11 +1343,12 @@ export function CoachDashboard() {
 
   const profileMenuNode = profileMenuOpen ? (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 p-4 pt-[72px] sm:justify-end sm:px-8 sm:pt-[72px]"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 p-4 pt-[84px] sm:justify-end sm:px-8 sm:pt-[84px]"
       onClick={() => setProfileMenuOpen(false)}
       role="presentation"
     >
       <div
+        ref={profileMenuRef}
         className="w-full max-w-[280px] overflow-hidden rounded-2xl border border-white/[0.08] bg-[#151517] shadow-2xl shadow-black/40"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
@@ -1115,15 +1374,26 @@ export function CoachDashboard() {
               {(coach?.name as string) || coachName}
             </p>
             {typeof coach?.email === "string" && coach.email ? (
-              <p className="truncate text-xs text-[#71717a]">{coach.email}</p>
+              <p className="truncate text-xs text-[#9a9aa4]">{coach.email}</p>
             ) : null}
           </div>
         </div>
         <div className="p-2">
           <button
             type="button"
+            onClick={() => {
+              setProfileMenuOpen(false);
+              navigateDashboard("profile");
+            }}
+            className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-[#d4d4d8] transition hover:bg-white/[0.06] hover:text-[#f5f5f4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ff8a4c]/60"
+          >
+            <Settings2 size={17} />
+            Profile & settings
+          </button>
+          <button
+            type="button"
             onClick={signOut}
-            className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-[#a1a1aa] transition hover:bg-white/[0.05] hover:text-[#f5f5f4]"
+            className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-[#a1a1aa] transition hover:bg-white/[0.05] hover:text-[#f5f5f4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ff8a4c]/60"
           >
             <LogOut size={17} />
             Sign out
@@ -1142,6 +1412,7 @@ export function CoachDashboard() {
       onNavigate={navigateDashboard}
       notifications={notificationsNode}
       profileMenu={profileMenuNode}
+      profileMenuOpen={profileMenuOpen}
       onOpenProfileMenu={() => setProfileMenuOpen(true)}
       drawer={
         <ClientDrawer
@@ -1160,6 +1431,8 @@ export function CoachDashboard() {
         className={`mx-auto w-full ${
           view === "inbox" || view === "landing"
             ? "h-full"
+            : view === "today"
+              ? "max-w-[1320px] px-4 py-6 sm:px-6 lg:px-8"
             : selected ||
                 view === "plans" ||
                 view === "calls" ||
@@ -1257,34 +1530,21 @@ export function CoachDashboard() {
         ) : loading && !overview ? (
           <div className="flex flex-col items-center justify-center gap-3 py-24">
             <div className="h-8 w-8 animate-spin rounded-full border-2 border-white/10 border-t-[#ff5a14]" />
-            <p className="text-sm text-[#71717a]">Loading your dashboard…</p>
+            <p className="text-sm text-[#9a9aa4]">Loading your dashboard…</p>
           </div>
         ) : error ? (
           <p className="text-red-400">{error}</p>
         ) : !overview ? null : view === "today" ? (
           <div className="space-y-4">
-            {overview.launch_calendar ? (
-              <LaunchCalendarPanel
-                calendar={overview.launch_calendar}
-                onChange={(next) =>
-                  setOverview((prev) =>
-                    prev ? { ...prev, launch_calendar: next } : prev,
-                  )
-                }
-              />
-            ) : null}
-            <ClientNurturePanel onSent={() => void load("refresh")} />
             <TodayPanel
               overview={overview}
               firstName={coachFirstName}
               pendingPlanReviews={stats?.pending_programs ?? 0}
-              onOpenClient={(clientId) => {
-                const match = overview.clients.find((c) => c.id === clientId);
-                if (match) openClient(match);
-              }}
+              brainEnabled={creatorBrainEnabled}
+              onClientPrimaryAction={runClientPrimaryAction}
               onOpenDrawer={(client) => setDrawerClient(client)}
               onAttentionAction={runAttentionAction}
-              onGoCalls={() => navigateDashboard("calls")}
+              onNavigate={navigateDashboard}
             />
           </div>
         ) : view === "clients" || view === "checkins" || view === "plans" ? (
@@ -1312,6 +1572,7 @@ export function CoachDashboard() {
               onLoadMoreClients={() => void loadMoreClients()}
               onOpenProfile={openClient}
               onOpenDrawer={(client) => setDrawerClient(client)}
+              onPrimaryAction={runClientPrimaryAction}
               search={search}
               onSearchChange={setSearch}
               onAddClient={() => openAddClient("hub")}
@@ -1424,6 +1685,7 @@ export function CoachDashboard() {
             onInitialRoomHandled={() => setMessageRoomId(null)}
             onClientUnreadCleared={markClientMessageRead}
             onCoachRepliedToClient={markCoachRepliedToClient}
+            onClientReplyStateChanged={syncClientReplyState}
             onActiveDirectClientChange={(clientId) => {
               // Ignore null on remount (rooms not loaded yet) so we don't wipe
               // the client we're about to restore.
@@ -1446,13 +1708,29 @@ export function CoachDashboard() {
         ) : view === "brain" ? (
           <BrainPanel enabled={creatorBrainEnabled} />
         ) : view === "growth" || view === "webinars" ? (
-          <GrowthPanel
-            key={view === "webinars" ? "growth-outreach" : "growth"}
-            overview={overview}
-            onOpenLead={(lead) => setSelectedLead(lead)}
-            onRefresh={() => load("refresh")}
-            initialTab={view === "webinars" ? "outreach" : "leads"}
-          />
+          <div className="space-y-4">
+            {overview.launch_calendar ? (
+              <LaunchCalendarPanel
+                calendar={overview.launch_calendar}
+                onChange={(next) =>
+                  setOverview((prev) =>
+                    prev ? { ...prev, launch_calendar: next } : prev,
+                  )
+                }
+              />
+            ) : null}
+            <GrowthPanel
+              key={view === "webinars" ? "growth-outreach" : "growth"}
+              overview={overview}
+              onOpenLead={(lead) => setSelectedLead(lead)}
+              onRefresh={() => load("refresh")}
+              initialTab={view === "webinars" ? "outreach" : "leads"}
+              onTabChange={(tab) => {
+                const nextView = tab === "outreach" ? "webinars" : "growth";
+                if (view !== nextView) navigateDashboard(nextView);
+              }}
+            />
+          </div>
         ) : view === "payouts" ? (
           <CoachPayoutsPanel />
         ) : view === "materials" ? (
@@ -1564,8 +1842,15 @@ function NotificationsBell({
     const onDown = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
     document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
   }, [open]);
 
   const toggle = () => {
@@ -1582,8 +1867,10 @@ function NotificationsBell({
       <button
         type="button"
         aria-label="Notifications"
+        aria-haspopup="dialog"
+        aria-expanded={open}
         onClick={toggle}
-        className="relative flex h-9 w-9 items-center justify-center rounded-full border border-white/[0.08] bg-[#151517] text-[#a1a1aa] transition hover:text-[#f5f5f4]"
+        className="relative flex h-9 w-9 items-center justify-center rounded-full border border-white/[0.1] bg-[#151517] text-[#a1a1aa] transition hover:border-white/[0.18] hover:bg-[#1d1d20] hover:text-[#f5f5f4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ff8a4c]/70"
       >
         <Bell size={17} />
         {localUnread > 0 ? (
@@ -1593,13 +1880,17 @@ function NotificationsBell({
         ) : null}
       </button>
       {open ? (
-        <div className="absolute right-0 top-11 z-50 w-[22rem] overflow-hidden rounded-xl border border-white/[0.1] bg-[#151517] shadow-[0_24px_64px_rgba(0,0,0,0.85)]">
+        <div
+          className="fixed left-3 right-3 top-[76px] z-50 overflow-hidden rounded-2xl border border-white/[0.1] bg-[#151517] shadow-[0_24px_64px_rgba(0,0,0,0.85)] sm:absolute sm:left-auto sm:right-0 sm:top-11 sm:w-[22rem]"
+          role="dialog"
+          aria-label="Notifications"
+        >
           <div className="border-b border-white/[0.08] bg-[#151517] px-4 py-3">
             <p className="text-sm font-bold text-[#f5f5f4]">Notifications</p>
           </div>
-          <div className="max-h-96 overflow-y-auto bg-[#151517]">
+          <div className="max-h-[calc(100dvh-140px)] overflow-y-auto bg-[#151517] sm:max-h-96">
             {items.length === 0 ? (
-              <p className="px-4 py-8 text-center text-sm text-[#71717a]">
+              <p className="px-4 py-8 text-center text-sm text-[#9a9aa4]">
                 Nothing yet. New clients and activity show up here.
               </p>
             ) : (
@@ -1646,7 +1937,7 @@ function NotificationsBell({
                           {body}
                         </span>
                       ) : null}
-                      <span className="mt-0.5 block text-[11px] text-[#71717a]">
+                      <span className="mt-0.5 block text-[11px] text-[#9a9aa4]">
                         {timeAgo(n.created_at)}
                       </span>
                     </span>
@@ -2326,4 +2617,3 @@ function initialsFrom(name: string): string {
   if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
   return (name.slice(0, 2) || "?").toUpperCase();
 }
-

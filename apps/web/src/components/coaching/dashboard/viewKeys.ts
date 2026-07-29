@@ -13,9 +13,37 @@ export type DashboardView =
   | "profile"
   | "landing";
 
+/**
+ * Presentation-only workspace group. DashboardView remains the canonical
+ * routing model so existing URLs, browser history, and view-specific effects
+ * keep working exactly as before.
+ */
+export type DashboardIntent = "hub" | "coaching" | "business" | "settings";
+
+const VIEW_INTENTS: Record<DashboardView, DashboardIntent> = {
+  today: "hub",
+  inbox: "coaching",
+  clients: "coaching",
+  checkins: "coaching",
+  plans: "coaching",
+  calls: "coaching",
+  webinars: "business",
+  brain: "business",
+  growth: "business",
+  materials: "business",
+  payouts: "settings",
+  profile: "settings",
+  landing: "settings",
+};
+
+export function intentForView(view: DashboardView): DashboardIntent {
+  return VIEW_INTENTS[view];
+}
+
 const LEGACY: Record<string, DashboardView> = {
   overview: "today",
   today: "today",
+  hub: "today",
   messages: "inbox",
   inbox: "inbox",
   clients: "clients",
@@ -42,11 +70,10 @@ const LEGACY: Record<string, DashboardView> = {
 };
 
 /**
- * Canonical view keys are the `DashboardView` union values (today, inbox,
- * clients, plans, calls, brain, growth, materials, profile). Legacy/aliased
- * query params (overview→today, messages→inbox, programs→plans,
- * settings→profile, marketing→materials) are accepted on read here;
- * `viewToSearchParam` always writes the canonical key.
+ * Canonical view keys are the `DashboardView` union values above.
+ * Legacy/aliased query params (overview/hub→today, messages→inbox,
+ * programs→plans, settings→profile, marketing→materials) are accepted on
+ * read here; `viewToSearchParam` always writes the canonical key.
  */
 export function normalizeViewParam(raw: string | null | undefined): DashboardView | null {
   if (!raw) return null;
@@ -99,6 +126,9 @@ export type DashboardLocation = {
   clientId?: string | null;
   tab?: ClientProfileTab | null;
   reviewClientId?: string | null;
+  /** Profile-only Stripe return state; preserved during initial URL normalization. */
+  section?: string | null;
+  stripe?: string | null;
 };
 
 export function readDashboardLocation(
@@ -110,6 +140,8 @@ export function readDashboardLocation(
     clientId: params.get("client_id")?.trim() || null,
     tab: normalizeProfileTabParam(params.get("tab")),
     reviewClientId: params.get("review_client_id")?.trim() || null,
+    section: params.get("section")?.trim() || null,
+    stripe: params.get("stripe")?.trim() || null,
   };
 }
 
@@ -124,6 +156,14 @@ export function buildDashboardSearch(loc: DashboardLocation): string {
   const reviewClientId = loc.reviewClientId?.trim();
   if (reviewClientId) {
     params.set("review_client_id", reviewClientId);
+  }
+  const section = loc.section?.trim();
+  if (section) {
+    params.set("section", section);
+  }
+  const stripe = loc.stripe?.trim();
+  if (stripe) {
+    params.set("stripe", stripe);
   }
   return params.toString();
 }

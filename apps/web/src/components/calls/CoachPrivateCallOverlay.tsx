@@ -30,8 +30,27 @@ type Props = {
   onOpenProgram?: () => void;
   onOpenProfile?: () => void;
   onOpenCheckIns?: () => void;
+  returnFocusTarget?: HTMLElement | null;
   onClose: () => void;
 };
+
+function visibleFocusableElements(container: HTMLElement): HTMLElement[] {
+  return Array.from(
+    container.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), a[href], summary, [tabindex]:not([tabindex="-1"])',
+    ),
+  ).filter((element) => {
+    if (
+      element.hasAttribute("hidden") ||
+      element.getAttribute("aria-hidden") === "true" ||
+      element.getClientRects().length === 0
+    ) {
+      return false;
+    }
+    const closedDetails = element.closest("details:not([open])");
+    return !closedDetails || closedDetails.querySelector("summary") === element;
+  });
+}
 
 /**
  * Coach web overlay: start ring → poll → join Agora Communication on answer.
@@ -47,6 +66,7 @@ export function CoachPrivateCallOverlay({
   onOpenProgram,
   onOpenProfile,
   onOpenCheckIns,
+  returnFocusTarget = null,
   onClose,
 }: Props) {
   const [call, setCall] = useState<PrivateCall | null>(null);
@@ -59,6 +79,8 @@ export function CoachPrivateCallOverlay({
   const localRef = useRef<HTMLDivElement | null>(null);
   const sessionRef = useRef<PrivateCallAgoraSession | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const overlayRef = useRef<HTMLDivElement | null>(null);
+  const focusReturnRef = useRef<HTMLElement | null>(null);
 
   const stopPoll = useCallback(() => {
     if (pollRef.current) {
@@ -81,6 +103,63 @@ export function CoachPrivateCallOverlay({
     setError(null);
     setBusy(false);
   }, [leaveAgora, stopPoll]);
+
+  useEffect(() => {
+    if (!open) return;
+    focusReturnRef.current =
+      returnFocusTarget ??
+      (document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null);
+    return () => {
+      const target = focusReturnRef.current;
+      focusReturnRef.current = null;
+      window.requestAnimationFrame(() => target?.focus());
+    };
+  }, [open, returnFocusTarget]);
+
+  useEffect(() => {
+    if (!open) return;
+    const frame = window.requestAnimationFrame(() => {
+      if (!overlayRef.current) return;
+      const focusable = visibleFocusableElements(overlayRef.current);
+      const current =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
+      if (current && focusable.includes(current)) return;
+      const target =
+        focusable.find((element) =>
+          element.hasAttribute("data-call-initial-focus"),
+        ) ?? null;
+      (target ?? overlayRef.current).focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [busy, call?.status, join, open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Tab" || !overlayRef.current) return;
+      const focusable = visibleFocusableElements(overlayRef.current);
+      if (focusable.length === 0) {
+        event.preventDefault();
+        overlayRef.current.focus();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last?.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open]);
 
   useEffect(() => {
     if (!open) {
@@ -131,7 +210,7 @@ export function CoachPrivateCallOverlay({
       cancelled = true;
       stopPoll();
     };
-  }, [open, clientId, mediaMode, stopPoll]);
+  }, [open, clientId, mediaMode, reset, stopPoll]);
 
   useEffect(() => {
     if (!join || !remoteRef.current) return;
@@ -229,7 +308,14 @@ export function CoachPrivateCallOverlay({
   const active = status === "active" && join;
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/80 p-3 sm:p-4">
+    <div
+      ref={overlayRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Call with ${peerLabel}`}
+      tabIndex={-1}
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/80 p-3 sm:p-4"
+    >
       <div className="relative flex h-[min(820px,92vh)] w-full max-w-[1180px] overflow-hidden rounded-2xl bg-zinc-950 text-white shadow-2xl">
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           {active ? (
@@ -261,6 +347,7 @@ export function CoachPrivateCallOverlay({
                 ) : null}
                 <button
                   type="button"
+                  data-call-initial-focus
                   disabled={busy}
                   onClick={() => void onCancel()}
                   className="rounded-full bg-rose-600 px-5 py-3 text-sm font-semibold"
@@ -291,6 +378,7 @@ export function CoachPrivateCallOverlay({
               {error ? <div className="text-sm text-rose-300">{error}</div> : null}
               <button
                 type="button"
+                data-call-initial-focus
                 disabled={busy}
                 onClick={() => void onCancel()}
                 className="mt-4 rounded-full bg-rose-600 px-6 py-3 text-sm font-semibold"

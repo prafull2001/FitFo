@@ -2,6 +2,7 @@
 
 import { CoachMessagesPanel } from "../CoachMessagesPanel";
 import type { CohortClient } from "@/lib/coachingApi";
+import type { DirectReplyState } from "./inboxStatus";
 
 export interface InboxPanelProps {
   clients: CohortClient[];
@@ -15,6 +16,7 @@ export interface InboxPanelProps {
   onInitialRoomHandled?: () => void;
   onClientUnreadCleared?: (clientId: string) => void;
   onCoachRepliedToClient?: (clientId: string) => void;
+  onClientReplyStateChanged?: (clientId: string, state: DirectReplyState) => void;
   onOpenClientProgram?: (clientId: string) => void;
   onOpenClientProfile?: (clientId: string) => void;
   onOpenClientCheckIns?: (clientId: string) => void;
