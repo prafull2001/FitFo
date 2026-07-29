@@ -907,18 +907,38 @@ async def _gather_new_material(
     return corpus
 
 
+def _distilled_point_limit() -> int:
+    """Rules kept per section.
+
+    Retrieval-backed generation sees far more of the creator's material than the
+    old stuff-everything prompt did, so it can support many more specific rules
+    without inventing any. Override with CREATOR_BRAIN_POINT_LIMIT.
+    """
+    try:
+        return max(1, int((os.environ.get("CREATOR_BRAIN_POINT_LIMIT") or "").strip() or 20))
+    except (TypeError, ValueError):
+        return 20
+
+
+def _distilled_evidence_limit() -> int:
+    try:
+        return max(1, int((os.environ.get("CREATOR_BRAIN_EVIDENCE_LIMIT") or "").strip() or 10))
+    except (TypeError, ValueError):
+        return 10
+
+
 def _normalize_one_section(key: str, title: str, value: Any) -> Dict[str, Any]:
     value = value if isinstance(value, Mapping) else {}
     points = [
         str(p).strip()[:300]
         for p in (value.get("points") if isinstance(value.get("points"), list) else [])
         if str(p).strip()
-    ][:8]
+    ][: _distilled_point_limit()]
     evidence = [
         str(q).strip()[:200]
         for q in (value.get("evidence") if isinstance(value.get("evidence"), list) else [])
         if str(q).strip()
-    ][:3]
+    ][: _distilled_evidence_limit()]
     confidence = str(value.get("confidence") or "low").strip().lower()
     if confidence not in ("high", "medium", "low"):
         confidence = "low"
@@ -1027,6 +1047,227 @@ async def _distill_sections_incremental(
         )
         _persist_corpus_stats(coach_id, corpus, extra={**base_stats, "sections_done": index + 1})
 
+    return sections
+
+
+# ── retrieval-backed generation ──────────────────────────────────────────
+
+_RETRIEVAL_SECTION_PROMPT = """You are extracting ONE section of a fitness creator's "Creator Brain".
+
+Section: {section_key} — {section_title}
+
+You are given EVIDENCE: excerpts retrieved from this creator's own videos
+(captions and transcripts), each with a source id. These excerpts were selected
+by semantic search as the most relevant material for THIS section, drawn from
+across their whole catalogue.
+
+Rules:
+- Use ONLY the evidence provided. Never invent a rule, preference, or opinion.
+- Prefer the creator's own words and phrasing.
+- Each point must be specific and self-contained — a rule an agent could act on,
+  not a vague theme. "Trains chest twice a week" beats "believes in frequency".
+- Do not repeat the same rule in different words.
+- If the evidence genuinely does not cover this section, return empty points and
+  say so in the summary. A missing rule is much better than a wrong one.
+
+Return JSON with exactly one top-level key "{section_key}" whose value is:
+{{"summary": string, "points": string[], "evidence": string[], "confidence": "high"|"medium"|"low"}}
+
+points: up to {point_limit}, ordered most-important first.
+evidence: up to {evidence_limit} SHORT verbatim quotes lifted from the evidence.
+summary: 2-3 sentences in the creator's register.
+confidence: "high" only when many independent excerpts agree.
+"""
+
+_TONE_SECTION_PROMPT = """You are building the VOICE MODEL for a fitness creator — the section of their
+"Creator Brain" that lets an agent write as them without sounding like a
+generic assistant.
+
+You are given EVIDENCE: excerpts from their own videos.
+
+Capture how they actually talk, not what they talk about:
+- Vocabulary and slang they reach for repeatedly
+- Catchphrases, verbal tics, and recurring openers/closers
+- Sentence rhythm: short and punchy vs. long and winding
+- Register: profanity, formality, how blunt they get when calling something out
+- Humor: sarcasm, self-deprecation, exaggeration
+- How they address the viewer ("you", "guys", "fam", by name…)
+- What they reveal about themselves and when they show vulnerability
+- Rhetorical habits: do they open on a hook, a myth, a question, a number?
+
+Each point must be an instruction an agent can follow when writing in their
+voice — "Opens with a blunt claim, then backs it with a number" is useful;
+"Is motivational" is not.
+
+Return JSON with exactly one top-level key "communication_tone" whose value is:
+{{"summary": string, "points": string[], "evidence": string[], "confidence": "high"|"medium"|"low"}}
+
+points: up to {point_limit} concrete voice instructions.
+evidence: up to {evidence_limit} verbatim phrases that are unmistakably theirs —
+these are the highest-value part of this section, so favour the most
+characteristic lines over the most informative ones.
+summary: 2-3 sentences describing the voice.
+"""
+
+
+def _evidence_payload(chunks: List[Any]) -> List[Dict[str, Any]]:
+    """Shape retrieved chunks for the prompt, keeping source ids for tracing."""
+    return [
+        {
+            "source": chunk.external_video_id or chunk.source_id,
+            "relevance": round(float(chunk.similarity), 3),
+            "text": chunk.text,
+        }
+        for chunk in chunks
+    ]
+
+
+async def generate_from_corpus(
+    *,
+    creator_id: str,
+    coach_id: Optional[str] = None,
+    handle: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Build the brain by RETRIEVING evidence per section from the corpus.
+
+    Replaces the old "stuff every transcript into one prompt" path. Because the
+    corpus is the source of truth, this can be re-run at any time without
+    re-scraping — useful after a prompt change or a model upgrade.
+    """
+    from app.services import creator_brain_retrieval as retrieval
+
+    resolved_coach_id = coach_id
+    if not resolved_coach_id:
+        from app.services import corpus_db
+
+        coach = corpus_db.get_coach_for_creator(creator_id)
+        resolved_coach_id = str(coach["id"]) if coach else None
+    if not resolved_coach_id:
+        raise CreatorBrainError("no_coach_for_creator")
+
+    point_limit = _distilled_point_limit()
+    evidence_limit = _distilled_evidence_limit()
+
+    row = _row(resolved_coach_id) or {}
+    sections: Dict[str, Any] = {}
+    if isinstance(row.get("sections"), Mapping):
+        sections = _normalize_sections(row["sections"])
+
+    total = len(SECTION_ORDER)
+    sections_with_evidence = 0
+
+    for index, (key, title) in enumerate(SECTION_ORDER):
+        try:
+            chunks = await retrieval.retrieve_for_section(key, creator_id=creator_id)
+        except Exception as exc:  # noqa: BLE001 — one section can't kill the build
+            _LOG.warning("creator brain retrieval failed for %s: %s", key, exc)
+            chunks = []
+
+        if not chunks:
+            # Leave any previously generated section untouched rather than
+            # blanking it because this pass found nothing.
+            _upsert(
+                resolved_coach_id,
+                {
+                    "source_stats": _merge_source_stats(
+                        resolved_coach_id,
+                        {
+                            "stage": "distilling",
+                            "mode": "retrieval",
+                            "sections_total": total,
+                            "sections_done": index + 1,
+                        },
+                    )
+                },
+            )
+            continue
+
+        sections_with_evidence += 1
+        is_tone = key == "communication_tone"
+        prompt = (
+            _TONE_SECTION_PROMPT.format(
+                point_limit=point_limit, evidence_limit=evidence_limit
+            )
+            if is_tone
+            else _RETRIEVAL_SECTION_PROMPT.format(
+                section_key=key,
+                section_title=title,
+                point_limit=point_limit,
+                evidence_limit=evidence_limit,
+            )
+        )
+        payload = {
+            "creator_tiktok_handle": handle or "",
+            "section_key": key,
+            "section_title": title,
+            "evidence": _evidence_payload(chunks),
+        }
+        raw = await llm_json.chat_json(
+            prompt,
+            payload,
+            label=f"creator_brain_retrieval_{key}",
+            # Tone needs a little more latitude to describe voice; rules do not.
+            temperature=0.3 if is_tone else 0.2,
+            max_tokens=2400,
+        )
+        section_raw = raw.get(key) if isinstance(raw, Mapping) else {}
+        new_section = _normalize_one_section(key, title, section_raw)
+        if new_section["points"] or new_section["summary"]:
+            sections[key] = new_section
+
+        retrieval.record_section_sources(
+            creator_id=creator_id,
+            coach_id=resolved_coach_id,
+            section_key=key,
+            chunks=chunks,
+        )
+
+        _upsert(
+            resolved_coach_id,
+            {
+                "sections": sections,
+                "source_stats": _merge_source_stats(
+                    resolved_coach_id,
+                    {
+                        "stage": "distilling",
+                        "mode": "retrieval",
+                        "sections_total": total,
+                        "sections_done": index + 1,
+                        f"evidence_{key}": len(chunks),
+                    },
+                ),
+            },
+        )
+
+    if not sections_with_evidence:
+        raise CreatorBrainError("no_corpus_evidence")
+
+    _upsert(
+        resolved_coach_id,
+        {
+            "status": "completed",
+            "sections": sections,
+            "source_handle": handle or row.get("source_handle"),
+            "generated_at": _now_iso(),
+            "error": None,
+            "source_stats": _merge_source_stats(
+                resolved_coach_id,
+                {
+                    "stage": "completed",
+                    "mode": "retrieval",
+                    "sections_total": total,
+                    "sections_done": total,
+                    "sections_with_evidence": sections_with_evidence,
+                },
+            ),
+        },
+    )
+    _LOG.info(
+        "creator brain generated from corpus creator=%s coach=%s sections=%s",
+        creator_id,
+        resolved_coach_id,
+        sections_with_evidence,
+    )
     return sections
 
 

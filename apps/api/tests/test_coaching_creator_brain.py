@@ -48,18 +48,40 @@ class NormalizeSectionsTests(unittest.TestCase):
         self.assertEqual(never["confidence"], "low")
 
     def test_caps_and_invalid_confidence(self):
+        # Caps are configurable now that retrieval-backed generation sees far
+        # more of the creator's catalogue and can support more rules; assert
+        # against the configured limits rather than the retired constants.
+        point_limit = brain._distilled_point_limit()
+        evidence_limit = brain._distilled_evidence_limit()
         raw = {
             "exercise_preferences": {
                 "summary": "s",
-                "points": [f"p{i}" for i in range(20)],
-                "evidence": [f"q{i}" for i in range(9)],
+                "points": [f"p{i}" for i in range(point_limit + 10)],
+                "evidence": [f"q{i}" for i in range(evidence_limit + 5)],
                 "confidence": "certain",
             }
         }
         section = brain._normalize_sections(raw)["exercise_preferences"]
-        self.assertEqual(len(section["points"]), 8)
-        self.assertEqual(len(section["evidence"]), 3)
+        self.assertEqual(len(section["points"]), point_limit)
+        self.assertEqual(len(section["evidence"]), evidence_limit)
         self.assertEqual(section["confidence"], "low")
+
+    def test_point_limit_is_env_overridable(self):
+        with mock.patch.dict("os.environ", {"CREATOR_BRAIN_POINT_LIMIT": "3"}):
+            raw = {
+                "exercise_preferences": {
+                    "summary": "s",
+                    "points": [f"p{i}" for i in range(10)],
+                    "evidence": [],
+                    "confidence": "high",
+                }
+            }
+            section = brain._normalize_sections(raw)["exercise_preferences"]
+        self.assertEqual(len(section["points"]), 3)
+
+    def test_bad_limit_env_falls_back_to_default(self):
+        with mock.patch.dict("os.environ", {"CREATOR_BRAIN_POINT_LIMIT": "not-a-number"}):
+            self.assertEqual(brain._distilled_point_limit(), 20)
 
 
 class StartBuildTests(unittest.TestCase):

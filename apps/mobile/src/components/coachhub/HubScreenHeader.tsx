@@ -87,6 +87,7 @@ function createStyles(mode: ThemeMode) {
   return StyleSheet.create({
     wrapper: {
       width: "100%",
+      paddingBottom: 8,
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: theme.colors.borderSoft,
     },
