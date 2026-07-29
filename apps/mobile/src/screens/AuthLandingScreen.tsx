@@ -1781,23 +1781,12 @@ export function AuthLandingScreen({
                     : showEmailReset
                       ? "Enter a new password for your account."
                       : showEmailFind
-                        ? "Search by email, username, phone, or name — whatever you still remember."
+                        ? "Search by email, username, phone, or name. Whatever you still remember."
                         : authMode === "login"
                           ? "Log in to pick up where you left off."
                           : "Create an account so your progress syncs."}
                 </Text>
               </View>
-
-              {isReviewMode && !isReviewAuthSlide || hideStandardAuthChrome ? null : (
-                <View style={styles.tabs}>
-                  <Pressable onPress={() => onSelectMode("signup")} style={[styles.tab, authMode === "signup" && styles.tabActive]}>
-                    <Text style={[styles.tabText, authMode === "signup" && styles.tabTextActive]}>Sign Up</Text>
-                  </Pressable>
-                  <Pressable onPress={() => onSelectMode("login")} style={[styles.tab, authMode === "login" && styles.tabActive]}>
-                    <Text style={[styles.tabText, authMode === "login" && styles.tabTextActive]}>Log In</Text>
-                  </Pressable>
-                </View>
-              )}
 
               <View style={styles.authCard}>
                 {!(isReviewMode && !isReviewAuthSlide) &&

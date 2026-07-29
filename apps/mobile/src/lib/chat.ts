@@ -8,6 +8,8 @@
  * fact.
  */
 
+import { coerceCoachAnswerText, formatApiDetail } from "./formatApiDetail";
+
 const API_BASE = process.env.EXPO_PUBLIC_API_URL || "http://localhost:8000";
 
 export type ChatRole = "user" | "assistant";
@@ -131,7 +133,11 @@ export interface ChatResponse {
 export class ChatApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
-    super(message);
+    const safe =
+      typeof message === "string" && message.trim() && message !== "[object Object]"
+        ? message.trim()
+        : `HTTP ${status}`;
+    super(safe);
     this.name = "ChatApiError";
     this.status = status;
   }
@@ -174,14 +180,24 @@ export async function sendChatMessage(
       const raw = await res.text().catch(() => "");
       let message = `HTTP ${res.status}`;
       try {
-        const parsed = JSON.parse(raw);
-        message = parsed.detail || message;
+        const parsed = JSON.parse(raw) as { detail?: unknown };
+        message = formatApiDetail(parsed.detail, message);
       } catch {
         if (raw) message = raw;
       }
       throw new ChatApiError(res.status, message);
     }
-    return (await res.json()) as ChatResponse;
+    const payload = (await res.json()) as Partial<ChatResponse>;
+    const answer = coerceCoachAnswerText(payload.answer).trim();
+    if (!answer) {
+      throw new ChatApiError(502, "Coach returned an empty reply. Try again.");
+    }
+    return {
+      answer,
+      citations: Array.isArray(payload.citations) ? payload.citations : [],
+      retrieval: Array.isArray(payload.retrieval) ? payload.retrieval : [],
+      model: typeof payload.model === "string" ? payload.model : "",
+    };
   } catch (exc) {
     if (
       exc instanceof Error &&
