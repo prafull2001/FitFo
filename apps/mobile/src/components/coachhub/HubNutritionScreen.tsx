@@ -842,11 +842,29 @@ export function HubNutritionScreen({
       setRerollingDayMeals(false);
     }
   };
-  // FAB only when something is already logged; empty state has its own Add food CTA.
+  // FAB when something is logged; empty today uses a sticky Add food bar instead.
   const showFab = showNutritionTracking && logs.length > 0;
   const emptyDay = showNutritionTracking && logs.length === 0;
-  // Don't reserve FAB clearance on empty days - that left a dead strip above the nav.
-  const scrollBottomPad = showFab ? fabBottom + FAB_SIZE + 24 : emptyDay ? 12 : fabBottom + 16;
+  const showStickyAddFood =
+    showNutritionTracking && isViewingToday && logs.length === 0;
+  const stickyAddFoodHeight = 52;
+  const stickyFolderCardHeight = 64;
+  const stickyFolderGap = 10;
+  // Empty today: Saved meals (+ Meals by FitFo) sit sticky above Add food.
+  const stickyFolderCount = showStickyAddFood
+    ? 1 + (todayPlanMeals.length > 0 ? 1 : 0)
+    : 0;
+  const stickyFooterHeight =
+    stickyAddFoodHeight +
+    stickyFolderCount * stickyFolderCardHeight +
+    stickyFolderCount * stickyFolderGap;
+  const scrollBottomPad = showFab
+    ? fabBottom + FAB_SIZE + 24
+    : showStickyAddFood
+      ? fabBottom + stickyFooterHeight + 24
+      : emptyDay
+        ? 12
+        : fabBottom + 16;
 
   const recentFoods = Array.isArray(data?.recent_foods) ? data.recent_foods : [];
   const commonFoods = Array.isArray(data?.common_foods) ? data.common_foods : [];
@@ -1126,24 +1144,10 @@ export function HubNutritionScreen({
                 <Text style={s.copyBtnText}>{copyBusy ? "Copying…" : "Copy yesterday"}</Text>
               </Pressable>
             </View>
-            <View style={s.emptyBody}>
-              <Pressable
-                accessibilityLabel="Add food"
-                accessibilityRole="button"
-                onPress={openAddFoodSheet}
-                style={({ pressed }) => [
-                  s.addFoodBtn,
-                  pressed ? s.addFoodBtnPressed : null,
-                ]}
-              >
-                <Ionicons color="#FFFFFF" name="add" size={22} />
-                <Text style={s.addFoodBtnText}>Add food</Text>
-              </Pressable>
-            </View>
           </View>
         ) : null}
 
-        {showNutritionTracking ? (
+        {showNutritionTracking && !showStickyAddFood ? (
           <View style={emptyDay ? s.folderStack : null}>
             <Pressable
               accessibilityLabel="Open saved meals"
@@ -1200,7 +1204,14 @@ export function HubNutritionScreen({
         <View
           style={[
             s.undoBar,
-            { bottom: (showFab ? fabBottom + FAB_SIZE : fabBottom) + 12 },
+            {
+              bottom:
+                (showFab
+                  ? fabBottom + FAB_SIZE
+                  : showStickyAddFood
+                    ? fabBottom + stickyFooterHeight
+                    : fabBottom) + 12,
+            },
           ]}
         >
           <Text style={s.undoText}>Meal removed</Text>
@@ -1325,6 +1336,78 @@ export function HubNutritionScreen({
         themeMode={themeMode}
         visible={addFoodSheetOpen}
       />
+
+      {showStickyAddFood ? (
+        <View style={[s.stickyFooterStack, { bottom: fabBottom }]}>
+          <Pressable
+            accessibilityLabel="Open saved meals"
+            accessibilityRole="button"
+            onPress={() => {
+              lightTap();
+              void refreshSavedMeals();
+              setSavedMealsScreenOpen(true);
+            }}
+            style={({ pressed }) => [
+              s.card,
+              s.folderCard,
+              pressed ? { opacity: 0.82 } : null,
+            ]}
+          >
+            <View style={s.folderIcon}>
+              <Ionicons color={c.primary} name="folder-outline" size={18} />
+            </View>
+            <View style={s.suggestedHeaderText}>
+              <Text style={s.sectionTitle}>Saved meals</Text>
+              <Text style={s.suggestedCollapsedMeta}>
+                {savedMeals.length
+                  ? `${savedMeals.length} meal${savedMeals.length === 1 ? "" : "s"}`
+                  : "Save meals for one-tap logging"}
+              </Text>
+            </View>
+            <Ionicons color={c.textMuted} name="chevron-forward" size={20} />
+          </Pressable>
+
+          {todayPlanMeals.length > 0 ? (
+            <Pressable
+              accessibilityLabel="Open Meals by FitFo"
+              accessibilityRole="button"
+              onPress={() => {
+                lightTap();
+                setSuggestedMealsScreenOpen(true);
+              }}
+              style={({ pressed }) => [
+                s.card,
+                s.folderCard,
+                pressed ? { opacity: 0.82 } : null,
+              ]}
+            >
+              <View style={s.folderIcon}>
+                <Ionicons color={c.primary} name="restaurant-outline" size={18} />
+              </View>
+              <View style={s.suggestedHeaderText}>
+                <Text style={s.sectionTitle}>Meals by FitFo</Text>
+                <Text style={s.suggestedCollapsedMeta}>
+                  {todayPlanMeals.length} meal{todayPlanMeals.length === 1 ? "" : "s"}
+                </Text>
+              </View>
+              <Ionicons color={c.textMuted} name="chevron-forward" size={20} />
+            </Pressable>
+          ) : null}
+
+          <Pressable
+            accessibilityLabel="Add food"
+            accessibilityRole="button"
+            onPress={openAddFoodSheet}
+            style={({ pressed }) => [
+              s.stickyLogBtn,
+              pressed ? s.stickyLogBtnPressed : null,
+            ]}
+          >
+            <Ionicons color="#FFFFFF" name="add" size={22} />
+            <Text style={s.stickyLogBtnText}>Add food</Text>
+          </Pressable>
+        </View>
+      ) : null}
 
       {showFab ? (
         <Pressable
@@ -1967,12 +2050,10 @@ const createStyles = (mode: ThemeMode) => {
       color: c.textMuted,
     },
     todayLogCard: {
-      flexGrow: 1,
-      minHeight: 168,
       borderRadius: 20,
       paddingHorizontal: 16,
       paddingTop: 14,
-      paddingBottom: 16,
+      paddingBottom: 14,
       gap: 12,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: c.borderSoft,
@@ -1995,30 +2076,6 @@ const createStyles = (mode: ThemeMode) => {
       fontSize: 13,
       lineHeight: 18,
       color: c.textMuted,
-    },
-    emptyBody: {
-      flex: 1,
-      alignItems: "center",
-      justifyContent: "center",
-      paddingVertical: 8,
-    },
-    addFoodBtn: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 8,
-      minHeight: 52,
-      paddingHorizontal: 22,
-      paddingVertical: 14,
-      borderRadius: 999,
-      backgroundColor: c.primary,
-      alignSelf: "stretch",
-    },
-    addFoodBtnPressed: { opacity: 0.85 },
-    addFoodBtnText: {
-      fontFamily: F.bold,
-      fontSize: 16,
-      color: "#FFFFFF",
     },
     copyBtn: {
       flexDirection: "row",
@@ -2145,25 +2202,29 @@ const createStyles = (mode: ThemeMode) => {
     },
     primaryBtnText: { fontFamily: F.bold, fontSize: 13, color: c.surface },
     btnDisabled: { opacity: 0.5 },
-    stickyLogBar: {
+    stickyFooterStack: {
       position: "absolute",
       left: COACHING_PAGE.padH,
       right: COACHING_PAGE.padH,
+      zIndex: 4,
+      gap: 10,
     },
     stickyLogBtn: {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
       gap: 8,
-      height: 48,
-      borderRadius: COACHING_PAGE.btnRadius,
+      minHeight: 52,
+      paddingHorizontal: 22,
+      borderRadius: 999,
       backgroundColor: c.primary,
+      ...theme.shadows.softCard,
     },
     stickyLogBtnPressed: { opacity: 0.9 },
     stickyLogBtnText: {
       fontFamily: F.bold,
-      fontSize: 15,
-      color: isDark ? "#1A0A02" : c.surface,
+      fontSize: 16,
+      color: "#FFFFFF",
     },
     undoBar: {
       position: "absolute",

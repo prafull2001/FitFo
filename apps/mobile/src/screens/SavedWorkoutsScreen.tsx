@@ -938,12 +938,15 @@ function HubBottomTabBar({
 }
 
 function HubQuickLinksList({
+  bottomPad = 0,
   links,
   onSpotlightLinkMeasured,
   spotlightLinkId,
   theme,
   tourSpotlightsLink = false,
 }: {
+  /** Extra panel height so the dock fills to the screen bottom under the nav. */
+  bottomPad?: number;
   links: HubQuickLink[];
   onSpotlightLinkMeasured?: (
     rect: { x: number; y: number; width: number; height: number } | null,
@@ -1011,8 +1014,10 @@ function HubQuickLinksList({
     return null;
   }
 
-  const renderLink = (link: HubQuickLink) => {
+  const renderLink = (link: HubQuickLink, index: number) => {
     const isSpotlightLink = Boolean(spotlightLinkId && link.id === spotlightLinkId);
+    const isRightCol = index % 2 === 1;
+    const isBottomRow = index >= 2;
     return (
       <Pressable
         key={link.id ?? link.label}
@@ -1039,6 +1044,8 @@ function HubQuickLinksList({
         style={({ pressed }) => [
           styles.hubQuickLinkTile,
           styles.hubQuickLinkTileCompact,
+          !isRightCol ? styles.hubQuickLinkTileBorderRight : null,
+          !isBottomRow ? styles.hubQuickLinkTileBorderBottom : null,
           pressed ? styles.bentoPressed : null,
         ]}
       >
@@ -1065,7 +1072,12 @@ function HubQuickLinksList({
   };
 
   return (
-    <View style={styles.hubQuickLinksGrid}>
+    <View
+      style={[
+        styles.hubQuickLinksGrid,
+        bottomPad > 0 ? { paddingBottom: bottomPad } : null,
+      ]}
+    >
       {links.map(renderLink)}
     </View>
   );
@@ -1102,7 +1114,11 @@ function ProgramDailyPlanCard({
 
   const renderTask = (
     task: HomeDailyPlanTask,
-    { paired = false, wide = false } = {},
+    {
+      pairIndex,
+      paired = false,
+      wide = false,
+    }: { pairIndex?: number; paired?: boolean; wide?: boolean } = {},
   ) => {
     const isComplete = task.state === "done";
     const isOnTrack = task.state === "on_track";
@@ -1141,6 +1157,7 @@ function ProgramDailyPlanCard({
         style={({ pressed }) => [
           styles.dailyPlanTask,
           paired ? styles.dailyPlanTaskPaired : null,
+          paired && pairIndex === 0 ? styles.dailyPlanTaskPairedLeading : null,
           wide ? styles.dailyPlanTaskWide : null,
           isComplete || isOnTrack ? styles.dailyPlanTaskPositive : null,
           pressed ? styles.bentoPressed : null,
@@ -1284,7 +1301,9 @@ function ProgramDailyPlanCard({
             <View style={styles.dailyPlanTaskPair}>
               {remainingTasks
                 .slice(0, 2)
-                .map((task) => renderTask(task, { paired: true }))}
+                .map((task, index) =>
+                  renderTask(task, { paired: true, pairIndex: index }),
+                )}
             </View>
             {remainingTasks
               .slice(2)
@@ -2432,7 +2451,9 @@ export function SavedWorkoutsScreen({
       contentContainerStyle={[
         styles.content,
         styles.hubScrollContent,
-        { paddingBottom: tabBarScrollPad - 48 },
+        hubBottomTab === "menu"
+          ? { flexGrow: 1, paddingBottom: 0 }
+          : { paddingBottom: Math.max(0, tabBarScrollPad - 48) },
       ]}
       overScrollMode="never"
       showsVerticalScrollIndicator={false}
@@ -2639,7 +2660,12 @@ export function SavedWorkoutsScreen({
         workoutTitle={todaySuggestionTitle}
       />
 
-      <View style={styles.homeSections}>
+      <View
+        style={[
+          styles.homeSections,
+          hubBottomTab === "menu" ? styles.homeSectionsMenuDock : null,
+        ]}
+      >
         {showLogRestDayButton && onLogRestDay ? (
           <Pressable
             accessibilityRole="button"
@@ -2691,6 +2717,7 @@ export function SavedWorkoutsScreen({
 
         {hubBottomTab === "menu" ? (
           <HubQuickLinksList
+            bottomPad={tabBarScrollPad}
             links={homeShortcutLinks}
             onSpotlightLinkMeasured={onSavedWorkoutsCardMeasured}
             spotlightLinkId="saved_workouts"
@@ -3389,6 +3416,9 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       gap: 14,
       paddingTop: 14,
     },
+    homeSectionsMenuDock: {
+      flexGrow: 1,
+    },
     hubMenuControls: {
       flexDirection: "row",
       alignItems: "center",
@@ -3569,7 +3599,16 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     dailyPlanTaskPair: {
       width: "100%",
       flexDirection: "row",
-      gap: 8,
+      gap: 0,
+      borderRadius: 17,
+      overflow: "hidden",
+      borderWidth: 1,
+      borderColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.09)"
+          : theme.colors.borderSoft,
+      backgroundColor:
+        theme.mode === "dark" ? "#191919" : theme.colors.surface,
     },
     dailyPlanTask: {
       width: "48.8%",
@@ -3588,6 +3627,15 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     dailyPlanTaskPaired: {
       width: "auto",
       flex: 1,
+      borderWidth: 0,
+      borderRadius: 0,
+    },
+    dailyPlanTaskPairedLeading: {
+      borderRightWidth: StyleSheet.hairlineWidth,
+      borderRightColor:
+        theme.mode === "dark"
+          ? "rgba(255, 255, 255, 0.09)"
+          : theme.colors.borderSoft,
     },
     dailyPlanTaskWide: {
       width: "100%",
@@ -3664,27 +3712,45 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     hubQuickLinksGrid: {
       flexDirection: "row",
       flexWrap: "wrap",
-      gap: 12,
-    },
-    hubQuickLinkTile: {
-      borderRadius: 20,
-      borderWidth: 1,
+      marginHorizontal: -20,
+      marginTop: "auto",
+      alignSelf: "stretch",
+      flexShrink: 0,
+      borderTopLeftRadius: 18,
+      borderTopRightRadius: 18,
+      borderBottomLeftRadius: 0,
+      borderBottomRightRadius: 0,
+      overflow: "hidden",
+      borderTopWidth: StyleSheet.hairlineWidth,
       borderColor: theme.colors.borderSoft,
       backgroundColor: theme.mode === "dark" ? "#141414" : theme.colors.surface,
     },
+    hubQuickLinkTile: {
+      borderRadius: 0,
+      backgroundColor: theme.mode === "dark" ? "#141414" : theme.colors.surface,
+      borderColor: theme.colors.borderSoft,
+    },
     hubQuickLinkTileCompact: {
-      flexBasis: "47%",
-      flexGrow: 1,
-      minHeight: 108,
-      alignItems: "flex-start",
-      justifyContent: "space-between",
-      paddingHorizontal: 14,
+      width: "50%",
+      flexGrow: 0,
+      flexShrink: 0,
+      minHeight: 112,
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 12,
+      paddingHorizontal: 16,
       paddingVertical: 16,
+    },
+    hubQuickLinkTileBorderRight: {
+      borderRightWidth: StyleSheet.hairlineWidth,
+    },
+    hubQuickLinkTileBorderBottom: {
+      borderBottomWidth: StyleSheet.hairlineWidth,
     },
     hubQuickLinkIcon: {
       width: 40,
       height: 40,
-      borderRadius: 13,
+      borderRadius: 8,
       alignItems: "center",
       justifyContent: "center",
       flexShrink: 0,
@@ -3710,7 +3776,7 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       fontFamily: "Satoshi-Bold",
       fontWeight: "800",
       letterSpacing: -0.2,
-      textAlign: "left",
+      textAlign: "center",
     },
     hubQuickLinkCount: {
       position: "absolute",
