@@ -59,8 +59,9 @@ const DAY_OPTIONS = [7, 30, 90] as const;
 const JN_SOURCE = "jacob-and-nuno";
 const STAGE_ORDER = [
   "basics",
-  "why",
   "struggle",
+  "why",
+  "commitment",
   "quiz",
   "contact",
   "plan",
@@ -107,8 +108,9 @@ function formatDate(value: string | null): string {
 function stageLabel(stage: string): string {
   const map: Record<string, string> = {
     basics: "Basics",
-    why: "Why",
     struggle: "Struggle",
+    why: "Why",
+    commitment: "Commitment",
     quiz: "Quiz",
     contact: "Contact",
     plan: "Plan",

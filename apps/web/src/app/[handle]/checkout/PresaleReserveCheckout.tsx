@@ -4,7 +4,12 @@ import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 
 import { startCoachingCheckout } from "@/lib/coachingApi";
-import { trackCheckoutStarted } from "@/lib/analytics";
+import {
+  identifyCheckoutContact,
+  trackCheckoutStarted,
+  trackEmailPhoneCaptured,
+  trackPresaleQuizCompleted,
+} from "@/lib/analytics";
 import {
   readCommunityInviteCode,
   readDiscountCode,
@@ -112,6 +117,26 @@ export function PresaleReserveCheckout({
     setStarting(true);
     setError(null);
     trackReferralFormStep(readReferralCode(), "checkout_start");
+    identifyCheckoutContact({
+      email: trimmedEmail,
+      phone: e164,
+      name: trimmedName,
+    });
+    trackEmailPhoneCaptured({
+      handle,
+      source: handle,
+      coach_id: coachId,
+      page: "creator_storefront",
+    });
+    if (audienceQuiz && Object.keys(audienceQuiz).length > 0) {
+      trackPresaleQuizCompleted({
+        handle,
+        source: handle,
+        coach_id: coachId,
+        page: "creator_storefront",
+        ...audienceQuiz,
+      });
+    }
     try {
       // Lead is created only after card save (webhook). Passing phone/name in
       // checkout metadata queues the launch-day Stripe subscription for everyone
