@@ -481,10 +481,6 @@
             <label for="f-why">Why does this matter to you right now?</label>
             <textarea id="f-why" name="why" placeholder="Tell me in your own words." required></textarea>
           </div>
-          <div class="field">
-            <label for="f-work">What do you do for work?</label>
-            <input id="f-work" name="work" type="text" placeholder="Your work" required />
-          </div>
         </div>
 
         <div class="qstep">
@@ -690,7 +686,6 @@
         coached: picked("coached"),
         struggle: picked("struggle"),
         why: document.getElementById("f-why").value,
-        work: document.getElementById("f-work").value,
         invest: picked("invest")
       };
 
@@ -760,7 +755,6 @@
           "Coached before": answers.coached,
           "Biggest thing holding them back": answers.struggle,
           "Why this matters to them": answers.why,
-          "Work": answers.work,
           "Investment readiness": answers.invest,
           "CALL PLAN 1 - open with": gameplan.opening,
           "CALL PLAN 2 - downsell": gameplan.downsell,

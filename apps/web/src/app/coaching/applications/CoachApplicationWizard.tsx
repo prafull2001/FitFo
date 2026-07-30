@@ -46,7 +46,6 @@ export function CoachApplicationWizard() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [done, setDone] = useState(false);  
-  const [hydrated, setHydrated] = useState(false);  
 
   useEffect(() => {
     const loaded = loadCoachApplicationDraft();
