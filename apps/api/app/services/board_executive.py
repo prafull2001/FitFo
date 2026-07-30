@@ -29,6 +29,7 @@ from typing import Any, Dict, List, Optional
 
 from app.services.admin_revenuecat_metrics import get_revenuecat_active_user_metrics
 from app.services.supabase_db import get_supabase
+from app.services.board_window import normalize_board_days
 
 logger = logging.getLogger(__name__)
 
@@ -363,7 +364,7 @@ def get_executive_board(*, days: int = 30) -> Dict[str, Any]:
     metric set can be computed. If Supabase itself is unreachable, returns
     `available: False` like every other board section.
     """
-    window = max(1, min(int(days or 30), 365))
+    window = normalize_board_days(days)
 
     try:
         supa = get_supabase()

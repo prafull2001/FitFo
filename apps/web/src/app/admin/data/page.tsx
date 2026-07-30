@@ -1,60 +1,20 @@
-"use client";
+import { redirect } from "next/navigation";
 
-import { Suspense } from "react";
-import { useSearchParams } from "next/navigation";
+type Props = {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+};
 
-import { DataHubSectionNav } from "@/components/admin/DataHubSectionNav";
-import { DataMoreSection } from "@/components/admin/DataMoreSection";
-import { DataProductPulseSection } from "@/components/admin/DataProductPulseSection";
-import { DataRevenuePulseSection } from "@/components/admin/DataRevenuePulseSection";
-import { PostHogButtonSummary } from "@/components/admin/PostHogButtonSummary";
-import { UserDataLookupSection } from "@/components/admin/UserDataLookupSection";
-import { AdminPageHeader, ADMIN_PAGE_MAIN_CLASS } from "@/components/admin/AdminPageHeader";
-import { isHttpsUrl } from "@/lib/embedUrl";
+/** Legacy /admin/data URL — merged into the Data board hub tab. */
+export default async function AdminDataRedirectPage({ searchParams }: Props) {
+  const sp = await searchParams;
+  const params = new URLSearchParams();
+  params.set("s", "hub");
 
-function DataPageContent() {
-  const searchParams = useSearchParams();
-  const initialUserId = searchParams.get("user")?.trim() ?? "";
-  const initialQuery =
-    initialUserId || searchParams.get("q")?.trim() || searchParams.get("search")?.trim() || "";
+  for (const [key, value] of Object.entries(sp)) {
+    if (key === "s") continue;
+    if (typeof value === "string") params.set(key, value);
+    else if (Array.isArray(value) && value[0]) params.set(key, value[0]);
+  }
 
-  const posthogOpen = process.env.NEXT_PUBLIC_POSTHOG_PROJECT_URL?.trim() ?? "";
-
-  return (
-    <>
-      <DataHubSectionNav />
-
-      <PostHogButtonSummary
-        projectUrl={isHttpsUrl(posthogOpen) ? posthogOpen : null}
-      />
-
-      <div className="mt-10 space-y-10">
-        <UserDataLookupSection
-          initialQuery={initialQuery}
-          initialUserId={initialUserId}
-        />
-        <DataProductPulseSection />
-        <DataRevenuePulseSection />
-        <DataMoreSection />
-      </div>
-    </>
-  );
-}
-
-export default function AdminDataPage() {
-  return (
-    <main className={ADMIN_PAGE_MAIN_CLASS}>
-      <AdminPageHeader
-        title="Data"
-        description="PostHog, per-user dumps, and every metric FitFo collects — one hub."
-      />
-      <Suspense
-        fallback={
-          <p className="mt-8 text-sm text-text-muted">Loading data hub…</p>
-        }
-      >
-        <DataPageContent />
-      </Suspense>
-    </main>
-  );
+  redirect(`/admin/board?${params.toString()}`);
 }

@@ -227,7 +227,7 @@ export default function AdminCoachDetailPage() {
               ← All coaches
             </Link>
             <Link
-              href="/admin/data"
+              href="/admin/board?s=hub"
               className="font-medium text-text-muted transition hover:text-text-primary"
             >
               Admin dashboard

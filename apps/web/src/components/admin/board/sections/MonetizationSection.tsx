@@ -1,4 +1,5 @@
 "use client";
+import { formatBoardWindowPhrase } from "@/components/admin/board/boardWindow";
 
 import { useMemo } from "react";
 
@@ -240,7 +241,7 @@ export function MonetizationSection({ days }: { days: number }) {
     <BoardSection
       id="board-monetization"
       title="Monetization"
-      description={`MRR/ARR, trial conversion, plan mix, refunds, ARPU, and coaching GMV — trailing ${days} days.`}
+      description={`MRR/ARR, trial conversion, plan mix, refunds, ARPU, and coaching GMV — ${formatBoardWindowPhrase(days)}.`}
     >
       <SectionBody
         loading={loading}

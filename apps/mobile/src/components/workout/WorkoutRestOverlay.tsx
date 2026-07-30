@@ -56,6 +56,8 @@ interface WorkoutRestOverlayProps {
   /** Internal ad — daily coach tip + join CTA (hidden for community members). */
   restCoachTip?: RestCoachTipPayload | null;
   onRestTipJoin?: () => void;
+  /** "Don't show this again" — collapse future rests to the inline bar. */
+  onHidePreference?: () => void;
 }
 
 export default function WorkoutRestOverlay({
@@ -75,6 +77,7 @@ export default function WorkoutRestOverlay({
   onAdjustRest,
   restCoachTip = null,
   onRestTipJoin,
+  onHidePreference,
 }: WorkoutRestOverlayProps) {
   const insets = useDeviceInsets();
   const onDoneRef = useRef(onDone);
@@ -290,6 +293,17 @@ export default function WorkoutRestOverlay({
       <Pressable onPress={onDone} style={styles.continueBtn}>
         <Text style={styles.continueBtnText}>I'm ready to continue</Text>
       </Pressable>
+
+      {onHidePreference ? (
+        <Pressable
+          accessibilityRole="button"
+          hitSlop={8}
+          onPress={onHidePreference}
+          style={styles.hideLink}
+        >
+          <Text style={styles.hideLinkText}>Don't show this again</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -316,8 +330,12 @@ const styles = StyleSheet.create({
     paddingBottom: 4,
   },
   feedWrap: {
-    flexGrow: 0,
-    flexShrink: 0,
+    // The browse feed takes every point the timer content doesn't need —
+    // full-bleed TikTok-style window instead of a fixed 340pt block that
+    // squeezed the ring on small devices.
+    flexGrow: 1,
+    flexShrink: 1,
+    minHeight: 240,
   },
   headerRow: {
     flexDirection: "row",
@@ -371,6 +389,17 @@ const styles = StyleSheet.create({
     fontFamily: F.medium,
     fontSize: 12,
     color: C.textMuted,
+  },
+  hideLink: {
+    alignSelf: "center",
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+  },
+  hideLinkText: {
+    fontFamily: F.medium,
+    fontSize: 12,
+    color: C.textMuted,
+    textDecorationLine: "underline",
   },
   center: {
     alignItems: "center",

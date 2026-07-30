@@ -11,6 +11,8 @@ import { WORKOUT_STAT_CARD_HEIGHT } from "./workoutStatCardLayout";
 interface WorkoutRecoveryCarouselCardProps {
   plan: PostWorkoutRecoveryPlan;
   onSeePersonalizedTips?: () => void;
+  /** Jump to the full recovery hub (dismisses the celebration overlay). */
+  onOpenRecoveryHub?: () => void;
   showPersonalizedTipsLock?: boolean;
   themeMode?: ThemeMode;
   fullWidth?: boolean;
@@ -35,6 +37,7 @@ function tipIcon(category: RecoveryTipCategory): keyof typeof Ionicons.glyphMap 
 export function WorkoutRecoveryCarouselCard({
   plan,
   onSeePersonalizedTips,
+  onOpenRecoveryHub,
   showPersonalizedTipsLock = false,
   themeMode = "dark",
   fullWidth = false,
@@ -54,6 +57,21 @@ export function WorkoutRecoveryCarouselCard({
         <Text numberOfLines={1} style={styles.title}>
           {plan.focusLabel}
         </Text>
+        {onOpenRecoveryHub ? (
+          <Pressable
+            accessibilityLabel="Open recovery hub"
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={onOpenRecoveryHub}
+            style={({ pressed }) => [
+              styles.hubLink,
+              pressed ? styles.personalizedLinkPressed : null,
+            ]}
+          >
+            <Text style={styles.hubLinkText}>Hub</Text>
+            <Ionicons color={accent} name="arrow-forward-circle-outline" size={16} />
+          </Pressable>
+        ) : null}
       </View>
 
       <ScrollView
@@ -181,5 +199,15 @@ const createStyles = (theme: ReturnType<typeof getTheme>, fullWidth: boolean, in
       flexDirection: "row",
       alignItems: "center",
       gap: 6,
+    },
+    hubLink: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 4,
+    },
+    hubLinkText: {
+      fontFamily: F.semiBold,
+      fontSize: 12,
+      color: theme.colors.primary,
     },
   });

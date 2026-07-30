@@ -11,6 +11,7 @@ import {
 import { BOARD_TABS, BoardToolbar } from "@/components/admin/board/BoardChrome";
 import { SkeletonBlock } from "@/components/admin/board/primitives";
 import { ChurnSection } from "@/components/admin/board/sections/ChurnSection";
+import { DataHubSection } from "@/components/admin/board/sections/DataHubSection";
 import { CoachingSection } from "@/components/admin/board/sections/CoachingSection";
 import { CommunitySection } from "@/components/admin/board/sections/CommunitySection";
 import { DailySection } from "@/components/admin/board/sections/DailySection";
@@ -25,6 +26,7 @@ import { ScreensSection } from "@/components/admin/board/sections/ScreensSection
 /** Every section takes the same prop, so the registry can stay a plain map. */
 const SECTION_COMPONENTS: Record<string, (props: { days: number }) => ReactNode> = {
   daily: DailySection,
+  hub: () => <DataHubSection />,
   executive: ExecutiveSection,
   growth: GrowthSection,
   retention: RetentionSection,
@@ -37,7 +39,7 @@ const SECTION_COMPONENTS: Record<string, (props: { days: number }) => ReactNode>
   reliability: ReliabilitySection,
 };
 
-const VALID_DAYS = new Set([7, 30, 90, 180, 365]);
+const VALID_DAYS = new Set([7, 30, 90, 180, 365, 0]);
 
 function BoardContent() {
   const router = useRouter();
@@ -104,8 +106,8 @@ export default function AdminBoardPage() {
   return (
     <main className={ADMIN_PAGE_MAIN_WIDE_CLASS}>
       <AdminPageHeader
-        title="Data board"
-        description="One page for the whole company: growth, retention, every screen in the app, coaching delivery, and money — each metric with its prior-period delta and its definition. Built to be read by an engineer deciding what to fix and by an investor deciding what to fund."
+        title="Data"
+        description="One page for the whole company — board metrics, coaching ops, PostHog, and per-user lookups. Each metric shows its prior-period delta and definition."
       />
       <div className="mt-8">
         <Suspense fallback={<SkeletonBlock rows={6} />}>

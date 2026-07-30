@@ -48,6 +48,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from app.services import supabase_db
 from app.services.admin_revenuecat_metrics import get_revenuecat_business_metrics
 from app.services.admin_stripe_metrics import get_stripe_business_metrics
+from app.services.board_window import normalize_board_days
 
 logger = logging.getLogger(__name__)
 
@@ -429,7 +430,7 @@ def get_daily_board(*, days: int = 30) -> Dict[str, Any]:
     snapshot-only services so the page still renders something real,
     `degraded: True`.
     """
-    window = max(1, min(int(days or 30), 365))
+    window = normalize_board_days(days)
 
     row: Optional[Dict[str, Any]] = None
     sql_error: Optional[str] = None

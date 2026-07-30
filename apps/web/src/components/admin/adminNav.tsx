@@ -1,5 +1,4 @@
 import {
-  BarChart3,
   Bell,
   Briefcase,
   Code2,
@@ -38,19 +37,11 @@ export const ADMIN_NAV_CATEGORIES: AdminNavCategory[] = [
 /** Single source of truth for the admin sidebar + the /admin landing grid. */
 export const ADMIN_NAV: AdminNavItem[] = [
   {
-    label: "Data board",
+    label: "Data",
     href: "/admin/board",
     icon: Gauge,
     description:
-      "The whole company on one page: growth, retention, screen-by-screen usage, coaching, money — every metric with its delta and definition.",
-    category: "Users & insights",
-  },
-  {
-    label: "Data",
-    href: "/admin/data",
-    icon: BarChart3,
-    description:
-      "PostHog, per-user data dumps, product pulse, revenue, and linked analytics.",
+      "Company metrics, coaching ops, PostHog, and per-user lookups — the full data board on one page.",
     category: "Users & insights",
   },
   {

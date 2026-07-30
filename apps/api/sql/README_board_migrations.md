@@ -25,6 +25,7 @@ validated against the catalog at creation time.
 2. 211_streak_freeze.sql
 3. 212_community_growth_metrics.sql
 4. 213 … 223                        (any order among themselves)
+5. 226_board_all_time_window.sql    (after 213-223 if already applied; raises window cap 365→9999)
 
 213_board_executive.sql, 214_board_growth.sql, 216_board_churn.sql,
 217_board_screens.sql, and 221_board_community.sql each create

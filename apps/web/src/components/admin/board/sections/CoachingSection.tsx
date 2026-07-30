@@ -1,4 +1,9 @@
 "use client";
+import { formatBoardWindowPhrase } from "@/components/admin/board/boardWindow";
+
+import Link from "next/link";
+import { useMemo } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 
 import {
   BoardSection,
@@ -132,6 +137,14 @@ interface CoachingBoardPayload {
   leaderboard_quality?: RankedRow[];
   coach_table?: CoachRow[];
   coach_table_total?: number;
+  coaches_index?: Array<{
+    coach_id: string;
+    coach_name: string | null;
+    handle: string | null;
+    active: boolean | null;
+    active_clients: number;
+  }>;
+  excludes_platform_coach?: boolean;
   at_risk_clients?: AtRiskRow[];
 }
 
@@ -355,6 +368,10 @@ const AT_RISK_COLUMNS: Array<Column<AtRiskRow>> = [
 /* ──────────────────────────────── component ───────────────────────────── */
 
 export function CoachingSection({ days }: { days: number }) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const selectedCoachId = searchParams.get("coach")?.trim() ?? "";
+
   const { data, loading, error, reload } = useBoardSection<CoachingBoardPayload>("coaching", { days });
 
   const company = data?.company ?? {};
@@ -365,7 +382,42 @@ export function CoachingSection({ days }: { days: number }) {
   const leaderboardRevenue = data?.leaderboard_revenue ?? [];
   const leaderboardQuality = data?.leaderboard_quality ?? [];
   const coachTable = data?.coach_table ?? [];
-  const atRiskClients = data?.at_risk_clients ?? [];
+  const coachesIndex =
+    data?.coaches_index ??
+    coachTable.map((row) => ({
+      coach_id: row.coach_id,
+      coach_name: row.coach_name,
+      handle: row.handle,
+      active: row.active,
+      active_clients: row.active_clients,
+    }));
+
+  const selectedCoach = useMemo(
+    () => coachTable.find((row) => row.coach_id === selectedCoachId) ?? null,
+    [coachTable, selectedCoachId],
+  );
+
+  const visibleCoachTable = useMemo(
+    () =>
+      selectedCoachId
+        ? coachTable.filter((row) => row.coach_id === selectedCoachId)
+        : coachTable,
+    [coachTable, selectedCoachId],
+  );
+
+  const atRiskClients = useMemo(() => {
+    const rows = data?.at_risk_clients ?? [];
+    if (!selectedCoachId) return rows;
+    return rows.filter((row) => row.coach_id === selectedCoachId);
+  }, [data?.at_risk_clients, selectedCoachId]);
+
+  const setCoachFilter = (coachId: string) => {
+    const params = new URLSearchParams(searchParams.toString());
+    params.set("s", "coaching");
+    if (coachId) params.set("coach", coachId);
+    else params.delete("coach");
+    router.replace(`?${params.toString()}`, { scroll: false });
+  };
 
   const funnelSteps = [
     { label: "Applications", value: funnel.applications_total ?? 0 },
@@ -379,7 +431,7 @@ export function CoachingSection({ days }: { days: number }) {
     <BoardSection
       id="board-coaching"
       title="Coaching operations"
-      description={`Per-coach delivery, revenue, and responsiveness — trailing ${days} days, plus a lifetime coach roster funnel.`}
+      description={`Per-coach delivery, revenue, and responsiveness — ${formatBoardWindowPhrase(days)}. FitFo Pro (platform self-serve) is excluded from coach counts.`}
     >
       <SectionBody
         loading={loading}
@@ -417,6 +469,69 @@ export function CoachingSection({ days }: { days: number }) {
           </Callout>
         ) : null}
 
+        <div className="flex flex-wrap items-end justify-between gap-3 rounded-xl border border-border-soft bg-surface/40 p-4">
+          <div className="min-w-[220px] flex-1">
+            <label htmlFor="board-coach-filter" className="text-xs font-medium uppercase tracking-[0.06em] text-text-muted">
+              Coach focus
+            </label>
+            <select
+              id="board-coach-filter"
+              value={selectedCoachId}
+              onChange={(event) => setCoachFilter(event.target.value)}
+              className="mt-1.5 w-full max-w-md rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text-primary"
+            >
+              <option value="">All coaches ({coachesIndex.length})</option>
+              {coachesIndex.map((coach) => (
+                <option key={coach.coach_id} value={coach.coach_id}>
+                  {(coach.coach_name ?? "Unknown") +
+                    (coach.handle ? ` (@${coach.handle})` : "") +
+                    ` · ${coach.active_clients} active`}
+                </option>
+              ))}
+            </select>
+          </div>
+          {selectedCoach ? (
+            <Link
+              href={`/admin/coaching/${encodeURIComponent(selectedCoach.coach_id)}`}
+              className="text-sm font-semibold text-primary hover:underline"
+            >
+              Open {selectedCoach.coach_name ?? "coach"} admin →
+            </Link>
+          ) : (
+            <Link href="/admin/coaching" className="text-sm font-semibold text-primary hover:underline">
+              All coaches admin →
+            </Link>
+          )}
+        </div>
+
+        {data?.excludes_platform_coach ? (
+          <Callout tone="neutral" title="FitFo Pro excluded">
+            The platform FitFo Pro nutrition coach is self-serve app access, not a creator coaching
+            business — it is omitted from coach counts, leaderboards, and the table below.
+          </Callout>
+        ) : null}
+
+        {selectedCoach ? (
+          <div>
+            <SubHead
+              title={selectedCoach.coach_name ?? "Coach"}
+              hint={selectedCoach.handle ? `@${selectedCoach.handle}` : undefined}
+            />
+            <TileGrid cols={3}>
+              <Kpi label="Active clients" value={fmtNum(selectedCoach.active_clients)} />
+              <Kpi label="New (window)" value={fmtNum(selectedCoach.new_clients_window)} />
+              <Kpi label="Churned (window)" value={fmtNum(selectedCoach.churned_clients_window)} higherIsBetter={false} />
+              <Kpi label="MRR" value={fmtMoney(selectedCoach.mrr_cents, { cents: true })} />
+              <Kpi label="GMV (window)" value={fmtMoney(selectedCoach.gmv_cents, { cents: true })} />
+              <Kpi label="Median response" value={fmtDuration(selectedCoach.median_response_seconds)} higherIsBetter={false} />
+              <Kpi label="Delivery health" value={selectedCoach.delivery_health_score ?? "—"} />
+              <Kpi label="Adherence avg" value={fmtPct(selectedCoach.adherence_avg_pct)} />
+              <Kpi label="Workout completion" value={fmtPct(selectedCoach.workout_completion_rate_pct)} />
+            </TileGrid>
+          </div>
+        ) : null}
+
+        {!selectedCoachId ? (
         <div>
           <SubHead title="Company headline" />
           <TileGrid cols={3}>
@@ -424,7 +539,7 @@ export function CoachingSection({ days }: { days: number }) {
               label="Active coaches"
               value={fmtNum(company.active_coaches)}
               sub={`${fmtNum(company.total_coaches)} total`}
-              definition="Coaches with active = true on coaching_coaches, out of all coaches ever created."
+              definition="Coaches with active = true on coaching_coaches, out of all creator coaches. FitFo Pro platform coach excluded."
             />
             <Kpi
               label="Coaches with 0 clients"
@@ -497,25 +612,34 @@ export function CoachingSection({ days }: { days: number }) {
             />
           </TileGrid>
         </div>
+        ) : null}
 
+        {!selectedCoachId ? (
         <div>
           <SubHead title="Roster funnel" hint="All-time, not windowed." />
           <Funnel steps={funnelSteps} unit="coaches" />
         </div>
+        ) : null}
 
         <div>
           <SubHead
-            title="Per-coach operating table"
-            hint="Sort any column — try median response to see who's neglecting clients."
+            title={selectedCoachId ? "Coach metrics" : "Per-coach operating table"}
+            hint={
+              selectedCoachId
+                ? "Focused view for the selected coach."
+                : "Sort any column — try median response to see who's neglecting clients."
+            }
           />
           <DataTable
             columns={COACH_COLUMNS}
-            rows={coachTable}
+            rows={visibleCoachTable}
             rowKey={(r) => r.coach_id}
             initialSort={{ key: "active_clients", dir: "desc" }}
             emptyLabel="No coaches found."
           />
-          {typeof data?.coach_table_total === "number" && data.coach_table_total > coachTable.length ? (
+          {!selectedCoachId &&
+          typeof data?.coach_table_total === "number" &&
+          data.coach_table_total > coachTable.length ? (
             <p className="mt-2 text-xs text-text-muted">{fmtNum(data.coach_table_total)} coaches total.</p>
           ) : null}
         </div>

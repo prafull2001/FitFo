@@ -106,7 +106,7 @@ language plpgsql
 stable
 as $$
 declare
-  v_days          int := greatest(1, least(coalesce(p_days, 30), 365));
+  v_days          int := greatest(1, least(coalesce(p_days, 30), 9999));
   v_now           timestamptz := timezone('utc', now());
   v_window_start  timestamptz;
   v_prior_start   timestamptz;

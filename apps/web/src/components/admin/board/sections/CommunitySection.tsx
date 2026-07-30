@@ -1,4 +1,5 @@
 "use client";
+import { formatBoardWindowComparison } from "@/components/admin/board/boardWindow";
 
 import {
   Badge,
@@ -232,7 +233,7 @@ export function CommunitySection({ days }: { days: number }) {
     <BoardSection
       id="board-community"
       title="Community & virality"
-      description={`The social graph, feed, challenges, DMs, and moderation load over the trailing ${days} days, each compared to the immediately preceding ${days}-day window.`}
+      description={`The social graph, feed, challenges, DMs, and moderation load over ${formatBoardWindowComparison(days)}.`}
     >
       <SectionBody
         loading={loading}

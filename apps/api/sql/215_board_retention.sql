@@ -87,7 +87,7 @@ as $$
   -- Clamp like every other board RPC (community_growth_metrics,
   -- admin_app_version_breakdown): 1-365 days, default 30.
   window_days as (
-    select greatest(1, least(coalesce(p_days, 30), 365))::int as days
+    select greatest(1, least(coalesce(p_days, 30), 9999))::int as days
   ),
   now_ref as (
     select (timezone('utc', now()))::date as d

@@ -16,6 +16,7 @@ import {
   fmtPct,
   delta,
 } from "@/components/admin/board/primitives";
+import { formatBoardWindowBadge } from "@/components/admin/board/boardWindow";
 import { useBoardSection } from "@/components/admin/board/useBoardSection";
 
 /* ─────────────────────────────── payload shape ────────────────────────── */
@@ -133,7 +134,7 @@ export function EngagementSection({ days }: { days: number }) {
         data?.degraded ? (
           <Badge tone="warn">Degraded</Badge>
         ) : data?.available === false ? null : (
-          <Badge tone="neutral">Trailing {data?.days ?? days}d</Badge>
+          <Badge tone="neutral">{formatBoardWindowBadge(data?.days ?? days)}</Badge>
         )
       }
     >

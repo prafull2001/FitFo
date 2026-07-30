@@ -21,6 +21,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List
 
 from app.services import supabase_db
+from app.services.board_window import normalize_board_days
 
 logger = logging.getLogger(__name__)
 
@@ -204,7 +205,7 @@ def get_growth_board(*, days: int = 30) -> Dict[str, Any]:
     with every other field zeroed out and `available` reflecting whether
     even that fallback worked.
     """
-    window = max(1, min(int(days or 30), 365))
+    window = normalize_board_days(days)
 
     try:
         supa = supabase_db.get_supabase()

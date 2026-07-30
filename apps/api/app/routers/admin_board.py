@@ -25,6 +25,7 @@ from typing import Any, Callable, Dict
 from fastapi import APIRouter, Depends, Query
 
 from app.routers.admin_auth import require_admin_users_access
+from app.services.board_window import BOARD_ALL_TIME_DAYS, is_board_all_time, normalize_board_days
 
 _LOG = logging.getLogger(__name__)
 
@@ -67,9 +68,12 @@ def _resolve(slug: str) -> Callable[..., Dict[str, Any]] | None:
 
 def _render(slug: str, days: int) -> Dict[str, Any]:
     """Run a section and guarantee a JSON-serialisable, always-200 payload."""
+    all_time = is_board_all_time(days)
+    window = normalize_board_days(days)
     envelope: Dict[str, Any] = {
         "section": slug,
-        "days": days,
+        "days": BOARD_ALL_TIME_DAYS if all_time else window,
+        "all_time": all_time,
         "generated_at": datetime.now(timezone.utc).isoformat(),
     }
 
@@ -82,7 +86,7 @@ def _render(slug: str, days: int) -> Dict[str, Any]:
         }
 
     try:
-        payload = func(days=days)
+        payload = func(days=window)
     except Exception as exc:
         # Section modules are contractually non-raising; if one does, report it
         # on the card rather than 500-ing the page.
@@ -105,7 +109,7 @@ def _render(slug: str, days: int) -> Dict[str, Any]:
     return {**payload, **envelope, "available": payload.get("available", True)}
 
 
-_DAYS = Query(default=30, ge=1, le=365, description="Trailing window in days.")
+_DAYS = Query(default=30, ge=0, le=9999, description="Trailing window in days; 0 = all time.")
 
 
 @router.get("/daily")

@@ -10,6 +10,8 @@ from urllib.parse import quote
 
 import httpx
 
+from app.services.board_window import normalize_board_days
+
 _LOG = logging.getLogger(__name__)
 
 RC_V2_API_BASE = "https://api.revenuecat.com/v2"
@@ -529,9 +531,11 @@ def get_revenuecat_active_user_metrics(*, days: int = 30) -> Dict[str, Any]:
     if not project_id:
         return _empty_active_user_metrics(configured=True, error=project_error)
 
-    window = max(1, min(int(days or 30), 365))
+    window = normalize_board_days(days)
+    # RevenueCat daily charts are only used for sparklines; cap fetch size.
+    chart_window = min(window, 365)
     end = date.today()
-    start_day = end - timedelta(days=max(window + 7, 45))
+    start_day = end - timedelta(days=max(chart_window + 7, 45))
     start_week = end - timedelta(days=21)
     start_month = end - timedelta(days=75)
 
@@ -586,7 +590,7 @@ def get_revenuecat_active_user_metrics(*, days: int = 30) -> Dict[str, Any]:
 
     dau_series = [
         {"label": label, "value": float(value)}
-        for label, value, _incomplete in day_points[-window:]
+        for label, value, _incomplete in day_points[-chart_window:]
     ]
 
     latest_activity_date: Optional[str] = None

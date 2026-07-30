@@ -25,6 +25,7 @@ rather than recomputing any of that here. It never raises:
   * `community_growth_metrics` (212) is called separately and merged under
     `feed_health`; if that RPC is itself missing, it returns its own
     `available: False` shape (from app.services.community_growth_metrics),
+from app.services.board_window import normalize_board_days
     which this module passes through untouched rather than papering over.
 """
 
@@ -237,7 +238,7 @@ def get_community_board(*, days: int = 30) -> Dict[str, Any]:
     returns `available: False` naming migration 221, like every other board
     section's degraded shape.
     """
-    window = max(1, min(int(days or 30), 365))
+    window = normalize_board_days(days)
 
     try:
         supa = get_supabase()

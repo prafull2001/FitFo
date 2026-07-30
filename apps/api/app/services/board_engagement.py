@@ -28,6 +28,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List
 
 from app.services import supabase_db
+from app.services.board_window import normalize_board_days
 
 logger = logging.getLogger(__name__)
 
@@ -160,7 +161,7 @@ def _fallback_headline_count(window: int) -> int | None:
 
 def get_engagement_board(*, days: int = 30) -> Dict[str, Any]:
     """Engagement-depth metrics for the admin board. Never raises."""
-    window = max(1, min(int(days or 30), 365))
+    window = normalize_board_days(days)
 
     try:
         result = (

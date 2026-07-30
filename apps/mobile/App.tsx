@@ -388,6 +388,8 @@ import {
 import {
   buildCardioCompletedWorkoutRequest,
   buildCardioExercises,
+  buildRecentCardioSessions,
+  cardioPriorLongestMi,
   createOptimisticCardioCompletedWorkout,
 } from "./src/lib/cardio/cardioCompletedWorkout";
 import { normalizeModalityKey } from "./src/lib/cardio/cardioMetrics";
@@ -608,7 +610,10 @@ import {
   markCommunityFeedSeen,
   trackCommunity,
 } from "./src/lib/community";
-import { shareSessionWinsToCommunity } from "./src/lib/communityWins";
+import {
+  shareCardioWinToCommunity,
+  shareSessionWinsToCommunity,
+} from "./src/lib/communityWins";
 import { refreshLeaderboardAfterWorkout, refreshLeaderboardCaches, refreshStreakLeaderboard, getCachedLeaderboard } from "./src/hooks/useLeaderboard";
 import { resolveCurrentUserStreakDays } from "./src/lib/currentUserStreak";
 import { refetchCoachingCoaches } from "./src/hooks/useCoachingCoaches";
@@ -7595,6 +7600,12 @@ export default function App() {
     ],
   );
 
+  /** One-tap repeat chips for the cardio quick-log setup. */
+  const recentCardioSessions = useMemo(
+    () => buildRecentCardioSessions(completedWorkouts),
+    [completedWorkouts],
+  );
+
   const handleCardioSessionComplete = useCallback(
     async (result: CardioSessionResult) => {
       if (!accessToken || !currentUser?.id) {
@@ -7763,6 +7774,32 @@ export default function App() {
             }
           : prev,
       );
+
+      // Cardio belongs in the Wins feed exactly like lifting sessions do —
+      // best-effort, never blocks the save/celebration path.
+      const distanceMi =
+        result.distance != null && result.distance > 0
+          ? result.distanceUnit === "km"
+            ? result.distance / 1.609344
+            : result.distance
+          : null;
+      const cardioModalityKey = normalizeModalityKey(result.modality);
+      void shareCardioWinToCommunity({
+        accessToken,
+        userId: currentUser.id,
+        completedWorkoutId: completed.id,
+        title: workoutPlan.title,
+        modality: cardioModalityKey,
+        durationSec,
+        distanceMi,
+        streakDays: streak.streakDays,
+        source: result.source,
+        priorLongestMi: cardioPriorLongestMi(
+          completedWorkouts,
+          cardioModalityKey,
+          completed.id,
+        ),
+      });
 
       void scheduleNextWorkoutNudgeIfNeeded({
         rows: scheduledWorkoutsRef.current,
@@ -13415,6 +13452,7 @@ export default function App() {
           <LogCardioModal
             themeMode={themeMode}
             bodyWeightLbs={resolveAthleteWeightLbs(currentUser, bodyWeightEntries).weightLbs}
+            recentSessions={recentCardioSessions}
             visible={hasAppAccess && isLogCardioVisible}
             onClose={() => setIsLogCardioVisible(false)}
             onComplete={handleCardioSessionComplete}

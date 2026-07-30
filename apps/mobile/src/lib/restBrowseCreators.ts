@@ -32,6 +32,8 @@ export type RestBrowseClip = {
   subtitle: string;
   openUrl: string | null;
   tikTokVideoId: string | null;
+  /** Direct playable media (.mp4/.m3u8/.mov/.webm) for the in-app player. */
+  videoUrl: string | null;
   thumbnailUrl: string | null;
   comingSoon: boolean;
 };
@@ -71,15 +73,21 @@ function normalizeHandle(handle: string | null | undefined): string {
 
 function isRestBrowseCreator(creator: CreatorWorkoutCatalog): boolean {
   const id = creator.id.toLowerCase();
+  if (id === "jacob" || id === "nuno" || id === "jesse") {
+    return true;
+  }
+  // Exact handle match against the bundled roster — substring matching used to
+  // pull in any unrelated coach whose handle merely contained "jacob".
   const handle = normalizeHandle(creator.handle);
-  return (
-    id === "jacob" ||
-    id === "nuno" ||
-    id === "jesse" ||
-    handle.includes("jacob") ||
-    handle.includes("nuno") ||
-    handle.includes("jesse")
+  if (!handle) {
+    return false;
+  }
+  const rosterHandles = new Set(
+    getRestBrowseCreators()
+      .map((rosterCreator) => normalizeHandle(rosterCreator.handle))
+      .filter(Boolean),
   );
+  return rosterHandles.has(handle);
 }
 
 /**
@@ -154,6 +162,31 @@ export function restBrowseProfileUrl(creator: CreatorWorkoutCatalog): string | n
   return clean ? `https://www.tiktok.com/@${clean}` : null;
 }
 
+/**
+ * Direct media URL (mp4/HLS/etc.) the in-app expo-video player can handle.
+ * Returns null for web-page links (TikTok posts, profiles) so those keep the
+ * embed/deep-link paths.
+ */
+export function extractDirectVideoUrl(url: string | null | undefined): string | null {
+  const raw = url?.trim();
+  if (!raw) {
+    return null;
+  }
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return null;
+    }
+    const path = parsed.pathname.toLowerCase();
+    if (/\.(mp4|m3u8|mov|webm|m4v)$/.test(path)) {
+      return raw;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 /** Extract a TikTok post id from a canonical `/@user/video/<id>` URL. */
 export function extractTikTokVideoId(url: string | null | undefined): string | null {
   const raw = url?.trim();
@@ -207,6 +240,7 @@ export function buildRestBrowseClips(
         subtitle: "Videos rolling in soon — follow on TikTok",
         openUrl: restBrowseProfileUrl(creator),
         tikTokVideoId: null,
+        videoUrl: null,
         thumbnailUrl: creator.avatarUrl?.trim() || null,
         comingSoon: true,
       });
@@ -225,6 +259,7 @@ export function buildRestBrowseClips(
           `${creator.name} · TikTok workout`,
         openUrl,
         tikTokVideoId: extractTikTokVideoId(workout.sourceUrl),
+        videoUrl: extractDirectVideoUrl(workout.sourceUrl),
         thumbnailUrl: workout.thumbnailUrl?.trim() || null,
         comingSoon: false,
       });

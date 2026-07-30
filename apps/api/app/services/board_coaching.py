@@ -29,6 +29,8 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from app.services.coaching_db import get_coaching_supabase
+from app.services.coaching_platform_coach import is_platform_coach
+from app.services.board_window import normalize_board_days
 
 logger = logging.getLogger(__name__)
 
@@ -127,6 +129,8 @@ def _degraded_fallback(window: int, reason: str) -> Dict[str, Any]:
 
         rows = []
         for c in coaches:
+            if is_platform_coach({**c, "coach_id": c.get("id")}):
+                continue
             cid = str(c.get("id") or "")
             rows.append(
                 {
@@ -169,10 +173,103 @@ def _degraded_fallback(window: int, reason: str) -> Dict[str, Any]:
                 "coach_table_total": len(rows),
             }
         )
-        return payload
+        return _exclude_platform_coach(payload)
     except Exception:
         logger.warning("board_coaching degraded fallback also failed", exc_info=True)
         return _empty_payload()
+
+
+def _recompute_company_from_coaches(
+    coach_rows: List[Dict[str, Any]], company: Dict[str, Any]
+) -> Dict[str, Any]:
+    """Rebuild headline coach counts from the per-coach table (excludes platform coach)."""
+    active_rows = [r for r in coach_rows if r.get("active")]
+    client_counts = [int(r.get("active_clients") or 0) for r in active_rows]
+    sorted_counts = sorted(client_counts)
+    median_clients: Optional[float] = None
+    if sorted_counts:
+        mid = len(sorted_counts) // 2
+        if len(sorted_counts) % 2 == 1:
+            median_clients = float(sorted_counts[mid])
+        else:
+            median_clients = (sorted_counts[mid - 1] + sorted_counts[mid]) / 2.0
+
+    churned_total = sum(int(r.get("churned_clients_window") or 0) for r in coach_rows)
+    active_clients_total = sum(int(r.get("active_clients") or 0) for r in coach_rows)
+    churn_denom = active_clients_total + churned_total
+    churn_rate = (
+        round(100.0 * churned_total / churn_denom, 1) if churn_denom > 0 else None
+    )
+
+    return {
+        **company,
+        "total_coaches": len(coach_rows),
+        "active_coaches": len(active_rows),
+        "coaches_zero_clients": sum(
+            1 for r in active_rows if int(r.get("active_clients") or 0) == 0
+        ),
+        "active_coaching_clients": active_clients_total,
+        "new_clients_total": sum(int(r.get("new_clients_window") or 0) for r in coach_rows),
+        "churned_clients_total": churned_total,
+        "coaching_mrr_cents": sum(int(r.get("mrr_cents") or 0) for r in coach_rows),
+        "median_clients_per_coach": median_clients,
+        "client_churn_rate_pct": churn_rate,
+    }
+
+
+def _exclude_platform_coach(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Drop FitFo Pro platform coach from coaching ops metrics."""
+    coach_rows = [
+        r for r in (payload.get("coach_table") or []) if not is_platform_coach(r)
+    ]
+    platform_ids = {
+        str(r.get("coach_id"))
+        for r in (payload.get("coach_table") or [])
+        if is_platform_coach(r) and r.get("coach_id")
+    }
+
+    at_risk = [
+        r
+        for r in (payload.get("at_risk_clients") or [])
+        if str(r.get("coach_id") or "") not in platform_ids
+    ]
+    leaderboard_revenue = [
+        r
+        for r in (payload.get("leaderboard_revenue") or [])
+        if not is_platform_coach({"label": r.get("label"), "coach_name": r.get("label")})
+    ]
+    leaderboard_quality = [
+        r
+        for r in (payload.get("leaderboard_quality") or [])
+        if not is_platform_coach({"label": r.get("label"), "coach_name": r.get("label")})
+    ]
+
+    company = payload.get("company") or {}
+    if isinstance(company, dict) and coach_rows:
+        company = _recompute_company_from_coaches(coach_rows, company)
+
+    coaches_index = [
+        {
+            "coach_id": r.get("coach_id"),
+            "coach_name": r.get("coach_name"),
+            "handle": r.get("handle"),
+            "active": r.get("active"),
+            "active_clients": r.get("active_clients"),
+        }
+        for r in coach_rows
+    ]
+
+    return {
+        **payload,
+        "company": company,
+        "coach_table": coach_rows,
+        "coach_table_total": len(coach_rows),
+        "at_risk_clients": at_risk,
+        "leaderboard_revenue": leaderboard_revenue,
+        "leaderboard_quality": leaderboard_quality,
+        "coaches_index": coaches_index,
+        "excludes_platform_coach": True,
+    }
 
 
 def get_coaching_board(*, days: int = 30) -> Dict[str, Any]:
@@ -184,7 +281,7 @@ def get_coaching_board(*, days: int = 30) -> Dict[str, Any]:
     from plain table reads, and only returns available=False if that also
     fails.
     """
-    window = max(1, min(_int(days, 30), 365))
+    window = normalize_board_days(days)
 
     try:
         result = (
@@ -272,7 +369,7 @@ def get_coaching_board(*, days: int = 30) -> Dict[str, Any]:
         for r in _list(row.get("tool_usage_json"))
     ]
 
-    return {
+    payload = {
         "available": True,
         "days": _int(row.get("window_days"), window),
         # False => that metric family is structurally blind, not genuinely zero.
@@ -329,3 +426,4 @@ def get_coaching_board(*, days: int = 30) -> Dict[str, Any]:
         "coach_table_total": _int(row.get("coach_table_total"), len(coach_rows)),
         "at_risk_clients": at_risk_rows,
     }
+    return _exclude_platform_coach(payload)

@@ -46,6 +46,21 @@ _STAFF_BOOST_SECONDS = 4 * 3600
 _FLOOR_MIN_AGE_SECONDS = 30 * 60
 _FLOOR_MAX_AGE_SECONDS = 24 * 3600
 
+# Multi-signal ranking for the first feed page: engagement floats a post as if
+# it were this much newer. Reactions are the lightweight signal, comments the
+# heavier one; the cap keeps a day-old megathread from permanently pinning
+# itself above fresh activity. Applied on the head page only — older pages stay
+# strictly chronological so cursor pagination never skips or repeats posts.
+_ENGAGEMENT_REACTION_BOOST_SECONDS = 12 * 60
+_ENGAGEMENT_COMMENT_BOOST_SECONDS = 30 * 60
+_ENGAGEMENT_BOOST_CAP_SECONDS = 3 * 3600
+
+# Achievement magnitude: PR / streak win cards are the highest-signal content
+# the feed has (strategy: rare achievements out-earn routine posts), so they
+# float as if this much newer.
+_MAGNITUDE_PR_BOOST_SECONDS = 90 * 60
+_MAGNITUDE_STREAK_BOOST_SECONDS = 45 * 60
+
 # The reaction palette — three kinds, in display order: hype, respect,
 # encouragement. Kept deliberately small so the feed reads clean and all three
 # fit inline on a card without a picker. Keep in sync with the check constraint
@@ -276,13 +291,23 @@ def _known_people(profile_id: str) -> set:
 
 
 def get_feed(
-    profile_id: str, channel_key: str, *, limit: int = 40
+    profile_id: str,
+    channel_key: str,
+    *,
+    limit: int = 40,
+    before: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     """Posts for one channel, or the blended home stream for `channel="home"`.
 
     Browse must not create membership — joining is explicit via ensure_member.
+
+    `before` is a created_at cursor (ISO timestamp) for infinite scroll. Pages
+    fetched with a cursor are strictly chronological; the multi-signal ranking
+    below only re-orders the head page, so paging can never skip or repeat a
+    post that ranking moved around.
     """
     capped = max(1, min(limit, 100))
+    cursor = str(before or "").strip() or None
 
     if channel_key == HOME_FEED_KEY:
         channel_ids = [
@@ -296,6 +321,9 @@ def get_feed(
         query = _supa().table("community_posts").select("*").eq(
             "channel_id", channel["id"]
         )
+
+    if cursor:
+        query = query.lt("created_at", cursor)
 
     rows = (
         query.in_("status", ["open", "answered"])
@@ -319,15 +347,40 @@ def get_feed(
             )
     _attach_missing_lifts(posts)
 
+    if cursor:
+        # Older pages: newest-first exactly as stored.
+        for post in posts:
+            post["needs_validation"] = False
+        return posts
+
     # Fetch the viewer's known-people set once per call, not once per post —
     # and skip it entirely when there's nothing to rank.
     known_people = _known_people(profile_id) if posts else set()
     now_ts = _now().timestamp()
 
+    def _engagement_boost(p: Dict[str, Any]) -> float:
+        """Reactions + comments float a post as if it were newer, capped."""
+        raw = (
+            p["reaction_count"] * _ENGAGEMENT_REACTION_BOOST_SECONDS
+            + p["comment_count"] * _ENGAGEMENT_COMMENT_BOOST_SECONDS
+        )
+        return float(min(raw, _ENGAGEMENT_BOOST_CAP_SECONDS))
+
+    def _magnitude_boost(p: Dict[str, Any]) -> float:
+        """Rare achievements (PRs, streak wins) lead over routine posts."""
+        kind = p.get("kind")
+        if kind == "pr":
+            return float(_MAGNITUDE_PR_BOOST_SECONDS)
+        if kind == "win":
+            return float(_MAGNITUDE_STREAK_BOOST_SECONDS)
+        return 0.0
+
     def sort_key(p: Dict[str, Any]):
         boost = _STAFF_BOOST_SECONDS if p["author"]["verified"] else 0
         created_ts = _parse_ts(p["created_at"])
-        effective_ts = created_ts + boost
+        effective_ts = (
+            created_ts + boost + _engagement_boost(p) + _magnitude_boost(p)
+        )
         age_seconds = now_ts - created_ts
         author_id = p["author"]["profile_id"]
         needs_floor = (

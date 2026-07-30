@@ -71,6 +71,8 @@ export function useBoardSection<T>(
   return { data, loading, error, reload };
 }
 
-/** Shared window selector state, so every section reads the same period. */
-export const BOARD_WINDOWS = [7, 30, 90, 180, 365] as const;
-export type BoardWindow = (typeof BOARD_WINDOWS)[number];
+export {
+  BOARD_ALL_TIME_DAYS,
+  BOARD_WINDOW_DAYS as BOARD_WINDOWS,
+  type BoardWindowDays as BoardWindow,
+} from "@/components/admin/board/boardWindow";

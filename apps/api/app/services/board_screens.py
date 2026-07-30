@@ -53,6 +53,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from app.services import posthog_admin, supabase_db
+from app.services.board_window import normalize_board_days
 
 logger = logging.getLogger(__name__)
 
@@ -325,7 +326,7 @@ def _top_next_screen(transitions: Dict[str, int]) -> Optional[Dict[str, Any]]:
 def get_screens_board(*, days: int = 30) -> Dict[str, Any]:
     """Screen-by-screen product usage: PostHog bucket stats + honest
     instrumented/not-instrumented coverage + DB proxies. Never raises."""
-    window = max(1, min(int(days or 30), 365))
+    window = normalize_board_days(days)
     generated_at = datetime.now(timezone.utc).isoformat()
 
     # ---- DB proxies (own failure domain) --------------------------------

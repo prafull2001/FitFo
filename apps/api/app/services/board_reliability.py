@@ -40,6 +40,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from app.services import user_app_activity
 from app.services.schema_migrations import is_missing_table_error
 from app.services.supabase_db import get_supabase
+from app.services.board_window import normalize_board_days
 
 logger = logging.getLogger(__name__)
 
@@ -720,7 +721,7 @@ def get_reliability_board(*, days: int = 30) -> Dict[str, Any]:
     independent of it by design — see the module docstring — so they keep
     working even then, which is the whole point of this section.
     """
-    window = max(1, min(int(days or 30), 365))
+    window = normalize_board_days(days)
 
     row, rpc_error = _call_metrics_rpc(window)
 

@@ -16,7 +16,15 @@ import {
   type SeriesPoint,
   type Tone,
 } from "@/components/admin/board/primitives";
+import {
+  formatBoardWindowComparison,
+  formatBoardWindowPhrase,
+  isBoardAllTime,
+} from "@/components/admin/board/boardWindow";
 import { useBoardSection } from "@/components/admin/board/useBoardSection";
+
+/** Company-wide user goal the growth work is steering toward. */
+const USER_GOAL = 100_000;
 
 /** Quarter-to-date vs the same elapsed number of days into the prior quarter. */
 interface QtdStrip {
@@ -134,7 +142,7 @@ export function ExecutiveSection({ days }: { days: number }) {
     <BoardSection
       id="board-executive"
       title="Executive summary"
-      description={`The top-line numbers an investor sees first — users, engagement, activation, revenue, and coaching GMV — over the trailing ${days} days, each compared to the immediately preceding ${days}-day window.`}
+      description={`The top-line numbers an investor sees first — users, engagement, activation, revenue, and coaching GMV — over ${formatBoardWindowComparison(days)}.`}
       actions={
         degraded ? (
           <Badge tone="warn">Needs migration 213</Badge>
@@ -189,7 +197,7 @@ export function ExecutiveSection({ days }: { days: number }) {
                   label="New users"
                   value={fmtNum(data.new_users_window, { compact: true })}
                   deltaPct={delta(data.new_users_window, data.prior_new_users_window)}
-                  definition={`Profiles created in the trailing ${days} days.`}
+                  definition={`Profiles created in the ${formatBoardWindowPhrase(days)}.`}
                   spark={toSpark(data.signups_series)}
                 />
                 <Kpi
@@ -232,6 +240,13 @@ export function ExecutiveSection({ days }: { days: number }) {
               </TileGrid>
             </div>
 
+            <RoadToGoal
+              totalUsers={data.total_users}
+              newUsersWindow={data.new_users_window}
+              priorNewUsersWindow={data.prior_new_users_window}
+              days={days}
+            />
+
             <div>
               <SubHead title="Activation & conversion" />
               <TileGrid cols={4}>
@@ -239,7 +254,7 @@ export function ExecutiveSection({ days }: { days: number }) {
                   label="Activated users"
                   value={fmtNum(data.activated_users_window, { compact: true })}
                   deltaPct={delta(data.activated_users_window, data.prior_activated_users_window)}
-                  definition={`Of the users who signed up in this ${days}-day window, how many have completed at least one workout as of today. Newer cohorts have had less time to activate than older ones.`}
+                  definition={`Of the users who signed up in ${formatBoardWindowPhrase(days)}, how many have completed at least one workout as of today. Newer cohorts have had less time to activate than older ones.`}
                 />
                 <Kpi
                   label="Activation rate"
@@ -298,13 +313,13 @@ export function ExecutiveSection({ days }: { days: number }) {
                 <Kpi
                   label="Net new MRR"
                   value={fmtMoney(data.net_new_mrr_cents_window, { cents: true, compact: true })}
-                  definition={`Monthly value of subscriptions that started in the trailing ${days} days minus the monthly value of subscriptions cancelled/revoked in that window. An approximation — FitFo does not keep a historical MRR ledger, so "started"/"ended" use each subscription's trial/period-start and cancelled/revoked timestamps.`}
+                  definition={`Monthly value of subscriptions that started in the ${formatBoardWindowPhrase(days)} minus the monthly value of subscriptions cancelled/revoked in that window. An approximation — FitFo does not keep a historical MRR ledger, so "started"/"ended" use each subscription's trial/period-start and cancelled/revoked timestamps.`}
                 />
                 <Kpi
                   label="Coaching GMV"
                   value={fmtMoney(data.coaching_gmv_window_cents, { cents: true, compact: true })}
                   deltaPct={delta(data.coaching_gmv_window_cents, data.prior_coaching_gmv_window_cents)}
-                  definition={`Gross coaching payments minus refunds, for coaching_transactions with status paid or partially_refunded, in the trailing ${days} days.`}
+                  definition={`Gross coaching payments minus refunds, for coaching_transactions with status paid or partially_refunded, in the ${formatBoardWindowPhrase(days)}.`}
                 />
               </TileGrid>
             </div>
@@ -316,7 +331,7 @@ export function ExecutiveSection({ days }: { days: number }) {
                   label="Workouts logged"
                   value={fmtNum(data.workouts_window, { compact: true })}
                   deltaPct={delta(data.workouts_window, data.prior_workouts_window)}
-                  definition={`Rows in completed_workouts with completed_at in the trailing ${days} days.`}
+                  definition={`Rows in completed_workouts with completed_at in the ${formatBoardWindowPhrase(days)}.`}
                   spark={toSpark(data.workouts_series)}
                 />
                 <Kpi
@@ -378,5 +393,93 @@ export function ExecutiveSection({ days }: { days: number }) {
         ) : null}
       </SectionBody>
     </BoardSection>
+  );
+}
+
+/**
+ * Road to 100k — the growth target as a live projection instead of a slogan.
+ *
+ * Everything here is arithmetic on numbers the section already fetched, so the
+ * strip can never disagree with the tiles above it. Run-rate projections need a
+ * bounded window to be meaningful; on the all-time view we show only progress.
+ */
+function RoadToGoal({
+  totalUsers,
+  newUsersWindow,
+  priorNewUsersWindow,
+  days,
+}: {
+  totalUsers: number | null;
+  newUsersWindow: number | null;
+  priorNewUsersWindow: number | null;
+  days: number;
+}) {
+  if (totalUsers === null || totalUsers <= 0) return null;
+
+  const remaining = Math.max(0, USER_GOAL - totalUsers);
+  const progressPct = Math.min(100, (totalUsers / USER_GOAL) * 100);
+  const allTime = isBoardAllTime(days);
+
+  const weeklyRate =
+    !allTime && newUsersWindow !== null && newUsersWindow > 0 && days > 0
+      ? (newUsersWindow / days) * 7
+      : null;
+  const weeksToGoal =
+    weeklyRate !== null && remaining > 0 ? remaining / weeklyRate : null;
+  const eta =
+    weeksToGoal !== null && weeksToGoal < 52 * 30
+      ? new Date(Date.now() + weeksToGoal * 7 * 24 * 60 * 60 * 1000)
+      : null;
+
+  return (
+    <div>
+      <SubHead
+        title="Road to 100k users"
+        hint={
+          remaining === 0
+            ? "Goal reached — raise the bar."
+            : `${fmtNum(remaining, { compact: true })} to go`
+        }
+      />
+      <div className="mb-3 h-2 overflow-hidden rounded-full border border-border-soft bg-surface/60">
+        <div
+          className="h-full rounded-full bg-primary transition-all"
+          style={{ width: `${Math.max(progressPct, 0.5)}%` }}
+        />
+      </div>
+      <TileGrid cols={3}>
+        <Kpi
+          label="Progress"
+          value={`${progressPct.toFixed(progressPct < 10 ? 2 : 1)}%`}
+          sub={`${fmtNum(totalUsers, { compact: true })} of ${fmtNum(USER_GOAL, { compact: true })}`}
+          definition="Total profiles as a share of the 100,000-user goal."
+        />
+        <Kpi
+          label="Signup run-rate"
+          value={weeklyRate !== null ? `${fmtNum(Math.round(weeklyRate), { compact: true })}/wk` : "—"}
+          deltaPct={allTime ? undefined : delta(newUsersWindow, priorNewUsersWindow)}
+          sub={allTime ? "Pick a trailing window for run-rate" : undefined}
+          definition={`New profiles in ${formatBoardWindowPhrase(days)}, expressed per week. The delta shows whether acquisition is accelerating (green) or slowing (red) vs the prior window.`}
+        />
+        <Kpi
+          label="ETA at current pace"
+          value={
+            remaining === 0
+              ? "Done"
+              : eta
+                ? eta.toLocaleDateString(undefined, { month: "short", year: "numeric" })
+                : "—"
+          }
+          sub={
+            remaining !== 0 && weeksToGoal !== null && weeksToGoal < 52 * 30
+              ? `≈ ${fmtNum(Math.ceil(weeksToGoal), { compact: true })} weeks`
+              : remaining !== 0 && weeklyRate === null
+                ? "Needs a trailing window with signups"
+                : undefined
+          }
+          definition="Straight-line projection: users remaining ÷ current weekly signup run-rate. A planning anchor, not a forecast — virality work exists to pull this date in."
+        />
+      </TileGrid>
+    </div>
   );
 }

@@ -24,6 +24,7 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from app.services.supabase_db import get_supabase
+from app.services.board_window import normalize_board_days
 
 logger = logging.getLogger(__name__)
 
@@ -231,7 +232,7 @@ def _fallback_payload(*, days: int) -> Dict[str, Any]:
 
 def get_churn_board(*, days: int = 30) -> Dict[str, Any]:
     """Churn & retention loss board section. Never raises."""
-    window = max(1, min(int(days or 30), 365))
+    window = normalize_board_days(days)
 
     try:
         result = get_supabase().rpc("board_churn_metrics", {"p_days": window}).execute()

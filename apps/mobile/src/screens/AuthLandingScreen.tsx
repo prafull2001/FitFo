@@ -5977,7 +5977,7 @@ function createAuthStyles(colors: AuthColors) {
     paddingBottom: 12,
   },
   tabActive: {
-    borderBottomColor: colors.textPrimary,
+    borderBottomColor: colors.text,
   },
   tabText: {
     color: colors.textMuted,
@@ -5985,7 +5985,7 @@ function createAuthStyles(colors: AuthColors) {
     fontSize: 14,
   },
   tabTextActive: {
-    color: colors.textPrimary,
+    color: colors.text,
   },
   authCard: {
     backgroundColor: "transparent",

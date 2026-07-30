@@ -1,8 +1,9 @@
 /**
  * Full cardio session engine — replaces the bare stopwatch cardio timers.
  *
- * Two ways in, picked on the setup screen (track live is the default — outdoor
- * runs and rides get GPS distance, pace, and route):
+ * Two ways in, picked on the setup screen (quick log is the default — most
+ * members are on gym machines and just want the session recorded in seconds;
+ * live GPS tracking is one tap away for outdoor runs and rides):
  *
  *   quick log — pick the activity, minutes (presets or custom), intensity /
  *               machine level, optional details (distance, calories, avg HR,
@@ -16,7 +17,8 @@
  *               covers Apple Watch and WHOOP HR) before saving.
  *
  * Used by both the general Log Cardio flow (LogCardioModal) and the coaching
- * prescribed-cardio timer (CardioTimerScreen).
+ * prescribed-cardio timer (CardioTimerScreen, which stays live-first for
+ * coach-prescribed outdoor work).
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -62,6 +64,7 @@ import {
   type CardioIntensity,
   type DistanceUnit,
 } from "../../lib/cardio/cardioMetrics";
+import type { RecentCardioSession } from "../../lib/cardio/cardioCompletedWorkout";
 import { F } from "../../lib/fonts";
 import { monotonicNowMs } from "../../lib/monotonicClock";
 import { openAppPermissionSettings } from "../../lib/openAppPermissionSettings";
@@ -100,7 +103,7 @@ interface Props {
   prescribed?: PrescribedCardioConfig | null;
   isSaving?: boolean;
   saveLabel?: string;
-  /** Which setup mode to open on. Defaults to live GPS tracking. */
+  /** Which setup mode to open on. Defaults to the gym-friendly quick log. */
   defaultMode?: SessionMode;
   /**
    * Gym-cardio experience: hide GPS/live tracking, lead with a machine picker
@@ -109,6 +112,8 @@ interface Props {
    * their cardio on gym equipment.
    */
   gymFirst?: boolean;
+  /** Recent sessions for one-tap repeat on the quick-log setup screen. */
+  recentSessions?: RecentCardioSession[];
   onCancel: () => void;
   onFinish: (result: CardioSessionResult) => void;
 }
@@ -141,8 +146,9 @@ export function CardioSessionScreen({
   prescribed = null,
   isSaving = false,
   saveLabel = "Save session",
-  defaultMode = "live",
+  defaultMode = "quick",
   gymFirst = false,
+  recentSessions = [],
   onCancel,
   onFinish,
 }: Props) {
@@ -839,10 +845,56 @@ export function CardioSessionScreen({
     );
   }
 
+  function applyRecentSession(recent: RecentCardioSession) {
+    setModalityText(recent.modality);
+    if (QUICK_MINUTE_PRESETS.includes(recent.minutes)) {
+      setQuickMinutes(recent.minutes);
+      setQuickCustomStr("");
+    } else {
+      setQuickMinutes(null);
+      setQuickCustomStr(String(recent.minutes));
+    }
+  }
+
   function renderQuickSetup() {
     const customActive = quickMinutes == null;
     return (
       <>
+        {recentSessions.length && !prescribed ? (
+          <View style={s.recentStrip}>
+            <View style={s.healthStripHeader}>
+              <Ionicons name="repeat-outline" size={18} color={c.primary} />
+              <Text style={s.healthStripTitle}>Repeat a recent session</Text>
+            </View>
+            <View style={s.recentChipRow}>
+              {recentSessions.map((recent) => {
+                const on =
+                  modalityText === recent.modality &&
+                  (quickMinutes === recent.minutes ||
+                    (quickMinutes == null &&
+                      parseIntSafe(quickCustomStr) === recent.minutes));
+                return (
+                  <Pressable
+                    key={recent.label}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Repeat ${recent.label}`}
+                    onPress={() => applyRecentSession(recent)}
+                    style={[s.recentChip, on ? s.chipOn : null]}
+                  >
+                    <Text
+                      numberOfLines={1}
+                      style={[s.chipText, on ? s.chipTextOn : null]}
+                      translate={false}
+                    >
+                      {recent.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        ) : null}
+
         {healthWorkouts.length ? (
           <View style={s.healthStrip}>
             <View style={s.healthStripHeader}>
@@ -1572,6 +1624,24 @@ function createStyles(theme: ReturnType<typeof getTheme>, isDark: boolean) {
       gap: 8,
     },
     healthStripHeader: { flexDirection: "row", alignItems: "center", gap: 6 },
+    recentStrip: {
+      borderRadius: 16,
+      backgroundColor: c.surfaceMuted,
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+      padding: 12,
+      gap: 10,
+    },
+    recentChipRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    recentChip: {
+      maxWidth: "100%",
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      borderRadius: 12,
+      backgroundColor: isDark ? "rgba(255,255,255,0.05)" : "#FFFFFF",
+      borderWidth: 1,
+      borderColor: c.borderSoft,
+    },
     healthStripTitle: {
       fontFamily: F.bold,
       fontSize: 12,

@@ -95,7 +95,7 @@ stable
 as $$
   with window_days as (
     -- Same clamp idiom as community_growth_metrics: 1-365 days, default 30.
-    select greatest(1, least(coalesce(p_days, 30), 365))::int as days
+    select greatest(1, least(coalesce(p_days, 30), 9999))::int as days
   ),
   bounds as (
     select

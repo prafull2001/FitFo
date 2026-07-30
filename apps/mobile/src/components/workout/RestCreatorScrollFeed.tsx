@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   FlatList,
   Linking,
@@ -7,10 +7,12 @@ import {
   Pressable,
   StyleSheet,
   View,
+  type LayoutChangeEvent,
   type ListRenderItemInfo,
   type ViewToken,
 } from "react-native";
 import { Image } from "expo-image";
+import { VideoView, useVideoPlayer } from "expo-video";
 import { WebView } from "react-native-webview";
 import { Text } from "../LocalizedText";
 import { Ionicons } from "@expo/vector-icons";
@@ -20,6 +22,7 @@ import { useCoachingCoaches } from "../../hooks/useCoachingCoaches";
 import {
   buildRestBrowseClips,
   mergeRestBrowseCreators,
+  restBrowseProfileUrl,
   tikTokPlayerEmbedUrl,
   type RestBrowseClip,
 } from "../../lib/restBrowseCreators";
@@ -32,7 +35,8 @@ import { darkColors } from "../../theme";
 import { F } from "../../lib/fonts";
 
 const C = darkColors;
-const WINDOW_HEIGHT = 340;
+/** Fallback page height until the first onLayout lands. */
+const FALLBACK_WINDOW_HEIGHT = 340;
 const PLAYER_MUTE_JS = `
 (function () {
   function mutePlayer() {
@@ -74,6 +78,43 @@ function coverSource(clip: RestBrowseClip) {
     id: clip.creator.id,
     avatarUrl: clip.creator.avatarUrl,
   });
+}
+
+/**
+ * In-app player for clips whose sourceUrl is direct media (mp4/HLS).
+ * Mounted only while its page is the active one, so at most one native
+ * player exists at a time and unmounting releases it.
+ */
+function RestDirectVideoPlayer({
+  videoUrl,
+  muted,
+}: {
+  videoUrl: string;
+  muted: boolean;
+}) {
+  const player = useVideoPlayer(videoUrl, (p) => {
+    p.loop = true;
+    p.muted = muted;
+    p.play();
+  });
+
+  // Keep the shared mute preference in sync without recreating the player.
+  useEffect(() => {
+    try {
+      player.muted = muted;
+    } catch {
+      // Player may already be released while the page unmounts.
+    }
+  }, [muted, player]);
+
+  return (
+    <VideoView
+      contentFit="cover"
+      nativeControls={false}
+      player={player}
+      style={styles.playerFill}
+    />
+  );
 }
 
 function TikTokInlinePlayer({
@@ -149,21 +190,42 @@ function RestClipPage({
   active,
   index,
   total,
+  pageHeight,
+  muted,
+  onToggleMute,
 }: {
   clip: RestBrowseClip;
   active: boolean;
   index: number;
   total: number;
+  pageHeight: number;
+  muted: boolean;
+  onToggleMute: () => void;
 }) {
   const accent = clip.creator.accent ?? C.primary;
   const handle = formatCreatorHandle(clip.creator.handle ?? "");
-  const hasPlayer = Boolean(clip.tikTokVideoId);
+  const hasDirectVideo = Boolean(clip.videoUrl);
+  const hasEmbed = Boolean(clip.tikTokVideoId);
+  const hasPlayer = hasDirectVideo || hasEmbed;
+  const profileUrl = restBrowseProfileUrl(clip.creator);
 
   return (
-    <View style={styles.page}>
+    <View style={[styles.page, { height: pageHeight }]}>
       <View style={[styles.pageAccent, { backgroundColor: accent }]} />
 
-      {hasPlayer && clip.tikTokVideoId ? (
+      {hasDirectVideo && clip.videoUrl ? (
+        active ? (
+          <RestDirectVideoPlayer muted={muted} videoUrl={clip.videoUrl} />
+        ) : (
+          <Image
+            accessibilityIgnoresInvertColors
+            contentFit="cover"
+            source={coverSource(clip)}
+            style={styles.poster}
+            transition={180}
+          />
+        )
+      ) : hasEmbed && clip.tikTokVideoId ? (
         <TikTokInlinePlayer active={active} videoId={clip.tikTokVideoId} />
       ) : (
         <Image
@@ -227,12 +289,47 @@ function RestClipPage({
       <View style={styles.sideRail} pointerEvents="box-none">
         <Pressable
           accessibilityRole="button"
+          accessibilityLabel={`Open ${clip.creator.name}'s profile`}
+          hitSlop={8}
+          onPress={() => openUrl(profileUrl)}
+          style={styles.sideAction}
+        >
+          <View style={[styles.railAvatarRing, { borderColor: accent }]}>
+            <CreatorAvatar creator={clip.creator} style={styles.railAvatar} />
+          </View>
+        </Pressable>
+
+        {hasDirectVideo ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={muted ? "Unmute video" : "Mute video"}
+            hitSlop={8}
+            onPress={onToggleMute}
+            style={styles.sideAction}
+          >
+            <View style={styles.sideActionBubble}>
+              <Ionicons
+                color="#fff"
+                name={muted ? "volume-mute" : "volume-high"}
+                size={17}
+              />
+            </View>
+            <Text style={styles.sideActionLabel}>
+              {muted ? "Unmute" : "Mute"}
+            </Text>
+          </Pressable>
+        ) : null}
+
+        <Pressable
+          accessibilityRole="button"
           accessibilityLabel={`Open ${clip.creator.name} on TikTok`}
           hitSlop={8}
           onPress={() => openUrl(clip.openUrl)}
           style={styles.sideAction}
         >
-          <Ionicons color="#fff" name="logo-tiktok" size={18} />
+          <View style={styles.sideActionBubble}>
+            <Ionicons color="#fff" name="logo-tiktok" size={17} />
+          </View>
           <Text style={styles.sideActionLabel}>Open</Text>
         </Pressable>
       </View>
@@ -248,6 +345,8 @@ export function RestCreatorScrollFeed({ creators }: RestCreatorScrollFeedProps) 
   );
   const clips = useMemo(() => buildRestBrowseClips(roster), [roster]);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [muted, setMuted] = useState(true);
+  const [pageHeight, setPageHeight] = useState(FALLBACK_WINDOW_HEIGHT);
 
   const onViewableItemsChanged = useRef(
     ({ viewableItems }: { viewableItems: ViewToken[] }) => {
@@ -262,16 +361,25 @@ export function RestCreatorScrollFeed({ creators }: RestCreatorScrollFeedProps) 
     itemVisiblePercentThreshold: 70,
   }).current;
 
+  const onWindowLayout = useCallback((event: LayoutChangeEvent) => {
+    const height = Math.round(event.nativeEvent.layout.height);
+    if (height > 120) {
+      setPageHeight(height);
+    }
+  }, []);
+
   const onMomentumScrollEnd = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      const height = event.nativeEvent.layoutMeasurement.height || WINDOW_HEIGHT;
+      const height = event.nativeEvent.layoutMeasurement.height || pageHeight;
       const next = Math.round(event.nativeEvent.contentOffset.y / height);
       if (next >= 0 && next < clips.length) {
         setActiveIndex(next);
       }
     },
-    [clips.length],
+    [clips.length, pageHeight],
   );
+
+  const toggleMute = useCallback(() => setMuted((value) => !value), []);
 
   const renderItem = useCallback(
     ({ item, index }: ListRenderItemInfo<RestBrowseClip>) => (
@@ -279,10 +387,13 @@ export function RestCreatorScrollFeed({ creators }: RestCreatorScrollFeedProps) 
         active={index === activeIndex}
         clip={item}
         index={index}
+        muted={muted}
+        onToggleMute={toggleMute}
+        pageHeight={pageHeight}
         total={clips.length}
       />
     ),
-    [activeIndex, clips.length],
+    [activeIndex, clips.length, muted, pageHeight, toggleMute],
   );
 
   if (clips.length === 0) {
@@ -292,26 +403,23 @@ export function RestCreatorScrollFeed({ creators }: RestCreatorScrollFeedProps) 
   return (
     <View style={styles.wrap}>
       <View style={styles.header}>
-        <View style={styles.headerIcon}>
-          <Ionicons color={C.primary} name="play-circle" size={16} />
-        </View>
-        <View style={styles.headerCopy}>
-          <Text style={styles.eyebrow}>BROWSE WHILE YOU REST</Text>
-          <Text style={styles.title}>Scroll our creators</Text>
-          <Text style={styles.caption}>
-            Jacob, Nuno, and Jesse — swipe the mini feed like TikTok.
-          </Text>
-        </View>
+        <Ionicons color={C.primary} name="play-circle" size={15} />
+        {/* Sentence-case source string (matches translationSources); styling uppercases it. */}
+        <Text style={styles.eyebrow}>Browse while you rest</Text>
+        <Text numberOfLines={1} style={styles.headerCaption}>
+          Jacob · Nuno · Jesse
+        </Text>
       </View>
 
-      <View style={styles.playerWindow}>
+      <View onLayout={onWindowLayout} style={styles.playerWindow}>
         <FlatList
           data={clips}
           decelerationRate="fast"
           disableIntervalMomentum
+          extraData={`${activeIndex}-${muted}-${pageHeight}`}
           getItemLayout={(_, index) => ({
-            length: WINDOW_HEIGHT,
-            offset: WINDOW_HEIGHT * index,
+            length: pageHeight,
+            offset: pageHeight * index,
             index,
           })}
           keyExtractor={(item) => item.id}
@@ -333,55 +441,38 @@ export function RestCreatorScrollFeed({ creators }: RestCreatorScrollFeedProps) 
 const styles = StyleSheet.create({
   wrap: {
     width: "100%",
+    flex: 1,
+    minHeight: 0,
     borderRadius: 20,
-    padding: 12,
-    gap: 12,
+    padding: 10,
+    gap: 8,
     backgroundColor: "#121212",
     borderWidth: 1,
     borderColor: "rgba(255,111,34,0.28)",
   },
   header: {
     flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 12,
-  },
-  headerIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
     alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "rgba(255,111,34,0.14)",
-    borderWidth: 1,
-    borderColor: "rgba(255,111,34,0.35)",
-    marginTop: 2,
-  },
-  headerCopy: {
-    flex: 1,
-    gap: 2,
-    minWidth: 0,
+    gap: 8,
+    paddingHorizontal: 2,
   },
   eyebrow: {
     fontFamily: F.bold,
     fontSize: 10,
     letterSpacing: 1.2,
     color: C.primary,
+    textTransform: "uppercase",
   },
-  title: {
-    fontFamily: F.black,
-    fontSize: 20,
-    letterSpacing: -0.4,
-    color: C.textPrimary,
-  },
-  caption: {
+  headerCaption: {
+    flex: 1,
+    textAlign: "right",
     fontFamily: F.medium,
-    fontSize: 12.5,
-    lineHeight: 17,
+    fontSize: 11,
     color: C.textMuted,
-    marginTop: 2,
   },
   playerWindow: {
-    height: WINDOW_HEIGHT,
+    flex: 1,
+    minHeight: 220,
     borderRadius: 16,
     overflow: "hidden",
     backgroundColor: "#000",
@@ -392,7 +483,6 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   page: {
-    height: WINDOW_HEIGHT,
     width: "100%",
     backgroundColor: "#050505",
     overflow: "hidden",
@@ -506,12 +596,36 @@ const styles = StyleSheet.create({
     right: 10,
     bottom: 18,
     alignItems: "center",
-    gap: 12,
+    gap: 14,
     zIndex: 3,
   },
   sideAction: {
     alignItems: "center",
     gap: 4,
+  },
+  railAvatarRing: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    borderWidth: 2,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(0,0,0,0.35)",
+  },
+  railAvatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+  },
+  sideActionBubble: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(0,0,0,0.45)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.18)",
   },
   sideActionLabel: {
     fontFamily: F.bold,

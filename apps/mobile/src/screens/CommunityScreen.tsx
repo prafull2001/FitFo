@@ -6,6 +6,7 @@ import {
   Image,
   Pressable,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   View,
 } from "react-native";
@@ -249,6 +250,9 @@ export function CommunityScreen({
     return surfaces;
   }, [hasCoachInbox]);
   const [posts, setPosts] = useState<CommunityPost[]>([]);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const loadingMoreRef = useRef(false);
+  const feedExhaustedRef = useRef(false);
   const [memberCount, setMemberCount] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -385,11 +389,59 @@ export function CommunityScreen({
       // auto-celebrated Wins, ranked together server-side.
       const rows = await getCommunityFeed(accessToken, "home", 60);
       setPosts(dedupeWinsFeedPosts(rows));
+      feedExhaustedRef.current = false;
     } catch {
-      setPosts([]);
-      setFeedError("Couldn't load the feed. Pull to refresh.");
+      // A transient failure must not blank a feed the member already has —
+      // keep whatever is on screen and surface the error inline instead.
+      setFeedError("Couldn't refresh the feed. Pull to try again.");
     }
   }, [accessToken]);
+
+  /** Infinite scroll: fetch posts strictly older than everything loaded. */
+  const loadMorePosts = useCallback(async () => {
+    if (
+      !accessToken ||
+      loadingMoreRef.current ||
+      feedExhaustedRef.current ||
+      posts.length === 0
+    ) {
+      return;
+    }
+    // Ranking only re-orders the newest page, so the oldest created_at we
+    // hold is a safe strict-older-than cursor.
+    const oldest = posts.reduce(
+      (min, p) => (p.created_at && p.created_at < min ? p.created_at : min),
+      posts[0]!.created_at,
+    );
+    if (!oldest) {
+      return;
+    }
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    try {
+      const older = await getCommunityFeed(accessToken, "home", 30, {
+        before: oldest,
+      });
+      if (older.length === 0) {
+        feedExhaustedRef.current = true;
+      } else {
+        setPosts((current) => {
+          const seen = new Set(current.map((p) => p.id));
+          const fresh = older.filter((p) => !seen.has(p.id));
+          if (fresh.length === 0) {
+            feedExhaustedRef.current = true;
+            return current;
+          }
+          return dedupeWinsFeedPosts([...current, ...fresh]);
+        });
+      }
+    } catch {
+      // Silent — the member just stops paging; the next scroll retries.
+    } finally {
+      loadingMoreRef.current = false;
+      setLoadingMore(false);
+    }
+  }, [accessToken, posts]);
 
   /** Patch one post in place — used by the optimistic reaction/comment paths. */
   const patchPost = useCallback(
@@ -857,6 +909,16 @@ export function CommunityScreen({
               onOpenProfile={openAuthorProfile}
             />
           ) : null}
+          {feedError && feedPosts.length > 0 ? (
+            <View style={styles.feedErrorBanner}>
+              <Ionicons
+                color={theme.colors.error}
+                name="cloud-offline-outline"
+                size={15}
+              />
+              <Text style={styles.feedErrorBannerText}>{feedError}</Text>
+            </View>
+          ) : null}
           <FlatList
             ref={feedListRef}
             style={styles.feedList}
@@ -897,6 +959,16 @@ export function CommunityScreen({
                 onRefresh={onRefresh}
                 tintColor={theme.colors.primary}
               />
+            }
+            onEndReached={() => void loadMorePosts()}
+            onEndReachedThreshold={0.6}
+            ListFooterComponent={
+              loadingMore ? (
+                <ActivityIndicator
+                  color={theme.colors.primary}
+                  style={styles.feedFooterSpinner}
+                />
+              ) : null
             }
             onScrollToIndexFailed={(info) => {
               // Item not measured yet (still virtualized offscreen) — one
@@ -1112,6 +1184,8 @@ function PostCard({
   );
   const startLabel = workoutId ? "Do it" : "Start";
   const [starting, setStarting] = useState(false);
+  const [mediaWidth, setMediaWidth] = useState(0);
+  const [mediaIndex, setMediaIndex] = useState(0);
   const lifts = Array.isArray(w?.lifts) ? w.lifts : [];
 
   const handleStart = () => {
@@ -1136,7 +1210,7 @@ function PostCard({
 
   const prChip = resolvePrChip(post);
   const placeLabel = post.place?.label?.trim() || null;
-  const photoUrl = post.media_urls?.[0] || null;
+  const mediaUrls = (post.media_urls ?? []).filter(Boolean);
   // A member's own words always win over the generated celebration line; the
   // blended feed carries both kinds of post, so this is per-post, not per-tab.
   const bodyText = post.body?.trim() || null;
@@ -1149,6 +1223,15 @@ function PostCard({
   const stats = [
     w?.volume != null
       ? { label: "Volume", value: `${w.volume.toLocaleString()} lb` }
+      : null,
+    w?.cardio_distance_mi != null
+      ? { label: "Distance", value: `${w.cardio_distance_mi} mi` }
+      : null,
+    w?.cardio_pace_label
+      ? { label: "Pace", value: w.cardio_pace_label }
+      : null,
+    w?.cardio_modality && w?.duration_min != null
+      ? { label: "Time", value: `${w.duration_min} min` }
       : null,
   ].filter(Boolean) as { label: string; value: string }[];
 
@@ -1336,12 +1419,61 @@ function PostCard({
         <Text style={styles.winCongrats}>{winCongratsLine(post)}</Text>
       ) : null}
 
-      {photoUrl ? (
+      {mediaUrls.length === 1 ? (
         <Image
           accessibilityIgnoresInvertColors
-          source={{ uri: photoUrl }}
+          source={{ uri: mediaUrls[0]! }}
           style={styles.postPhoto}
         />
+      ) : mediaUrls.length > 1 ? (
+        <View
+          onLayout={(event) =>
+            setMediaWidth(Math.round(event.nativeEvent.layout.width))
+          }
+          style={styles.postPhotoPager}
+        >
+          {mediaWidth > 0 ? (
+            <ScrollView
+              horizontal
+              nestedScrollEnabled
+              onMomentumScrollEnd={(event) =>
+                setMediaIndex(
+                  Math.max(
+                    0,
+                    Math.min(
+                      mediaUrls.length - 1,
+                      Math.round(
+                        event.nativeEvent.contentOffset.x / mediaWidth,
+                      ),
+                    ),
+                  ),
+                )
+              }
+              pagingEnabled
+              showsHorizontalScrollIndicator={false}
+            >
+              {mediaUrls.map((uri) => (
+                <Image
+                  key={uri}
+                  accessibilityIgnoresInvertColors
+                  source={{ uri }}
+                  style={[styles.postPhotoPage, { width: mediaWidth }]}
+                />
+              ))}
+            </ScrollView>
+          ) : null}
+          <View pointerEvents="none" style={styles.postPhotoDots}>
+            {mediaUrls.map((uri, i) => (
+              <View
+                key={uri}
+                style={[
+                  styles.postPhotoDot,
+                  i === mediaIndex ? styles.postPhotoDotActive : null,
+                ]}
+              />
+            ))}
+          </View>
+        </View>
       ) : null}
 
       {w ? (
@@ -1843,6 +1975,26 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     // Feed
     loading: { flex: 1, alignItems: "center", justifyContent: "center" },
     feedList: { flex: 1 },
+    feedFooterSpinner: { paddingVertical: 18 },
+    feedErrorBanner: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      marginHorizontal: 16,
+      marginTop: 8,
+      paddingHorizontal: 12,
+      paddingVertical: 9,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: theme.colors.errorSoft,
+      backgroundColor: theme.mode === "dark" ? "rgba(197,31,45,0.12)" : theme.colors.errorSoft,
+    },
+    feedErrorBannerText: {
+      flex: 1,
+      fontFamily: F.medium,
+      fontSize: 12.5,
+      color: theme.colors.error,
+    },
     coachChatWrap: { flex: 1, minHeight: 0 },
     feed: { paddingTop: 8, flexGrow: 1 },
     feedEmpty: { flexGrow: 1, justifyContent: "center" },
@@ -1995,6 +2147,35 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
       aspectRatio: 1,
       borderRadius: 16,
       backgroundColor: theme.colors.surfaceMuted,
+    },
+    postPhotoPager: {
+      marginTop: 12,
+      width: "100%",
+      aspectRatio: 1,
+      borderRadius: 16,
+      overflow: "hidden",
+      backgroundColor: theme.colors.surfaceMuted,
+    },
+    postPhotoPage: {
+      height: "100%",
+    },
+    postPhotoDots: {
+      position: "absolute",
+      bottom: 10,
+      left: 0,
+      right: 0,
+      flexDirection: "row",
+      justifyContent: "center",
+      gap: 5,
+    },
+    postPhotoDot: {
+      width: 6,
+      height: 6,
+      borderRadius: 3,
+      backgroundColor: "rgba(255,255,255,0.45)",
+    },
+    postPhotoDotActive: {
+      backgroundColor: "#FFFFFF",
     },
     answeredBadge: {
       flexDirection: "row",

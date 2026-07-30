@@ -108,6 +108,12 @@ export interface WorkoutSummary {
   completed_workout_id?: string;
   /** Per-lift set log for Wins cards (what they actually did). */
   lifts?: WorkoutSummaryLift[];
+  /** Cardio cards: normalized modality key, e.g. "run" / "incline_walk". */
+  cardio_modality?: string;
+  /** Cardio cards: distance covered, miles. */
+  cardio_distance_mi?: number;
+  /** Cardio cards: preformatted pace, e.g. "9:15 /mi". */
+  cardio_pace_label?: string;
 }
 
 /** Format one completed set for Wins lift history, e.g. `225 lb × 3`. */
@@ -411,9 +417,13 @@ async function fetchCommunityFeedPage(
   accessToken: string | null,
   channel: ChannelKey,
   limit: number,
+  before?: string | null,
 ): Promise<CommunityPost[]> {
+  const cursor = before?.trim()
+    ? `&before=${encodeURIComponent(before.trim())}`
+    : "";
   const data = await req<{ posts: CommunityPost[] }>(
-    `/community/feed?channel=${channel}&limit=${limit}`,
+    `/community/feed?channel=${channel}&limit=${limit}${cursor}`,
     accessToken,
   );
   return (data.posts ?? []).map(normalizeCommunityPost);
@@ -446,13 +456,18 @@ export async function getCommunityFeed(
   accessToken: string | null,
   channel: ChannelKey,
   limit = 40,
+  options?: {
+    /** created_at cursor — fetch posts strictly older than this (infinite scroll). */
+    before?: string | null;
+  },
 ): Promise<CommunityPost[]> {
+  const before = options?.before ?? null;
   if (channel !== "home") {
-    return fetchCommunityFeedPage(accessToken, channel, limit);
+    return fetchCommunityFeedPage(accessToken, channel, limit, before);
   }
 
   try {
-    return await fetchCommunityFeedPage(accessToken, "home", limit);
+    return await fetchCommunityFeedPage(accessToken, "home", limit, before);
   } catch (err) {
     // Older API builds don't know channel=home (404) or may 503 while 210 is
     // rolling out. Blend general + wins client-side instead of dead-ending the
@@ -465,10 +480,10 @@ export async function getCommunityFeed(
     }
     const half = Math.max(1, Math.ceil(limit / 2));
     const [general, wins] = await Promise.all([
-      fetchCommunityFeedPage(accessToken, "general", half).catch(
+      fetchCommunityFeedPage(accessToken, "general", half, before).catch(
         () => [] as CommunityPost[],
       ),
-      fetchCommunityFeedPage(accessToken, "wins", half).catch(
+      fetchCommunityFeedPage(accessToken, "wins", half, before).catch(
         () => [] as CommunityPost[],
       ),
     ]);

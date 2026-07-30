@@ -196,7 +196,7 @@ language plpgsql
 stable
 as $$
 declare
-  v_days         int := greatest(1, least(coalesce(p_days, 30), 365));
+  v_days         int := greatest(1, least(coalesce(p_days, 30), 9999));
   v_free_creates int := greatest(1, coalesce(p_free_creates, 3));
   v_free_joins   int := greatest(1, coalesce(p_free_joins, 5));
   -- Deliberately `now()`, not `timezone('utc', now())`: the latter returns a

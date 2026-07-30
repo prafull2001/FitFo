@@ -1,4 +1,5 @@
 "use client";
+import { formatBoardWindowBadge } from "@/components/admin/board/boardWindow";
 
 import Link from "next/link";
 
@@ -184,7 +185,7 @@ export function ChurnSection({ days }: { days: number }) {
       header: "User",
       render: (row) => (
         <Link
-          href={`/admin/data?user=${encodeURIComponent(row.user_id)}`}
+          href={`/admin/board?s=hub&user=${encodeURIComponent(row.user_id)}`}
           className="font-medium text-primary hover:underline"
         >
           {row.username ? `@${row.username}` : `user-${row.user_id.slice(0, 8)}`}
@@ -302,7 +303,7 @@ export function ChurnSection({ days }: { days: number }) {
         <div>
           <SubHead
             title="Headline: billing churn"
-            hint={`Trailing ${data?.days ?? days}d vs the equal-length period before it`}
+            hint={`${formatBoardWindowBadge(data?.days ?? days)} vs the equal-length period before it`}
           />
           <TileGrid cols={4}>
             <Kpi

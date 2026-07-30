@@ -581,6 +581,13 @@ export function ActiveWorkoutScreen({
     void persistHideFullScreenRestOverlay(false);
   }, []);
 
+  // "Don't show this again" on the overlay → collapse to the inline bar and
+  // remember the choice (the expand button on the bar reverses it).
+  const handleHideRestOverlay = useCallback(() => {
+    setHideFullScreenRestOverlay(true);
+    void persistHideFullScreenRestOverlay(true);
+  }, []);
+
   useEffect(() => {
     if (!restState || hideRestCoachPromo) {
       setRestCoachTip((current) => (current == null ? current : null));
@@ -652,6 +659,9 @@ export function ActiveWorkoutScreen({
       });
       return;
     }
+    // isRestTimerActive(null, …) is false, so endAtMs is non-null past the
+    // early return — this guard only narrows the type for the state below.
+    if (endAtMs == null) return;
     const nextCursor = findCursor(exercisesRef.current);
     if (!nextCursor) return;
     setRestState((current) => {
@@ -1897,6 +1907,7 @@ export function ActiveWorkoutScreen({
           }
           restCoachTip={hideRestCoachPromo ? null : restCoachTip}
           onRestTipJoin={handleRestTipJoin}
+          onHidePreference={handleHideRestOverlay}
         />
       ) : null}
 

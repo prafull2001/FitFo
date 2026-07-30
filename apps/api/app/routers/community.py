@@ -194,9 +194,18 @@ def get_feed(
         description='Channel key, or "home" for the blended Feed + Wins stream.',
     ),
     limit: int = Query(40, ge=1, le=100),
+    before: Optional[str] = Query(
+        None,
+        max_length=64,
+        description="created_at cursor — return posts strictly older than this (infinite scroll).",
+    ),
 ) -> Dict[str, Any]:
     try:
-        return {"posts": community.get_feed(profile_id, channel, limit=limit)}
+        return {
+            "posts": community.get_feed(
+                profile_id, channel, limit=limit, before=before
+            )
+        }
     except community.ChannelNotFound as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001

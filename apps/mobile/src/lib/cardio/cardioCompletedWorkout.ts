@@ -155,6 +155,134 @@ export function createOptimisticCardioCompletedWorkout(
   };
 }
 
+/** One-tap "repeat" prefill for the quick-log setup screen. */
+export interface RecentCardioSession {
+  /** Modality text as the setup screen expects it (profile label). */
+  modality: string;
+  minutes: number;
+  /** Display label, e.g. "Incline Walk · 30 min". */
+  label: string;
+}
+
+/**
+ * The athlete's most recent distinct cardio sessions (modality + minutes),
+ * newest first — powers the gym quick-logger's two-tap repeat flow.
+ */
+export function buildRecentCardioSessions(
+  records: readonly CompletedWorkoutRecord[],
+  limit = 3,
+): RecentCardioSession[] {
+  const out: RecentCardioSession[] = [];
+  const seen = new Set<string>();
+  const sorted = [...records]
+    .filter(isCardioCompletedWorkout)
+    .sort(
+      (a, b) =>
+        Date.parse(b.completed_at ?? "") - Date.parse(a.completed_at ?? ""),
+    );
+  for (const record of sorted) {
+    const title = record.title?.trim();
+    if (!title) {
+      continue;
+    }
+    const durationSec =
+      record.exercises?.[0]?.sets?.[0]?.targetDurationSec ?? null;
+    const minutes =
+      durationSec != null && durationSec > 0
+        ? Math.max(1, Math.round(durationSec / 60))
+        : null;
+    if (minutes == null) {
+      continue;
+    }
+    const key = `${title.toLowerCase()}:${minutes}`;
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    out.push({
+      modality: title,
+      minutes,
+      label: `${title} · ${minutes} min`,
+    });
+    if (out.length >= limit) {
+      break;
+    }
+  }
+  return out;
+}
+
+/** Normalized modality key from a cardio record's tags, or null. */
+export function cardioModalityFromRecord(
+  record: CompletedWorkoutRecord,
+): string | null {
+  for (const tag of record.tags ?? []) {
+    if (tag.startsWith("cardio_modality:")) {
+      const key = tag.slice("cardio_modality:".length).trim();
+      if (key) {
+        return key;
+      }
+    }
+  }
+  return null;
+}
+
+/** Distance in miles parsed from a cardio record's summary / set notes. */
+export function cardioDistanceMiFromRecord(
+  record: CompletedWorkoutRecord,
+): number | null {
+  if (!isCardioCompletedWorkout(record)) {
+    return null;
+  }
+  const texts: string[] = [];
+  if (record.summary?.trim()) {
+    texts.push(record.summary);
+  }
+  for (const exercise of record.exercises ?? []) {
+    for (const set of exercise.sets ?? []) {
+      if (set.notes?.trim()) {
+        texts.push(set.notes);
+      }
+    }
+  }
+  for (const text of texts) {
+    const match = text.match(/(\d[\d.]*)\s*(mi|km)\b/i);
+    if (!match) {
+      continue;
+    }
+    const value = Number.parseFloat(match[1] ?? "");
+    if (!Number.isFinite(value) || value <= 0) {
+      continue;
+    }
+    return match[2]!.toLowerCase() === "km" ? value / 1.609344 : value;
+  }
+  return null;
+}
+
+/**
+ * Longest distance (miles) the athlete has covered before, for one modality.
+ * Used to stamp "longest yet" achievements on new sessions.
+ */
+export function cardioPriorLongestMi(
+  records: readonly CompletedWorkoutRecord[],
+  modalityKey: string,
+  excludeId?: string | null,
+): number {
+  let longest = 0;
+  for (const record of records) {
+    if (excludeId && record.id === excludeId) {
+      continue;
+    }
+    if (cardioModalityFromRecord(record) !== modalityKey) {
+      continue;
+    }
+    const miles = cardioDistanceMiFromRecord(record);
+    if (miles != null && miles > longest) {
+      longest = miles;
+    }
+  }
+  return longest;
+}
+
 /** Distance line for share cards when the session is tagged cardio. */
 export function cardioShareDistanceLabel(
   workout: CompletedWorkoutRecord,

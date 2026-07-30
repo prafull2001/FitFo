@@ -1,4 +1,5 @@
 "use client";
+import { formatBoardWindowComparison } from "@/components/admin/board/boardWindow";
 
 /**
  * Reliability & developer punchlist.
@@ -397,7 +398,7 @@ export function ReliabilitySection({ days }: { days: number }) {
     <BoardSection
       id="board-reliability"
       title="Reliability & dev punchlist"
-      description={`What's broken, who it's hitting, and what to do about it first — trailing ${days} days vs the preceding ${days}-day window.`}
+      description={`What's broken, who it's hitting, and what to do about it first — ${formatBoardWindowComparison(days)}.`}
     >
       <SectionBody
         loading={loading}

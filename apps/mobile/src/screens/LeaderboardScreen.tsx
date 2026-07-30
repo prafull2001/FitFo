@@ -903,7 +903,6 @@ function LiveBadge({ paused = false }: { paused?: boolean }) {
             opacity: paused ? 1 : pulse,
           },
         ]}
-        translate={false}
       >
         {paused ? "Paused" : "Live"}
       </Animated.Text>

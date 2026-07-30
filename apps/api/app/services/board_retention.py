@@ -32,6 +32,7 @@ from decimal import Decimal
 from typing import Any, Dict
 
 from app.services import supabase_db
+from app.services.board_window import normalize_board_days
 
 logger = logging.getLogger(__name__)
 
@@ -100,7 +101,7 @@ def get_retention_board(*, days: int = 30) -> Dict[str, Any]:
     always serialises and the section renders `Unavailable` instead of
     blanking the page.
     """
-    window = max(1, min(int(days or 30), 365))
+    window = normalize_board_days(days)
     try:
         result = (
             supabase_db.get_supabase()

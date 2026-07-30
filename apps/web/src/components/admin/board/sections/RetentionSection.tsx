@@ -1,4 +1,5 @@
 "use client";
+import { formatBoardWindowPhrase, isBoardAllTime } from "@/components/admin/board/boardWindow";
 
 /**
  * Retention & cohorts — the most investor-scrutinised card on the board.
@@ -198,7 +199,7 @@ export function RetentionSection({ days }: { days: number }) {
     <BoardSection
       id="board-retention"
       title="Retention & cohorts"
-      description={`Who is still here weeks after they signed up. Trailing ${days} days for the cohort window, resurrection, and streak-freeze totals.`}
+      description={`Who is still here weeks after they signed up. ${isBoardAllTime(days) ? "All-time" : `Trailing ${days} days`} for the cohort window, resurrection, and streak-freeze totals.`}
     >
       <SectionBody
         loading={loading}
@@ -237,7 +238,7 @@ export function RetentionSection({ days }: { days: number }) {
                       value={fmtPct(point?.current_pct ?? null)}
                       deltaPct={delta(point?.current_pct ?? null, point?.prior_pct ?? null)}
                       sub={`${fmtNum(point?.current_cohort_size ?? 0, { compact: true })} users in cohort`}
-                      definition={`Share of the signup cohort (completed_workouts, real workouts only) that logged a workout exactly ${dx} day${dx === 1 ? "" : "s"} after signup. Delta compares the most recent ${days}-day cohort window to the prior ${days}-day window.`}
+                      definition={`Share of the signup cohort (completed_workouts, real workouts only) that logged a workout exactly ${dx} day${dx === 1 ? "" : "s"} after signup. Delta compares the current cohort window (${formatBoardWindowPhrase(days)}) to the equal-length window before it.`}
                     />
                   );
                 })}
@@ -300,13 +301,21 @@ export function RetentionSection({ days }: { days: number }) {
             <div>
               <SubHead
                 title="Resurrection"
-                hint={`Dormant ≥28 days as of the start of the trailing ${days}-day window`}
+                hint={
+                  isBoardAllTime(days)
+                    ? "Dormant ≥28 days as of the start of the all-time window"
+                    : `Dormant ≥28 days as of the start of the trailing ${days}-day window`
+                }
               />
               <TileGrid cols={3}>
                 <Kpi
                   label="Dormant users"
                   value={fmtNum(data.resurrection.dormant_users, { compact: true })}
-                  definition={`Users whose last real workout was ≥28 days before the start of the trailing ${days}-day window.`}
+                  definition={
+                    isBoardAllTime(days)
+                      ? "Users whose last real workout was ≥28 days before the start of the all-time window."
+                      : `Users whose last real workout was ≥28 days before the start of the trailing ${days}-day window.`
+                  }
                 />
                 <Kpi
                   label="Resurrected"
@@ -366,7 +375,7 @@ export function RetentionSection({ days }: { days: number }) {
                   <Kpi
                     label="Freezes consumed in window"
                     value={fmtNum(data.freeze_stats.consumed_in_window, { compact: true })}
-                    definition={`Streak freezes spent to cover a missed day in the trailing ${days} days.`}
+                    definition={`Streak freezes spent to cover a missed day in the ${formatBoardWindowPhrase(days)}.`}
                   />
                   <Kpi
                     label="Freeze consumption rate"

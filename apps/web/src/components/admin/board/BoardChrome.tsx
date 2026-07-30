@@ -3,6 +3,7 @@
 import type { LucideIcon } from "lucide-react";
 import {
   Activity,
+  BarChart3,
   CalendarClock,
   Gauge,
   HeartPulse,
@@ -36,6 +37,12 @@ export const BOARD_TABS: BoardTab[] = [
     label: "Daily",
     icon: CalendarClock,
     blurb: "Yesterday in one row: sales by provider, users, churn, joins.",
+  },
+  {
+    slug: "hub",
+    label: "Data hub",
+    icon: BarChart3,
+    blurb: "PostHog, per-user dumps, product pulse, and revenue shortcuts.",
   },
   {
     slug: "executive",
@@ -105,6 +112,7 @@ export const BOARD_WINDOW_OPTIONS = [
   { days: 90, label: "90d" },
   { days: 180, label: "6mo" },
   { days: 365, label: "1y" },
+  { days: 0, label: "All" },
 ] as const;
 
 export function BoardToolbar({

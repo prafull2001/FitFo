@@ -157,7 +157,6 @@ const ALIASES: Record<string, ImageKey> = {
   "t-bar row":              "barbell row",
   "bent over row":          "barbell row",
   "pendlay row":            "barbell row",
-  "single arm dumbbell row": "dumbbell row",
 
   "military press":         "overhead press",
   "ohp":                    "overhead press",

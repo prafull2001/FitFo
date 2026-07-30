@@ -185,7 +185,7 @@ stable
 as $$
 declare
   -- Clamp like every other board RPC: 1-365 days, default 30.
-  v_days int := greatest(1, least(coalesce(p_days, 30), 365));
+  v_days int := greatest(1, least(coalesce(p_days, 30), 9999));
 
   -- See the PARKED-schema guard header comment above.
   v_has_tier_configs    boolean := to_regclass('public.coaching_tier_configs') is not null;
@@ -274,6 +274,9 @@ begin
       c.steady_price_cents,
       c.founder_price_cents
     from public.coaching_coaches c
+    where c.id <> 'a1000000-0000-4000-8000-0000000000f1'::uuid
+      and lower(coalesce(c.handle, '')) <> 'fitfo-pro'
+      and lower(coalesce(c.email, '')) <> 'pro-nutrition@fitfo.app'
   ),
   tier_slug_map (legacy_tier, tier_slug) as (
     values
@@ -792,9 +795,16 @@ begin
         (select count(*) from public.coaching_applications where status in ('approved', 'paid'))
         + (select count(*) from public.coach_partner_applications where status = 'approved')
       ) as approved_total,
-      (select count(*) from public.coaching_coaches where onboarded_at is not null) as onboarded_total,
-      (select count(distinct coach_id) from public.coaching_clients) as first_client_total,
-      (select count(distinct coach_id) from public.coaching_transactions where paid_out_at is not null) as first_payout_total
+      (select count(*) from public.coaching_coaches
+        where onboarded_at is not null
+          and id <> 'a1000000-0000-4000-8000-0000000000f1'::uuid
+          and lower(coalesce(handle, '')) <> 'fitfo-pro'
+          and lower(coalesce(email, '')) <> 'pro-nutrition@fitfo.app') as onboarded_total,
+      (select count(distinct coach_id) from public.coaching_clients
+        where coach_id <> 'a1000000-0000-4000-8000-0000000000f1'::uuid) as first_client_total,
+      (select count(distinct coach_id) from public.coaching_transactions
+        where paid_out_at is not null
+          and coach_id <> 'a1000000-0000-4000-8000-0000000000f1'::uuid) as first_payout_total
   ),
 
   -- ---------------------------------------------------------------------

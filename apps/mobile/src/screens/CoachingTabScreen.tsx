@@ -597,9 +597,7 @@ export function CoachingTabScreen({
           />
         </View>
       ) : null}
-      {presalePreview.active &&
-      presalePreview.launchAt &&
-      section !== "discover" ? (
+      {presalePreview.active && presalePreview.launchAt ? (
         <View style={styles.presaleCountdownWrap}>
           <PresaleLaunchCountdown
             launchAt={presalePreview.launchAt}

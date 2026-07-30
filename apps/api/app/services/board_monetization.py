@@ -38,6 +38,7 @@ from typing import Any, Dict, List, Optional
 from app.services import supabase_db
 from app.services.admin_business import list_failed_payments
 from app.services.admin_revenuecat_metrics import (
+from app.services.board_window import normalize_board_days
     get_revenuecat_active_user_metrics,
     get_revenuecat_business_metrics,
 )
@@ -176,7 +177,7 @@ def get_monetization_board(*, days: int = 30) -> Dict[str, Any]:
     one outage never blanks the others.
     """
     try:
-        window = max(1, min(int(days or 30), 365))
+        window = normalize_board_days(days)
 
         rc = _safe_call("revenuecat", get_revenuecat_business_metrics) or {}
         stripe = _safe_call("stripe", get_stripe_business_metrics) or {}
