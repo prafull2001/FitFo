@@ -59,6 +59,46 @@ class SignatureTests(unittest.TestCase):
             self.assertFalse(di.verify_signature(raw, sig, ts))
 
 
+class MissingDependencyTests(unittest.TestCase):
+    """A broken install must fail CLOSED (401), never crash (500).
+
+    Regression: the nacl import used to live inside verify_signature's try
+    block while `BadSignatureError` was named in an except clause. On a venv
+    without pynacl the import failed, the name stayed unbound, and matching
+    the handler raised UnboundLocalError — which escaped the handler and
+    became a 500. Discord reads a 500 as "endpoint broken" and refuses to
+    verify the interactions URL at all.
+    """
+
+    def test_verification_returns_false_instead_of_raising(self):
+        with patch.dict("os.environ", {"DISCORD_PUBLIC_KEY": "aa" * 32}), \
+             patch.object(di, "_VerifyKey", None), \
+             patch.object(di, "_BadSignatureError", None):
+            self.assertFalse(di.verify_signature(b'{"type":1}', "aa", "1"))
+
+    def test_endpoint_401s_rather_than_500s_without_pynacl(self):
+        from fastapi.testclient import TestClient
+        from app.main import app
+
+        with patch.dict("os.environ", {"DISCORD_PUBLIC_KEY": "aa" * 32}), \
+             patch.object(di, "_VerifyKey", None), \
+             patch.object(di, "_BadSignatureError", None):
+            client = TestClient(app, raise_server_exceptions=False)
+            resp = client.post(
+                "/discord/interactions",
+                json={"type": 1},
+                headers={"X-Signature-Ed25519": "aa", "X-Signature-Timestamp": "1"},
+            )
+        self.assertEqual(resp.status_code, 401)
+
+    def test_malformed_signature_headers_do_not_crash(self):
+        # Real pynacl present, but junk in the headers: still a clean 401.
+        key = SigningKey.generate().verify_key.encode().hex()
+        with patch.dict("os.environ", {"DISCORD_PUBLIC_KEY": key}):
+            for sig, ts in [("aa", "1"), ("zz" * 64, "1"), ("00" * 64, "x")]:
+                self.assertFalse(di.verify_signature(b'{"type":1}', sig, ts))
+
+
 class RoutingTests(unittest.TestCase):
     def test_ping_is_ponged_without_building_stats(self):
         response, kind = di.route_interaction({"type": 1})

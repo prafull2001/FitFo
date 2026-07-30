@@ -43,6 +43,20 @@ import httpx
 
 logger = logging.getLogger(__name__)
 
+# Imported at module scope, not inside verify_signature(). These names are
+# referenced from an `except` clause, and a name bound by an import INSIDE the
+# same try block is still unbound if that import is what failed — Python then
+# raises UnboundLocalError while matching the handler, which escapes the
+# handler itself and surfaces as a 500. That is the worst possible failure
+# mode here: Discord reads a 500 as "endpoint broken" instead of "signature
+# rejected", and the endpoint stops failing closed in a legible way.
+try:
+    from nacl.exceptions import BadSignatureError as _BadSignatureError
+    from nacl.signing import VerifyKey as _VerifyKey
+except Exception:  # pragma: no cover - exercised only on a broken install
+    _BadSignatureError = None
+    _VerifyKey = None
+
 # Discord interaction / response type numbers (from the API docs).
 _PING = 1
 _APPLICATION_COMMAND = 2
@@ -89,17 +103,29 @@ def verify_signature(body: bytes, signature: Optional[str], timestamp: Optional[
     key = public_key()
     if not key or not signature or not timestamp:
         return False
+    if _VerifyKey is None:
+        # Dependency genuinely absent (pynacl not installed in this venv).
+        # Say so loudly and once per request rather than 500ing: a missing
+        # dependency and a forged signature must not look the same from
+        # outside, but both must still be rejected.
+        logger.error(
+            "PyNaCl is not importable, so Discord signatures cannot be "
+            "verified and every interaction will be rejected. Install "
+            "requirements.txt into the API venv."
+        )
+        return False
     try:
-        from nacl.exceptions import BadSignatureError
-        from nacl.signing import VerifyKey
-
-        VerifyKey(bytes.fromhex(key)).verify(
+        _VerifyKey(bytes.fromhex(key)).verify(
             timestamp.encode() + body, bytes.fromhex(signature)
         )
         return True
-    except BadSignatureError:
-        return False
-    except Exception as exc:  # malformed hex, bad key length, missing nacl
+    except Exception as exc:
+        # A rejected signature is routine — Discord probes this endpoint with
+        # deliberately invalid ones — so it must not be logged as a problem.
+        # Anything else (malformed hex, wrong key length) is a real config
+        # error worth surfacing.
+        if _BadSignatureError is not None and isinstance(exc, _BadSignatureError):
+            return False
         logger.warning("discord signature verification error: %s", exc)
         return False
 
