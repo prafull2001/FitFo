@@ -6,6 +6,7 @@ import {
   Gauge,
   KeyRound,
   Mail,
+  Megaphone,
   MessageSquareText,
   Network,
   Radar,
@@ -106,11 +107,19 @@ export const ADMIN_NAV: AdminNavItem[] = [
     category: "Operations",
   },
   {
+    label: "Campaigns",
+    href: "/admin/campaigns",
+    icon: Megaphone,
+    description:
+      "SMS and email campaigns to any audience — all users, a coach's roster, one community, or hand-picked people. Also messages one person.",
+    category: "Operations",
+  },
+  {
     label: "SMS",
     href: "/admin/sms",
     icon: MessageSquareText,
     description:
-      "Telnyx 10DLC campaigns: audiences, dry runs, blasts, delivery, opt-outs, and replies.",
+      "Telnyx 10DLC channel health: opt-outs, inbound STOP/START replies, and blast delivery.",
     category: "Operations",
   },
   {

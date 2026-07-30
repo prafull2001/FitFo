@@ -558,3 +558,30 @@ def tables_ready() -> bool:
         return True
     except Exception:
         return False
+
+
+# ---------------------------------------------------------------------------
+# Public surface for other senders
+# ---------------------------------------------------------------------------
+# The campaigns service sends from the same 10DLC number, so it must reuse this
+# module's suppression list, country allowlist, and throttle rather than
+# re-deriving them — divergence here means texting someone who said STOP.
+
+def opted_out_phones() -> Set[str]:
+    """Every suppressed phone number, E.164."""
+    return _all_opted_out_phones()
+
+
+def allowed_prefixes() -> List[str]:
+    """Country prefixes marketing sends are allowed to reach."""
+    return _allowed_prefixes()
+
+
+def send_delay_seconds() -> float:
+    """Seconds to sleep between sends, from TELNYX_SEND_RATE_PER_SEC."""
+    return _send_delay_seconds()
+
+
+def parse_utc(value: Any) -> Optional[datetime]:
+    """Lenient ISO-8601 -> aware UTC datetime, or None."""
+    return _parse_utc(value)

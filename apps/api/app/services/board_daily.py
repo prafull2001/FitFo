@@ -389,13 +389,37 @@ def _degraded_fallback(window: int, reason: Optional[str]) -> Dict[str, Any]:
         logger.warning("revenuecat snapshot fallback failed: %s", exc)
         rc_snapshot = {"available": False}
 
-    degraded_reason = (
-        "board_daily_metrics SQL function is not deployed yet "
-        "(migration 223_board_daily.sql). Showing only the live Stripe/"
-        "RevenueCat snapshot totals below; the full daily ledger table, "
-        "per-community attribution, and daily churn/user series all need "
-        "that migration applied."
-    )
+    # Diagnose WHY the RPC didn't answer. Reporting "not deployed yet" for a
+    # query that actually timed out sends whoever reads this page off to
+    # re-run a migration they already applied, which is worse than saying
+    # nothing. Postgres 57014 = statement_timeout; PostgREST PGRST202 (and
+    # "could not find the function") = the function genuinely isn't there.
+    blob = (reason or "").lower()
+    timed_out = "57014" in blob or "statement timeout" in blob or "canceling statement" in blob
+    missing = "pgrst202" in blob or "could not find the function" in blob
+
+    if timed_out:
+        degraded_reason = (
+            "board_daily_metrics timed out on the database (Postgres 57014) — "
+            "the function IS deployed, it just didn't finish inside the "
+            "statement timeout. This is expected on the widest timeframes "
+            "before migration 230_board_daily_performance.sql is applied; "
+            "a narrower window (30d/90d) should load. Showing live Stripe/"
+            "RevenueCat snapshot totals meanwhile."
+        )
+    elif missing:
+        degraded_reason = (
+            "board_daily_metrics SQL function is not deployed yet "
+            "(migration 223_board_daily.sql). Showing only the live Stripe/"
+            "RevenueCat snapshot totals below; the full daily ledger table, "
+            "per-community attribution, and daily churn/user series all need "
+            "that migration applied."
+        )
+    else:
+        degraded_reason = (
+            "board_daily_metrics could not be read from the database. Showing "
+            "live Stripe/RevenueCat snapshot totals only."
+        )
     if reason:
         degraded_reason = f"{degraded_reason} ({reason})"
 

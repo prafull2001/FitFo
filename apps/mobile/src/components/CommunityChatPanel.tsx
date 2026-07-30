@@ -9,6 +9,7 @@ import {
   Pressable,
   StyleSheet,
   View,
+  type ListRenderItemInfo,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { Text, TextInput } from "./LocalizedText";
@@ -23,6 +24,7 @@ import {
   setCommunityChatMemberStatus,
   type CommunityChatMessage,
 } from "../lib/community";
+import { useChatListScroll } from "../hooks/useChatListScroll";
 import { F } from "../lib/fonts";
 import { getTheme, type ThemeMode } from "../theme";
 
@@ -59,11 +61,20 @@ export function CommunityChatPanel({
   const [isModerator, setIsModerator] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const scrollToEnd = useCallback(() => {
-    requestAnimationFrame(() =>
-      listRef.current?.scrollToEnd({ animated: true }),
-    );
-  }, []);
+  const {
+    onScroll,
+    onContentSizeChange,
+    scrollEventThrottle,
+    showJumpToLatest,
+    pendingNewCount,
+    firstUnreadIndex,
+    jumpToLatest,
+    scrollToLatest,
+    stickToBottomRef,
+  } = useChatListScroll(listRef, {
+    messages,
+    surfaceKey: "community-room",
+  });
 
   const load = useCallback(
     async (background = false) => {
@@ -79,7 +90,6 @@ export function CommunityChatPanel({
         setCanPost(page.can_post);
         setIsModerator(Boolean(page.is_moderator));
         setError(null);
-        if (!background) scrollToEnd();
       } catch (cause: unknown) {
         const raw =
           cause instanceof Error && cause.message.trim()
@@ -90,7 +100,7 @@ export function CommunityChatPanel({
         setLoading(false);
       }
     },
-    [accessToken, scrollToEnd],
+    [accessToken],
   );
 
   useEffect(() => {
@@ -113,7 +123,8 @@ export function CommunityChatPanel({
       if (result.is_moderator != null) setIsModerator(result.is_moderator);
       setDraft("");
       setError(null);
-      scrollToEnd();
+      stickToBottomRef.current = true;
+      scrollToLatest(true);
     } catch (cause: unknown) {
       const raw =
         cause instanceof Error && cause.message.trim()
@@ -123,7 +134,7 @@ export function CommunityChatPanel({
     } finally {
       setSending(false);
     }
-  }, [accessToken, canPost, draft, scrollToEnd, sending]);
+  }, [accessToken, canPost, draft, scrollToLatest, sending, stickToBottomRef]);
 
   const removeMessage = useCallback(
     async (message: CommunityChatMessage) => {
@@ -221,53 +232,66 @@ export function CommunityChatPanel({
   );
 
   const renderItem = useCallback(
-    ({ item }: { item: CommunityChatMessage }) => {
+    ({ item, index }: ListRenderItemInfo<CommunityChatMessage>) => {
       const mine = item.mine;
       return (
-        <Pressable
-          onLongPress={() => openMessageActions(item)}
-          delayLongPress={280}
-          style={[styles.row, mine && styles.rowMine]}
-        >
-          {!mine ? (
-            item.author.avatar_url ? (
-              <Image
-                source={{ uri: item.author.avatar_url }}
-                style={styles.avatar}
-              />
+        <>
+          {index === firstUnreadIndex ? (
+            <View style={styles.unreadDivider}>
+              <View style={styles.unreadLine} />
+              <Text style={styles.unreadLabel} translate={false}>
+                {pendingNewCount === 1
+                  ? "1 new message"
+                  : `${pendingNewCount} new messages`}
+              </Text>
+              <View style={styles.unreadLine} />
+            </View>
+          ) : null}
+          <Pressable
+            onLongPress={() => openMessageActions(item)}
+            delayLongPress={280}
+            style={[styles.row, mine && styles.rowMine]}
+          >
+            {!mine ? (
+              item.author.avatar_url ? (
+                <Image
+                  source={{ uri: item.author.avatar_url }}
+                  style={styles.avatar}
+                />
+              ) : (
+                <View style={[styles.avatar, styles.avatarFallback]}>
+                  <Text style={styles.avatarInitial} translate={false}>
+                    {initials(item.author.name)}
+                  </Text>
+                </View>
+              )
             ) : (
-              <View style={[styles.avatar, styles.avatarFallback]}>
-                <Text style={styles.avatarInitial} translate={false}>
-                  {initials(item.author.name)}
+              <View style={styles.avatarSpacer} />
+            )}
+            <View style={[styles.bubbleCol, mine && styles.bubbleColMine]}>
+              {!mine ? (
+                <Text style={styles.authorName} numberOfLines={1} translate={false}>
+                  {item.author.name}
+                  {item.author.verified ? " · mod" : ""}
+                </Text>
+              ) : null}
+              <View style={[styles.bubble, mine ? styles.bubbleMine : styles.bubbleTheirs]}>
+                <Text
+                  style={[styles.body, mine && styles.bodyMine]}
+                  translate={false}
+                >
+                  {item.body}
                 </Text>
               </View>
-            )
-          ) : (
-            <View style={styles.avatarSpacer} />
-          )}
-          <View style={[styles.bubbleCol, mine && styles.bubbleColMine]}>
-            {!mine ? (
-              <Text style={styles.authorName} numberOfLines={1} translate={false}>
-                {item.author.name}
-                {item.author.verified ? " · mod" : ""}
-              </Text>
-            ) : null}
-            <View style={[styles.bubble, mine ? styles.bubbleMine : styles.bubbleTheirs]}>
-              <Text
-                style={[styles.body, mine && styles.bodyMine]}
-                translate={false}
-              >
-                {item.body}
+              <Text style={[styles.time, mine && styles.timeMine]} translate={false}>
+                {formatChatTimestamp(item.created_at)}
               </Text>
             </View>
-            <Text style={[styles.time, mine && styles.timeMine]} translate={false}>
-              {formatChatTimestamp(item.created_at)}
-            </Text>
-          </View>
-        </Pressable>
+          </Pressable>
+        </>
       );
     },
-    [openMessageActions, styles],
+    [firstUnreadIndex, openMessageActions, pendingNewCount, styles],
   );
 
   if (loading) {
@@ -291,11 +315,13 @@ export function CommunityChatPanel({
         keyExtractor={(m) => m.id}
         renderItem={renderItem}
         keyboardShouldPersistTaps="handled"
+        onScroll={onScroll}
+        scrollEventThrottle={scrollEventThrottle}
+        onContentSizeChange={onContentSizeChange}
         contentContainerStyle={[
           styles.list,
           messages.length === 0 ? styles.listEmpty : null,
         ]}
-        onContentSizeChange={scrollToEnd}
         ListEmptyComponent={
           <View style={styles.empty}>
             <Ionicons
@@ -321,6 +347,26 @@ export function CommunityChatPanel({
         <Text style={styles.error} translate={false}>
           {error}
         </Text>
+      ) : null}
+
+      {showJumpToLatest ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={
+            pendingNewCount > 0
+              ? `Jump to ${pendingNewCount} new message${pendingNewCount === 1 ? "" : "s"}`
+              : "Jump to latest messages"
+          }
+          onPress={jumpToLatest}
+          style={styles.jumpBtn}
+        >
+          <Ionicons name="chevron-down" size={18} color={theme.colors.textPrimary} />
+          {pendingNewCount > 0 ? (
+            <Text style={styles.jumpBtnText} translate={false}>
+              {pendingNewCount > 99 ? "99+" : pendingNewCount}
+            </Text>
+          ) : null}
+        </Pressable>
       ) : null}
 
       <View style={styles.composer}>
@@ -480,6 +526,49 @@ function createStyles(theme: ReturnType<typeof getTheme>) {
       color: theme.colors.error,
       paddingHorizontal: 16,
       paddingBottom: 6,
+    },
+    unreadDivider: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+      marginBottom: 12,
+      marginTop: 2,
+    },
+    unreadLine: {
+      flex: 1,
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: theme.colors.primary,
+      opacity: 0.55,
+    },
+    unreadLabel: {
+      fontFamily: F.medium,
+      fontSize: 11,
+      color: theme.colors.primary,
+      letterSpacing: 0.2,
+    },
+    jumpBtn: {
+      position: "absolute",
+      right: 16,
+      bottom: 62,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 4,
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+      borderRadius: 20,
+      backgroundColor: theme.colors.surfaceMuted,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: "rgba(255,255,255,0.12)",
+      shadowColor: "#000",
+      shadowOffset: { width: 0, height: 2 },
+      shadowOpacity: 0.25,
+      shadowRadius: 4,
+      elevation: 4,
+    },
+    jumpBtnText: {
+      fontFamily: F.bold,
+      fontSize: 12,
+      color: theme.colors.textPrimary,
     },
     composer: {
       flexDirection: "row",

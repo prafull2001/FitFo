@@ -234,7 +234,7 @@ export function CommunityScreen({
   );
 
   const [activeTab, setActiveTab] = useState<ResolvedTab>(
-    () => resolveTab(initialTab) ?? "chat",
+    () => resolveTab(initialTab) ?? (onClose === undefined ? "feed" : "chat"),
   );
   /** Which conversation surface the Chat tab is showing. */
   const [chatSurface, setChatSurface] = useState<ChatSurface>(
@@ -608,9 +608,8 @@ export function CommunityScreen({
         trackCommunity(accessToken, "engaged", { surface: `${tab}_tab` });
         return;
       }
-      setLoading(true);
+      trackCommunity(accessToken, "engaged", { surface: "feed_tab" });
       await loadFeed();
-      setLoading(false);
     },
     [accessToken, loadFeed],
   );
@@ -812,13 +811,12 @@ export function CommunityScreen({
         </>
       ) : null}
 
-      {activeTab === "chat" ? (
+      <View style={styles.tabBody}>
         <View
           style={[
+            styles.tabPane,
             styles.conversationWrap,
-            // Sticky composers (Room / Friends / Coaches) clear the floating
-            // BottomNav with a tight footer inset — scroll padding left a
-            // huge empty band under the input. Threads own their own margins.
+            activeTab !== "chat" && styles.tabPaneHidden,
             chatOwnsBottom ? { paddingBottom: tabBarFooterInset } : null,
           ]}
         >
@@ -880,108 +878,114 @@ export function CommunityScreen({
             />
           )}
         </View>
-      ) : activeTab === "challenges" ? (
-        <PublicChallengesPanel
-          challenges={publicChallenges}
-          error={publicChallengesError}
-          isLoading={publicChallengesLoading}
-          isMutating={publicChallengesMutating}
-          onJoin={handleJoinPublicChallenge}
-          onOpenChallenge={setPublicChallengeId}
-          onRefresh={() => void refreshPublicChallenges()}
-          themeMode={themeMode}
-        />
-      ) : loading ? (
-        <View style={styles.loading}>
-          <ActivityIndicator color={theme.colors.primary} size="large" />
-        </View>
-      ) : (
-        <>
-          {topPrs.length > 0 ? (
-            <TopPrsSticky
-              posts={topPrs}
-              theme={theme}
-              styles={styles}
-              viewerUserId={viewerUserId}
-              onOpenProfile={openAuthorProfile}
-            />
-          ) : null}
-          {feedError && feedPosts.length > 0 ? (
-            <View style={styles.feedErrorBanner}>
-              <Ionicons
-                color={theme.colors.error}
-                name="cloud-offline-outline"
-                size={15}
-              />
-              <Text style={styles.feedErrorBannerText}>{feedError}</Text>
-            </View>
-          ) : null}
-          <FlatList
-            ref={feedListRef}
-            style={styles.feedList}
-            data={feedPosts}
-            keyExtractor={(p) => p.id}
-            nestedScrollEnabled
-            renderItem={renderPost}
-            ListHeaderComponent={listHeader}
-            contentContainerStyle={[
-              styles.feed,
-              feedPosts.length === 0 && topPrs.length === 0
-                ? styles.feedEmpty
-                : null,
-              // Modal presentation has no bottom nav underneath it, so it
-              // only needs the safe-area inset; as a tab, the floating
-              // BottomNav pill would otherwise overlap the last posts.
-              {
-                paddingBottom: embedded
-                  ? tabBarScrollPadding
-                  : Math.max(insets.bottom, 16) + 76,
-              },
-            ]}
-            ListEmptyComponent={
-              topPrs.length > 0 ? null : (
-                <EmptyState
-                  styles={styles}
-                  icon="people-outline"
-                  text={
-                    feedError ??
-                    "Nothing here yet. Post your session, and Wins will show up automatically when members hit PRs and streaks."
-                  }
-                />
-              )
-            }
-            refreshControl={
-              <RefreshControl
-                refreshing={refreshing}
-                onRefresh={onRefresh}
-                tintColor={theme.colors.primary}
-              />
-            }
-            onEndReached={() => void loadMorePosts()}
-            onEndReachedThreshold={0.6}
-            ListFooterComponent={
-              loadingMore ? (
-                <ActivityIndicator
-                  color={theme.colors.primary}
-                  style={styles.feedFooterSpinner}
-                />
-              ) : null
-            }
-            onScrollToIndexFailed={(info) => {
-              // Item not measured yet (still virtualized offscreen) — one
-              // best-effort retry at the estimated offset, then give up
-              // quietly. Never let a deep-linked post crash the feed.
-              requestAnimationFrame(() => {
-                feedListRef.current?.scrollToOffset({
-                  offset: info.averageItemLength * info.index,
-                  animated: true,
-                });
-              });
-            }}
+
+        <View
+          style={[
+            styles.tabPane,
+            activeTab !== "challenges" && styles.tabPaneHidden,
+          ]}
+        >
+          <PublicChallengesPanel
+            challenges={publicChallenges}
+            error={publicChallengesError}
+            isLoading={publicChallengesLoading}
+            isMutating={publicChallengesMutating}
+            onJoin={handleJoinPublicChallenge}
+            onOpenChallenge={setPublicChallengeId}
+            onRefresh={() => void refreshPublicChallenges()}
+            themeMode={themeMode}
           />
-          {/* Compose FAB parked for now — Wins + auto posts carry the feed. */}
-        </>
-      )}
+        </View>
+
+        <View
+          style={[styles.tabPane, activeTab !== "feed" && styles.tabPaneHidden]}
+        >
+          {loading && posts.length === 0 ? (
+            <View style={styles.loading}>
+              <ActivityIndicator color={theme.colors.primary} size="large" />
+            </View>
+          ) : (
+            <>
+              {topPrs.length > 0 ? (
+                <TopPrsSticky
+                  posts={topPrs}
+                  theme={theme}
+                  styles={styles}
+                  viewerUserId={viewerUserId}
+                  onOpenProfile={openAuthorProfile}
+                />
+              ) : null}
+              {feedError && feedPosts.length > 0 ? (
+                <View style={styles.feedErrorBanner}>
+                  <Ionicons
+                    color={theme.colors.error}
+                    name="cloud-offline-outline"
+                    size={15}
+                  />
+                  <Text style={styles.feedErrorBannerText}>{feedError}</Text>
+                </View>
+              ) : null}
+              <FlatList
+                ref={feedListRef}
+                style={styles.feedList}
+                data={feedPosts}
+                keyExtractor={(p) => p.id}
+                nestedScrollEnabled
+                renderItem={renderPost}
+                ListHeaderComponent={listHeader}
+                contentContainerStyle={[
+                  styles.feed,
+                  feedPosts.length === 0 && topPrs.length === 0
+                    ? styles.feedEmpty
+                    : null,
+                  {
+                    paddingBottom: embedded
+                      ? tabBarScrollPadding
+                      : Math.max(insets.bottom, 16) + 76,
+                  },
+                ]}
+                ListEmptyComponent={
+                  topPrs.length > 0 ? null : (
+                    <EmptyState
+                      styles={styles}
+                      icon="people-outline"
+                      text={
+                        feedError ??
+                        "Nothing here yet. Post your session, and Wins will show up automatically when members hit PRs and streaks."
+                      }
+                    />
+                  )
+                }
+                refreshControl={
+                  <RefreshControl
+                    refreshing={refreshing}
+                    onRefresh={onRefresh}
+                    tintColor={theme.colors.primary}
+                  />
+                }
+                onEndReached={() => void loadMorePosts()}
+                onEndReachedThreshold={0.6}
+                ListFooterComponent={
+                  loadingMore ? (
+                    <ActivityIndicator
+                      color={theme.colors.primary}
+                      style={styles.feedFooterSpinner}
+                    />
+                  ) : null
+                }
+                onScrollToIndexFailed={(info) => {
+                  requestAnimationFrame(() => {
+                    feedListRef.current?.scrollToOffset({
+                      offset: info.averageItemLength * info.index,
+                      animated: true,
+                    });
+                  });
+                }}
+              />
+            </>
+          )}
+        </View>
+      </View>
 
       {upgradeOpen ? (
         <UpgradeSheet
@@ -1743,6 +1747,16 @@ const createStyles = (theme: ReturnType<typeof getTheme>) =>
     screen: {
       flex: 1,
       backgroundColor: theme.colors.background,
+    },
+    tabBody: {
+      flex: 1,
+      minHeight: 0,
+    },
+    tabPane: {
+      ...StyleSheet.absoluteFillObject,
+    },
+    tabPaneHidden: {
+      display: "none",
     },
     // Header
     header: {
